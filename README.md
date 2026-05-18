@@ -1,0 +1,37 @@
+# SD Studio
+
+Browser-based, no-code System Dynamics modelling tool implementing the Forrester-Sterman methodology.
+
+## Getting Started
+
+```bash
+npm install
+cp .env.example .env  # edit with your Supabase credentials
+npm run dev
+```
+
+## Tech Stack
+
+- React 18 + Vite 5
+- @xyflow/react for visual canvas
+- Recharts for charts
+- Supabase for persistence
+- Vitest for testing
+
+## Scripts
+
+| Command | Description |
+|---------|-------------|
+| `npm run dev` | Start dev server (localhost:5173) |
+| `npm run build` | Production build |
+| `npm run preview` | Preview production build |
+| `npm test` | Run all tests |
+| `npm run test:engine` | Run engine tests (node) |
+| `npm run test:ui` | Run UI tests (jsdom) |
+| `npm run bench` | Run benchmark register |
+
+## Architecture
+
+See [CLAUDE.md](CLAUDE.md) for the full architectural contract.
+
+Key constraint: **three-directory separation** — `src/engine/` (pure JS), `src/ui/` (React only), `src/db/` (Supabase CRUD only).
