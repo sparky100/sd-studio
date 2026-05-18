@@ -1,0 +1,342 @@
+# SD Studio — CLAUDE.md
+
+**Version:** 1.0  **Sprint baseline:** S0  **Last updated:** May 2026
+
+This file is the architectural contract for every Claude Code session.
+Read it completely before writing any code, creating any file, or running
+any command. It supersedes any assumption or pattern from other projects.
+
+---
+
+## 1. Product Overview
+
+SD Studio is a browser-based, no-code System Dynamics (SD) modelling tool.
+It implements the Forrester-Sterman methodology — stocks, flows, auxiliaries,
+constants, table functions, and feedback loops. Users build, validate, and
+execute causal feedback models without writing code.
+
+SD Studio is a sibling product to DES Studio (sparky100/Des-Studio).
+It shares the same Supabase project, the same design tokens, the same LLM
+proxy, and the same Cloudflare account. The simulation engine, schema, and
+UI are entirely independent.
+
+**Target user:** A strategy analyst, policy modeller, or operations researcher
+who understands feedback systems but is not a software developer.
+
+**Professional standard:** SD Studio is governed by the Studio Platform
+Professional Readiness Standard v1.0. All architectural decisions must
+support R1 (Numerical Accuracy), R2 (Reproducibility), R3 (Run Integrity),
+R4 (Professional Output), and R5 (Modelling Scope Honesty).
+
+---
+
+## 2. Tech Stack
+
+| Concern | Technology | Version |
+|---------|-----------|---------|
+| Frontend framework | React | 18.3.x |
+| Build tool | Vite | 5.x |
+| Canvas library | @xyflow/react | latest stable |
+| Charts | Recharts | latest stable |
+| Persistence | Supabase (PostgreSQL + Auth) | JS client v2 |
+| Styling | Inline styles via tokens.js | — |
+| Testing | Vitest | latest stable |
+| Report generation | docx (npm) | latest stable |
+| Deployment | Cloudflare Pages | — |
+
+**No CSS framework. No Tailwind. No class components. No external state
+management library (Zustand, Redux, etc.).**
+
+---
+
+## 3. File Structure
+
+```
+sd-studio/
+├── CLAUDE.md                          ← This file — read every session
+├── AGENTS.md                          ← Sprint log and decisions
+├── README.md
+├── .env.example
+├── .gitignore
+├── package.json
+├── vite.config.js
+├── index.html
+│
+├── src/
+│   ├── engine/                        ← PURE JS ONLY — no React, no DOM, no Supabase
+│   │   ├── index.js                   ← buildModel(modelJson, config) — only public interface
+│   │   ├── integrator.js              ← Euler and RK4 integration loops
+│   │   ├── delays.js                  ← DELAY1, DELAY3, SMOOTH, DELAY_FIXED
+│   │   ├── equations.js               ← Recursive-descent expression parser and evaluator
+│   │   ├── validator.js               ← validateModel(modelJson) → {errors[], warnings[]}
+│   │   ├── distributions.js           ← mulberry32 PRNG + stochastic term samplers
+│   │   └── loops.js                   ← Feedback loop detection (R/B labelling)
+│   │
+│   ├── ui/
+│   │   ├── App.jsx                    ← Auth + three-view shell (Model/Execute/History)
+│   │   ├── shared/
+│   │   │   ├── tokens.js              ← SINGLE SOURCE OF TRUTH for all colours/spacing/fonts
+│   │   │   └── DistPicker.jsx         ← Reused from DES Studio — distribution picker component
+│   │   ├── editors/                   ← Forms Editor tabs (Stocks, Flows, Auxiliaries, etc.)
+│   │   ├── visual-designer/           ← @xyflow/react canvas
+│   │   └── execute/                   ← Execute view — charts, live canvas, AI panel
+│   │
+│   ├── db/
+│   │   ├── supabase.js                ← Singleton Supabase client
+│   │   └── models.js                  ← CRUD wrappers for sd_models, sd_runs, sd_scenarios
+│   │
+│   └── llm/
+│       ├── prompts.js                 ← All prompt builder functions
+│       └── apiClient.js               ← LLM API call via Supabase Edge Function proxy
+│
+├── supabase/
+│   └── migrations/
+│       └── 001_sd_studio_tables.sql   ← Source of truth for DB schema
+│
+├── tests/
+│   ├── engine/                        ← Vitest tests for src/engine/ (node environment)
+│   │   ├── benchmarks/
+│   │   │   └── benchmark-register.test.js  ← CI gate — all 9 benchmarks
+│   │   └── determinism.test.js        ← Same model+seed → bit-identical results
+│   └── ui/                            ← Vitest tests for src/ui/ (jsdom environment)
+│
+└── docs/
+    ├── sd-methodology.md              ← Forrester-Sterman reference
+    ├── performance-envelope.md        ← Engine benchmarks and timing data
+    └── decisions/                     ← ADR register (same format as DES Studio)
+```
+
+---
+
+## 4. Three-Directory Separation — HARD RULE
+
+This is the most important architectural constraint. It is never negotiated.
+
+**src/engine/** — Pure JavaScript. ZERO dependencies on React, the DOM,
+Supabase, or any browser API. The engine runs identically in the browser,
+in a Web Worker, and in Node.js (for tests). If you find yourself importing
+from React or Supabase inside src/engine/, stop and restructure.
+
+**src/ui/** — React components only. ZERO simulation logic. All engine
+access via `buildModel(modelJson, config)` only. All DB access via
+`src/db/models.js` only. Never call Supabase directly from a UI component.
+
+**src/db/** — Supabase CRUD wrappers only. ZERO simulation logic.
+Every query filtered by user_id. Every table protected by RLS at the
+database level, not just application level.
+
+---
+
+## 5. Engine Semantics — Read Before Touching src/engine/
+
+### Integration methods
+- **Euler:** S(t+DT) = S(t) + DT * f(S(t))  — first-order, fast
+- **RK4:** Fourth-order Runge-Kutta — required for production models
+
+### Evaluation order each time step
+1. Evaluate auxiliaries in topological dependency order
+2. Evaluate all flow equations
+3. Update all stocks (Euler or RK4)
+4. Apply nonNegative clamps
+5. Sample stochastic terms if enabled (using mulberry32 PRNG)
+6. Collect output snapshot
+
+### Equation parser rules
+- Recursive-descent parser ONLY
+- NO eval(), NO new Function(), NO dynamic code execution — ever
+- Parser used in BOTH validateModel() and the engine integrator
+- One parser, one grammar, one test suite
+- The parser lives in src/engine/equations.js
+
+### PRNG rules
+- mulberry32(seed) ONLY — same algorithm as DES Studio
+- ZERO uses of Math.random() in src/engine/ — enforced by grep in CI
+- Same model_json + seed + DT + integrationMethod → bit-identical time-series
+- Seeded reproducibility enforced by tests/engine/determinism.test.js
+
+### Delay implementations
+- DELAY1(input, T): single first-order lag — stock with inflow=input, outflow=output/T
+- DELAY3(input, T): three-stage pipeline — each stage DELAY1 with time T/3
+- SMOOTH(input, T): alias for DELAY1 — use for information delays to signal intent
+- DELAY_FIXED(input, T): conveyor stock — array of T/DT slots, FIFO
+
+---
+
+## 6. Model JSON Schema — Summary
+
+The canonical model_json has these top-level fields:
+
+```javascript
+{
+  id,           // UUID
+  name,         // string
+  description,  // string — used in AI prompts and report
+  stocks,       // Stock[] — {id, name, units, initialEquation, nonNegative, description}
+  flows,        // Flow[] — {id, name, units, equation, sourceStockId, destStockId, biflow}
+  auxiliaries,  // Auxiliary[] — {id, name, units, equation, description}
+  constants,    // Constant[] — {id, name, units, value, min, max, description}
+  tableFunctions, // TableFunction[] — {id, name, inputVariableId, outputUnits, xyData, interpolation}
+  causalLinks,  // CausalLink[] — {id, fromId, toId, polarity ('+' or '-')}
+  goals,        // Goal[] — {id, label, metric, target, operator}
+  graph,        // object — Visual Designer layout only, no model logic
+  experimentDefaults // {stopTime, dt, integrationMethod, warmupPeriod, seed, stochasticTerms}
+}
+```
+
+Full schema defined in SD Studio Engineering Specification v1.0.
+
+---
+
+## 7. Run Record Schema — CRITICAL
+
+The sd_runs table stores an IMMUTABLE snapshot of the model at execution time.
+This is the most important requirement for professional use.
+
+**model_snapshot** is a verbatim copy of the complete model_json at the moment
+the run was initiated. It is NOT a foreign key. Once written, it NEVER changes.
+This is enforced by a PostgreSQL trigger — not application logic.
+
+Required immutable fields: model_snapshot, engine_version, prng_algorithm,
+base_seed, experiment_config, results, narrative_text,
+model_description_text, run_at.
+
+Mutable fields (user can edit after the fact): run_label, notes, archived.
+
+---
+
+## 8. Benchmark Register — CI Gate
+
+All 9 benchmarks in tests/engine/benchmarks/benchmark-register.test.js
+must pass before ANY run result is presented to a user.
+
+If any benchmark fails its tolerance, the Vitest suite fails.
+The CI pipeline fails. No feature work proceeds on a failing benchmark build.
+
+Benchmarks are documented in docs/performance-envelope.md with:
+expected value, source, tolerance, current result, pass/fail status.
+
+The benchmark register was populated in Sprint S0 with expected values
+and sources BEFORE the engine was implemented. Current results are filled
+in as Sprint S1 delivers them.
+
+---
+
+## 9. Validation Rules
+
+validateModel(modelJson) runs synchronously before every run.
+It returns { errors: string[], warnings: string[] }.
+Errors block execution. Warnings require explicit user acknowledgement.
+
+Blocking errors: missing equation, parse failure, undefined variable
+reference, auxiliary cycle, invalid initial value (references another stock),
+DT zero or negative.
+
+Warnings (run proceeds with banner): missing units on any variable,
+DT too large (> T/4 of shortest delay), orphaned variable,
+unconnected stock.
+
+---
+
+## 10. Styling Rules
+
+- ALL colours, font sizes, spacing values come from src/ui/shared/tokens.js
+- NEVER hardcode a colour hex, font size, or spacing value in a component
+- NEVER use a CSS class for styling — inline styles only
+- tokens.js is the single source of truth — if a value is not in tokens.js,
+  add it there first, then use the token
+
+SD Studio colour tokens (add to tokens.js):
+```javascript
+// SD Studio primitives
+sdStock:    { border: '#1A5276', fill: '#D6EAF8' },
+sdFlow:     { border: '#1E8449', fill: '#D5F5E3' },
+sdAux:      { border: '#784212', fill: '#FDEBD0' },
+sdConstant: { border: '#555555', fill: '#F2F3F4' },
+sdTable:    { border: '#6C3483', fill: '#F5EEF8' },
+```
+
+---
+
+## 11. Environment Variables
+
+```
+VITE_SUPABASE_URL=         # Same project as DES Studio
+VITE_SUPABASE_ANON_KEY=    # Same project as DES Studio
+VITE_APP_NAME=SD Studio
+VITE_ENGINE_VERSION=0.1.0  # Incremented manually on engine changes; stored in run records
+```
+
+All env vars are read at build time via import.meta.env.
+Never use process.env in frontend code.
+
+---
+
+## 12. Common Commands
+
+```bash
+npm install          # Install dependencies
+npm run dev          # Start Vite dev server (localhost:5173)
+npm run build        # Production build to dist/
+npm run preview      # Preview production build
+npm test             # Run all Vitest tests
+npm run test:engine  # Run engine tests only (node environment)
+npm run test:ui      # Run UI tests only (jsdom environment)
+npm run bench        # Run benchmark register only
+```
+
+The benchmark register MUST be run and pass before any sprint is marked
+complete. Not just npm test — npm run bench specifically.
+
+---
+
+## 13. Do / Don't
+
+### ALWAYS DO
+- Read this file at the start of every session before writing any code
+- Run npm run bench after any change to src/engine/
+- Store model_snapshot verbatim in every run record — never a model_id reference
+- Use mulberry32 for all random sampling — never Math.random()
+- Use the same equations.js parser for both validation and engine evaluation
+- Add every new colour/spacing value to tokens.js before using it
+- Write a Vitest test for every new engine function before the function is used
+- Update docs/performance-envelope.md when benchmark results change
+- Update AGENTS.md at the end of every sprint with decisions made
+
+### NEVER DO
+- eval(), new Function(), or any dynamic code execution in src/engine/
+- Import React, DOM APIs, or Supabase from src/engine/
+- Call Supabase directly from a UI component (use src/db/models.js)
+- Use Math.random() anywhere in src/engine/
+- Hardcode colours, font sizes, or spacing values in components
+- Use a CSS framework or CSS classes for styling
+- Mark a sprint complete without running npm run bench
+- Modify the engine without updating docs/performance-envelope.md
+- Add a new variable type or equation function without a corresponding test
+- Use a foreign key to sd_models where model_snapshot is required
+
+---
+
+## 14. Shared Assets with DES Studio
+
+The following files are copied from DES Studio and kept in sync manually.
+When DES Studio updates these, the same update must be applied to SD Studio.
+
+- src/ui/shared/tokens.js (base tokens — SD extends, never replaces)
+- src/ui/shared/DistPicker.jsx (distribution picker — reused verbatim)
+- src/db/supabase.js (singleton client — identical)
+- src/llm/apiClient.js (LLM proxy call — identical)
+- Vitest configuration
+- .gitignore
+
+---
+
+## 15. ADR Register
+
+Architecture decisions are recorded in docs/decisions/ as markdown files
+named ADR-NNN-title.md. Before making any architectural decision not
+already covered by this file, check the ADR register first.
+If the decision is new, create an ADR before implementing.
+
+Format: Status, Context, Decision, Consequences.
+Same format as DES Studio ADRs.
+
