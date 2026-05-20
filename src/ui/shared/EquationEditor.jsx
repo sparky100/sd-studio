@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { parseEquation } from '../../engine/equations.js';
 import t from './tokens.js';
 
+const d = t.dark;
+
 export default function EquationEditor({ value, onChange, variableNames = new Set(), label, placeholder = 'Enter equation…', disabled = false }) {
   const [parseState, setParseState] = useState(null); // null | 'ok' | 'error'
   const [parseError, setParseError] = useState('');
@@ -20,10 +22,12 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
     return () => clearTimeout(debounceRef.current);
   }, [value, validate]);
 
-  const borderColor = parseState === 'ok' ? t.success : parseState === 'error' ? t.danger : t.surface.border;
+  const borderColor =
+    parseState === 'ok'    ? d.success :
+    parseState === 'error' ? d.danger  : d.inputBorder;
 
   return React.createElement('div', { style: { marginBottom: t.space.sm } },
-    label && React.createElement('label', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs } }, label),
+    label && React.createElement('label', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs, color: d.textMuted } }, label),
     React.createElement('div', { style: { position: 'relative' } },
       React.createElement('input', {
         type: 'text', value: value || '', disabled,
@@ -36,16 +40,18 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
           borderRadius: t.radius.md,
           fontSize: t.fontSize.base,
           fontFamily: t.fontMono,
-          background: disabled ? t.surface.hover : t.white,
+          background: disabled ? d.surfaceAlt : d.inputBg,
+          color: d.text,
+          outline: 'none',
         },
       }),
       parseState && React.createElement('span', {
-        style: { position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', fontSize: '14px' },
+        style: { position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', fontSize: '13px', color: parseState === 'ok' ? d.success : d.danger },
         'aria-hidden': 'true',
       }, parseState === 'ok' ? '✓' : '✗'),
     ),
     parseState === 'error' && React.createElement('p', {
-      role: 'alert', style: { margin: '4px 0 0', fontSize: t.fontSize.xs, color: t.danger },
+      role: 'alert', style: { margin: '4px 0 0', fontSize: t.fontSize.xs, color: d.danger },
     }, parseError),
   );
 }

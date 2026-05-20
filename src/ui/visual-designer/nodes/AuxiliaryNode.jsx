@@ -5,18 +5,19 @@ import t from '../../shared/tokens.js';
 export default function AuxiliaryNode({ data, selected }) {
   return React.createElement('div', {
     style: {
-      width: '80px', height: '80px', borderRadius: '50%',
-      border: `2px solid ${t.sdAux.border}`, background: t.sdAux.fill,
+      width: '84px', height: '84px', borderRadius: '50%',
+      border: `2px solid ${t.sdAux.border}`,
+      background: t.sdAux.fill,
       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-      textAlign: 'center', padding: '4px', boxSizing: 'border-box',
-      boxShadow: selected ? `0 0 0 3px ${t.sdAux.border}` : t.shadow.sm,
+      textAlign: 'center', padding: '6px', boxSizing: 'border-box',
+      boxShadow: selected ? `0 0 0 2px ${t.sdAux.border}, 0 0 12px ${t.sdAux.border}44` : 'none',
     },
   },
-    React.createElement(Handle, { type: 'target', position: Position.Left }),
-    React.createElement(Handle, { type: 'target', position: Position.Top }),
-    React.createElement('div', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium, color: '#784212' } }, data.name || 'Aux'),
-    data.units && React.createElement('div', { style: { fontSize: '9px', color: '#aaa' } }, data.units),
-    React.createElement(Handle, { type: 'source', position: Position.Right }),
-    React.createElement(Handle, { type: 'source', position: Position.Bottom }),
+    React.createElement(Handle, { type: 'target', position: Position.Left, style: { background: t.sdAux.border } }),
+    React.createElement(Handle, { type: 'target', position: Position.Top,  style: { background: t.sdAux.border } }),
+    React.createElement('div', { style: { fontSize: '9px', fontWeight: 'bold', letterSpacing: '0.08em', color: t.sdAux.text, textTransform: 'uppercase', marginBottom: '1px', opacity: 0.7 } }, 'AUX'),
+    React.createElement('div', { style: { fontSize: '11px', fontWeight: 600, color: t.dark.text, lineHeight: 1.2 } }, data.name || 'Aux'),
+    React.createElement(Handle, { type: 'source', position: Position.Right,  style: { background: t.sdAux.border } }),
+    React.createElement(Handle, { type: 'source', position: Position.Bottom, style: { background: t.sdAux.border } }),
   );
 }
