@@ -1,0 +1,141 @@
+import { describe, test, expect } from 'vitest';
+import { parseEquation, evaluateEquation, getReferencedVariables } from '../../src/engine/equations.js';
+import { createPrng } from '../../src/engine/distributions.js';
+
+describe('parseEquation', () => {
+  test("'2 + 3' with empty variableNames → ok:true, evaluates to 5", () => {
+    const r = parseEquation('2 + 3', new Set());
+    expect(r.ok).toBe(true);
+    expect(evaluateEquation(r.ast, {})).toBe(5);
+  });
+
+  test("'a * b' with variableNames={'a','b'} → ok:true", () => {
+    const r = parseEquation('a * b', new Set(['a', 'b']));
+    expect(r.ok).toBe(true);
+    expect(evaluateEquation(r.ast, { a: 3, b: 4 })).toBe(12);
+  });
+
+  test("'TIME * 0.1' with empty variableNames → ok:true (TIME always valid)", () => {
+    const r = parseEquation('TIME * 0.1', new Set());
+    expect(r.ok).toBe(true);
+    expect(evaluateEquation(r.ast, { TIME: 10 })).toBeCloseTo(1.0);
+  });
+
+  test("'MAX(a, b)' → ok:true", () => {
+    const r = parseEquation('MAX(a, b)', new Set(['a', 'b']));
+    expect(r.ok).toBe(true);
+    expect(evaluateEquation(r.ast, { a: 3, b: 7 })).toBe(7);
+  });
+
+  test("'IF_THEN_ELSE(1, 10, 20)' → ok:true, evaluates to 10", () => {
+    const r = parseEquation('IF_THEN_ELSE(1, 10, 20)', new Set());
+    expect(r.ok).toBe(true);
+    expect(evaluateEquation(r.ast, {})).toBe(10);
+  });
+
+  test("'IF_THEN_ELSE(0, 10, 20)' evaluates to 20", () => {
+    const r = parseEquation('IF_THEN_ELSE(0, 10, 20)', new Set());
+    expect(r.ok).toBe(true);
+    expect(evaluateEquation(r.ast, {})).toBe(20);
+  });
+
+  test("'STEP(5, 3)' with TIME=4 evaluates to 5", () => {
+    const r = parseEquation('STEP(5, 3)', new Set());
+    expect(r.ok).toBe(true);
+    expect(evaluateEquation(r.ast, { TIME: 4 })).toBe(5);
+  });
+
+  test("'STEP(5, 3)' with TIME=2 evaluates to 0", () => {
+    const r = parseEquation('STEP(5, 3)', new Set());
+    expect(r.ok).toBe(true);
+    expect(evaluateEquation(r.ast, { TIME: 2 })).toBe(0);
+  });
+
+  test("'UNKNOWN_VAR' with empty variableNames → ok:false, error mentions variable name", () => {
+    const r = parseEquation('UNKNOWN_VAR', new Set());
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/UNKNOWN_VAR/);
+  });
+
+  test("'UNKNOWN_FN(1)' → ok:false, error mentions function name", () => {
+    const r = parseEquation('UNKNOWN_FN(1)', new Set());
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/UNKNOWN_FN/);
+  });
+
+  test("'2 + * 3' → ok:false (syntax error)", () => {
+    const r = parseEquation('2 + * 3', new Set());
+    expect(r.ok).toBe(false);
+  });
+
+  test("'' (empty string) → ok:false", () => {
+    const r = parseEquation('', new Set());
+    expect(r.ok).toBe(false);
+  });
+
+  test("'(2 + 3' (unclosed paren) → ok:false", () => {
+    const r = parseEquation('(2 + 3', new Set());
+    expect(r.ok).toBe(false);
+  });
+
+  test("'DELAY1(x, 5)' → ok:true, evaluating returns __delayRef sentinel", () => {
+    const r = parseEquation('DELAY1(x, 5)', new Set(['x']));
+    expect(r.ok).toBe(true);
+    const result = evaluateEquation(r.ast, { x: 1 });
+    expect(result).toMatchObject({ __delayRef: true, fnName: 'DELAY1' });
+  });
+});
+
+describe('evaluateEquation', () => {
+  const p = (eq, vars = new Set()) => {
+    const r = parseEquation(eq, vars);
+    if (!r.ok) throw new Error(r.error);
+    return r.ast;
+  };
+
+  test('arithmetic: 2+3=5', () => expect(evaluateEquation(p('2+3'), {})).toBe(5));
+  test('arithmetic: 10/4=2.5', () => expect(evaluateEquation(p('10/4'), {})).toBe(2.5));
+  test('arithmetic: 2^3=8', () => expect(evaluateEquation(p('2^3'), {})).toBe(8));
+  test('unary minus: -5', () => expect(evaluateEquation(p('-5'), {})).toBe(-5));
+  test('variable lookup: a*b = 12', () => expect(evaluateEquation(p('a*b', new Set(['a','b'])), { a:3, b:4 })).toBe(12));
+  test('MAX(3,7) = 7', () => expect(evaluateEquation(p('MAX(3,7)'), {})).toBe(7));
+  test('MIN(3,7) = 3', () => expect(evaluateEquation(p('MIN(3,7)'), {})).toBe(3));
+  test('ABS(-4) = 4', () => expect(evaluateEquation(p('ABS(-4)'), {})).toBe(4));
+  test('IF_THEN_ELSE(1, 10, 20) = 10', () => expect(evaluateEquation(p('IF_THEN_ELSE(1,10,20)'), {})).toBe(10));
+  test('IF_THEN_ELSE(0, 10, 20) = 20', () => expect(evaluateEquation(p('IF_THEN_ELSE(0,10,20)'), {})).toBe(20));
+  test('RAMP(2, 5) with TIME=8 → 6', () => expect(evaluateEquation(p('RAMP(2,5)'), { TIME: 8 })).toBeCloseTo(6));
+  test('RAMP(2, 5) with TIME=3 → 0', () => expect(evaluateEquation(p('RAMP(2,5)'), { TIME: 3 })).toBe(0));
+  test('PULSE(10, 5, 2) with TIME=6 → 10', () => expect(evaluateEquation(p('PULSE(10,5,2)'), { TIME: 6 })).toBe(10));
+  test('PULSE(10, 5, 2) with TIME=7.1 → 0', () => expect(evaluateEquation(p('PULSE(10,5,2)'), { TIME: 7.1 })).toBe(0));
+
+  test('NORMAL without rng returns mean', () => {
+    const r = parseEquation('NORMAL(5, 1)', new Set());
+    expect(r.ok).toBe(true);
+    expect(evaluateEquation(r.ast, {}, null)).toBe(5);
+  });
+
+  test('NORMAL with rng returns a number', () => {
+    const rng = createPrng(42);
+    const r = parseEquation('NORMAL(0, 1)', new Set());
+    expect(r.ok).toBe(true);
+    const v = evaluateEquation(r.ast, {}, rng);
+    expect(typeof v).toBe('number');
+  });
+});
+
+describe('getReferencedVariables', () => {
+  test('returns all variable names in equation', () => {
+    const r = parseEquation('a + b * c', new Set(['a','b','c']));
+    const refs = getReferencedVariables(r.ast);
+    expect(refs.has('a')).toBe(true);
+    expect(refs.has('b')).toBe(true);
+    expect(refs.has('c')).toBe(true);
+  });
+
+  test('does not include function names', () => {
+    const r = parseEquation('MAX(a, 5)', new Set(['a']));
+    const refs = getReferencedVariables(r.ast);
+    expect(refs.has('MAX')).toBe(false);
+    expect(refs.has('a')).toBe(true);
+  });
+});

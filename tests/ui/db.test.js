@@ -1,0 +1,68 @@
+import { describe, test, expect, vi, beforeEach } from 'vitest';
+
+// Mock the Supabase client
+vi.mock('../../src/db/supabase.js', () => ({
+  supabase: {
+    from: vi.fn(() => ({
+      select: vi.fn().mockReturnThis(),
+      insert: vi.fn().mockReturnThis(),
+      update: vi.fn().mockReturnThis(),
+      delete: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: null, error: null }),
+    })),
+  },
+}));
+
+import { getModels, createModel, getRuns } from '../../src/db/models.js';
+import { supabase } from '../../src/db/supabase.js';
+
+describe('DB layer', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  test('getModels calls from sd_models with correct filter and order', async () => {
+    const mockChain = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockResolvedValue({ data: [], error: null }),
+    };
+    supabase.from.mockReturnValue(mockChain);
+    await getModels('user-123');
+    expect(supabase.from).toHaveBeenCalledWith('sd_models');
+    expect(mockChain.eq).toHaveBeenCalledWith('user_id', 'user-123');
+    expect(mockChain.order).toHaveBeenCalledWith('updated_at', { ascending: false });
+  });
+
+  test('createModel inserts with correct empty model_json structure', async () => {
+    const mockChain = {
+      insert: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: { id: 'new-id' }, error: null }),
+    };
+    supabase.from.mockReturnValue(mockChain);
+    await createModel('u1', 'Test', '');
+    expect(supabase.from).toHaveBeenCalledWith('sd_models');
+    const insertArg = mockChain.insert.mock.calls[0][0];
+    expect(insertArg.model_json).toHaveProperty('stocks');
+    expect(insertArg.model_json).toHaveProperty('flows');
+    expect(insertArg.model_json).toHaveProperty('experimentDefaults');
+    expect(insertArg.model_json.experimentDefaults).toHaveProperty('stopTime');
+    expect(insertArg.model_json.experimentDefaults).toHaveProperty('integrationMethod');
+  });
+
+  test('getRuns does NOT select results or model_snapshot', async () => {
+    const mockChain = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue({ data: [], error: null }),
+    };
+    supabase.from.mockReturnValue(mockChain);
+    await getRuns('model-id');
+    const selectArg = mockChain.select.mock.calls[0][0];
+    expect(selectArg).not.toMatch(/\bresults\b/);
+    expect(selectArg).not.toMatch(/model_snapshot/);
+  });
+});

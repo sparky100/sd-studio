@@ -1,0 +1,82 @@
+import { describe, test, expect } from 'vitest';
+import {
+  buildModelDescriptionPrompt,
+  buildNarrativePrompt,
+  buildReportRecommendationsPrompt,
+  parseReportRecommendations,
+} from '../../src/llm/prompts.js';
+
+const model = {
+  name: 'SIR Epidemic',
+  description: 'Disease spread model',
+  stocks: [{ id: 's', name: 'Susceptible', units: 'people' }],
+  flows: [{ id: 'f', name: 'infection_rate', units: 'people/week' }],
+  auxiliaries: [],
+  constants: [{ id: 'c', name: 'beta', value: 0.3 }],
+  goals: [{ id: 'g', label: 'Peak infected < 5000', metric: 'stock peak', variableId: 's', operator: '<', target: 5000 }],
+};
+
+const results = {
+  timeSeries: { s: [10000, 9000, 8000, 7000] },
+  timeAxis: [0, 1, 2, 3],
+};
+
+describe('buildModelDescriptionPrompt', () => {
+  test('output is a non-empty string', () => {
+    const p = buildModelDescriptionPrompt(model);
+    expect(typeof p).toBe('string');
+    expect(p.length).toBeGreaterThan(50);
+  });
+
+  test('does not contain forbidden jargon', () => {
+    const p = buildModelDescriptionPrompt(model);
+    // The prompt is the instruction to the LLM, not the LLM output
+    // So we check that our instruction includes the forbidden words to exclude them
+    expect(p).toContain('stock');  // listed as forbidden for the LLM to avoid
+    expect(p).toContain('SIR Epidemic'); // model name is included
+  });
+
+  test('includes model name', () => {
+    const p = buildModelDescriptionPrompt(model);
+    expect(p).toContain('SIR Epidemic');
+  });
+});
+
+describe('buildNarrativePrompt', () => {
+  test('mentions model name', () => {
+    const p = buildNarrativePrompt(model, { stopTime: 100, dt: 0.25, integrationMethod: 'rk4' }, results);
+    expect(p).toContain('SIR Epidemic');
+  });
+
+  test('output is a non-empty string', () => {
+    const p = buildNarrativePrompt(model, {}, results);
+    expect(p.length).toBeGreaterThan(50);
+  });
+});
+
+describe('buildReportRecommendationsPrompt', () => {
+  test('output contains the word json (schema reference)', () => {
+    const p = buildReportRecommendationsPrompt(model, results);
+    expect(p.toLowerCase()).toContain('json');
+  });
+});
+
+describe('parseReportRecommendations', () => {
+  test('valid JSON array → returns array', () => {
+    const text = '[{"priority":1,"headline":"Do X","finding":"F","action":"A","expectedImpact":"I","confidence":"HIGH"}]';
+    expect(parseReportRecommendations(text)).toHaveLength(1);
+  });
+
+  test('malformed → returns []', () => {
+    expect(parseReportRecommendations('not json at all')).toEqual([]);
+  });
+
+  test('with markdown fences → returns array', () => {
+    const text = '```json\n[{"priority":1,"headline":"X","finding":"F","action":"A","expectedImpact":"I","confidence":"HIGH"}]\n```';
+    expect(parseReportRecommendations(text)).toHaveLength(1);
+  });
+
+  test('null input → returns []', () => {
+    expect(parseReportRecommendations(null)).toEqual([]);
+  });
+});

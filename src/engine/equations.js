@@ -1,0 +1,288 @@
+// Recursive-descent equation parser and evaluator.
+// NO eval(), NO new Function() — ever.
+// One parser for both validation (validateModel) and evaluation (integrator).
+//
+// Exports:
+//   parseEquation(expression, variableNames) → { ok: true, ast } | { ok: false, error }
+//   evaluateEquation(ast, scope, rng) → number
+//   getReferencedVariables(ast) → Set<string>
+//   getDelayTimeConstants(ast) → number[]
+
+// ── Token types ───────────────────────────────────────────────────────────────
+const TT = {
+  NUM: 'NUM', IDENT: 'IDENT',
+  PLUS: '+', MINUS: '-', STAR: '*', SLASH: '/', CARET: '^',
+  LPAREN: '(', RPAREN: ')', COMMA: ',', EOF: 'EOF',
+};
+
+// ── Tokeniser ─────────────────────────────────────────────────────────────────
+function tokenise(src) {
+  const tokens = [];
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    if (' \t\r\n'.includes(c)) { i++; continue; }
+
+    if ((c >= '0' && c <= '9') || c === '.') {
+      let s = '';
+      while (i < src.length && ((src[i] >= '0' && src[i] <= '9') || src[i] === '.')) s += src[i++];
+      const v = parseFloat(s);
+      if (isNaN(v)) throw new Error(`Invalid number: '${s}'`);
+      tokens.push({ type: TT.NUM, value: v });
+      continue;
+    }
+
+    if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c === '_') {
+      let s = '';
+      while (i < src.length && (
+        (src[i] >= 'A' && src[i] <= 'Z') || (src[i] >= 'a' && src[i] <= 'z') ||
+        (src[i] >= '0' && src[i] <= '9') || src[i] === '_'
+      )) s += src[i++];
+      tokens.push({ type: TT.IDENT, value: s });
+      continue;
+    }
+
+    if ('+-*/^(),'.includes(c)) {
+      tokens.push({ type: c, value: c });
+      i++;
+      continue;
+    }
+
+    throw new Error(`Unknown character '${c}' at position ${i}`);
+  }
+  tokens.push({ type: TT.EOF, value: '' });
+  return tokens;
+}
+
+// ── Built-in functions ────────────────────────────────────────────────────────
+const DELAY_FNS = new Set(['DELAY1', 'DELAY3', 'SMOOTH', 'DELAY_FIXED']);
+const BUILTIN_FNS = new Set([
+  'MAX', 'MIN', 'ABS', 'IF_THEN_ELSE',
+  'STEP', 'RAMP', 'PULSE',
+  'NORMAL', 'UNIFORM',
+  'DELAY1', 'DELAY3', 'SMOOTH', 'DELAY_FIXED',
+]);
+
+// ── Parser ────────────────────────────────────────────────────────────────────
+function createParser(tokens, variableNames) {
+  let pos = 0;
+
+  const peek  = () => tokens[pos];
+  const next  = () => tokens[pos++];
+
+  function expect(type) {
+    const t = next();
+    if (t.type !== type) throw new Error(`Expected '${type}' but got '${t.value || t.type}'`);
+    return t;
+  }
+
+  // expression = term { ('+' | '-') term }
+  function parseExpression() {
+    let left = parseTerm();
+    while (peek().type === TT.PLUS || peek().type === TT.MINUS) {
+      const op = next().value;
+      left = { type: 'BinOp', op, left, right: parseTerm() };
+    }
+    return left;
+  }
+
+  // term = factor { ('*' | '/') factor }
+  function parseTerm() {
+    let left = parsePower();
+    while (peek().type === TT.STAR || peek().type === TT.SLASH) {
+      const op = next().value;
+      left = { type: 'BinOp', op, left, right: parsePower() };
+    }
+    return left;
+  }
+
+  // power = base { '^' power }  (right-associative)
+  function parsePower() {
+    const base = parseUnary();
+    if (peek().type === TT.CARET) {
+      next();
+      return { type: 'BinOp', op: '^', left: base, right: parsePower() };
+    }
+    return base;
+  }
+
+  // unary = '-' unary | base
+  function parseUnary() {
+    if (peek().type === TT.MINUS) {
+      next();
+      return { type: 'Unary', op: '-', operand: parseUnary() };
+    }
+    return parseBase();
+  }
+
+  // base = number | '(' expr ')' | ident [ '(' arglist ')' ]
+  function parseBase() {
+    const t = peek();
+
+    if (t.type === TT.NUM) {
+      next();
+      return { type: 'Num', value: t.value };
+    }
+
+    if (t.type === TT.LPAREN) {
+      next();
+      const expr = parseExpression();
+      expect(TT.RPAREN);
+      return expr;
+    }
+
+    if (t.type === TT.IDENT) {
+      next();
+      const name = t.value;
+
+      if (peek().type === TT.LPAREN) {
+        // Function call
+        if (!BUILTIN_FNS.has(name)) throw new Error(`Unknown function '${name}'`);
+        next(); // consume '('
+        const args = [];
+        if (peek().type !== TT.RPAREN) {
+          args.push(parseExpression());
+          while (peek().type === TT.COMMA) { next(); args.push(parseExpression()); }
+        }
+        expect(TT.RPAREN);
+        return { type: 'Call', name, args };
+      }
+
+      // Variable or TIME
+      if (name !== 'TIME' && !variableNames.has(name)) {
+        throw new Error(`Unknown variable '${name}'`);
+      }
+      return { type: 'Var', name };
+    }
+
+    throw new Error(`Unexpected token '${t.value || t.type}'`);
+  }
+
+  return { parseExpression, getPos: () => pos };
+}
+
+// ── Public: parseEquation ─────────────────────────────────────────────────────
+export function parseEquation(expression, variableNames = new Set()) {
+  if (typeof expression !== 'string' || expression.trim() === '') {
+    return { ok: false, error: 'Equation is empty' };
+  }
+  try {
+    const tokens = tokenise(expression.trim());
+    const parser = createParser(tokens, variableNames);
+    const ast = parser.parseExpression();
+    const pos = parser.getPos();
+    if (tokens[pos].type !== TT.EOF) {
+      throw new Error(`Unexpected token '${tokens[pos].value}' after expression`);
+    }
+    return { ok: true, ast };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+}
+
+// ── stochastic samplers (inlined to avoid circular deps) ──────────────────────
+function sampleNormalInline(mean, sd, rng) {
+  if (sd <= 0) return mean;
+  let u1;
+  do { u1 = rng(); } while (u1 === 0);
+  const u2 = rng();
+  const z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+  return mean + sd * z;
+}
+
+function sampleUniformInline(min, max, rng) {
+  if (min >= max) throw new Error(`UNIFORM: min (${min}) must be < max (${max})`);
+  return min + rng() * (max - min);
+}
+
+// ── Public: evaluateEquation ──────────────────────────────────────────────────
+export function evaluateEquation(ast, scope = {}, rng = null) {
+  return evalNode(ast, scope, rng);
+}
+
+function evalNode(node, scope, rng) {
+  switch (node.type) {
+    case 'Num':
+      return node.value;
+
+    case 'Var': {
+      const v = scope[node.name];
+      if (v === undefined) throw new Error(`Variable '${node.name}' not found in scope`);
+      return Number(v);
+    }
+
+    case 'Unary':
+      return -evalNode(node.operand, scope, rng);
+
+    case 'BinOp': {
+      const l = evalNode(node.left, scope, rng);
+      const r = evalNode(node.right, scope, rng);
+      switch (node.op) {
+        case '+': return l + r;
+        case '-': return l - r;
+        case '*': return l * r;
+        case '/': if (r === 0) throw new Error('Division by zero'); return l / r;
+        case '^': return Math.pow(l, r);
+        default: throw new Error(`Unknown operator '${node.op}'`);
+      }
+    }
+
+    case 'Call': {
+      const { name, args } = node;
+      if (DELAY_FNS.has(name)) {
+        // Return sentinel — integrator routes to delay registry
+        const evArgs = args.map(a => { try { return evalNode(a, scope, rng); } catch (_) { return 0; } });
+        return { __delayRef: true, fnName: name, args: evArgs };
+      }
+      const a = args.map(arg => evalNode(arg, scope, rng));
+      const TIME = scope.TIME ?? 0;
+      switch (name) {
+        case 'MAX': return Math.max(a[0], a[1]);
+        case 'MIN': return Math.min(a[0], a[1]);
+        case 'ABS': return Math.abs(a[0]);
+        case 'IF_THEN_ELSE': return a[0] !== 0 ? a[1] : a[2];
+        case 'STEP': return TIME >= a[1] ? a[0] : 0;
+        case 'RAMP': return TIME >= a[1] ? a[0] * (TIME - a[1]) : 0;
+        case 'PULSE': return (TIME >= a[1] && TIME < a[1] + a[2]) ? a[0] : 0;
+        case 'NORMAL': return rng ? sampleNormalInline(a[0], a[1], rng) : a[0];
+        case 'UNIFORM': return rng ? sampleUniformInline(a[0], a[1], rng) : (a[0] + a[1]) / 2;
+        default: throw new Error(`Unknown function '${name}'`);
+      }
+    }
+
+    default:
+      throw new Error(`Unknown AST node type '${node.type}'`);
+  }
+}
+
+// ── Helper: variable names referenced in an AST ───────────────────────────────
+export function getReferencedVariables(ast) {
+  const refs = new Set();
+  function walk(node) {
+    if (!node) return;
+    if (node.type === 'Var') refs.add(node.name);
+    if (node.left) walk(node.left);
+    if (node.right) walk(node.right);
+    if (node.operand) walk(node.operand);
+    if (node.args) node.args.forEach(walk);
+  }
+  walk(ast);
+  return refs;
+}
+
+// ── Helper: delay time constants (numeric literals as second arg) ──────────────
+export function getDelayTimeConstants(ast) {
+  const constants = [];
+  function walk(node) {
+    if (!node) return;
+    if (node.type === 'Call' && DELAY_FNS.has(node.name) && node.args[1]?.type === 'Num') {
+      constants.push(node.args[1].value);
+    }
+    if (node.left) walk(node.left);
+    if (node.right) walk(node.right);
+    if (node.operand) walk(node.operand);
+    if (node.args) node.args.forEach(walk);
+  }
+  walk(ast);
+  return constants;
+}

@@ -1,0 +1,148 @@
+import React, { useState } from 'react';
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import { useSimulation } from './useSimulation.js';
+import ValidationPanel from '../shared/ValidationPanel.jsx';
+import { createRun } from '../../db/models.js';
+import t from '../shared/tokens.js';
+
+const ENGINE_VERSION = typeof import.meta !== 'undefined' && import.meta.env
+  ? (import.meta.env.VITE_ENGINE_VERSION || '0.1.0')
+  : '0.1.0';
+
+function lineStyle(id, model) {
+  if ((model.stocks || []).find(s => s.id === id)) return { strokeWidth: 2, strokeDasharray: undefined };
+  if ((model.flows || []).find(f => f.id === id)) return { strokeWidth: 1.5, strokeDasharray: '5 3' };
+  return { strokeWidth: 1.5, strokeDasharray: '2 2' };
+}
+
+function buildChartData(result) {
+  if (!result || !result.timeAxis) return [];
+  return result.timeAxis.map((t, i) => {
+    const row = { time: Math.round(t * 1000) / 1000 };
+    for (const [id, vals] of Object.entries(result.timeSeries)) {
+      row[id] = typeof vals[i] === 'number' ? Math.round(vals[i] * 10000) / 10000 : null;
+    }
+    return row;
+  });
+}
+
+function getVariableName(id, model) {
+  const all = [...(model.stocks||[]), ...(model.flows||[]), ...(model.auxiliaries||[])];
+  return all.find(v => v.id === id)?.name || id;
+}
+
+export default function ExecutePanel({ model, validationErrors = [], userId }) {
+  const { run, cancel, status, result, error } = useSimulation();
+  const [resolvedSeed, setResolvedSeed] = useState(null);
+  const [snapshotRef, setSnapshotRef] = useState(null);
+
+  async function handleRun() {
+    const ed = model.experimentDefaults || {};
+    const seed = ed.seed !== null && ed.seed !== undefined
+      ? ed.seed
+      : Math.floor(Math.random() * 2147483647);
+    setResolvedSeed(seed);
+
+    const snapshot = JSON.parse(JSON.stringify(model));
+    setSnapshotRef(snapshot);
+
+    const config = {
+      stopTime: ed.stopTime || 100,
+      dt: ed.dt || 0.25,
+      integrationMethod: ed.integrationMethod || 'rk4',
+      warmupPeriod: ed.warmupPeriod || 0,
+      seed,
+      stochasticTerms: !!ed.stochasticTerms,
+      outputVariables: ed.outputVariables || [],
+    };
+
+    run(snapshot, config);
+  }
+
+  // Write run record when complete
+  React.useEffect(() => {
+    if (status === 'complete' && result && snapshotRef && userId) {
+      const ed = snapshotRef.experimentDefaults || {};
+      const runLabel = `${snapshotRef.name || 'Model'} — ${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} — ${resolvedSeed}`;
+      const runRecord = {
+        model_id: snapshotRef.id,
+        user_id: userId,
+        model_snapshot: snapshotRef,
+        engine_version: ENGINE_VERSION,
+        prng_algorithm: 'mulberry32',
+        base_seed: resolvedSeed,
+        experiment_config: {
+          stopTime: ed.stopTime,
+          dt: ed.dt,
+          integrationMethod: ed.integrationMethod,
+          warmupPeriod: ed.warmupPeriod,
+          stochasticTerms: ed.stochasticTerms,
+          outputVariables: ed.outputVariables || [],
+        },
+        results: result,
+        run_label: runLabel,
+        notes: '',
+      };
+      createRun(runRecord).then(({ error: err }) => {
+        if (err) console.error('Failed to write run record:', err);
+      });
+    }
+  }, [status]);
+
+  const chartData = buildChartData(result);
+  const outputIds = result ? Object.keys(result.timeSeries) : [];
+  const hasData = chartData.length > 0 && outputIds.length > 0;
+
+  return React.createElement('div', { style: { padding: t.space.lg, fontFamily: t.fontFamily } },
+    // Controls
+    React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: t.space.lg, marginBottom: t.space.lg } },
+      React.createElement('button', {
+        onClick: status === 'running' ? cancel : handleRun,
+        disabled: validationErrors.length > 0 && status !== 'running',
+        title: validationErrors.length > 0 ? 'Fix validation errors before running.' : undefined,
+        style: {
+          padding: '9px 20px', background: status === 'running' ? t.danger : t.navy,
+          color: t.white, border: 'none', borderRadius: t.radius.md, cursor: 'pointer',
+          fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.base,
+          opacity: validationErrors.length > 0 && status !== 'running' ? 0.5 : 1,
+        },
+      }, status === 'running' ? '⏹ Running…' : '▶ Run'),
+      React.createElement(ValidationPanel, { errors: validationErrors, warnings: [], compact: true }),
+      resolvedSeed !== null && React.createElement('span', { style: { fontSize: t.fontSize.xs, color: '#888' } }, `Seed: ${resolvedSeed}`),
+    ),
+
+    // Error banner
+    status === 'error' && React.createElement('div', {
+      role: 'alert', style: { background: '#FDEDEC', border: `1px solid ${t.danger}`, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.lg, fontSize: t.fontSize.sm, color: t.danger },
+    }, `Simulation error: ${error}`),
+
+    // Chart
+    status === 'complete' && React.createElement('div', null,
+      !hasData
+        ? React.createElement('p', { style: { color: '#999', fontSize: t.fontSize.sm } },
+          'No output variables declared. Go to Experiment tab and declare at least one output.')
+        : React.createElement(ResponsiveContainer, { width: '100%', height: 320 },
+          React.createElement(LineChart, { data: chartData, margin: { top: 5, right: 20, bottom: 5, left: 0 } },
+            React.createElement(CartesianGrid, { strokeDasharray: '3 3', stroke: '#eee' }),
+            React.createElement(XAxis, { dataKey: 'time', tick: { fontSize: 11 }, label: { value: 'Time', position: 'insideBottomRight', offset: -5, fontSize: 11 } }),
+            React.createElement(YAxis, { tick: { fontSize: 11 } }),
+            React.createElement(Tooltip, { contentStyle: { fontSize: '12px' } }),
+            React.createElement(Legend, { wrapperStyle: { fontSize: '12px' } }),
+            ...outputIds.map((id, i) => {
+              const style = lineStyle(id, model);
+              return React.createElement(Line, {
+                key: id, type: 'monotone', dataKey: id,
+                name: getVariableName(id, model),
+                stroke: t.chartColors[i % t.chartColors.length],
+                strokeWidth: style.strokeWidth,
+                strokeDasharray: style.strokeDasharray,
+                dot: false,
+              });
+            }),
+          ),
+        ),
+      result && React.createElement('p', { style: { fontSize: t.fontSize.xs, color: '#999', marginTop: t.space.sm } },
+        `${result.meta?.integrationMethod?.toUpperCase()} · DT=${result.meta?.dt} · ${result.meta?.stepsRecorded} steps · Seed: ${result.meta?.seed} · ${result.meta?.wallClockMs}ms`),
+    ),
+  );
+}

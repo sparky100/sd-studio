@@ -1,0 +1,132 @@
+// Five canonical reference models — all pass validateModel() with zero errors.
+// Bass and Predator-Prey match benchmark parameters exactly.
+
+export const referenceModels = [
+  {
+    id: 'ref-sir-epidemic',
+    name: 'SIR Epidemic',
+    description: 'Classic SIR (Susceptible-Infected-Recovered) epidemic model on a homogeneous population. Models disease spread through contact between susceptible and infected individuals.',
+    stocks: [
+      { id: 'susceptible', name: 'Susceptible', units: 'people', initialEquation: '10000', nonNegative: true, description: 'People who can be infected' },
+      { id: 'infected', name: 'Infected', units: 'people', initialEquation: '100', nonNegative: true, description: 'People currently infected' },
+      { id: 'recovered', name: 'Recovered', units: 'people', initialEquation: '0', nonNegative: true, description: 'People who have recovered and are immune' },
+    ],
+    flows: [
+      { id: 'infection_rate', name: 'infection_rate', units: 'people/week', equation: 'beta * Susceptible * Infected / total_population', sourceStockId: 'susceptible', destStockId: 'infected', biflow: false },
+      { id: 'recovery_rate', name: 'recovery_rate', units: 'people/week', equation: 'gamma * Infected', sourceStockId: 'infected', destStockId: 'recovered', biflow: false },
+    ],
+    auxiliaries: [
+      { id: 'total_population', name: 'total_population', units: 'people', equation: 'Susceptible + Infected + Recovered', description: 'Total population (constant)' },
+    ],
+    constants: [
+      { id: 'beta', name: 'beta', units: '1/week', value: 0.3, min: 0, max: 1, description: 'Transmission rate' },
+      { id: 'gamma', name: 'gamma', units: '1/week', value: 0.1, min: 0, max: 1, description: 'Recovery rate' },
+    ],
+    tableFunctions: [], causalLinks: [], goals: [
+      { id: 'goal-peak', label: 'Peak infected < 5000', metric: 'stock peak', variableId: 'infected', operator: '<', target: 5000 },
+    ],
+    graph: { nodes: {}, edges: [] },
+    experimentDefaults: { stopTime: 100, dt: 0.1, integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['susceptible', 'infected', 'recovered'] },
+  },
+
+  {
+    id: 'ref-bass-diffusion',
+    name: 'Bass Diffusion',
+    description: 'Bass (1969) model of new product adoption. Captures both innovation (word of mass media) and imitation (word of mouth) adoption processes, producing the classic S-curve adoption pattern.',
+    stocks: [
+      { id: 'adopters', name: 'adopters', units: 'people', initialEquation: '0', nonNegative: true, description: 'Cumulative adopters' },
+      { id: 'non_adopters', name: 'non_adopters', units: 'people', initialEquation: '10000', nonNegative: true, description: 'Potential adopters remaining' },
+    ],
+    flows: [
+      { id: 'adoptionRate', name: 'adoptionRate', units: 'people/period', equation: '(p + q * adopters / MSize) * non_adopters', sourceStockId: 'non_adopters', destStockId: 'adopters', biflow: false },
+    ],
+    auxiliaries: [],
+    constants: [
+      { id: 'p', name: 'p', units: '1/period', value: 0.03, min: 0, max: 0.1, description: 'Innovation coefficient' },
+      { id: 'q', name: 'q', units: '1/period', value: 0.38, min: 0, max: 1, description: 'Imitation coefficient' },
+      { id: 'MSize', name: 'MSize', units: 'people', value: 10000, min: 1000, max: 100000, description: 'Total market size' },
+    ],
+    tableFunctions: [], causalLinks: [], goals: [
+      { id: 'goal-sat', label: 'Saturation ≥95% by period 20', metric: 'stock final value', variableId: 'adopters', operator: '>=', target: 9500 },
+    ],
+    graph: { nodes: {}, edges: [] },
+    experimentDefaults: { stopTime: 30, dt: 0.1, integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['adopters', 'non_adopters', 'adoptionRate'] },
+  },
+
+  {
+    id: 'ref-predator-prey',
+    name: 'Predator-Prey (Lotka-Volterra)',
+    description: 'Classic Lotka-Volterra predator-prey dynamics. Demonstrates how interacting populations produce sustained oscillations — a reinforcing loop (prey growth) and a balancing loop (predation).',
+    stocks: [
+      { id: 'prey', name: 'prey', units: 'animals', initialEquation: '100', nonNegative: false, description: 'Prey population' },
+      { id: 'predator', name: 'predator', units: 'animals', initialEquation: '20', nonNegative: false, description: 'Predator population' },
+    ],
+    flows: [
+      { id: 'preyGrowth', name: 'preyGrowth', units: 'animals/time', equation: 'alpha * prey', sourceStockId: null, destStockId: 'prey', biflow: false },
+      { id: 'predation', name: 'predation', units: 'animals/time', equation: 'beta * prey * predator', sourceStockId: 'prey', destStockId: null, biflow: false },
+      { id: 'predatorGrowth', name: 'predatorGrowth', units: 'animals/time', equation: 'delta * prey * predator', sourceStockId: null, destStockId: 'predator', biflow: false },
+      { id: 'predatorDeath', name: 'predatorDeath', units: 'animals/time', equation: 'gamma * predator', sourceStockId: 'predator', destStockId: null, biflow: false },
+    ],
+    auxiliaries: [],
+    constants: [
+      { id: 'alpha', name: 'alpha', units: '1/time', value: 1.0 },
+      { id: 'beta', name: 'beta', units: '1/(animals*time)', value: 0.1 },
+      { id: 'delta', name: 'delta', units: '1/(animals*time)', value: 0.075 },
+      { id: 'gamma', name: 'gamma', units: '1/time', value: 1.5 },
+    ],
+    tableFunctions: [], causalLinks: [], goals: [],
+    graph: { nodes: {}, edges: [] },
+    experimentDefaults: { stopTime: 200, dt: 0.05, integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['prey', 'predator'] },
+  },
+
+  {
+    id: 'ref-inventory-oscillation',
+    name: 'Inventory Oscillation (Beer Game)',
+    description: 'Supply chain inventory model based on the Beer Game. Demonstrates how delays in ordering and supply chains cause oscillation and amplification of demand fluctuations (the bullwhip effect).',
+    stocks: [
+      { id: 'inventory', name: 'inventory', units: 'units', initialEquation: '100', nonNegative: true, description: 'Current stock level' },
+      { id: 'supply_line', name: 'supply_line', units: 'units', initialEquation: '50', nonNegative: true, description: 'Units on order, not yet received' },
+    ],
+    flows: [
+      { id: 'shipment_rate', name: 'shipment_rate', units: 'units/week', equation: 'MIN(inventory, supply_line / delivery_delay)', sourceStockId: 'inventory', destStockId: null, biflow: false },
+      { id: 'production', name: 'production', units: 'units/week', equation: 'MAX(0, expected_demand + (desired_inventory - inventory) / adjustment_time - supply_line / delivery_delay)', sourceStockId: null, destStockId: 'supply_line', biflow: false },
+      { id: 'receipts', name: 'receipts', units: 'units/week', equation: 'supply_line / delivery_delay', sourceStockId: 'supply_line', destStockId: 'inventory', biflow: false },
+    ],
+    auxiliaries: [
+      { id: 'expected_demand', name: 'expected_demand', units: 'units/week', equation: '10', description: 'Forecast demand rate' },
+    ],
+    constants: [
+      { id: 'desired_inventory', name: 'desired_inventory', units: 'units', value: 100 },
+      { id: 'adjustment_time', name: 'adjustment_time', units: 'weeks', value: 8 },
+      { id: 'delivery_delay', name: 'delivery_delay', units: 'weeks', value: 5 },
+    ],
+    tableFunctions: [], causalLinks: [], goals: [],
+    graph: { nodes: {}, edges: [] },
+    experimentDefaults: { stopTime: 80, dt: 0.25, integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['inventory', 'supply_line'] },
+  },
+
+  {
+    id: 'ref-workforce-supply',
+    name: 'Workforce Supply Chain',
+    description: 'Human resource pipeline model showing how hiring, training, and retirement flows affect workforce capacity over time. Illustrates the delay between hiring decisions and productive workforce capacity.',
+    stocks: [
+      { id: 'workforce', name: 'workforce', units: 'people', initialEquation: '1000', nonNegative: true, description: 'Experienced, productive employees' },
+      { id: 'trainees', name: 'trainees', units: 'people', initialEquation: '200', nonNegative: true, description: 'Employees in training' },
+    ],
+    flows: [
+      { id: 'hiring', name: 'hiring', units: 'people/year', equation: 'MAX(0, hiring_fraction * (desired_workforce - workforce))', sourceStockId: null, destStockId: 'trainees', biflow: false },
+      { id: 'graduation', name: 'graduation', units: 'people/year', equation: 'trainees / training_time', sourceStockId: 'trainees', destStockId: 'workforce', biflow: false },
+      { id: 'retirement', name: 'retirement', units: 'people/year', equation: 'retirement_rate * workforce', sourceStockId: 'workforce', destStockId: null, biflow: false },
+    ],
+    auxiliaries: [],
+    constants: [
+      { id: 'desired_workforce', name: 'desired_workforce', units: 'people', value: 1000 },
+      { id: 'hiring_fraction', name: 'hiring_fraction', units: '1/year', value: 0.1 },
+      { id: 'training_time', name: 'training_time', units: 'years', value: 2 },
+      { id: 'retirement_rate', name: 'retirement_rate', units: '1/year', value: 0.05 },
+    ],
+    tableFunctions: [], causalLinks: [], goals: [],
+    graph: { nodes: {}, edges: [] },
+    experimentDefaults: { stopTime: 50, dt: 0.5, integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['workforce', 'trainees'] },
+  },
+];

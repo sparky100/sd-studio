@@ -1,0 +1,142 @@
+// All prompt builder functions for SD Studio LLM calls.
+
+const SYSTEM_BASE = `You are an expert System Dynamics modeller. You are helping a practitioner using SD Studio, a browser-based modelling tool. Be precise, grounded in the data provided, and concise.`;
+
+function summariseResults(results) {
+  if (!results?.timeSeries) return 'No results.';
+  const parts = [];
+  for (const [id, vals] of Object.entries(results.timeSeries)) {
+    const min = Math.min(...vals), max = Math.max(...vals), final = vals.at(-1);
+    const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+    parts.push(`${id}: min=${min.toFixed(2)}, max=${max.toFixed(2)}, mean=${mean.toFixed(2)}, final=${final.toFixed(2)}`);
+  }
+  return parts.join('; ');
+}
+
+function modelSummary(model) {
+  return [
+    `Model: ${model.name}`,
+    `Stocks: ${(model.stocks||[]).map(s => `${s.name} (${s.units||'?'})`).join(', ')}`,
+    `Flows: ${(model.flows||[]).map(f => f.name).join(', ')}`,
+    `Auxiliaries: ${(model.auxiliaries||[]).map(a => a.name).join(', ')}`,
+    `Constants: ${(model.constants||[]).map(c => `${c.name}=${c.value}`).join(', ')}`,
+    `Goals: ${(model.goals||[]).map(g => `${g.label}: ${g.metric} ${g.operator} ${g.target}`).join('; ')}`,
+  ].join('\n');
+}
+
+export function buildModelDescriptionPrompt(model) {
+  return `${SYSTEM_BASE}
+
+Describe the following SD model in 120-180 words of plain English for a non-technical client audience. Do not use the words "stock", "flow", "auxiliary", "DT", "integration method", "variable", or "parameter". Describe what real-world system the model represents, what accumulates, what drives change, and what the key feedback mechanisms are.
+
+${modelSummary(model)}`;
+}
+
+export function buildNarrativePrompt(model, config, results) {
+  return `${SYSTEM_BASE}
+
+Interpret the following System Dynamics simulation results in 150-200 words. Identify the key dynamics: any oscillations, overshoot, equilibria, or S-curves. Reference specific variable names and time periods. Be grounded in the numbers. Do not speculate beyond the data.
+
+${modelSummary(model)}
+Stop time: ${config?.stopTime}, DT: ${config?.dt}, method: ${config?.integrationMethod}
+Results summary: ${summariseResults(results)}`;
+}
+
+export function buildLoopAnalysisPrompt(model, results) {
+  return `${SYSTEM_BASE}
+
+Analyse which feedback loops in this model are dominating at different phases of the simulation. For each detected loop, describe when it dominates and what behaviour it produces. Reference specific time periods and variable values.
+
+${modelSummary(model)}
+Results summary: ${summariseResults(results)}`;
+}
+
+export function buildSensitivityPrompt(model, results, sensitivityResults) {
+  const summary = sensitivityResults
+    ? `Parameter: ${sensitivityResults.parameterName}, range: ${sensitivityResults.min}–${sensitivityResults.max}, output: ${sensitivityResults.outputName}`
+    : 'No sensitivity results available.';
+  return `${SYSTEM_BASE}
+
+Explain the sensitivity of this model to parameter variation. For each parameter varied, describe the direction and magnitude of its effect on the key output. Identify which parameter has the largest effect.
+
+${modelSummary(model)}
+Sensitivity: ${summary}`;
+}
+
+export function buildComparisonPrompt(modelName, runA, runB) {
+  return `${SYSTEM_BASE}
+
+Compare these two simulation runs and identify the most meaningful differences. What changed in the system behaviour? What are the practical implications for the decision being modelled?
+
+Model: ${modelName}
+Run A (${runA.run_label}): ${summariseResults(runA.results)}
+Run B (${runB.run_label}): ${summariseResults(runB.results)}`;
+}
+
+export function buildResultsQueryPrompt(model, results, question) {
+  return `${SYSTEM_BASE}
+
+Answer the following question about this simulation run precisely and concisely. Reference specific numbers from the results.
+
+${modelSummary(model)}
+Results: ${summariseResults(results)}
+
+Question: ${question}`;
+}
+
+export function buildReportRecommendationsPrompt(model, results) {
+  return `${SYSTEM_BASE}
+
+Generate exactly 3 prioritised recommendations based on this simulation. Each recommendation must be grounded in the results data. Respond ONLY with a JSON array, no preamble, no markdown fences.
+
+Schema: [{"priority": 1, "headline": "≤10 words", "finding": "1-2 sentences with numbers", "action": "1-2 sentences, concrete", "expectedImpact": "1 sentence", "confidence": "HIGH|MEDIUM|LOW"}]
+
+confidence: HIGH if finding supported by clear trend, MEDIUM if directional but uncertain, LOW if inferred.
+
+${modelSummary(model)}
+Results: ${summariseResults(results)}`;
+}
+
+export function buildAIDesignerPrompt(userMessage, currentModel, conversationHistory = []) {
+  const schema = `{
+  name: string,
+  description: string,
+  stocks: [{id, name, units, initialEquation, nonNegative, description}],
+  flows: [{id, name, units, equation, sourceStockId, destStockId, biflow}],
+  auxiliaries: [{id, name, units, equation, description}],
+  constants: [{id, name, units, value, min, max, description}],
+  tableFunctions: [],
+  causalLinks: [{id, fromId, toId, polarity}],
+  goals: [],
+  graph: {nodes: {}, edges: []},
+  experimentDefaults: {stopTime, dt, integrationMethod, warmupPeriod, seed: null, stochasticTerms: false, outputVariables: []}
+}`;
+
+  const history = conversationHistory.map(m => `${m.role}: ${m.content}`).join('\n');
+
+  return `You are an SD Studio model generator. The user will describe a system in natural language. You must respond ONLY with a valid SD Studio model JSON matching the schema below. No preamble, no explanation, no markdown fences. If the user asks a question rather than requesting a model, respond with {"error":"Please describe the system you want to model."}.
+
+Required schema: ${schema}
+
+Rules:
+- All id fields must be unique strings (use descriptive names like "stock_prey")
+- All equations must use only variables defined in the model or TIME
+- Flow sourceStockId and destStockId must be valid stock ids or null
+- CausalLink fromId and toId must be valid variable ids
+- outputVariables in experimentDefaults must list all stock ids
+
+${history ? `Conversation so far:\n${history}\n\n` : ''}User: ${userMessage}`;
+}
+
+export function parseReportRecommendations(text) {
+  if (!text) return [];
+  try {
+    // Strip markdown fences if present
+    const clean = text.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    const parsed = JSON.parse(clean);
+    if (Array.isArray(parsed)) return parsed;
+    return [];
+  } catch (_) {
+    return [];
+  }
+}
