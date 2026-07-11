@@ -44,6 +44,8 @@ export default function App() {
     return React.createElement(ModelDetail, {
       modelId: currentModelId,
       userId: session.user.id,
+      userEmail: session.user.email,
+      onSignOut: () => supabase.auth.signOut(),
       onBackToLibrary: () => { setCurrentView('library'); setCurrentModelId(null); },
     });
   }

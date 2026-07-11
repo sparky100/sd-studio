@@ -7,6 +7,7 @@ import AIDesigner from './ai-designer/AIDesigner.jsx';
 import ExecutePanel from './execute/ExecutePanel.jsx';
 import HistoryPanel from './execute/HistoryPanel.jsx';
 import { useModelHistory } from './shared/useModelHistory.js';
+import TopBarActions from './shared/TopBarActions.jsx';
 import t from './shared/tokens.js';
 
 const d = t.dark;
@@ -24,7 +25,7 @@ function TopTab({ label, active, onClick }) {
   }, label);
 }
 
-export default function ModelDetail({ modelId, userId, onBackToLibrary }) {
+export default function ModelDetail({ modelId, userId, userEmail, onSignOut, onBackToLibrary }) {
   const [rawModel, setRawModel]     = useState(null);
   const [savedModel, setSavedModel] = useState(null);
   const [activeView, setActiveView] = useState('model');
@@ -159,6 +160,8 @@ export default function ModelDetail({ modelId, userId, onBackToLibrary }) {
           fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, whiteSpace: 'nowrap',
         },
       }, saving ? 'Saving…' : 'Save'),
+
+      React.createElement(TopBarActions, { userEmail, onSignOut }),
     ),
 
     // ── Authoring-mode sub-tabs (only in Design view) ──────────────────────
