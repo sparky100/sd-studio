@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { getModels, createModel, deleteModel } from '../../db/models.js';
 import t from '../shared/tokens.js';
+import TopBarActions from '../shared/TopBarActions.jsx';
 
 const d = t.dark;
 
@@ -100,13 +101,7 @@ export default function ModelLibrary({ userId, userEmail, onOpenModel, onSignOut
       style: { background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, padding: `${t.space.md} ${t.space.xl}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' },
     },
       React.createElement('span', { style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.xl, color: d.accent, letterSpacing: '-0.02em' } }, 'SD Studio'),
-      React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: t.space.lg } },
-        React.createElement('span', { style: { fontSize: t.fontSize.sm, color: d.textMuted } }, userEmail),
-        React.createElement('button', {
-          onClick: onSignOut,
-          style: { background: 'none', border: `1px solid ${d.borderLight}`, borderRadius: t.radius.md, padding: '5px 12px', cursor: 'pointer', fontSize: t.fontSize.sm, color: d.textMuted },
-        }, 'Sign out'),
-      ),
+      React.createElement(TopBarActions, { userEmail, onSignOut }),
     ),
 
     // Content

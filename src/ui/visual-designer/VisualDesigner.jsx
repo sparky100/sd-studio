@@ -7,6 +7,7 @@ import ConstantNode from './nodes/ConstantNode.jsx';
 import TableFunctionNode from './nodes/TableFunctionNode.jsx';
 import CausalLinkEdge from './edges/CausalLinkEdge.jsx';
 import InspectorPanel from './InspectorPanel.jsx';
+import ContextMenu from './ContextMenu.jsx';
 import { detectLoops } from '../../engine/loops.js';
 import t from '../shared/tokens.js';
 
@@ -20,6 +21,16 @@ const NODE_TYPES = {
   tableFunction: TableFunctionNode,
 };
 const EDGE_TYPES = { causalLink: CausalLinkEdge };
+
+const LIST_KEY = { stock: 'stocks', flow: 'flows', auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions' };
+
+const PALETTE_ITEMS = [
+  { kind: 'stock',         label: 'Add Stock',      icon: '▭',  color: t.sdStock.border },
+  { kind: 'flow',          label: 'Add Flow',       icon: '▶',  color: t.sdFlow.border },
+  { kind: 'auxiliary',     label: 'Add Auxiliary',  icon: '◯',  color: t.sdAux.border },
+  { kind: 'constant',      label: 'Add Constant',   icon: '⊙',  color: t.sdConstant.border },
+  { kind: 'tableFunction', label: 'Add Table',      icon: '📈', color: t.sdTable.border },
+];
 
 function autoPosition(kind, index) {
   const p = { stock: { y: 220, xBase: 100, xStep: 220 }, flow: { y: 220, xBase: 220, xStep: 220 }, auxiliary: { y: 420, xBase: 100, xStep: 180 }, constant: { y: 560, xBase: 100, xStep: 180 }, tableFunction: { y: 420, xBase: 300, xStep: 180 } }[kind] || { y: 300, xBase: 100, xStep: 180 };
@@ -70,25 +81,24 @@ function structureKey(model) {
 let _idCounter = 0;
 function uid(prefix) { return `${prefix}_${Date.now()}_${_idCounter++}`; }
 
-// ── Node palette button ────────────────────────────────────────────────────────
-function PaletteBtn({ label, color, onClick }) {
+// ── Floating node-palette button ──────────────────────────────────────────────
+function PaletteBtn({ label, icon, color, onClick }) {
   const [hov, setHov] = useState(false);
   return React.createElement('button', {
     onClick,
     onMouseEnter: () => setHov(true),
     onMouseLeave: () => setHov(false),
+    title: label,
+    'aria-label': label,
     style: {
-      display: 'block', width: '100%', padding: '8px 12px',
-      background: hov ? color + '22' : 'transparent',
-      border: `1px solid ${color}`,
+      width: '44px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+      background: hov ? color + '30' : color + '12',
+      border: `2px solid ${hov ? color : color + '35'}`,
       borderRadius: t.radius.md,
-      color: color, fontSize: t.fontSize.sm,
-      fontWeight: t.fontWeight.semibold,
-      cursor: 'pointer', textAlign: 'left',
-      marginBottom: t.space.xs,
-      transition: 'background 0.12s',
+      color, fontSize: '16px', fontWeight: t.fontWeight.semibold,
+      cursor: 'pointer', transition: 'all 0.12s',
     },
-  }, label);
+  }, icon);
 }
 
 export default function VisualDesigner({ model, onChange }) {
@@ -98,6 +108,9 @@ export default function VisualDesigner({ model, onChange }) {
   const [selectedId,   setSelectedId]   = useState(null);
   const [selectedType, setSelectedType] = useState(null);
   const [hoveredLoopId, setHoveredLoopId] = useState(null);
+  const [rfInstance, setRfInstance] = useState(null);
+  const [paneMenu, setPaneMenu] = useState(null); // { x, y, flowPos }
+  const [nodeMenu, setNodeMenu] = useState(null); // { x, y, nodeId, nodeType }
 
   // Sync with Forms Editor changes
   const sk = structureKey(model);
@@ -121,7 +134,7 @@ export default function VisualDesigner({ model, onChange }) {
   }
 
   const onNodeClick    = useCallback((_, node) => { setSelectedId(node.id); setSelectedType(getNodeType(node.id)); }, [model]);
-  const onPaneClick    = useCallback(() => { setSelectedId(null); setSelectedType(null); }, []);
+  const onPaneClick    = useCallback(() => { setSelectedId(null); setSelectedType(null); setPaneMenu(null); setNodeMenu(null); }, []);
   const onNodeDragStop = useCallback((_, node) => {
     onChange({ ...model, graph: { ...(model.graph || {}), nodes: { ...(model.graph?.nodes || {}), [node.id]: { x: node.position.x, y: node.position.y } } } });
   }, [model, onChange]);
@@ -157,11 +170,12 @@ export default function VisualDesigner({ model, onChange }) {
     onChange({ ...model, causalLinks: (model.causalLinks || []).map(l => l.id === linkId ? { ...l, polarity: newPolarity } : l) });
   }
 
-  // ── Add from palette ──────────────────────────────────────────────────────
-  function addNode(kind) {
-    const existing = (model[kind === 'stock' ? 'stocks' : kind === 'flow' ? 'flows' : kind === 'auxiliary' ? 'auxiliaries' : kind === 'constant' ? 'constants' : 'tableFunctions'] || []);
+  // ── Add from palette / context menu ───────────────────────────────────────
+  function addNode(kind, posOverride) {
+    const listKey = LIST_KEY[kind];
+    const existing = model[listKey] || [];
     const n = existing.length;
-    const pos = autoPosition(kind, n);
+    const pos = posOverride || autoPosition(kind, n);
     const id  = uid(kind[0]);
     let updated = { ...model };
     if (kind === 'stock')         updated.stocks         = [...(model.stocks        || []), { id, name: `Stock ${n + 1}`,         units: '', initialEquation: '0', nonNegative: false, description: '' }];
@@ -176,24 +190,68 @@ export default function VisualDesigner({ model, onChange }) {
     setTimeout(() => { setSelectedId(id); setSelectedType(kind); }, 50);
   }
 
+  function duplicateNode(id, kind) {
+    const listKey = LIST_KEY[kind];
+    const item = (model[listKey] || []).find(x => x.id === id);
+    if (!item) return;
+    const newId = uid(kind[0]);
+    const clone = { ...item, id: newId, name: `${item.name} copy` };
+    const origPos = model.graph?.nodes?.[id] || autoPosition(kind, (model[listKey] || []).length);
+    const newPos = { x: origPos.x + 30, y: origPos.y + 30 };
+    let updated = { ...model, [listKey]: [...(model[listKey] || []), clone] };
+    updated.graph = { ...(updated.graph || {}), nodes: { ...(updated.graph?.nodes || {}), [newId]: newPos } };
+    onChange(updated);
+    setTimeout(() => { setSelectedId(newId); setSelectedType(kind); }, 50);
+  }
+
+  function renameNode(id, kind, newName) {
+    const listKey = LIST_KEY[kind];
+    if (!listKey) return;
+    onChange({ ...model, [listKey]: (model[listKey] || []).map(x => x.id === id ? { ...x, name: newName } : x) });
+  }
+
+  function onPaneContextMenu(event) {
+    event.preventDefault();
+    const flowPos = rfInstance ? rfInstance.screenToFlowPosition({ x: event.clientX, y: event.clientY }) : { x: 100, y: 100 };
+    setNodeMenu(null);
+    setPaneMenu({ x: event.clientX, y: event.clientY, flowPos });
+  }
+
+  function onNodeContextMenu(event, node) {
+    event.preventDefault();
+    setPaneMenu(null);
+    setNodeMenu({ x: event.clientX, y: event.clientY, nodeId: node.id, nodeType: getNodeType(node.id) });
+  }
+
   const edgesWithH = edges.map(e => e.type === 'causalLink' ? { ...e, data: { ...e.data, onTogglePolarity: togglePolarity } } : e);
-  const styledNodes = nodes.map(n => ({ ...n, style: hilited.has(n.id) ? { filter: 'brightness(0.7)' } : {} }));
+  const styledNodes = nodes.map(n => ({
+    ...n,
+    data: { ...n.data, onRename: name => renameNode(n.id, n.type, name) },
+    style: hilited.has(n.id) ? { filter: 'brightness(0.7)' } : {},
+  }));
 
   return React.createElement('div', { style: { display: 'flex', height: '100%', minHeight: '500px', background: d.bg } },
 
-    // ── Left palette (mirrors DES Studio) ──────────────────────────────────
-    React.createElement('div', {
-      style: { width: '140px', borderRight: `1px solid ${d.border}`, padding: t.space.md, background: d.surfaceAlt, display: 'flex', flexDirection: 'column', gap: t.space.xs, flexShrink: 0 },
-    },
-      React.createElement('div', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, marginBottom: t.space.sm, letterSpacing: '0.08em', textTransform: 'uppercase' } }, 'Node Palette'),
-      React.createElement(PaletteBtn, { label: 'Add Stock',     color: t.sdStock.border,    onClick: () => addNode('stock') }),
-      React.createElement(PaletteBtn, { label: 'Add Flow',      color: t.sdFlow.border,     onClick: () => addNode('flow') }),
-      React.createElement(PaletteBtn, { label: 'Add Auxiliary', color: t.sdAux.border,      onClick: () => addNode('auxiliary') }),
-      React.createElement(PaletteBtn, { label: 'Add Constant',  color: t.sdConstant.border, onClick: () => addNode('constant') }),
-      React.createElement(PaletteBtn, { label: 'Add Table',     color: t.sdTable.border,    onClick: () => addNode('tableFunction') }),
+    // ── Canvas (with floating palette + loops panel) ────────────────────────
+    React.createElement('div', { style: { flex: 1, position: 'relative' } },
 
-      // Loop overlay
-      allLoops.length > 0 && React.createElement('div', { style: { marginTop: 'auto', paddingTop: t.space.md, borderTop: `1px solid ${d.border}` } },
+      // Floating node palette (mirrors DES Studio / Lens icon rail)
+      React.createElement('div', {
+        style: { position: 'absolute', left: '12px', top: '12px', zIndex: 10, display: 'flex', flexDirection: 'column', gap: t.space.xs },
+      },
+        ...PALETTE_ITEMS.map(item =>
+          React.createElement(PaletteBtn, { key: item.kind, label: item.label, icon: item.icon, color: item.color, onClick: () => addNode(item.kind) }),
+        ),
+      ),
+
+      // Floating loop overlay
+      allLoops.length > 0 && React.createElement('div', {
+        style: {
+          position: 'absolute', top: '12px', right: '12px', zIndex: 10, maxWidth: '200px',
+          background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
+          padding: t.space.sm, boxShadow: t.shadow.md,
+        },
+      },
         React.createElement('div', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, marginBottom: t.space.xs, letterSpacing: '0.08em', textTransform: 'uppercase' } }, 'Loops'),
         ...allLoops.map(loop =>
           React.createElement('div', {
@@ -210,15 +268,14 @@ export default function VisualDesigner({ model, onChange }) {
           }, loop.label + (loop.type === 'R' ? ' (R)' : ' (B)')),
         ),
       ),
-    ),
 
-    // ── Canvas ─────────────────────────────────────────────────────────────
-    React.createElement('div', { style: { flex: 1, position: 'relative' } },
       React.createElement(ReactFlow, {
         nodes: styledNodes, edges: edgesWithH,
         nodeTypes: NODE_TYPES, edgeTypes: EDGE_TYPES,
         onNodesChange, onEdgesChange, onConnect,
         onNodeClick, onPaneClick, onNodeDragStop, onNodesDelete,
+        onInit: setRfInstance,
+        onPaneContextMenu, onNodeContextMenu,
         fitView: true, fitViewOptions: { padding: 0.2 },
         style: { background: d.bg },
       },
@@ -232,6 +289,24 @@ export default function VisualDesigner({ model, onChange }) {
       nodes.length === 0 && React.createElement('div', {
         style: { position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', color: d.textMuted, fontSize: t.fontSize.sm },
       }, 'Click a button in the Node Palette to add variables, or use the Forms Editor'),
+
+      paneMenu && React.createElement(ContextMenu, {
+        x: paneMenu.x, y: paneMenu.y, onClose: () => setPaneMenu(null),
+        items: [
+          ...PALETTE_ITEMS.map(item => ({ label: item.label, onClick: () => addNode(item.kind, paneMenu.flowPos) })),
+          'divider',
+          { label: 'Fit view', onClick: () => rfInstance?.fitView({ padding: 0.2 }) },
+        ],
+      }),
+
+      nodeMenu && React.createElement(ContextMenu, {
+        x: nodeMenu.x, y: nodeMenu.y, onClose: () => setNodeMenu(null),
+        items: [
+          { label: 'Duplicate', onClick: () => duplicateNode(nodeMenu.nodeId, nodeMenu.nodeType) },
+          'divider',
+          { label: 'Delete', danger: true, onClick: () => onNodesDelete([{ id: nodeMenu.nodeId }]) },
+        ],
+      }),
     ),
 
     // ── Inspector ───────────────────────────────────────────────────────────
