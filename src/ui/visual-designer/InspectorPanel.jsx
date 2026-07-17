@@ -2,19 +2,20 @@ import React from 'react';
 import EquationEditor from '../shared/EquationEditor.jsx';
 import { getVariableNames } from '../editors/variableNames.js';
 import t from '../shared/tokens.js';
-
-const d = t.dark;
-
-function Field({ label, children }) {
-  return React.createElement('div', { style: { marginBottom: t.space.md } },
-    React.createElement('label', { style: { display: 'block', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, marginBottom: t.space.xs, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em' } }, label),
-    children,
-  );
-}
-
-const inStyle = { width: '100%', boxSizing: 'border-box', padding: '6px 8px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, fontSize: t.fontSize.sm, color: d.text, outline: 'none' };
+import { useTheme } from '../shared/ThemeContext.jsx';
 
 export default function InspectorPanel({ selectedId, selectedType, model, onChange }) {
+  const { C: d } = useTheme();
+
+  function Field({ label, children }) {
+    return React.createElement('div', { style: { marginBottom: t.space.md } },
+      React.createElement('label', { style: { display: 'block', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, marginBottom: t.space.xs, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em' } }, label),
+      children,
+    );
+  }
+
+  const inStyle = { width: '100%', boxSizing: 'border-box', padding: '6px 8px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, fontSize: t.fontSize.sm, color: d.text, outline: 'none' };
+
   if (!selectedId || !selectedType) {
     return React.createElement('div', { style: { padding: t.space.lg, color: d.textMuted, fontSize: t.fontSize.sm } },
       'Click a node to edit its properties.');

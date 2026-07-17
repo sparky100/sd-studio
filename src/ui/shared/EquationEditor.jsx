@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { parseEquation } from '../../engine/equations.js';
 import t from './tokens.js';
-
-const d = t.dark;
+import { useTheme } from './ThemeContext.jsx';
 
 export default function EquationEditor({ value, onChange, variableNames = new Set(), label, placeholder = 'Enter equation…', disabled = false }) {
+  const { C: d } = useTheme();
   const [parseState, setParseState] = useState(null); // null | 'ok' | 'error'
   const [parseError, setParseError] = useState('');
   const debounceRef = useRef(null);
