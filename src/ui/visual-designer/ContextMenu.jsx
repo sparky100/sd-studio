@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import t from '../shared/tokens.js';
-
-const d = t.dark;
+import { useTheme } from '../shared/ThemeContext.jsx';
 
 // Right-click menu, portal-rendered and clamped to the viewport.
 // items: [{ label, onClick, danger? } | 'divider']
 export default function ContextMenu({ x, y, items, onClose }) {
+  const { C: d } = useTheme();
   const ref = useRef(null);
   const [pos, setPos] = useState({ x, y, visible: false });
 

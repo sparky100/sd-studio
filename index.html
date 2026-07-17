@@ -3,7 +3,22 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
     <title>SD Studio</title>
+    <script>
+      (function() {
+        var t = localStorage.getItem('sd.themeId') || 'system';
+        var resolved = t;
+        if (t === 'system') {
+          resolved = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+            ? 'dark' : 'light';
+        }
+        document.documentElement.style.background = {
+          'light': '#f0f4f8',
+          'high-contrast-dark': '#000000'
+        }[resolved] || '#080c10';
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

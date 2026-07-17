@@ -9,10 +9,10 @@ import HistoryPanel from './execute/HistoryPanel.jsx';
 import { useModelHistory } from './shared/useModelHistory.js';
 import TopBarActions from './shared/TopBarActions.jsx';
 import t from './shared/tokens.js';
-
-const d = t.dark;
+import { useTheme } from './shared/ThemeContext.jsx';
 
 function TopTab({ label, active, onClick }) {
+  const { C: d } = useTheme();
   return React.createElement('button', {
     role: 'tab', 'aria-selected': active, onClick,
     style: {
@@ -25,11 +25,12 @@ function TopTab({ label, active, onClick }) {
   }, label);
 }
 
-export default function ModelDetail({ modelId, userId, userEmail, onSignOut, onBackToLibrary }) {
+export default function ModelDetail({ modelId, userId, userEmail, initialAuthoringMode, onSignOut, onBackToLibrary }) {
+  const { C: d } = useTheme();
   const [rawModel, setRawModel]     = useState(null);
   const [savedModel, setSavedModel] = useState(null);
   const [activeView, setActiveView] = useState('model');
-  const [authoringMode, setAuthoringMode] = useState('forms');
+  const [authoringMode, setAuthoringMode] = useState(initialAuthoringMode || 'forms');
   const [loading, setLoading]       = useState(true);
   const [loadError, setLoadError]   = useState(null);
   const [saving, setSaving]         = useState(false);
@@ -179,7 +180,7 @@ export default function ModelDetail({ modelId, userId, userEmail, onSignOut, onB
             borderBottom: authoringMode === mode ? `2px solid ${d.accent}` : '2px solid transparent',
             marginBottom: '-1px',
           },
-        }, mode === 'forms' ? 'Forms Editor' : mode === 'visual' ? 'Visual Designer' : 'AI Designer'),
+        }, mode === 'forms' ? 'Define' : mode === 'visual' ? 'Draw' : 'Describe'),
       ),
     ),
 
