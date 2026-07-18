@@ -16,7 +16,7 @@ vi.mock('../../src/db/supabase.js', () => ({
   },
 }));
 
-import { getModels, createModel, getRuns, getModelVersions, createModelVersion } from '../../src/db/models.js';
+import { getModels, createModel, getRuns, getModelVersions, createModelVersion, duplicateModel } from '../../src/db/models.js';
 import { supabase } from '../../src/db/supabase.js';
 
 describe('DB layer', () => {
@@ -77,6 +77,22 @@ describe('DB layer', () => {
     expect(supabase.from).toHaveBeenCalledWith('sd_model_versions');
     expect(mockChain.eq).toHaveBeenCalledWith('model_id', 'model-id');
     expect(mockChain.order).toHaveBeenCalledWith('created_at', { ascending: false });
+  });
+
+  test('duplicateModel reads the source model then inserts a copy named "X (copy)"', async () => {
+    const mockChain = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      insert: vi.fn().mockReturnThis(),
+      single: vi.fn()
+        .mockResolvedValueOnce({ data: { id: 'orig', name: 'Original', description: 'desc', model_json: { stocks: [] }, tags: ['a'] }, error: null })
+        .mockResolvedValueOnce({ data: { id: 'new-id' }, error: null }),
+    };
+    supabase.from.mockReturnValue(mockChain);
+    const { data } = await duplicateModel('orig', 'user-1');
+    expect(data).toEqual({ id: 'new-id' });
+    const insertArg = mockChain.insert.mock.calls[0][0];
+    expect(insertArg).toEqual({ user_id: 'user-1', name: 'Original (copy)', description: 'desc', model_json: { stocks: [] }, tags: ['a'] });
   });
 
   test('createModelVersion inserts model_json verbatim with the given label', async () => {

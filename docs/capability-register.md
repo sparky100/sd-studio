@@ -20,6 +20,8 @@ Updated to accurate statuses before Sprint S7 exit gate.
 | Units-consistency checking | ~ Partial — symbolic only | ADR-005. Equation-internal (+/-, MAX/MIN/IF_THEN_ELSE) checked; no unit conversion; no flow-vs-stock/time consistency yet |
 | Persisted model version history | ✓ Supported | ADR-006. Explicit "Save Version" checkpoints, immutable model_json, restore into working model |
 | Sub-model / sector organization | ✓ Supported — filter/highlight | ADR-007. Color-tag + canvas filter; not draggable containment |
+| Model library search/tags/duplicate | ✓ Supported | Search box, tag chips (reuses existing tags column), duplicate-model action |
+| Canvas auto-layout + annotations | ✓ Supported | ADR-008. dagre-based one-shot "Auto-layout"; sticky-note annotation nodes |
 | Arrays / subscripted variables | ✓ Supported — single dimension | ADR-004; BM-10 benchmark. Apply-to-all equations only; no multi-dimension, no per-element overrides |
 | GIS / real-world geography | ✗ Not supported | Out of scope v1.0 |
 | Agent-based extensions | ✗ Not supported | Use AB Studio |

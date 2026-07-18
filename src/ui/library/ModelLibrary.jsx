@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { getModels, createModel, createModelFromJson, deleteModel } from '../../db/models.js';
+import { getModels, createModel, createModelFromJson, duplicateModel, updateModel, deleteModel } from '../../db/models.js';
 import { xmileToModelJson } from '../../engine/xmile.js';
 import t from '../shared/tokens.js';
 import TopBarActions from '../shared/TopBarActions.jsx';
@@ -16,11 +16,34 @@ function relativeTime(dateStr) {
   return `${Math.floor(h / 24)}d ago`;
 }
 
-function ModelCard({ model, onOpen, onDelete }) {
+// Client-side filter — expected model counts per user don't justify a
+// server-side search endpoint. Pure/exported for testability.
+export function filterModels(models, search, activeTag) {
+  const q = (search || '').trim().toLowerCase();
+  return models.filter(m => {
+    if (activeTag && !(m.tags || []).includes(activeTag)) return false;
+    if (!q) return true;
+    return m.name.toLowerCase().includes(q) || (m.description || '').toLowerCase().includes(q);
+  });
+}
+
+export function allTags(models) {
+  return [...new Set(models.flatMap(m => m.tags || []))].sort();
+}
+
+function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [editingTags, setEditingTags] = useState(false);
+  const [tagsText, setTagsText] = useState((model.tags || []).join(', '));
   const mj = model.model_json || {};
   const stockCount = (mj.stocks || []).length;
   const flowCount  = (mj.flows  || []).length;
+
+  function commitTags() {
+    const tags = tagsText.split(',').map(s => s.trim()).filter(Boolean);
+    setEditingTags(false);
+    onSaveTags(model.id, tags);
+  }
 
   return React.createElement('div', {
     onClick: () => onOpen(model.id),
@@ -45,13 +68,35 @@ function ModelCard({ model, onOpen, onDelete }) {
       }, '⋯'),
     ),
     menuOpen && React.createElement('div', {
-      style: { position: 'absolute', top: '36px', right: '12px', background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, boxShadow: t.shadow.lg, zIndex: 100 },
+      style: { position: 'absolute', top: '36px', right: '12px', background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, boxShadow: t.shadow.lg, zIndex: 100, minWidth: '140px' },
       onClick: e => e.stopPropagation(),
     },
+      React.createElement('button', {
+        style: { display: 'block', width: '100%', padding: '8px 20px', background: 'none', border: 'none', cursor: 'pointer', color: d.text, fontSize: t.fontSize.sm, textAlign: 'left' },
+        onClick: () => { onDuplicate(model.id); setMenuOpen(false); },
+      }, 'Duplicate'),
+      React.createElement('button', {
+        style: { display: 'block', width: '100%', padding: '8px 20px', background: 'none', border: 'none', cursor: 'pointer', color: d.text, fontSize: t.fontSize.sm, textAlign: 'left' },
+        onClick: () => { setEditingTags(true); setMenuOpen(false); },
+      }, 'Edit tags'),
       React.createElement('button', {
         style: { display: 'block', width: '100%', padding: '8px 20px', background: 'none', border: 'none', cursor: 'pointer', color: d.danger, fontSize: t.fontSize.sm, textAlign: 'left' },
         onClick: () => { if (window.confirm(`Delete "${model.name}"?`)) onDelete(model.id); setMenuOpen(false); },
       }, 'Delete'),
+    ),
+    editingTags && React.createElement('input', {
+      autoFocus: true, type: 'text', value: tagsText,
+      onClick: e => e.stopPropagation(),
+      onChange: e => setTagsText(e.target.value),
+      onBlur: commitTags,
+      onKeyDown: e => e.key === 'Enter' && e.target.blur(),
+      placeholder: 'tags, comma, separated',
+      style: { width: '100%', boxSizing: 'border-box', marginTop: t.space.sm, padding: '4px 8px', background: d.inputBg, border: `1px solid ${d.accent}`, borderRadius: t.radius.sm, fontSize: t.fontSize.xs, color: d.text },
+    }),
+    !editingTags && (model.tags || []).length > 0 && React.createElement('div', { style: { display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: t.space.sm } },
+      ...model.tags.map(tag => React.createElement('span', {
+        key: tag, style: { fontSize: t.fontSize.xs, color: d.accent, background: d.accent + '18', padding: '1px 7px', borderRadius: t.radius.full },
+      }, tag)),
     ),
     React.createElement('div', { style: { display: 'flex', gap: t.space.sm, alignItems: 'center', marginTop: t.space.sm } },
       React.createElement('span', { style: { fontSize: t.fontSize.xs, background: '#1A3550', color: t.sdStock.text, padding: '2px 8px', borderRadius: t.radius.full, border: `1px solid ${t.sdStock.border}44` } }, `${stockCount} stocks`),
@@ -70,6 +115,8 @@ export default function ModelLibrary({ userId, userEmail, onOpenModel, onSignOut
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState(null);
+  const [search, setSearch] = useState('');
+  const [activeTag, setActiveTag] = useState(null);
   const fileInputRef = useRef(null);
 
   async function load() {
@@ -95,6 +142,16 @@ export default function ModelLibrary({ userId, userEmail, onOpenModel, onSignOut
   async function handleDelete(id) {
     await deleteModel(id);
     setModels(m => m.filter(x => x.id !== id));
+  }
+
+  async function handleDuplicate(id) {
+    const { data } = await duplicateModel(id, userId);
+    if (data) load();
+  }
+
+  async function handleSaveTags(id, tags) {
+    setModels(m => m.map(x => x.id === id ? { ...x, tags } : x)); // optimistic
+    await updateModel(id, { tags });
   }
 
   async function handleImportFile(e) {
@@ -155,6 +212,24 @@ export default function ModelLibrary({ userId, userEmail, onOpenModel, onSignOut
         React.createElement('button', { onClick: () => setImportError(null), style: { background: 'none', border: 'none', color: '#F5B7B1', cursor: 'pointer', fontSize: t.fontSize.sm, flexShrink: 0 } }, '✕'),
       ),
 
+      models.length > 0 && React.createElement('div', { style: { marginBottom: t.space.lg } },
+        React.createElement('input', {
+          type: 'text', value: search, onChange: e => setSearch(e.target.value),
+          placeholder: 'Search models…',
+          style: { ...inputStyle, marginBottom: allTags(models).length > 0 ? t.space.sm : 0 },
+        }),
+        allTags(models).length > 0 && React.createElement('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } },
+          ...allTags(models).map(tag => React.createElement('button', {
+            key: tag, onClick: () => setActiveTag(a => a === tag ? null : tag),
+            style: {
+              padding: '3px 10px', borderRadius: t.radius.full, fontSize: t.fontSize.xs, cursor: 'pointer',
+              background: activeTag === tag ? d.accent : 'none', color: activeTag === tag ? d.accentText : d.textMuted,
+              border: `1px solid ${activeTag === tag ? d.accent : d.border}`,
+            },
+          }, tag)),
+        ),
+      ),
+
       loading
         ? React.createElement('p', { style: { color: d.textMuted } }, 'Loading models…')
         : models.length === 0
@@ -165,9 +240,14 @@ export default function ModelLibrary({ userId, userEmail, onOpenModel, onSignOut
               style: { marginTop: t.space.lg, background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, padding: '10px 20px', cursor: 'pointer', fontWeight: t.fontWeight.bold },
             }, '+ Create Model'),
           )
-          : React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: t.space.lg } },
-            ...models.map(m => React.createElement(ModelCard, { key: m.id, model: m, onOpen: onOpenModel, onDelete: handleDelete })),
-          ),
+          : (() => {
+            const filtered = filterModels(models, search, activeTag);
+            return filtered.length === 0
+              ? React.createElement('p', { style: { color: d.textMuted, textAlign: 'center', padding: t.space.xxl } }, 'No models match your search.')
+              : React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: t.space.lg } },
+                ...filtered.map(m => React.createElement(ModelCard, { key: m.id, model: m, onOpen: onOpenModel, onDelete: handleDelete, onDuplicate: handleDuplicate, onSaveTags: handleSaveTags })),
+              );
+          })(),
     ),
 
     // Create modal

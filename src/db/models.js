@@ -64,6 +64,24 @@ export async function deleteModel(id) {
   return supabase.from('sd_models').delete().eq('id', id);
 }
 
+// Duplicates a model's full model_json in one insert (read+insert composed
+// at the DB layer, not in the UI, per the CRUD-only rule for this module).
+export async function duplicateModel(modelId, userId) {
+  const { data: source, error } = await getModel(modelId);
+  if (error || !source) return { data: null, error: error || new Error('Model not found') };
+  return supabase
+    .from('sd_models')
+    .insert({
+      user_id: userId,
+      name: `${source.name} (copy)`,
+      description: source.description,
+      model_json: source.model_json,
+      tags: source.tags || [],
+    })
+    .select()
+    .single();
+}
+
 // ── Runs ──────────────────────────────────────────────────────────────────────
 
 export async function getRuns(modelId) {
