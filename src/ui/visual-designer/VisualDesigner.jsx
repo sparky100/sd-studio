@@ -5,10 +5,12 @@ import FlowNode from './nodes/FlowNode.jsx';
 import AuxiliaryNode from './nodes/AuxiliaryNode.jsx';
 import ConstantNode from './nodes/ConstantNode.jsx';
 import TableFunctionNode from './nodes/TableFunctionNode.jsx';
+import AnnotationNode from './nodes/AnnotationNode.jsx';
 import CausalLinkEdge from './edges/CausalLinkEdge.jsx';
 import InspectorPanel from './InspectorPanel.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import { detectLoops } from '../../engine/loops.js';
+import { computeAutoLayout } from './autoLayout.js';
 import t from '../shared/tokens.js';
 
 const d = t.dark;
@@ -19,10 +21,11 @@ const NODE_TYPES = {
   auxiliary: AuxiliaryNode,
   constant: ConstantNode,
   tableFunction: TableFunctionNode,
+  annotation: AnnotationNode,
 };
 const EDGE_TYPES = { causalLink: CausalLinkEdge };
 
-const LIST_KEY = { stock: 'stocks', flow: 'flows', auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions' };
+const LIST_KEY = { stock: 'stocks', flow: 'flows', auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions', annotation: 'annotations' };
 
 const PALETTE_ITEMS = [
   { kind: 'stock',         label: 'Add Stock',      icon: '▭',  color: t.sdStock.border },
@@ -30,10 +33,11 @@ const PALETTE_ITEMS = [
   { kind: 'auxiliary',     label: 'Add Auxiliary',  icon: '◯',  color: t.sdAux.border },
   { kind: 'constant',      label: 'Add Constant',   icon: '⊙',  color: t.sdConstant.border },
   { kind: 'tableFunction', label: 'Add Table',      icon: '📈', color: t.sdTable.border },
+  { kind: 'annotation',    label: 'Add Note',       icon: '📝', color: t.warning },
 ];
 
 function autoPosition(kind, index) {
-  const p = { stock: { y: 220, xBase: 100, xStep: 220 }, flow: { y: 220, xBase: 220, xStep: 220 }, auxiliary: { y: 420, xBase: 100, xStep: 180 }, constant: { y: 560, xBase: 100, xStep: 180 }, tableFunction: { y: 420, xBase: 300, xStep: 180 } }[kind] || { y: 300, xBase: 100, xStep: 180 };
+  const p = { stock: { y: 220, xBase: 100, xStep: 220 }, flow: { y: 220, xBase: 220, xStep: 220 }, auxiliary: { y: 420, xBase: 100, xStep: 180 }, constant: { y: 560, xBase: 100, xStep: 180 }, tableFunction: { y: 420, xBase: 300, xStep: 180 }, annotation: { y: 40, xBase: 100, xStep: 200 } }[kind] || { y: 300, xBase: 100, xStep: 180 };
   return { x: p.xBase + index * p.xStep, y: p.y };
 }
 
@@ -61,6 +65,7 @@ export function buildGraphFromModel(model) {
   (model.auxiliaries    || []).forEach((a, i)  => nodes.push({ id: a.id,  type: 'auxiliary',     position: gn[a.id]  || autoPosition('auxiliary',    i), data: { ...a }  }));
   (model.constants      || []).forEach((c, i)  => nodes.push({ id: c.id,  type: 'constant',      position: gn[c.id]  || autoPosition('constant',     i), data: { ...c }  }));
   (model.tableFunctions || []).forEach((tf, i) => nodes.push({ id: tf.id, type: 'tableFunction', position: gn[tf.id] || autoPosition('tableFunction', i), data: { ...tf } }));
+  (model.annotations    || []).forEach((an, i) => nodes.push({ id: an.id, type: 'annotation',    position: gn[an.id] || autoPosition('annotation',   i), data: { ...an } }));
 
   (model.causalLinks || []).forEach(l => edges.push({ id: l.id, source: l.fromId, target: l.toId, type: 'causalLink', data: { polarity: l.polarity, onTogglePolarity: null } }));
 
@@ -84,6 +89,7 @@ function structureKey(model) {
     ...(model.constants     || []).map(c  => `c:${c.id}:${c.name}:${c.value}`),
     ...(model.tableFunctions|| []).map(tf => `tf:${tf.id}:${tf.name}`),
     ...(model.causalLinks   || []).map(l  => `l:${l.id}:${l.polarity}`),
+    ...(model.annotations   || []).map(an => `an:${an.id}:${an.text}:${an.color}`),
   ].join('|');
 }
 
@@ -146,6 +152,7 @@ export default function VisualDesigner({ model, onChange }) {
     if ((model.auxiliaries   || []).find(x => x.id === id)) return 'auxiliary';
     if ((model.constants     || []).find(x => x.id === id)) return 'constant';
     if ((model.tableFunctions|| []).find(x => x.id === id)) return 'tableFunction';
+    if ((model.annotations   || []).find(x => x.id === id)) return 'annotation';
     return null;
   }
 
@@ -165,6 +172,7 @@ export default function VisualDesigner({ model, onChange }) {
         auxiliaries:    (u.auxiliaries   || []).filter(a  => a.id  !== id),
         constants:      (u.constants     || []).filter(c  => c.id  !== id),
         tableFunctions: (u.tableFunctions|| []).filter(tf => tf.id !== id),
+        annotations:    (u.annotations   || []).filter(an => an.id !== id),
         causalLinks:    (u.causalLinks   || []).filter(l  => l.fromId !== id && l.toId !== id),
         graph: { ...(u.graph || {}), nodes: Object.fromEntries(Object.entries(u.graph?.nodes || {}).filter(([k]) => k !== id)) },
       };
@@ -199,6 +207,7 @@ export default function VisualDesigner({ model, onChange }) {
     if (kind === 'auxiliary')     updated.auxiliaries    = [...(model.auxiliaries   || []), { id, name: `Auxiliary ${n + 1}`,     units: '', equation: '0', description: '' }];
     if (kind === 'constant')      updated.constants      = [...(model.constants     || []), { id, name: `Constant ${n + 1}`,      units: '', value: 1, min: null, max: null, description: '' }];
     if (kind === 'tableFunction') updated.tableFunctions = [...(model.tableFunctions|| []), { id, name: `Table ${n + 1}`, inputVariableId: null, outputUnits: '', xyData: [{x:0,y:0},{x:1,y:1}], interpolation: 'linear' }];
+    if (kind === 'annotation')    updated.annotations    = [...(model.annotations   || []), { id, text: '', color: null }];
     // Store initial position in graph
     updated.graph = { ...(updated.graph || {}), nodes: { ...(updated.graph?.nodes || {}), [id]: pos } };
     onChange(updated);
@@ -211,7 +220,7 @@ export default function VisualDesigner({ model, onChange }) {
     const item = (model[listKey] || []).find(x => x.id === id);
     if (!item) return;
     const newId = uid(kind[0]);
-    const clone = { ...item, id: newId, name: `${item.name} copy` };
+    const clone = kind === 'annotation' ? { ...item, id: newId } : { ...item, id: newId, name: `${item.name} copy` };
     const origPos = model.graph?.nodes?.[id] || autoPosition(kind, (model[listKey] || []).length);
     const newPos = { x: origPos.x + 30, y: origPos.y + 30 };
     let updated = { ...model, [listKey]: [...(model[listKey] || []), clone] };
@@ -239,10 +248,25 @@ export default function VisualDesigner({ model, onChange }) {
     setNodeMenu({ x: event.clientX, y: event.clientY, nodeId: node.id, nodeType: getNodeType(node.id) });
   }
 
+  function updateAnnotation(id, patch) {
+    onChange({ ...model, annotations: (model.annotations || []).map(an => an.id === id ? { ...an, ...patch } : an) });
+  }
+
+  function handleAutoLayout() {
+    const positions = computeAutoLayout(
+      nodes.map(n => ({ id: n.id })),
+      edges.filter(e => e.type !== 'causalLink').map(e => ({ source: e.source, target: e.target })),
+    );
+    onChange({ ...model, graph: { ...(model.graph || {}), nodes: { ...(model.graph?.nodes || {}), ...positions } } });
+    setNodes(ns => ns.map(n => (positions[n.id] ? { ...n, position: positions[n.id] } : n)));
+  }
+
   const edgesWithH = edges.map(e => e.type === 'causalLink' ? { ...e, data: { ...e.data, onTogglePolarity: togglePolarity } } : e);
   const styledNodes = nodes.map(n => ({
     ...n,
-    data: { ...n.data, onRename: name => renameNode(n.id, n.type, name) },
+    data: n.type === 'annotation'
+      ? { ...n.data, onTextChange: text => updateAnnotation(n.id, { text }), onColorChange: color => updateAnnotation(n.id, { color }) }
+      : { ...n.data, onRename: name => renameNode(n.id, n.type, name) },
     style: {
       ...(hilited.has(n.id) ? { filter: 'brightness(0.7)' } : {}),
       ...(sectorFiltered.has(n.id) ? { opacity: 0.25 } : {}),
@@ -261,6 +285,7 @@ export default function VisualDesigner({ model, onChange }) {
         ...PALETTE_ITEMS.map(item =>
           React.createElement(PaletteBtn, { key: item.kind, label: item.label, icon: item.icon, color: item.color, onClick: () => addNode(item.kind) }),
         ),
+        nodes.length > 1 && React.createElement(PaletteBtn, { label: 'Auto-layout', icon: '⇄', color: d.textMuted, onClick: handleAutoLayout }),
       ),
 
       // Floating loop overlay
@@ -346,6 +371,7 @@ export default function VisualDesigner({ model, onChange }) {
           ...PALETTE_ITEMS.map(item => ({ label: item.label, onClick: () => addNode(item.kind, paneMenu.flowPos) })),
           'divider',
           { label: 'Fit view', onClick: () => rfInstance?.fitView({ padding: 0.2 }) },
+          { label: 'Auto-layout', onClick: handleAutoLayout },
         ],
       }),
 
