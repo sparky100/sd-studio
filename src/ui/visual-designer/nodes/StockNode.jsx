@@ -3,7 +3,8 @@ import { Handle, Position } from '@xyflow/react';
 import EditableLabel from './EditableLabel.jsx';
 import t from '../../shared/tokens.js';
 
-const handleStyle = { width: '12px', height: '12px', border: `2px solid ${t.dark.bg}`, background: t.sdStock.border };
+// 16px (not 12px) so the connection handle stays comfortably tappable on touch.
+const handleStyle = { width: '16px', height: '16px', border: `2px solid ${t.dark.bg}`, background: t.sdStock.border };
 
 export default function StockNode({ data, selected }) {
   return React.createElement('div', {

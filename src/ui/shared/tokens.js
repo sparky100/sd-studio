@@ -87,6 +87,11 @@ export const shadow = {
 // ── Z-index stack (matches DES Studio) ────────────────────────────────────────
 export const zIndex = { dropdown: 100, tooltip: 150, overlay: 180, modal: 200 };
 
+// ── Responsive breakpoints (max-width, px) — mobile-first: styles below these
+// widths adapt for touch/small screens. Use with useMediaQuery, e.g.
+// useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`).
+export const breakpoints = { mobile: 640, tablet: 1024 };
+
 // ── Typography scale — spread onto a style object: style={{ ...t.typo.label }} ─
 export const typo = {
   label:   { fontSize: '11px', fontWeight: 700, letterSpacing: '1.2px', textTransform: 'uppercase' },
@@ -137,7 +142,7 @@ const tokens = {
   danger, warning, success, info, red, green, amber, blue, purple,
   dark,
   fontFamily, fontMono, googleFontUrl, fontSize, fontWeight, lineHeight,
-  space, radius, shadow, zIndex, typo, alpha, lerpColor, surface,
+  space, radius, shadow, zIndex, breakpoints, typo, alpha, lerpColor, surface,
   sdStock, sdFlow, sdAux, sdConstant, sdTable,
   chartColors,
 };
