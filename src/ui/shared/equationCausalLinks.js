@@ -34,11 +34,17 @@ export function syncCausalLinksForEquation(model, ownerId, equationText) {
   const result = parseEquation(equationText, allNames);
   if (!result.ok) return existing;
 
-  // A flow's own connected stock(s) already show that dependency via the
-  // physical stock-flow pipe — adding a second, overlapping causal-link
-  // curve for the exact same pair would just be visual noise.
+  // A flow's SOURCE stock is exempt — detectLoops() (loops.js) already adds
+  // an auto-edge sourceStock->flow for every piped flow, in the same
+  // direction a causal link would use, so skipping it here loses nothing.
+  // The DEST stock is NOT exempt: its auto-edge runs flow->dest (mass
+  // accumulating), the opposite direction from "dest's level feeds back
+  // into this flow's rate" — e.g. an SIR "infection" flow's equation
+  // referencing its own destination stock "infected" (beta*S*I) is exactly
+  // the classic reinforcing loop, and skipping that link would make it
+  // undetectable and invisible on the canvas.
   const ownerFlow = (model.flows || []).find(f => f.id === ownerId);
-  const pipedIds = ownerFlow ? new Set([ownerFlow.sourceStockId, ownerFlow.destStockId].filter(Boolean)) : new Set();
+  const pipedSourceId = ownerFlow ? ownerFlow.sourceStockId : null;
 
   const referenced = getReferencedVariables(result.ast);
   const existingPairs = new Set(existing.map(l => `${l.fromId}->${l.toId}`));
@@ -46,7 +52,7 @@ export function syncCausalLinksForEquation(model, ownerId, equationText) {
   for (const name of referenced) {
     if (name === 'TIME') continue;
     const entry = index.get(name);
-    if (!entry || entry.id === ownerId || pipedIds.has(entry.id)) continue;
+    if (!entry || entry.id === ownerId || entry.id === pipedSourceId) continue;
     const key = `${entry.id}->${ownerId}`;
     if (existingPairs.has(key)) continue;
     existingPairs.add(key);

@@ -58,7 +58,7 @@ describe('syncCausalLinksForEquation', () => {
     expect(links).toHaveLength(0);
   });
 
-  test("skips a flow's own connected stock — the pipe already shows that dependency", () => {
+  test("skips a flow's own SOURCE stock — detectLoops already adds an equivalent sourceStock->flow edge", () => {
     const model = {
       ...baseModel(),
       flows: [{ id: 'f1', name: 'predation', sourceStockId: 's1', destStockId: null }],
@@ -67,6 +67,28 @@ describe('syncCausalLinksForEquation', () => {
     const links = syncCausalLinksForEquation(model, 'f1', '0.01*prey*predator');
     expect(links).toHaveLength(1);
     expect(links[0]).toMatchObject({ fromId: 's2', toId: 'f1' }); // predator, not prey
+  });
+
+  test("does NOT skip a flow's own DEST stock — the auto-pipe edge runs the opposite direction (SIR-style reinforcing loop)", () => {
+    // Classic SIR: an "infection" flow moves people susceptible -> infected,
+    // and its rate is beta*susceptible*infected -- infected is simultaneously
+    // this flow's destination AND a rate-determinant. detectLoops only ever
+    // auto-generates a flow->dest edge (mass accumulating), never dest->flow,
+    // so without an explicit causal link the S-I reinforcing loop can't be
+    // detected or shown on the canvas at all.
+    const model = {
+      stocks: [{ id: 's1', name: 'susceptible' }, { id: 's2', name: 'infected' }],
+      flows: [{ id: 'f1', name: 'infection', sourceStockId: 's1', destStockId: 's2' }],
+      auxiliaries: [], constants: [{ id: 'c1', name: 'beta' }], tableFunctions: [], causalLinks: [],
+    };
+    const links = syncCausalLinksForEquation(model, 'f1', 'beta*susceptible*infected');
+    expect(links).toHaveLength(2);
+    expect(links).toEqual(expect.arrayContaining([
+      expect.objectContaining({ fromId: 'c1', toId: 'f1' }), // beta
+      expect.objectContaining({ fromId: 's2', toId: 'f1' }), // infected (own dest stock, still linked)
+    ]));
+    // susceptible (own source stock) is still correctly skipped.
+    expect(links.some(l => l.fromId === 's1')).toBe(false);
   });
 
   test('empty/blank equation is a no-op', () => {
