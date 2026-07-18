@@ -4,11 +4,13 @@ import { useBatchSimulation } from './useBatchSimulation.js';
 import { applyOverrides, listOverridableVariables } from '../../engine/applyOverrides.js';
 import t from '../shared/tokens.js';
 
+// Subscripted variables are excluded — sensitivity/scenario charting of array
+// outputs isn't supported yet (see docs/decisions/ADR-004-subscripts.md).
 function outputCandidates(model) {
   return [
-    ...(model.stocks || []).map(v => ({ id: v.id, name: v.name, kind: 'Stock' })),
-    ...(model.flows || []).map(v => ({ id: v.id, name: v.name, kind: 'Flow' })),
-    ...(model.auxiliaries || []).map(v => ({ id: v.id, name: v.name, kind: 'Auxiliary' })),
+    ...(model.stocks || []).filter(v => !v.subscript).map(v => ({ id: v.id, name: v.name, kind: 'Stock' })),
+    ...(model.flows || []).filter(v => !v.subscript).map(v => ({ id: v.id, name: v.name, kind: 'Flow' })),
+    ...(model.auxiliaries || []).filter(v => !v.subscript).map(v => ({ id: v.id, name: v.name, kind: 'Auxiliary' })),
   ];
 }
 

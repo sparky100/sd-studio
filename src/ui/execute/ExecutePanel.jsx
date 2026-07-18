@@ -10,26 +10,49 @@ const ENGINE_VERSION = typeof import.meta !== 'undefined' && import.meta.env
   ? (import.meta.env.VITE_ENGINE_VERSION || '0.1.0')
   : '0.1.0';
 
+function findVar(id, model) {
+  const all = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || [])];
+  return all.find(v => v.id === id);
+}
+
 function lineStyle(id, model) {
   if ((model.stocks || []).find(s => s.id === id)) return { strokeWidth: 2, strokeDasharray: undefined };
   if ((model.flows || []).find(f => f.id === id)) return { strokeWidth: 1.5, strokeDasharray: '5 3' };
   return { strokeWidth: 1.5, strokeDasharray: '2 2' };
 }
 
-function buildChartData(result) {
+// Subscripted (array) outputs record one value-per-element per time step
+// (see docs/decisions/ADR-004-subscripts.md) — expand each into its own
+// chart series "Var[Element]" rather than the single "Var" series a scalar
+// output gets.
+function expandSeries(result, model) {
+  if (!result) return [];
+  const ranges = Object.fromEntries((model.subscriptRanges || []).map(r => [r.id, r]));
+  const series = [];
+  for (const id of Object.keys(result.timeSeries)) {
+    const v = findVar(id, model);
+    if (v?.subscript && ranges[v.subscript]) {
+      for (const element of ranges[v.subscript].elements) {
+        series.push({ key: `${id}::${element}`, id, element, label: `${v.name}[${element}]` });
+      }
+    } else {
+      series.push({ key: id, id, element: null, label: v?.name || id });
+    }
+  }
+  return series;
+}
+
+function buildChartData(result, seriesList) {
   if (!result || !result.timeAxis) return [];
   return result.timeAxis.map((t, i) => {
     const row = { time: Math.round(t * 1000) / 1000 };
-    for (const [id, vals] of Object.entries(result.timeSeries)) {
-      row[id] = typeof vals[i] === 'number' ? Math.round(vals[i] * 10000) / 10000 : null;
+    for (const s of seriesList) {
+      const raw = result.timeSeries[s.id][i];
+      const v = s.element !== null ? raw?.[s.element] : raw;
+      row[s.key] = typeof v === 'number' ? Math.round(v * 10000) / 10000 : null;
     }
     return row;
   });
-}
-
-function getVariableName(id, model) {
-  const all = [...(model.stocks||[]), ...(model.flows||[]), ...(model.auxiliaries||[])];
-  return all.find(v => v.id === id)?.name || id;
 }
 
 export default function ExecutePanel({ model, validationErrors = [], userId, onResult }) {
@@ -96,9 +119,9 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     }
   }, [status]);
 
-  const chartData = buildChartData(result);
-  const outputIds = result ? Object.keys(result.timeSeries) : [];
-  const hasData = chartData.length > 0 && outputIds.length > 0;
+  const seriesList = expandSeries(result, model);
+  const chartData = buildChartData(result, seriesList);
+  const hasData = chartData.length > 0 && seriesList.length > 0;
 
   return React.createElement('div', { style: { padding: t.space.lg, fontFamily: t.fontFamily } },
     // Controls
@@ -146,11 +169,11 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
               React.createElement(YAxis, { tick: { fontSize: 11 } }),
               React.createElement(Tooltip, { contentStyle: { fontSize: '12px' } }),
               React.createElement(Legend, { wrapperStyle: { fontSize: '12px' } }),
-              ...outputIds.map((id, i) => {
-                const style = lineStyle(id, model);
+              ...seriesList.map((s, i) => {
+                const style = lineStyle(s.id, model);
                 return React.createElement(Line, {
-                  key: id, type: 'monotone', dataKey: id,
-                  name: getVariableName(id, model),
+                  key: s.key, type: 'monotone', dataKey: s.key,
+                  name: s.label,
                   stroke: t.chartColors[i % t.chartColors.length],
                   strokeWidth: style.strokeWidth,
                   strokeDasharray: style.strokeDasharray,

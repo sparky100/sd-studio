@@ -17,7 +17,7 @@ Updated to accurate statuses before Sprint S7 exit gate.
 | Results export (table + CSV) | ✓ Supported | ResultsTable — any completed run, chart-only previously |
 | XMILE model interchange (scalar models) | ✓ Supported | src/engine/xmile.js — import/export; arrays/macros/conveyors/multi-module rejected with a specific error (see ADR-003) |
 | Stochastic SD (noise terms) | ~ Partial | NORMAL/UNIFORM functions implemented. No analytical benchmark in v1.0. |
-| Arrays / subscripted variables | ✗ Not supported | Planned next — single-dimension MVP |
+| Arrays / subscripted variables | ✓ Supported — single dimension | ADR-004; BM-10 benchmark. Apply-to-all equations only; no multi-dimension, no per-element overrides |
 | GIS / real-world geography | ✗ Not supported | Out of scope v1.0 |
 | Agent-based extensions | ✗ Not supported | Use AB Studio |
 | Hybrid DES/SD models | ✗ Not supported | Deferred post-maturity |

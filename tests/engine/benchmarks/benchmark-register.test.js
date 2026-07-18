@@ -191,3 +191,35 @@ test('BM-9: Seeded reproducibility — bit-identical time-series, two runs same 
   const r2 = stochModel(42).run();
   expect(r1.timeSeries['s']).toEqual(r2.timeSeries['s']);
 });
+
+// ── BM-10: Subscripted array matches independent scalar stocks ──────────────
+// A subscripted stock is evaluated per-element via the same integration code
+// path as a scalar stock (see docs/decisions/ADR-004-subscripts.md) — this
+// benchmark proves a 3-element array produces the identical trajectory, to
+// numerical-noise tolerance, as three independently-run scalar stocks with
+// the same growth equation. Regression guard for the array evaluation path.
+test('BM-10: 3-element subscripted stock array === 3 independent scalar stocks (RK4)', () => {
+  const elements = ['E0', 'E1', 'E2'];
+  const cfg = { stopTime: 10, dt: 0.1, integrationMethod: 'rk4', warmupPeriod: 0, seed: 42, stochasticTerms: false };
+
+  const scalarModel = model({
+    stocks: elements.map(e => ({ id: `s_${e}`, name: `S_${e}`, units: '', initialEquation: '1', nonNegative: false })),
+    flows: elements.map(e => ({ id: `f_${e}`, name: `G_${e}`, units: '', equation: `0.1 * S_${e}`, sourceStockId: null, destStockId: `s_${e}`, biflow: false })),
+    experimentDefaults: { ...cfg, outputVariables: elements.map(e => `s_${e}`) },
+  });
+  const scalarResult = buildModel(scalarModel, { ...cfg, outputVariables: elements.map(e => `s_${e}`) }).run();
+
+  const arrayModel = model({
+    subscriptRanges: [{ id: 'r', name: 'R', elements }],
+    stocks: [{ id: 's', name: 'S', units: '', initialEquation: '1', nonNegative: false, subscript: 'r' }],
+    flows: [{ id: 'f', name: 'G', units: '', equation: '0.1 * S', sourceStockId: null, destStockId: 's', biflow: false, subscript: 'r' }],
+    experimentDefaults: { ...cfg, outputVariables: ['s'] },
+  });
+  const arrayResult = buildModel(arrayModel, { ...cfg, outputVariables: ['s'] }).run();
+
+  for (const e of elements) {
+    const scalarFinal = scalarResult.timeSeries[`s_${e}`].at(-1);
+    const arrayFinal = arrayResult.timeSeries['s'].at(-1)[e];
+    expect(Math.abs(arrayFinal - scalarFinal) / scalarFinal).toBeLessThan(1e-9);
+  }
+});

@@ -20,11 +20,13 @@ export function applyOverrides(modelJson, overrides = {}) {
   for (const [id, value] of entries) {
     const cIdx = constants.findIndex(c => c.id === id);
     if (cIdx !== -1) {
+      if (constants[cIdx].subscript) { skipped.push(id); continue; } // subscripted — see listOverridableVariables
       constants[cIdx] = { ...constants[cIdx], value };
       continue;
     }
     const sIdx = stocks.findIndex(s => s.id === id);
     if (sIdx !== -1) {
+      if (stocks[sIdx].subscript) { skipped.push(id); continue; }
       stocks[sIdx] = { ...stocks[sIdx], initialEquation: String(value) };
       continue;
     }
@@ -36,9 +38,13 @@ export function applyOverrides(modelJson, overrides = {}) {
 
 // Variables a sensitivity sweep or scenario override may target — constants and
 // stock initial conditions only (flows/auxiliaries are derived, not parameters).
+// Subscripted (array) variables are excluded: applyOverrides() sets a single
+// numeric value, which would silently clobber a subscripted constant's
+// per-element value map. Sweeping/overriding individual array elements isn't
+// supported yet (see docs/decisions/ADR-004-subscripts.md).
 export function listOverridableVariables(modelJson) {
   return [
-    ...(modelJson.constants || []).map(c => ({ id: c.id, name: c.name, kind: 'Constant', value: Number(c.value ?? 0) })),
-    ...(modelJson.stocks || []).map(s => ({ id: s.id, name: s.name, kind: 'Stock (initial)', value: Number(s.initialEquation) || 0 })),
+    ...(modelJson.constants || []).filter(c => !c.subscript).map(c => ({ id: c.id, name: c.name, kind: 'Constant', value: Number(c.value ?? 0) })),
+    ...(modelJson.stocks || []).filter(s => !s.subscript).map(s => ({ id: s.id, name: s.name, kind: 'Stock (initial)', value: Number(s.initialEquation) || 0 })),
   ];
 }

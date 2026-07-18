@@ -5,7 +5,7 @@
 - **Sprints completed:** S0–S7 (full implementation)
 - **Engine benchmarks:** All 9 passing (BM-1 through BM-9)
 - **Professional Readiness Gate:** PASS (R1–R5 all satisfied)
-- **Test suite:** 154 tests, 0 failures (as of Sprint S8)
+- **Test suite:** 176 tests, 0 failures (as of Sprint S9)
 - **Build:** Production bundle builds successfully
 - **Reference models:** 5 canonical models — SIR, Bass, Predator-Prey, Inventory, Workforce
 - **Known limitations (roadmap):**
@@ -176,7 +176,57 @@ results were chart-only) and the first P1 item (model interchange).
    silently dropping what it can't represent.
 
 ### Known limitations carried forward
-- Arrays/subscripts, real units-consistency checking, model version history,
-  and sector/sub-model organization are not yet implemented (next up).
+- Real units-consistency checking, model version history, and sector/
+  sub-model organization are not yet implemented (next up).
 - The `/shared/run/:id` public-link flow remains non-functional (no UI sets
   `is_public`) — intentionally out of scope for this sprint.
+
+---
+
+## Sprint S9 — Arrays / Subscripted Variables (Single Dimension)
+**Date:** July 2026 | **Status:** ✅ Complete
+
+The highest-risk item in the post-gap-analysis roadmap. Adds single-dimension
+subscripted stocks/flows/auxiliaries/constants ("apply-to-all" equations,
+same-range bare references, `Var[Element]` bracket indexing for everything
+else). See ADR-004 for the full scope-down rationale.
+
+### Deliverables
+- [x] ADR-004 — subscript representation, reference semantics, explicit
+      out-of-scope list (multi-dimension, per-element equation overrides,
+      per-element dependency tracking, subscripted table functions)
+- [x] src/engine/equations.js — `Var[Element]` grammar (`IndexedVar` AST
+      node), evaluator, `getReferencedVariables` support
+- [x] src/engine/integrator.js — generalized to evaluate subscripted
+      variables per-element via the *same* scalar RK4/Euler/delay code path;
+      no new numerical method
+- [x] src/engine/validator.js — E7–E11 (unknown range, flow/stock range
+      mismatch, bad element name, bare cross-context reference, subscripted
+      table-function input) + W5/W6 (duplicate elements, missing per-element
+      constant values)
+- [x] BM-10 — subscripted array vs. independent scalar stocks, added to the
+      benchmark register (docs/performance-envelope.md updated)
+- [x] src/ui/editors/SubscriptsTab.jsx — define subscript ranges
+- [x] src/ui/editors/SubscriptSelector.jsx — shared selector wired into
+      Stocks/Flows/Auxiliaries/Constants tabs; Constants tab gets a
+      per-element value editor when subscripted
+- [x] ExecutePanel/ResultsTable/csvExport — array outputs expand into
+      `Var[Element]` chart series / table columns / CSV columns
+      (src/reports/csvExport.js `expandOutputColumns` shared by both)
+- [x] Sensitivity/Scenario panels exclude subscripted variables from their
+      parameter and output pickers for now — sweeping/charting individual
+      array elements is not yet supported (scope-down, not a bug)
+
+### Decisions
+1. Per-element evaluation reuses the scalar integration code path in a loop,
+   rather than a second numerical implementation — BM-10 is the regression
+   guard proving equivalence, not a new tolerance to chase.
+2. Bare references are elementwise-valid only within the *same* subscript
+   range; every other cross-context reference must use `Var[Element]` and is
+   a validator error otherwise — no silent/ambiguous fallback.
+3. `applyOverrides()` (sensitivity/scenario foundation) explicitly skips
+   subscripted constants/stocks rather than corrupting their per-element
+   value map with a single scalar override.
+
+176 tests passing (23 new across equations/integrator/validator/UI), all 10
+engine benchmarks pass, production build succeeds.

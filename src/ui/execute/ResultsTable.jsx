@@ -1,16 +1,6 @@
 import React from 'react';
 import t from '../shared/tokens.js';
-import { buildResultsCsv } from '../../reports/csvExport.js';
-
-function getVariableName(id, model) {
-  const all = [
-    ...(model.stocks || []),
-    ...(model.flows || []),
-    ...(model.auxiliaries || []),
-    ...(model.constants || []),
-  ];
-  return all.find(v => v.id === id)?.name || id;
-}
+import { buildResultsCsv, expandOutputColumns } from '../../reports/csvExport.js';
 
 function downloadText(text, filename, mimeType) {
   const blob = new Blob([text], { type: mimeType });
@@ -30,7 +20,7 @@ const tdStyle = { textAlign: 'right', padding: '4px 10px', borderBottom: '1px so
 
 export default function ResultsTable({ result, model }) {
   if (!result || !result.timeAxis || result.timeAxis.length === 0) return null;
-  const ids = Object.keys(result.timeSeries);
+  const columns = expandOutputColumns(result, model);
 
   function handleDownload() {
     const csv = buildResultsCsv(result, model);
@@ -50,15 +40,16 @@ export default function ResultsTable({ result, model }) {
         React.createElement('thead', null,
           React.createElement('tr', null,
             React.createElement('th', { style: thStyle }, 'Time'),
-            ...ids.map(id => React.createElement('th', { key: id, style: thStyle }, getVariableName(id, model))),
+            ...columns.map((c, i) => React.createElement('th', { key: `${c.id}::${c.element ?? ''}::${i}`, style: thStyle }, c.label)),
           ),
         ),
         React.createElement('tbody', null,
           ...result.timeAxis.map((time, i) => React.createElement('tr', { key: i },
             React.createElement('td', { style: tdStyle }, Math.round(time * 1000) / 1000),
-            ...ids.map(id => {
-              const v = result.timeSeries[id][i];
-              return React.createElement('td', { key: id, style: tdStyle }, typeof v === 'number' ? Math.round(v * 10000) / 10000 : '');
+            ...columns.map((c, ci) => {
+              const raw = result.timeSeries[c.id][i];
+              const v = c.element !== null ? raw?.[c.element] : raw;
+              return React.createElement('td', { key: `${c.id}::${c.element ?? ''}::${ci}`, style: tdStyle }, typeof v === 'number' ? Math.round(v * 10000) / 10000 : '');
             }),
           )),
         ),

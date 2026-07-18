@@ -43,6 +43,14 @@ describe('applyOverrides', () => {
     expect(model).toBe(original);
     expect(skipped).toEqual([]);
   });
+
+  test('skips (does not corrupt) a subscripted constant rather than overwriting its per-element value map', () => {
+    const m = baseModel();
+    m.constants.push({ id: 'c2', name: 'arr', value: { East: 1, West: 2 }, subscript: 'region' });
+    const { model, skipped } = applyOverrides(m, { c2: 99 });
+    expect(skipped).toEqual(['c2']);
+    expect(model.constants.find(c => c.id === 'c2').value).toEqual({ East: 1, West: 2 });
+  });
 });
 
 describe('listOverridableVariables', () => {
@@ -52,5 +60,13 @@ describe('listOverridableVariables', () => {
       { id: 'c1', name: 'rate', kind: 'Constant', value: 0.5 },
       { id: 's1', name: 'S', kind: 'Stock (initial)', value: 10 },
     ]);
+  });
+
+  test('excludes subscripted constants and stocks', () => {
+    const m = baseModel();
+    m.constants.push({ id: 'c2', name: 'arr', value: { East: 1 }, subscript: 'region' });
+    m.stocks.push({ id: 's2', name: 'S2', initialEquation: '5', subscript: 'region' });
+    const list = listOverridableVariables(m);
+    expect(list.map(v => v.id)).toEqual(['c1', 's1']);
   });
 });

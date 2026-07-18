@@ -3,14 +3,14 @@
 // component that calls this, consistent with reportGenerator.js's split
 // between pure formatting and browser-only output triggering.
 
-function getVariableName(id, model) {
+function getVariable(id, model) {
   const all = [
     ...(model.stocks || []),
     ...(model.flows || []),
     ...(model.auxiliaries || []),
     ...(model.constants || []),
   ];
-  return all.find(v => v.id === id)?.name || id;
+  return all.find(v => v.id === id);
 }
 
 function csvField(value) {
@@ -18,12 +18,36 @@ function csvField(value) {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
+// Subscripted (array) outputs record one value per element per time step
+// (see docs/decisions/ADR-004-subscripts.md) — expand each into its own
+// column "Var[Element]" instead of one "Var" column. Shared by the CSV
+// export and ResultsTable so both present array output the same way.
+export function expandOutputColumns(result, model) {
+  if (!result) return [];
+  const ranges = Object.fromEntries((model.subscriptRanges || []).map(r => [r.id, r]));
+  const columns = [];
+  for (const id of Object.keys(result.timeSeries)) {
+    const v = getVariable(id, model);
+    if (v?.subscript && ranges[v.subscript]) {
+      for (const element of ranges[v.subscript].elements) {
+        columns.push({ id, element, label: `${v.name}[${element}]` });
+      }
+    } else {
+      columns.push({ id, element: null, label: v?.name || id });
+    }
+  }
+  return columns;
+}
+
 export function buildResultsCsv(result, model) {
   if (!result || !result.timeAxis) return '';
-  const ids = Object.keys(result.timeSeries);
-  const header = ['time', ...ids.map(id => getVariableName(id, model))].map(csvField).join(',');
+  const columns = expandOutputColumns(result, model);
+  const header = ['time', ...columns.map(c => c.label)].map(csvField).join(',');
   const rows = result.timeAxis.map((time, i) => {
-    const cells = [time, ...ids.map(id => result.timeSeries[id][i])];
+    const cells = [time, ...columns.map(c => {
+      const raw = result.timeSeries[c.id][i];
+      return c.element !== null ? raw?.[c.element] : raw;
+    })];
     return cells.map(csvField).join(',');
   });
   return [header, ...rows].join('\n');
