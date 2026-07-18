@@ -7,59 +7,89 @@
 
 The top-bar redesign (bringing SD Studio's header layout in line with the
 sibling DES Studio app) needed an "Admin" entry point and Feedback/About
-buttons. SD Studio had no platform-role concept at all — `sd_models.user_id`
-references `auth.users` directly, with no `profiles` table, and access
-control everywhere else in the app (`sd_model_collaborators`, ADR-011) is
-model-level (owner/editor/viewer), not platform-level.
+buttons. SD Studio had no platform-role concept of its own — `sd_models.user_id`
+references `auth.users` directly, and access control elsewhere in the app
+(`sd_model_collaborators`, ADR-011) is model-level (owner/editor/viewer), not
+platform-level.
 
-DES Studio already solved this exact problem — see its
-`ADR-008-platform-roles-saas-llm-configuration.md`. Rather than design a new
-scheme, this ADR adopts the same shape for SD Studio, scaled down to what
-this app actually needs.
+The initial version of this ADR proposed a new `sd_`-prefixed migration
+(`profiles`, `sd_is_platform_admin()`, `sd_feedback`, a signup trigger) mirroring
+DES Studio's own `ADR-008-platform-roles-saas-llm-configuration.md`. Before
+applying that migration, inspecting the live Supabase project (`Des-studio`,
+ref `znkknldzdfajcrpabtmg`) showed **SD Studio does not have its own Supabase
+project** — it shares one Postgres database with DES Studio and a third app
+("lens"). That project already has:
+
+- `public.profiles` — with a `role` column (`'user'` default, `'admin'`),
+  populated for every `auth.users` row via an existing `on_auth_user_created`
+  trigger, and RLS letting any authenticated user read all profiles.
+- `public.is_platform_admin()` — a `SECURITY DEFINER` helper checking
+  `profiles.role = 'admin'` for `auth.uid()`.
+- `public.feedback` — a table already shared across apps via an `app_name`
+  column (existing values: `des-studio`, `lens`), with RLS letting users
+  insert their own rows and `is_platform_admin()` gate admin read/update.
+
+Since `auth.users` is the same table for every app on this project, "platform
+admin" is necessarily a project-wide concept, not a per-app one — there was
+never a scenario where SD Studio could have its own separate `profiles` table
+without producing two conflicting notions of the same user's role. The
+originally-drafted migration (`006_platform_roles_and_feedback.sql`) was
+**discarded before being applied** — creating a second `profiles` table would
+have collided with the existing one, and a parallel `sd_feedback` table would
+have fragmented feedback data away from the existing cross-app triage surface.
 
 ## Decision
 
-1. **`profiles.role`** is the sole source of platform role: `'user'`
-   (default) or `'admin'`, constrained by a CHECK. It is deliberately
-   separate from model-level access (`sd_model_collaborators`) — being a
-   platform admin does not grant edit rights over other users' private
-   models. That would require a separate, explicit decision.
-2. **Admin promotion is not self-service.** There is no UI path from an
-   authenticated session to grant itself (or anyone else) the admin role.
-   Promotion happens only via a trusted path — the Supabase SQL editor or a
-   migration — matching DES Studio's ADR-008 exactly on this point.
-3. **`sd_is_platform_admin()`** is a `SECURITY DEFINER` helper (same pattern
-   as `sd_is_collaborator` in ADR-011) so any future RLS policy that needs to
-   branch on admin status can do so without recursive-policy risk.
-4. **A `sd_on_auth_user_created` trigger** inserts a `profiles` row for every
-   new signup; the migration backfills one for every existing user.
-5. **In-app feedback** (`sd_feedback` table) is the first — and, for now,
-   only — thing gated behind the admin role: users can insert their own
-   feedback (bug/feature/question/other + message, 10–2000 chars), and only
-   admins can read or triage it (`status`: new/reviewed). This mirrors DES
-   Studio's `feedback` table and RLS shape, minus its `pg_net`/edge-function
-   notification trigger — that's an operational dependency (external webhook
-   endpoint, Supabase project settings) out of scope for this pass and not
-   something to add speculatively.
+1. **Reuse the shared `profiles.role` / `is_platform_admin()` / `feedback`
+   objects as-is.** No new migration. SD Studio's `src/db/models.js` queries
+   these tables directly (`getProfile`, `submitFeedback`, `getFeedback`,
+   `updateFeedbackStatus`), same as it already does for its own `sd_`-prefixed
+   tables — this is not a new access pattern, just a shared-vs-owned table.
+2. **`feedback.app_name = 'sd-studio'`** partitions this app's rows from
+   `des-studio`/`lens` rows, matching the pattern the shared table already
+   uses. All of SD Studio's feedback reads/writes filter or set this column.
+3. **Admin promotion is not self-service** — it was already project-wide
+   policy (DES Studio's ADR-008: "Admin assignment must not be self-service
+   from the browser"), and stays that way. There is no SD-Studio-specific
+   admin-promotion path to add.
+4. **Platform admin does not grant model-level access.** Being an admin
+   (project-wide) does not grant edit rights over another user's private
+   models — that remains governed entirely by `sd_model_collaborators`
+   (ADR-011), unchanged by this decision.
+5. **In-app feedback** is the first — and, for now, only — surface gated
+   behind the admin role in SD Studio's own UI: users submit feedback
+   (bug/feature/question/other + message, 10–2000 chars validated
+   client-side, matching the shared table's existing check constraints), and
+   only admins can read or triage it (`status`: new/reviewed) via the new
+   `AdminPanel.jsx`, scoped to `app_name = 'sd-studio'` rows.
 
 ## What was explicitly not built
 
-DES Studio's `AdminPanel.jsx` is a ~1000-line console covering user
-management, tiers/plans, and feedback moderation — none of which SD Studio
-has a data model for yet (no plans/tiers, no per-user suspension). Building
-that here would be fabricating functionality with nothing behind it. SD
-Studio's Admin panel is scoped to the one thing that has real, functional
-backing: a feedback triage list. DES Studio's own ADR-008 draws this same
-line ("This ADR does not implement the admin UI. It only defines the
-role/settings architecture that the future UI must follow.") — so keeping
-the admin surface minimal here is consistent with how the reference app
-sequenced the same work, not a shortcut.
+DES Studio's `AdminPanel.jsx` is a large console covering user management,
+tiers/plans, and feedback moderation. SD Studio's admin surface is scoped to
+the one thing with real, functional backing in this app: a feedback triage
+list for SD Studio's own submissions. This mirrors DES Studio's own ADR-008
+framing ("This ADR does not implement the admin UI. It only defines the
+role/settings architecture that the future UI must follow.") — the reference
+project drew the same line for the same reason.
+
+No `pg_net`/edge-function notification trigger was added for SD Studio
+feedback — that infrastructure (webhook endpoint, project secrets) already
+exists project-wide from DES Studio's setup and is out of scope for this
+app's own decisions to touch.
 
 ## Consequences
 
-- Bootstrapping the *first* admin account requires a manual SQL statement
-  against the live database (`update profiles set role = 'admin' where id =
-  '<uuid>'`) — there is no seed data and no bootstrap flow, by design (see
-  decision #2).
-- Any future admin-gated feature must add its own explicit RLS policy using
-  `sd_is_platform_admin()`; admin status is not a blanket bypass.
+- Because the admin role is project-wide, promoting a user to admin in this
+  Supabase project makes them an admin for **every app** sharing it (DES
+  Studio, SD Studio, Lens) — not an SD-Studio-specific grant. This is a
+  direct consequence of the shared `auth.users`/`profiles` design already in
+  place before SD Studio existed, not a new decision made here.
+- SD Studio ships **zero new migrations** for this feature — everything
+  needed already exists on the live project. `getFeedback()`/
+  `updateFeedbackStatus()` rely entirely on the existing `is_platform_admin()`
+  RLS gate; a non-admin calling them simply gets an empty result set, not an
+  error.
+- Any future SD-Studio-specific admin feature should keep using
+  `is_platform_admin()` and filter its own tables by ownership as normal —
+  there is no `sd_`-prefixed parallel role system to keep in sync.

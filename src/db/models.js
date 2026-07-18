@@ -241,11 +241,13 @@ export async function deleteScenario(id) {
 }
 
 // ── Platform roles ────────────────────────────────────────────────────────────
-// See docs/decisions/ADR-012-platform-roles-and-feedback.md. profiles.role is
-// the sole source of platform role (admin vs. user) — separate from model-
-// level owner/editor/viewer access in sd_model_collaborators. Every existing
-// and new auth user gets a profiles row (migration backfill + signup
-// trigger), so this lookup should never legitimately come back empty.
+// See docs/decisions/ADR-012-platform-roles-and-feedback.md. `profiles` and
+// `is_platform_admin()` are shared objects on this Supabase project (also
+// used by the sibling DES Studio / Lens apps) — profiles.role is the sole
+// source of platform role (admin vs. user), separate from model-level
+// owner/editor/viewer access in sd_model_collaborators. Every auth user
+// already has a profiles row via the project's existing signup trigger, so
+// this lookup should never legitimately come back empty.
 
 export function normalizeProfileRole(role) {
   return role === 'admin' ? 'admin' : 'user';
@@ -262,12 +264,16 @@ export async function getProfile(userId) {
 }
 
 // ── Feedback ──────────────────────────────────────────────────────────────────
-// In-app feedback submission. Users can only insert their own rows (RLS);
-// reading/triaging is restricted to admins via sd_is_platform_admin().
+// `feedback` is a table shared across every app on this Supabase project
+// (des-studio, lens, sd-studio) — app_name partitions rows so each app's
+// admin panel only sees its own. Users can only insert their own rows (RLS);
+// reading/triaging is restricted to admins via is_platform_admin().
+
+const FEEDBACK_APP_NAME = 'sd-studio';
 
 export async function submitFeedback({ category, message, userId, accountEmail, replyEmail, appVersion, pageContext }) {
   return supabase
-    .from('sd_feedback')
+    .from('feedback')
     .insert({
       category, message,
       user_id: userId,
@@ -275,6 +281,7 @@ export async function submitFeedback({ category, message, userId, accountEmail, 
       reply_email: replyEmail?.trim() || null,
       app_version: appVersion || null,
       page_context: pageContext || null,
+      app_name: FEEDBACK_APP_NAME,
     })
     .select()
     .single();
@@ -284,16 +291,18 @@ export async function submitFeedback({ category, message, userId, accountEmail, 
 // filters the rows rather than rejecting the query.
 export async function getFeedback() {
   return supabase
-    .from('sd_feedback')
+    .from('feedback')
     .select('id, created_at, category, message, account_email, reply_email, status, app_version, page_context')
+    .eq('app_name', FEEDBACK_APP_NAME)
     .order('created_at', { ascending: false });
 }
 
 export async function updateFeedbackStatus(id, status) {
   return supabase
-    .from('sd_feedback')
+    .from('feedback')
     .update({ status })
     .eq('id', id)
+    .eq('app_name', FEEDBACK_APP_NAME)
     .select()
     .single();
 }

@@ -13,9 +13,11 @@ function relativeTime(dateStr) {
   return new Date(dateStr).toLocaleDateString();
 }
 
-// Admin panel — scoped to feedback triage only. Everything read here is
-// already gated server-side by sd_is_platform_admin() RLS, so a non-admin
-// hitting this component would just see an empty list, not an error. See
+// Admin panel — scoped to feedback triage only, filtered to this app's rows
+// (feedback.app_name = 'sd-studio') on a Supabase project shared with other
+// apps. Everything read here is already gated server-side by
+// is_platform_admin() RLS, so a non-admin hitting this component would just
+// see an empty list, not an error. See
 // docs/decisions/ADR-012-platform-roles-and-feedback.md for why this
 // doesn't attempt to be a full user/tier management console.
 export default function AdminPanel({ onClose }) {
