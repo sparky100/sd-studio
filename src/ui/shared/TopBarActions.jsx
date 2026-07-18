@@ -55,7 +55,11 @@ function MenuButton({ label, buttonContent, buttonStyle, children }) {
     if (!open) return;
     function onDocClick(e) { if (ref.current && !ref.current.contains(e.target)) setOpen(false); }
     document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
+    document.addEventListener('touchstart', onDocClick);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('touchstart', onDocClick);
+    };
   }, [open]);
 
   return React.createElement('div', { ref, style: { position: 'relative' } },
@@ -64,7 +68,7 @@ function MenuButton({ label, buttonContent, buttonStyle, children }) {
       title: label,
       'aria-label': label,
       style: {
-        width: '28px', height: '28px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+        width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center',
         border: `1px solid ${d.borderLight}`, borderRadius: t.radius.full,
         fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, cursor: 'pointer', padding: 0,
         background: open ? d.surface : 'none', color: d.textMuted,
@@ -73,7 +77,7 @@ function MenuButton({ label, buttonContent, buttonStyle, children }) {
     }, buttonContent),
     open && React.createElement('div', {
       style: {
-        position: 'absolute', top: '36px', right: 0, minWidth: '180px', background: d.surfaceAlt,
+        position: 'absolute', top: '44px', right: 0, minWidth: '180px', maxWidth: 'min(260px, 90vw)', background: d.surfaceAlt,
         border: `1px solid ${d.border}`, borderRadius: t.radius.md, boxShadow: t.shadow.lg, zIndex: 200,
         padding: t.space.sm,
       },

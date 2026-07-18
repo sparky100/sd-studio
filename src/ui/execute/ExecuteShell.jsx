@@ -20,11 +20,11 @@ function SubTab({ label, active, onClick }) {
   return React.createElement('button', {
     onClick,
     style: {
-      padding: '7px 16px', border: 'none', background: 'none', cursor: 'pointer',
+      padding: '10px 16px', minHeight: '40px', boxSizing: 'border-box', border: 'none', background: 'none', cursor: 'pointer',
       fontSize: t.fontSize.sm, fontWeight: active ? t.fontWeight.semibold : t.fontWeight.normal,
       color: active ? d.accent : d.textMuted,
       borderBottom: active ? `2px solid ${d.accent}` : '2px solid transparent',
-      marginBottom: '-1px',
+      marginBottom: '-1px', whiteSpace: 'nowrap', flexShrink: 0,
     },
   }, label);
 }
@@ -44,7 +44,7 @@ export default function ExecuteShell({ model, modelId, validationErrors, userId,
 
   return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } },
     React.createElement('div', {
-      style: { display: 'flex', background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, paddingLeft: t.space.lg, flexShrink: 0 },
+      style: { display: 'flex', background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, paddingLeft: t.space.lg, flexShrink: 0, overflowX: 'auto' },
     },
       ...TABS.map(tb => React.createElement(SubTab, { key: tb.key, label: tb.label, active: tab === tb.key, onClick: () => setTab(tb.key) })),
     ),

@@ -38,10 +38,24 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, readOnly 
   const [menuOpen, setMenuOpen] = useState(false);
   const [editingTags, setEditingTags] = useState(false);
   const [tagsText, setTagsText] = useState((model.tags || []).join(', '));
+  const menuRef = useRef(null);
   const mj = model.model_json || {};
   const stockCount = (mj.stocks || []).length;
   const flowCount  = (mj.flows  || []).length;
   const { errors, warnings } = validateModel(mj);
+
+  // The "⋯" menu previously had no outside-tap dismissal — a tap anywhere
+  // that wasn't another card (which navigates away) left it stuck open.
+  useEffect(() => {
+    if (!menuOpen) return;
+    function onDocClick(e) { if (menuRef.current && !menuRef.current.contains(e.target)) setMenuOpen(false); }
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('touchstart', onDocClick);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('touchstart', onDocClick);
+    };
+  }, [menuOpen]);
 
   function commitTags() {
     const tags = tagsText.split(',').map(s => s.trim()).filter(Boolean);
@@ -72,25 +86,26 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, readOnly 
         model.description && React.createElement('p', { style: { margin: '0 0 8px', fontSize: t.fontSize.sm, color: d.textMuted, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' } }, model.description),
       ),
       !readOnly && React.createElement('button', {
-        style: { background: 'none', border: 'none', cursor: 'pointer', padding: '2px 6px', color: d.textMuted, fontSize: '18px', lineHeight: 1, flexShrink: 0 },
+        style: { background: 'none', border: 'none', cursor: 'pointer', minWidth: '32px', minHeight: '32px', color: d.textMuted, fontSize: '18px', lineHeight: 1, flexShrink: 0 },
         onClick: e => { e.stopPropagation(); setMenuOpen(!menuOpen); },
         'aria-label': 'Model options',
       }, '⋯'),
     ),
     !readOnly && menuOpen && React.createElement('div', {
+      ref: menuRef,
       style: { position: 'absolute', top: '36px', right: '12px', background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, boxShadow: t.shadow.lg, zIndex: 100, minWidth: '140px' },
       onClick: e => e.stopPropagation(),
     },
       React.createElement('button', {
-        style: { display: 'block', width: '100%', padding: '8px 20px', background: 'none', border: 'none', cursor: 'pointer', color: d.text, fontSize: t.fontSize.sm, textAlign: 'left', whiteSpace: 'nowrap' },
+        style: { display: 'block', width: '100%', padding: '10px 20px', minHeight: '40px', boxSizing: 'border-box', background: 'none', border: 'none', cursor: 'pointer', color: d.text, fontSize: t.fontSize.sm, textAlign: 'left', whiteSpace: 'nowrap' },
         onClick: () => { onDuplicate(model); setMenuOpen(false); },
       }, 'Duplicate'),
       React.createElement('button', {
-        style: { display: 'block', width: '100%', padding: '8px 20px', background: 'none', border: 'none', cursor: 'pointer', color: d.text, fontSize: t.fontSize.sm, textAlign: 'left' },
+        style: { display: 'block', width: '100%', padding: '10px 20px', minHeight: '40px', boxSizing: 'border-box', background: 'none', border: 'none', cursor: 'pointer', color: d.text, fontSize: t.fontSize.sm, textAlign: 'left' },
         onClick: () => { setEditingTags(true); setMenuOpen(false); },
       }, 'Edit tags'),
       React.createElement('button', {
-        style: { display: 'block', width: '100%', padding: '8px 20px', background: 'none', border: 'none', cursor: 'pointer', color: d.danger, fontSize: t.fontSize.sm, textAlign: 'left' },
+        style: { display: 'block', width: '100%', padding: '10px 20px', minHeight: '40px', boxSizing: 'border-box', background: 'none', border: 'none', cursor: 'pointer', color: d.danger, fontSize: t.fontSize.sm, textAlign: 'left' },
         onClick: () => { if (window.confirm(`Delete "${model.name}"?`)) onDelete(model.id); setMenuOpen(false); },
       }, 'Delete'),
     ),
@@ -297,10 +312,12 @@ export default function ModelLibrary({ userId, userEmail, onOpenModel, onSignOut
     ),
 
     // Content
-    React.createElement('main', { style: { maxWidth: '1100px', margin: '0 auto', padding: t.space.xl } },
-      React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: t.space.lg } },
+    // Padding scales down on narrow viewports via clamp() rather than a
+    // media query — pure CSS, no JS breakpoint needed for a plain inset.
+    React.createElement('main', { style: { maxWidth: '1100px', margin: '0 auto', padding: 'clamp(12px, 4vw, 24px)', boxSizing: 'border-box' } },
+      React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: t.space.sm, justifyContent: 'space-between', alignItems: 'center', marginBottom: t.space.lg } },
         React.createElement('h2', { style: { margin: 0, fontSize: t.fontSize.xl, fontWeight: t.fontWeight.bold, color: d.text } }, 'Model Library'),
-        React.createElement('div', { style: { display: 'flex', gap: t.space.sm } },
+        React.createElement('div', { style: { display: 'flex', gap: t.space.sm, flexWrap: 'wrap' } },
           React.createElement('input', { ref: xmileInputRef, type: 'file', accept: '.xml,.xmile,.stmx,text/xml', style: { display: 'none' }, onChange: handleXmileImport }),
           React.createElement('button', {
             onClick: () => xmileInputRef.current?.click(), disabled: importingXmile,
@@ -329,7 +346,7 @@ export default function ModelLibrary({ userId, userEmail, onOpenModel, onSignOut
       ),
 
       activeTab === 'templates'
-        ? React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: t.space.lg } },
+        ? React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))', gap: t.space.lg } },
             ...referenceModels.map(rm => React.createElement(TemplateCard, { key: rm.id, template: rm, onUse: openTemplateModal })),
           )
         : React.createElement('div', null,
@@ -372,13 +389,13 @@ export default function ModelLibrary({ userId, userEmail, onOpenModel, onSignOut
               )
               : filteredModels.length === 0
                 ? React.createElement('p', { style: { color: d.textMuted, textAlign: 'center', padding: t.space.xxl } }, 'No models match your search.')
-                : React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: t.space.lg } },
+                : React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))', gap: t.space.lg } },
                   ...filteredModels.map(m => React.createElement(ModelCard, { key: m.id, model: m, onOpen: onOpenModel, onDelete: handleDelete, onDuplicate: handleDuplicate, onSaveTags: handleSaveTags })),
                 ),
 
           sharedModels.length > 0 && React.createElement('div', { style: { marginTop: t.space.xxl } },
             React.createElement('h2', { style: { margin: '0 0 12px', fontSize: t.fontSize.xl, fontWeight: t.fontWeight.bold, color: d.text } }, 'Shared with me'),
-            React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: t.space.lg } },
+            React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))', gap: t.space.lg } },
               ...sharedModels.map(m => React.createElement(ModelCard, { key: m.id, model: m, onOpen: onOpenModel, readOnly: true })),
             ),
           ),
@@ -388,11 +405,11 @@ export default function ModelLibrary({ userId, userEmail, onOpenModel, onSignOut
     // Create modal
     showCreate && React.createElement('div', {
       role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'create-title',
-      style: { position: 'fixed', inset: 0, background: d.overlay || 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: t.zIndex.modal },
+      style: { position: 'fixed', inset: 0, background: d.overlay || 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: t.zIndex.modal, padding: t.space.md, boxSizing: 'border-box' },
       onClick: e => { if (e.target === e.currentTarget) setShowCreate(false); },
     },
       React.createElement('div', {
-        style: { background: d.surface, borderRadius: t.radius.lg, padding: t.space.xxl, width: '480px', maxHeight: '85vh', overflowY: 'auto', boxShadow: t.shadow.xl, border: `1px solid ${d.border}` },
+        style: { background: d.surface, borderRadius: t.radius.lg, padding: 'clamp(16px, 5vw, 32px)', width: '480px', maxWidth: '100%', boxSizing: 'border-box', maxHeight: '85vh', overflowY: 'auto', boxShadow: t.shadow.xl, border: `1px solid ${d.border}` },
       },
         React.createElement('h3', { id: 'create-title', style: { margin: '0 0 20px', color: d.text } }, pendingModelJson ? 'New Model from Template' : 'New Model'),
         React.createElement('form', { onSubmit: handleCreate },

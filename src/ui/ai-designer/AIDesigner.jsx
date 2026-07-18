@@ -3,8 +3,10 @@ import { callLLM } from '../../llm/apiClient.js';
 import { buildAIDesignerPrompt } from '../../llm/prompts.js';
 import { validateModel } from '../../engine/validator.js';
 import t from '../shared/tokens.js';
+import { useMediaQuery } from '../shared/useMediaQuery.js';
 
 export default function AIDesigner({ model, onChange }) {
+  const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -85,9 +87,15 @@ export default function AIDesigner({ model, onChange }) {
     setMessages(m => [...m, { role: 'assistant', content: 'Model rejected. Describe what you want changed.' }]);
   }
 
-  return React.createElement('div', { style: { display: 'flex', height: '100%', fontFamily: t.fontFamily } },
+  // Phones: stack the chat above the preview instead of squeezing both
+  // into fixed 55%/45% side-by-side columns (unusable under ~300px each).
+  return React.createElement('div', { style: { display: 'flex', flexDirection: isMobile ? 'column' : 'row', height: '100%', minHeight: 0, fontFamily: t.fontFamily } },
     // Chat panel
-    React.createElement('div', { style: { width: '55%', display: 'flex', flexDirection: 'column', borderRight: `1px solid ${t.surface.border}` } },
+    React.createElement('div', {
+      style: isMobile
+        ? { flex: '0 0 45%', minHeight: 0, display: 'flex', flexDirection: 'column', borderBottom: `1px solid ${t.surface.border}` }
+        : { width: '55%', display: 'flex', flexDirection: 'column', borderRight: `1px solid ${t.surface.border}` },
+    },
       React.createElement('div', { style: { flex: 1, overflowY: 'auto', padding: t.space.lg } },
         messages.length === 0 && React.createElement('p', { style: { color: '#999', fontSize: t.fontSize.sm } },
           'Describe a system in natural language, e.g. "Model a simple SIR epidemic with 10,000 people."'),

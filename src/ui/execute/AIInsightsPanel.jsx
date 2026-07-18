@@ -8,10 +8,11 @@ function Tab({ label, active, onClick, disabled }) {
   return React.createElement('button', {
     onClick, disabled,
     style: {
-      padding: '8px 14px', border: 'none', background: 'none', cursor: disabled ? 'default' : 'pointer',
+      padding: '10px 14px', minHeight: '40px', boxSizing: 'border-box', border: 'none', background: 'none', cursor: disabled ? 'default' : 'pointer',
       fontSize: t.fontSize.sm, fontWeight: active ? t.fontWeight.semibold : t.fontWeight.normal,
       color: disabled ? '#ccc' : active ? t.navy : '#666',
       borderBottom: active ? `2px solid ${t.navy}` : '2px solid transparent',
+      whiteSpace: 'nowrap', flexShrink: 0,
     },
   }, label);
 }
@@ -69,7 +70,7 @@ export default function AIInsightsPanel({ model, result, sensitivityResults = nu
   const config = model.experimentDefaults || {};
 
   return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', height: '100%', fontFamily: t.fontFamily } },
-    React.createElement('div', { style: { display: 'flex', borderBottom: `1px solid ${t.surface.border}`, flexShrink: 0 } },
+    React.createElement('div', { style: { display: 'flex', borderBottom: `1px solid ${t.surface.border}`, flexShrink: 0, overflowX: 'auto' } },
       React.createElement(Tab, { label: 'Narrative', active: activeTab === 'Narrative', onClick: () => setActiveTab('Narrative'), disabled: !result }),
       React.createElement(Tab, { label: 'Loops', active: activeTab === 'Loops', onClick: () => setActiveTab('Loops'), disabled: !result || !hasLoops }),
       React.createElement(Tab, { label: 'Sensitivity', active: activeTab === 'Sensitivity', onClick: () => setActiveTab('Sensitivity'), disabled: !sensitivityResults }),
@@ -114,15 +115,15 @@ export default function AIInsightsPanel({ model, result, sensitivityResults = nu
         allRunResults.length < 2
           ? React.createElement('p', { style: { color: '#888', fontSize: t.fontSize.sm } }, 'Run at least two scenarios to compare.')
           : React.createElement('div', null,
-            React.createElement('div', { style: { display: 'flex', gap: t.space.sm, marginBottom: t.space.md } },
+            React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: t.space.sm, marginBottom: t.space.md } },
               React.createElement('select', {
                 value: compareA, onChange: e => setCompareA(Number(e.target.value)),
-                style: { padding: '5px 8px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.sm },
+                style: { padding: '7px 8px', minHeight: '34px', maxWidth: '100%', width: 'min(220px, 100%)', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.sm },
               }, ...allRunResults.map((r, i) => React.createElement('option', { key: i, value: i }, r.run_label))),
               React.createElement('span', { style: { alignSelf: 'center', color: '#888', fontSize: t.fontSize.sm } }, 'vs.'),
               React.createElement('select', {
                 value: compareB, onChange: e => setCompareB(Number(e.target.value)),
-                style: { padding: '5px 8px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.sm },
+                style: { padding: '7px 8px', minHeight: '34px', maxWidth: '100%', width: 'min(220px, 100%)', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.sm },
               }, ...allRunResults.map((r, i) => React.createElement('option', { key: i, value: i }, r.run_label))),
             ),
             React.createElement('button', {

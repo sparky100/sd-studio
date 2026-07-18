@@ -42,35 +42,37 @@ export default function CollaboratorsPanel({ modelId, userId, onClose }) {
     setCollaborators(cs => cs.filter(c => c.id !== id));
   }
 
-  const inputStyle = { flex: 1, boxSizing: 'border-box', padding: '8px 12px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.sm, color: d.text };
+  const inputStyle = { flex: 1, minWidth: '160px', boxSizing: 'border-box', padding: '9px 12px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.sm, color: d.text };
 
   return React.createElement('div', {
     role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'share-title',
-    style: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 200 },
+    style: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 200, padding: t.space.md, boxSizing: 'border-box' },
     onClick: e => { if (e.target === e.currentTarget) onClose(); },
   },
     React.createElement('div', {
-      style: { background: d.surface, borderRadius: t.radius.lg, padding: t.space.xxl, width: '460px', maxWidth: '90vw', boxShadow: t.shadow.xl, border: `1px solid ${d.border}` },
+      style: { background: d.surface, borderRadius: t.radius.lg, padding: 'clamp(16px, 5vw, 32px)', width: '460px', maxWidth: '100%', boxSizing: 'border-box', boxShadow: t.shadow.xl, border: `1px solid ${d.border}` },
     },
       React.createElement('h3', { id: 'share-title', style: { margin: '0 0 4px', color: d.text } }, 'Share model'),
       React.createElement('p', { style: { margin: '0 0 20px', fontSize: t.fontSize.xs, color: d.textMuted } },
         'Viewers can see the model and its results. Editors can also run, save, and create scenarios/versions.'),
 
-      React.createElement('form', { onSubmit: handleInvite, style: { display: 'flex', gap: t.space.sm, marginBottom: t.space.lg } },
+      // flexWrap so the email field drops to its own line rather than being
+      // crushed alongside the role select and button on a narrow modal.
+      React.createElement('form', { onSubmit: handleInvite, style: { display: 'flex', flexWrap: 'wrap', gap: t.space.sm, marginBottom: t.space.lg } },
         React.createElement('input', {
           type: 'email', value: email, onChange: e => setEmail(e.target.value),
           placeholder: 'colleague@example.com', required: true, autoFocus: true, style: inputStyle,
         }),
         React.createElement('select', {
           value: role, onChange: e => setRole(e.target.value),
-          style: { padding: '8px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.sm, color: d.text },
+          style: { padding: '9px 10px', minHeight: '38px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.sm, color: d.text },
         },
           React.createElement('option', { value: 'viewer' }, 'Viewer'),
           React.createElement('option', { value: 'editor' }, 'Editor'),
         ),
         React.createElement('button', {
           type: 'submit', disabled: inviting || !email.trim(),
-          style: { padding: '8px 16px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.bold, fontSize: t.fontSize.sm, whiteSpace: 'nowrap' },
+          style: { padding: '8px 16px', minHeight: '38px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.bold, fontSize: t.fontSize.sm, whiteSpace: 'nowrap' },
         }, inviting ? 'Inviting…' : 'Invite'),
       ),
 
@@ -82,19 +84,19 @@ export default function CollaboratorsPanel({ modelId, userId, onClose }) {
           ? React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } }, 'Not shared with anyone yet.')
           : React.createElement('div', null,
             ...collaborators.map(c => React.createElement('div', {
-              key: c.id, style: { display: 'flex', alignItems: 'center', gap: t.space.sm, padding: '8px 0', borderBottom: `1px solid ${d.border}` },
+              key: c.id, style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, padding: '8px 0', borderBottom: `1px solid ${d.border}` },
             },
-              React.createElement('span', { style: { flex: 1, fontSize: t.fontSize.sm, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, c.invited_email),
+              React.createElement('span', { style: { flex: 1, minWidth: '120px', fontSize: t.fontSize.sm, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, c.invited_email),
               React.createElement('select', {
                 value: c.role, onChange: e => handleRoleChange(c.id, e.target.value),
-                style: { padding: '4px 8px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, fontSize: t.fontSize.xs, color: d.text },
+                style: { padding: '6px 8px', minHeight: '32px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, fontSize: t.fontSize.xs, color: d.text },
               },
                 React.createElement('option', { value: 'viewer' }, 'Viewer'),
                 React.createElement('option', { value: 'editor' }, 'Editor'),
               ),
               React.createElement('button', {
                 onClick: () => handleRemove(c.id), 'aria-label': `Remove ${c.invited_email}`,
-                style: { background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '15px', padding: '0 4px' },
+                style: { background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '15px', minWidth: '32px', minHeight: '32px' },
               }, '×'),
             )),
           ),

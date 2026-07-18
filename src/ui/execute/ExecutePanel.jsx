@@ -125,7 +125,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
 
   return React.createElement('div', { style: { padding: t.space.lg, fontFamily: t.fontFamily } },
     // Controls
-    React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: t.space.lg, marginBottom: t.space.lg } },
+    React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.lg, marginBottom: t.space.lg } },
       React.createElement('button', {
         onClick: status === 'running' ? cancel : handleRun,
         disabled: validationErrors.length > 0 && status !== 'running',
@@ -143,7 +143,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
         ...['chart', 'table'].map(v => React.createElement('button', {
           key: v, onClick: () => setView(v),
           style: {
-            padding: '4px 12px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md,
+            padding: '7px 12px', minHeight: '32px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md,
             background: view === v ? t.navy : 'none', color: view === v ? t.white : '#666',
             cursor: 'pointer', fontSize: t.fontSize.xs, textTransform: 'capitalize',
           },

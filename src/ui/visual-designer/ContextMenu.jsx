@@ -14,9 +14,14 @@ export default function ContextMenu({ x, y, items, onClose }) {
     function onDocClick(e) { if (!ref.current || !ref.current.contains(e.target)) onClose(); }
     function onKey(e) { if (e.key === 'Escape') onClose(); }
     document.addEventListener('mousedown', onDocClick);
+    // Touch browsers can lag a beat before firing the synthetic mousedown
+    // that follows a tap — listen for touchstart too so tapping outside
+    // the menu dismisses it just as promptly as a click does.
+    document.addEventListener('touchstart', onDocClick);
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('touchstart', onDocClick);
       document.removeEventListener('keydown', onKey);
     };
   }, [onClose]);
@@ -47,7 +52,7 @@ export default function ContextMenu({ x, y, items, onClose }) {
             key: item.label,
             onClick: () => { item.onClick(); onClose(); },
             style: {
-              display: 'block', width: '100%', textAlign: 'left', padding: '7px 14px',
+              display: 'block', width: '100%', textAlign: 'left', padding: '10px 14px', minHeight: '38px',
               background: 'none', border: 'none', cursor: 'pointer',
               fontSize: t.fontSize.sm, color: item.danger ? d.danger : d.text,
             },

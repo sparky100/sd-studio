@@ -74,12 +74,20 @@ export default function TableCurveEditor({ xyData = [], interpolation, onChange 
     },
       React.createElement('rect', { x: PAD, y: PAD, width: plotW, height: plotH, fill: 'none', stroke: '#ddd' }),
       screenPts.length > 1 && React.createElement('path', { d: pathD, fill: 'none', stroke: t.navy, strokeWidth: 2 }),
-      ...screenPts.map((p, i) => React.createElement('circle', {
-        key: i, cx: p.px, cy: p.py, r: dragIdx === i ? 7 : 5,
-        fill: t.white, stroke: t.navy, strokeWidth: 2, cursor: 'grab',
-        onPointerDown: e => { e.currentTarget.setPointerCapture(e.pointerId); setDragIdx(i); },
-        onDoubleClick: e => handleDeletePoint(i, e),
-      })),
+      ...screenPts.map((p, i) => React.createElement(React.Fragment, { key: i },
+        // Invisible larger hit-target so a fingertip can grab a point that's
+        // only rendered at 5px radius — fill:'transparent' (not 'none')
+        // still receives pointer events in SVG.
+        React.createElement('circle', {
+          cx: p.px, cy: p.py, r: 16, fill: 'transparent', cursor: 'grab',
+          onPointerDown: e => { e.currentTarget.setPointerCapture(e.pointerId); setDragIdx(i); },
+          onDoubleClick: e => handleDeletePoint(i, e),
+        }),
+        React.createElement('circle', {
+          cx: p.px, cy: p.py, r: dragIdx === i ? 7 : 5,
+          fill: t.white, stroke: t.navy, strokeWidth: 2, style: { pointerEvents: 'none' },
+        }),
+      )),
     ),
     React.createElement('p', { style: { margin: '4px 0 0', fontSize: t.fontSize.xs, color: '#999' } },
       'Drag a point to move it. Double-click empty space to add a point, double-click a point to remove it.'),

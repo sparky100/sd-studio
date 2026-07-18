@@ -4,7 +4,7 @@ import { getVariableNames } from '../editors/variableNames.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
-export default function InspectorPanel({ selectedId, selectedType, model, onChange }) {
+export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete }) {
   const { C: d } = useTheme();
 
   function Field({ label, children }) {
@@ -14,11 +14,24 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
     );
   }
 
-  const inStyle = { width: '100%', boxSizing: 'border-box', padding: '6px 8px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, fontSize: t.fontSize.sm, color: d.text, outline: 'none' };
+  const inStyle = { width: '100%', boxSizing: 'border-box', padding: '9px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, fontSize: t.fontSize.base, color: d.text, outline: 'none' };
+
+  // Touch-friendly (>=36px tall) action button used in the header row below.
+  function ActionBtn({ label, danger, onClick }) {
+    return React.createElement('button', {
+      onClick, title: label, 'aria-label': label,
+      style: {
+        padding: '7px 10px', minHeight: '36px', background: 'none',
+        border: `1px solid ${danger ? d.danger + '55' : d.border}`, borderRadius: t.radius.sm,
+        color: danger ? d.danger : d.textMuted, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium,
+        cursor: 'pointer', whiteSpace: 'nowrap',
+      },
+    }, label);
+  }
 
   if (!selectedId || !selectedType) {
     return React.createElement('div', { style: { padding: t.space.lg, color: d.textMuted, fontSize: t.fontSize.sm } },
-      'Click a node to edit its properties.');
+      'Select a node to edit its properties.');
   }
 
   const listKey = { stock: 'stocks', flow: 'flows', auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions' }[selectedType];
@@ -33,7 +46,20 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
   const typeColor = { stock: t.sdStock.border, flow: t.sdFlow.border, auxiliary: t.sdAux.border, constant: t.sdConstant.border, tableFunction: t.sdTable.border }[selectedType] || d.accent;
 
   return React.createElement('div', { style: { padding: t.space.md } },
-    React.createElement('div', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: typeColor, marginBottom: t.space.md, padding: '4px 8px', background: typeColor + '18', borderRadius: t.radius.sm, display: 'inline-block' } }, typeLabel),
+    // Header: type badge + touch-accessible node actions (mirrors the
+    // desktop right-click context menu, since long-press/right-click isn't
+    // reliable across all touch browsers) + optional mobile close button.
+    React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.md } },
+      React.createElement('span', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: typeColor, padding: '4px 8px', background: typeColor + '18', borderRadius: t.radius.sm } }, typeLabel),
+      React.createElement('div', { style: { display: 'flex', gap: t.space.xs, alignItems: 'center' } },
+        onDuplicate && React.createElement(ActionBtn, { label: 'Duplicate', onClick: () => onDuplicate(selectedId, selectedType) }),
+        onDelete && React.createElement(ActionBtn, { label: 'Delete', danger: true, onClick: () => onDelete(selectedId, selectedType) }),
+        onClose && React.createElement('button', {
+          onClick: onClose, title: 'Close', 'aria-label': 'Close inspector',
+          style: { minWidth: '36px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.md, cursor: 'pointer', lineHeight: 1 },
+        }, '✕'),
+      ),
+    ),
 
     Field({ label: 'Name' },
       React.createElement('input', { type: 'text', value: item.name || '', onChange: e => updateItem({ name: e.target.value }), style: inStyle }),

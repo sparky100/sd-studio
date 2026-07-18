@@ -13,6 +13,7 @@ import { detectLoops } from '../../engine/loops.js';
 import { computeAutoLayout } from './autoLayout.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { useMediaQuery } from '../shared/useMediaQuery.js';
 
 const NODE_TYPES = {
   stock: StockNode,
@@ -130,8 +131,25 @@ function PaletteBtn({ label, icon, color, onClick }) {
   }, icon);
 }
 
+// Small pill/tab button that collapses/expands a floating panel — kept
+// separate from the panel content so it stays visible (and tappable) in
+// both the open and collapsed state.
+function CollapseToggle({ open, onClick, label, icon }) {
+  const { C: d } = useTheme();
+  return React.createElement('button', {
+    onClick, title: label, 'aria-label': label, 'aria-expanded': open,
+    style: {
+      width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+      background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
+      color: d.textMuted, fontSize: '15px', cursor: 'pointer', boxShadow: t.shadow.sm, flexShrink: 0,
+    },
+  }, icon);
+}
+
 export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null }) {
   const { C: d } = useTheme();
+  const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
+  const isTablet = useMediaQuery(`(max-width: ${t.breakpoints.tablet}px)`);
   const initial = useMemo(() => buildGraphFromModel(model), []); // eslint-disable-line
   const [nodes, setNodes, onNodesChange] = useNodesState(initial.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
@@ -142,6 +160,16 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const [rfInstance, setRfInstance] = useState(null);
   const [paneMenu, setPaneMenu] = useState(null); // { x, y, flowPos }
   const [nodeMenu, setNodeMenu] = useState(null); // { x, y, nodeId, nodeType }
+  // Palette starts collapsed on phones to save canvas space; open elsewhere.
+  // Lazy initializer only reads isMobile once, on mount — resizing the
+  // window afterwards never fights a deliberate user toggle.
+  const [paletteOpen, setPaletteOpen] = useState(() => !isMobile);
+  // Inspector: a persistent collapsible sidebar on tablet/desktop, but a
+  // fixed bottom sheet on phones (a 280px sidebar would eat most of a
+  // phone-width screen) that opens automatically on node selection instead.
+  const [inspectorOpen, setInspectorOpen] = useState(true);
+
+  function deselect() { setSelectedId(null); setSelectedType(null); }
 
   // Sync with Forms Editor changes
   const sk = structureKey(model);
@@ -173,7 +201,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   }
 
   const onNodeClick    = useCallback((_, node) => { setSelectedId(node.id); setSelectedType(getNodeType(node.id)); }, [model]);
-  const onPaneClick    = useCallback(() => { setSelectedId(null); setSelectedType(null); setPaneMenu(null); setNodeMenu(null); }, []);
+  const onPaneClick    = useCallback(() => { deselect(); setPaneMenu(null); setNodeMenu(null); }, []);
   const onNodeDragStop = useCallback((_, node) => {
     onChange({ ...model, graph: { ...(model.graph || {}), nodes: { ...(model.graph?.nodes || {}), [node.id]: { x: node.position.x, y: node.position.y } } } });
   }, [model, onChange]);
@@ -294,14 +322,21 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // ── Canvas (with floating palette + loops panel) ────────────────────────
     React.createElement('div', { style: { flex: 1, position: 'relative' } },
 
-      // Floating node palette (mirrors DES Studio / Lens icon rail)
+      // Floating node palette (mirrors DES Studio / Lens icon rail) — collapsible
+      // so it doesn't crowd the canvas on small screens; the toggle itself
+      // stays put whichever state it's in.
       React.createElement('div', {
         style: { position: 'absolute', left: '12px', top: '12px', zIndex: 10, display: 'flex', flexDirection: 'column', gap: t.space.xs },
       },
-        ...PALETTE_ITEMS.map(item =>
+        React.createElement(CollapseToggle, {
+          open: paletteOpen, onClick: () => setPaletteOpen(o => !o),
+          label: paletteOpen ? 'Collapse palette' : 'Expand palette',
+          icon: paletteOpen ? '‹' : '+',
+        }),
+        ...(paletteOpen ? PALETTE_ITEMS.map(item =>
           React.createElement(PaletteBtn, { key: item.kind, label: item.label, icon: item.icon, color: item.color, onClick: () => addNode(item.kind) }),
-        ),
-        nodes.length > 1 && React.createElement(PaletteBtn, { label: 'Auto-layout', icon: '⇄', color: d.textMuted, onClick: handleAutoLayout }),
+        ) : []),
+        paletteOpen && nodes.length > 1 && React.createElement(PaletteBtn, { label: 'Auto-layout', icon: '⇄', color: d.textMuted, onClick: handleAutoLayout }),
       ),
 
       // Floating loop overlay
@@ -372,14 +407,16 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       },
         React.createElement(Background, { color: d.border, gap: 20, variant: 'dots' }),
         React.createElement(Controls, { style: { background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md } }),
-        React.createElement(MiniMap, {
+        // Minimap costs valuable screen real-estate on phones and isn't
+        // essential there — hide it below the mobile breakpoint.
+        !isMobile && React.createElement(MiniMap, {
           style: { background: d.surface, border: `1px solid ${d.border}` },
           nodeColor: n => ({ stock: t.sdStock.border, flow: t.sdFlow.border, auxiliary: t.sdAux.border, constant: t.sdConstant.border, tableFunction: t.sdTable.border }[n.type] || '#555'),
         }),
       ),
       nodes.length === 0 && React.createElement('div', {
-        style: { position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', color: d.textMuted, fontSize: t.fontSize.sm },
-      }, 'Click a button in the Node Palette to add variables, or use Define'),
+        style: { position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', color: d.textMuted, fontSize: t.fontSize.sm, textAlign: 'center', padding: t.space.lg },
+      }, paletteOpen ? 'Tap a button in the Node Palette to add variables, or use Define' : 'Open the Node Palette (top-left) to add variables, or use Define'),
 
       paneMenu && React.createElement(ContextMenu, {
         x: paneMenu.x, y: paneMenu.y, onClose: () => setPaneMenu(null),
@@ -399,13 +436,62 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           { label: 'Delete', danger: true, onClick: () => onNodesDelete([{ id: nodeMenu.nodeId }]) },
         ],
       }),
+
+      // Inspector collapse/expand tab, pinned to the canvas's right edge —
+      // sits right where the sidebar attaches on tablet/desktop, so it
+      // reads as "the handle for that panel" whether it's open or shut.
+      // Not shown on phones, which use the bottom-sheet pattern instead.
+      !isMobile && React.createElement('div', { style: { position: 'absolute', top: '50%', right: '12px', transform: 'translateY(-50%)', zIndex: 10 } },
+        React.createElement(CollapseToggle, {
+          open: inspectorOpen, onClick: () => setInspectorOpen(o => !o),
+          label: inspectorOpen ? 'Collapse inspector' : 'Expand inspector',
+          icon: inspectorOpen ? '›' : '‹',
+        }),
+      ),
     ),
 
     // ── Inspector ───────────────────────────────────────────────────────────
-    React.createElement('div', {
-      style: { width: '280px', borderLeft: `1px solid ${d.border}`, overflowY: 'auto', background: d.surfaceAlt },
-    },
-      React.createElement(InspectorPanel, { selectedId, selectedType, model, onChange }),
-    ),
+    // Phones: a fixed bottom sheet that opens automatically when a node is
+    // selected (a permanent 280px sidebar would eat most of the viewport
+    // width) rather than a persistent flex sibling.
+    isMobile
+      ? selectedId && React.createElement('div', {
+          style: {
+            position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: t.zIndex.overlay,
+            maxHeight: '60vh', overflowY: 'auto', background: d.surfaceAlt,
+            borderTop: `1px solid ${d.border}`, borderTopLeftRadius: t.radius.lg, borderTopRightRadius: t.radius.lg,
+            boxShadow: t.shadow.xl,
+          },
+        },
+          React.createElement('div', { style: { display: 'flex', justifyContent: 'center', padding: '8px 0 0' } },
+            React.createElement('div', { style: { width: '36px', height: '4px', borderRadius: t.radius.full, background: d.border } }),
+          ),
+          React.createElement(InspectorPanel, {
+            selectedId, selectedType, model, onChange,
+            onClose: deselect,
+            onDuplicate: (id, kind) => duplicateNode(id, kind),
+            onDelete: (id) => { onNodesDelete([{ id }]); deselect(); },
+          }),
+        )
+      // Tablet/desktop: persistent collapsible sidebar (width animates to 0
+      // rather than unmounting, so the toggle in the canvas layer above
+      // never has to reposition against a resized containing block).
+      : React.createElement('div', {
+          style: {
+            width: inspectorOpen ? (isTablet ? '240px' : '280px') : '0px',
+            overflow: 'hidden', transition: 'width 0.15s', flexShrink: 0,
+            borderLeft: inspectorOpen ? `1px solid ${d.border}` : 'none',
+            background: d.surfaceAlt,
+          },
+        },
+          React.createElement('div', { style: { width: isTablet ? '240px' : '280px', height: '100%', overflowY: 'auto' } },
+            React.createElement(InspectorPanel, {
+              selectedId, selectedType, model, onChange,
+              onClose: selectedId ? deselect : null,
+              onDuplicate: (id, kind) => duplicateNode(id, kind),
+              onDelete: (id) => { onNodesDelete([{ id }]); deselect(); },
+            }),
+          ),
+        ),
   );
 }

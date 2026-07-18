@@ -120,12 +120,15 @@ export default function ModelDetail({ modelId, userId, userEmail, initialAuthori
   return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', height: '100vh', fontFamily: t.fontFamily, background: d.bg, color: d.text } },
 
     // ── Top nav bar ────────────────────────────────────────────────────────
+    // overflowX: auto rather than wrapping/hiding items — on narrow screens
+    // every action (Share, Export, Save, view tabs…) stays reachable via a
+    // horizontal swipe instead of silently clipping or crushing the layout.
     React.createElement('header', {
-      style: { display: 'flex', alignItems: 'center', gap: t.space.md, padding: `0 ${t.space.lg}`, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, flexShrink: 0, height: '48px' },
+      style: { display: 'flex', alignItems: 'center', gap: t.space.md, padding: `0 ${t.space.lg}`, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, flexShrink: 0, height: '48px', overflowX: 'auto', overflowY: 'hidden' },
     },
       React.createElement('button', {
         onClick: onBackToLibrary,
-        style: { background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: t.fontSize.sm, display: 'flex', alignItems: 'center', gap: '4px', padding: 0 },
+        style: { background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: t.fontSize.sm, display: 'flex', alignItems: 'center', gap: '4px', padding: 0, flexShrink: 0 },
       }, '← Back'),
 
       // Editable model name
@@ -135,17 +138,17 @@ export default function ModelDetail({ modelId, userId, userEmail, initialAuthori
             onChange: e => setTempName(e.target.value),
             onBlur: handleNameBlur,
             onKeyDown: e => e.key === 'Enter' && e.target.blur(),
-            style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.lg, background: d.inputBg, border: `1px solid ${d.accent}`, borderRadius: t.radius.sm, padding: '2px 8px', color: d.text, minWidth: '200px' },
+            style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.lg, background: d.inputBg, border: `1px solid ${d.accent}`, borderRadius: t.radius.sm, padding: '2px 8px', color: d.text, minWidth: '200px', flexShrink: 0 },
           })
         : React.createElement('span', {
             onClick: () => { setTempName(model.name); setEditingName(true); },
-            style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.lg, cursor: 'text', color: d.text },
+            style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.lg, cursor: 'text', color: d.text, whiteSpace: 'nowrap', flexShrink: 0 },
           }, model.name),
 
       isDirty && React.createElement('span', { title: 'Unsaved changes', style: { width: '7px', height: '7px', borderRadius: '50%', background: d.warning, flexShrink: 0 } }),
 
       // Top-level view tabs (Overview / Design / Run / Results / Versions / Access style)
-      React.createElement('div', { style: { display: 'flex', marginLeft: 'auto', borderBottom: 'none', height: '100%', alignItems: 'flex-end' } },
+      React.createElement('div', { style: { display: 'flex', marginLeft: 'auto', borderBottom: 'none', height: '100%', alignItems: 'flex-end', flexShrink: 0 } },
         ...['model', 'execute', 'history', 'versions'].map(view =>
           React.createElement(TopTab, {
             key: view, label: view === 'model' ? 'Design' : view === 'execute' ? 'Run' : view === 'history' ? 'Results' : 'Versions',
@@ -155,7 +158,7 @@ export default function ModelDetail({ modelId, userId, userEmail, initialAuthori
       ),
 
       // Undo / Redo
-      activeView === 'model' && React.createElement('div', { style: { display: 'flex', gap: '2px', marginLeft: t.space.sm } },
+      activeView === 'model' && React.createElement('div', { style: { display: 'flex', gap: '2px', marginLeft: t.space.sm, flexShrink: 0 } },
         React.createElement('button', {
           onClick: historyHook.undo, disabled: !historyHook.canUndo, title: 'Undo (Ctrl+Z)',
           style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '3px 8px', cursor: historyHook.canUndo ? 'pointer' : 'default', opacity: historyHook.canUndo ? 1 : 0.3, fontSize: '13px', color: d.textMuted },
@@ -170,9 +173,9 @@ export default function ModelDetail({ modelId, userId, userEmail, initialAuthori
       React.createElement('button', {
         onClick: () => setShowShare(true), title: 'Invite collaborators to this model',
         style: {
-          padding: '5px 14px', background: 'none', color: d.textMuted,
+          padding: '7px 14px', minHeight: '36px', background: 'none', color: d.textMuted,
           border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer',
-          fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, whiteSpace: 'nowrap',
+          fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, whiteSpace: 'nowrap', flexShrink: 0,
         },
       }, 'Share'),
 
@@ -180,9 +183,9 @@ export default function ModelDetail({ modelId, userId, userEmail, initialAuthori
       React.createElement('button', {
         onClick: handleExportXmile, title: 'Export this model as a standard XMILE file',
         style: {
-          padding: '5px 14px', background: 'none', color: d.textMuted,
+          padding: '7px 14px', minHeight: '36px', background: 'none', color: d.textMuted,
           border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer',
-          fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, whiteSpace: 'nowrap',
+          fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, whiteSpace: 'nowrap', flexShrink: 0,
         },
       }, 'Export XMILE'),
 
@@ -190,15 +193,17 @@ export default function ModelDetail({ modelId, userId, userEmail, initialAuthori
       React.createElement('button', {
         onClick: handleSave, disabled: !isDirty || saving,
         style: {
-          padding: '5px 14px', background: isDirty ? d.accent : 'transparent',
+          padding: '7px 14px', minHeight: '36px', background: isDirty ? d.accent : 'transparent',
           color: isDirty ? d.accentText : d.textMuted,
           border: `1px solid ${isDirty ? d.accent : d.border}`,
           borderRadius: t.radius.md, cursor: isDirty ? 'pointer' : 'default',
-          fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, whiteSpace: 'nowrap',
+          fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, whiteSpace: 'nowrap', flexShrink: 0,
         },
       }, saving ? 'Saving…' : 'Save'),
 
-      React.createElement(TopBarActions, { userEmail, onSignOut }),
+      React.createElement('div', { style: { flexShrink: 0 } },
+        React.createElement(TopBarActions, { userEmail, onSignOut }),
+      ),
     ),
 
     // ── Authoring-mode sub-tabs (only in Design view) ──────────────────────
