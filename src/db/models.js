@@ -103,6 +103,47 @@ export async function updateRun(runId, updates) {
     .single();
 }
 
+// ── Model versions ────────────────────────────────────────────────────────────
+// See docs/decisions/ADR-006-model-version-history.md. model_json and
+// created_at are immutable (Postgres trigger); label is mutable.
+
+export async function getModelVersions(modelId) {
+  return supabase
+    .from('sd_model_versions')
+    .select('id, model_id, label, created_at')
+    .eq('model_id', modelId)
+    .order('created_at', { ascending: false });
+}
+
+export async function getModelVersion(id) {
+  return supabase
+    .from('sd_model_versions')
+    .select('*')
+    .eq('id', id)
+    .single();
+}
+
+export async function createModelVersion(modelId, userId, label, modelJson) {
+  return supabase
+    .from('sd_model_versions')
+    .insert({ model_id: modelId, user_id: userId, label, model_json: modelJson })
+    .select()
+    .single();
+}
+
+export async function renameModelVersion(id, label) {
+  return supabase
+    .from('sd_model_versions')
+    .update({ label })
+    .eq('id', id)
+    .select()
+    .single();
+}
+
+export async function deleteModelVersion(id) {
+  return supabase.from('sd_model_versions').delete().eq('id', id);
+}
+
 // ── Scenarios ─────────────────────────────────────────────────────────────────
 
 export async function getScenarios(modelId) {

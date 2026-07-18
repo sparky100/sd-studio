@@ -5,7 +5,7 @@
 - **Sprints completed:** S0–S7 (full implementation)
 - **Engine benchmarks:** All 9 passing (BM-1 through BM-9)
 - **Professional Readiness Gate:** PASS (R1–R5 all satisfied)
-- **Test suite:** 210 tests, 0 failures (as of Sprint S10)
+- **Test suite:** 215 tests, 0 failures (as of Sprint S11)
 - **Build:** Production bundle builds successfully
 - **Reference models:** 5 canonical models — SIR, Bass, Predator-Prey, Inventory, Workforce
 - **Known limitations (roadmap):**
@@ -272,3 +272,37 @@ unit conversion), warnings not errors.
 
 210 tests passing (34 new), all 10 engine benchmarks pass, production
 build succeeds.
+
+---
+
+## Sprint S11 — Persisted Model Version History
+**Date:** July 2026 | **Status:** ✅ Complete
+
+Explicit, persisted checkpoints distinct from session-only undo/redo
+(resets on reload) and run snapshots (a by-product of running, not a
+deliberate save point). See ADR-006.
+
+### Deliverables
+- [x] ADR-006 — new `sd_model_versions` table (not a JSONB column on
+      `sd_models`), immutable `model_json`/`created_at` via Postgres
+      trigger (same pattern as `sd_runs`), mutable `label`
+- [x] supabase/migrations/002_sd_model_versions.sql — new migration file,
+      `001_...` never edited after the fact
+- [x] src/db/models.js — getModelVersions/getModelVersion/
+      createModelVersion/renameModelVersion/deleteModelVersion
+- [x] src/ui/shared/VersionHistoryPanel.jsx — new "Versions" top-level tab
+      in ModelDetail.jsx (alongside Design/Run/Results): save a labelled
+      checkpoint, list/rename/delete versions, restore with a confirm step
+- [x] Restoring feeds through the existing `historyHook.pushChange(...)`
+      path, so a restore is itself undoable via session Ctrl+Z, and still
+      requires an explicit Save to persist to `sd_models`
+
+### Decisions
+1. Explicit "Save Version" action, not auto-snapshot on every edit — keeps
+   volume low and each version deliberate, matching how `sd_runs` records
+   are already a considered checkpoint rather than continuous logging.
+2. No diff-between-versions UI in this pass — versions are listed/restored
+   wholesale. Flagged as a reasonable fast-follow, not attempted now.
+
+215 tests passing (5 new), all 10 engine benchmarks pass, production build
+succeeds.

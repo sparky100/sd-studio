@@ -7,6 +7,7 @@ import VisualDesigner from './visual-designer/VisualDesigner.jsx';
 import AIDesigner from './ai-designer/AIDesigner.jsx';
 import ExecuteShell from './execute/ExecuteShell.jsx';
 import HistoryPanel from './execute/HistoryPanel.jsx';
+import VersionHistoryPanel from './shared/VersionHistoryPanel.jsx';
 import { useModelHistory } from './shared/useModelHistory.js';
 import TopBarActions from './shared/TopBarActions.jsx';
 import t from './shared/tokens.js';
@@ -140,11 +141,11 @@ export default function ModelDetail({ modelId, userId, userEmail, onSignOut, onB
 
       isDirty && React.createElement('span', { title: 'Unsaved changes', style: { width: '7px', height: '7px', borderRadius: '50%', background: d.warning, flexShrink: 0 } }),
 
-      // Top-level view tabs (Overview / Design / Run / Results / Access style)
+      // Top-level view tabs (Overview / Design / Run / Results / Versions / Access style)
       React.createElement('div', { style: { display: 'flex', marginLeft: 'auto', borderBottom: 'none', height: '100%', alignItems: 'flex-end' } },
-        ...['model', 'execute', 'history'].map(view =>
+        ...['model', 'execute', 'history', 'versions'].map(view =>
           React.createElement(TopTab, {
-            key: view, label: view === 'model' ? 'Design' : view === 'execute' ? 'Run' : 'Results',
+            key: view, label: view === 'model' ? 'Design' : view === 'execute' ? 'Run' : view === 'history' ? 'Results' : 'Versions',
             active: activeView === view, onClick: () => setActiveView(view),
           }),
         ),
@@ -213,6 +214,7 @@ export default function ModelDetail({ modelId, userId, userEmail, onSignOut, onB
       activeView === 'model' && authoringMode === 'ai'     && React.createElement(AIDesigner, { model, onChange: handleModelChange, userId }),
       activeView === 'execute' && React.createElement(ExecuteShell, { model, modelId, validationErrors, userId }),
       activeView === 'history' && React.createElement(HistoryPanel, { modelId, model }),
+      activeView === 'versions' && React.createElement(VersionHistoryPanel, { modelId, userId, model, onRestore: handleModelChange }),
     ),
   );
 }

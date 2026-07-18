@@ -16,7 +16,7 @@ vi.mock('../../src/db/supabase.js', () => ({
   },
 }));
 
-import { getModels, createModel, getRuns } from '../../src/db/models.js';
+import { getModels, createModel, getRuns, getModelVersions, createModelVersion } from '../../src/db/models.js';
 import { supabase } from '../../src/db/supabase.js';
 
 describe('DB layer', () => {
@@ -64,5 +64,32 @@ describe('DB layer', () => {
     const selectArg = mockChain.select.mock.calls[0][0];
     expect(selectArg).not.toMatch(/\bresults\b/);
     expect(selectArg).not.toMatch(/model_snapshot/);
+  });
+
+  test('getModelVersions queries sd_model_versions filtered by model_id, newest first', async () => {
+    const mockChain = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockResolvedValue({ data: [], error: null }),
+    };
+    supabase.from.mockReturnValue(mockChain);
+    await getModelVersions('model-id');
+    expect(supabase.from).toHaveBeenCalledWith('sd_model_versions');
+    expect(mockChain.eq).toHaveBeenCalledWith('model_id', 'model-id');
+    expect(mockChain.order).toHaveBeenCalledWith('created_at', { ascending: false });
+  });
+
+  test('createModelVersion inserts model_json verbatim with the given label', async () => {
+    const mockChain = {
+      insert: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: { id: 'v1' }, error: null }),
+    };
+    supabase.from.mockReturnValue(mockChain);
+    const snapshot = { stocks: [{ id: 's1' }] };
+    await createModelVersion('model-id', 'user-id', 'Before restructure', snapshot);
+    expect(supabase.from).toHaveBeenCalledWith('sd_model_versions');
+    const insertArg = mockChain.insert.mock.calls[0][0];
+    expect(insertArg).toEqual({ model_id: 'model-id', user_id: 'user-id', label: 'Before restructure', model_json: snapshot });
   });
 });

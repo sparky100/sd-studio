@@ -18,6 +18,7 @@ Updated to accurate statuses before Sprint S7 exit gate.
 | XMILE model interchange (scalar models) | ✓ Supported | src/engine/xmile.js — import/export; arrays/macros/conveyors/multi-module rejected with a specific error (see ADR-003) |
 | Stochastic SD (noise terms) | ~ Partial | NORMAL/UNIFORM functions implemented. No analytical benchmark in v1.0. |
 | Units-consistency checking | ~ Partial — symbolic only | ADR-005. Equation-internal (+/-, MAX/MIN/IF_THEN_ELSE) checked; no unit conversion; no flow-vs-stock/time consistency yet |
+| Persisted model version history | ✓ Supported | ADR-006. Explicit "Save Version" checkpoints, immutable model_json, restore into working model |
 | Arrays / subscripted variables | ✓ Supported — single dimension | ADR-004; BM-10 benchmark. Apply-to-all equations only; no multi-dimension, no per-element overrides |
 | GIS / real-world geography | ✗ Not supported | Out of scope v1.0 |
 | Agent-based extensions | ✗ Not supported | Use AB Studio |
