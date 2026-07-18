@@ -4,7 +4,7 @@ import { validateModel } from '../engine/validator.js';
 import FormsEditor from './editors/FormsEditor.jsx';
 import VisualDesigner from './visual-designer/VisualDesigner.jsx';
 import AIDesigner from './ai-designer/AIDesigner.jsx';
-import ExecutePanel from './execute/ExecutePanel.jsx';
+import ExecuteShell from './execute/ExecuteShell.jsx';
 import HistoryPanel from './execute/HistoryPanel.jsx';
 import { useModelHistory } from './shared/useModelHistory.js';
 import TopBarActions from './shared/TopBarActions.jsx';
@@ -188,7 +188,7 @@ export default function ModelDetail({ modelId, userId, userEmail, onSignOut, onB
       activeView === 'model' && authoringMode === 'forms'  && React.createElement(FormsEditor, { model, onChange: handleModelChange }),
       activeView === 'model' && authoringMode === 'visual' && React.createElement(VisualDesigner, { model, onChange: handleModelChange }),
       activeView === 'model' && authoringMode === 'ai'     && React.createElement(AIDesigner, { model, onChange: handleModelChange, userId }),
-      activeView === 'execute' && React.createElement(ExecutePanel, { model, validationErrors, userId }),
+      activeView === 'execute' && React.createElement(ExecuteShell, { model, modelId, validationErrors, userId }),
       activeView === 'history' && React.createElement(HistoryPanel, { modelId, model }),
     ),
   );
