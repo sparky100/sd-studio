@@ -21,7 +21,7 @@ export default function ConstantNode({ data, selected }) {
   },
     React.createElement(EditableLabel, {
       value: data.name || 'Constant', placeholder: 'Constant', onCommit: data.onRename,
-      style: { fontSize: '10px', color: d.sdConstant.text, fontWeight: 600, lineHeight: 1.2, cursor: 'text' },
+      style: { fontSize: '10px', color: d.sdConstant.text, fontWeight: 600, lineHeight: 1.2, cursor: 'text', maxWidth: '58px', wordBreak: 'break-word', overflowWrap: 'break-word' },
     }),
     React.createElement('div', { style: { fontSize: '12px', fontWeight: 'bold', color: d.text, marginTop: '2px' } }, String(data.value ?? '')),
     React.createElement(Handle, { type: 'source', position: Position.Right, style: handleStyle }),
