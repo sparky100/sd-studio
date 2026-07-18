@@ -1,24 +1,26 @@
 import React, { useState } from 'react';
 import SplitPanel from './SplitPanel.jsx';
 import t from '../shared/tokens.js';
+import { useTheme } from '../shared/ThemeContext.jsx';
 
-const d = t.dark;
 let idCounter = 0;
 function uid() { return `sub_${Date.now()}_${idCounter++}`; }
-const inStyle = { width: '100%', boxSizing: 'border-box', padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text, outline: 'none' };
-
-function Field({ label, children, note }) {
-  return React.createElement('div', { style: { marginBottom: t.space.md } },
-    React.createElement('label', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs, color: d.textMuted } }, label),
-    children,
-    note && React.createElement('p', { style: { margin: '4px 0 0', fontSize: t.fontSize.xs, color: d.textMuted } }, note),
-  );
-}
 
 // A subscript range is { id, name, elements: string[] }. Stocks/Flows/
 // Auxiliaries/Constants reference it by id via their own `subscript` field.
 // See docs/decisions/ADR-004-subscripts.md.
 export default function SubscriptsTab({ model, onChange }) {
+  const { C: d } = useTheme();
+  const inStyle = { width: '100%', boxSizing: 'border-box', padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text, outline: 'none' };
+
+  function Field({ label, children, note }) {
+    return React.createElement('div', { style: { marginBottom: t.space.md } },
+      React.createElement('label', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs, color: d.textMuted } }, label),
+      children,
+      note && React.createElement('p', { style: { margin: '4px 0 0', fontSize: t.fontSize.xs, color: d.textMuted } }, note),
+    );
+  }
+
   const [selectedId, setSelectedId] = useState(null);
   const ranges = model.subscriptRanges || [];
   const selected = ranges.find(r => r.id === selectedId);

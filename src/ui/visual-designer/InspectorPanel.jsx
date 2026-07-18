@@ -43,7 +43,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
   }
 
   const typeLabel = { stock: 'STOCK', flow: 'FLOW', auxiliary: 'AUXILIARY', constant: 'CONSTANT', tableFunction: 'TABLE FUNCTION' }[selectedType] || selectedType.toUpperCase();
-  const typeColor = { stock: t.sdStock.border, flow: t.sdFlow.border, auxiliary: t.sdAux.border, constant: t.sdConstant.border, tableFunction: t.sdTable.border }[selectedType] || d.accent;
+  const typeColor = { stock: d.sdStock.border, flow: d.sdFlow.border, auxiliary: d.sdAux.border, constant: d.sdConstant.border, tableFunction: d.sdTable.border }[selectedType] || d.accent;
 
   return React.createElement('div', { style: { padding: t.space.md } },
     // Header: type badge + touch-accessible node actions (mirrors the

@@ -1,12 +1,12 @@
 import React from 'react';
 import t from '../shared/tokens.js';
-
-const d = t.dark;
-const inStyle = { width: '100%', boxSizing: 'border-box', padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text, outline: 'none' };
+import { useTheme } from '../shared/ThemeContext.jsx';
 
 // Shared "Subscript" dropdown for Stocks/Flows/Auxiliaries/Constants tabs.
 // Reused rather than duplicated 4x — see docs/decisions/ADR-004-subscripts.md.
 export default function SubscriptSelector({ model, value, onChange }) {
+  const { C: d } = useTheme();
+  const inStyle = { width: '100%', boxSizing: 'border-box', padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text, outline: 'none' };
   const ranges = model.subscriptRanges || [];
   if (ranges.length === 0) return null;
 

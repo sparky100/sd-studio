@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../db/supabase.js';
+import { getProfile } from '../db/models.js';
 import AuthPanel from './auth/AuthPanel.jsx';
 import ModelLibrary from './library/ModelLibrary.jsx';
 import ModelDetail from './ModelDetail.jsx';
@@ -11,6 +12,7 @@ export default function App() {
   const { C, FONT } = useTheme();
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [currentView, setCurrentView] = useState('library');
   const [currentModelId, setCurrentModelId] = useState(null);
   const [initialAuthoringMode, setInitialAuthoringMode] = useState(null);
@@ -33,6 +35,14 @@ export default function App() {
     return () => subscription.unsubscribe();
   }, []);
 
+  // Platform role (admin gates the Admin panel button only — see
+  // docs/decisions/ADR-012-platform-roles-and-feedback.md). Re-fetched
+  // whenever the session's user changes, not just once at mount.
+  useEffect(() => {
+    if (!session?.user?.id) { setIsAdmin(false); return; }
+    getProfile(session.user.id).then(({ isAdmin }) => setIsAdmin(isAdmin));
+  }, [session?.user?.id]);
+
   if (loading) {
     return React.createElement('div', {
       style: { display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', fontFamily: FONT, color: C.textMuted, background: C.bg }
@@ -48,6 +58,7 @@ export default function App() {
       modelId: currentModelId,
       userId: session.user.id,
       userEmail: session.user.email,
+      isAdmin,
       initialAuthoringMode,
       onSignOut: () => supabase.auth.signOut(),
       onBackToLibrary: () => { setCurrentView('library'); setCurrentModelId(null); setInitialAuthoringMode(null); },
@@ -57,6 +68,7 @@ export default function App() {
   return React.createElement(ModelLibrary, {
     userId: session.user.id,
     userEmail: session.user.email,
+    isAdmin,
     onOpenModel: (id, authoringMode) => { setCurrentModelId(id); setInitialAuthoringMode(authoringMode || null); setCurrentView('model'); },
     onSignOut: () => supabase.auth.signOut(),
   });

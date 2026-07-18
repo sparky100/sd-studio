@@ -2,11 +2,14 @@ import React, { useState } from 'react';
 import SplitPanel from './SplitPanel.jsx';
 import TableCurveEditor from './TableCurveEditor.jsx';
 import t from '../shared/tokens.js';
+import { useTheme } from '../shared/ThemeContext.jsx';
 
 let idCounter = 0;
 function uid() { return `tf_${Date.now()}_${idCounter++}`; }
 
 export default function TableFunctionsTab({ model, onChange }) {
+  const { C: d } = useTheme();
+  const inStyle = { width: '100%', boxSizing: 'border-box', padding: '7px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, background: d.inputBg, color: d.text };
   const [selectedId, setSelectedId] = useState(null);
   const [view, setView] = useState('table'); // 'table' | 'curve'
   const tableFunctions = model.tableFunctions || [];
@@ -59,19 +62,19 @@ export default function TableFunctionsTab({ model, onChange }) {
   },
     selected && React.createElement('div', null,
       React.createElement('label', { style: { display: 'block', marginBottom: t.space.md } },
-        React.createElement('span', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs } }, 'Name'),
+        React.createElement('span', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs, color: d.textMuted } }, 'Name'),
         React.createElement('input', {
           type: 'text', value: selected.name,
           onChange: e => update(selected.id, { name: e.target.value }),
-          style: { width: '100%', boxSizing: 'border-box', padding: '7px 10px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.base },
+          style: inStyle,
         }),
       ),
       React.createElement('label', { style: { display: 'block', marginBottom: t.space.md } },
-        React.createElement('span', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs } }, 'Input variable'),
+        React.createElement('span', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs, color: d.textMuted } }, 'Input variable'),
         React.createElement('select', {
           value: selected.inputVariableId || '',
           onChange: e => update(selected.id, { inputVariableId: e.target.value || null }),
-          style: { width: '100%', padding: '7px 10px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.base },
+          style: inStyle,
         },
           React.createElement('option', { value: '' }, 'Select…'),
           ...allVars.map(v => React.createElement('option', { key: v.id, value: v.id }, v.name)),
@@ -79,33 +82,33 @@ export default function TableFunctionsTab({ model, onChange }) {
       ),
       React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: t.space.md, marginBottom: t.space.md } },
         React.createElement('label', null,
-          React.createElement('span', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs } }, 'Output units'),
+          React.createElement('span', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs, color: d.textMuted } }, 'Output units'),
           React.createElement('input', {
             type: 'text', value: selected.outputUnits || '',
             onChange: e => update(selected.id, { outputUnits: e.target.value }),
-            style: { width: '100%', boxSizing: 'border-box', padding: '7px 10px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.base },
+            style: inStyle,
           }),
         ),
         React.createElement('label', null,
-          React.createElement('span', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs } }, 'Interpolation'),
+          React.createElement('span', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs, color: d.textMuted } }, 'Interpolation'),
           React.createElement('select', {
             value: selected.interpolation || 'linear',
             onChange: e => update(selected.id, { interpolation: e.target.value }),
-            style: { width: '100%', padding: '7px 10px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.base },
+            style: inStyle,
           },
             React.createElement('option', { value: 'linear' }, 'Linear'),
             React.createElement('option', { value: 'discrete' }, 'Discrete (step)'),
           ),
         ),
       ),
-      !isXMonotone(selected.xyData) && React.createElement('p', { style: { color: t.danger, fontSize: t.fontSize.xs, marginBottom: t.space.sm } }, 'X values must be strictly increasing.'),
+      !isXMonotone(selected.xyData) && React.createElement('p', { style: { color: d.danger, fontSize: t.fontSize.xs, marginBottom: t.space.sm } }, 'X values must be strictly increasing.'),
 
       React.createElement('div', { style: { display: 'flex', gap: '2px', marginBottom: t.space.sm } },
         ...['table', 'curve'].map(v => React.createElement('button', {
           key: v, onClick: () => setView(v),
           style: {
-            padding: '7px 12px', minHeight: '32px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md,
-            background: view === v ? t.navy : 'none', color: view === v ? t.white : '#666',
+            padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md,
+            background: view === v ? d.accent : 'none', color: view === v ? d.accentText : d.textMuted,
             cursor: 'pointer', fontSize: t.fontSize.xs, textTransform: 'capitalize',
           },
         }, v)),
@@ -119,8 +122,8 @@ export default function TableFunctionsTab({ model, onChange }) {
       view === 'table' && React.createElement('table', { style: { width: '100%', borderCollapse: 'collapse', marginBottom: t.space.sm } },
         React.createElement('thead', null,
           React.createElement('tr', null,
-            React.createElement('th', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, textAlign: 'left', padding: '4px', borderBottom: `1px solid ${t.surface.border}` } }, 'X'),
-            React.createElement('th', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, textAlign: 'left', padding: '4px', borderBottom: `1px solid ${t.surface.border}` } }, 'Y'),
+            React.createElement('th', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, textAlign: 'left', padding: '4px', borderBottom: `1px solid ${d.border}`, color: d.text } }, 'X'),
+            React.createElement('th', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, textAlign: 'left', padding: '4px', borderBottom: `1px solid ${d.border}`, color: d.text } }, 'Y'),
             React.createElement('th', null),
           ),
         ),
@@ -128,17 +131,17 @@ export default function TableFunctionsTab({ model, onChange }) {
           ...(selected.xyData || []).map((row, i) =>
             React.createElement('tr', { key: i },
               React.createElement('td', { style: { padding: '4px' } },
-                React.createElement('input', { type: 'number', step: 'any', value: row.x, onChange: e => updateRow(i, 'x', e.target.value), style: { width: '100%', padding: '4px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.sm } }),
+                React.createElement('input', { type: 'number', step: 'any', value: row.x, onChange: e => updateRow(i, 'x', e.target.value), style: { width: '100%', boxSizing: 'border-box', padding: '4px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text } }),
               ),
               React.createElement('td', { style: { padding: '4px' } },
-                React.createElement('input', { type: 'number', step: 'any', value: row.y, onChange: e => updateRow(i, 'y', e.target.value), style: { width: '100%', padding: '4px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.sm } }),
+                React.createElement('input', { type: 'number', step: 'any', value: row.y, onChange: e => updateRow(i, 'y', e.target.value), style: { width: '100%', boxSizing: 'border-box', padding: '4px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text } }),
               ),
               React.createElement('td', { style: { padding: '4px' } },
                 React.createElement('button', {
                   onClick: () => deleteRow(i),
                   disabled: (selected.xyData || []).length <= 2,
                   'aria-label': 'Delete row',
-                  style: { background: 'none', border: 'none', cursor: 'pointer', color: '#bbb', fontSize: '14px' },
+                  style: { background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '14px' },
                 }, '×'),
               ),
             ),
@@ -147,7 +150,7 @@ export default function TableFunctionsTab({ model, onChange }) {
       ),
       view === 'table' && React.createElement('button', {
         onClick: addRow,
-        style: { fontSize: t.fontSize.sm, color: t.navy, background: 'none', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, padding: '4px 10px', cursor: 'pointer' },
+        style: { fontSize: t.fontSize.sm, color: d.accent, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: '4px 10px', cursor: 'pointer' },
       }, '+ Add row'),
     ),
   );

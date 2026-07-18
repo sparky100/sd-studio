@@ -239,3 +239,70 @@ export async function updateScenario(id, updates) {
 export async function deleteScenario(id) {
   return supabase.from('sd_scenarios').delete().eq('id', id);
 }
+
+// ── Platform roles ────────────────────────────────────────────────────────────
+// See docs/decisions/ADR-012-platform-roles-and-feedback.md. `profiles` and
+// `is_platform_admin()` are shared objects on this Supabase project (also
+// used by the sibling DES Studio / Lens apps) — profiles.role is the sole
+// source of platform role (admin vs. user), separate from model-level
+// owner/editor/viewer access in sd_model_collaborators. Every auth user
+// already has a profiles row via the project's existing signup trigger, so
+// this lookup should never legitimately come back empty.
+
+export function normalizeProfileRole(role) {
+  return role === 'admin' ? 'admin' : 'user';
+}
+
+export async function getProfile(userId) {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('id, role')
+    .eq('id', userId)
+    .single();
+  if (error || !data) return { data: null, error, isAdmin: false };
+  return { data, error: null, isAdmin: normalizeProfileRole(data.role) === 'admin' };
+}
+
+// ── Feedback ──────────────────────────────────────────────────────────────────
+// `feedback` is a table shared across every app on this Supabase project
+// (des-studio, lens, sd-studio) — app_name partitions rows so each app's
+// admin panel only sees its own. Users can only insert their own rows (RLS);
+// reading/triaging is restricted to admins via is_platform_admin().
+
+const FEEDBACK_APP_NAME = 'sd-studio';
+
+export async function submitFeedback({ category, message, userId, accountEmail, replyEmail, appVersion, pageContext }) {
+  return supabase
+    .from('feedback')
+    .insert({
+      category, message,
+      user_id: userId,
+      account_email: accountEmail || null,
+      reply_email: replyEmail?.trim() || null,
+      app_version: appVersion || null,
+      page_context: pageContext || null,
+      app_name: FEEDBACK_APP_NAME,
+    })
+    .select()
+    .single();
+}
+
+// Admin-only — returns empty (not an error) for non-admins, since RLS simply
+// filters the rows rather than rejecting the query.
+export async function getFeedback() {
+  return supabase
+    .from('feedback')
+    .select('id, created_at, category, message, account_email, reply_email, status, app_version, page_context')
+    .eq('app_name', FEEDBACK_APP_NAME)
+    .order('created_at', { ascending: false });
+}
+
+export async function updateFeedbackStatus(id, status) {
+  return supabase
+    .from('feedback')
+    .update({ status })
+    .eq('id', id)
+    .eq('app_name', FEEDBACK_APP_NAME)
+    .select()
+    .single();
+}

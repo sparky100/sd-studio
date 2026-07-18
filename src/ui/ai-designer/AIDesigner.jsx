@@ -3,9 +3,11 @@ import { callLLM } from '../../llm/apiClient.js';
 import { buildAIDesignerPrompt } from '../../llm/prompts.js';
 import { validateModel } from '../../engine/validator.js';
 import t from '../shared/tokens.js';
+import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 
 export default function AIDesigner({ model, onChange }) {
+  const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
@@ -93,33 +95,33 @@ export default function AIDesigner({ model, onChange }) {
     // Chat panel
     React.createElement('div', {
       style: isMobile
-        ? { flex: '0 0 45%', minHeight: 0, display: 'flex', flexDirection: 'column', borderBottom: `1px solid ${t.surface.border}` }
-        : { width: '55%', display: 'flex', flexDirection: 'column', borderRight: `1px solid ${t.surface.border}` },
+        ? { flex: '0 0 45%', minHeight: 0, display: 'flex', flexDirection: 'column', borderBottom: `1px solid ${d.border}` }
+        : { width: '55%', display: 'flex', flexDirection: 'column', borderRight: `1px solid ${d.border}` },
     },
       React.createElement('div', { style: { flex: 1, overflowY: 'auto', padding: t.space.lg } },
-        messages.length === 0 && React.createElement('p', { style: { color: '#999', fontSize: t.fontSize.sm } },
+        messages.length === 0 && React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } },
           'Describe a system in natural language, e.g. "Model a simple SIR epidemic with 10,000 people."'),
         ...messages.map((m, i) => React.createElement('div', {
           key: i,
           style: {
             marginBottom: t.space.md, padding: '8px 12px', borderRadius: t.radius.md,
-            background: m.role === 'user' ? t.navy : t.surface.hover,
-            color: m.role === 'user' ? t.white : t.slate,
+            background: m.role === 'user' ? d.accent : d.surfaceAlt,
+            color: m.role === 'user' ? d.accentText : d.text,
             alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start',
             maxWidth: '85%', fontSize: t.fontSize.sm, lineHeight: 1.5,
           },
         }, m.content)),
-        loading && React.createElement('div', { style: { color: '#888', fontSize: t.fontSize.sm } }, 'Generating model…'),
+        loading && React.createElement('div', { style: { color: d.textMuted, fontSize: t.fontSize.sm } }, 'Generating model…'),
       ),
-      React.createElement('form', { onSubmit: handleSubmit, style: { padding: t.space.md, borderTop: `1px solid ${t.surface.border}`, display: 'flex', gap: t.space.sm } },
+      React.createElement('form', { onSubmit: handleSubmit, style: { padding: t.space.md, borderTop: `1px solid ${d.border}`, display: 'flex', gap: t.space.sm } },
         React.createElement('input', {
           type: 'text', value: input, onChange: e => setInput(e.target.value),
           placeholder: 'Describe the system…', disabled: loading,
-          style: { flex: 1, padding: '8px 12px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.base },
+          style: { flex: 1, padding: '8px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, background: d.inputBg, color: d.text },
         }),
         React.createElement('button', {
           type: 'submit', disabled: loading || !input.trim(),
-          style: { padding: '8px 16px', background: t.navy, color: t.white, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold },
+          style: { padding: '8px 16px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold },
         }, 'Send'),
       ),
     ),
@@ -127,26 +129,26 @@ export default function AIDesigner({ model, onChange }) {
     // Diff preview panel
     React.createElement('div', { style: { flex: 1, overflowY: 'auto', padding: t.space.lg } },
       !candidate
-        ? React.createElement('p', { style: { color: '#999', fontSize: t.fontSize.sm } }, 'Generated model will appear here for review.')
+        ? React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } }, 'Generated model will appear here for review.')
         : React.createElement('div', null,
-          React.createElement('h3', { style: { margin: '0 0 12px', color: t.navy } }, candidate.name || 'Generated Model'),
-          candidate.description && React.createElement('p', { style: { fontSize: t.fontSize.sm, color: '#555', marginBottom: t.space.md } }, candidate.description),
+          React.createElement('h3', { style: { margin: '0 0 12px', color: d.text } }, candidate.name || 'Generated Model'),
+          candidate.description && React.createElement('p', { style: { fontSize: t.fontSize.sm, color: d.textMuted, marginBottom: t.space.md } }, candidate.description),
 
           React.createElement('div', { style: { marginBottom: t.space.md } },
-            React.createElement('strong', { style: { fontSize: t.fontSize.sm } }, 'Stocks'),
-            React.createElement('ul', { style: { margin: '4px 0', paddingLeft: '20px', fontSize: t.fontSize.sm } },
+            React.createElement('strong', { style: { fontSize: t.fontSize.sm, color: d.text } }, 'Stocks'),
+            React.createElement('ul', { style: { margin: '4px 0', paddingLeft: '20px', fontSize: t.fontSize.sm, color: d.text } },
               ...(candidate.stocks || []).map((s, i) => React.createElement('li', { key: i }, `${s.name} (${s.units||'?'}) = ${s.initialEquation}`)),
             ),
           ),
           React.createElement('div', { style: { marginBottom: t.space.md } },
-            React.createElement('strong', { style: { fontSize: t.fontSize.sm } }, 'Flows'),
-            React.createElement('ul', { style: { margin: '4px 0', paddingLeft: '20px', fontSize: t.fontSize.sm } },
+            React.createElement('strong', { style: { fontSize: t.fontSize.sm, color: d.text } }, 'Flows'),
+            React.createElement('ul', { style: { margin: '4px 0', paddingLeft: '20px', fontSize: t.fontSize.sm, color: d.text } },
               ...(candidate.flows || []).map((f, i) => React.createElement('li', { key: i }, `${f.name}: ${f.equation}`)),
             ),
           ),
           React.createElement('div', { style: { marginBottom: t.space.md } },
-            React.createElement('strong', { style: { fontSize: t.fontSize.sm } }, 'Constants'),
-            React.createElement('ul', { style: { margin: '4px 0', paddingLeft: '20px', fontSize: t.fontSize.sm } },
+            React.createElement('strong', { style: { fontSize: t.fontSize.sm, color: d.text } }, 'Constants'),
+            React.createElement('ul', { style: { margin: '4px 0', paddingLeft: '20px', fontSize: t.fontSize.sm, color: d.text } },
               ...(candidate.constants || []).map((c, i) => React.createElement('li', { key: i }, `${c.name} = ${c.value}`)),
             ),
           ),
@@ -154,11 +156,11 @@ export default function AIDesigner({ model, onChange }) {
           React.createElement('div', { style: { display: 'flex', gap: t.space.sm, marginTop: t.space.lg } },
             React.createElement('button', {
               onClick: accept,
-              style: { padding: '8px 16px', background: t.success, color: t.white, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold },
+              style: { padding: '8px 16px', background: d.success, color: '#fff', border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold },
             }, '✓ Accept'),
             React.createElement('button', {
               onClick: reject,
-              style: { padding: '8px 16px', background: t.danger, color: t.white, border: 'none', borderRadius: t.radius.md, cursor: 'pointer' },
+              style: { padding: '8px 16px', background: d.danger, color: '#fff', border: 'none', borderRadius: t.radius.md, cursor: 'pointer' },
             }, '✗ Reject'),
           ),
         ),

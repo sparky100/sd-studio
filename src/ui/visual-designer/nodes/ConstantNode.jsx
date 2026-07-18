@@ -1,28 +1,29 @@
 import React from 'react';
 import { Handle, Position } from '@xyflow/react';
 import EditableLabel from './EditableLabel.jsx';
-import t from '../../shared/tokens.js';
-
-// 16px (not 12px) so the connection handle stays comfortably tappable on touch.
-const handleStyle = { width: '16px', height: '16px', border: `2px solid ${t.dark.bg}`, background: t.sdConstant.border };
+import { useTheme } from '../../shared/ThemeContext.jsx';
 
 export default function ConstantNode({ data, selected }) {
+  const { C: d } = useTheme();
+  // 16px (not 12px) so the connection handle stays comfortably tappable on touch.
+  const handleStyle = { width: '16px', height: '16px', border: `2px solid ${d.bg}`, background: d.sdConstant.border };
+
   return React.createElement('div', {
     style: {
       width: '76px', height: '76px', borderRadius: '50%',
-      border: `2px dashed ${selected ? t.sdConstant.border : t.sdConstant.border + '60'}`,
-      background: t.sdConstant.border + '15',
+      border: `2px dashed ${selected ? d.sdConstant.border : d.sdConstant.border + '60'}`,
+      background: d.sdConstant.fill,
       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
       textAlign: 'center', padding: '4px', boxSizing: 'border-box',
-      boxShadow: selected ? `0 0 0 2px ${t.sdConstant.border}` : 'none',
+      boxShadow: selected ? `0 0 0 2px ${d.sdConstant.border}` : 'none',
       transition: 'border-color 0.15s, box-shadow 0.15s',
     },
   },
     React.createElement(EditableLabel, {
       value: data.name || 'Constant', placeholder: 'Constant', onCommit: data.onRename,
-      style: { fontSize: '10px', color: t.sdConstant.text, fontWeight: 600, lineHeight: 1.2, cursor: 'text' },
+      style: { fontSize: '10px', color: d.sdConstant.text, fontWeight: 600, lineHeight: 1.2, cursor: 'text' },
     }),
-    React.createElement('div', { style: { fontSize: '12px', fontWeight: 'bold', color: t.dark.text, marginTop: '2px' } }, String(data.value ?? '')),
+    React.createElement('div', { style: { fontSize: '12px', fontWeight: 'bold', color: d.text, marginTop: '2px' } }, String(data.value ?? '')),
     React.createElement(Handle, { type: 'source', position: Position.Right, style: handleStyle }),
   );
 }

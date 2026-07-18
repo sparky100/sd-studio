@@ -1,12 +1,12 @@
 import React, { useEffect, useRef } from 'react';
 import t from '../shared/tokens.js';
-
-const d = t.dark;
+import { useTheme } from '../shared/ThemeContext.jsx';
 
 // Scrub through a completed run's recorded time steps. See
 // docs/decisions/ADR-010-canvas-replay.md — playback only, no live
 // streaming; this reads a result that's already fully computed.
 export default function TimeScrubber({ result, index, onIndexChange, playing, onPlayingChange }) {
+  const { C: d } = useTheme();
   const intervalRef = useRef(null);
   const stepsRecorded = result?.timeAxis?.length || 0;
 

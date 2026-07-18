@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { computeBounds, dataToScreen, screenToData, roundData } from './tableCurveMath.js';
 import t from '../shared/tokens.js';
+import { useTheme } from '../shared/ThemeContext.jsx';
 
 const W = 400, H = 220, PAD = 24;
 
@@ -16,6 +17,7 @@ function clientToViewBox(svg, clientX, clientY) {
 // (doesn't replace) the row-based numeric table in TableFunctionsTab.jsx.
 // See docs/decisions/ADR-009-table-curve-editor.md.
 export default function TableCurveEditor({ xyData = [], interpolation, onChange }) {
+  const { C: d } = useTheme();
   const svgRef = useRef(null);
   const [dragIdx, setDragIdx] = useState(null);
   const plotW = W - 2 * PAD, plotH = H - 2 * PAD;
@@ -56,24 +58,24 @@ export default function TableCurveEditor({ xyData = [], interpolation, onChange 
   }
 
   const pathD = interpolation === 'discrete'
-    ? screenPts.reduce((d, p, i) => {
+    ? screenPts.reduce((acc, p, i) => {
       if (i === 0) return `M ${p.px} ${p.py}`;
       const prev = screenPts[i - 1];
-      return `${d} L ${p.px} ${prev.py} L ${p.px} ${p.py}`;
+      return `${acc} L ${p.px} ${prev.py} L ${p.px} ${p.py}`;
     }, '')
     : screenPts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.px} ${p.py}`).join(' ');
 
   return React.createElement('div', null,
     React.createElement('svg', {
       ref: svgRef, viewBox: `0 0 ${W} ${H}`, width: '100%', height: '220',
-      style: { background: '#fafafa', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, touchAction: 'none' },
+      style: { background: d.inputBg, border: `1px solid ${d.border}`, borderRadius: t.radius.md, touchAction: 'none' },
       onDoubleClick: handleAddPoint,
       onPointerMove: handlePointerMove,
       onPointerUp: handlePointerUp,
       onPointerLeave: handlePointerUp,
     },
-      React.createElement('rect', { x: PAD, y: PAD, width: plotW, height: plotH, fill: 'none', stroke: '#ddd' }),
-      screenPts.length > 1 && React.createElement('path', { d: pathD, fill: 'none', stroke: t.navy, strokeWidth: 2 }),
+      React.createElement('rect', { x: PAD, y: PAD, width: plotW, height: plotH, fill: 'none', stroke: d.border }),
+      screenPts.length > 1 && React.createElement('path', { d: pathD, fill: 'none', stroke: d.accent, strokeWidth: 2 }),
       ...screenPts.map((p, i) => React.createElement(React.Fragment, { key: i },
         // Invisible larger hit-target so a fingertip can grab a point that's
         // only rendered at 5px radius — fill:'transparent' (not 'none')
@@ -85,11 +87,11 @@ export default function TableCurveEditor({ xyData = [], interpolation, onChange 
         }),
         React.createElement('circle', {
           cx: p.px, cy: p.py, r: dragIdx === i ? 7 : 5,
-          fill: t.white, stroke: t.navy, strokeWidth: 2, style: { pointerEvents: 'none' },
+          fill: d.surface, stroke: d.accent, strokeWidth: 2, style: { pointerEvents: 'none' },
         }),
       )),
     ),
-    React.createElement('p', { style: { margin: '4px 0 0', fontSize: t.fontSize.xs, color: '#999' } },
+    React.createElement('p', { style: { margin: '4px 0 0', fontSize: t.fontSize.xs, color: d.textMuted } },
       'Drag a point to move it. Double-click empty space to add a point, double-click a point to remove it.'),
   );
 }

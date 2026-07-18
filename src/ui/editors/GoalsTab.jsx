@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import SplitPanel from './SplitPanel.jsx';
 import t from '../shared/tokens.js';
+import { useTheme } from '../shared/ThemeContext.jsx';
 
 let idCounter = 0;
 function uid() { return `g_${Date.now()}_${idCounter++}`; }
@@ -14,6 +15,8 @@ const METRIC_TYPES = [
 ];
 
 export default function GoalsTab({ model, onChange }) {
+  const { C: d } = useTheme();
+  const inStyle = { width: '100%', boxSizing: 'border-box', padding: '7px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, background: d.inputBg, color: d.text };
   const [selectedId, setSelectedId] = useState(null);
   const goals = model.goals || [];
   const selected = goals.find(g => g.id === selectedId);
@@ -47,15 +50,10 @@ export default function GoalsTab({ model, onChange }) {
 
   function Field({ label, children }) {
     return React.createElement('label', { style: { display: 'block', marginBottom: t.space.md } },
-      React.createElement('span', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs } }, label),
+      React.createElement('span', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs, color: d.textMuted } }, label),
       children,
     );
   }
-
-  const sel = (v, onChange) => React.createElement('select', {
-    value: v || '', onChange: e => onChange(e.target.value),
-    style: { width: '100%', padding: '7px 10px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.base },
-  });
 
   return React.createElement(SplitPanel, {
     items: goals.map(g => ({ id: g.id, label: g.label, sublabel: `${g.metric} ${g.operator} ${g.target}` })),
@@ -68,13 +66,13 @@ export default function GoalsTab({ model, onChange }) {
         React.createElement('input', {
           type: 'text', value: selected.label,
           onChange: e => update(selected.id, { label: e.target.value }),
-          style: { width: '100%', boxSizing: 'border-box', padding: '7px 10px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.base },
+          style: inStyle,
         }),
       ),
       Field({ label: 'Metric type' },
         React.createElement('select', {
           value: selected.metric || '', onChange: e => update(selected.id, { metric: e.target.value, variableId: null }),
-          style: { width: '100%', padding: '7px 10px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.base },
+          style: inStyle,
         },
           ...METRIC_TYPES.map(m => React.createElement('option', { key: m.value, value: m.value }, m.label)),
         ),
@@ -83,7 +81,7 @@ export default function GoalsTab({ model, onChange }) {
         React.createElement('select', {
           value: selected.variableId || '',
           onChange: e => update(selected.id, { variableId: e.target.value || null }),
-          style: { width: '100%', padding: '7px 10px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.base },
+          style: inStyle,
         },
           React.createElement('option', { value: '' }, 'Select variable…'),
           ...getVarsForMetric(selected.metric).map(v => React.createElement('option', { key: v.id, value: v.id }, v.name)),
@@ -94,7 +92,7 @@ export default function GoalsTab({ model, onChange }) {
           React.createElement('select', {
             value: selected.operator || '<',
             onChange: e => update(selected.id, { operator: e.target.value }),
-            style: { width: '100%', padding: '7px 10px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.base },
+            style: inStyle,
           },
             ...['<', '<=', '>', '>=', '='].map(op => React.createElement('option', { key: op, value: op }, op)),
           ),
@@ -103,7 +101,7 @@ export default function GoalsTab({ model, onChange }) {
           React.createElement('input', {
             type: 'number', step: 'any', value: selected.target ?? 0,
             onChange: e => update(selected.id, { target: Number(e.target.value) }),
-            style: { width: '100%', boxSizing: 'border-box', padding: '7px 10px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.base },
+            style: inStyle,
           }),
         ),
       ),

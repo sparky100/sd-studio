@@ -6,8 +6,8 @@ import AIInsightsPanel from './AIInsightsPanel.jsx';
 import TimeScrubber from './TimeScrubber.jsx';
 import VisualDesigner from '../visual-designer/VisualDesigner.jsx';
 import t from '../shared/tokens.js';
+import { useTheme } from '../shared/ThemeContext.jsx';
 
-const d = t.dark;
 const TABS = [
   { key: 'run', label: 'Run' },
   { key: 'sensitivity', label: 'Sensitivity' },
@@ -16,7 +16,7 @@ const TABS = [
   { key: 'ai', label: 'AI Insights' },
 ];
 
-function SubTab({ label, active, onClick }) {
+function SubTab({ label, active, onClick, d }) {
   return React.createElement('button', {
     onClick,
     style: {
@@ -35,6 +35,7 @@ function SubTab({ label, active, onClick }) {
 // AIInsightsPanel (previously unreachable dead code) has real data to work
 // with, and Replay (see ADR-010) has a result to scrub through.
 export default function ExecuteShell({ model, modelId, validationErrors, userId, onChange }) {
+  const { C: d } = useTheme();
   const [tab, setTab] = useState('run');
   const [lastResult, setLastResult] = useState(null);
   const [sensitivityResults, setSensitivityResults] = useState(null);
@@ -46,7 +47,7 @@ export default function ExecuteShell({ model, modelId, validationErrors, userId,
     React.createElement('div', {
       style: { display: 'flex', background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, paddingLeft: t.space.lg, flexShrink: 0, overflowX: 'auto' },
     },
-      ...TABS.map(tb => React.createElement(SubTab, { key: tb.key, label: tb.label, active: tab === tb.key, onClick: () => setTab(tb.key) })),
+      ...TABS.map(tb => React.createElement(SubTab, { key: tb.key, label: tb.label, active: tab === tb.key, onClick: () => setTab(tb.key), d })),
     ),
     tab === 'replay'
       ? React.createElement('div', { style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } },
@@ -57,7 +58,7 @@ export default function ExecuteShell({ model, modelId, validationErrors, userId,
           ),
         lastResult && React.createElement(TimeScrubber, { result: lastResult, index: scrubIndex, onIndexChange: setScrubIndex, playing, onPlayingChange: setPlaying }),
       )
-      : React.createElement('div', { style: { flex: 1, overflowY: 'auto', minHeight: 0, background: t.white } },
+      : React.createElement('div', { style: { flex: 1, overflowY: 'auto', minHeight: 0, background: d.bg } },
         tab === 'run' && React.createElement(ExecutePanel, { model, validationErrors, userId, onResult: setLastResult }),
         tab === 'sensitivity' && React.createElement(SensitivityPanel, { model, onResults: setSensitivityResults }),
         tab === 'scenarios' && React.createElement(ScenarioPanel, { model, modelId, userId, onResults: setAllRunResults }),

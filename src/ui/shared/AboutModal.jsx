@@ -1,0 +1,68 @@
+import React, { useEffect, useRef } from 'react';
+import t from './tokens.js';
+import { useTheme } from './ThemeContext.jsx';
+
+const APP_VERSION = typeof import.meta !== 'undefined' && import.meta.env
+  ? (import.meta.env.VITE_ENGINE_VERSION || '0.1.0')
+  : '0.1.0';
+
+const headingId = 'about-modal-heading';
+
+function Row({ label, value, d }) {
+  return React.createElement('div', { style: { display: 'flex', gap: t.space.md, fontSize: t.fontSize.sm } },
+    React.createElement('span', { style: { color: d.textMuted, minWidth: '72px', flexShrink: 0 } }, label),
+    React.createElement('span', { style: { color: d.text } }, value),
+  );
+}
+
+// Static About panel — matches DES Studio's AboutModal. See
+// docs/decisions/ADR-012-platform-roles-and-feedback.md.
+export default function AboutModal({ isOpen, onClose }) {
+  const { C: d } = useTheme();
+  const dialogRef = useRef(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    function onKey(e) { if (e.key === 'Escape') onClose(); }
+    window.addEventListener('keydown', onKey);
+    const raf = requestAnimationFrame(() => dialogRef.current?.querySelector('button')?.focus());
+    return () => { window.removeEventListener('keydown', onKey); cancelAnimationFrame(raf); };
+  }, [isOpen, onClose]);
+
+  if (!isOpen) return null;
+
+  return React.createElement('div', {
+    role: 'presentation',
+    onClick: e => { if (e.target === e.currentTarget) onClose(); },
+    style: { position: 'fixed', inset: 0, background: d.overlay, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: t.zIndex.modal, padding: t.space.lg, boxSizing: 'border-box' },
+  },
+    React.createElement('div', {
+      ref: dialogRef, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': headingId,
+      style: { background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.lg, width: 'min(420px, 100%)', boxShadow: t.shadow.xl, overflow: 'hidden' },
+    },
+      React.createElement('div', {
+        style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: `${t.space.md} ${t.space.lg}`, borderBottom: `1px solid ${d.border}` },
+      },
+        React.createElement('div', { id: headingId, style: { fontSize: t.fontSize.lg, fontWeight: t.fontWeight.bold, color: d.text } }, 'About SD Studio'),
+        React.createElement('button', {
+          'aria-label': 'Close about', onClick: onClose,
+          style: { background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '16px', lineHeight: 1, padding: '4px', borderRadius: t.radius.sm },
+        }, '✕'),
+      ),
+      React.createElement('div', { style: { padding: t.space.lg, display: 'flex', flexDirection: 'column', gap: t.space.md } },
+        React.createElement('div', null,
+          React.createElement('div', { style: { fontSize: t.fontSize.xxl, fontWeight: t.fontWeight.bold, color: d.accent, letterSpacing: '-0.02em', marginBottom: '4px' } }, 'SD Studio'),
+          React.createElement('div', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, 'Browser-native System Dynamics modelling'),
+        ),
+        React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: t.space.sm } },
+          Row({ label: 'Version', value: `v${APP_VERSION}`, d }),
+          Row({ label: 'Method', value: 'Continuous-time stock-and-flow simulation (Forrester/Sterman)', d }),
+          Row({ label: 'Contact', value: React.createElement('a', { href: 'mailto:support@simmodlr.app', style: { color: d.accent, textDecoration: 'none' } }, 'support@simmodlr.app'), d }),
+        ),
+        React.createElement('hr', { style: { border: 'none', borderTop: `1px solid ${d.border}`, margin: `${t.space.xs} 0`, width: '100%' } }),
+        React.createElement('div', { style: { fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.6 } },
+          'Feedback and bug reports are welcome — use the Feedback button in the toolbar.'),
+      ),
+    ),
+  );
+}
