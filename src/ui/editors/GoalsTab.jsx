@@ -48,7 +48,7 @@ export default function GoalsTab({ model, onChange }) {
     if (selectedId === id) setSelectedId(null);
   }
 
-  function Field({ label, children }) {
+  function Field({ label }, children) {
     return React.createElement('label', { style: { display: 'block', marginBottom: t.space.md } },
       React.createElement('span', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs, color: d.textMuted } }, label),
       children,

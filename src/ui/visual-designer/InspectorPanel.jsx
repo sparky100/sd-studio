@@ -7,7 +7,7 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete }) {
   const { C: d } = useTheme();
 
-  function Field({ label, children }) {
+  function Field({ label }, children) {
     return React.createElement('div', { style: { marginBottom: t.space.md } },
       React.createElement('label', { style: { display: 'block', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, marginBottom: t.space.xs, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em' } }, label),
       children,

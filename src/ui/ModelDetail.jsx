@@ -81,6 +81,22 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
 
   const isDirty = model && savedModel && JSON.stringify(model) !== JSON.stringify(savedModel);
 
+  // Warn before an accidental reload/close/tab-close drops unsaved work.
+  // Browsers ignore any custom message text here for security reasons and
+  // just show their own generic "leave site?" prompt — the preventDefault +
+  // returnValue combo is what actually triggers it, not the string itself.
+  useEffect(() => {
+    if (!isDirty) return;
+    function onBeforeUnload(e) { e.preventDefault(); e.returnValue = ''; }
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isDirty]);
+
+  function handleBackToLibrary() {
+    if (isDirty && !window.confirm('You have unsaved changes. Leave without saving?')) return;
+    onBackToLibrary();
+  }
+
   function handleModelChange(updated) { historyHook.pushChange(updated); }
 
   async function handleSave() {
@@ -149,7 +165,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
       style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md, padding: `${t.space.sm} ${t.space.lg}`, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, flexShrink: 0, overflowX: 'auto' },
     },
       React.createElement('button', {
-        onClick: onBackToLibrary, title: 'Back to library',
+        onClick: handleBackToLibrary, title: 'Back to library',
         style: { background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: t.space.xs, padding: 0, flexShrink: 0 },
       },
         React.createElement('span', { style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.xl, color: d.accent, letterSpacing: '-0.02em' } }, 'SD Studio'),
@@ -162,7 +178,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
       style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, padding: `${t.space.sm} ${t.space.lg}`, borderBottom: `1px solid ${d.border}`, flexShrink: 0 },
     },
       React.createElement('button', {
-        onClick: onBackToLibrary,
+        onClick: handleBackToLibrary,
         style: { background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: t.fontSize.sm, display: 'flex', alignItems: 'center', gap: '4px', padding: 0, flexShrink: 0 },
       }, '← Back'),
 

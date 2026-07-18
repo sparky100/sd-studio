@@ -2,7 +2,7 @@ import React from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
-function Field({ label, children, note, d }) {
+function Field({ label, note, d }, children) {
   return React.createElement('div', { style: { marginBottom: t.space.lg } },
     React.createElement('label', { style: { display: 'block' } },
       React.createElement('span', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs, color: d.text } }, label),

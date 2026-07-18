@@ -14,7 +14,7 @@ export default function FlowsTab({ model, onChange }) {
   const { C: d } = useTheme();
   const inStyle = { width: '100%', boxSizing: 'border-box', padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text, outline: 'none' };
 
-  function Field({ label, children }) {
+  function Field({ label }, children) {
     return React.createElement('div', { style: { marginBottom: t.space.md } },
       React.createElement('label', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs, color: d.textMuted } }, label),
       children,
