@@ -33,6 +33,21 @@ function tokenise(src) {
       continue;
     }
 
+    // Quoted identifier — the Vensim convention for a variable name that
+    // isn't a valid bare identifier (contains spaces, starts with a digit,
+    // etc.). Model authoring intentionally allows human-readable names like
+    // "Growth Rate"; the bare-identifier branch below can't tokenise a space
+    // mid-name, so this is the only way to reference one in an equation.
+    if (c === '"') {
+      let s = '';
+      i++; // consume opening quote
+      while (i < src.length && src[i] !== '"') s += src[i++];
+      if (i >= src.length) throw new Error(`Unterminated quoted name: '"${s}'`);
+      i++; // consume closing quote
+      tokens.push({ type: TT.IDENT, value: s });
+      continue;
+    }
+
     if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c === '_') {
       let s = '';
       while (i < src.length && (

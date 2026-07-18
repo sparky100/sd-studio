@@ -100,6 +100,12 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
 
   const sortedVariables = Array.from(variableNames).sort((a, b) => a.localeCompare(b));
 
+  // Only a plain [A-Za-z_][A-Za-z0-9_]* token tokenises as a bare
+  // identifier — anything else (spaces, punctuation, a leading digit) needs
+  // the quoted-name syntax ("Growth Rate") to round-trip through the parser.
+  const BARE_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+  const forEquation = name => BARE_IDENT_RE.test(name) ? name : `"${name}"`;
+
   return React.createElement('div', { style: { marginBottom: t.space.sm } },
     label && React.createElement('label', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs, color: d.textMuted } }, label),
     React.createElement('div', { style: { position: 'relative' } },
@@ -133,7 +139,7 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
         label: 'Insert Variable ▾',
         empty: 'No variables available yet.',
         items: sortedVariables.map(name => ({ key: name, title: name })),
-        onPick: item => insertAtCursor(item.title),
+        onPick: item => insertAtCursor(forEquation(item.title)),
       }),
       React.createElement(InsertMenu, {
         label: 'Insert Function ƒ(x) ▾',
