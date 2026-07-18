@@ -102,3 +102,36 @@ strategy) — this ADR does not foreclose it, but does not attempt it either.
 - An invite is keyed to an email address, not a stable `user_id` — if the
   invited person's email changes, the invite silently stops matching (an
   edge case, not handled specially).
+
+## Addendum — applied to the live project, security-advisor follow-up
+
+`002`/`003` were applied to the shared Supabase project
+(`znkknldzdfajcrpabtmg`, "Des-studio"). Running Supabase's security advisor
+afterward surfaced two real findings, fixed in `004_security_hardening.sql`
+and `005_revoke_anon_execute.sql`:
+
+1. **`sd_is_collaborator` was callable directly as a public REST RPC by both
+   `anon` and `authenticated`.** Supabase auto-grants `EXECUTE` on new
+   public-schema functions to `anon`/`authenticated` by default — a
+   role-specific grant, not just the `PUBLIC` pseudo-role, so
+   `REVOKE ... FROM PUBLIC` alone didn't remove it (confirmed by inspecting
+   `pg_proc.proacl` directly). Fixed by explicitly revoking from `anon`.
+   `authenticated` **intentionally** keeps `EXECUTE` — this is not a
+   remaining gap. `sd_is_collaborator` must stay `SECURITY DEFINER` and
+   `authenticated`-executable specifically to avoid RLS recursion: if it
+   ran as `SECURITY INVOKER`, its internal query against
+   `sd_model_collaborators` would be subject to *that* table's own RLS
+   under the invoker's identity, whose "owner manages" policy in turn
+   queries `sd_models` — which would re-trigger `sd_models`' own
+   `sd_is_collaborator`-calling policy. `SECURITY DEFINER` avoids that
+   cycle by construction. The advisor still lists the `authenticated` grant
+   (it flags *any* `SECURITY DEFINER` RPC exposure for review) — that's
+   expected and intentional, not unresolved.
+2. **Mutable `search_path` on `sd_model_versions_immutable_check`** (new in
+   `002`) **and `sd_runs_immutable_check`** (pre-existing, same gap, same
+   fix) — both pinned to `search_path = public`.
+
+RLS *policy* correctness (as opposed to these function-level grant issues)
+still has not been exercised against real authenticated sessions with
+different roles — that remains a manual/staging verification task, as
+stated in the Trade-offs section above.
