@@ -39,10 +39,12 @@ export default function AuthPanel({ onAuth }) {
   };
 
   return React.createElement('div', {
-    style: { minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: d.bg, fontFamily: t.fontFamily },
+    style: { minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: d.bg, fontFamily: t.fontFamily, padding: t.space.lg, boxSizing: 'border-box' },
   },
     React.createElement('div', {
-      style: { background: d.surface, borderRadius: t.radius.lg, padding: t.space.xxl, boxShadow: t.shadow.xl, width: '380px', border: `1px solid ${d.border}` },
+      // 380px on comfortable screens, but never wider than the viewport
+      // itself — a bare fixed width overflows anything narrower than 380px.
+      style: { background: d.surface, borderRadius: t.radius.lg, padding: t.space.xxl, boxShadow: t.shadow.xl, width: '380px', maxWidth: '100%', boxSizing: 'border-box', border: `1px solid ${d.border}` },
     },
       React.createElement('div', { style: { textAlign: 'center', marginBottom: t.space.xl } },
         React.createElement('h1', { style: { margin: '0 0 4px', fontSize: t.fontSize.xxl, fontWeight: t.fontWeight.bold, color: d.accent } }, 'SD Studio'),

@@ -155,28 +155,30 @@ export default function SensitivityPanel({ model, onResults }) {
           })),
         ),
       ),
-      React.createElement('table', { style: { marginTop: t.space.lg, borderCollapse: 'collapse', fontSize: t.fontSize.xs } },
-        React.createElement('thead', null,
-          React.createElement('tr', null,
-            React.createElement('th', { style: sensTh }, 'Run'),
-            React.createElement('th', { style: sensTh }, 'Final value'),
-            React.createElement('th', { style: sensTh }, 'Min'),
-            React.createElement('th', { style: sensTh }, 'Max'),
+      React.createElement('div', { style: { overflowX: 'auto', marginTop: t.space.lg } },
+        React.createElement('table', { style: { borderCollapse: 'collapse', fontSize: t.fontSize.xs, width: '100%' } },
+          React.createElement('thead', null,
+            React.createElement('tr', null,
+              React.createElement('th', { style: sensTh }, 'Run'),
+              React.createElement('th', { style: sensTh }, 'Final value'),
+              React.createElement('th', { style: sensTh }, 'Min'),
+              React.createElement('th', { style: sensTh }, 'Max'),
+            ),
           ),
-        ),
-        React.createElement('tbody', null,
-          ...okResults.map(r => {
-            const vals = r.result.timeSeries[outputId] || [];
-            const final = vals.at(-1);
-            const lo = vals.length ? Math.min(...vals) : null;
-            const hi = vals.length ? Math.max(...vals) : null;
-            return React.createElement('tr', { key: r.label },
-              React.createElement('td', { style: sensTd }, r.label),
-              React.createElement('td', { style: sensTd }, typeof final === 'number' ? final.toFixed(4) : '—'),
-              React.createElement('td', { style: sensTd }, typeof lo === 'number' ? lo.toFixed(4) : '—'),
-              React.createElement('td', { style: sensTd }, typeof hi === 'number' ? hi.toFixed(4) : '—'),
-            );
-          }),
+          React.createElement('tbody', null,
+            ...okResults.map(r => {
+              const vals = r.result.timeSeries[outputId] || [];
+              const final = vals.at(-1);
+              const lo = vals.length ? Math.min(...vals) : null;
+              const hi = vals.length ? Math.max(...vals) : null;
+              return React.createElement('tr', { key: r.label },
+                React.createElement('td', { style: { ...sensTd, whiteSpace: 'nowrap' } }, r.label),
+                React.createElement('td', { style: sensTd }, typeof final === 'number' ? final.toFixed(4) : '—'),
+                React.createElement('td', { style: sensTd }, typeof lo === 'number' ? lo.toFixed(4) : '—'),
+                React.createElement('td', { style: sensTd }, typeof hi === 'number' ? hi.toFixed(4) : '—'),
+              );
+            }),
+          ),
         ),
       ),
       failedResults.length > 0 && React.createElement('p', { style: { color: t.danger, fontSize: t.fontSize.xs, marginTop: t.space.sm } },

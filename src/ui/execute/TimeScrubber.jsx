@@ -29,7 +29,7 @@ export default function TimeScrubber({ result, index, onIndexChange, playing, on
   return React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: t.space.md, padding: t.space.md, background: d.surfaceAlt, borderTop: `1px solid ${d.border}` } },
     React.createElement('button', {
       onClick: () => onPlayingChange(p => !p),
-      style: { width: '32px', height: '32px', borderRadius: '50%', border: `1px solid ${d.border}`, background: 'none', color: d.text, cursor: 'pointer', fontSize: '13px', flexShrink: 0 },
+      style: { width: '36px', height: '36px', borderRadius: '50%', border: `1px solid ${d.border}`, background: 'none', color: d.text, cursor: 'pointer', fontSize: '13px', flexShrink: 0 },
     }, playing ? '⏸' : '▶'),
     React.createElement('input', {
       type: 'range', min: 0, max: stepsRecorded - 1, value: index,

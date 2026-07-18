@@ -74,14 +74,14 @@ function NewScenarioForm({ model, onCreate, onCancel }) {
     React.createElement('input', { type: 'text', value: name, onChange: e => setName(e.target.value), placeholder: 'e.g. Aggressive expansion', style: { ...selectStyle, marginBottom: t.space.md } }),
     React.createElement('span', { style: labelStyle }, 'Parameter overrides'),
     React.createElement('div', { style: { marginBottom: t.space.md } },
-      ...overridables.map(v => React.createElement('div', { key: v.id, style: { display: 'flex', alignItems: 'center', gap: t.space.sm, padding: '4px 0' } },
+      ...overridables.map(v => React.createElement('div', { key: v.id, style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, padding: '6px 0' } },
         React.createElement('input', { type: 'checkbox', checked: !!checked[v.id], onChange: () => toggle(v.id, v.value) }),
-        React.createElement('span', { style: { fontSize: t.fontSize.sm, width: '180px' } }, `${v.name} (${v.kind})`),
+        React.createElement('span', { style: { fontSize: t.fontSize.sm, flex: '1 1 140px', minWidth: 0 } }, `${v.name} (${v.kind})`),
         React.createElement('input', {
           type: 'number', step: 'any', disabled: !checked[v.id],
           value: values[v.id] ?? v.value,
           onChange: e => setValues(val => ({ ...val, [v.id]: e.target.value })),
-          style: { width: '120px', padding: '5px 8px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.sm, fontSize: t.fontSize.sm },
+          style: { width: '110px', flexShrink: 0, boxSizing: 'border-box', padding: '7px 8px', minHeight: '34px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.sm, fontSize: t.fontSize.sm },
         }),
       )),
     ),
@@ -148,7 +148,7 @@ export default function ScenarioPanel({ model, modelId, userId, onResults }) {
   const failedResults = results ? results.filter(r => r.error) : [];
 
   return React.createElement('div', { style: { padding: t.space.lg } },
-    React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: t.space.md } },
+    React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: t.space.sm, justifyContent: 'space-between', alignItems: 'center', marginBottom: t.space.md } },
       React.createElement('h3', { style: { margin: 0, fontSize: t.fontSize.lg } }, 'Scenarios'),
       !showForm && React.createElement('button', { onClick: () => setShowForm(true), disabled: overridables.length === 0, style: { ...btnStyle, background: t.navy, color: t.white, border: 'none' } }, '+ New Scenario'),
     ),
@@ -166,12 +166,12 @@ export default function ScenarioPanel({ model, modelId, userId, onResults }) {
             const stale = staleOverrideIds(s, overridables);
             return React.createElement('div', { key: s.id, style: rowStyle },
               React.createElement('input', { type: 'checkbox', checked: !!selected[s.id], onChange: () => setSelected(sel => ({ ...sel, [s.id]: !sel[s.id] })) }),
-              React.createElement('div', { style: { flex: 1 } },
+              React.createElement('div', { style: { flex: 1, minWidth: 0 } },
                 React.createElement('div', { style: { fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium } }, s.name),
                 React.createElement('div', { style: { fontSize: t.fontSize.xs, color: '#888' } }, `${Object.keys(s.overrides || {}).length} override(s)`),
                 stale.length > 0 && React.createElement('div', { style: { fontSize: t.fontSize.xs, color: t.warning } }, `${stale.length} override(s) reference a deleted variable and will be ignored.`),
               ),
-              React.createElement('button', { onClick: () => handleDelete(s.id), style: btnStyle }, 'Delete'),
+              React.createElement('button', { onClick: () => handleDelete(s.id), style: { ...btnStyle, flexShrink: 0 } }, 'Delete'),
             );
           }),
         ),

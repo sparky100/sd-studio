@@ -53,15 +53,15 @@ export default function VersionHistoryPanel({ modelId, userId, model, onRestore 
   }
 
   return React.createElement('div', { style: { padding: t.space.lg, maxWidth: '640px' } },
-    React.createElement('div', { style: { display: 'flex', gap: t.space.sm, marginBottom: t.space.xl } },
+    React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: t.space.sm, marginBottom: t.space.xl } },
       React.createElement('input', {
         type: 'text', value: saveLabel, onChange: e => setSaveLabel(e.target.value),
         placeholder: 'Version label (optional)',
-        style: { flex: 1, padding: '8px 12px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.sm },
+        style: { flex: 1, minWidth: '160px', boxSizing: 'border-box', padding: '9px 12px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.sm },
       }),
       React.createElement('button', {
         onClick: handleSave, disabled: saving,
-        style: { padding: '8px 18px', background: t.navy, color: t.white, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold },
+        style: { padding: '8px 18px', minHeight: '38px', background: t.navy, color: t.white, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, whiteSpace: 'nowrap' },
       }, saving ? 'Saving…' : 'Save Version'),
     ),
 
@@ -72,11 +72,11 @@ export default function VersionHistoryPanel({ modelId, userId, model, onRestore 
         : React.createElement('div', null,
           ...versions.map(v => React.createElement('div', {
             key: v.id,
-            style: { display: 'flex', alignItems: 'center', gap: t.space.sm, padding: '10px 0', borderBottom: `1px solid ${t.surface.border}` },
+            style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, padding: '10px 0', borderBottom: `1px solid ${t.surface.border}` },
           },
             React.createElement('input', {
               type: 'text', defaultValue: v.label, onBlur: e => e.target.value !== v.label && handleRename(v.id, e.target.value),
-              style: { flex: 1, padding: '5px 8px', border: '1px solid transparent', borderRadius: t.radius.sm, fontSize: t.fontSize.sm, background: 'none' },
+              style: { flex: 1, minWidth: '120px', boxSizing: 'border-box', padding: '7px 8px', border: '1px solid transparent', borderRadius: t.radius.sm, fontSize: t.fontSize.sm, background: 'none' },
               onFocus: e => { e.target.style.border = `1px solid ${t.surface.border}`; },
             }),
             React.createElement('span', { style: { fontSize: t.fontSize.xs, color: '#888', flexShrink: 0 } }, relativeTime(v.created_at)),
@@ -84,20 +84,20 @@ export default function VersionHistoryPanel({ modelId, userId, model, onRestore 
               ? React.createElement('span', { style: { display: 'flex', gap: '4px', flexShrink: 0 } },
                 React.createElement('button', {
                   onClick: () => handleRestore(v.id),
-                  style: { padding: '4px 10px', background: t.danger, color: t.white, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontSize: t.fontSize.xs },
+                  style: { padding: '6px 10px', minHeight: '32px', background: t.danger, color: t.white, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontSize: t.fontSize.xs },
                 }, 'Confirm'),
                 React.createElement('button', {
                   onClick: () => setRestoreConfirmId(null),
-                  style: { padding: '4px 10px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs },
+                  style: { padding: '6px 10px', minHeight: '32px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs },
                 }, 'Cancel'),
               )
               : React.createElement('button', {
                 onClick: () => setRestoreConfirmId(v.id),
-                style: { padding: '4px 10px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, flexShrink: 0 },
+                style: { padding: '6px 10px', minHeight: '32px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, flexShrink: 0 },
               }, 'Restore'),
             React.createElement('button', {
               onClick: () => handleDelete(v.id),
-              style: { background: 'none', border: 'none', cursor: 'pointer', color: '#888', fontSize: '15px', padding: '0 4px', flexShrink: 0 },
+              style: { background: 'none', border: 'none', cursor: 'pointer', color: '#888', fontSize: '15px', minWidth: '32px', minHeight: '32px', flexShrink: 0 },
             }, '×'),
           )),
         ),

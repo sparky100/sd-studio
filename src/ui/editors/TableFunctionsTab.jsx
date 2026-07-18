@@ -104,7 +104,7 @@ export default function TableFunctionsTab({ model, onChange }) {
         ...['table', 'curve'].map(v => React.createElement('button', {
           key: v, onClick: () => setView(v),
           style: {
-            padding: '4px 12px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md,
+            padding: '7px 12px', minHeight: '32px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md,
             background: view === v ? t.navy : 'none', color: view === v ? t.white : '#666',
             cursor: 'pointer', fontSize: t.fontSize.xs, textTransform: 'capitalize',
           },
