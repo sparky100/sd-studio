@@ -45,7 +45,7 @@ export default function App() {
 
   if (loading) {
     return React.createElement('div', {
-      style: { display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', fontFamily: FONT, color: C.textMuted, background: C.bg }
+      style: { display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100dvh', fontFamily: FONT, color: C.textMuted, background: C.bg }
     }, 'Loading…');
   }
 

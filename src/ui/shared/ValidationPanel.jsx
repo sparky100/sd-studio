@@ -10,7 +10,7 @@ export default function ValidationPanel({ errors = [], warnings = [], compact = 
   const hasWarnings = warnings.length > 0;
   const status = hasErrors ? 'error' : hasWarnings ? 'warning' : 'ok';
 
-  const bg     = { error: '#2D1515', warning: '#2D2010', ok: '#0D2B1F' }[status];
+  const bg     = { error: t.alpha(d.danger, 0.14), warning: t.alpha(d.warning, 0.14), ok: t.alpha(d.success, 0.14) }[status];
   const border = { error: d.danger,  warning: d.warning, ok: d.success  }[status];
   const icon   = { error: '⛔',      warning: '⚠',       ok: '✓'        }[status];
   const text   = {
