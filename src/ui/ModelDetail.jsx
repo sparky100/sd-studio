@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { getModel, updateModel } from '../db/models.js';
 import { validateModel } from '../engine/validator.js';
+import { modelJsonToXmile } from '../engine/xmile.js';
 import FormsEditor from './editors/FormsEditor.jsx';
 import VisualDesigner from './visual-designer/VisualDesigner.jsx';
 import AIDesigner from './ai-designer/AIDesigner.jsx';
@@ -73,6 +74,18 @@ export default function ModelDetail({ modelId, userId, userEmail, onSignOut, onB
     await updateModel(modelId, { model_json, name, description });
     setSavedModel(model);
     setSaving(false);
+  }
+
+  function handleExportXmile() {
+    if (!model) return;
+    const xml = modelJsonToXmile(model);
+    const blob = new Blob([xml], { type: 'application/xml' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(model.name || 'model').replace(/[^a-z0-9]+/gi, '_').toLowerCase()}.xmile`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   async function handleNameBlur() {
@@ -148,6 +161,16 @@ export default function ModelDetail({ modelId, userId, userEmail, onSignOut, onB
           style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '3px 8px', cursor: historyHook.canRedo ? 'pointer' : 'default', opacity: historyHook.canRedo ? 1 : 0.3, fontSize: '13px', color: d.textMuted },
         }, '↪'),
       ),
+
+      // Export XMILE
+      React.createElement('button', {
+        onClick: handleExportXmile, title: 'Export this model as a standard XMILE file',
+        style: {
+          padding: '5px 14px', background: 'none', color: d.textMuted,
+          border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer',
+          fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, whiteSpace: 'nowrap',
+        },
+      }, 'Export XMILE'),
 
       // Save
       React.createElement('button', {

@@ -5,14 +5,15 @@
 - **Sprints completed:** S0–S7 (full implementation)
 - **Engine benchmarks:** All 9 passing (BM-1 through BM-9)
 - **Professional Readiness Gate:** PASS (R1–R5 all satisfied)
-- **Test suite:** 110 tests, 0 failures
+- **Test suite:** 154 tests, 0 failures (as of Sprint S8)
 - **Build:** Production bundle builds successfully
 - **Reference models:** 5 canonical models — SIR, Bass, Predator-Prey, Inventory, Workforce
-- **Known limitations (v1.1 roadmap):**
+- **Known limitations (roadmap):**
   - Native .docx export (Vite/docx bundling incompatibility — HTML+print used instead)
   - Animated execution streaming (step-by-step progress UI deferred)
-  - Full S4 scenario comparison and sensitivity UI deferred
+  - Arrays/subscripts, real units-consistency checking, model version history, sub-model/sector organization not yet implemented (see Sprint S8)
   - WCAG 2.1 AA accessibility audit deferred
+  - The /shared/run/:id public-link flow is non-functional (no UI sets is_public)
 
 ---
 
@@ -141,3 +142,41 @@ R4 Professional Output: PASS (7-section HTML report, shared URL)
 R5 Modelling Scope Honesty: PASS (capability register accurate)
 
 **SD Studio v1.0 is ready for professional use.**
+
+---
+
+## Sprint S8 — Sensitivity, Scenarios, Results Export, XMILE Interchange
+**Date:** July 2026 | **Status:** ✅ Complete
+
+Follow-up to a functional gap analysis against established SD tools
+(Vensim, Stella, AnyLogic, Insight Maker, PowerSim). Closes the P0 gaps
+(sensitivity analysis and scenario comparison were unreachable dead code;
+results were chart-only) and the first P1 item (model interchange).
+
+### Deliverables
+- [x] src/engine/applyOverrides.js, src/engine/batchRun.js — shared
+      batch-run foundation (RUN_BATCH worker message, useBatchSimulation hook)
+- [x] src/ui/execute/SensitivityPanel.jsx — parameter sweep, overlay chart
+- [x] src/ui/execute/ScenarioPanel.jsx — named scenarios vs. baseline, wired to the existing sd_scenarios CRUD
+- [x] src/ui/execute/ResultsTable.jsx, src/reports/csvExport.js — data table + CSV download for any run
+- [x] src/ui/execute/ExecuteShell.jsx — Run/Sensitivity/Scenarios/AI Insights tabs; AIInsightsPanel's Sensitivity and Compare tabs now have real generate buttons instead of only placeholder text
+- [x] src/engine/xmile.js — XMILE import/export (scalar models only), ADR-003
+- [x] New dependency: fast-xml-parser
+- [x] Import/Export XMILE wired into ModelLibrary.jsx and ModelDetail.jsx
+- [x] docs/capability-register.md updated
+
+### Decisions
+1. Sensitivity and scenario runs share one batch-run engine/worker path
+   rather than duplicating worker-lifecycle code — see applyOverrides.js/batchRun.js.
+2. XMILE constants have no dedicated element (matching how every other SD
+   tool represents them); import classifies a bare-numeric-literal `<aux>`
+   as a Constant, anything else as an Auxiliary. See ADR-003.
+3. XMILE import fails loudly (specific error, no partial import) on
+   arrays/subscripts, macros, conveyors, and multi-module files rather than
+   silently dropping what it can't represent.
+
+### Known limitations carried forward
+- Arrays/subscripts, real units-consistency checking, model version history,
+  and sector/sub-model organization are not yet implemented (next up).
+- The `/shared/run/:id` public-link flow remains non-functional (no UI sets
+  `is_public`) — intentionally out of scope for this sprint.

@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
-import { getModels, createModel, deleteModel } from '../../db/models.js';
+import React, { useState, useEffect, useRef } from 'react';
+import { getModels, createModel, createModelFromJson, deleteModel } from '../../db/models.js';
+import { xmileToModelJson } from '../../engine/xmile.js';
 import t from '../shared/tokens.js';
 import TopBarActions from '../shared/TopBarActions.jsx';
 
@@ -67,6 +68,9 @@ export default function ModelLibrary({ userId, userEmail, onOpenModel, onSignOut
   const [newName, setNewName]   = useState('');
   const [newDesc, setNewDesc]   = useState('');
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState(null);
+  const fileInputRef = useRef(null);
 
   async function load() {
     setLoading(true);
@@ -93,6 +97,28 @@ export default function ModelLibrary({ userId, userEmail, onOpenModel, onSignOut
     setModels(m => m.filter(x => x.id !== id));
   }
 
+  async function handleImportFile(e) {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // allow re-selecting the same file next time
+    if (!file) return;
+    setImporting(true);
+    setImportError(null);
+    try {
+      const text = await file.text();
+      const { model: modelJson, warnings } = xmileToModelJson(text);
+      const { data, error } = await createModelFromJson(userId, modelJson.name, modelJson.description, modelJson);
+      if (error) throw new Error(error.message || 'Failed to save imported model.');
+      if (warnings.length > 0) {
+        setImportError(`Imported with ${warnings.length} warning(s): ${warnings.join(' ')}`);
+      }
+      if (data) onOpenModel(data.id);
+    } catch (err) {
+      setImportError(err.message || 'Failed to import file.');
+    } finally {
+      setImporting(false);
+    }
+  }
+
   const inputStyle = { width: '100%', boxSizing: 'border-box', padding: '9px 12px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text };
 
   return React.createElement('div', { style: { minHeight: '100vh', background: d.bg, fontFamily: t.fontFamily, color: d.text } },
@@ -106,12 +132,27 @@ export default function ModelLibrary({ userId, userEmail, onOpenModel, onSignOut
 
     // Content
     React.createElement('main', { style: { maxWidth: '1100px', margin: '0 auto', padding: t.space.xl } },
-      React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: t.space.xl } },
+      React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: t.space.md } },
         React.createElement('h2', { style: { margin: 0, fontSize: t.fontSize.xl, fontWeight: t.fontWeight.bold, color: d.text } }, 'My Models'),
-        React.createElement('button', {
-          onClick: () => setShowCreate(true),
-          style: { background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, padding: '9px 18px', cursor: 'pointer', fontWeight: t.fontWeight.bold, fontSize: t.fontSize.sm },
-        }, '+ New Model'),
+        React.createElement('div', { style: { display: 'flex', gap: t.space.sm } },
+          React.createElement('input', { ref: fileInputRef, type: 'file', accept: '.xml,.xmile,.stmx,text/xml', style: { display: 'none' }, onChange: handleImportFile }),
+          React.createElement('button', {
+            onClick: () => fileInputRef.current?.click(), disabled: importing,
+            style: { background: 'none', color: d.text, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: '9px 18px', cursor: 'pointer', fontWeight: t.fontWeight.medium, fontSize: t.fontSize.sm },
+          }, importing ? 'Importing…' : 'Import XMILE'),
+          React.createElement('button', {
+            onClick: () => setShowCreate(true),
+            style: { background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, padding: '9px 18px', cursor: 'pointer', fontWeight: t.fontWeight.bold, fontSize: t.fontSize.sm },
+          }, '+ New Model'),
+        ),
+      ),
+
+      importError && React.createElement('div', {
+        role: 'alert',
+        style: { background: '#3A1F1F', border: `1px solid ${d.danger}`, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.lg, fontSize: t.fontSize.sm, color: '#F5B7B1', display: 'flex', justifyContent: 'space-between', gap: t.space.md },
+      },
+        React.createElement('span', null, importError),
+        React.createElement('button', { onClick: () => setImportError(null), style: { background: 'none', border: 'none', color: '#F5B7B1', cursor: 'pointer', fontSize: t.fontSize.sm, flexShrink: 0 } }, '✕'),
       ),
 
       loading

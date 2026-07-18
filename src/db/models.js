@@ -41,6 +41,16 @@ export async function createModel(userId, name, description = '') {
     .single();
 }
 
+// Used by XMILE import — creates a model pre-populated with a full model_json
+// (e.g. parsed from an imported file) instead of the empty starter model.
+export async function createModelFromJson(userId, name, description, modelJson) {
+  return supabase
+    .from('sd_models')
+    .insert({ user_id: userId, name, description, model_json: modelJson })
+    .select()
+    .single();
+}
+
 export async function updateModel(id, updates) {
   return supabase
     .from('sd_models')

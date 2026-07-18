@@ -12,9 +12,12 @@ Updated to accurate statuses before Sprint S7 exit gate.
 | Non-linear table function relationships | ✓ Supported — qualitative | Linear + discrete interpolation implemented; no analytical benchmark |
 | Multi-stock feedback — reinforcing loops | ✓ Supported — benchmarked | BM-7 (Bass), BM-6 (prey growth) |
 | Multi-stock feedback — balancing loops | ✓ Supported — benchmarked | BM-6 (predation) |
-| Scenario / parameter comparison | ~ Partial | UI scaffold present; full S4 not implemented in v1.0 |
-| Sensitivity analysis (parameter sweep) | ~ Partial | UI scaffold present; full S4 not implemented in v1.0 |
+| Scenario / parameter comparison | ✓ Supported | ScenarioPanel — named overrides run against baseline, compared on one chart |
+| Sensitivity analysis (parameter sweep) | ✓ Supported | SensitivityPanel — linear sweep of a constant/stock initial condition |
+| Results export (table + CSV) | ✓ Supported | ResultsTable — any completed run, chart-only previously |
+| XMILE model interchange (scalar models) | ✓ Supported | src/engine/xmile.js — import/export; arrays/macros/conveyors/multi-module rejected with a specific error (see ADR-003) |
 | Stochastic SD (noise terms) | ~ Partial | NORMAL/UNIFORM functions implemented. No analytical benchmark in v1.0. |
+| Arrays / subscripted variables | ✗ Not supported | Planned next — single-dimension MVP |
 | GIS / real-world geography | ✗ Not supported | Out of scope v1.0 |
 | Agent-based extensions | ✗ Not supported | Use AB Studio |
 | Hybrid DES/SD models | ✗ Not supported | Deferred post-maturity |
