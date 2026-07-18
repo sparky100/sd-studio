@@ -131,6 +131,7 @@ function PaletteBtn({ label, icon, color, onClick }) {
       borderRadius: t.radius.md,
       color, fontSize: '16px', fontWeight: t.fontWeight.semibold,
       cursor: 'pointer', transition: 'all 0.12s',
+      pointerEvents: 'auto',
     },
   }, icon);
 }
@@ -146,6 +147,7 @@ function CollapseToggle({ open, onClick, label, icon }) {
       width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center',
       background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
       color: d.textMuted, fontSize: '15px', cursor: 'pointer', boxShadow: t.shadow.sm, flexShrink: 0,
+      pointerEvents: 'auto',
     },
   }, icon);
 }
@@ -329,9 +331,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
 
       // Floating node palette (mirrors DES Studio / Lens icon rail) — collapsible
       // so it doesn't crowd the canvas on small screens; the toggle itself
-      // stays put whichever state it's in.
+      // stays put whichever state it's in. The wrapper is pointer-events:none
+      // so the gaps between buttons pass clicks/drags through to the canvas —
+      // otherwise a node dragged under this column (a real risk since it's
+      // pinned over the same top-left corner nodes naturally cluster near)
+      // becomes stuck behind an invisible hit-box and can't be reselected.
       React.createElement('div', {
-        style: { position: 'absolute', left: '12px', top: '12px', zIndex: 10, display: 'flex', flexDirection: 'column', gap: t.space.xs },
+        style: { position: 'absolute', left: '12px', top: '12px', zIndex: 10, display: 'flex', flexDirection: 'column', gap: t.space.xs, pointerEvents: 'none' },
       },
         React.createElement(CollapseToggle, {
           open: paletteOpen, onClick: () => setPaletteOpen(o => !o),

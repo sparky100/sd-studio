@@ -117,7 +117,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
   const { errors: validationErrors } = model ? validateModel(model) : { errors: [] };
 
   if (loading) return React.createElement('div', {
-    style: { display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', color: d.textMuted, fontFamily: t.fontFamily, background: d.bg },
+    style: { display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100dvh', color: d.textMuted, fontFamily: t.fontFamily, background: d.bg },
   }, 'Loading model…');
 
   if (loadError) return React.createElement('div', {
@@ -137,7 +137,10 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
     { key: 'versions', label: 'Versions' },
   ];
 
-  return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', height: '100vh', fontFamily: t.fontFamily, background: d.bg, color: d.text } },
+  // 100dvh (not 100vh) — on mobile, the browser's address-bar chrome makes
+  // 100vh taller than the actually-visible viewport, which pushed the
+  // ReactFlow canvas's bottom-left zoom controls below the fold.
+  return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', height: '100dvh', fontFamily: t.fontFamily, background: d.bg, color: d.text } },
 
     // ── Row 1: app bar (wordmark + account cluster) — same furniture as
     // ModelLibrary's header, so it persists whether or not a model is open,
