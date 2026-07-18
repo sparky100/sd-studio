@@ -4,6 +4,7 @@ import EquationEditor from '../shared/EquationEditor.jsx';
 import SubscriptSelector from './SubscriptSelector.jsx';
 import SectorSelector from './SectorSelector.jsx';
 import { getVariableNames } from './variableNames.js';
+import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
@@ -14,7 +15,7 @@ export default function FlowsTab({ model, onChange }) {
   const { C: d } = useTheme();
   const inStyle = { width: '100%', boxSizing: 'border-box', padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text, outline: 'none' };
 
-  function Field({ label, children }) {
+  function Field({ label }, children) {
     return React.createElement('div', { style: { marginBottom: t.space.md } },
       React.createElement('label', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs, color: d.textMuted } }, label),
       children,
@@ -26,7 +27,13 @@ export default function FlowsTab({ model, onChange }) {
   const stocks = model.stocks || [];
   const selected = flows.find(f => f.id === selectedId);
 
-  function update(id, patch) { onChange({ ...model, flows: flows.map(f => f.id === id ? { ...f, ...patch } : f) }); }
+  function update(id, patch) {
+    let newModel = { ...model, flows: flows.map(f => f.id === id ? { ...f, ...patch } : f) };
+    if (patch.equation !== undefined) {
+      newModel = { ...newModel, causalLinks: syncCausalLinksForEquation(newModel, id, patch.equation) };
+    }
+    onChange(newModel);
+  }
   function handleAdd() {
     const nf = { id: uid(), name: 'New Flow', units: '', equation: '0', sourceStockId: null, destStockId: null, biflow: false, description: '' };
     onChange({ ...model, flows: [...flows, nf] }); setSelectedId(nf.id);

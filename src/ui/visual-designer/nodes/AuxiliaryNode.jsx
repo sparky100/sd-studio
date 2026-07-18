@@ -24,7 +24,7 @@ export default function AuxiliaryNode({ data, selected }) {
     React.createElement('div', { style: { fontSize: '9px', fontWeight: 'bold', letterSpacing: '0.08em', color: d.sdAux.text, textTransform: 'uppercase', marginBottom: '1px', opacity: 0.7 } }, 'AUX'),
     React.createElement(EditableLabel, {
       value: data.name || 'Aux', placeholder: 'Aux', onCommit: data.onRename,
-      style: { fontSize: '11px', fontWeight: 600, color: d.text, lineHeight: 1.2, cursor: 'text' },
+      style: { fontSize: '11px', fontWeight: 600, color: d.text, lineHeight: 1.2, cursor: 'text', maxWidth: '64px', wordBreak: 'break-word', overflowWrap: 'break-word' },
     }),
     typeof data.scrubValue === 'number' && React.createElement('div', {
       style: { marginTop: '2px', fontSize: '10px', fontWeight: 700, color: d.sdAux.text },

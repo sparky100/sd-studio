@@ -10,10 +10,11 @@ export default function FlowNode({ data, selected }) {
 
   return React.createElement('div', {
     style: {
-      width: '52px', height: '52px', borderRadius: '50%',
+      width: '64px', height: '64px', borderRadius: '50%',
       border: `2px solid ${selected ? d.sdFlow.border : d.sdFlow.border + '60'}`,
       background: d.sdFlow.fill,
       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+      padding: '6px', boxSizing: 'border-box',
       boxShadow: selected ? `0 0 0 2px ${d.sdFlow.border}, 0 0 12px ${d.sdFlow.border}44` : 'none',
       transition: 'border-color 0.15s, box-shadow 0.15s',
     },
@@ -21,7 +22,10 @@ export default function FlowNode({ data, selected }) {
     React.createElement(Handle, { type: 'target', position: Position.Left,  style: handleStyle }),
     React.createElement(EditableLabel, {
       value: data.name || 'Flow', placeholder: 'Flow', onCommit: data.onRename,
-      style: { fontSize: '9px', textAlign: 'center', color: d.sdFlow.text, fontWeight: 600, padding: '2px', lineHeight: 1.1, cursor: 'text' },
+      // maxWidth keeps long names wrapping *inside* the circle instead of
+      // overflowing past it — the connection handles paint on top of any
+      // overflow, silently swallowing the first/last few characters.
+      style: { fontSize: '9px', textAlign: 'center', color: d.sdFlow.text, fontWeight: 600, lineHeight: 1.15, cursor: 'text', maxWidth: '48px', wordBreak: 'break-word', overflowWrap: 'break-word' },
     }),
     typeof data.scrubValue === 'number' && React.createElement('div', {
       style: { fontSize: '8px', fontWeight: 700, color: d.sdFlow.text, lineHeight: 1 },
