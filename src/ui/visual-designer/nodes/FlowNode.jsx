@@ -21,6 +21,9 @@ export default function FlowNode({ data, selected }) {
       value: data.name || 'Flow', placeholder: 'Flow', onCommit: data.onRename,
       style: { fontSize: '9px', textAlign: 'center', color: t.sdFlow.text, fontWeight: 600, padding: '2px', lineHeight: 1.1, cursor: 'text' },
     }),
+    typeof data.scrubValue === 'number' && React.createElement('div', {
+      style: { fontSize: '8px', fontWeight: 700, color: t.sdFlow.text, lineHeight: 1 },
+    }, Math.round(data.scrubValue * 100) / 100),
     React.createElement(Handle, { type: 'source', position: Position.Right, style: handleStyle }),
   );
 }

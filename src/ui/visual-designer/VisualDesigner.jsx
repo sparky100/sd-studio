@@ -72,6 +72,21 @@ export function buildGraphFromModel(model) {
   return { nodes, edges };
 }
 
+// Scrubbed value per node id at a given recorded time-step index — powers
+// the value badge on Stock/Flow/Auxiliary nodes in the "Replay" tab.
+// Subscripted (array) outputs are skipped (a per-element value can't be
+// shown as one badge) rather than guessed at. See
+// docs/decisions/ADR-010-canvas-replay.md.
+export function computeScrubValues(simulationResult, scrubIndex) {
+  const values = {};
+  if (!simulationResult?.timeSeries) return values;
+  for (const [id, series] of Object.entries(simulationResult.timeSeries)) {
+    const v = series[scrubIndex];
+    if (typeof v === 'number') values[id] = v;
+  }
+  return values;
+}
+
 // Node ids to dim when a sector filter is active — every variable that is
 // NOT a member of activeSectorId. Purely a canvas display aid; the engine
 // never reads sectorId. See docs/decisions/ADR-007-sectors.md.
@@ -116,7 +131,7 @@ function PaletteBtn({ label, icon, color, onClick }) {
   }, icon);
 }
 
-export default function VisualDesigner({ model, onChange }) {
+export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null }) {
   const initial = useMemo(() => buildGraphFromModel(model), []); // eslint-disable-line
   const [nodes, setNodes, onNodesChange] = useNodesState(initial.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
@@ -145,6 +160,7 @@ export default function VisualDesigner({ model, onChange }) {
   // See docs/decisions/ADR-007-sectors.md.
   const sectors = model.sectors || [];
   const sectorFiltered = useMemo(() => computeSectorFiltered(model, activeSectorId), [model, activeSectorId]);
+  const scrubValues = useMemo(() => computeScrubValues(simulationResult, scrubIndex), [simulationResult, scrubIndex]);
 
   function getNodeType(id) {
     if ((model.stocks        || []).find(x => x.id === id)) return 'stock';
@@ -266,7 +282,7 @@ export default function VisualDesigner({ model, onChange }) {
     ...n,
     data: n.type === 'annotation'
       ? { ...n.data, onTextChange: text => updateAnnotation(n.id, { text }), onColorChange: color => updateAnnotation(n.id, { color }) }
-      : { ...n.data, onRename: name => renameNode(n.id, n.type, name) },
+      : { ...n.data, onRename: name => renameNode(n.id, n.type, name), scrubValue: scrubValues[n.id] },
     style: {
       ...(hilited.has(n.id) ? { filter: 'brightness(0.7)' } : {}),
       ...(sectorFiltered.has(n.id) ? { opacity: 0.25 } : {}),

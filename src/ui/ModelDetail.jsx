@@ -212,7 +212,7 @@ export default function ModelDetail({ modelId, userId, userEmail, onSignOut, onB
       activeView === 'model' && authoringMode === 'forms'  && React.createElement(FormsEditor, { model, onChange: handleModelChange }),
       activeView === 'model' && authoringMode === 'visual' && React.createElement(VisualDesigner, { model, onChange: handleModelChange }),
       activeView === 'model' && authoringMode === 'ai'     && React.createElement(AIDesigner, { model, onChange: handleModelChange, userId }),
-      activeView === 'execute' && React.createElement(ExecuteShell, { model, modelId, validationErrors, userId }),
+      activeView === 'execute' && React.createElement(ExecuteShell, { model, modelId, validationErrors, userId, onChange: handleModelChange }),
       activeView === 'history' && React.createElement(HistoryPanel, { modelId, model }),
       activeView === 'versions' && React.createElement(VersionHistoryPanel, { modelId, userId, model, onRestore: handleModelChange }),
     ),

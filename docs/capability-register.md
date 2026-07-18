@@ -23,6 +23,7 @@ Updated to accurate statuses before Sprint S7 exit gate.
 | Model library search/tags/duplicate | ✓ Supported | Search box, tag chips (reuses existing tags column), duplicate-model action |
 | Canvas auto-layout + annotations | ✓ Supported | ADR-008. dagre-based one-shot "Auto-layout"; sticky-note annotation nodes |
 | Graphical table-function editor | ✓ Supported | ADR-009. SVG drag-the-curve view, augments (not replaces) the row-based table |
+| Run-time canvas animation | ✓ Supported — scrub, not live | ADR-010. "Replay" tab scrubs a completed run's values onto the canvas; no live streaming during a run |
 | Arrays / subscripted variables | ✓ Supported — single dimension | ADR-004; BM-10 benchmark. Apply-to-all equations only; no multi-dimension, no per-element overrides |
 | GIS / real-world geography | ✗ Not supported | Out of scope v1.0 |
 | Agent-based extensions | ✗ Not supported | Use AB Studio |

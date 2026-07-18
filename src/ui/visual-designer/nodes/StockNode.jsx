@@ -26,6 +26,9 @@ export default function StockNode({ data, selected }) {
       style: { fontWeight: 600, fontSize: '13px', textAlign: 'center', color: t.dark.text, lineHeight: 1.2, cursor: 'text' },
     }),
     data.units && React.createElement('div', { style: { fontSize: '10px', color: t.dark.textMuted, marginTop: '2px' } }, data.units),
+    typeof data.scrubValue === 'number' && React.createElement('div', {
+      style: { marginTop: '3px', fontSize: '10px', fontWeight: 700, color: t.sdStock.text, background: t.sdStock.border + '25', borderRadius: t.radius.full, padding: '1px 8px' },
+    }, Math.round(data.scrubValue * 100) / 100),
     React.createElement(Handle, { type: 'source', position: Position.Right,  id: 'right',  style: handleStyle }),
     React.createElement(Handle, { type: 'source', position: Position.Bottom, id: 'bottom', style: handleStyle }),
   );

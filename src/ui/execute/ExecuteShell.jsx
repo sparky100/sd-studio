@@ -3,6 +3,8 @@ import ExecutePanel from './ExecutePanel.jsx';
 import SensitivityPanel from './SensitivityPanel.jsx';
 import ScenarioPanel from './ScenarioPanel.jsx';
 import AIInsightsPanel from './AIInsightsPanel.jsx';
+import TimeScrubber from './TimeScrubber.jsx';
+import VisualDesigner from '../visual-designer/VisualDesigner.jsx';
 import t from '../shared/tokens.js';
 
 const d = t.dark;
@@ -10,6 +12,7 @@ const TABS = [
   { key: 'run', label: 'Run' },
   { key: 'sensitivity', label: 'Sensitivity' },
   { key: 'scenarios', label: 'Scenarios' },
+  { key: 'replay', label: 'Replay' },
   { key: 'ai', label: 'AI Insights' },
 ];
 
@@ -26,15 +29,18 @@ function SubTab({ label, active, onClick }) {
   }, label);
 }
 
-// Owns the state that's shared across the Run / Sensitivity / Scenarios / AI
-// Insights sub-tabs — the last completed run, the latest sensitivity sweep,
-// and every successful scenario-comparison run — so AIInsightsPanel (previously
-// unreachable dead code) has real data to work with.
-export default function ExecuteShell({ model, modelId, validationErrors, userId }) {
+// Owns the state that's shared across the Run / Sensitivity / Scenarios /
+// Replay / AI Insights sub-tabs — the last completed run, the latest
+// sensitivity sweep, and every successful scenario-comparison run — so
+// AIInsightsPanel (previously unreachable dead code) has real data to work
+// with, and Replay (see ADR-010) has a result to scrub through.
+export default function ExecuteShell({ model, modelId, validationErrors, userId, onChange }) {
   const [tab, setTab] = useState('run');
   const [lastResult, setLastResult] = useState(null);
   const [sensitivityResults, setSensitivityResults] = useState(null);
   const [allRunResults, setAllRunResults] = useState([]);
+  const [scrubIndex, setScrubIndex] = useState(0);
+  const [playing, setPlaying] = useState(false);
 
   return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } },
     React.createElement('div', {
@@ -42,11 +48,20 @@ export default function ExecuteShell({ model, modelId, validationErrors, userId 
     },
       ...TABS.map(tb => React.createElement(SubTab, { key: tb.key, label: tb.label, active: tab === tb.key, onClick: () => setTab(tb.key) })),
     ),
-    React.createElement('div', { style: { flex: 1, overflowY: 'auto', minHeight: 0, background: t.white } },
-      tab === 'run' && React.createElement(ExecutePanel, { model, validationErrors, userId, onResult: setLastResult }),
-      tab === 'sensitivity' && React.createElement(SensitivityPanel, { model, onResults: setSensitivityResults }),
-      tab === 'scenarios' && React.createElement(ScenarioPanel, { model, modelId, userId, onResults: setAllRunResults }),
-      tab === 'ai' && React.createElement(AIInsightsPanel, { model, result: lastResult, sensitivityResults, allRunResults }),
-    ),
+    tab === 'replay'
+      ? React.createElement('div', { style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } },
+        !lastResult
+          ? React.createElement('p', { style: { padding: t.space.lg, color: d.textMuted, fontSize: t.fontSize.sm } }, 'Run the model first (Run tab) to replay it on the canvas.')
+          : React.createElement('div', { style: { flex: 1, minHeight: 0 } },
+            React.createElement(VisualDesigner, { model, onChange, simulationResult: lastResult, scrubIndex }),
+          ),
+        lastResult && React.createElement(TimeScrubber, { result: lastResult, index: scrubIndex, onIndexChange: setScrubIndex, playing, onPlayingChange: setPlaying }),
+      )
+      : React.createElement('div', { style: { flex: 1, overflowY: 'auto', minHeight: 0, background: t.white } },
+        tab === 'run' && React.createElement(ExecutePanel, { model, validationErrors, userId, onResult: setLastResult }),
+        tab === 'sensitivity' && React.createElement(SensitivityPanel, { model, onResults: setSensitivityResults }),
+        tab === 'scenarios' && React.createElement(ScenarioPanel, { model, modelId, userId, onResults: setAllRunResults }),
+        tab === 'ai' && React.createElement(AIInsightsPanel, { model, result: lastResult, sensitivityResults, allRunResults }),
+      ),
   );
 }
