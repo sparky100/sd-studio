@@ -1,9 +1,9 @@
 import React from 'react';
 import t from '../shared/tokens.js';
-
-const d = t.dark;
+import { useTheme } from '../shared/ThemeContext.jsx';
 
 export default function SplitPanel({ items = [], selectedId, onSelect, onAdd, addLabel, onDelete, children, emptyMessage = 'Select an item to edit.' }) {
+  const { C: d } = useTheme();
   return React.createElement('div', { style: { display: 'flex', height: '100%', minHeight: 0 } },
 
     // ── Left panel ─────────────────────────────────────────────────────────

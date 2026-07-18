@@ -20,27 +20,35 @@ export const blue    = '#2980B9';
 export const purple  = '#8E44AD';
 
 // ── Dark theme (matches DES Studio) ──────────────────────────────────────────
+// This is also PALETTES.dark in ThemeContext.jsx — the canonical default theme,
+// exported here (rather than the other way round) so canvas modules that can't
+// call the useTheme() hook (module-scope constants in visual-designer/nodes/*)
+// still have a static palette to read from.
 export const dark = {
-  bg:           '#0D1B2A',   // page background
-  surface:      '#152236',   // panels, cards
-  surfaceAlt:   '#1C2F45',   // slightly raised surface (sidebars, headers)
-  border:       '#2C3E50',   // dividers
-  borderLight:  '#3D5166',   // subtle borders
-  text:         '#E2E8F0',   // primary text
-  textMuted:    '#8AA3B5',   // secondary / placeholder text
-  accent:       '#1ABC9C',   // teal — active tabs, buttons, highlights
-  accentHover:  '#17A589',
-  accentText:   '#0D1B2A',   // text ON accent buttons
-  danger:       '#E74C3C',
-  warning:      '#F39C12',
-  success:      '#27AE60',
-  inputBg:      '#1C2F45',
-  inputBorder:  '#3D5166',
+  bg:           '#080c10',   // page background
+  surface:      '#0d1117',   // panels, cards
+  surfaceAlt:   '#111820',   // slightly raised surface (sidebars, headers) — DES's "panel"
+  border:       '#1e2d3d',   // dividers
+  borderLight:  '#2a3f52',   // subtle borders (SD-only shade, one step lighter than border)
+  text:         '#cdd9e5',   // primary text
+  textMuted:    '#7a98bb',   // secondary / placeholder text — DES's "muted"
+  accent:       '#06b6d4',   // cyan — active tabs, buttons, highlights
+  accentHover:  '#0891b2',
+  accentText:   '#080c10',   // text ON accent buttons
+  danger:       '#f85149',
+  warning:      '#f0883e',
+  success:      '#3fb950',
+  inputBg:      '#111820',
+  inputBorder:  '#1e2d3d',
+  overlay:      'rgba(0,0,0,0.67)',
+  surfaceHover: '#ffffff0a',
+  chartGrid:    'rgba(255,255,255,0.06)',
 };
 
 // ── Typography ────────────────────────────────────────────────────────────────
-export const fontFamily = "'Inter', 'Segoe UI', system-ui, sans-serif";
-export const fontMono   = "'JetBrains Mono', 'Fira Mono', 'Consolas', monospace";
+export const fontFamily = "'JetBrains Mono', 'Fira Code', monospace";
+export const fontMono   = "'JetBrains Mono', 'Fira Code', monospace";
+export const googleFontUrl = 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap';
 export const fontSize = {
   xs:   '11px',
   sm:   '12px',
@@ -76,6 +84,30 @@ export const shadow = {
   xl:  '0 8px 32px rgba(0,0,0,0.7)',
 };
 
+// ── Z-index stack (matches DES Studio) ────────────────────────────────────────
+export const zIndex = { dropdown: 100, tooltip: 150, overlay: 180, modal: 200 };
+
+// ── Typography scale — spread onto a style object: style={{ ...t.typo.label }} ─
+export const typo = {
+  label:   { fontSize: '11px', fontWeight: 700, letterSpacing: '1.2px', textTransform: 'uppercase' },
+  body:    { fontSize: '12px', fontWeight: 400, lineHeight: 1.5 },
+  caption: { fontSize: '11px', fontWeight: 400 },
+  heading: { fontSize: '14px', fontWeight: 700 },
+  title:   { fontSize: '16px', fontWeight: 700 },
+};
+
+// Append a 2-digit hex opacity to a hex colour token: alpha(t.dark.accent, 0.1) → "#06b6d41a"
+export const alpha = (hex, opacity) =>
+  `${hex}${Math.round(opacity * 255).toString(16).padStart(2, '0')}`;
+
+// Linearly interpolate between two hex colours. mix in [0,1].
+export const lerpColor = (hexA, hexB, mix) => {
+  const parse = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  const [r1, g1, b1] = parse(hexA);
+  const [r2, g2, b2] = parse(hexB);
+  return `rgb(${Math.round(r1 + mix * (r2 - r1))}, ${Math.round(g1 + mix * (g2 - g1))}, ${Math.round(b1 + mix * (b2 - b1))})`;
+};
+
 // ── Light surface colours (kept for compatibility) ────────────────────────────
 export const surface = {
   background: dark.bg,
@@ -104,8 +136,8 @@ const tokens = {
   navy, slate, steel, silver, cloud, white,
   danger, warning, success, info, red, green, amber, blue, purple,
   dark,
-  fontFamily, fontMono, fontSize, fontWeight, lineHeight,
-  space, radius, shadow, surface,
+  fontFamily, fontMono, googleFontUrl, fontSize, fontWeight, lineHeight,
+  space, radius, shadow, zIndex, typo, alpha, lerpColor, surface,
   sdStock, sdFlow, sdAux, sdConstant, sdTable,
   chartColors,
 };

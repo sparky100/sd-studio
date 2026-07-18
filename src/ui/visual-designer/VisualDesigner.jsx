@@ -12,8 +12,7 @@ import ContextMenu from './ContextMenu.jsx';
 import { detectLoops } from '../../engine/loops.js';
 import { computeAutoLayout } from './autoLayout.js';
 import t from '../shared/tokens.js';
-
-const d = t.dark;
+import { useTheme } from '../shared/ThemeContext.jsx';
 
 const NODE_TYPES = {
   stock: StockNode,
@@ -132,6 +131,7 @@ function PaletteBtn({ label, icon, color, onClick }) {
 }
 
 export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null }) {
+  const { C: d } = useTheme();
   const initial = useMemo(() => buildGraphFromModel(model), []); // eslint-disable-line
   const [nodes, setNodes, onNodesChange] = useNodesState(initial.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
@@ -379,7 +379,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       ),
       nodes.length === 0 && React.createElement('div', {
         style: { position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', color: d.textMuted, fontSize: t.fontSize.sm },
-      }, 'Click a button in the Node Palette to add variables, or use the Forms Editor'),
+      }, 'Click a button in the Node Palette to add variables, or use Define'),
 
       paneMenu && React.createElement(ContextMenu, {
         x: paneMenu.x, y: paneMenu.y, onClose: () => setPaneMenu(null),

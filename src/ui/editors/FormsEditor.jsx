@@ -11,11 +11,12 @@ import ExperimentTab from './ExperimentTab.jsx';
 import ValidationPanel from '../shared/ValidationPanel.jsx';
 import { validateModel } from '../../engine/validator.js';
 import t from '../shared/tokens.js';
+import { useTheme } from '../shared/ThemeContext.jsx';
 
-const d = t.dark;
 const TABS = ['Stocks', 'Flows', 'Auxiliaries', 'Constants', 'Table Functions', 'Subscripts', 'Sectors', 'Goals', 'Experiment'];
 
 export default function FormsEditor({ model, onChange }) {
+  const { C: d } = useTheme();
   const [activeTab, setActiveTab] = useState('Stocks');
   const { errors, warnings } = validateModel(model);
 

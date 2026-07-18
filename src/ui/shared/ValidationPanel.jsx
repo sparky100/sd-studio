@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import t from './tokens.js';
-
-const d = t.dark;
+import { useTheme } from './ThemeContext.jsx';
 
 export default function ValidationPanel({ errors = [], warnings = [], compact = false }) {
+  const { C: d } = useTheme();
   const [expanded, setExpanded] = useState(false);
 
   const hasErrors   = errors.length   > 0;

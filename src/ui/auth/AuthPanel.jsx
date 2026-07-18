@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { supabase } from '../../db/supabase.js';
 import t from '../shared/tokens.js';
-
-const d = t.dark;
+import { useTheme } from '../shared/ThemeContext.jsx';
 
 export default function AuthPanel({ onAuth }) {
+  const { C: d } = useTheme();
   const [mode, setMode]       = useState('signin');
   const [email, setEmail]     = useState('');
   const [password, setPassword] = useState('');

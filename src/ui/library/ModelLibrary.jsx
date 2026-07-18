@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { getModels, getSharedModels, createModel, createModelFromJson, duplicateModel, updateModel, deleteModel } from '../../db/models.js';
+import { getModels, getSharedModels, createModel, createModelFromJson, deleteModel, duplicateModel, updateModel } from '../../db/models.js';
+import { referenceModels } from '../../data/referenceModels.js';
+import { validateModel } from '../../engine/validator.js';
 import { xmileToModelJson } from '../../engine/xmile.js';
 import t from '../shared/tokens.js';
 import TopBarActions from '../shared/TopBarActions.jsx';
-
-const d = t.dark;
+import ValidationPanel from '../shared/ValidationPanel.jsx';
+import { useTheme } from '../shared/ThemeContext.jsx';
 
 function relativeTime(dateStr) {
   const diff = Date.now() - new Date(dateStr).getTime();
@@ -32,12 +34,14 @@ export function allTags(models) {
 }
 
 function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, readOnly = false }) {
+  const { C: d } = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
   const [editingTags, setEditingTags] = useState(false);
   const [tagsText, setTagsText] = useState((model.tags || []).join(', '));
   const mj = model.model_json || {};
   const stockCount = (mj.stocks || []).length;
   const flowCount  = (mj.flows  || []).length;
+  const { errors, warnings } = validateModel(mj);
 
   function commitTags() {
     const tags = tagsText.split(',').map(s => s.trim()).filter(Boolean);
@@ -49,16 +53,22 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, readOnly 
     onClick: () => onOpen(model.id),
     style: {
       background: d.surface, border: `1px solid ${d.border}`,
+      borderLeft: `3px solid ${model.is_public ? d.success : d.accent}`,
       borderRadius: t.radius.lg, padding: t.space.lg,
       cursor: 'pointer', position: 'relative',
       transition: 'border-color 0.15s, box-shadow 0.15s',
     },
-    onMouseEnter: e => { e.currentTarget.style.borderColor = d.accent; e.currentTarget.style.boxShadow = `0 0 0 1px ${d.accent}22`; },
+    onMouseEnter: e => { e.currentTarget.style.borderColor = d.accent; e.currentTarget.style.boxShadow = t.alpha ? `0 0 0 1px ${t.alpha(d.accent, 0.13)}` : 'none'; },
     onMouseLeave: e => { e.currentTarget.style.borderColor = d.border; e.currentTarget.style.boxShadow = 'none'; },
   },
     React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' } },
       React.createElement('div', { style: { flex: 1, minWidth: 0 } },
-        React.createElement('div', { style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.lg, color: d.text, marginBottom: '4px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, model.name),
+        React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: t.space.xs, marginBottom: '4px' } },
+          React.createElement('div', { style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.lg, color: d.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, model.name),
+          model.is_public && React.createElement('span', {
+            style: { fontSize: t.fontSize.xs, color: d.success, border: `1px solid ${d.success}`, borderRadius: t.radius.full, padding: '0 6px', flexShrink: 0 },
+          }, 'Public'),
+        ),
         model.description && React.createElement('p', { style: { margin: '0 0 8px', fontSize: t.fontSize.sm, color: d.textMuted, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' } }, model.description),
       ),
       !readOnly && React.createElement('button', {
@@ -72,8 +82,8 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, readOnly 
       onClick: e => e.stopPropagation(),
     },
       React.createElement('button', {
-        style: { display: 'block', width: '100%', padding: '8px 20px', background: 'none', border: 'none', cursor: 'pointer', color: d.text, fontSize: t.fontSize.sm, textAlign: 'left' },
-        onClick: () => { onDuplicate(model.id); setMenuOpen(false); },
+        style: { display: 'block', width: '100%', padding: '8px 20px', background: 'none', border: 'none', cursor: 'pointer', color: d.text, fontSize: t.fontSize.sm, textAlign: 'left', whiteSpace: 'nowrap' },
+        onClick: () => { onDuplicate(model); setMenuOpen(false); },
       }, 'Duplicate'),
       React.createElement('button', {
         style: { display: 'block', width: '100%', padding: '8px 20px', background: 'none', border: 'none', cursor: 'pointer', color: d.text, fontSize: t.fontSize.sm, textAlign: 'left' },
@@ -95,30 +105,65 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, readOnly 
     }),
     !editingTags && (model.tags || []).length > 0 && React.createElement('div', { style: { display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: t.space.sm } },
       ...model.tags.map(tag => React.createElement('span', {
-        key: tag, style: { fontSize: t.fontSize.xs, color: d.accent, background: d.accent + '18', padding: '1px 7px', borderRadius: t.radius.full },
+        key: tag, style: { fontSize: t.fontSize.xs, color: d.accent, background: t.alpha ? t.alpha(d.accent, 0.1) : 'none', padding: '1px 7px', borderRadius: t.radius.full },
       }, tag)),
     ),
-    React.createElement('div', { style: { display: 'flex', gap: t.space.sm, alignItems: 'center', marginTop: t.space.sm } },
-      React.createElement('span', { style: { fontSize: t.fontSize.xs, background: '#1A3550', color: t.sdStock.text, padding: '2px 8px', borderRadius: t.radius.full, border: `1px solid ${t.sdStock.border}44` } }, `${stockCount} stocks`),
-      React.createElement('span', { style: { fontSize: t.fontSize.xs, background: '#152B25', color: t.sdFlow.text, padding: '2px 8px', borderRadius: t.radius.full, border: `1px solid ${t.sdFlow.border}44` } }, `${flowCount} flows`),
+    React.createElement('div', { style: { display: 'flex', gap: t.space.sm, alignItems: 'center', marginTop: t.space.sm, flexWrap: 'wrap' } },
+      React.createElement(ValidationPanel, { errors, warnings, compact: true }),
+      React.createElement('span', { style: { fontSize: t.fontSize.xs, background: t.alpha(t.sdStock.border, 0.15), color: t.sdStock.text, padding: '2px 8px', borderRadius: t.radius.full, border: `1px solid ${t.alpha(t.sdStock.border, 0.3)}` } }, `${stockCount} stocks`),
+      React.createElement('span', { style: { fontSize: t.fontSize.xs, background: t.alpha(t.sdFlow.border, 0.15), color: t.sdFlow.text, padding: '2px 8px', borderRadius: t.radius.full, border: `1px solid ${t.alpha(t.sdFlow.border, 0.3)}` } }, `${flowCount} flows`),
       React.createElement('span', { style: { fontSize: t.fontSize.xs, color: d.textMuted, marginLeft: 'auto' } }, relativeTime(model.updated_at)),
     ),
   );
 }
 
+function TemplateCard({ template, onUse }) {
+  const { C: d } = useTheme();
+  return React.createElement('div', {
+    style: {
+      background: d.surface, border: `1px solid ${d.border}`,
+      borderRadius: t.radius.lg, padding: t.space.lg,
+    },
+  },
+    React.createElement('div', { style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.lg, color: d.text, marginBottom: '4px' } }, template.name),
+    React.createElement('p', { style: { margin: '0 0 12px', fontSize: t.fontSize.sm, color: d.textMuted, display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' } }, template.description),
+    React.createElement('div', { style: { display: 'flex', gap: t.space.sm, alignItems: 'center', marginBottom: t.space.md } },
+      React.createElement('span', { style: { fontSize: t.fontSize.xs, background: t.alpha(t.sdStock.border, 0.15), color: t.sdStock.text, padding: '2px 8px', borderRadius: t.radius.full, border: `1px solid ${t.alpha(t.sdStock.border, 0.3)}` } }, `${template.stocks.length} stocks`),
+      React.createElement('span', { style: { fontSize: t.fontSize.xs, background: t.alpha(t.sdFlow.border, 0.15), color: t.sdFlow.text, padding: '2px 8px', borderRadius: t.radius.full, border: `1px solid ${t.alpha(t.sdFlow.border, 0.3)}` } }, `${template.flows.length} flows`),
+    ),
+    React.createElement('button', {
+      onClick: () => onUse(template),
+      style: { width: '100%', padding: '8px 0', background: 'none', border: `1px solid ${d.accent}`, borderRadius: t.radius.md, color: d.accent, cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.sm },
+    }, 'Use this template'),
+  );
+}
+
+// START WITH options for a brand-new (non-template) model.
+const START_WITH_OPTIONS = [
+  { id: 'ai',     label: 'Model assistant', sub: 'Describe your model in plain language and let AI draft it.', recommended: true, icon: '✨' },
+  { id: 'visual', label: 'Draw',            sub: 'Start on a blank canvas and place stocks and flows yourself.', icon: '✏️' },
+];
+
 export default function ModelLibrary({ userId, userEmail, onOpenModel, onSignOut }) {
+  const { C: d } = useTheme();
   const [models, setModels]     = useState([]);
   const [sharedModels, setSharedModels] = useState([]);
   const [loading, setLoading]   = useState(true);
+  const [activeTab, setActiveTab] = useState('mymodels');
+  const [search, setSearch] = useState('');
+  const [activeTag, setActiveTag] = useState(null);
+
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName]   = useState('');
   const [newDesc, setNewDesc]   = useState('');
   const [creating, setCreating] = useState(false);
-  const [importing, setImporting] = useState(false);
-  const [importError, setImportError] = useState(null);
-  const [search, setSearch] = useState('');
-  const [activeTag, setActiveTag] = useState(null);
-  const fileInputRef = useRef(null);
+  const [startWith, setStartWith] = useState('ai');
+  const [createMode, setCreateMode] = useState('start'); // 'start' | 'import' | 'paste'
+  const [pendingModelJson, setPendingModelJson] = useState(null); // set when started from a template or import/paste
+  const [pasteText, setPasteText] = useState('');
+  const [importError, setImportError] = useState('');
+  const [importingXmile, setImportingXmile] = useState(false);
+  const xmileInputRef = useRef(null);
 
   async function load() {
     setLoading(true);
@@ -130,15 +175,70 @@ export default function ModelLibrary({ userId, userEmail, onOpenModel, onSignOut
 
   useEffect(() => { load(); }, [userId]);
 
+  function openBlankModal() {
+    setPendingModelJson(null);
+    setCreateMode('start');
+    setStartWith('ai');
+    setImportError('');
+    setPasteText('');
+    setNewName(''); setNewDesc('');
+    setShowCreate(true);
+  }
+
+  function openTemplateModal(template) {
+    const { id: _id, name, description, ...modelJson } = template;
+    setPendingModelJson(modelJson);
+    setCreateMode('start');
+    setNewName(name); setNewDesc(description || '');
+    setImportError('');
+    setShowCreate(true);
+  }
+
+  function handleFileImport(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(reader.result);
+        const { errors } = validateModel(parsed);
+        if (errors.length > 0) { setImportError(`This file has ${errors.length} validation error(s) — fix it and try again.`); return; }
+        setPendingModelJson(parsed);
+        setImportError('');
+        setNewName(parsed.name || file.name.replace(/\.json$/i, ''));
+        setNewDesc(parsed.description || '');
+      } catch (err) {
+        setImportError('Could not parse this file as JSON.');
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  function handlePasteValidate() {
+    try {
+      const parsed = JSON.parse(pasteText);
+      const { errors } = validateModel(parsed);
+      if (errors.length > 0) { setImportError(`This model has ${errors.length} validation error(s) — fix it and try again.`); return; }
+      setPendingModelJson(parsed);
+      setImportError('');
+      setNewName(parsed.name || '');
+      setNewDesc(parsed.description || '');
+    } catch (err) {
+      setImportError('Could not parse this as valid JSON.');
+    }
+  }
+
   async function handleCreate(e) {
     e.preventDefault();
     if (!newName.trim()) return;
     setCreating(true);
-    const { data } = await createModel(userId, newName.trim(), newDesc.trim());
+    const authoringMode = pendingModelJson ? 'visual' : startWith;
+    const { data } = await createModel(userId, newName.trim(), newDesc.trim(), pendingModelJson || undefined);
     setCreating(false);
     setShowCreate(false);
+    setPendingModelJson(null);
     setNewName(''); setNewDesc('');
-    if (data) onOpenModel(data.id);
+    if (data) onOpenModel(data.id, authoringMode);
   }
 
   async function handleDelete(id) {
@@ -146,9 +246,9 @@ export default function ModelLibrary({ userId, userEmail, onOpenModel, onSignOut
     setModels(m => m.filter(x => x.id !== id));
   }
 
-  async function handleDuplicate(id) {
-    const { data } = await duplicateModel(id, userId);
-    if (data) load();
+  async function handleDuplicate(model) {
+    const { data } = await duplicateModel(model.id, userId);
+    if (data) setModels(m => [data, ...m]);
   }
 
   async function handleSaveTags(id, tags) {
@@ -156,29 +256,36 @@ export default function ModelLibrary({ userId, userEmail, onOpenModel, onSignOut
     await updateModel(id, { tags });
   }
 
-  async function handleImportFile(e) {
+  // XMILE import (interchange with other SD tools) — distinct from the
+  // native-JSON file-import in the "New Model" modal above.
+  async function handleXmileImport(e) {
     const file = e.target.files?.[0];
     e.target.value = ''; // allow re-selecting the same file next time
     if (!file) return;
-    setImporting(true);
-    setImportError(null);
+    setImportingXmile(true);
+    setImportError('');
     try {
       const text = await file.text();
       const { model: modelJson, warnings } = xmileToModelJson(text);
       const { data, error } = await createModelFromJson(userId, modelJson.name, modelJson.description, modelJson);
       if (error) throw new Error(error.message || 'Failed to save imported model.');
-      if (warnings.length > 0) {
-        setImportError(`Imported with ${warnings.length} warning(s): ${warnings.join(' ')}`);
-      }
+      if (warnings.length > 0) setImportError(`Imported with ${warnings.length} warning(s): ${warnings.join(' ')}`);
       if (data) onOpenModel(data.id);
     } catch (err) {
-      setImportError(err.message || 'Failed to import file.');
+      setImportError(err.message || 'Failed to import XMILE file.');
     } finally {
-      setImporting(false);
+      setImportingXmile(false);
     }
   }
 
   const inputStyle = { width: '100%', boxSizing: 'border-box', padding: '9px 12px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text };
+
+  const tabs = [
+    { id: 'mymodels', label: 'My Models', count: models.length },
+    { id: 'templates', label: 'Templates', count: referenceModels.length },
+  ];
+
+  const filteredModels = filterModels(models, search, activeTag);
 
   return React.createElement('div', { style: { minHeight: '100vh', background: d.bg, fontFamily: t.fontFamily, color: d.text } },
     // Top nav
@@ -191,93 +298,163 @@ export default function ModelLibrary({ userId, userEmail, onOpenModel, onSignOut
 
     // Content
     React.createElement('main', { style: { maxWidth: '1100px', margin: '0 auto', padding: t.space.xl } },
-      React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: t.space.md } },
-        React.createElement('h2', { style: { margin: 0, fontSize: t.fontSize.xl, fontWeight: t.fontWeight.bold, color: d.text } }, 'My Models'),
+      React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: t.space.lg } },
+        React.createElement('h2', { style: { margin: 0, fontSize: t.fontSize.xl, fontWeight: t.fontWeight.bold, color: d.text } }, 'Model Library'),
         React.createElement('div', { style: { display: 'flex', gap: t.space.sm } },
-          React.createElement('input', { ref: fileInputRef, type: 'file', accept: '.xml,.xmile,.stmx,text/xml', style: { display: 'none' }, onChange: handleImportFile }),
+          React.createElement('input', { ref: xmileInputRef, type: 'file', accept: '.xml,.xmile,.stmx,text/xml', style: { display: 'none' }, onChange: handleXmileImport }),
           React.createElement('button', {
-            onClick: () => fileInputRef.current?.click(), disabled: importing,
+            onClick: () => xmileInputRef.current?.click(), disabled: importingXmile,
             style: { background: 'none', color: d.text, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: '9px 18px', cursor: 'pointer', fontWeight: t.fontWeight.medium, fontSize: t.fontSize.sm },
-          }, importing ? 'Importing…' : 'Import XMILE'),
+          }, importingXmile ? 'Importing…' : 'Import XMILE'),
           React.createElement('button', {
-            onClick: () => setShowCreate(true),
+            onClick: openBlankModal,
             style: { background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, padding: '9px 18px', cursor: 'pointer', fontWeight: t.fontWeight.bold, fontSize: t.fontSize.sm },
           }, '+ New Model'),
         ),
       ),
 
-      importError && React.createElement('div', {
-        role: 'alert',
-        style: { background: '#3A1F1F', border: `1px solid ${d.danger}`, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.lg, fontSize: t.fontSize.sm, color: '#F5B7B1', display: 'flex', justifyContent: 'space-between', gap: t.space.md },
-      },
-        React.createElement('span', null, importError),
-        React.createElement('button', { onClick: () => setImportError(null), style: { background: 'none', border: 'none', color: '#F5B7B1', cursor: 'pointer', fontSize: t.fontSize.sm, flexShrink: 0 } }, '✕'),
+      // Tab bar
+      React.createElement('div', { role: 'tablist', style: { display: 'flex', gap: t.space.lg, borderBottom: `1px solid ${d.border}`, marginBottom: t.space.xl } },
+        ...tabs.map(tab => React.createElement('button', {
+          key: tab.id, role: 'tab', 'aria-selected': activeTab === tab.id,
+          onClick: () => setActiveTab(tab.id),
+          style: {
+            padding: '8px 2px 10px', border: 'none', background: 'none', cursor: 'pointer',
+            fontSize: t.fontSize.sm, fontWeight: activeTab === tab.id ? t.fontWeight.semibold : t.fontWeight.normal,
+            color: activeTab === tab.id ? d.accent : d.textMuted,
+            borderBottom: activeTab === tab.id ? `2px solid ${d.accent}` : '2px solid transparent',
+            marginBottom: '-1px',
+          },
+        }, `${tab.label} (${tab.count})`)),
       ),
 
-      models.length > 0 && React.createElement('div', { style: { marginBottom: t.space.lg } },
-        React.createElement('input', {
-          type: 'text', value: search, onChange: e => setSearch(e.target.value),
-          placeholder: 'Search models…',
-          style: { ...inputStyle, marginBottom: allTags(models).length > 0 ? t.space.sm : 0 },
-        }),
-        allTags(models).length > 0 && React.createElement('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } },
-          ...allTags(models).map(tag => React.createElement('button', {
-            key: tag, onClick: () => setActiveTag(a => a === tag ? null : tag),
-            style: {
-              padding: '3px 10px', borderRadius: t.radius.full, fontSize: t.fontSize.xs, cursor: 'pointer',
-              background: activeTag === tag ? d.accent : 'none', color: activeTag === tag ? d.accentText : d.textMuted,
-              border: `1px solid ${activeTag === tag ? d.accent : d.border}`,
-            },
-          }, tag)),
-        ),
-      ),
-
-      loading
-        ? React.createElement('p', { style: { color: d.textMuted } }, 'Loading models…')
-        : models.length === 0
-          ? React.createElement('div', { style: { textAlign: 'center', padding: t.space['3xl'], color: d.textMuted } },
-            React.createElement('p', null, 'No models yet. Create your first model to get started.'),
-            React.createElement('button', {
-              onClick: () => setShowCreate(true),
-              style: { marginTop: t.space.lg, background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, padding: '10px 20px', cursor: 'pointer', fontWeight: t.fontWeight.bold },
-            }, '+ Create Model'),
+      activeTab === 'templates'
+        ? React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: t.space.lg } },
+            ...referenceModels.map(rm => React.createElement(TemplateCard, { key: rm.id, template: rm, onUse: openTemplateModal })),
           )
-          : (() => {
-            const filtered = filterModels(models, search, activeTag);
-            return filtered.length === 0
-              ? React.createElement('p', { style: { color: d.textMuted, textAlign: 'center', padding: t.space.xxl } }, 'No models match your search.')
-              : React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: t.space.lg } },
-                ...filtered.map(m => React.createElement(ModelCard, { key: m.id, model: m, onOpen: onOpenModel, onDelete: handleDelete, onDuplicate: handleDuplicate, onSaveTags: handleSaveTags })),
-              );
-          })(),
+        : React.createElement('div', null,
+          models.length > 0 && React.createElement('div', { style: { marginBottom: t.space.lg } },
+            React.createElement('input', {
+              type: 'text', value: search, onChange: e => setSearch(e.target.value),
+              placeholder: 'Search models…',
+              style: { ...inputStyle, marginBottom: allTags(models).length > 0 ? t.space.sm : 0 },
+            }),
+            allTags(models).length > 0 && React.createElement('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } },
+              ...allTags(models).map(tag => React.createElement('button', {
+                key: tag, onClick: () => setActiveTag(a => a === tag ? null : tag),
+                style: {
+                  padding: '3px 10px', borderRadius: t.radius.full, fontSize: t.fontSize.xs, cursor: 'pointer',
+                  background: activeTag === tag ? d.accent : 'none', color: activeTag === tag ? d.accentText : d.textMuted,
+                  border: `1px solid ${activeTag === tag ? d.accent : d.border}`,
+                },
+              }, tag)),
+            ),
+          ),
 
-      sharedModels.length > 0 && React.createElement('div', { style: { marginTop: t.space.xxl } },
-        React.createElement('h2', { style: { margin: '0 0 12px', fontSize: t.fontSize.xl, fontWeight: t.fontWeight.bold, color: d.text } }, 'Shared with me'),
-        React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: t.space.lg } },
-          ...sharedModels.map(m => React.createElement(ModelCard, { key: m.id, model: m, onOpen: onOpenModel, readOnly: true })),
+          importError && React.createElement('p', { role: 'alert', style: { fontSize: t.fontSize.sm, color: d.danger, marginBottom: t.space.md } }, importError),
+
+          loading
+            ? React.createElement('p', { style: { color: d.textMuted } }, 'Loading models…')
+            : models.length === 0
+              ? React.createElement('div', { style: { textAlign: 'center', padding: t.space['3xl'], color: d.textMuted } },
+                React.createElement('p', { style: { fontSize: t.fontSize.md, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: t.space.xs } }, 'Start your first model.'),
+                React.createElement('p', { style: { margin: `0 0 ${t.space.lg}` } }, 'No models yet.'),
+                React.createElement('div', { style: { display: 'flex', gap: t.space.sm, justifyContent: 'center' } },
+                  React.createElement('button', {
+                    onClick: () => setActiveTab('templates'),
+                    style: { background: 'none', border: `1px solid ${d.border}`, color: d.text, borderRadius: t.radius.md, padding: '10px 20px', cursor: 'pointer', fontWeight: t.fontWeight.semibold },
+                  }, 'Use a Template'),
+                  React.createElement('button', {
+                    onClick: openBlankModal,
+                    style: { background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, padding: '10px 20px', cursor: 'pointer', fontWeight: t.fontWeight.bold },
+                  }, 'Create a Model'),
+                ),
+              )
+              : filteredModels.length === 0
+                ? React.createElement('p', { style: { color: d.textMuted, textAlign: 'center', padding: t.space.xxl } }, 'No models match your search.')
+                : React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: t.space.lg } },
+                  ...filteredModels.map(m => React.createElement(ModelCard, { key: m.id, model: m, onOpen: onOpenModel, onDelete: handleDelete, onDuplicate: handleDuplicate, onSaveTags: handleSaveTags })),
+                ),
+
+          sharedModels.length > 0 && React.createElement('div', { style: { marginTop: t.space.xxl } },
+            React.createElement('h2', { style: { margin: '0 0 12px', fontSize: t.fontSize.xl, fontWeight: t.fontWeight.bold, color: d.text } }, 'Shared with me'),
+            React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: t.space.lg } },
+              ...sharedModels.map(m => React.createElement(ModelCard, { key: m.id, model: m, onOpen: onOpenModel, readOnly: true })),
+            ),
+          ),
         ),
-      ),
     ),
 
     // Create modal
     showCreate && React.createElement('div', {
       role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'create-title',
-      style: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 200 },
+      style: { position: 'fixed', inset: 0, background: d.overlay || 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: t.zIndex.modal },
       onClick: e => { if (e.target === e.currentTarget) setShowCreate(false); },
     },
       React.createElement('div', {
-        style: { background: d.surface, borderRadius: t.radius.lg, padding: t.space.xxl, width: '420px', boxShadow: t.shadow.xl, border: `1px solid ${d.border}` },
+        style: { background: d.surface, borderRadius: t.radius.lg, padding: t.space.xxl, width: '480px', maxHeight: '85vh', overflowY: 'auto', boxShadow: t.shadow.xl, border: `1px solid ${d.border}` },
       },
-        React.createElement('h3', { id: 'create-title', style: { margin: '0 0 20px', color: d.text } }, 'New Model'),
+        React.createElement('h3', { id: 'create-title', style: { margin: '0 0 20px', color: d.text } }, pendingModelJson ? 'New Model from Template' : 'New Model'),
         React.createElement('form', { onSubmit: handleCreate },
           React.createElement('div', { style: { marginBottom: t.space.md } },
             React.createElement('label', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs, color: d.textMuted } }, 'Name'),
             React.createElement('input', { type: 'text', value: newName, onChange: e => setNewName(e.target.value), required: true, autoFocus: true, style: inputStyle }),
           ),
-          React.createElement('div', { style: { marginBottom: t.space.xl } },
+          React.createElement('div', { style: { marginBottom: t.space.lg } },
             React.createElement('label', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs, color: d.textMuted } }, 'Description (optional)'),
             React.createElement('textarea', { value: newDesc, onChange: e => setNewDesc(e.target.value), rows: 2, style: { ...inputStyle, resize: 'vertical' } }),
           ),
+
+          // START WITH — only shown for a brand-new (non-template, non-import) model
+          !pendingModelJson && createMode === 'start' && React.createElement('div', { style: { marginBottom: t.space.lg } },
+            React.createElement('div', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: t.space.sm } }, 'Start with'),
+            ...START_WITH_OPTIONS.map(opt => React.createElement('label', {
+              key: opt.id,
+              style: {
+                display: 'flex', alignItems: 'flex-start', gap: t.space.sm, padding: t.space.sm,
+                border: `${startWith === opt.id ? 2 : 1}px solid ${startWith === opt.id ? d.accent : d.border}`,
+                borderRadius: t.radius.md, marginBottom: t.space.xs, cursor: 'pointer',
+              },
+            },
+              React.createElement('input', { type: 'radio', name: 'startWith', checked: startWith === opt.id, onChange: () => setStartWith(opt.id), style: { marginTop: '3px' } }),
+              React.createElement('div', null,
+                React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: t.space.xs } },
+                  React.createElement('span', null, opt.icon),
+                  React.createElement('span', { style: { fontWeight: t.fontWeight.semibold, color: d.text, fontSize: t.fontSize.sm } }, opt.label),
+                  opt.recommended && React.createElement('span', { style: { fontSize: t.fontSize.xs, color: d.accent, border: `1px solid ${d.accent}`, borderRadius: t.radius.full, padding: '0 6px' } }, 'Recommended'),
+                ),
+                React.createElement('div', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, opt.sub),
+              ),
+            )),
+            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: t.space.sm, margin: `${t.space.md} 0`, color: d.textMuted, fontSize: t.fontSize.xs } },
+              React.createElement('div', { style: { flex: 1, height: '1px', background: d.border } }),
+              'OR IMPORT',
+              React.createElement('div', { style: { flex: 1, height: '1px', background: d.border } }),
+            ),
+            React.createElement('div', { style: { display: 'flex', gap: t.space.sm } },
+              React.createElement('label', { style: { flex: 1, textAlign: 'center', padding: '8px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer', fontSize: t.fontSize.sm, color: d.text } },
+                'Import a file',
+                React.createElement('input', { type: 'file', accept: '.json', onChange: handleFileImport, style: { display: 'none' } }),
+              ),
+              React.createElement('button', {
+                type: 'button', onClick: () => setCreateMode('paste'),
+                style: { flex: 1, padding: '8px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer', fontSize: t.fontSize.sm, color: d.text, background: 'none' },
+              }, 'Paste model'),
+            ),
+          ),
+
+          !pendingModelJson && createMode === 'paste' && React.createElement('div', { style: { marginBottom: t.space.lg } },
+            React.createElement('label', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs, color: d.textMuted } }, 'Paste model JSON'),
+            React.createElement('textarea', { value: pasteText, onChange: e => setPasteText(e.target.value), rows: 6, style: { ...inputStyle, fontFamily: t.fontMono, resize: 'vertical' } }),
+            React.createElement('div', { style: { display: 'flex', gap: t.space.sm, marginTop: t.space.sm } },
+              React.createElement('button', { type: 'button', onClick: () => setCreateMode('start'), style: { padding: '6px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', color: d.textMuted, cursor: 'pointer', fontSize: t.fontSize.sm } }, 'Back'),
+              React.createElement('button', { type: 'button', onClick: handlePasteValidate, style: { padding: '6px 12px', border: `1px solid ${d.accent}`, borderRadius: t.radius.md, background: 'none', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.sm } }, 'Validate'),
+            ),
+          ),
+
+          pendingModelJson && React.createElement('p', { style: { fontSize: t.fontSize.sm, color: d.success, marginBottom: t.space.lg } }, '✓ Model data ready — confirm the name and create.'),
+          importError && React.createElement('p', { role: 'alert', style: { fontSize: t.fontSize.sm, color: d.danger, marginBottom: t.space.md } }, importError),
+
           React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: t.space.sm } },
             React.createElement('button', {
               type: 'button', onClick: () => setShowCreate(false),

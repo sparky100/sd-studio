@@ -4,13 +4,16 @@ import AuthPanel from './auth/AuthPanel.jsx';
 import ModelLibrary from './library/ModelLibrary.jsx';
 import ModelDetail from './ModelDetail.jsx';
 import SharedRunView from './shared/SharedRunView.jsx';
+import { useTheme } from './shared/ThemeContext.jsx';
 import '@xyflow/react/dist/style.css';
 
 export default function App() {
+  const { C, FONT } = useTheme();
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
   const [currentView, setCurrentView] = useState('library');
   const [currentModelId, setCurrentModelId] = useState(null);
+  const [initialAuthoringMode, setInitialAuthoringMode] = useState(null);
 
   // Handle /shared/run/[runId] route — no auth required
   const path = window.location.pathname;
@@ -32,7 +35,7 @@ export default function App() {
 
   if (loading) {
     return React.createElement('div', {
-      style: { display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', fontFamily: 'Inter, sans-serif', color: '#555' }
+      style: { display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', fontFamily: FONT, color: C.textMuted, background: C.bg }
     }, 'Loading…');
   }
 
@@ -45,15 +48,16 @@ export default function App() {
       modelId: currentModelId,
       userId: session.user.id,
       userEmail: session.user.email,
+      initialAuthoringMode,
       onSignOut: () => supabase.auth.signOut(),
-      onBackToLibrary: () => { setCurrentView('library'); setCurrentModelId(null); },
+      onBackToLibrary: () => { setCurrentView('library'); setCurrentModelId(null); setInitialAuthoringMode(null); },
     });
   }
 
   return React.createElement(ModelLibrary, {
     userId: session.user.id,
     userEmail: session.user.email,
-    onOpenModel: (id) => { setCurrentModelId(id); setCurrentView('model'); },
+    onOpenModel: (id, authoringMode) => { setCurrentModelId(id); setInitialAuthoringMode(authoringMode || null); setCurrentView('model'); },
     onSignOut: () => supabase.auth.signOut(),
   });
 }
