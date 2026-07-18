@@ -5,6 +5,7 @@ import ValidationPanel from '../shared/ValidationPanel.jsx';
 import ResultsTable from './ResultsTable.jsx';
 import { createRun } from '../../db/models.js';
 import t from '../shared/tokens.js';
+import { useTheme } from '../shared/ThemeContext.jsx';
 
 const ENGINE_VERSION = typeof import.meta !== 'undefined' && import.meta.env
   ? (import.meta.env.VITE_ENGINE_VERSION || '0.1.0')
@@ -56,6 +57,7 @@ function buildChartData(result, seriesList) {
 }
 
 export default function ExecutePanel({ model, validationErrors = [], userId, onResult }) {
+  const { C: d } = useTheme();
   const { run, cancel, status, result, error } = useSimulation();
   const [resolvedSeed, setResolvedSeed] = useState(null);
   const [snapshotRef, setSnapshotRef] = useState(null);
@@ -131,20 +133,20 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
         disabled: validationErrors.length > 0 && status !== 'running',
         title: validationErrors.length > 0 ? 'Fix validation errors before running.' : undefined,
         style: {
-          padding: '9px 20px', background: status === 'running' ? t.danger : t.navy,
-          color: t.white, border: 'none', borderRadius: t.radius.md, cursor: 'pointer',
+          padding: '9px 20px', background: status === 'running' ? d.danger : d.accent,
+          color: status === 'running' ? '#fff' : d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer',
           fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.base,
           opacity: validationErrors.length > 0 && status !== 'running' ? 0.5 : 1,
         },
       }, status === 'running' ? '⏹ Running…' : '▶ Run'),
       React.createElement(ValidationPanel, { errors: validationErrors, warnings: [], compact: true }),
-      resolvedSeed !== null && React.createElement('span', { style: { fontSize: t.fontSize.xs, color: '#888' } }, `Seed: ${resolvedSeed}`),
+      resolvedSeed !== null && React.createElement('span', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, `Seed: ${resolvedSeed}`),
       status === 'complete' && hasData && React.createElement('div', { style: { display: 'flex', gap: '2px', marginLeft: 'auto' } },
         ...['chart', 'table'].map(v => React.createElement('button', {
           key: v, onClick: () => setView(v),
           style: {
-            padding: '7px 12px', minHeight: '32px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md,
-            background: view === v ? t.navy : 'none', color: view === v ? t.white : '#666',
+            padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md,
+            background: view === v ? d.accent : 'none', color: view === v ? d.accentText : d.textMuted,
             cursor: 'pointer', fontSize: t.fontSize.xs, textTransform: 'capitalize',
           },
         }, v)),
@@ -153,22 +155,22 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
 
     // Error banner
     status === 'error' && React.createElement('div', {
-      role: 'alert', style: { background: '#FDEDEC', border: `1px solid ${t.danger}`, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.lg, fontSize: t.fontSize.sm, color: t.danger },
+      role: 'alert', style: { background: d.danger + '18', border: `1px solid ${d.danger}`, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.lg, fontSize: t.fontSize.sm, color: d.danger },
     }, `Simulation error: ${error}`),
 
     // Chart / Table
     status === 'complete' && React.createElement('div', null,
       !hasData
-        ? React.createElement('p', { style: { color: '#999', fontSize: t.fontSize.sm } },
+        ? React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } },
           'No output variables declared. Go to Experiment tab and declare at least one output.')
         : view === 'chart'
           ? React.createElement(ResponsiveContainer, { width: '100%', height: 320 },
             React.createElement(LineChart, { data: chartData, margin: { top: 5, right: 20, bottom: 5, left: 0 } },
-              React.createElement(CartesianGrid, { strokeDasharray: '3 3', stroke: '#eee' }),
-              React.createElement(XAxis, { dataKey: 'time', tick: { fontSize: 11 }, label: { value: 'Time', position: 'insideBottomRight', offset: -5, fontSize: 11 } }),
-              React.createElement(YAxis, { tick: { fontSize: 11 } }),
-              React.createElement(Tooltip, { contentStyle: { fontSize: '12px' } }),
-              React.createElement(Legend, { wrapperStyle: { fontSize: '12px' } }),
+              React.createElement(CartesianGrid, { strokeDasharray: '3 3', stroke: d.chartGrid }),
+              React.createElement(XAxis, { dataKey: 'time', stroke: d.textMuted, tick: { fontSize: 11, fill: d.textMuted }, label: { value: 'Time', position: 'insideBottomRight', offset: -5, fontSize: 11, fill: d.textMuted } }),
+              React.createElement(YAxis, { stroke: d.textMuted, tick: { fontSize: 11, fill: d.textMuted } }),
+              React.createElement(Tooltip, { contentStyle: { fontSize: '12px', background: d.surfaceAlt, border: `1px solid ${d.border}`, color: d.text } }),
+              React.createElement(Legend, { wrapperStyle: { fontSize: '12px', color: d.textMuted } }),
               ...seriesList.map((s, i) => {
                 const style = lineStyle(s.id, model);
                 return React.createElement(Line, {
@@ -183,7 +185,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
             ),
           )
           : React.createElement(ResultsTable, { result, model }),
-      result && React.createElement('p', { style: { fontSize: t.fontSize.xs, color: '#999', marginTop: t.space.sm } },
+      result && React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm } },
         `${result.meta?.integrationMethod?.toUpperCase()} · DT=${result.meta?.dt} · ${result.meta?.stepsRecorded} steps · Seed: ${result.meta?.seed} · ${result.meta?.wallClockMs}ms`),
     ),
   );

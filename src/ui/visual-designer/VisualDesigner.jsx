@@ -27,14 +27,18 @@ const EDGE_TYPES = { causalLink: CausalLinkEdge };
 
 const LIST_KEY = { stock: 'stocks', flow: 'flows', auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions', annotation: 'annotations' };
 
-const PALETTE_ITEMS = [
-  { kind: 'stock',         label: 'Add Stock',      icon: '▭',  color: t.sdStock.border },
-  { kind: 'flow',          label: 'Add Flow',       icon: '▶',  color: t.sdFlow.border },
-  { kind: 'auxiliary',     label: 'Add Auxiliary',  icon: '◯',  color: t.sdAux.border },
-  { kind: 'constant',      label: 'Add Constant',   icon: '⊙',  color: t.sdConstant.border },
-  { kind: 'tableFunction', label: 'Add Table',      icon: '📈', color: t.sdTable.border },
-  { kind: 'annotation',    label: 'Add Note',       icon: '📝', color: t.warning },
-];
+// A function (not a module-scope constant) because sd* node colors are
+// theme-dependent — see docs/decisions and ThemeContext.jsx's sdNodeColors.
+function paletteItems(d) {
+  return [
+    { kind: 'stock',         label: 'Add Stock',      icon: '▭',  color: d.sdStock.border },
+    { kind: 'flow',          label: 'Add Flow',       icon: '▶',  color: d.sdFlow.border },
+    { kind: 'auxiliary',     label: 'Add Auxiliary',  icon: '◯',  color: d.sdAux.border },
+    { kind: 'constant',      label: 'Add Constant',   icon: '⊙',  color: d.sdConstant.border },
+    { kind: 'tableFunction', label: 'Add Table',      icon: '📈', color: d.sdTable.border },
+    { kind: 'annotation',    label: 'Add Note',       icon: '📝', color: t.warning },
+  ];
+}
 
 function autoPosition(kind, index) {
   const p = { stock: { y: 220, xBase: 100, xStep: 220 }, flow: { y: 220, xBase: 220, xStep: 220 }, auxiliary: { y: 420, xBase: 100, xStep: 180 }, constant: { y: 560, xBase: 100, xStep: 180 }, tableFunction: { y: 420, xBase: 300, xStep: 180 }, annotation: { y: 40, xBase: 100, xStep: 200 } }[kind] || { y: 300, xBase: 100, xStep: 180 };
@@ -148,6 +152,7 @@ function CollapseToggle({ open, onClick, label, icon }) {
 
 export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null }) {
   const { C: d } = useTheme();
+  const items = paletteItems(d);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const isTablet = useMediaQuery(`(max-width: ${t.breakpoints.tablet}px)`);
   const initial = useMemo(() => buildGraphFromModel(model), []); // eslint-disable-line
@@ -333,7 +338,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           label: paletteOpen ? 'Collapse palette' : 'Expand palette',
           icon: paletteOpen ? '‹' : '+',
         }),
-        ...(paletteOpen ? PALETTE_ITEMS.map(item =>
+        ...(paletteOpen ? items.map(item =>
           React.createElement(PaletteBtn, { key: item.kind, label: item.label, icon: item.icon, color: item.color, onClick: () => addNode(item.kind) }),
         ) : []),
         paletteOpen && nodes.length > 1 && React.createElement(PaletteBtn, { label: 'Auto-layout', icon: '⇄', color: d.textMuted, onClick: handleAutoLayout }),
@@ -411,7 +416,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         // essential there — hide it below the mobile breakpoint.
         !isMobile && React.createElement(MiniMap, {
           style: { background: d.surface, border: `1px solid ${d.border}` },
-          nodeColor: n => ({ stock: t.sdStock.border, flow: t.sdFlow.border, auxiliary: t.sdAux.border, constant: t.sdConstant.border, tableFunction: t.sdTable.border }[n.type] || '#555'),
+          nodeColor: n => ({ stock: d.sdStock.border, flow: d.sdFlow.border, auxiliary: d.sdAux.border, constant: d.sdConstant.border, tableFunction: d.sdTable.border }[n.type] || '#555'),
         }),
       ),
       nodes.length === 0 && React.createElement('div', {
@@ -421,7 +426,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       paneMenu && React.createElement(ContextMenu, {
         x: paneMenu.x, y: paneMenu.y, onClose: () => setPaneMenu(null),
         items: [
-          ...PALETTE_ITEMS.map(item => ({ label: item.label, onClick: () => addNode(item.kind, paneMenu.flowPos) })),
+          ...items.map(item => ({ label: item.label, onClick: () => addNode(item.kind, paneMenu.flowPos) })),
           'divider',
           { label: 'Fit view', onClick: () => rfInstance?.fitView({ padding: 0.2 }) },
           { label: 'Auto-layout', onClick: handleAutoLayout },

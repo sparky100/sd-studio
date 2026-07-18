@@ -1,24 +1,26 @@
 import React, { useState } from 'react';
 import SplitPanel from './SplitPanel.jsx';
 import t from '../shared/tokens.js';
+import { useTheme } from '../shared/ThemeContext.jsx';
 
-const d = t.dark;
 let idCounter = 0;
 function uid() { return `sec_${Date.now()}_${idCounter++}`; }
-const inStyle = { width: '100%', boxSizing: 'border-box', padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text, outline: 'none' };
-
-function Field({ label, children }) {
-  return React.createElement('div', { style: { marginBottom: t.space.md } },
-    React.createElement('label', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs, color: d.textMuted } }, label),
-    children,
-  );
-}
 
 const SWATCHES = ['#3498DB', '#1ABC9C', '#E74C3C', '#F39C12', '#9B59B6', '#2ECC71', '#E67E22', '#EC407A'];
 
 // A sector groups related variables for canvas filtering/highlighting only —
 // zero simulation impact. See docs/decisions/ADR-007-sectors.md.
 export default function SectorsTab({ model, onChange }) {
+  const { C: d } = useTheme();
+  const inStyle = { width: '100%', boxSizing: 'border-box', padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text, outline: 'none' };
+
+  function Field({ label, children }) {
+    return React.createElement('div', { style: { marginBottom: t.space.md } },
+      React.createElement('label', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs, color: d.textMuted } }, label),
+      children,
+    );
+  }
+
   const [selectedId, setSelectedId] = useState(null);
   const sectors = model.sectors || [];
   const selected = sectors.find(s => s.id === selectedId);

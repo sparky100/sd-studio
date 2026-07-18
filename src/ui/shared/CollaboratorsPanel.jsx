@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { getCollaborators, inviteCollaborator, updateCollaboratorRole, removeCollaborator } from '../../db/models.js';
 import t from './tokens.js';
-
-const d = t.dark;
+import { useTheme } from './ThemeContext.jsx';
 
 // "Share" modal — named collaborator invites (viewer/editor), no live
 // co-editing. See docs/decisions/ADR-011-collaboration.md.
 export default function CollaboratorsPanel({ modelId, userId, onClose }) {
+  const { C: d } = useTheme();
   const [collaborators, setCollaborators] = useState([]);
   const [loading, setLoading] = useState(true);
   const [email, setEmail] = useState('');
@@ -46,7 +46,7 @@ export default function CollaboratorsPanel({ modelId, userId, onClose }) {
 
   return React.createElement('div', {
     role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'share-title',
-    style: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 200, padding: t.space.md, boxSizing: 'border-box' },
+    style: { position: 'fixed', inset: 0, background: d.overlay, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 200, padding: t.space.md, boxSizing: 'border-box' },
     onClick: e => { if (e.target === e.currentTarget) onClose(); },
   },
     React.createElement('div', {

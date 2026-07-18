@@ -125,8 +125,8 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, readOnly 
     ),
     React.createElement('div', { style: { display: 'flex', gap: t.space.sm, alignItems: 'center', marginTop: t.space.sm, flexWrap: 'wrap' } },
       React.createElement(ValidationPanel, { errors, warnings, compact: true }),
-      React.createElement('span', { style: { fontSize: t.fontSize.xs, background: t.alpha(t.sdStock.border, 0.15), color: t.sdStock.text, padding: '2px 8px', borderRadius: t.radius.full, border: `1px solid ${t.alpha(t.sdStock.border, 0.3)}` } }, `${stockCount} stocks`),
-      React.createElement('span', { style: { fontSize: t.fontSize.xs, background: t.alpha(t.sdFlow.border, 0.15), color: t.sdFlow.text, padding: '2px 8px', borderRadius: t.radius.full, border: `1px solid ${t.alpha(t.sdFlow.border, 0.3)}` } }, `${flowCount} flows`),
+      React.createElement('span', { style: { fontSize: t.fontSize.xs, background: t.alpha(d.sdStock.border, 0.15), color: d.sdStock.text, padding: '2px 8px', borderRadius: t.radius.full, border: `1px solid ${t.alpha(d.sdStock.border, 0.3)}` } }, `${stockCount} stocks`),
+      React.createElement('span', { style: { fontSize: t.fontSize.xs, background: t.alpha(d.sdFlow.border, 0.15), color: d.sdFlow.text, padding: '2px 8px', borderRadius: t.radius.full, border: `1px solid ${t.alpha(d.sdFlow.border, 0.3)}` } }, `${flowCount} flows`),
       React.createElement('span', { style: { fontSize: t.fontSize.xs, color: d.textMuted, marginLeft: 'auto' } }, relativeTime(model.updated_at)),
     ),
   );
@@ -143,8 +143,8 @@ function TemplateCard({ template, onUse }) {
     React.createElement('div', { style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.lg, color: d.text, marginBottom: '4px' } }, template.name),
     React.createElement('p', { style: { margin: '0 0 12px', fontSize: t.fontSize.sm, color: d.textMuted, display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' } }, template.description),
     React.createElement('div', { style: { display: 'flex', gap: t.space.sm, alignItems: 'center', marginBottom: t.space.md } },
-      React.createElement('span', { style: { fontSize: t.fontSize.xs, background: t.alpha(t.sdStock.border, 0.15), color: t.sdStock.text, padding: '2px 8px', borderRadius: t.radius.full, border: `1px solid ${t.alpha(t.sdStock.border, 0.3)}` } }, `${template.stocks.length} stocks`),
-      React.createElement('span', { style: { fontSize: t.fontSize.xs, background: t.alpha(t.sdFlow.border, 0.15), color: t.sdFlow.text, padding: '2px 8px', borderRadius: t.radius.full, border: `1px solid ${t.alpha(t.sdFlow.border, 0.3)}` } }, `${template.flows.length} flows`),
+      React.createElement('span', { style: { fontSize: t.fontSize.xs, background: t.alpha(d.sdStock.border, 0.15), color: d.sdStock.text, padding: '2px 8px', borderRadius: t.radius.full, border: `1px solid ${t.alpha(d.sdStock.border, 0.3)}` } }, `${template.stocks.length} stocks`),
+      React.createElement('span', { style: { fontSize: t.fontSize.xs, background: t.alpha(d.sdFlow.border, 0.15), color: d.sdFlow.text, padding: '2px 8px', borderRadius: t.radius.full, border: `1px solid ${t.alpha(d.sdFlow.border, 0.3)}` } }, `${template.flows.length} flows`),
     ),
     React.createElement('button', {
       onClick: () => onUse(template),

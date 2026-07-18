@@ -1,5 +1,6 @@
 import React from 'react';
 import t from '../shared/tokens.js';
+import { useTheme } from '../shared/ThemeContext.jsx';
 import { buildResultsCsv, expandOutputColumns } from '../../reports/csvExport.js';
 
 function downloadText(text, filename, mimeType) {
@@ -12,15 +13,16 @@ function downloadText(text, filename, mimeType) {
   URL.revokeObjectURL(url);
 }
 
-const thStyle = {
-  textAlign: 'right', padding: '6px 10px', borderBottom: `1px solid ${t.surface.border}`,
-  position: 'sticky', top: 0, background: t.white, fontWeight: t.fontWeight.semibold,
-};
-const tdStyle = { textAlign: 'right', padding: '4px 10px', borderBottom: '1px solid #f0f0f0' };
-
 export default function ResultsTable({ result, model }) {
+  const { C: d } = useTheme();
   if (!result || !result.timeAxis || result.timeAxis.length === 0) return null;
   const columns = expandOutputColumns(result, model);
+
+  const thStyle = {
+    textAlign: 'right', padding: '6px 10px', borderBottom: `1px solid ${d.border}`,
+    position: 'sticky', top: 0, background: d.surfaceAlt, color: d.text, fontWeight: t.fontWeight.semibold,
+  };
+  const tdStyle = { textAlign: 'right', padding: '4px 10px', borderBottom: `1px solid ${d.border}`, color: d.textMuted };
 
   function handleDownload() {
     const csv = buildResultsCsv(result, model);
@@ -32,10 +34,10 @@ export default function ResultsTable({ result, model }) {
     React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', marginBottom: t.space.sm } },
       React.createElement('button', {
         onClick: handleDownload,
-        style: { padding: '5px 12px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs },
+        style: { padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text },
       }, '⬇ Download CSV'),
     ),
-    React.createElement('div', { style: { overflow: 'auto', maxHeight: '360px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md } },
+    React.createElement('div', { style: { overflow: 'auto', maxHeight: '360px', border: `1px solid ${d.border}`, borderRadius: t.radius.md } },
       React.createElement('table', { style: { borderCollapse: 'collapse', width: '100%', fontSize: t.fontSize.xs } },
         React.createElement('thead', null,
           React.createElement('tr', null,
