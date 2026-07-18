@@ -159,7 +159,7 @@ const START_WITH_OPTIONS = [
   { id: 'visual', label: 'Draw',            sub: 'Start on a blank canvas and place stocks and flows yourself.', icon: '✏️' },
 ];
 
-export default function ModelLibrary({ userId, userEmail, onOpenModel, onSignOut }) {
+export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, onSignOut }) {
   const { C: d } = useTheme();
   const [models, setModels]     = useState([]);
   const [sharedModels, setSharedModels] = useState([]);
@@ -308,7 +308,7 @@ export default function ModelLibrary({ userId, userEmail, onOpenModel, onSignOut
       style: { background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, padding: `${t.space.md} ${t.space.xl}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' },
     },
       React.createElement('span', { style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.xl, color: d.accent, letterSpacing: '-0.02em' } }, 'SD Studio'),
-      React.createElement(TopBarActions, { userEmail, onSignOut }),
+      React.createElement(TopBarActions, { userEmail, userId, isAdmin, onSignOut }),
     ),
 
     // Content

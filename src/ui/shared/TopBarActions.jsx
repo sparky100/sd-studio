@@ -1,13 +1,46 @@
 import React, { useState, useRef, useEffect } from 'react';
 import t from './tokens.js';
 import { useTheme, THEME_OPTIONS } from './ThemeContext.jsx';
+import FeedbackModal from './FeedbackModal.jsx';
+import AboutModal from './AboutModal.jsx';
+import AdminPanel from './AdminPanel.jsx';
 
 function initials(email) {
   if (!email) return '?';
   return email.split('@')[0].slice(0, 2).toUpperCase();
 }
 
-// Inline SVG icon for settings (gear) — matches DES Studio's icon language.
+// No display-name field exists anywhere in this app's data model (signup
+// only collects email/password — see AuthPanel.jsx) — approximate one from
+// the email's local part so the top bar isn't just an address. Real accounts
+// created via a name-collecting flow would replace this.
+function displayName(email) {
+  if (!email) return 'Account';
+  const local = email.split('@')[0];
+  return local.charAt(0).toUpperCase() + local.slice(1);
+}
+
+// Inline SVG icons matching DES Studio's icon language (src/ui/AppNavBar.jsx).
+function FeedbackIcon() {
+  return React.createElement('svg', {
+    width: 13, height: 13, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+    strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true',
+  },
+    React.createElement('path', { d: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z' }),
+  );
+}
+
+function InfoIcon() {
+  return React.createElement('svg', {
+    width: 13, height: 13, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+    strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true',
+  },
+    React.createElement('circle', { cx: 12, cy: 12, r: 10 }),
+    React.createElement('line', { x1: 12, y1: 16, x2: 12, y2: 12 }),
+    React.createElement('line', { x1: 12, y1: 8, x2: 12.01, y2: 8 }),
+  );
+}
+
 function GearIcon() {
   return React.createElement('svg', {
     width: 13, height: 13, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
@@ -86,30 +119,66 @@ function MenuButton({ label, buttonContent, buttonStyle, children }) {
   );
 }
 
-// Stub top-bar cluster: Help, Settings, and account menu (email + sign out).
-export default function TopBarActions({ userEmail, onSignOut }) {
+// Top-bar account cluster — matches DES Studio's AppNavBar.jsx pattern:
+// avatar + name, Feedback/About/Settings icon buttons, an admin-gated Admin
+// button, then a standalone Sign Out button (not tucked into a dropdown).
+// See docs/decisions/ADR-012-platform-roles-and-feedback.md.
+export default function TopBarActions({ userEmail, userId, isAdmin, onSignOut }) {
   const { C: d } = useTheme();
-  return React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: t.space.sm } },
-    React.createElement(MenuButton, { label: 'Help', buttonContent: '?' },
-      React.createElement('div', { style: { fontSize: t.fontSize.sm, color: d.textMuted, padding: '4px 6px' } }, 'Help & documentation — coming soon'),
-    ),
-    React.createElement(MenuButton, { label: 'Settings', buttonContent: React.createElement(GearIcon) },
-      React.createElement(SettingsPanel),
-    ),
-    React.createElement(MenuButton, {
-      label: userEmail || 'Account',
-      buttonContent: initials(userEmail),
-      buttonStyle: { background: d.accent, color: d.accentText, border: 'none' },
-    },
-      React.createElement('div', { style: { fontSize: t.fontSize.sm, color: d.text, padding: '4px 6px', wordBreak: 'break-all' } }, userEmail),
-      onSignOut && React.createElement('button', {
-        onClick: onSignOut,
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
+
+  return React.createElement(React.Fragment, null,
+    React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: t.space.sm } },
+      React.createElement('div', { title: userEmail || undefined, style: { display: 'flex', alignItems: 'center', gap: t.space.xs, flexShrink: 0 } },
+        React.createElement('span', {
+          style: {
+            width: '28px', height: '28px', borderRadius: t.radius.full, display: 'flex', alignItems: 'center', justifyContent: 'center',
+            background: d.accent, color: d.accentText, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, flexShrink: 0,
+          },
+        }, initials(userEmail)),
+        React.createElement('span', { style: { fontSize: t.fontSize.sm, color: d.text, whiteSpace: 'nowrap' } }, displayName(userEmail)),
+      ),
+
+      React.createElement('button', {
+        onClick: () => setFeedbackOpen(true), title: 'Submit feedback', 'aria-label': 'Submit feedback',
+        style: { width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${d.borderLight}`, borderRadius: t.radius.full, cursor: 'pointer', background: 'none', color: d.textMuted, padding: 0 },
+      }, React.createElement(FeedbackIcon)),
+
+      React.createElement('button', {
+        onClick: () => setAboutOpen(true), title: 'About SD Studio', 'aria-label': 'About SD Studio',
+        style: { width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${d.borderLight}`, borderRadius: t.radius.full, cursor: 'pointer', background: 'none', color: d.textMuted, padding: 0 },
+      }, React.createElement(InfoIcon)),
+
+      React.createElement(MenuButton, { label: 'Help', buttonContent: '?' },
+        React.createElement('div', { style: { fontSize: t.fontSize.sm, color: d.textMuted, padding: '4px 6px' } }, 'Help & documentation — coming soon'),
+      ),
+      React.createElement(MenuButton, { label: 'Settings', buttonContent: React.createElement(GearIcon) },
+        React.createElement(SettingsPanel),
+      ),
+
+      isAdmin && React.createElement('button', {
+        onClick: () => setAdminOpen(true), title: 'Admin panel',
         style: {
-          display: 'block', width: '100%', textAlign: 'left', marginTop: t.space.xs, padding: '6px',
-          background: 'none', border: 'none', borderTop: `1px solid ${d.border}`,
-          color: d.danger, fontSize: t.fontSize.sm, cursor: 'pointer',
+          padding: '7px 14px', minHeight: '36px', background: adminOpen ? d.accent + '14' : 'none',
+          color: adminOpen ? d.accent : d.textMuted, border: `1px solid ${adminOpen ? d.accent : d.border}`,
+          borderRadius: t.radius.md, cursor: 'pointer', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, whiteSpace: 'nowrap', flexShrink: 0,
         },
-      }, 'Sign out'),
+      }, 'Admin'),
+
+      onSignOut && React.createElement('button', {
+        onClick: onSignOut, title: 'Sign out',
+        style: {
+          padding: '7px 14px', minHeight: '36px', background: 'none', color: d.textMuted,
+          border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer',
+          fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, whiteSpace: 'nowrap', flexShrink: 0,
+        },
+      }, 'Sign Out'),
     ),
+
+    React.createElement(FeedbackModal, { isOpen: feedbackOpen, onClose: () => setFeedbackOpen(false), userId, userEmail }),
+    React.createElement(AboutModal, { isOpen: aboutOpen, onClose: () => setAboutOpen(false) }),
+    isAdmin && adminOpen && React.createElement(AdminPanel, { onClose: () => setAdminOpen(false) }),
   );
 }

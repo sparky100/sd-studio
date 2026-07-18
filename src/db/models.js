@@ -239,3 +239,61 @@ export async function updateScenario(id, updates) {
 export async function deleteScenario(id) {
   return supabase.from('sd_scenarios').delete().eq('id', id);
 }
+
+// ── Platform roles ────────────────────────────────────────────────────────────
+// See docs/decisions/ADR-012-platform-roles-and-feedback.md. profiles.role is
+// the sole source of platform role (admin vs. user) — separate from model-
+// level owner/editor/viewer access in sd_model_collaborators. Every existing
+// and new auth user gets a profiles row (migration backfill + signup
+// trigger), so this lookup should never legitimately come back empty.
+
+export function normalizeProfileRole(role) {
+  return role === 'admin' ? 'admin' : 'user';
+}
+
+export async function getProfile(userId) {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('id, role')
+    .eq('id', userId)
+    .single();
+  if (error || !data) return { data: null, error, isAdmin: false };
+  return { data, error: null, isAdmin: normalizeProfileRole(data.role) === 'admin' };
+}
+
+// ── Feedback ──────────────────────────────────────────────────────────────────
+// In-app feedback submission. Users can only insert their own rows (RLS);
+// reading/triaging is restricted to admins via sd_is_platform_admin().
+
+export async function submitFeedback({ category, message, userId, accountEmail, replyEmail, appVersion, pageContext }) {
+  return supabase
+    .from('sd_feedback')
+    .insert({
+      category, message,
+      user_id: userId,
+      account_email: accountEmail || null,
+      reply_email: replyEmail?.trim() || null,
+      app_version: appVersion || null,
+      page_context: pageContext || null,
+    })
+    .select()
+    .single();
+}
+
+// Admin-only — returns empty (not an error) for non-admins, since RLS simply
+// filters the rows rather than rejecting the query.
+export async function getFeedback() {
+  return supabase
+    .from('sd_feedback')
+    .select('id, created_at, category, message, account_email, reply_email, status, app_version, page_context')
+    .order('created_at', { ascending: false });
+}
+
+export async function updateFeedbackStatus(id, status) {
+  return supabase
+    .from('sd_feedback')
+    .update({ status })
+    .eq('id', id)
+    .select()
+    .single();
+}
