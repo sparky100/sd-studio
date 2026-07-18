@@ -97,8 +97,8 @@ export const referenceModels = [
     ],
     constants: [
       { id: 'desired_inventory', name: 'desired_inventory', units: 'units', value: 100 },
-      { id: 'adjustment_time', name: 'adjustment_time', units: 'weeks', value: 8 },
-      { id: 'delivery_delay', name: 'delivery_delay', units: 'weeks', value: 5 },
+      { id: 'adjustment_time', name: 'adjustment_time', units: 'week', value: 8 },
+      { id: 'delivery_delay', name: 'delivery_delay', units: 'week', value: 5 },
     ],
     tableFunctions: [], causalLinks: [], goals: [],
     graph: { nodes: {}, edges: [] },

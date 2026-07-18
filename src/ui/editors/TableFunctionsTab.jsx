@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import SplitPanel from './SplitPanel.jsx';
+import TableCurveEditor from './TableCurveEditor.jsx';
 import t from '../shared/tokens.js';
 
 let idCounter = 0;
@@ -7,6 +8,7 @@ function uid() { return `tf_${Date.now()}_${idCounter++}`; }
 
 export default function TableFunctionsTab({ model, onChange }) {
   const [selectedId, setSelectedId] = useState(null);
+  const [view, setView] = useState('table'); // 'table' | 'curve'
   const tableFunctions = model.tableFunctions || [];
   const allVars = [...(model.stocks||[]), ...(model.flows||[]), ...(model.auxiliaries||[]), ...(model.constants||[])];
   const selected = tableFunctions.find(tf => tf.id === selectedId);
@@ -97,7 +99,24 @@ export default function TableFunctionsTab({ model, onChange }) {
         ),
       ),
       !isXMonotone(selected.xyData) && React.createElement('p', { style: { color: t.danger, fontSize: t.fontSize.xs, marginBottom: t.space.sm } }, 'X values must be strictly increasing.'),
-      React.createElement('table', { style: { width: '100%', borderCollapse: 'collapse', marginBottom: t.space.sm } },
+
+      React.createElement('div', { style: { display: 'flex', gap: '2px', marginBottom: t.space.sm } },
+        ...['table', 'curve'].map(v => React.createElement('button', {
+          key: v, onClick: () => setView(v),
+          style: {
+            padding: '4px 12px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md,
+            background: view === v ? t.navy : 'none', color: view === v ? t.white : '#666',
+            cursor: 'pointer', fontSize: t.fontSize.xs, textTransform: 'capitalize',
+          },
+        }, v)),
+      ),
+
+      view === 'curve' && React.createElement(TableCurveEditor, {
+        xyData: selected.xyData || [], interpolation: selected.interpolation,
+        onChange: xyData => update(selected.id, { xyData }),
+      }),
+
+      view === 'table' && React.createElement('table', { style: { width: '100%', borderCollapse: 'collapse', marginBottom: t.space.sm } },
         React.createElement('thead', null,
           React.createElement('tr', null,
             React.createElement('th', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, textAlign: 'left', padding: '4px', borderBottom: `1px solid ${t.surface.border}` } }, 'X'),
@@ -126,7 +145,7 @@ export default function TableFunctionsTab({ model, onChange }) {
           ),
         ),
       ),
-      React.createElement('button', {
+      view === 'table' && React.createElement('button', {
         onClick: addRow,
         style: { fontSize: t.fontSize.sm, color: t.navy, background: 'none', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, padding: '4px 10px', cursor: 'pointer' },
       }, '+ Add row'),

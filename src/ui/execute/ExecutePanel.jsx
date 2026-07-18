@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { useSimulation } from './useSimulation.js';
 import ValidationPanel from '../shared/ValidationPanel.jsx';
+import ResultsTable from './ResultsTable.jsx';
 import { createRun } from '../../db/models.js';
 import t from '../shared/tokens.js';
 
@@ -9,32 +10,56 @@ const ENGINE_VERSION = typeof import.meta !== 'undefined' && import.meta.env
   ? (import.meta.env.VITE_ENGINE_VERSION || '0.1.0')
   : '0.1.0';
 
+function findVar(id, model) {
+  const all = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || [])];
+  return all.find(v => v.id === id);
+}
+
 function lineStyle(id, model) {
   if ((model.stocks || []).find(s => s.id === id)) return { strokeWidth: 2, strokeDasharray: undefined };
   if ((model.flows || []).find(f => f.id === id)) return { strokeWidth: 1.5, strokeDasharray: '5 3' };
   return { strokeWidth: 1.5, strokeDasharray: '2 2' };
 }
 
-function buildChartData(result) {
+// Subscripted (array) outputs record one value-per-element per time step
+// (see docs/decisions/ADR-004-subscripts.md) — expand each into its own
+// chart series "Var[Element]" rather than the single "Var" series a scalar
+// output gets.
+function expandSeries(result, model) {
+  if (!result) return [];
+  const ranges = Object.fromEntries((model.subscriptRanges || []).map(r => [r.id, r]));
+  const series = [];
+  for (const id of Object.keys(result.timeSeries)) {
+    const v = findVar(id, model);
+    if (v?.subscript && ranges[v.subscript]) {
+      for (const element of ranges[v.subscript].elements) {
+        series.push({ key: `${id}::${element}`, id, element, label: `${v.name}[${element}]` });
+      }
+    } else {
+      series.push({ key: id, id, element: null, label: v?.name || id });
+    }
+  }
+  return series;
+}
+
+function buildChartData(result, seriesList) {
   if (!result || !result.timeAxis) return [];
   return result.timeAxis.map((t, i) => {
     const row = { time: Math.round(t * 1000) / 1000 };
-    for (const [id, vals] of Object.entries(result.timeSeries)) {
-      row[id] = typeof vals[i] === 'number' ? Math.round(vals[i] * 10000) / 10000 : null;
+    for (const s of seriesList) {
+      const raw = result.timeSeries[s.id][i];
+      const v = s.element !== null ? raw?.[s.element] : raw;
+      row[s.key] = typeof v === 'number' ? Math.round(v * 10000) / 10000 : null;
     }
     return row;
   });
 }
 
-function getVariableName(id, model) {
-  const all = [...(model.stocks||[]), ...(model.flows||[]), ...(model.auxiliaries||[])];
-  return all.find(v => v.id === id)?.name || id;
-}
-
-export default function ExecutePanel({ model, validationErrors = [], userId }) {
+export default function ExecutePanel({ model, validationErrors = [], userId, onResult }) {
   const { run, cancel, status, result, error } = useSimulation();
   const [resolvedSeed, setResolvedSeed] = useState(null);
   const [snapshotRef, setSnapshotRef] = useState(null);
+  const [view, setView] = useState('chart'); // 'chart' | 'table'
 
   async function handleRun() {
     const ed = model.experimentDefaults || {};
@@ -58,6 +83,11 @@ export default function ExecutePanel({ model, validationErrors = [], userId }) {
 
     run(snapshot, config);
   }
+
+  // Surface the latest completed result to the parent (e.g. for AI Insights).
+  React.useEffect(() => {
+    if (status === 'complete' && result) onResult?.(result);
+  }, [status]);
 
   // Write run record when complete
   React.useEffect(() => {
@@ -89,9 +119,9 @@ export default function ExecutePanel({ model, validationErrors = [], userId }) {
     }
   }, [status]);
 
-  const chartData = buildChartData(result);
-  const outputIds = result ? Object.keys(result.timeSeries) : [];
-  const hasData = chartData.length > 0 && outputIds.length > 0;
+  const seriesList = expandSeries(result, model);
+  const chartData = buildChartData(result, seriesList);
+  const hasData = chartData.length > 0 && seriesList.length > 0;
 
   return React.createElement('div', { style: { padding: t.space.lg, fontFamily: t.fontFamily } },
     // Controls
@@ -109,6 +139,16 @@ export default function ExecutePanel({ model, validationErrors = [], userId }) {
       }, status === 'running' ? '⏹ Running…' : '▶ Run'),
       React.createElement(ValidationPanel, { errors: validationErrors, warnings: [], compact: true }),
       resolvedSeed !== null && React.createElement('span', { style: { fontSize: t.fontSize.xs, color: '#888' } }, `Seed: ${resolvedSeed}`),
+      status === 'complete' && hasData && React.createElement('div', { style: { display: 'flex', gap: '2px', marginLeft: 'auto' } },
+        ...['chart', 'table'].map(v => React.createElement('button', {
+          key: v, onClick: () => setView(v),
+          style: {
+            padding: '4px 12px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md,
+            background: view === v ? t.navy : 'none', color: view === v ? t.white : '#666',
+            cursor: 'pointer', fontSize: t.fontSize.xs, textTransform: 'capitalize',
+          },
+        }, v)),
+      ),
     ),
 
     // Error banner
@@ -116,31 +156,33 @@ export default function ExecutePanel({ model, validationErrors = [], userId }) {
       role: 'alert', style: { background: '#FDEDEC', border: `1px solid ${t.danger}`, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.lg, fontSize: t.fontSize.sm, color: t.danger },
     }, `Simulation error: ${error}`),
 
-    // Chart
+    // Chart / Table
     status === 'complete' && React.createElement('div', null,
       !hasData
         ? React.createElement('p', { style: { color: '#999', fontSize: t.fontSize.sm } },
           'No output variables declared. Go to Experiment tab and declare at least one output.')
-        : React.createElement(ResponsiveContainer, { width: '100%', height: 320 },
-          React.createElement(LineChart, { data: chartData, margin: { top: 5, right: 20, bottom: 5, left: 0 } },
-            React.createElement(CartesianGrid, { strokeDasharray: '3 3', stroke: '#eee' }),
-            React.createElement(XAxis, { dataKey: 'time', tick: { fontSize: 11 }, label: { value: 'Time', position: 'insideBottomRight', offset: -5, fontSize: 11 } }),
-            React.createElement(YAxis, { tick: { fontSize: 11 } }),
-            React.createElement(Tooltip, { contentStyle: { fontSize: '12px' } }),
-            React.createElement(Legend, { wrapperStyle: { fontSize: '12px' } }),
-            ...outputIds.map((id, i) => {
-              const style = lineStyle(id, model);
-              return React.createElement(Line, {
-                key: id, type: 'monotone', dataKey: id,
-                name: getVariableName(id, model),
-                stroke: t.chartColors[i % t.chartColors.length],
-                strokeWidth: style.strokeWidth,
-                strokeDasharray: style.strokeDasharray,
-                dot: false,
-              });
-            }),
-          ),
-        ),
+        : view === 'chart'
+          ? React.createElement(ResponsiveContainer, { width: '100%', height: 320 },
+            React.createElement(LineChart, { data: chartData, margin: { top: 5, right: 20, bottom: 5, left: 0 } },
+              React.createElement(CartesianGrid, { strokeDasharray: '3 3', stroke: '#eee' }),
+              React.createElement(XAxis, { dataKey: 'time', tick: { fontSize: 11 }, label: { value: 'Time', position: 'insideBottomRight', offset: -5, fontSize: 11 } }),
+              React.createElement(YAxis, { tick: { fontSize: 11 } }),
+              React.createElement(Tooltip, { contentStyle: { fontSize: '12px' } }),
+              React.createElement(Legend, { wrapperStyle: { fontSize: '12px' } }),
+              ...seriesList.map((s, i) => {
+                const style = lineStyle(s.id, model);
+                return React.createElement(Line, {
+                  key: s.key, type: 'monotone', dataKey: s.key,
+                  name: s.label,
+                  stroke: t.chartColors[i % t.chartColors.length],
+                  strokeWidth: style.strokeWidth,
+                  strokeDasharray: style.strokeDasharray,
+                  dot: false,
+                });
+              }),
+            ),
+          )
+          : React.createElement(ResultsTable, { result, model }),
       result && React.createElement('p', { style: { fontSize: t.fontSize.xs, color: '#999', marginTop: t.space.sm } },
         `${result.meta?.integrationMethod?.toUpperCase()} · DT=${result.meta?.dt} · ${result.meta?.stepsRecorded} steps · Seed: ${result.meta?.seed} · ${result.meta?.wallClockMs}ms`),
     ),

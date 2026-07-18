@@ -1,6 +1,16 @@
 // Euler and RK4 integration loops.
 // Evaluates auxiliaries in topological dependency order, then flows, then stocks.
 // Returns a complete ResultObject.
+//
+// Subscripted (array) variables — see docs/decisions/ADR-004-subscripts.md.
+// A subscripted stock/flow/auxiliary/constant is evaluated once per element of
+// its subscript range, using the SAME equation text for every element
+// ("apply-to-all"). Within that per-element evaluation, a bare (unbracketed)
+// reference to another variable of the SAME range resolves to that variable's
+// value at the current element; Var[Element] always resolves to one specific
+// element regardless of context. Dependency tracking (topologicalSort) stays
+// at the whole-variable level, not per-element — deliberately out of scope
+// for this MVP (see ADR-004).
 
 import { evaluateEquation, getReferencedVariables, parseEquation, getDelayTimeConstants } from './equations.js';
 import { createDelay } from './delays.js';
@@ -95,11 +105,29 @@ export function runModel(model, config) {
     auxiliaries = [],
     constants = [],
     tableFunctions = [],
+    subscriptRanges = [],
   } = model;
 
-  // ── Build name→value map for constants ──────────────────────────────────────
-  const constValues = {};
-  for (const c of constants) constValues[c.name] = Number(c.value ?? 0);
+  // ── Subscript ranges ──────────────────────────────────────────────────────────
+  const rangeById = {};
+  for (const r of subscriptRanges) rangeById[r.id] = r;
+
+  const nameToSubscript = {};
+  for (const v of [...stocks, ...flows, ...auxiliaries, ...constants]) {
+    if (v.subscript) {
+      if (!rangeById[v.subscript]) throw new Error(`Variable '${v.name}': references unknown subscript range '${v.subscript}'.`);
+      nameToSubscript[v.name] = v.subscript;
+    }
+  }
+  const elementsOf = (rangeId) => rangeById[rangeId].elements;
+
+  // ── Build name→value map for constants (scalar vs. subscripted) ──────────────
+  const constValues = {};      // name → number
+  const constArrayValues = {}; // name → { element: number }
+  for (const c of constants) {
+    if (c.subscript) constArrayValues[c.name] = { ...(c.value || {}) };
+    else constValues[c.name] = Number(c.value ?? 0);
+  }
 
   // ── Build all variable name sets ─────────────────────────────────────────────
   const allVarNames = new Set([
@@ -154,7 +182,7 @@ export function runModel(model, config) {
 
   // ── Delays registry ───────────────────────────────────────────────────────────
   // Delays are discovered at runtime — we manage them per flow/auxiliary
-  // using a simple registry keyed by (variableId, callIndex)
+  // using a simple registry keyed by (variableId, [element,] callIndex)
   const delayStates = {}; // key → delay state
 
   function getOrCreateDelay(key, fnName, currentInput, T) {
@@ -167,12 +195,50 @@ export function runModel(model, config) {
     return delayStates[key].output();
   }
 
+  // ── Scope helpers ─────────────────────────────────────────────────────────────
+  // Base scope: TIME, scalar constants, and bare bindings for non-subscripted
+  // stocks only. Subscripted variables are never bound bare in the base scope —
+  // they're reached either via buildElementScope (same-range bare reference)
+  // or via scope.__arrays (Var[Element] bracket syntax, any range).
+  function buildScope(stockVals, t) {
+    const scope = { TIME: t, ...constValues };
+    for (const s of stocks) {
+      if (!s.subscript) scope[s.name] = stockVals[s.id] ?? 0;
+    }
+    return scope;
+  }
+
+  // Per-element scope for evaluating one element of a subscripted variable in
+  // `rangeId`: same-range array variables (from arraysSnapshot) are rebound
+  // bare to their value at `element`; everything else is unchanged.
+  function buildElementScope(baseScope, arraysSnapshot, rangeId, element) {
+    const scope = { ...baseScope };
+    for (const [name, arr] of Object.entries(arraysSnapshot)) {
+      if (nameToSubscript[name] === rangeId) scope[name] = arr[element] ?? 0;
+    }
+    return scope;
+  }
+
   // ── Initial stock values ──────────────────────────────────────────────────────
   const stockValues = {};
-  const initialScope = { TIME: 0, ...constValues };
-  for (const s of stocks) {
-    const v = evaluateEquation(stockASTs[s.id].initial, initialScope, null);
-    stockValues[s.id] = typeof v === 'number' ? v : 0;
+  {
+    const initialScope = { TIME: 0, ...constValues };
+    const initialArrays = { ...constArrayValues };
+    initialScope.__arrays = initialArrays;
+    for (const s of stocks) {
+      if (!s.subscript) {
+        const v = evaluateEquation(stockASTs[s.id].initial, initialScope, null);
+        stockValues[s.id] = typeof v === 'number' ? v : 0;
+      } else {
+        const out = {};
+        for (const element of elementsOf(s.subscript)) {
+          const elementScope = buildElementScope(initialScope, initialArrays, s.subscript, element);
+          const v = evaluateEquation(stockASTs[s.id].initial, elementScope, null);
+          out[element] = typeof v === 'number' ? v : 0;
+        }
+        stockValues[s.id] = out;
+      }
+    }
   }
 
   // ── Determine which variables to output ──────────────────────────────────────
@@ -189,32 +255,43 @@ export function runModel(model, config) {
   const timeAxis = [];
   const warnings = [];
 
-  // ── Helper: build scope from current state ────────────────────────────────────
-  function buildScope(stockVals, t) {
-    const scope = { TIME: t, ...constValues };
-    for (const s of stocks) scope[s.name] = stockVals[s.id] ?? 0;
-    return scope;
-  }
-
   // ── Helper: evaluate auxiliaries and flows, return all values ─────────────────
-  function evaluateAuxsAndFlows(stockVals, t, delayKeys) {
+  function evaluateAuxsAndFlows(stockVals, t) {
     const scope = buildScope(stockVals, t);
+    const arraysSnapshot = { ...constArrayValues };
+    for (const s of stocks) if (s.subscript) arraysSnapshot[s.name] = stockVals[s.id] || {};
+    scope.__arrays = arraysSnapshot;
     let delayIdx = 0;
 
     // Evaluate auxiliaries in topological order
     for (const auxId of auxOrder) {
       const aux = auxById[auxId];
       if (!aux) continue;
-      const result = evaluateEquation(auxASTs[auxId], scope, rng);
-      if (result && typeof result === 'object' && result.__delayRef) {
-        const key = `aux_${auxId}_${delayIdx++}`;
-        scope[aux.name] = getOrCreateDelay(key, result.fnName, result.args[0] ?? 0, result.args[1] ?? 1);
+      if (!aux.subscript) {
+        const result = evaluateEquation(auxASTs[auxId], scope, rng);
+        if (result && typeof result === 'object' && result.__delayRef) {
+          const key = `aux_${auxId}_${delayIdx++}`;
+          scope[aux.name] = getOrCreateDelay(key, result.fnName, result.args[0] ?? 0, result.args[1] ?? 1);
+        } else {
+          scope[aux.name] = typeof result === 'number' ? result : 0;
+        }
       } else {
-        scope[aux.name] = typeof result === 'number' ? result : 0;
+        const values = {};
+        for (const element of elementsOf(aux.subscript)) {
+          const elementScope = buildElementScope(scope, arraysSnapshot, aux.subscript, element);
+          const result = evaluateEquation(auxASTs[auxId], elementScope, rng);
+          if (result && typeof result === 'object' && result.__delayRef) {
+            const key = `aux_${auxId}_${element}_${delayIdx++}`;
+            values[element] = getOrCreateDelay(key, result.fnName, result.args[0] ?? 0, result.args[1] ?? 1);
+          } else {
+            values[element] = typeof result === 'number' ? result : 0;
+          }
+        }
+        arraysSnapshot[aux.name] = values;
       }
     }
 
-    // Table functions
+    // Table functions (scalar-only in this MVP — see ADR-004)
     for (const tf of tableFunctions) {
       const inputVarId = tf.inputVariableId;
       const inputVar = [...stocks, ...auxiliaries, ...constants, ...flows].find(v => v.id === inputVarId);
@@ -227,54 +304,113 @@ export function runModel(model, config) {
     // Evaluate flows
     const flowValues = {};
     for (const f of flows) {
-      const result = evaluateEquation(flowASTs[f.id], scope, rng);
-      if (result && typeof result === 'object' && result.__delayRef) {
-        const key = `flow_${f.id}_${delayIdx++}`;
-        flowValues[f.id] = getOrCreateDelay(key, result.fnName, result.args[0] ?? 0, result.args[1] ?? 1);
+      if (!f.subscript) {
+        const result = evaluateEquation(flowASTs[f.id], scope, rng);
+        if (result && typeof result === 'object' && result.__delayRef) {
+          const key = `flow_${f.id}_${delayIdx++}`;
+          flowValues[f.id] = getOrCreateDelay(key, result.fnName, result.args[0] ?? 0, result.args[1] ?? 1);
+        } else {
+          flowValues[f.id] = typeof result === 'number' ? result : 0;
+        }
+        scope[f.name] = flowValues[f.id];
       } else {
-        flowValues[f.id] = typeof result === 'number' ? result : 0;
+        const values = {};
+        for (const element of elementsOf(f.subscript)) {
+          const elementScope = buildElementScope(scope, arraysSnapshot, f.subscript, element);
+          const result = evaluateEquation(flowASTs[f.id], elementScope, rng);
+          if (result && typeof result === 'object' && result.__delayRef) {
+            const key = `flow_${f.id}_${element}_${delayIdx++}`;
+            values[element] = getOrCreateDelay(key, result.fnName, result.args[0] ?? 0, result.args[1] ?? 1);
+          } else {
+            values[element] = typeof result === 'number' ? result : 0;
+          }
+        }
+        flowValues[f.id] = values;
+        arraysSnapshot[f.name] = values;
       }
-      scope[f.name] = flowValues[f.id];
     }
 
-    return { scope, flowValues };
+    return { scope, flowValues, arraysSnapshot };
   }
 
   // ── Helper: compute net rate for each stock ───────────────────────────────────
   function computeNetRates(flowValues) {
     const rates = {};
-    for (const s of stocks) rates[s.id] = 0;
+    for (const s of stocks) {
+      if (!s.subscript) { rates[s.id] = 0; continue; }
+      const zero = {};
+      for (const e of elementsOf(s.subscript)) zero[e] = 0;
+      rates[s.id] = zero;
+    }
     for (const f of flows) {
-      const fv = flowValues[f.id] ?? 0;
-      if (f.destStockId && rates[f.destStockId] !== undefined) rates[f.destStockId] += fv;
-      if (f.sourceStockId && rates[f.sourceStockId] !== undefined) rates[f.sourceStockId] -= fv;
+      if (!f.subscript) {
+        const fv = flowValues[f.id] ?? 0;
+        if (f.destStockId && typeof rates[f.destStockId] === 'number') rates[f.destStockId] += fv;
+        if (f.sourceStockId && typeof rates[f.sourceStockId] === 'number') rates[f.sourceStockId] -= fv;
+      } else {
+        const fv = flowValues[f.id] || {};
+        if (f.destStockId && rates[f.destStockId] && typeof rates[f.destStockId] === 'object') {
+          for (const e of elementsOf(f.subscript)) rates[f.destStockId][e] += (fv[e] ?? 0);
+        }
+        if (f.sourceStockId && rates[f.sourceStockId] && typeof rates[f.sourceStockId] === 'object') {
+          for (const e of elementsOf(f.subscript)) rates[f.sourceStockId][e] -= (fv[e] ?? 0);
+        }
+      }
     }
     return rates;
+  }
+
+  // ── Helper: advance a stock value by scale*rate (scalar or per-element) ───────
+  function advance(stockVal, rate, scale, isArray) {
+    if (!isArray) return stockVal + scale * rate;
+    const out = {};
+    for (const e of Object.keys(stockVal)) out[e] = stockVal[e] + scale * (rate[e] ?? 0);
+    return out;
+  }
+
+  function rk4Combine(base, r1, r2, r3, r4, dt, isArray) {
+    if (!isArray) return base + (dt / 6) * (r1 + 2 * r2 + 2 * r3 + r4);
+    const out = {};
+    for (const e of Object.keys(base)) {
+      out[e] = base[e] + (dt / 6) * (r1[e] + 2 * r2[e] + 2 * r3[e] + r4[e]);
+    }
+    return out;
   }
 
   // ── Helper: apply nonNegative clamp ──────────────────────────────────────────
   function applyClamps(vals) {
     for (const s of stocks) {
-      if (s.nonNegative && vals[s.id] < 0) {
-        vals[s.id] = 0;
-        if (!warnings.includes(`Stock '${s.name}' clamped at zero`)) {
-          warnings.push(`Stock '${s.name}' clamped at zero (nonNegative)`);
+      if (!s.nonNegative) continue;
+      if (!s.subscript) {
+        if (vals[s.id] < 0) {
+          vals[s.id] = 0;
+          if (!warnings.includes(`Stock '${s.name}' clamped at zero`)) {
+            warnings.push(`Stock '${s.name}' clamped at zero (nonNegative)`);
+          }
+        }
+      } else {
+        for (const e of elementsOf(s.subscript)) {
+          if (vals[s.id][e] < 0) {
+            vals[s.id][e] = 0;
+            const msg = `Stock '${s.name}[${e}]' clamped at zero`;
+            if (!warnings.includes(msg)) warnings.push(`${msg} (nonNegative)`);
+          }
         }
       }
     }
   }
 
   // ── Helper: collect output snapshot ──────────────────────────────────────────
-  function collectSnapshot(stockVals, flowVals, auxScope, t) {
+  function collectSnapshot(stockVals, flowVals, auxScope, arraysSnapshot, t) {
     if (t < warmupPeriod - dt * 0.001) return;
     timeAxis.push(t);
     for (const id of outputSet) {
       const s = stocks.find(x => x.id === id);
-      if (s) { timeSeries[id].push(stockVals[s.id] ?? 0); continue; }
+      if (s) { timeSeries[id].push(s.subscript ? { ...stockVals[s.id] } : (stockVals[s.id] ?? 0)); continue; }
       const f = flows.find(x => x.id === id);
-      if (f) { timeSeries[id].push(flowVals[f.id] ?? 0); continue; }
+      if (f) { timeSeries[id].push(f.subscript ? { ...(flowVals[f.id] || {}) } : (flowVals[f.id] ?? 0)); continue; }
       const a = auxiliaries.find(x => x.id === id);
-      if (a) { timeSeries[id].push(auxScope[a.name] ?? 0); continue; }
+      if (a) { timeSeries[id].push(a.subscript ? { ...(arraysSnapshot[a.name] || {}) } : (auxScope[a.name] ?? 0)); continue; }
       timeSeries[id].push(0);
     }
   }
@@ -286,39 +422,37 @@ export function runModel(model, config) {
 
   if (integrationMethod === 'rk4') {
     for (let step = 0; step <= nSteps; step++) {
-      const { scope: sc, flowValues: fv } = evaluateAuxsAndFlows(stockValues, t, {});
-      collectSnapshot(stockValues, fv, sc, t);
+      const { scope: sc, flowValues: fv, arraysSnapshot: as0 } = evaluateAuxsAndFlows(stockValues, t);
+      collectSnapshot(stockValues, fv, sc, as0, t);
 
       if (step === nSteps) break;
 
       // RK4 on stocks
-      const k = [null, null, null, null]; // k1..k4 per stock
-
       // k1
-      const { flowValues: fv1 } = evaluateAuxsAndFlows(stockValues, t, {});
+      const { flowValues: fv1 } = evaluateAuxsAndFlows(stockValues, t);
       const r1 = computeNetRates(fv1);
 
       // k2
       const sv2 = {};
-      for (const s of stocks) sv2[s.id] = stockValues[s.id] + (dt / 2) * r1[s.id];
-      const { flowValues: fv2 } = evaluateAuxsAndFlows(sv2, t + dt / 2, {});
+      for (const s of stocks) sv2[s.id] = advance(stockValues[s.id], r1[s.id], dt / 2, !!s.subscript);
+      const { flowValues: fv2 } = evaluateAuxsAndFlows(sv2, t + dt / 2);
       const r2 = computeNetRates(fv2);
 
       // k3
       const sv3 = {};
-      for (const s of stocks) sv3[s.id] = stockValues[s.id] + (dt / 2) * r2[s.id];
-      const { flowValues: fv3 } = evaluateAuxsAndFlows(sv3, t + dt / 2, {});
+      for (const s of stocks) sv3[s.id] = advance(stockValues[s.id], r2[s.id], dt / 2, !!s.subscript);
+      const { flowValues: fv3 } = evaluateAuxsAndFlows(sv3, t + dt / 2);
       const r3 = computeNetRates(fv3);
 
       // k4
       const sv4 = {};
-      for (const s of stocks) sv4[s.id] = stockValues[s.id] + dt * r3[s.id];
-      const { flowValues: fv4 } = evaluateAuxsAndFlows(sv4, t + dt, {});
+      for (const s of stocks) sv4[s.id] = advance(stockValues[s.id], r3[s.id], dt, !!s.subscript);
+      const { flowValues: fv4 } = evaluateAuxsAndFlows(sv4, t + dt);
       const r4 = computeNetRates(fv4);
 
       // Update stocks
       for (const s of stocks) {
-        stockValues[s.id] += (dt / 6) * (r1[s.id] + 2 * r2[s.id] + 2 * r3[s.id] + r4[s.id]);
+        stockValues[s.id] = rk4Combine(stockValues[s.id], r1[s.id], r2[s.id], r3[s.id], r4[s.id], dt, !!s.subscript);
       }
       applyClamps(stockValues);
 
@@ -330,13 +464,13 @@ export function runModel(model, config) {
   } else {
     // Euler
     for (let step = 0; step <= nSteps; step++) {
-      const { scope: sc, flowValues: fv } = evaluateAuxsAndFlows(stockValues, t, {});
-      collectSnapshot(stockValues, fv, sc, t);
+      const { scope: sc, flowValues: fv, arraysSnapshot: as0 } = evaluateAuxsAndFlows(stockValues, t);
+      collectSnapshot(stockValues, fv, sc, as0, t);
 
       if (step === nSteps) break;
 
       const rates = computeNetRates(fv);
-      for (const s of stocks) stockValues[s.id] += dt * rates[s.id];
+      for (const s of stocks) stockValues[s.id] = advance(stockValues[s.id], rates[s.id], dt, !!s.subscript);
       applyClamps(stockValues);
 
       for (const ds of Object.values(delayStates)) ds.step(dt);
@@ -349,7 +483,7 @@ export function runModel(model, config) {
 
   // ── Final state ───────────────────────────────────────────────────────────────
   const finalState = {};
-  for (const s of stocks) finalState[s.id] = stockValues[s.id];
+  for (const s of stocks) finalState[s.id] = s.subscript ? { ...stockValues[s.id] } : stockValues[s.id];
 
   return {
     timeSeries,

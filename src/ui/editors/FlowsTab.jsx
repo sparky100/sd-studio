@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import SplitPanel from './SplitPanel.jsx';
 import EquationEditor from '../shared/EquationEditor.jsx';
+import SubscriptSelector from './SubscriptSelector.jsx';
+import SectorSelector from './SectorSelector.jsx';
 import { getVariableNames } from './variableNames.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -72,6 +74,8 @@ export default function FlowsTab({ model, onChange }) {
           'Allow negative values (flow can reverse)',
         ),
       ),
+      React.createElement(SubscriptSelector, { model, value: selected.subscript, onChange: v => update(selected.id, { subscript: v }) }),
+      React.createElement(SectorSelector, { model, value: selected.sectorId, onChange: v => update(selected.id, { sectorId: v }) }),
     ),
   );
 }

@@ -1,11 +1,14 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { getModel, updateModel } from '../db/models.js';
 import { validateModel } from '../engine/validator.js';
+import { modelJsonToXmile } from '../engine/xmile.js';
 import FormsEditor from './editors/FormsEditor.jsx';
 import VisualDesigner from './visual-designer/VisualDesigner.jsx';
 import AIDesigner from './ai-designer/AIDesigner.jsx';
-import ExecutePanel from './execute/ExecutePanel.jsx';
+import ExecuteShell from './execute/ExecuteShell.jsx';
 import HistoryPanel from './execute/HistoryPanel.jsx';
+import VersionHistoryPanel from './shared/VersionHistoryPanel.jsx';
+import CollaboratorsPanel from './shared/CollaboratorsPanel.jsx';
 import { useModelHistory } from './shared/useModelHistory.js';
 import TopBarActions from './shared/TopBarActions.jsx';
 import t from './shared/tokens.js';
@@ -36,6 +39,7 @@ export default function ModelDetail({ modelId, userId, userEmail, initialAuthori
   const [saving, setSaving]         = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [tempName, setTempName]     = useState('');
+  const [showShare, setShowShare]   = useState(false);
 
   const historyHook = useModelHistory(null);
 
@@ -74,6 +78,18 @@ export default function ModelDetail({ modelId, userId, userEmail, initialAuthori
     await updateModel(modelId, { model_json, name, description });
     setSavedModel(model);
     setSaving(false);
+  }
+
+  function handleExportXmile() {
+    if (!model) return;
+    const xml = modelJsonToXmile(model);
+    const blob = new Blob([xml], { type: 'application/xml' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(model.name || 'model').replace(/[^a-z0-9]+/gi, '_').toLowerCase()}.xmile`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   async function handleNameBlur() {
@@ -128,11 +144,11 @@ export default function ModelDetail({ modelId, userId, userEmail, initialAuthori
 
       isDirty && React.createElement('span', { title: 'Unsaved changes', style: { width: '7px', height: '7px', borderRadius: '50%', background: d.warning, flexShrink: 0 } }),
 
-      // Top-level view tabs (Overview / Design / Run / Results / Access style)
+      // Top-level view tabs (Overview / Design / Run / Results / Versions / Access style)
       React.createElement('div', { style: { display: 'flex', marginLeft: 'auto', borderBottom: 'none', height: '100%', alignItems: 'flex-end' } },
-        ...['model', 'execute', 'history'].map(view =>
+        ...['model', 'execute', 'history', 'versions'].map(view =>
           React.createElement(TopTab, {
-            key: view, label: view === 'model' ? 'Design' : view === 'execute' ? 'Run' : 'Results',
+            key: view, label: view === 'model' ? 'Design' : view === 'execute' ? 'Run' : view === 'history' ? 'Results' : 'Versions',
             active: activeView === view, onClick: () => setActiveView(view),
           }),
         ),
@@ -149,6 +165,26 @@ export default function ModelDetail({ modelId, userId, userEmail, initialAuthori
           style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '3px 8px', cursor: historyHook.canRedo ? 'pointer' : 'default', opacity: historyHook.canRedo ? 1 : 0.3, fontSize: '13px', color: d.textMuted },
         }, '↪'),
       ),
+
+      // Share
+      React.createElement('button', {
+        onClick: () => setShowShare(true), title: 'Invite collaborators to this model',
+        style: {
+          padding: '5px 14px', background: 'none', color: d.textMuted,
+          border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer',
+          fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, whiteSpace: 'nowrap',
+        },
+      }, 'Share'),
+
+      // Export XMILE
+      React.createElement('button', {
+        onClick: handleExportXmile, title: 'Export this model as a standard XMILE file',
+        style: {
+          padding: '5px 14px', background: 'none', color: d.textMuted,
+          border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer',
+          fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, whiteSpace: 'nowrap',
+        },
+      }, 'Export XMILE'),
 
       // Save
       React.createElement('button', {
@@ -189,8 +225,11 @@ export default function ModelDetail({ modelId, userId, userEmail, initialAuthori
       activeView === 'model' && authoringMode === 'forms'  && React.createElement(FormsEditor, { model, onChange: handleModelChange }),
       activeView === 'model' && authoringMode === 'visual' && React.createElement(VisualDesigner, { model, onChange: handleModelChange }),
       activeView === 'model' && authoringMode === 'ai'     && React.createElement(AIDesigner, { model, onChange: handleModelChange, userId }),
-      activeView === 'execute' && React.createElement(ExecutePanel, { model, validationErrors, userId }),
+      activeView === 'execute' && React.createElement(ExecuteShell, { model, modelId, validationErrors, userId, onChange: handleModelChange }),
       activeView === 'history' && React.createElement(HistoryPanel, { modelId, model }),
+      activeView === 'versions' && React.createElement(VersionHistoryPanel, { modelId, userId, model, onRestore: handleModelChange }),
     ),
+
+    showShare && React.createElement(CollaboratorsPanel, { modelId, userId, onClose: () => setShowShare(false) }),
   );
 }

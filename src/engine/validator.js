@@ -3,6 +3,7 @@
 
 import { parseEquation, getReferencedVariables, getDelayTimeConstants } from './equations.js';
 import { topologicalSort } from './integrator.js';
+import { parseUnitString, formatUnit, inferUnits } from './units.js';
 
 export function validateModel(modelJson) {
   const errors = [];
@@ -19,7 +20,14 @@ export function validateModel(modelJson) {
     constants = [],
     tableFunctions = [],
     experimentDefaults = {},
+    subscriptRanges = [],
   } = modelJson;
+
+  const rangeById = Object.fromEntries(subscriptRanges.map(r => [r.id, r]));
+  const varsByName = {};
+  for (const v of [...stocks, ...flows, ...auxiliaries, ...constants]) {
+    varsByName[v.name] = { subscript: v.subscript || null };
+  }
 
   // Build complete variable name sets
   const stockIds   = new Set(stocks.map(s => s.id));
@@ -105,6 +113,114 @@ export function validateModel(modelJson) {
   if (experimentDefaults.dt !== undefined && experimentDefaults.dt !== null) {
     if (Number(experimentDefaults.dt) <= 0) {
       errors.push('Experiment: DT must be positive.');
+    }
+  }
+
+  // ── E7-E11: Subscript/array checks ────────────────────────────────────────────
+  // A subscripted variable's equation is evaluated once per element, using the
+  // same equation text for every element (see ADR-004). Within that equation:
+  //  - a bare (unbracketed) reference to another variable of the SAME range is
+  //    valid (elementwise)
+  //  - Var[Element] is valid anywhere, for any range, and must name a real element
+  //  - a bare reference to a variable of a DIFFERENT range, or to a subscripted
+  //    variable from a non-subscripted (scalar) equation, is not allowed —
+  //    it must be indexed explicitly
+  for (const v of [...stocks, ...flows, ...auxiliaries, ...constants]) {
+    if (v.subscript && !rangeById[v.subscript]) {
+      const kind = stocks.includes(v) ? 'Stock' : flows.includes(v) ? 'Flow' : auxiliaries.includes(v) ? 'Auxiliary' : 'Constant';
+      errors.push(`${kind} '${v.name}': references unknown subscript range '${v.subscript}'.`);
+    }
+  }
+
+  for (const f of flows) {
+    if (!f.subscript) continue;
+    for (const stockId of [f.sourceStockId, f.destStockId]) {
+      if (!stockId) continue;
+      const s = stocks.find(x => x.id === stockId);
+      if (s && s.subscript !== f.subscript) {
+        errors.push(`Flow '${f.name}' (subscripted by '${rangeById[f.subscript]?.name ?? f.subscript}') connects to stock '${s.name}', which does not share the same subscript range.`);
+      }
+    }
+  }
+
+  function checkEquationSubscripts(ast, ownerName, ownerRange) {
+    function walk(node) {
+      if (!node) return;
+      if (node.type === 'IndexedVar') {
+        const target = varsByName[node.name];
+        const targetRange = target?.subscript ? rangeById[target.subscript] : null;
+        if (targetRange && !targetRange.elements.includes(node.index)) {
+          errors.push(`'${ownerName}': '${node.name}[${node.index}]' — '${node.index}' is not an element of subscript range '${targetRange.name}'.`);
+        }
+      }
+      if (node.type === 'Var') {
+        const target = varsByName[node.name];
+        if (target?.subscript && target.subscript !== ownerRange) {
+          errors.push(`'${ownerName}': '${node.name}' is subscripted and must be referenced as '${node.name}[Element]', not used bare, in this equation.`);
+        }
+      }
+      if (node.left) walk(node.left);
+      if (node.right) walk(node.right);
+      if (node.operand) walk(node.operand);
+      if (node.args) node.args.forEach(walk);
+    }
+    walk(ast);
+  }
+
+  for (const s of stocks) if (parsedStockInitials[s.id]) checkEquationSubscripts(parsedStockInitials[s.id], s.name, s.subscript || null);
+  for (const f of flows) if (parsedFlows[f.id]) checkEquationSubscripts(parsedFlows[f.id], f.name, f.subscript || null);
+  for (const a of auxiliaries) if (parsedAuxs[a.id]) checkEquationSubscripts(parsedAuxs[a.id], a.name, a.subscript || null);
+
+  // E11: table functions are scalar-only in this MVP
+  for (const tf of tableFunctions) {
+    const inputVar = [...stocks, ...flows, ...auxiliaries, ...constants].find(v => v.id === tf.inputVariableId);
+    if (inputVar?.subscript) {
+      errors.push(`Table function '${tf.name}': input variable '${inputVar.name}' is subscripted — table functions do not yet support subscripted inputs.`);
+    }
+  }
+
+  // W5: duplicate elements within a subscript range
+  for (const r of subscriptRanges) {
+    const dupes = r.elements.filter((e, i) => r.elements.indexOf(e) !== i);
+    if (dupes.length > 0) warnings.push(`Subscript range '${r.name}': duplicate element name(s) ${[...new Set(dupes)].join(', ')}.`);
+  }
+
+  // W6: subscripted constant missing a value for one or more elements
+  for (const c of constants) {
+    if (!c.subscript) continue;
+    const range = rangeById[c.subscript];
+    if (!range) continue;
+    const missing = range.elements.filter(e => c.value?.[e] === undefined);
+    if (missing.length > 0) warnings.push(`Constant '${c.name}': no value set for element(s) ${missing.join(', ')} — defaults to 0.`);
+  }
+
+  // ── W7: Dimensional consistency (symbolic, not conversion — ADR-005) ─────────
+  // A second pass over the AST already produced by parseEquation() above —
+  // not a second equation grammar, see units.js. Warnings only; never blocks.
+  {
+    const unitScope = {};
+    for (const v of [...stocks, ...flows, ...auxiliaries, ...constants, ...tableFunctions]) {
+      unitScope[v.name] = parseUnitString(v.units ?? v.outputUnits);
+    }
+    function reportMismatches(ast, ownerLabel) {
+      if (!ast) return;
+      const { mismatches } = inferUnits(ast, unitScope);
+      for (const m of mismatches) {
+        warnings.push(`${ownerLabel}: equation combines incompatible units '${formatUnit(m.left)}' and '${formatUnit(m.right)}' via '${m.op}'.`);
+      }
+    }
+    for (const s of stocks) if (parsedStockInitials[s.id]) reportMismatches(parsedStockInitials[s.id], `Stock '${s.name}'`);
+    for (const f of flows) if (parsedFlows[f.id]) reportMismatches(parsedFlows[f.id], `Flow '${f.name}'`);
+    for (const a of auxiliaries) if (parsedAuxs[a.id]) reportMismatches(parsedAuxs[a.id], `Auxiliary '${a.name}'`);
+  }
+
+  // ── W8: Unknown sector reference (cosmetic only — never blocks) ──────────────
+  {
+    const sectorIds = new Set((modelJson.sectors || []).map(s => s.id));
+    for (const v of [...stocks, ...flows, ...auxiliaries, ...constants]) {
+      if (v.sectorId && !sectorIds.has(v.sectorId)) {
+        warnings.push(`'${v.name}': references a sector that no longer exists.`);
+      }
     }
   }
 

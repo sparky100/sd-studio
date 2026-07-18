@@ -32,6 +32,8 @@ export default function AIInsightsPanel({ model, result, sensitivityResults = nu
   const [errors, setErrors] = useState({});
   const [question, setQuestion] = useState('');
   const [qaHistory, setQaHistory] = useState([]);
+  const [compareA, setCompareA] = useState(0);
+  const [compareB, setCompareB] = useState(1);
 
   const loops = detectLoops(model);
   const hasLoops = loops.reinforcing.length + loops.balancing.length > 0;
@@ -95,10 +97,42 @@ export default function AIInsightsPanel({ model, result, sensitivityResults = nu
         ),
       ),
       activeTab === 'Sensitivity' && React.createElement('div', null,
-        !sensitivityResults && React.createElement('p', { style: { color: '#888', fontSize: t.fontSize.sm } }, 'Run a sensitivity analysis first.'),
+        !sensitivityResults
+          ? React.createElement('p', { style: { color: '#888', fontSize: t.fontSize.sm } }, 'Run a sensitivity analysis first.')
+          : React.createElement('div', null,
+            React.createElement('p', { style: { fontSize: t.fontSize.xs, color: '#888', marginBottom: t.space.sm } },
+              `Parameter: ${sensitivityResults.parameterName} · Range: ${sensitivityResults.min}–${sensitivityResults.max} · Output: ${sensitivityResults.outputName}`),
+            React.createElement('button', {
+              onClick: () => generate('Sensitivity', buildSensitivityPrompt(model, result, sensitivityResults), 500),
+              disabled: loading.Sensitivity,
+              style: { marginBottom: t.space.md, padding: '6px 14px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.sm },
+            }, loading.Sensitivity ? 'Analysing…' : texts.Sensitivity ? 'Regenerate' : 'Analyse Sensitivity'),
+            React.createElement(TextArea, { text: texts.Sensitivity, loading: loading.Sensitivity, error: errors.Sensitivity }),
+          ),
       ),
       activeTab === 'Compare' && React.createElement('div', null,
-        allRunResults.length < 2 && React.createElement('p', { style: { color: '#888', fontSize: t.fontSize.sm } }, 'Run at least two scenarios to compare.'),
+        allRunResults.length < 2
+          ? React.createElement('p', { style: { color: '#888', fontSize: t.fontSize.sm } }, 'Run at least two scenarios to compare.')
+          : React.createElement('div', null,
+            React.createElement('div', { style: { display: 'flex', gap: t.space.sm, marginBottom: t.space.md } },
+              React.createElement('select', {
+                value: compareA, onChange: e => setCompareA(Number(e.target.value)),
+                style: { padding: '5px 8px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.sm },
+              }, ...allRunResults.map((r, i) => React.createElement('option', { key: i, value: i }, r.run_label))),
+              React.createElement('span', { style: { alignSelf: 'center', color: '#888', fontSize: t.fontSize.sm } }, 'vs.'),
+              React.createElement('select', {
+                value: compareB, onChange: e => setCompareB(Number(e.target.value)),
+                style: { padding: '5px 8px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.sm },
+              }, ...allRunResults.map((r, i) => React.createElement('option', { key: i, value: i }, r.run_label))),
+            ),
+            React.createElement('button', {
+              onClick: () => generate('Compare', buildComparisonPrompt(model.name, allRunResults[compareA], allRunResults[compareB]), 500),
+              disabled: loading.Compare || compareA === compareB,
+              style: { marginBottom: t.space.md, padding: '6px 14px', border: `1px solid ${t.surface.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.sm },
+            }, loading.Compare ? 'Comparing…' : texts.Compare ? 'Regenerate' : 'Compare Runs'),
+            compareA === compareB && React.createElement('p', { style: { color: t.warning, fontSize: t.fontSize.xs, marginBottom: t.space.sm } }, 'Choose two different runs to compare.'),
+            React.createElement(TextArea, { text: texts.Compare, loading: loading.Compare, error: errors.Compare }),
+          ),
       ),
       activeTab === 'Ask' && React.createElement('div', null,
         ...qaHistory.map((item, i) => React.createElement('div', { key: i, style: { marginBottom: t.space.md } },

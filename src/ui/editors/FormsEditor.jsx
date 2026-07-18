@@ -4,6 +4,8 @@ import FlowsTab from './FlowsTab.jsx';
 import AuxiliariesTab from './AuxiliariesTab.jsx';
 import ConstantsTab from './ConstantsTab.jsx';
 import TableFunctionsTab from './TableFunctionsTab.jsx';
+import SubscriptsTab from './SubscriptsTab.jsx';
+import SectorsTab from './SectorsTab.jsx';
 import GoalsTab from './GoalsTab.jsx';
 import ExperimentTab from './ExperimentTab.jsx';
 import ValidationPanel from '../shared/ValidationPanel.jsx';
@@ -11,7 +13,7 @@ import { validateModel } from '../../engine/validator.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
-const TABS = ['Stocks', 'Flows', 'Auxiliaries', 'Constants', 'Table Functions', 'Goals', 'Experiment'];
+const TABS = ['Stocks', 'Flows', 'Auxiliaries', 'Constants', 'Table Functions', 'Subscripts', 'Sectors', 'Goals', 'Experiment'];
 
 export default function FormsEditor({ model, onChange }) {
   const { C: d } = useTheme();
@@ -25,6 +27,8 @@ export default function FormsEditor({ model, onChange }) {
       case 'Auxiliaries':    return React.createElement(AuxiliariesTab,    { model, onChange });
       case 'Constants':      return React.createElement(ConstantsTab,      { model, onChange });
       case 'Table Functions':return React.createElement(TableFunctionsTab, { model, onChange });
+      case 'Subscripts':     return React.createElement(SubscriptsTab,     { model, onChange });
+      case 'Sectors':        return React.createElement(SectorsTab,        { model, onChange });
       case 'Goals':          return React.createElement(GoalsTab,          { model, onChange });
       case 'Experiment':     return React.createElement(ExperimentTab,     { model, onChange, validationErrors: warnings });
       default: return null;

@@ -24,6 +24,9 @@ export default function AuxiliaryNode({ data, selected }) {
       value: data.name || 'Aux', placeholder: 'Aux', onCommit: data.onRename,
       style: { fontSize: '11px', fontWeight: 600, color: t.dark.text, lineHeight: 1.2, cursor: 'text' },
     }),
+    typeof data.scrubValue === 'number' && React.createElement('div', {
+      style: { marginTop: '2px', fontSize: '10px', fontWeight: 700, color: t.sdAux.text },
+    }, Math.round(data.scrubValue * 100) / 100),
     React.createElement(Handle, { type: 'source', position: Position.Right,  style: handleStyle }),
     React.createElement(Handle, { type: 'source', position: Position.Bottom, style: handleStyle }),
   );

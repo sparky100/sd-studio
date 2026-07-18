@@ -12,7 +12,8 @@
 const TT = {
   NUM: 'NUM', IDENT: 'IDENT',
   PLUS: '+', MINUS: '-', STAR: '*', SLASH: '/', CARET: '^',
-  LPAREN: '(', RPAREN: ')', COMMA: ',', EOF: 'EOF',
+  LPAREN: '(', RPAREN: ')', COMMA: ',',
+  LBRACKET: '[', RBRACKET: ']', EOF: 'EOF',
 };
 
 // ── Tokeniser ─────────────────────────────────────────────────────────────────
@@ -42,7 +43,7 @@ function tokenise(src) {
       continue;
     }
 
-    if ('+-*/^(),'.includes(c)) {
+    if ('+-*/^(),[]'.includes(c)) {
       tokens.push({ type: c, value: c });
       i++;
       continue;
@@ -148,10 +149,19 @@ function createParser(tokens, variableNames) {
         return { type: 'Call', name, args };
       }
 
-      // Variable or TIME
       if (name !== 'TIME' && !variableNames.has(name)) {
         throw new Error(`Unknown variable '${name}'`);
       }
+
+      // Indexed reference into a subscripted (array) variable: Var[Element]
+      if (peek().type === TT.LBRACKET) {
+        next(); // consume '['
+        const idxTok = expect(TT.IDENT);
+        expect(TT.RBRACKET);
+        return { type: 'IndexedVar', name, index: idxTok.value };
+      }
+
+      // Variable or TIME
       return { type: 'Var', name };
     }
 
@@ -211,6 +221,14 @@ function evalNode(node, scope, rng) {
       return Number(v);
     }
 
+    case 'IndexedVar': {
+      const arr = scope.__arrays?.[node.name];
+      if (arr === undefined) throw new Error(`'${node.name}' is not a subscripted variable`);
+      const v = arr[node.index];
+      if (v === undefined) throw new Error(`'${node.name}[${node.index}]' — no such element '${node.index}'`);
+      return Number(v);
+    }
+
     case 'Unary':
       return -evalNode(node.operand, scope, rng);
 
@@ -260,7 +278,7 @@ export function getReferencedVariables(ast) {
   const refs = new Set();
   function walk(node) {
     if (!node) return;
-    if (node.type === 'Var') refs.add(node.name);
+    if (node.type === 'Var' || node.type === 'IndexedVar') refs.add(node.name);
     if (node.left) walk(node.left);
     if (node.right) walk(node.right);
     if (node.operand) walk(node.operand);

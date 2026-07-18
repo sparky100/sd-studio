@@ -62,6 +62,55 @@ describe('validateModel', () => {
     expect(warnings.some(w => w.includes('no units'))).toBe(true);
   });
 
+  test('W7: equation adds two variables with different units → warning', () => {
+    const m = minimal();
+    m.auxiliaries.push(
+      { id: 'a1', name: 'A', units: 'people', equation: '10' },
+      { id: 'a2', name: 'B', units: 'month', equation: '5' },
+      { id: 'a3', name: 'C', units: 'people', equation: 'A + B' },
+    );
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => /incompatible units 'people' and 'month'/.test(w))).toBe(true);
+  });
+
+  test('W7: matching units added together → no warning', () => {
+    const m = minimal();
+    m.auxiliaries.push(
+      { id: 'a1', name: 'A', units: 'people', equation: '10' },
+      { id: 'a2', name: 'B', units: 'people', equation: '5' },
+      { id: 'a3', name: 'C', units: 'people', equation: 'A + B' },
+    );
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => /incompatible units/.test(w))).toBe(false);
+  });
+
+  test('W7: a variable with blank units never triggers a mismatch (unknown, not guessed)', () => {
+    const m = minimal();
+    m.auxiliaries.push(
+      { id: 'a1', name: 'A', units: 'people', equation: '10' },
+      { id: 'a2', name: 'B', units: '', equation: '5' },
+      { id: 'a3', name: 'C', units: '', equation: 'A + B' },
+    );
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => /incompatible units/.test(w))).toBe(false);
+  });
+
+  test('W8: a variable referencing a deleted sector → warning', () => {
+    const m = minimal();
+    m.sectors = [{ id: 'sec1', name: 'Production', color: '#3498DB' }];
+    m.stocks[0].sectorId = 'sec_gone';
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => /references a sector that no longer exists/.test(w))).toBe(true);
+  });
+
+  test('W8: a valid sector reference produces no warning', () => {
+    const m = minimal();
+    m.sectors = [{ id: 'sec1', name: 'Production', color: '#3498DB' }];
+    m.stocks[0].sectorId = 'sec1';
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => /sector/.test(w))).toBe(false);
+  });
+
   test('W4: stock with no flows → warning', () => {
     const m = minimal();
     m.stocks.push({ id: 's2', name: 'Isolated', units: 'units', initialEquation: '50', nonNegative: false });

@@ -5,14 +5,15 @@
 - **Sprints completed:** S0–S7 (full implementation)
 - **Engine benchmarks:** All 9 passing (BM-1 through BM-9)
 - **Professional Readiness Gate:** PASS (R1–R5 all satisfied)
-- **Test suite:** 110 tests, 0 failures
+- **Test suite:** 251 tests, 0 failures (as of Sprint S17)
 - **Build:** Production bundle builds successfully
 - **Reference models:** 5 canonical models — SIR, Bass, Predator-Prey, Inventory, Workforce
-- **Known limitations (v1.1 roadmap):**
+- **Known limitations (roadmap):**
   - Native .docx export (Vite/docx bundling incompatibility — HTML+print used instead)
   - Animated execution streaming (step-by-step progress UI deferred)
-  - Full S4 scenario comparison and sensitivity UI deferred
+  - Arrays/subscripts, real units-consistency checking, model version history, sub-model/sector organization not yet implemented (see Sprint S8)
   - WCAG 2.1 AA accessibility audit deferred
+  - The /shared/run/:id public-link flow is non-functional (no UI sets is_public)
 
 ---
 
@@ -141,3 +142,301 @@ R4 Professional Output: PASS (7-section HTML report, shared URL)
 R5 Modelling Scope Honesty: PASS (capability register accurate)
 
 **SD Studio v1.0 is ready for professional use.**
+
+---
+
+## Sprint S8 — Sensitivity, Scenarios, Results Export, XMILE Interchange
+**Date:** July 2026 | **Status:** ✅ Complete
+
+Follow-up to a functional gap analysis against established SD tools
+(Vensim, Stella, AnyLogic, Insight Maker, PowerSim). Closes the P0 gaps
+(sensitivity analysis and scenario comparison were unreachable dead code;
+results were chart-only) and the first P1 item (model interchange).
+
+### Deliverables
+- [x] src/engine/applyOverrides.js, src/engine/batchRun.js — shared
+      batch-run foundation (RUN_BATCH worker message, useBatchSimulation hook)
+- [x] src/ui/execute/SensitivityPanel.jsx — parameter sweep, overlay chart
+- [x] src/ui/execute/ScenarioPanel.jsx — named scenarios vs. baseline, wired to the existing sd_scenarios CRUD
+- [x] src/ui/execute/ResultsTable.jsx, src/reports/csvExport.js — data table + CSV download for any run
+- [x] src/ui/execute/ExecuteShell.jsx — Run/Sensitivity/Scenarios/AI Insights tabs; AIInsightsPanel's Sensitivity and Compare tabs now have real generate buttons instead of only placeholder text
+- [x] src/engine/xmile.js — XMILE import/export (scalar models only), ADR-003
+- [x] New dependency: fast-xml-parser
+- [x] Import/Export XMILE wired into ModelLibrary.jsx and ModelDetail.jsx
+- [x] docs/capability-register.md updated
+
+### Decisions
+1. Sensitivity and scenario runs share one batch-run engine/worker path
+   rather than duplicating worker-lifecycle code — see applyOverrides.js/batchRun.js.
+2. XMILE constants have no dedicated element (matching how every other SD
+   tool represents them); import classifies a bare-numeric-literal `<aux>`
+   as a Constant, anything else as an Auxiliary. See ADR-003.
+3. XMILE import fails loudly (specific error, no partial import) on
+   arrays/subscripts, macros, conveyors, and multi-module files rather than
+   silently dropping what it can't represent.
+
+### Known limitations carried forward
+- Model version history and sector/sub-model organization are not yet
+  implemented (next up).
+- The `/shared/run/:id` public-link flow remains non-functional (no UI sets
+  `is_public`) — intentionally out of scope for this sprint.
+
+---
+
+## Sprint S9 — Arrays / Subscripted Variables (Single Dimension)
+**Date:** July 2026 | **Status:** ✅ Complete
+
+The highest-risk item in the post-gap-analysis roadmap. Adds single-dimension
+subscripted stocks/flows/auxiliaries/constants ("apply-to-all" equations,
+same-range bare references, `Var[Element]` bracket indexing for everything
+else). See ADR-004 for the full scope-down rationale.
+
+### Deliverables
+- [x] ADR-004 — subscript representation, reference semantics, explicit
+      out-of-scope list (multi-dimension, per-element equation overrides,
+      per-element dependency tracking, subscripted table functions)
+- [x] src/engine/equations.js — `Var[Element]` grammar (`IndexedVar` AST
+      node), evaluator, `getReferencedVariables` support
+- [x] src/engine/integrator.js — generalized to evaluate subscripted
+      variables per-element via the *same* scalar RK4/Euler/delay code path;
+      no new numerical method
+- [x] src/engine/validator.js — E7–E11 (unknown range, flow/stock range
+      mismatch, bad element name, bare cross-context reference, subscripted
+      table-function input) + W5/W6 (duplicate elements, missing per-element
+      constant values)
+- [x] BM-10 — subscripted array vs. independent scalar stocks, added to the
+      benchmark register (docs/performance-envelope.md updated)
+- [x] src/ui/editors/SubscriptsTab.jsx — define subscript ranges
+- [x] src/ui/editors/SubscriptSelector.jsx — shared selector wired into
+      Stocks/Flows/Auxiliaries/Constants tabs; Constants tab gets a
+      per-element value editor when subscripted
+- [x] ExecutePanel/ResultsTable/csvExport — array outputs expand into
+      `Var[Element]` chart series / table columns / CSV columns
+      (src/reports/csvExport.js `expandOutputColumns` shared by both)
+- [x] Sensitivity/Scenario panels exclude subscripted variables from their
+      parameter and output pickers for now — sweeping/charting individual
+      array elements is not yet supported (scope-down, not a bug)
+
+### Decisions
+1. Per-element evaluation reuses the scalar integration code path in a loop,
+   rather than a second numerical implementation — BM-10 is the regression
+   guard proving equivalence, not a new tolerance to chase.
+2. Bare references are elementwise-valid only within the *same* subscript
+   range; every other cross-context reference must use `Var[Element]` and is
+   a validator error otherwise — no silent/ambiguous fallback.
+3. `applyOverrides()` (sensitivity/scenario foundation) explicitly skips
+   subscripted constants/stocks rather than corrupting their per-element
+   value map with a single scalar override.
+
+176 tests passing (23 new across equations/integrator/validator/UI), all 10
+engine benchmarks pass, production build succeeds.
+
+---
+
+## Sprint S10 — Units-Consistency Checking (Symbolic)
+**Date:** July 2026 | **Status:** ✅ Complete
+
+Adds real dimensional-analysis checking on top of the existing "did you fill
+in the units field" warning (W1) — see ADR-005. Symbolic equality only (no
+unit conversion), warnings not errors.
+
+### Deliverables
+- [x] ADR-005 — symbolic-only scope, warnings not errors, explicit
+      non-goal (no flow-vs-stock/time-unit derivation — schema has no
+      declared time-unit concept to check against)
+- [x] src/engine/units.js — unit-string mini-parser (symbol→exponent maps)
+      + `inferUnits()`, a second semantic pass over the same AST
+      `equations.js` already produces
+- [x] src/engine/validator.js — new W7: flags `+`/`-` and matching-arg
+      function calls (MAX/MIN/IF_THEN_ELSE/NORMAL/UNIFORM) combining
+      operands with different symbolic units
+- [x] Bare numeric literals (e.g. the `0` in `MAX(0, rate)`, the ubiquitous
+      "clamp non-negative" idiom) are exempt from the equality check —
+      without this, the check would have false-positived on 2 of the 5
+      reference models on one of SD's most common patterns
+- [x] Found and fixed a genuine pre-existing units typo in the "Inventory
+      Oscillation" reference model (`adjustment_time`/`delivery_delay` were
+      `weeks`, `expected_demand` was `week` — inconsistent, now normalized)
+      — exactly the class of bug this feature exists to catch
+
+### Decisions
+1. Symbolic equality only, no conversion — `month` and `year` are unrelated
+   symbols in v1, not an ontology. Flagged as a known limitation, not solved.
+2. A bare numeric literal inside MAX/MIN/IF_THEN_ELSE is a wildcard, not
+   strictly dimensionless — required after real reference-model testing
+   surfaced false positives on `MAX(0, ...)`.
+3. Left the genuinely ambiguous `MIN(inventory, supply_line/delivery_delay)`
+   pattern in "Inventory Oscillation" as a warning rather than suppressing
+   it — comparing a stock against a rate is a debatable-but-common SD
+   shorthand (implicit unit-DT), not something to silently wave through.
+
+210 tests passing (34 new), all 10 engine benchmarks pass, production
+build succeeds.
+
+---
+
+## Sprint S11 — Persisted Model Version History
+**Date:** July 2026 | **Status:** ✅ Complete
+
+Explicit, persisted checkpoints distinct from session-only undo/redo
+(resets on reload) and run snapshots (a by-product of running, not a
+deliberate save point). See ADR-006.
+
+### Deliverables
+- [x] ADR-006 — new `sd_model_versions` table (not a JSONB column on
+      `sd_models`), immutable `model_json`/`created_at` via Postgres
+      trigger (same pattern as `sd_runs`), mutable `label`
+- [x] supabase/migrations/002_sd_model_versions.sql — new migration file,
+      `001_...` never edited after the fact
+- [x] src/db/models.js — getModelVersions/getModelVersion/
+      createModelVersion/renameModelVersion/deleteModelVersion
+- [x] src/ui/shared/VersionHistoryPanel.jsx — new "Versions" top-level tab
+      in ModelDetail.jsx (alongside Design/Run/Results): save a labelled
+      checkpoint, list/rename/delete versions, restore with a confirm step
+- [x] Restoring feeds through the existing `historyHook.pushChange(...)`
+      path, so a restore is itself undoable via session Ctrl+Z, and still
+      requires an explicit Save to persist to `sd_models`
+
+### Decisions
+1. Explicit "Save Version" action, not auto-snapshot on every edit — keeps
+   volume low and each version deliberate, matching how `sd_runs` records
+   are already a considered checkpoint rather than continuous logging.
+2. No diff-between-versions UI in this pass — versions are listed/restored
+   wholesale. Flagged as a reasonable fast-follow, not attempted now.
+
+215 tests passing (5 new), all 10 engine benchmarks pass, production build
+succeeds.
+
+---
+
+## Sprint S12 — Sub-Model / Sector Organization
+**Date:** July 2026 | **Status:** ✅ Complete
+
+Closes out Tier 2 of the post-gap-analysis roadmap. Groups related
+variables into named sectors for canvas filtering — a color-tag + filter
+MVP, not draggable canvas "frames". See ADR-007.
+
+### Deliverables
+- [x] ADR-007 — `sectorId` field directly on each variable + a top-level
+      `sectors` registry (not a parallel array-of-ids, which would be a
+      sixth structure to keep in sync in `onNodesDelete`)
+- [x] src/ui/editors/SectorsTab.jsx — define sectors (name + color swatch)
+- [x] src/ui/editors/SectorSelector.jsx — shared selector wired into
+      Stocks/Flows/Auxiliaries/Constants (table functions excluded —
+      usually tightly coupled to one variable, rarely need independent
+      grouping)
+- [x] VisualDesigner.jsx — floating "Sectors" panel (parallel to the
+      existing "Loops" panel); clicking a sector dims every non-member
+      node, reusing the node-`style` mechanism the loop-hover highlight
+      already uses
+- [x] src/engine/validator.js — W8: a variable referencing a deleted
+      sector is a warning (cosmetic only, never blocks — the engine never
+      reads `sectorId`)
+
+### Decisions
+1. `parentId`-based React Flow grouping (true draggable containment) is
+   the documented upgrade path if usage shows real demand — deliberately
+   not built now given the added drag/resize/z-order rendering risk.
+2. No nested/hierarchical sectors — flat list only.
+
+220 tests passing (5 new), all 10 engine benchmarks pass, production
+build succeeds.
+
+**This closes Tier 2 of the roadmap** (XMILE, arrays/subscripts, units
+checking, model version history, sector organization — Sprints S8-S12).
+
+---
+
+## Sprint S13 — Model Library Search/Tags/Duplicate
+**Date:** July 2026 | **Status:** ✅ Complete
+
+- [x] filterModels()/allTags() pure helpers; search box + tag chip filter
+- [x] duplicateModel() (db/models.js) + "Duplicate" library-card action
+- [x] Inline tag editing on each card, reusing the existing unused `tags` column
+- [x] tests/ui/ModelLibrary.test.js — this component had no test file before now
+
+230 tests passing, all 10 benchmarks pass, build succeeds.
+
+---
+
+## Sprint S14 — Canvas Auto-Layout and Annotations
+**Date:** July 2026 | **Status:** ✅ Complete
+
+- [x] New dependency: dagre. src/ui/visual-designer/autoLayout.js — one-shot
+      "Auto-layout" action (toolbar button + pane-menu item)
+- [x] New `annotations` model field + AnnotationNode.jsx — sticky notes with
+      zero simulation semantics, structurally isolated from stocks/flows/
+      auxiliaries/constants
+- [x] ADR-008
+
+236 tests passing, all 10 benchmarks pass, build succeeds.
+
+---
+
+## Sprint S15 — Graphical Table-Function Curve Editor
+**Date:** July 2026 | **Status:** ✅ Complete
+
+- [x] TableCurveEditor.jsx — hand-rolled SVG drag-the-curve view, no new
+      dependency, augments (not replaces) the row-based table
+- [x] tableCurveMath.js — coordinate transform as pure, directly-tested
+      functions rather than simulated pointer-drag gestures in jsdom
+- [x] ADR-009
+
+244 tests passing, all 10 benchmarks pass, build succeeds.
+
+---
+
+## Sprint S16 — Run-Time Canvas Replay (Scrub)
+**Date:** July 2026 | **Status:** ✅ Complete
+
+- [x] New "Replay" tab in ExecuteShell.jsx: TimeScrubber.jsx (play/pause +
+      slider) drives VisualDesigner via new simulationResult/scrubIndex props
+- [x] Stock/Flow/Auxiliary nodes gain an additive value badge
+- [x] Scrub-after-completion only — zero engine changes, RUN_ANIMATED stub
+      left as the documented future home for true live streaming
+- [x] ADR-010
+
+248 tests passing, all 10 benchmarks pass, build succeeds.
+
+---
+
+## Sprint S17 — Collaboration (Phase A: Named Access Control)
+**Date:** July 2026 | **Status:** ✅ Complete
+
+Closes Tier 3 and the full post-gap-analysis roadmap.
+
+### Deliverables
+- [x] ADR-011 — invite-by-email resolved via `auth.jwt()->>'email'` (no
+      admin-API user lookup needed); viewer/editor roles; Phase B (live
+      co-editing) explicitly not built, with reasons stated
+- [x] supabase/migrations/003_sd_model_collaborators.sql — new table +
+      `sd_is_collaborator()` helper function, referenced from extended RLS
+      policies on sd_models, sd_runs, sd_scenarios, sd_model_versions
+- [x] src/db/models.js — getSharedModels/getCollaborators/
+      inviteCollaborator/updateCollaboratorRole/removeCollaborator
+- [x] CollaboratorsPanel.jsx ("Share" modal) wired into ModelDetail.jsx;
+      "Shared with me" section in ModelLibrary.jsx (read-only cards)
+
+### ⚠️ Before applying this migration to production
+RLS policy correctness cannot be exercised by the Vitest suite — it mocks
+the Supabase client entirely. **Verify the policies in
+`003_sd_model_collaborators.sql` against a staging Supabase project before
+applying to production.** This is a security-critical surface; code review
+of the SQL is necessary but not sufficient.
+
+### Known limitations (by design, see ADR-011)
+- No live simultaneous co-editing — last-write-wins on concurrent edits.
+- Invite is keyed to an email address, not a stable user_id.
+- The pre-existing `/shared/run/:id` public-link bug (no UI sets
+  `is_public`) is unrelated and was not touched by this change.
+
+251 tests passing (12 new), all 10 engine benchmarks pass, production
+build succeeds.
+
+---
+
+**This closes the full post-gap-analysis roadmap** — Tier 1 (sensitivity
+analysis, scenario comparison, results export), Tier 2 (XMILE, arrays,
+units checking, version history, sectors), and Tier 3 (library
+improvements, auto-layout/annotations, graphical curve editor, canvas
+replay, collaboration) — Sprints S8 through S17.
