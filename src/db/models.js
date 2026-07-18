@@ -82,6 +82,53 @@ export async function duplicateModel(modelId, userId) {
     .single();
 }
 
+// Models shared with this user via sd_model_collaborators, excluding models
+// they own themselves. No explicit collaborator filter in the query — RLS
+// already restricts visible rows to "owned by me OR shared with me" (see
+// docs/decisions/ADR-011-collaboration.md), so .neq('user_id', userId) is
+// enough to isolate the "shared with me" half of that.
+export async function getSharedModels(userId) {
+  return supabase
+    .from('sd_models')
+    .select('id, name, description, model_json, is_public, tags, created_at, updated_at, user_id')
+    .neq('user_id', userId)
+    .order('updated_at', { ascending: false });
+}
+
+// ── Collaborators ─────────────────────────────────────────────────────────────
+// See docs/decisions/ADR-011-collaboration.md. Invite is keyed by email
+// (resolved against the invitee's own JWT claim at access time via RLS),
+// not a looked-up user_id — there is no admin-API user search in this app.
+
+export async function getCollaborators(modelId) {
+  return supabase
+    .from('sd_model_collaborators')
+    .select('id, invited_email, role, created_at')
+    .eq('model_id', modelId)
+    .order('created_at', { ascending: true });
+}
+
+export async function inviteCollaborator(modelId, invitedByUserId, email, role = 'viewer') {
+  return supabase
+    .from('sd_model_collaborators')
+    .insert({ model_id: modelId, invited_by: invitedByUserId, invited_email: email, role })
+    .select()
+    .single();
+}
+
+export async function updateCollaboratorRole(id, role) {
+  return supabase
+    .from('sd_model_collaborators')
+    .update({ role })
+    .eq('id', id)
+    .select()
+    .single();
+}
+
+export async function removeCollaborator(id) {
+  return supabase.from('sd_model_collaborators').delete().eq('id', id);
+}
+
 // ── Runs ──────────────────────────────────────────────────────────────────────
 
 export async function getRuns(modelId) {

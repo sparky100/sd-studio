@@ -8,6 +8,7 @@ import AIDesigner from './ai-designer/AIDesigner.jsx';
 import ExecuteShell from './execute/ExecuteShell.jsx';
 import HistoryPanel from './execute/HistoryPanel.jsx';
 import VersionHistoryPanel from './shared/VersionHistoryPanel.jsx';
+import CollaboratorsPanel from './shared/CollaboratorsPanel.jsx';
 import { useModelHistory } from './shared/useModelHistory.js';
 import TopBarActions from './shared/TopBarActions.jsx';
 import t from './shared/tokens.js';
@@ -37,6 +38,7 @@ export default function ModelDetail({ modelId, userId, userEmail, onSignOut, onB
   const [saving, setSaving]         = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [tempName, setTempName]     = useState('');
+  const [showShare, setShowShare]   = useState(false);
 
   const historyHook = useModelHistory(null);
 
@@ -163,6 +165,16 @@ export default function ModelDetail({ modelId, userId, userEmail, onSignOut, onB
         }, '↪'),
       ),
 
+      // Share
+      React.createElement('button', {
+        onClick: () => setShowShare(true), title: 'Invite collaborators to this model',
+        style: {
+          padding: '5px 14px', background: 'none', color: d.textMuted,
+          border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer',
+          fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, whiteSpace: 'nowrap',
+        },
+      }, 'Share'),
+
       // Export XMILE
       React.createElement('button', {
         onClick: handleExportXmile, title: 'Export this model as a standard XMILE file',
@@ -216,5 +228,7 @@ export default function ModelDetail({ modelId, userId, userEmail, onSignOut, onB
       activeView === 'history' && React.createElement(HistoryPanel, { modelId, model }),
       activeView === 'versions' && React.createElement(VersionHistoryPanel, { modelId, userId, model, onRestore: handleModelChange }),
     ),
+
+    showShare && React.createElement(CollaboratorsPanel, { modelId, userId, onClose: () => setShowShare(false) }),
   );
 }

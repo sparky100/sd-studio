@@ -5,7 +5,7 @@
 - **Sprints completed:** S0–S7 (full implementation)
 - **Engine benchmarks:** All 9 passing (BM-1 through BM-9)
 - **Professional Readiness Gate:** PASS (R1–R5 all satisfied)
-- **Test suite:** 220 tests, 0 failures (as of Sprint S12)
+- **Test suite:** 251 tests, 0 failures (as of Sprint S17)
 - **Build:** Production bundle builds successfully
 - **Reference models:** 5 canonical models — SIR, Bass, Predator-Prey, Inventory, Workforce
 - **Known limitations (roadmap):**
@@ -344,6 +344,99 @@ build succeeds.
 
 **This closes Tier 2 of the roadmap** (XMILE, arrays/subscripts, units
 checking, model version history, sector organization — Sprints S8-S12).
-Remaining: Tier 3 (canvas auto-layout + annotations, graphical
-table-function editor, collaboration, model library improvements,
-run-time canvas animation).
+
+---
+
+## Sprint S13 — Model Library Search/Tags/Duplicate
+**Date:** July 2026 | **Status:** ✅ Complete
+
+- [x] filterModels()/allTags() pure helpers; search box + tag chip filter
+- [x] duplicateModel() (db/models.js) + "Duplicate" library-card action
+- [x] Inline tag editing on each card, reusing the existing unused `tags` column
+- [x] tests/ui/ModelLibrary.test.js — this component had no test file before now
+
+230 tests passing, all 10 benchmarks pass, build succeeds.
+
+---
+
+## Sprint S14 — Canvas Auto-Layout and Annotations
+**Date:** July 2026 | **Status:** ✅ Complete
+
+- [x] New dependency: dagre. src/ui/visual-designer/autoLayout.js — one-shot
+      "Auto-layout" action (toolbar button + pane-menu item)
+- [x] New `annotations` model field + AnnotationNode.jsx — sticky notes with
+      zero simulation semantics, structurally isolated from stocks/flows/
+      auxiliaries/constants
+- [x] ADR-008
+
+236 tests passing, all 10 benchmarks pass, build succeeds.
+
+---
+
+## Sprint S15 — Graphical Table-Function Curve Editor
+**Date:** July 2026 | **Status:** ✅ Complete
+
+- [x] TableCurveEditor.jsx — hand-rolled SVG drag-the-curve view, no new
+      dependency, augments (not replaces) the row-based table
+- [x] tableCurveMath.js — coordinate transform as pure, directly-tested
+      functions rather than simulated pointer-drag gestures in jsdom
+- [x] ADR-009
+
+244 tests passing, all 10 benchmarks pass, build succeeds.
+
+---
+
+## Sprint S16 — Run-Time Canvas Replay (Scrub)
+**Date:** July 2026 | **Status:** ✅ Complete
+
+- [x] New "Replay" tab in ExecuteShell.jsx: TimeScrubber.jsx (play/pause +
+      slider) drives VisualDesigner via new simulationResult/scrubIndex props
+- [x] Stock/Flow/Auxiliary nodes gain an additive value badge
+- [x] Scrub-after-completion only — zero engine changes, RUN_ANIMATED stub
+      left as the documented future home for true live streaming
+- [x] ADR-010
+
+248 tests passing, all 10 benchmarks pass, build succeeds.
+
+---
+
+## Sprint S17 — Collaboration (Phase A: Named Access Control)
+**Date:** July 2026 | **Status:** ✅ Complete
+
+Closes Tier 3 and the full post-gap-analysis roadmap.
+
+### Deliverables
+- [x] ADR-011 — invite-by-email resolved via `auth.jwt()->>'email'` (no
+      admin-API user lookup needed); viewer/editor roles; Phase B (live
+      co-editing) explicitly not built, with reasons stated
+- [x] supabase/migrations/003_sd_model_collaborators.sql — new table +
+      `sd_is_collaborator()` helper function, referenced from extended RLS
+      policies on sd_models, sd_runs, sd_scenarios, sd_model_versions
+- [x] src/db/models.js — getSharedModels/getCollaborators/
+      inviteCollaborator/updateCollaboratorRole/removeCollaborator
+- [x] CollaboratorsPanel.jsx ("Share" modal) wired into ModelDetail.jsx;
+      "Shared with me" section in ModelLibrary.jsx (read-only cards)
+
+### ⚠️ Before applying this migration to production
+RLS policy correctness cannot be exercised by the Vitest suite — it mocks
+the Supabase client entirely. **Verify the policies in
+`003_sd_model_collaborators.sql` against a staging Supabase project before
+applying to production.** This is a security-critical surface; code review
+of the SQL is necessary but not sufficient.
+
+### Known limitations (by design, see ADR-011)
+- No live simultaneous co-editing — last-write-wins on concurrent edits.
+- Invite is keyed to an email address, not a stable user_id.
+- The pre-existing `/shared/run/:id` public-link bug (no UI sets
+  `is_public`) is unrelated and was not touched by this change.
+
+251 tests passing (12 new), all 10 engine benchmarks pass, production
+build succeeds.
+
+---
+
+**This closes the full post-gap-analysis roadmap** — Tier 1 (sensitivity
+analysis, scenario comparison, results export), Tier 2 (XMILE, arrays,
+units checking, version history, sectors), and Tier 3 (library
+improvements, auto-layout/annotations, graphical curve editor, canvas
+replay, collaboration) — Sprints S8 through S17.

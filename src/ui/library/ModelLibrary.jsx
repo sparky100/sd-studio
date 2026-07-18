@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { getModels, createModel, createModelFromJson, duplicateModel, updateModel, deleteModel } from '../../db/models.js';
+import { getModels, getSharedModels, createModel, createModelFromJson, duplicateModel, updateModel, deleteModel } from '../../db/models.js';
 import { xmileToModelJson } from '../../engine/xmile.js';
 import t from '../shared/tokens.js';
 import TopBarActions from '../shared/TopBarActions.jsx';
@@ -31,7 +31,7 @@ export function allTags(models) {
   return [...new Set(models.flatMap(m => m.tags || []))].sort();
 }
 
-function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags }) {
+function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, readOnly = false }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [editingTags, setEditingTags] = useState(false);
   const [tagsText, setTagsText] = useState((model.tags || []).join(', '));
@@ -61,13 +61,13 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags }) {
         React.createElement('div', { style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.lg, color: d.text, marginBottom: '4px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, model.name),
         model.description && React.createElement('p', { style: { margin: '0 0 8px', fontSize: t.fontSize.sm, color: d.textMuted, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' } }, model.description),
       ),
-      React.createElement('button', {
+      !readOnly && React.createElement('button', {
         style: { background: 'none', border: 'none', cursor: 'pointer', padding: '2px 6px', color: d.textMuted, fontSize: '18px', lineHeight: 1, flexShrink: 0 },
         onClick: e => { e.stopPropagation(); setMenuOpen(!menuOpen); },
         'aria-label': 'Model options',
       }, '⋯'),
     ),
-    menuOpen && React.createElement('div', {
+    !readOnly && menuOpen && React.createElement('div', {
       style: { position: 'absolute', top: '36px', right: '12px', background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, boxShadow: t.shadow.lg, zIndex: 100, minWidth: '140px' },
       onClick: e => e.stopPropagation(),
     },
@@ -108,6 +108,7 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags }) {
 
 export default function ModelLibrary({ userId, userEmail, onOpenModel, onSignOut }) {
   const [models, setModels]     = useState([]);
+  const [sharedModels, setSharedModels] = useState([]);
   const [loading, setLoading]   = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName]   = useState('');
@@ -124,6 +125,7 @@ export default function ModelLibrary({ userId, userEmail, onOpenModel, onSignOut
     const { data } = await getModels(userId);
     setModels(data || []);
     setLoading(false);
+    getSharedModels(userId).then(({ data: shared }) => setSharedModels(shared || []));
   }
 
   useEffect(() => { load(); }, [userId]);
@@ -248,6 +250,13 @@ export default function ModelLibrary({ userId, userEmail, onOpenModel, onSignOut
                 ...filtered.map(m => React.createElement(ModelCard, { key: m.id, model: m, onOpen: onOpenModel, onDelete: handleDelete, onDuplicate: handleDuplicate, onSaveTags: handleSaveTags })),
               );
           })(),
+
+      sharedModels.length > 0 && React.createElement('div', { style: { marginTop: t.space.xxl } },
+        React.createElement('h2', { style: { margin: '0 0 12px', fontSize: t.fontSize.xl, fontWeight: t.fontWeight.bold, color: d.text } }, 'Shared with me'),
+        React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: t.space.lg } },
+          ...sharedModels.map(m => React.createElement(ModelCard, { key: m.id, model: m, onOpen: onOpenModel, readOnly: true })),
+        ),
+      ),
     ),
 
     // Create modal
