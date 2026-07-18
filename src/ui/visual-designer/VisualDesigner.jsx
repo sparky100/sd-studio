@@ -175,6 +175,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // fixed bottom sheet on phones (a 280px sidebar would eat most of a
   // phone-width screen) that opens automatically on node selection instead.
   const [inspectorOpen, setInspectorOpen] = useState(true);
+  // Causal-link arrows are dense on any model with a handful of variables
+  // (auto-synced from every equation reference — see equationCausalLinks.js)
+  // and none of the layout code knows about them, so they're a purely
+  // visual overlay you can switch off to read the stock-flow structure
+  // clean, same as Vensim's causal-arrow visibility toggle.
+  const [showCausalLinks, setShowCausalLinks] = useState(true);
 
   function deselect() { setSelectedId(null); setSelectedType(null); }
 
@@ -312,7 +318,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     setNodes(ns => ns.map(n => (positions[n.id] ? { ...n, position: positions[n.id] } : n)));
   }
 
-  const edgesWithH = edges.map(e => e.type === 'causalLink' ? { ...e, data: { ...e.data, onTogglePolarity: togglePolarity } } : e);
+  const edgesWithH = edges
+    .filter(e => showCausalLinks || e.type !== 'causalLink')
+    .map(e => e.type === 'causalLink' ? { ...e, data: { ...e.data, onTogglePolarity: togglePolarity } } : e);
+  const causalLinkCount = edges.filter(e => e.type === 'causalLink').length;
   const styledNodes = nodes.map(n => ({
     ...n,
     data: n.type === 'annotation'
@@ -350,16 +359,31 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         paletteOpen && nodes.length > 1 && React.createElement(PaletteBtn, { label: 'Auto-layout', icon: '⇄', color: d.textMuted, onClick: handleAutoLayout }),
       ),
 
-      // Floating loop overlay
-      allLoops.length > 0 && React.createElement('div', {
+      // Floating loop/causal-link overlay — the toggle here is the escape
+      // hatch for "the diagram looks muddled": auto-synced causal links
+      // (equationCausalLinks.js) can pile up fast on a model with more than
+      // a few cross-referencing equations, and neither this panel's layout
+      // nor handleAutoLayout's dagre pass knows to route around them, so
+      // letting you switch the whole overlay off keeps the physical
+      // stock-flow structure readable on demand.
+      (allLoops.length > 0 || causalLinkCount > 0) && React.createElement('div', {
         style: {
           position: 'absolute', top: '12px', right: '12px', zIndex: 10, maxWidth: '200px',
           background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
           padding: t.space.sm, boxShadow: t.shadow.md,
         },
       },
-        React.createElement('div', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, marginBottom: t.space.xs, letterSpacing: '0.08em', textTransform: 'uppercase' } }, 'Loops'),
-        ...allLoops.map(loop =>
+        React.createElement('label', {
+          style: { display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', marginBottom: allLoops.length > 0 ? t.space.xs : 0 },
+        },
+          React.createElement('input', {
+            type: 'checkbox', checked: showCausalLinks, onChange: e => setShowCausalLinks(e.target.checked),
+          }),
+          React.createElement('span', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, letterSpacing: '0.06em', textTransform: 'uppercase' } },
+            `Causal links (${causalLinkCount})`),
+        ),
+        showCausalLinks && allLoops.length > 0 && React.createElement('div', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, margin: `${t.space.xs} 0`, letterSpacing: '0.08em', textTransform: 'uppercase' } }, 'Loops'),
+        ...(showCausalLinks ? allLoops : []).map(loop =>
           React.createElement('div', {
             key: loop.id,
             onMouseEnter: () => setHoveredLoopId(loop.id),
@@ -378,7 +402,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       // Floating sector filter
       sectors.length > 0 && React.createElement('div', {
         style: {
-          position: 'absolute', top: allLoops.length > 0 ? '132px' : '12px', right: '12px', zIndex: 10, maxWidth: '200px',
+          position: 'absolute', top: (allLoops.length > 0 || causalLinkCount > 0) ? '132px' : '12px', right: '12px', zIndex: 10, maxWidth: '200px',
           background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
           padding: t.space.sm, boxShadow: t.shadow.md,
         },
