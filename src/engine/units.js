@@ -1,0 +1,191 @@
+// Symbolic units-consistency checking — NOT unit conversion.
+// See docs/decisions/ADR-005-units-checking.md.
+//
+// parseUnitString(str) parses a free-text `units` field (e.g. "people/month",
+// "1/(animals*time)") into a symbol→exponent map, or UNKNOWN if blank/
+// unparseable — never throws.
+//
+// inferUnits(ast, unitScope) is a SECOND semantic pass over the exact same
+// AST produced by equations.js's parseEquation() — one equation parser, one
+// grammar; this only reads that AST, it doesn't add a second equation
+// grammar. It flags operands with different units combined via +/- or a
+// matching-arg function (MAX/MIN/IF_THEN_ELSE/NORMAL/UNIFORM).
+
+export const UNKNOWN = null;
+
+// ── Unit-string mini-grammar: IDENT (('*'|'/') IDENT ('^' NUMBER)?)* ────────
+function tokeniseUnit(src) {
+  const tokens = [];
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    if (' \t'.includes(c)) { i++; continue; }
+    if ((c >= '0' && c <= '9') || c === '.') {
+      let s = '';
+      while (i < src.length && ((src[i] >= '0' && src[i] <= '9') || src[i] === '.')) s += src[i++];
+      tokens.push({ type: 'NUM', value: parseFloat(s) });
+      continue;
+    }
+    if (/[A-Za-z_%]/.test(c)) {
+      let s = '';
+      while (i < src.length && /[A-Za-z0-9_%]/.test(src[i])) s += src[i++];
+      tokens.push({ type: 'IDENT', value: s });
+      continue;
+    }
+    if ('*/^()'.includes(c)) { tokens.push({ type: c, value: c }); i++; continue; }
+    throw new Error(`Unexpected character '${c}' in units`);
+  }
+  tokens.push({ type: 'EOF' });
+  return tokens;
+}
+
+function combine(a, b, sign) {
+  const out = { ...a };
+  for (const [k, v] of Object.entries(b)) out[k] = (out[k] || 0) + sign * v;
+  for (const k of Object.keys(out)) if (out[k] === 0) delete out[k];
+  return out;
+}
+
+function parseUnitTokens(tokens) {
+  let pos = 0;
+  const peek = () => tokens[pos];
+  const next = () => tokens[pos++];
+
+  function parseUnitExpr() {
+    let left = parseUnitFactor();
+    while (peek().type === '*' || peek().type === '/') {
+      const op = next().type;
+      const right = parseUnitFactor();
+      left = combine(left, right, op === '*' ? 1 : -1);
+    }
+    return left;
+  }
+
+  function parseUnitFactor() {
+    let base;
+    if (peek().type === '(') {
+      next();
+      base = parseUnitExpr();
+      if (peek().type !== ')') throw new Error("Expected ')' in units");
+      next();
+    } else if (peek().type === 'IDENT') {
+      const name = next().value;
+      base = { [name]: 1 };
+    } else if (peek().type === 'NUM') {
+      next(); // a bare number in unit position (typically "1") is dimensionless
+      base = {};
+    } else {
+      throw new Error('Unexpected token in units');
+    }
+    if (peek().type === '^') {
+      next();
+      const expTok = next();
+      if (expTok.type !== 'NUM') throw new Error('Unit exponent must be a number');
+      const scaled = {};
+      for (const [k, v] of Object.entries(base)) scaled[k] = v * expTok.value;
+      base = scaled;
+    }
+    return base;
+  }
+
+  const result = parseUnitExpr();
+  if (peek().type !== 'EOF') throw new Error('Unexpected trailing tokens in units');
+  return result;
+}
+
+// Parses a free-text units string into a symbol→exponent map. Blank or
+// unparseable input returns UNKNOWN — advisory-only, never throws.
+export function parseUnitString(str) {
+  if (!str || !String(str).trim()) return UNKNOWN;
+  try {
+    return parseUnitTokens(tokeniseUnit(String(str).trim()));
+  } catch (_) {
+    return UNKNOWN;
+  }
+}
+
+export function unitsEqual(a, b) {
+  if (a === UNKNOWN || b === UNKNOWN) return true; // can't compare — never flag
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const k of keys) if ((a[k] || 0) !== (b[k] || 0)) return false;
+  return true;
+}
+
+export function formatUnit(u) {
+  if (u === UNKNOWN) return '?';
+  const entries = Object.entries(u);
+  if (entries.length === 0) return 'dimensionless';
+  return entries.map(([k, v]) => (v === 1 ? k : `${k}^${v}`)).join('·');
+}
+
+// ── Equation-level inference: a second pass over equations.js's AST ────────
+const MATCHING_ARG_FNS = { MAX: [0, 1], MIN: [0, 1], IF_THEN_ELSE: [1, 2], NORMAL: [0, 1], UNIFORM: [0, 1] };
+const PASSTHROUGH_FNS = new Set(['ABS', 'DELAY1', 'DELAY3', 'SMOOTH', 'DELAY_FIXED']);
+const RESULT_ARG_FNS = { STEP: 0, PULSE: 0 }; // result takes this arg's unit; other args (thresholds/times) unchecked
+
+// unitScope: { [variableName]: unitMap | UNKNOWN }
+// Returns { unit, mismatches: [{ op, left, right }] } — never throws.
+export function inferUnits(ast, unitScope) {
+  const mismatches = [];
+
+  function walk(node) {
+    if (!node) return UNKNOWN;
+    switch (node.type) {
+      case 'Num':
+        return {};
+      case 'Var':
+      case 'IndexedVar':
+        return node.name === 'TIME' ? UNKNOWN : (unitScope[node.name] ?? UNKNOWN);
+      case 'Unary':
+        return walk(node.operand);
+      case 'BinOp': {
+        const l = walk(node.left), r = walk(node.right);
+        if (node.op === '+' || node.op === '-') {
+          if (l !== UNKNOWN && r !== UNKNOWN && !unitsEqual(l, r)) {
+            mismatches.push({ op: node.op, left: l, right: r });
+            return UNKNOWN;
+          }
+          return l !== UNKNOWN ? l : r;
+        }
+        if (node.op === '*') return (l === UNKNOWN || r === UNKNOWN) ? UNKNOWN : combine(l, r, 1);
+        if (node.op === '/') return (l === UNKNOWN || r === UNKNOWN) ? UNKNOWN : combine(l, r, -1);
+        if (node.op === '^') {
+          if (l === UNKNOWN || node.right.type !== 'Num') return UNKNOWN;
+          const scaled = {};
+          for (const [k, v] of Object.entries(l)) scaled[k] = v * node.right.value;
+          return scaled;
+        }
+        return UNKNOWN;
+      }
+      case 'Call': {
+        const argUnits = node.args.map(walk);
+        if (node.name in MATCHING_ARG_FNS) {
+          const [i, j] = MATCHING_ARG_FNS[node.name];
+          // A bare numeric literal (e.g. the "0" in MAX(0, rate), the
+          // ubiquitous SD "clamp non-negative" idiom) is a wildcard here, not
+          // strictly dimensionless — a literal bound has no unit of its own
+          // to conflict with the other side's. Only flag when BOTH sides are
+          // real (non-literal) expressions with genuinely different units.
+          const iIsLiteral = node.args[i]?.type === 'Num';
+          const jIsLiteral = node.args[j]?.type === 'Num';
+          const a = argUnits[i], b = argUnits[j];
+          if (!iIsLiteral && !jIsLiteral && a !== UNKNOWN && b !== UNKNOWN && !unitsEqual(a, b)) {
+            mismatches.push({ op: node.name, left: a, right: b });
+            return UNKNOWN;
+          }
+          if (!iIsLiteral && a !== UNKNOWN) return a;
+          if (!jIsLiteral && b !== UNKNOWN) return b;
+          return a !== UNKNOWN ? a : b;
+        }
+        if (PASSTHROUGH_FNS.has(node.name)) return argUnits[0] ?? UNKNOWN;
+        if (node.name in RESULT_ARG_FNS) return argUnits[RESULT_ARG_FNS[node.name]] ?? UNKNOWN;
+        return UNKNOWN; // RAMP and anything else — too complex to derive safely
+      }
+      default:
+        return UNKNOWN;
+    }
+  }
+
+  const unit = walk(ast);
+  return { unit, mismatches };
+}

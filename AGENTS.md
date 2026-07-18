@@ -5,7 +5,7 @@
 - **Sprints completed:** S0–S7 (full implementation)
 - **Engine benchmarks:** All 9 passing (BM-1 through BM-9)
 - **Professional Readiness Gate:** PASS (R1–R5 all satisfied)
-- **Test suite:** 176 tests, 0 failures (as of Sprint S9)
+- **Test suite:** 210 tests, 0 failures (as of Sprint S10)
 - **Build:** Production bundle builds successfully
 - **Reference models:** 5 canonical models — SIR, Bass, Predator-Prey, Inventory, Workforce
 - **Known limitations (roadmap):**
@@ -176,8 +176,8 @@ results were chart-only) and the first P1 item (model interchange).
    silently dropping what it can't represent.
 
 ### Known limitations carried forward
-- Real units-consistency checking, model version history, and sector/
-  sub-model organization are not yet implemented (next up).
+- Model version history and sector/sub-model organization are not yet
+  implemented (next up).
 - The `/shared/run/:id` public-link flow remains non-functional (no UI sets
   `is_public`) — intentionally out of scope for this sprint.
 
@@ -230,3 +230,45 @@ else). See ADR-004 for the full scope-down rationale.
 
 176 tests passing (23 new across equations/integrator/validator/UI), all 10
 engine benchmarks pass, production build succeeds.
+
+---
+
+## Sprint S10 — Units-Consistency Checking (Symbolic)
+**Date:** July 2026 | **Status:** ✅ Complete
+
+Adds real dimensional-analysis checking on top of the existing "did you fill
+in the units field" warning (W1) — see ADR-005. Symbolic equality only (no
+unit conversion), warnings not errors.
+
+### Deliverables
+- [x] ADR-005 — symbolic-only scope, warnings not errors, explicit
+      non-goal (no flow-vs-stock/time-unit derivation — schema has no
+      declared time-unit concept to check against)
+- [x] src/engine/units.js — unit-string mini-parser (symbol→exponent maps)
+      + `inferUnits()`, a second semantic pass over the same AST
+      `equations.js` already produces
+- [x] src/engine/validator.js — new W7: flags `+`/`-` and matching-arg
+      function calls (MAX/MIN/IF_THEN_ELSE/NORMAL/UNIFORM) combining
+      operands with different symbolic units
+- [x] Bare numeric literals (e.g. the `0` in `MAX(0, rate)`, the ubiquitous
+      "clamp non-negative" idiom) are exempt from the equality check —
+      without this, the check would have false-positived on 2 of the 5
+      reference models on one of SD's most common patterns
+- [x] Found and fixed a genuine pre-existing units typo in the "Inventory
+      Oscillation" reference model (`adjustment_time`/`delivery_delay` were
+      `weeks`, `expected_demand` was `week` — inconsistent, now normalized)
+      — exactly the class of bug this feature exists to catch
+
+### Decisions
+1. Symbolic equality only, no conversion — `month` and `year` are unrelated
+   symbols in v1, not an ontology. Flagged as a known limitation, not solved.
+2. A bare numeric literal inside MAX/MIN/IF_THEN_ELSE is a wildcard, not
+   strictly dimensionless — required after real reference-model testing
+   surfaced false positives on `MAX(0, ...)`.
+3. Left the genuinely ambiguous `MIN(inventory, supply_line/delivery_delay)`
+   pattern in "Inventory Oscillation" as a warning rather than suppressing
+   it — comparing a stock against a rate is a debatable-but-common SD
+   shorthand (implicit unit-DT), not something to silently wave through.
+
+210 tests passing (34 new), all 10 engine benchmarks pass, production
+build succeeds.
