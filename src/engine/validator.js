@@ -214,6 +214,16 @@ export function validateModel(modelJson) {
     for (const a of auxiliaries) if (parsedAuxs[a.id]) reportMismatches(parsedAuxs[a.id], `Auxiliary '${a.name}'`);
   }
 
+  // ── W8: Unknown sector reference (cosmetic only — never blocks) ──────────────
+  {
+    const sectorIds = new Set((modelJson.sectors || []).map(s => s.id));
+    for (const v of [...stocks, ...flows, ...auxiliaries, ...constants]) {
+      if (v.sectorId && !sectorIds.has(v.sectorId)) {
+        warnings.push(`'${v.name}': references a sector that no longer exists.`);
+      }
+    }
+  }
+
   // ── W1: Missing units ─────────────────────────────────────────────────────────
   for (const v of [...stocks, ...flows, ...auxiliaries, ...constants]) {
     if (!v.units || v.units.trim() === '') {

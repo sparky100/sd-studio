@@ -67,6 +67,15 @@ export function buildGraphFromModel(model) {
   return { nodes, edges };
 }
 
+// Node ids to dim when a sector filter is active — every variable that is
+// NOT a member of activeSectorId. Purely a canvas display aid; the engine
+// never reads sectorId. See docs/decisions/ADR-007-sectors.md.
+export function computeSectorFiltered(model, activeSectorId) {
+  if (!activeSectorId) return new Set();
+  const all = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
+  return new Set(all.filter(v => v.sectorId !== activeSectorId).map(v => v.id));
+}
+
 function structureKey(model) {
   return [
     ...(model.stocks        || []).map(s  => `s:${s.id}:${s.name}`),
@@ -108,6 +117,7 @@ export default function VisualDesigner({ model, onChange }) {
   const [selectedId,   setSelectedId]   = useState(null);
   const [selectedType, setSelectedType] = useState(null);
   const [hoveredLoopId, setHoveredLoopId] = useState(null);
+  const [activeSectorId, setActiveSectorId] = useState(null);
   const [rfInstance, setRfInstance] = useState(null);
   const [paneMenu, setPaneMenu] = useState(null); // { x, y, flowPos }
   const [nodeMenu, setNodeMenu] = useState(null); // { x, y, nodeId, nodeType }
@@ -123,6 +133,12 @@ export default function VisualDesigner({ model, onChange }) {
   const allLoops = [...loops.reinforcing, ...loops.balancing];
   const hovLoop  = allLoops.find(l => l.id === hoveredLoopId);
   const hilited  = hovLoop ? new Set(hovLoop.nodeIds) : new Set();
+
+  // Sector filter — dims every node that isn't a member of the active
+  // sector. Purely a canvas display aid, zero model/engine impact.
+  // See docs/decisions/ADR-007-sectors.md.
+  const sectors = model.sectors || [];
+  const sectorFiltered = useMemo(() => computeSectorFiltered(model, activeSectorId), [model, activeSectorId]);
 
   function getNodeType(id) {
     if ((model.stocks        || []).find(x => x.id === id)) return 'stock';
@@ -227,7 +243,10 @@ export default function VisualDesigner({ model, onChange }) {
   const styledNodes = nodes.map(n => ({
     ...n,
     data: { ...n.data, onRename: name => renameNode(n.id, n.type, name) },
-    style: hilited.has(n.id) ? { filter: 'brightness(0.7)' } : {},
+    style: {
+      ...(hilited.has(n.id) ? { filter: 'brightness(0.7)' } : {}),
+      ...(sectorFiltered.has(n.id) ? { opacity: 0.25 } : {}),
+    },
   }));
 
   return React.createElement('div', { style: { display: 'flex', height: '100%', minHeight: '500px', background: d.bg } },
@@ -267,6 +286,37 @@ export default function VisualDesigner({ model, onChange }) {
             },
           }, loop.label + (loop.type === 'R' ? ' (R)' : ' (B)')),
         ),
+      ),
+
+      // Floating sector filter
+      sectors.length > 0 && React.createElement('div', {
+        style: {
+          position: 'absolute', top: allLoops.length > 0 ? '132px' : '12px', right: '12px', zIndex: 10, maxWidth: '200px',
+          background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
+          padding: t.space.sm, boxShadow: t.shadow.md,
+        },
+      },
+        React.createElement('div', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, marginBottom: t.space.xs, letterSpacing: '0.08em', textTransform: 'uppercase' } }, 'Sectors'),
+        ...sectors.map(sec =>
+          React.createElement('div', {
+            key: sec.id,
+            onClick: () => setActiveSectorId(id => id === sec.id ? null : sec.id),
+            style: {
+              display: 'flex', alignItems: 'center', gap: '6px',
+              padding: '3px 8px', borderRadius: t.radius.sm, cursor: 'pointer', marginBottom: '2px',
+              background: activeSectorId === sec.id ? sec.color + '33' : 'transparent',
+              border: `1px solid ${activeSectorId === sec.id ? sec.color : 'transparent'}`,
+              fontSize: t.fontSize.xs, color: d.text,
+            },
+          },
+            React.createElement('span', { style: { width: '8px', height: '8px', borderRadius: '50%', background: sec.color, flexShrink: 0 } }),
+            sec.name,
+          ),
+        ),
+        activeSectorId && React.createElement('button', {
+          onClick: () => setActiveSectorId(null),
+          style: { marginTop: '4px', width: '100%', padding: '3px 6px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.xs, cursor: 'pointer' },
+        }, 'Clear filter'),
       ),
 
       React.createElement(ReactFlow, {

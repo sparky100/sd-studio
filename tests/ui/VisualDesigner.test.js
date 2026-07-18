@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { buildGraphFromModel } from '../../src/ui/visual-designer/VisualDesigner.jsx';
+import { buildGraphFromModel, computeSectorFiltered } from '../../src/ui/visual-designer/VisualDesigner.jsx';
 
 const baseModel = {
   stocks: [
@@ -36,5 +36,29 @@ describe('buildGraphFromModel', () => {
     const s1 = nodes.find(n => n.id === 's1');
     expect(s1.position.x).toBe(300);
     expect(s1.position.y).toBe(150);
+  });
+});
+
+describe('computeSectorFiltered', () => {
+  const model = {
+    stocks: [{ id: 's1', name: 'S', sectorId: 'prod' }, { id: 's2', name: 'S2', sectorId: 'hr' }],
+    flows: [{ id: 'f1', name: 'F', sectorId: 'prod' }],
+    auxiliaries: [{ id: 'a1', name: 'A' }], // no sector
+    constants: [],
+  };
+
+  test('no active sector filter → empty set (nothing dimmed)', () => {
+    expect(computeSectorFiltered(model, null)).toEqual(new Set());
+  });
+
+  test('dims every variable NOT in the active sector, including unsectored ones', () => {
+    const result = computeSectorFiltered(model, 'prod');
+    expect(result).toEqual(new Set(['s2', 'a1']));
+  });
+
+  test('members of the active sector are never dimmed', () => {
+    const result = computeSectorFiltered(model, 'prod');
+    expect(result.has('s1')).toBe(false);
+    expect(result.has('f1')).toBe(false);
   });
 });

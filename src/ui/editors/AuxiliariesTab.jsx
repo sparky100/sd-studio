@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import SplitPanel from './SplitPanel.jsx';
 import EquationEditor from '../shared/EquationEditor.jsx';
 import SubscriptSelector from './SubscriptSelector.jsx';
+import SectorSelector from './SectorSelector.jsx';
 import { getVariableNames } from './variableNames.js';
 import t from '../shared/tokens.js';
 
@@ -53,6 +54,7 @@ export default function AuxiliariesTab({ model, onChange }) {
         React.createElement('textarea', { value: selected.description || '', rows: 2, onChange: e => update(selected.id, { description: e.target.value }), style: { ...inStyle, resize: 'vertical' } }),
       ),
       React.createElement(SubscriptSelector, { model, value: selected.subscript, onChange: v => update(selected.id, { subscript: v }) }),
+      React.createElement(SectorSelector, { model, value: selected.sectorId, onChange: v => update(selected.id, { sectorId: v }) }),
     ),
   );
 }

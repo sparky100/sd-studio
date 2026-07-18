@@ -5,7 +5,7 @@
 - **Sprints completed:** S0–S7 (full implementation)
 - **Engine benchmarks:** All 9 passing (BM-1 through BM-9)
 - **Professional Readiness Gate:** PASS (R1–R5 all satisfied)
-- **Test suite:** 215 tests, 0 failures (as of Sprint S11)
+- **Test suite:** 220 tests, 0 failures (as of Sprint S12)
 - **Build:** Production bundle builds successfully
 - **Reference models:** 5 canonical models — SIR, Bass, Predator-Prey, Inventory, Workforce
 - **Known limitations (roadmap):**
@@ -306,3 +306,44 @@ deliberate save point). See ADR-006.
 
 215 tests passing (5 new), all 10 engine benchmarks pass, production build
 succeeds.
+
+---
+
+## Sprint S12 — Sub-Model / Sector Organization
+**Date:** July 2026 | **Status:** ✅ Complete
+
+Closes out Tier 2 of the post-gap-analysis roadmap. Groups related
+variables into named sectors for canvas filtering — a color-tag + filter
+MVP, not draggable canvas "frames". See ADR-007.
+
+### Deliverables
+- [x] ADR-007 — `sectorId` field directly on each variable + a top-level
+      `sectors` registry (not a parallel array-of-ids, which would be a
+      sixth structure to keep in sync in `onNodesDelete`)
+- [x] src/ui/editors/SectorsTab.jsx — define sectors (name + color swatch)
+- [x] src/ui/editors/SectorSelector.jsx — shared selector wired into
+      Stocks/Flows/Auxiliaries/Constants (table functions excluded —
+      usually tightly coupled to one variable, rarely need independent
+      grouping)
+- [x] VisualDesigner.jsx — floating "Sectors" panel (parallel to the
+      existing "Loops" panel); clicking a sector dims every non-member
+      node, reusing the node-`style` mechanism the loop-hover highlight
+      already uses
+- [x] src/engine/validator.js — W8: a variable referencing a deleted
+      sector is a warning (cosmetic only, never blocks — the engine never
+      reads `sectorId`)
+
+### Decisions
+1. `parentId`-based React Flow grouping (true draggable containment) is
+   the documented upgrade path if usage shows real demand — deliberately
+   not built now given the added drag/resize/z-order rendering risk.
+2. No nested/hierarchical sectors — flat list only.
+
+220 tests passing (5 new), all 10 engine benchmarks pass, production
+build succeeds.
+
+**This closes Tier 2 of the roadmap** (XMILE, arrays/subscripts, units
+checking, model version history, sector organization — Sprints S8-S12).
+Remaining: Tier 3 (canvas auto-layout + annotations, graphical
+table-function editor, collaboration, model library improvements,
+run-time canvas animation).

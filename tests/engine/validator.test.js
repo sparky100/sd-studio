@@ -95,6 +95,22 @@ describe('validateModel', () => {
     expect(warnings.some(w => /incompatible units/.test(w))).toBe(false);
   });
 
+  test('W8: a variable referencing a deleted sector → warning', () => {
+    const m = minimal();
+    m.sectors = [{ id: 'sec1', name: 'Production', color: '#3498DB' }];
+    m.stocks[0].sectorId = 'sec_gone';
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => /references a sector that no longer exists/.test(w))).toBe(true);
+  });
+
+  test('W8: a valid sector reference produces no warning', () => {
+    const m = minimal();
+    m.sectors = [{ id: 'sec1', name: 'Production', color: '#3498DB' }];
+    m.stocks[0].sectorId = 'sec1';
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => /sector/.test(w))).toBe(false);
+  });
+
   test('W4: stock with no flows → warning', () => {
     const m = minimal();
     m.stocks.push({ id: 's2', name: 'Isolated', units: 'units', initialEquation: '50', nonNegative: false });
