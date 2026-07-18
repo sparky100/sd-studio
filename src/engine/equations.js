@@ -56,13 +56,27 @@ function tokenise(src) {
 }
 
 // ── Built-in functions ────────────────────────────────────────────────────────
+// Single source of truth for both the parser's function whitelist and the
+// equation editor's insertable function picker — signature/description here
+// are UI-facing text, but the name list itself must stay authoritative for
+// what the grammar actually accepts.
+export const FUNCTION_CATALOG = [
+  { name: 'MAX', signature: 'MAX(a, b)', description: 'Larger of two values' },
+  { name: 'MIN', signature: 'MIN(a, b)', description: 'Smaller of two values' },
+  { name: 'ABS', signature: 'ABS(x)', description: 'Absolute value' },
+  { name: 'IF_THEN_ELSE', signature: 'IF_THEN_ELSE(cond, a, b)', description: 'a if cond is nonzero, else b' },
+  { name: 'STEP', signature: 'STEP(height, time)', description: 'Step from 0 to height at the given time' },
+  { name: 'RAMP', signature: 'RAMP(slope, start, end)', description: 'Linear ramp between start and end time' },
+  { name: 'PULSE', signature: 'PULSE(height, start, width)', description: 'Pulse of the given height and width' },
+  { name: 'NORMAL', signature: 'NORMAL(mean, stddev)', description: 'Random draw from a normal distribution' },
+  { name: 'UNIFORM', signature: 'UNIFORM(min, max)', description: 'Random draw from a uniform distribution' },
+  { name: 'DELAY1', signature: 'DELAY1(input, delayTime)', description: 'First-order exponential delay' },
+  { name: 'DELAY3', signature: 'DELAY3(input, delayTime)', description: 'Third-order exponential delay' },
+  { name: 'SMOOTH', signature: 'SMOOTH(input, smoothTime)', description: 'Exponential smoothing (first-order)' },
+  { name: 'DELAY_FIXED', signature: 'DELAY_FIXED(input, delayTime, initial)', description: 'Fixed-length (pipeline) delay' },
+];
 const DELAY_FNS = new Set(['DELAY1', 'DELAY3', 'SMOOTH', 'DELAY_FIXED']);
-const BUILTIN_FNS = new Set([
-  'MAX', 'MIN', 'ABS', 'IF_THEN_ELSE',
-  'STEP', 'RAMP', 'PULSE',
-  'NORMAL', 'UNIFORM',
-  'DELAY1', 'DELAY3', 'SMOOTH', 'DELAY_FIXED',
-]);
+const BUILTIN_FNS = new Set(FUNCTION_CATALOG.map(f => f.name));
 
 // ── Parser ────────────────────────────────────────────────────────────────────
 function createParser(tokens, variableNames) {

@@ -4,6 +4,7 @@ import EquationEditor from '../shared/EquationEditor.jsx';
 import SubscriptSelector from './SubscriptSelector.jsx';
 import SectorSelector from './SectorSelector.jsx';
 import { getVariableNames } from './variableNames.js';
+import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
@@ -25,7 +26,13 @@ export default function AuxiliariesTab({ model, onChange }) {
   const auxiliaries = model.auxiliaries || [];
   const selected = auxiliaries.find(a => a.id === selectedId);
 
-  function update(id, patch) { onChange({ ...model, auxiliaries: auxiliaries.map(a => a.id === id ? { ...a, ...patch } : a) }); }
+  function update(id, patch) {
+    let newModel = { ...model, auxiliaries: auxiliaries.map(a => a.id === id ? { ...a, ...patch } : a) };
+    if (patch.equation !== undefined) {
+      newModel = { ...newModel, causalLinks: syncCausalLinksForEquation(newModel, id, patch.equation) };
+    }
+    onChange(newModel);
+  }
   function handleAdd() {
     const na = { id: uid(), name: 'New Auxiliary', units: '', equation: '0', description: '' };
     onChange({ ...model, auxiliaries: [...auxiliaries, na] }); setSelectedId(na.id);

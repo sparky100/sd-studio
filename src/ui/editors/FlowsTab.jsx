@@ -4,6 +4,7 @@ import EquationEditor from '../shared/EquationEditor.jsx';
 import SubscriptSelector from './SubscriptSelector.jsx';
 import SectorSelector from './SectorSelector.jsx';
 import { getVariableNames } from './variableNames.js';
+import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
@@ -26,7 +27,13 @@ export default function FlowsTab({ model, onChange }) {
   const stocks = model.stocks || [];
   const selected = flows.find(f => f.id === selectedId);
 
-  function update(id, patch) { onChange({ ...model, flows: flows.map(f => f.id === id ? { ...f, ...patch } : f) }); }
+  function update(id, patch) {
+    let newModel = { ...model, flows: flows.map(f => f.id === id ? { ...f, ...patch } : f) };
+    if (patch.equation !== undefined) {
+      newModel = { ...newModel, causalLinks: syncCausalLinksForEquation(newModel, id, patch.equation) };
+    }
+    onChange(newModel);
+  }
   function handleAdd() {
     const nf = { id: uid(), name: 'New Flow', units: '', equation: '0', sourceStockId: null, destStockId: null, biflow: false, description: '' };
     onChange({ ...model, flows: [...flows, nf] }); setSelectedId(nf.id);

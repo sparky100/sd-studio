@@ -4,6 +4,7 @@ import EquationEditor from '../shared/EquationEditor.jsx';
 import SubscriptSelector from './SubscriptSelector.jsx';
 import SectorSelector from './SectorSelector.jsx';
 import { getVariableNames } from './variableNames.js';
+import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
@@ -26,7 +27,11 @@ export default function StocksTab({ model, onChange }) {
   const selected = stocks.find(s => s.id === selectedId);
 
   function update(id, patch) {
-    onChange({ ...model, stocks: stocks.map(s => s.id === id ? { ...s, ...patch } : s) });
+    let newModel = { ...model, stocks: stocks.map(s => s.id === id ? { ...s, ...patch } : s) };
+    if (patch.initialEquation !== undefined) {
+      newModel = { ...newModel, causalLinks: syncCausalLinksForEquation(newModel, id, patch.initialEquation) };
+    }
+    onChange(newModel);
   }
   function handleAdd() {
     const ns = { id: uid(), name: 'New Stock', units: '', initialEquation: '0', nonNegative: false, description: '' };

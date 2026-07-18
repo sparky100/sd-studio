@@ -1,6 +1,7 @@
 import React from 'react';
 import EquationEditor from '../shared/EquationEditor.jsx';
 import { getVariableNames } from '../editors/variableNames.js';
+import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
@@ -39,7 +40,12 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
   if (!item) return null;
 
   function updateItem(patch) {
-    onChange({ ...model, [listKey]: model[listKey].map(v => v.id === selectedId ? { ...v, ...patch } : v) });
+    let newModel = { ...model, [listKey]: model[listKey].map(v => v.id === selectedId ? { ...v, ...patch } : v) };
+    const eqText = patch.equation !== undefined ? patch.equation : patch.initialEquation;
+    if (eqText !== undefined) {
+      newModel = { ...newModel, causalLinks: syncCausalLinksForEquation(newModel, selectedId, eqText) };
+    }
+    onChange(newModel);
   }
 
   const typeLabel = { stock: 'STOCK', flow: 'FLOW', auxiliary: 'AUXILIARY', constant: 'CONSTANT', tableFunction: 'TABLE FUNCTION' }[selectedType] || selectedType.toUpperCase();
