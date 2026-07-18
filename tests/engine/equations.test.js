@@ -84,6 +84,37 @@ describe('parseEquation', () => {
     const result = evaluateEquation(r.ast, { x: 1 });
     expect(result).toMatchObject({ __delayRef: true, fnName: 'DELAY1' });
   });
+
+  describe('quoted identifiers (variable names with spaces)', () => {
+    test('a bare name with a space fails to parse as two adjacent tokens', () => {
+      const r = parseEquation('Growth Rate * 2', new Set(['Growth Rate']));
+      expect(r.ok).toBe(false);
+    });
+
+    test('the same name, quoted, parses and evaluates correctly', () => {
+      const r = parseEquation('"Growth Rate" * 2', new Set(['Growth Rate']));
+      expect(r.ok).toBe(true);
+      expect(evaluateEquation(r.ast, { 'Growth Rate': 5 })).toBe(10);
+      expect(getReferencedVariables(r.ast)).toEqual(new Set(['Growth Rate']));
+    });
+
+    test('quoted name combined with a bare name in the same equation', () => {
+      const r = parseEquation('"Growth Rate" * rate', new Set(['Growth Rate', 'rate']));
+      expect(r.ok).toBe(true);
+      expect(evaluateEquation(r.ast, { 'Growth Rate': 3, rate: 4 })).toBe(12);
+    });
+
+    test('unterminated quote → ok:false', () => {
+      const r = parseEquation('"Growth Rate * 2', new Set(['Growth Rate']));
+      expect(r.ok).toBe(false);
+    });
+
+    test('quoted name not in variableNames still rejected as unknown', () => {
+      const r = parseEquation('"Not A Var"', new Set(['Growth Rate']));
+      expect(r.ok).toBe(false);
+      expect(r.error).toMatch(/Not A Var/);
+    });
+  });
 });
 
 describe('evaluateEquation', () => {
