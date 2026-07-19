@@ -396,20 +396,27 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const edgesWithH = edges
     .filter(e => showCausalLinks || e.type !== 'causalLink')
     .filter(e => !focusNodeId || focusNeighbors?.has(e.source) && focusNeighbors?.has(e.target))
+    .filter(e => focusNodeId || (visibleNodeIds.has(e.source) && visibleNodeIds.has(e.target)))
     .map(e => e.type === 'causalLink' ? { ...e, data: { ...e.data, onTogglePolarity: togglePolarity } } : e);
   const causalLinkCount = edges.filter(e => e.type === 'causalLink').length;
-  const styledNodes = nodes.map(n => ({
-    ...n,
-    data: n.type === 'annotation'
-      ? { ...n.data, onTextChange: text => updateAnnotation(n.id, { text }), onColorChange: color => updateAnnotation(n.id, { color }) }
-      : { ...n.data, onRename: name => renameNode(n.id, n.type, name), scrubValue: scrubValues[n.id], scrubHistory: scrubHistory[n.id] || [] },
-    style: {
-      ...(focusNodeId && !focusNeighbors?.has(n.id) ? { opacity: 0.08, pointerEvents: 'none' } : {}),
-      ...(!focusNodeId && !visibleTypes.has(n.type) ? { opacity: 0.15, pointerEvents: 'none' } : {}),
-      ...(hilited.has(n.id) ? { filter: 'brightness(0.7)' } : {}),
-      ...(sectorFiltered.has(n.id) ? { opacity: 0.25 } : {}),
-    },
-  }));
+  // Filter hidden node types out entirely (not just dimmed) so the canvas
+  // stays clean. Edges connecting hidden nodes are filtered too.
+  const visibleNodeIds = new Set([
+    ...nodes.filter(n => visibleTypes.has(n.type) || n.type === 'annotation').map(n => n.id),
+  ]);
+  const styledNodes = nodes
+    .filter(n => focusNodeId || visibleNodeIds.has(n.id))
+    .map(n => ({
+      ...n,
+      data: n.type === 'annotation'
+        ? { ...n.data, onTextChange: text => updateAnnotation(n.id, { text }), onColorChange: color => updateAnnotation(n.id, { color }) }
+        : { ...n.data, onRename: name => renameNode(n.id, n.type, name), scrubValue: scrubValues[n.id], scrubHistory: scrubHistory[n.id] || [] },
+      style: {
+        ...(focusNodeId && !focusNeighbors?.has(n.id) ? { opacity: 0.08, pointerEvents: 'none' } : {}),
+        ...(hilited.has(n.id) ? { filter: 'brightness(0.7)' } : {}),
+        ...(sectorFiltered.has(n.id) ? { opacity: 0.25 } : {}),
+      },
+    }));
 
   return React.createElement('div', { style: { display: 'flex', height: '100%', minHeight: '500px', background: d.bg } },
 

@@ -94,7 +94,7 @@ function LiveParameterSliders({ model }) {
   const seriesList = result ? expandSeries(result, model) : [];
   const chartData = result ? buildChartData(result, seriesList) : [];
 
-  return React.createElement('div', { style: { marginTop: t.space.xl, borderTop: `1px solid ${d.border}`, paddingTop: t.space.lg } },
+  return React.createElement('div', { style: { maxWidth: '900px', margin: `${t.space.xl} auto 0`, borderTop: `1px solid ${d.border}`, paddingTop: t.space.lg } },
     React.createElement('div', { style: { fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: t.space.md, textTransform: 'uppercase', letterSpacing: '0.06em' } }, 'Live Parameter Sliders'),
     params.map(p => {
       const range = computeSliderRange(p);
