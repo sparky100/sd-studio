@@ -205,7 +205,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // clean, same as Vensim's causal-arrow visibility toggle.
   const [showCausalLinks, setShowCausalLinks] = useState(true);
   const [focusNodeId, setFocusNodeId] = useState(null);
-  const [visibleTypes, setVisibleTypes] = useState(() => new Set(['stock', 'flow', 'auxiliary', 'constant', 'tableFunction']));
+  const [visibleTypes, setVisibleTypes] = useState(() => new Set(readOnly ? ['stock', 'flow'] : ['stock', 'flow', 'auxiliary', 'constant', 'tableFunction']));
 
   function deselect() { setSelectedId(null); setSelectedType(null); }
 

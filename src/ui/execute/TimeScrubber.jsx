@@ -35,7 +35,7 @@ export default function TimeScrubber({ result, index, onIndexChange, playing, on
     alignItems: 'center', justifyContent: 'center',
   };
 
-  return React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: t.space.sm, padding: t.space.md, background: d.surfaceAlt, borderTop: `1px solid ${d.border}`, flexWrap: 'wrap' } },
+  return React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: t.space.sm, padding: t.space.md, background: d.surfaceAlt, borderTop: `2px solid ${d.accent}44`, boxShadow: `0 -2px 8px ${d.border}44`, flexWrap: 'wrap' } },
     // Rewind to start
     React.createElement('button', {
       onClick: () => { onPlayingChange(false); onIndexChange(0); },
