@@ -8,15 +8,17 @@ vi.mock('../../src/db/supabase.js', () => ({
       insert: vi.fn().mockReturnThis(),
       update: vi.fn().mockReturnThis(),
       delete: vi.fn().mockReturnThis(),
+      upsert: vi.fn().mockResolvedValue({ error: null }),
       eq: vi.fn().mockReturnThis(),
       order: vi.fn().mockReturnThis(),
       limit: vi.fn().mockReturnThis(),
       single: vi.fn().mockResolvedValue({ data: null, error: null }),
     })),
+    rpc: vi.fn().mockResolvedValue({ error: null }),
   },
 }));
 
-import { getModels, createModel, getRuns, getModelVersions, createModelVersion, duplicateModel, getSharedModels, getCollaborators, inviteCollaborator } from '../../src/db/models.js';
+import { getModels, createModel, getRuns, getModelVersions, createModelVersion, duplicateModel, getSharedModels, getCollaborators, inviteCollaborator, getPlatformConfig, setPlatformConfig, logAdminAction } from '../../src/db/models.js';
 import { supabase } from '../../src/db/supabase.js';
 
 describe('DB layer', () => {
@@ -143,5 +145,62 @@ describe('DB layer', () => {
     expect(supabase.from).toHaveBeenCalledWith('sd_model_versions');
     const insertArg = mockChain.insert.mock.calls[0][0];
     expect(insertArg).toEqual({ model_id: 'model-id', user_id: 'user-id', label: 'Before restructure', model_json: snapshot });
+  });
+});
+
+describe('platform_config (admin AI settings)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  test('getPlatformConfig reads the value column for the given key', async () => {
+    const mockChain = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: { value: { provider: 'anthropic', model: 'claude-sonnet-4-6' } }, error: null }),
+    };
+    supabase.from.mockReturnValue(mockChain);
+    const cfg = await getPlatformConfig('llm');
+    expect(supabase.from).toHaveBeenCalledWith('platform_config');
+    expect(mockChain.eq).toHaveBeenCalledWith('key', 'llm');
+    expect(cfg).toEqual({ provider: 'anthropic', model: 'claude-sonnet-4-6' });
+  });
+
+  test('getPlatformConfig returns null (not an error) when the key does not exist', async () => {
+    const mockChain = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: null, error: { code: 'PGRST116', message: 'not found' } }),
+    };
+    supabase.from.mockReturnValue(mockChain);
+    expect(await getPlatformConfig('missing_key')).toBeNull();
+  });
+
+  test('getPlatformConfig rethrows a real error', async () => {
+    const mockChain = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: null, error: { code: '42501', message: 'permission denied' } }),
+    };
+    supabase.from.mockReturnValue(mockChain);
+    await expect(getPlatformConfig('llm')).rejects.toEqual({ code: '42501', message: 'permission denied' });
+  });
+
+  test('setPlatformConfig upserts by key with updated_by/updated_at stamped', async () => {
+    const mockChain = { upsert: vi.fn().mockResolvedValue({ error: null }) };
+    supabase.from.mockReturnValue(mockChain);
+    const value = { provider: 'anthropic', model: 'claude-sonnet-4-6', temperature: 0.3 };
+    await setPlatformConfig('llm', value, 'admin-user-id');
+    expect(supabase.from).toHaveBeenCalledWith('platform_config');
+    const [upsertArg, opts] = mockChain.upsert.mock.calls[0];
+    expect(upsertArg.key).toBe('llm');
+    expect(upsertArg.value).toEqual(value);
+    expect(upsertArg.updated_by).toBe('admin-user-id');
+    expect(opts).toEqual({ onConflict: 'key' });
+  });
+
+  test('logAdminAction calls the log_admin_action RPC with the given fields', async () => {
+    await logAdminAction('update_config', null, 'llm');
+    expect(supabase.rpc).toHaveBeenCalledWith('log_admin_action', {
+      p_action: 'update_config', p_target_id: null, p_target_key: 'llm', p_old_value: null, p_new_value: null,
+    });
   });
 });
