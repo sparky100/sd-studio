@@ -53,11 +53,13 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
   const pendingFocus = useRef(focusTableFunctionId);
   const cardRefs = useRef({});
 
-  // Sync elementsText when viewing a subscript range
-  const activeItem = activeTab === 'subscripts' ? items[0] : null;
+  // Sync elementsText when viewing a subscript range (must come after `items` declaration — see line ~140)
   useEffect(() => {
-    if (activeTab === 'subscripts') setElementsText((activeItem?.elements || []).join(', '));
-  }, [activeTab, activeItem?.id]);
+    if (activeTab === 'subscripts') {
+      const first = (model[LIST_KEY[activeTab]] || [])[0];
+      setElementsText((first?.elements || []).join(', '));
+    }
+  }, [activeTab, model]);
 
   if (focusTableFunctionId) pendingFocus.current = focusTableFunctionId;
 
@@ -308,14 +310,8 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
             ),
           ),
           !isXMonotone(xyData) && React.createElement('p', { style: { color: d.danger, fontSize: t.fontSize.xs, marginBottom: t.space.sm } }, 'X values must be strictly increasing.'),
-          React.createElement('div', { style: { display: 'flex', gap: '2px', marginBottom: t.space.sm } },
-            ...['table', 'curve'].map(v => React.createElement('button', {
-              key: v, onClick: () => setTfView(v),
-              style: { padding: '5px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: tfView === v ? d.accent : 'none', color: tfView === v ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs },
-            }, v)),
-          ),
-          tfView === 'curve' && React.createElement(TableCurveEditor, { xyData, interpolation: item.interpolation || 'linear', onChange: xyData => handleUpdate(key, item.id, { xyData }) }),
-          tfView === 'table' && React.createElement('div', null,
+          React.createElement('div', null,
+            React.createElement('span', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, display: 'block', marginBottom: t.space.xs } }, 'Data points'),
             React.createElement('table', { style: { width: '100%', borderCollapse: 'collapse', marginBottom: t.space.sm, fontSize: t.fontSize.xs } },
               React.createElement('thead', null,
                 React.createElement('tr', null,
@@ -436,22 +432,24 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
       React.createElement(ValidationPanel, { errors, warnings }),
     ),
 
-    // Filter + expand/collapse
-    items.length > 1 && React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center', padding: t.space.sm, borderBottom: `1px solid ${d.border}22` } },
-      React.createElement('input', {
-        type: 'text', value: search,
-        onChange: e => setSearch(e.target.value),
-        placeholder: 'Filter by name…',
-        style: { flex: 1, background: 'transparent', border: `1px solid ${d.border}`, borderRadius: 4, color: d.text, fontSize: '11px', padding: '5px 8px', outline: 'none' },
-      }),
-      React.createElement('button', {
-        onClick: () => setExpandedIds(new Set(items.map(v => v.id))),
-        style: { padding: '4px 8px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' },
-      }, 'Expand all'),
-      React.createElement('button', {
-        onClick: () => setExpandedIds(new Set()),
-        style: { padding: '4px 8px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' },
-      }, 'Collapse all'),
+    // Filter + expand/collapse (centred)
+    items.length > 1 && React.createElement('div', { style: { display: 'flex', justifyContent: 'center', borderBottom: `1px solid ${d.border}22` } },
+      React.createElement('div', { style: { width: '100%', maxWidth: '800px', display: 'flex', gap: 8, alignItems: 'center', padding: t.space.sm } },
+        React.createElement('input', {
+          type: 'text', value: search,
+          onChange: e => setSearch(e.target.value),
+          placeholder: 'Filter by name…',
+          style: { flex: 1, background: 'transparent', border: `1px solid ${d.border}`, borderRadius: 4, color: d.text, fontSize: '11px', padding: '5px 8px', outline: 'none' },
+        }),
+        React.createElement('button', {
+          onClick: () => setExpandedIds(new Set(items.map(v => v.id))),
+          style: { padding: '4px 8px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' },
+        }, 'Expand all'),
+        React.createElement('button', {
+          onClick: () => setExpandedIds(new Set()),
+          style: { padding: '4px 8px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' },
+        }, 'Collapse all'),
+      ),
     ),
 
     // Content (centred)
