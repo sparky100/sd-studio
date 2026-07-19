@@ -72,7 +72,7 @@ export function buildGraphFromModel(model) {
   (model.tableFunctions || []).forEach((tf, i) => nodes.push({ id: tf.id, type: 'tableFunction', position: gn[tf.id] || autoPosition('tableFunction', i), data: { ...tf } }));
   (model.annotations    || []).forEach((an, i) => nodes.push({ id: an.id, type: 'annotation',    position: gn[an.id] || autoPosition('annotation',   i), data: { ...an } }));
 
-  (model.causalLinks || []).forEach(l => edges.push({ id: l.id, source: l.fromId, target: l.toId, type: 'causalLink', data: { polarity: l.polarity, onTogglePolarity: null } }));
+  (model.causalLinks || []).forEach(l => edges.push({ id: l.id, source: l.fromId, target: l.toId, sourceHandle: 'top', targetHandle: 'top', type: 'causalLink', data: { polarity: l.polarity, onTogglePolarity: null, reconnectable: true } }));
 
   return { nodes, edges };
 }
@@ -367,6 +367,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     setNodeMenu({ x: event.clientX, y: event.clientY, nodeId: node.id, nodeType: getNodeType(node.id) });
   }
 
+  const onReconnect = useCallback(({ edge, source, target, sourceHandle, targetHandle }) => {
+    const link = (model.causalLinks || []).find(l => l.id === edge.id);
+    if (link) {
+      onChange({ ...model, causalLinks: (model.causalLinks || []).map(l => l.id === edge.id ? { ...l, fromId: source, toId: target } : l) });
+    }
+  }, [model, onChange]);
+
   function onDragOver(event) {
     event.preventDefault();
     event.dataTransfer.dropEffect = 'copy';
@@ -515,7 +522,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         onNodeClick, onPaneClick, onNodeDragStop, onNodesDelete,
         onInit: setRfInstance,
         onPaneContextMenu, onNodeContextMenu,
-        onDragOver, onDrop,
+        onReconnect, onDragOver, onDrop,
         nodesDraggable: !readOnly, nodesConnectable: !readOnly,
         fitView: true, fitViewOptions: { padding: 0.2 },
         style: { background: d.bg },
@@ -552,8 +559,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         ],
       }),
 
-      // Inspector collapse/expand tab — hidden in read-only mode
-      !readOnly && !isMobile && React.createElement('div', { style: { position: 'absolute', top: '50%', right: '12px', transform: 'translateY(-50%)', zIndex: 10 } },
+      // Inspector collapse/expand tab — hidden in read-only mode, aligned to top-right
+      !readOnly && !isMobile && React.createElement('div', { style: { position: 'absolute', top: '12px', right: '12px', zIndex: 10 } },
         React.createElement(CollapseToggle, {
           open: inspectorOpen, onClick: () => setInspectorOpen(o => !o),
           label: inspectorOpen ? 'Collapse inspector' : 'Expand inspector',

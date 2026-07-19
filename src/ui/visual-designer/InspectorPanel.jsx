@@ -22,7 +22,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
     return React.createElement('button', {
       onClick, title: label, 'aria-label': label,
       style: {
-        padding: '7px 10px', minHeight: '36px', background: 'none',
+        padding: '7px 10px', minHeight: '44px', background: 'none',
         border: `1px solid ${danger ? d.danger + '55' : d.border}`, borderRadius: t.radius.sm,
         color: danger ? d.danger : d.textMuted, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium,
         cursor: 'pointer', whiteSpace: 'nowrap',

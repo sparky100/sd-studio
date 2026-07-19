@@ -5,8 +5,6 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 
 export default function TableFunctionNode({ data, selected }) {
   const { C: d } = useTheme();
-  // 16px (not 12px) so the connection handle stays comfortably tappable on touch.
-  const handleStyle = { width: '16px', height: '16px', border: `2px solid ${d.bg}`, background: d.sdTable.border };
 
   return React.createElement('div', {
     style: {
@@ -19,12 +17,14 @@ export default function TableFunctionNode({ data, selected }) {
       transition: 'border-color 0.15s, box-shadow 0.15s',
     },
   },
-    React.createElement(Handle, { type: 'target', position: Position.Left,  style: handleStyle }),
+    React.createElement(Handle, { type: 'target', position: Position.Left }),
+    React.createElement(Handle, { type: 'target', position: Position.Top }),
     React.createElement('div', { style: { fontSize: '14px', color: d.sdTable.text } }, '📈'),
     React.createElement(EditableLabel, {
       value: data.name || 'Table', placeholder: 'Table', onCommit: data.onRename,
       style: { fontSize: '10px', fontWeight: 600, color: d.text, lineHeight: 1.2, cursor: 'text' },
     }),
-    React.createElement(Handle, { type: 'source', position: Position.Right, style: handleStyle }),
+    React.createElement(Handle, { type: 'source', position: Position.Right }),
+    React.createElement(Handle, { type: 'source', position: Position.Bottom }),
   );
 }

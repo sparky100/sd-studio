@@ -43,7 +43,7 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
     },
       React.createElement('button', {
         onClick: () => setCollapsed(false), title: 'Expand Variable Explorer',
-        style: { width: '36px', height: '36px', background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, color: d.textMuted, fontSize: '15px', cursor: 'pointer', boxShadow: t.shadow.sm, pointerEvents: 'auto' },
+        style: { width: '44px', height: '44px', background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, color: d.textMuted, fontSize: '15px', cursor: 'pointer', boxShadow: t.shadow.sm, pointerEvents: 'auto' },
       }, '+'),
     );
   }
@@ -64,7 +64,7 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
       }),
       React.createElement('button', {
         onClick: () => setCollapsed(true), title: 'Collapse',
-        style: { background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '14px', padding: 0, lineHeight: 1 },
+        style: { background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '14px', minWidth: '44px', minHeight: '44px', padding: 0, lineHeight: 1 },
       }, '✕'),
     ),
 

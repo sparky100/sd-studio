@@ -5,8 +5,6 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 
 export default function AuxiliaryNode({ data, selected }) {
   const { C: d } = useTheme();
-  // 16px (not 12px) so the connection handle stays comfortably tappable on touch.
-  const handleStyle = { width: '16px', height: '16px', border: `2px solid ${d.bg}`, background: d.sdAux.border };
 
   return React.createElement('div', {
     style: {
@@ -20,8 +18,8 @@ export default function AuxiliaryNode({ data, selected }) {
     },
     title: data.equation && data.equation !== '0' ? `= ${data.equation}` : undefined,
   },
-    React.createElement(Handle, { type: 'target', position: Position.Left, style: handleStyle }),
-    React.createElement(Handle, { type: 'target', position: Position.Top,  style: handleStyle }),
+    React.createElement(Handle, { type: 'target', position: Position.Left }),
+    React.createElement(Handle, { type: 'target', position: Position.Top }),
     React.createElement('div', { style: { fontSize: '9px', fontWeight: 'bold', letterSpacing: '0.08em', color: d.sdAux.text, textTransform: 'uppercase', marginBottom: '1px', opacity: 0.7 } }, 'AUX'),
     React.createElement(EditableLabel, {
       value: data.name || 'Aux', placeholder: 'Aux', onCommit: data.onRename,
@@ -45,7 +43,7 @@ export default function AuxiliaryNode({ data, selected }) {
       const points = vals.map((v, i) => `${(i / (vals.length - 1)) * 40},${((mx - v) / range) * 12 + 1}`).join(' ');
       return React.createElement('polyline', { points, fill: 'none', stroke: d.sdAux.border, strokeWidth: 1.5 });
     })()),
-    React.createElement(Handle, { type: 'source', position: Position.Right,  style: handleStyle }),
-    React.createElement(Handle, { type: 'source', position: Position.Bottom, style: handleStyle }),
+    React.createElement(Handle, { type: 'source', position: Position.Right }),
+    React.createElement(Handle, { type: 'source', position: Position.Bottom }),
   );
 }
