@@ -52,7 +52,7 @@ export default function AboutModal({ isOpen, onClose }) {
       React.createElement('div', {
         style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: `${t.space.md} ${t.space.lg}`, borderBottom: `1px solid ${d.border}` },
       },
-        React.createElement('div', { id: headingId, style: { fontSize: t.fontSize.lg, fontWeight: t.fontWeight.bold, color: d.text } }, 'About SD Studio'),
+        React.createElement('div', { id: headingId, style: { fontSize: t.fontSize.lg, fontWeight: t.fontWeight.bold, color: d.text } }, 'About Loop'),
         React.createElement('button', {
           'aria-label': 'Close about', onClick: onClose,
           style: { background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '16px', lineHeight: 1, padding: '4px', borderRadius: t.radius.sm },
@@ -60,7 +60,7 @@ export default function AboutModal({ isOpen, onClose }) {
       ),
       React.createElement('div', { style: { padding: t.space.lg, display: 'flex', flexDirection: 'column', gap: t.space.md } },
         React.createElement('div', null,
-          React.createElement('div', { style: { fontSize: t.fontSize.xxl, fontWeight: t.fontWeight.bold, color: d.accent, letterSpacing: '-0.02em', marginBottom: '4px' } }, 'SD Studio'),
+          React.createElement('div', { style: { fontSize: t.fontSize.xxl, fontWeight: t.fontWeight.bold, color: d.accent, letterSpacing: '-0.02em', marginBottom: '4px' } }, 'Loop'),
           React.createElement('div', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, 'Browser-native System Dynamics modelling'),
         ),
         React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: t.space.sm } },

@@ -306,11 +306,11 @@ export async function logAdminAction(action, targetId = null, targetKey = null, 
 
 // ── Feedback ──────────────────────────────────────────────────────────────────
 // `feedback` is a table shared across every app on this Supabase project
-// (des-studio, lens, sd-studio) — app_name partitions rows so each app's
+// (des-studio, lens, loop) — app_name partitions rows so each app's
 // admin panel only sees its own. Users can only insert their own rows (RLS);
 // reading/triaging is restricted to admins via is_platform_admin().
 
-const FEEDBACK_APP_NAME = 'sd-studio';
+const FEEDBACK_APP_NAME = 'loop';
 
 export async function submitFeedback({ category, message, userId, accountEmail, replyEmail, appVersion, pageContext }) {
   return supabase

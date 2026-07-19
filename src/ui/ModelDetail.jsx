@@ -180,7 +180,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
         onClick: handleBackToLibrary, title: 'Back to library',
         style: { background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: t.space.xs, padding: 0, flexShrink: 0 },
       },
-        React.createElement('span', { style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.xl, color: d.accent, letterSpacing: '-0.02em' } }, 'SD Studio'),
+        React.createElement('span', { style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.xl, color: d.accent, letterSpacing: '-0.02em' } }, 'Loop'),
       ),
       React.createElement(TopBarActions, { userEmail, userId, isAdmin, onSignOut }),
     ),

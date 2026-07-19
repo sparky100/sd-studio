@@ -1,6 +1,6 @@
-// All prompt builder functions for SD Studio LLM calls.
+// All prompt builder functions for Loop LLM calls.
 
-const SYSTEM_BASE = `You are an expert System Dynamics modeller. You are helping a practitioner using SD Studio, a browser-based modelling tool. Be precise, grounded in the data provided, and concise.`;
+const SYSTEM_BASE = `You are an expert System Dynamics modeller. You are helping a practitioner using Loop, a browser-based modelling tool. Be precise, grounded in the data provided, and concise.`;
 
 function summariseResults(results) {
   if (!results?.timeSeries) return 'No results.';
@@ -114,7 +114,7 @@ export function buildAIDesignerPrompt(userMessage, currentModel, conversationHis
 
   const history = conversationHistory.map(m => `${m.role}: ${m.content}`).join('\n');
 
-  return `You are an SD Studio model generator. The user will describe a system in natural language. You must respond ONLY with a valid SD Studio model JSON matching the schema below. No preamble, no explanation, no markdown fences. If the user asks a question rather than requesting a model, respond with {"error":"Please describe the system you want to model."}.
+  return `You are a Loop model generator. The user will describe a system in natural language. You must respond ONLY with a valid Loop model JSON matching the schema below. No preamble, no explanation, no markdown fences. If the user asks a question rather than requesting a model, respond with {"error":"Please describe the system you want to model."}.
 
 Required schema: ${schema}
 

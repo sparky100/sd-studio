@@ -2,7 +2,7 @@
 // ANTHROPIC_KEY (or whichever provider's key) is never exposed to the
 // browser client — it lives server-side in platform_config / env secrets.
 //
-// SD Studio has no edge function of its own — it shares a Supabase project
+// Loop has no edge function of its own — it shares a Supabase project
 // with the sibling DES Studio / Lens apps, and llm-proxy is DES Studio's
 // deployed function (see
 // docs/decisions/ADR-013-shared-llm-proxy-and-platform-config.md). The

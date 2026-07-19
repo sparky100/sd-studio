@@ -1,4 +1,4 @@
-// Public interface to the SD Studio simulation engine.
+// Public interface to the Loop simulation engine.
 // buildModel(modelJson, config) is the ONLY entry point for UI code and tests.
 
 import { validateModel } from './validator.js';

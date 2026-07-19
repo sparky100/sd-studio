@@ -47,7 +47,7 @@ export default function AuthPanel({ onAuth }) {
       style: { background: d.surface, borderRadius: t.radius.lg, padding: t.space.xxl, boxShadow: t.shadow.xl, width: '380px', maxWidth: '100%', boxSizing: 'border-box', border: `1px solid ${d.border}` },
     },
       React.createElement('div', { style: { textAlign: 'center', marginBottom: t.space.xl } },
-        React.createElement('h1', { style: { margin: '0 0 4px', fontSize: t.fontSize.xxl, fontWeight: t.fontWeight.bold, color: d.accent } }, 'SD Studio'),
+        React.createElement('h1', { style: { margin: '0 0 4px', fontSize: t.fontSize.xxl, fontWeight: t.fontWeight.bold, color: d.accent } }, 'Loop'),
         React.createElement('p', { style: { margin: 0, fontSize: t.fontSize.sm, color: d.textMuted } },
           mode === 'signin' ? 'Sign in to your account' : 'Create your account'),
       ),

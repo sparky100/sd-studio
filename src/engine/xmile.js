@@ -127,8 +127,8 @@ export function modelJsonToXmile(modelJson) {
       '@_xmlns': XMLNS,
       header: {
         name,
-        vendor: 'SD Studio',
-        product: { '#text': 'SD Studio', '@_version': '1.0' },
+        vendor: 'Loop',
+        product: { '#text': 'Loop', '@_version': '1.0' },
         ...(description ? { doc: description } : {}),
       },
       sim_specs: {
@@ -176,7 +176,7 @@ export function xmileToModelJson(xmlString) {
 
   for (const v of [...rawStocks, ...rawFlows, ...rawAuxs]) {
     if (v['@_dims'] || v.dimensions) {
-      throw new Error(`Arrays/subscripts are not supported (SD Studio v1.0) — found subscripted variable '${v['@_name']}'.`);
+      throw new Error(`Arrays/subscripts are not supported (Loop v1.0) — found subscripted variable '${v['@_name']}'.`);
     }
   }
   for (const s of rawStocks) {

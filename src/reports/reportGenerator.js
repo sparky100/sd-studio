@@ -86,7 +86,7 @@ export async function generateReport(model, result, experimentConfig, runMeta) {
   <p style="font-size:20px;color:#555;">Simulation Analysis Report</p>
   <p>${runLabel}</p>
   <p>${dateStr}</p>
-  <p>Prepared using SD Studio v${engineVersion}</p>
+  <p>Prepared using Loop v${engineVersion}</p>
   <p class="confidential">CONFIDENTIAL</p>
 </div>
 
@@ -141,7 +141,7 @@ ${recommendations.length > 0
 <tr><td>PRNG algorithm</td><td>${prnAlgorithm}</td></tr>
 <tr><td>Seed</td><td>${seed}</td></tr>
 </table>
-<p style="font-style:italic;font-size:13px;">This report was generated from a run record stored in SD Studio. The model definition, experiment configuration, and results used to produce this report are preserved in the run record identified above and can be reproduced exactly using the Reproduce Run function.</p>
+<p style="font-style:italic;font-size:13px;">This report was generated from a run record stored in Loop. The model definition, experiment configuration, and results used to produce this report are preserved in the run record identified above and can be reproduced exactly using the Reproduce Run function.</p>
 </div>
 
 </div>

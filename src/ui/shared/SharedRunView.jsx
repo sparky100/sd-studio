@@ -37,7 +37,7 @@ export default function SharedRunView({ runId }) {
   return React.createElement('div', { style: { fontFamily: t.fontFamily, background: t.surface.background, minHeight: '100vh' } },
     React.createElement('header', { style: { background: t.navy, color: t.white, padding: `${t.space.lg} ${t.space.xl}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
       React.createElement('div', null,
-        React.createElement('div', { style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.xl } }, 'SD Studio'),
+        React.createElement('div', { style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.xl } }, 'Loop'),
         React.createElement('div', { style: { fontSize: t.fontSize.sm, opacity: 0.8, marginTop: '2px' } }, run.run_label),
       ),
       React.createElement('span', { style: { fontSize: t.fontSize.xs, background: 'rgba(255,255,255,0.15)', padding: '4px 10px', borderRadius: t.radius.full } }, `v${run.engine_version}`),
@@ -70,7 +70,7 @@ export default function SharedRunView({ runId }) {
         ),
       ),
       React.createElement('p', { style: { fontSize: t.fontSize.xs, color: '#999', borderTop: `1px solid ${t.surface.border}`, paddingTop: t.space.md, marginTop: t.space.xl } },
-        `Results generated with SD Studio · Reproducible from run record ${run.id}`),
+        `Results generated with Loop · Reproducible from run record ${run.id}`),
     ),
   );
 }

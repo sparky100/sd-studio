@@ -107,7 +107,7 @@ function AiSettingsTab({ userId }) {
 
   return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: t.space.md } },
     React.createElement('p', { style: { margin: 0, fontSize: t.fontSize.xs, color: d.textMuted } },
-      'Configures the AI provider used across every app on this platform (SD Studio, DES Studio, Lens) — this is a shared, project-wide setting, not specific to SD Studio.'),
+      'Configures the AI provider used across every app on this platform (Loop, DES Studio, Lens) — this is a shared, project-wide setting, not specific to Loop.'),
 
     React.createElement('div', null,
       React.createElement('label', { style: labelStyle }, 'Provider'),

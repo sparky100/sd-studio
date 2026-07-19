@@ -196,7 +196,7 @@ export default function TopBarActions({ userEmail, userId, isAdmin, onSignOut })
       }, React.createElement(FeedbackIcon)),
 
       React.createElement('button', {
-        onClick: () => setAboutOpen(true), title: 'About SD Studio', 'aria-label': 'About SD Studio',
+        onClick: () => setAboutOpen(true), title: 'About Loop', 'aria-label': 'About Loop',
         style: { width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${d.borderLight}`, borderRadius: t.radius.full, cursor: 'pointer', background: 'none', color: d.textMuted, padding: 0 },
       }, React.createElement(InfoIcon)),
 

@@ -123,7 +123,7 @@ export const surface = {
   active:     '#1E4D6B',
 };
 
-// ── SD Studio node colours ────────────────────────────────────────────────────
+// ── Loop node colours ─────────────────────────────────────────────────────────
 export const sdStock    = { border: '#3498DB', fill: '#1A2B3C', text: '#5DADE2' };
 export const sdFlow     = { border: '#1ABC9C', fill: '#152236', text: '#1ABC9C' };
 export const sdAux      = { border: '#F39C12', fill: '#1C2B1A', text: '#F39C12' };

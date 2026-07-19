@@ -330,7 +330,7 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
     React.createElement('header', {
       style: { background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, padding: `${t.space.md} ${t.space.xl}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' },
     },
-      React.createElement('span', { style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.xl, color: d.accent, letterSpacing: '-0.02em' } }, 'SD Studio'),
+      React.createElement('span', { style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.xl, color: d.accent, letterSpacing: '-0.02em' } }, 'Loop'),
       React.createElement(TopBarActions, { userEmail, userId, isAdmin, onSignOut }),
     ),
 
