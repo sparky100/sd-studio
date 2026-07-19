@@ -263,6 +263,47 @@ export async function getProfile(userId) {
   return { data, error: null, isAdmin: normalizeProfileRole(data.role) === 'admin' };
 }
 
+// ── Platform config (admin only) ────────────────────────────────────────────
+// `platform_config` is another shared, project-wide table (not app-scoped —
+// unlike `feedback`, there's a single key='llm' row read by the one shared
+// llm-proxy edge function regardless of which app's admin last saved it).
+// See docs/decisions/ADR-013-shared-llm-proxy-and-platform-config.md. Reads
+// are gated by the same is_platform_admin() RLS used throughout this file;
+// a non-admin calling getPlatformConfig simply gets no row back.
+
+export async function getPlatformConfig(key) {
+  const { data, error } = await supabase
+    .from('platform_config')
+    .select('value')
+    .eq('key', key)
+    .single();
+  if (error && error.code !== 'PGRST116') throw error; // PGRST116 = not found
+  return data?.value ?? null;
+}
+
+export async function setPlatformConfig(key, value, userId) {
+  const { error } = await supabase
+    .from('platform_config')
+    .upsert({ key, value, updated_by: userId, updated_at: new Date().toISOString() }, { onConflict: 'key' });
+  if (error) throw error;
+  return { ok: true };
+}
+
+// admin_audit_log / log_admin_action() are also shared and already live —
+// best-effort only, a logging hiccup should never block the actual config
+// save that triggered it.
+export async function logAdminAction(action, targetId = null, targetKey = null, oldValue = null, newValue = null) {
+  const { error } = await supabase.rpc('log_admin_action', {
+    p_action: action,
+    p_target_id: targetId,
+    p_target_key: targetKey,
+    p_old_value: oldValue != null ? String(oldValue) : null,
+    p_new_value: newValue != null ? String(newValue) : null,
+  });
+  if (error) throw error;
+  return { ok: true };
+}
+
 // ── Feedback ──────────────────────────────────────────────────────────────────
 // `feedback` is a table shared across every app on this Supabase project
 // (des-studio, lens, sd-studio) — app_name partitions rows so each app's

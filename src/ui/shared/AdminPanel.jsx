@@ -1,9 +1,24 @@
 import React, { useState, useEffect } from 'react';
-import { getFeedback, updateFeedbackStatus } from '../../db/models.js';
+import { getFeedback, updateFeedbackStatus, getPlatformConfig, setPlatformConfig, logAdminAction } from '../../db/models.js';
+import { getLlmProxyStatus } from '../../llm/apiClient.js';
 import t from './tokens.js';
 import { useTheme } from './ThemeContext.jsx';
 
 const CATEGORY_LABEL = { bug: 'Bug', feature: 'Feature', question: 'Question', other: 'Other' };
+
+const LLM_PROVIDERS = [
+  { value: 'anthropic', label: 'Anthropic' },
+  { value: 'openai', label: 'OpenAI' },
+  { value: 'opencode-go', label: 'OpenCode Go' },
+  { value: 'zen', label: 'Zen' },
+];
+
+const LLM_MODELS = {
+  anthropic: ['claude-sonnet-4-6', 'claude-sonnet-4-5', 'claude-haiku-4-5', 'claude-opus-4-5'],
+  openai: ['gpt-5.1-codex', 'gpt-5.1-codex-mini', 'gpt-5.1-codex-max'],
+  'opencode-go': ['opencode-go/deepseek-v4-pro', 'opencode-go/deepseek-v4-flash'],
+  zen: ['deepseek-v4-flash', 'claude-sonnet-4-6', 'gpt-5.4-mini', 'qwen3.6-plus', 'minimax-m2.7'],
+};
 
 function relativeTime(dateStr) {
   const diff = Date.now() - new Date(dateStr).getTime();
@@ -13,15 +28,166 @@ function relativeTime(dateStr) {
   return new Date(dateStr).toLocaleDateString();
 }
 
-// Admin panel — scoped to feedback triage only, filtered to this app's rows
-// (feedback.app_name = 'sd-studio') on a Supabase project shared with other
-// apps. Everything read here is already gated server-side by
-// is_platform_admin() RLS, so a non-admin hitting this component would just
-// see an empty list, not an error. See
-// docs/decisions/ADR-012-platform-roles-and-feedback.md for why this
-// doesn't attempt to be a full user/tier management console.
-export default function AdminPanel({ onClose }) {
+const TABS = [
+  { id: 'feedback', label: 'Feedback' },
+  { id: 'ai', label: 'AI Settings' },
+];
+
+// AI Settings tab — reads/writes the shared platform_config table's
+// key='llm' row (same table + is_platform_admin() RLS the sibling DES
+// Studio app already uses for this). See
+// docs/decisions/ADR-013-shared-llm-proxy-and-platform-config.md. Unlike
+// DES Studio's own AdminPanel, this never loads the real API key into the
+// browser — the "configured?" status comes from the proxy's own GET
+// diagnostic endpoint (hasApiKey/apiKeyPreview), and the key input starts
+// blank; saving with it left blank leaves the stored key untouched.
+function AiSettingsTab({ userId }) {
   const { C: d } = useTheme();
+  const [loading, setLoading] = useState(true);
+  const [provider, setProvider] = useState('anthropic');
+  const [model, setModel] = useState('claude-sonnet-4-6');
+  const [apiKey, setApiKey] = useState('');
+  const [showKey, setShowKey] = useState(false);
+  const [temperature, setTemperature] = useState(0.3);
+  const [maxTokens, setMaxTokens] = useState(450);
+  const [rateLimit, setRateLimit] = useState(25);
+  const [keyStatus, setKeyStatus] = useState(null); // { hasApiKey, apiKeyPreview }
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      setLoading(true);
+      try {
+        const [cfg, proxyStatus] = await Promise.all([
+          getPlatformConfig('llm'),
+          getLlmProxyStatus().catch(() => null),
+        ]);
+        if (cancelled) return;
+        if (cfg) {
+          setProvider(cfg.provider || 'anthropic');
+          setModel(cfg.model || 'claude-sonnet-4-6');
+          setTemperature(cfg.temperature ?? 0.3);
+          setMaxTokens(cfg.maxTokensPerRun ?? 450);
+          setRateLimit(cfg.rateLimitPerHour ?? 25);
+        }
+        if (proxyStatus) setKeyStatus({ hasApiKey: proxyStatus.hasApiKey, apiKeyPreview: proxyStatus.apiKeyPreview });
+      } catch (err) {
+        if (!cancelled) setStatus({ state: 'error', message: err.message });
+      }
+      if (!cancelled) setLoading(false);
+    }
+    load();
+    return () => { cancelled = true; };
+  }, []);
+
+  async function handleSave() {
+    setSaving(true);
+    setStatus(null);
+    try {
+      const value = { provider, model, temperature, maxTokensPerRun: maxTokens, rateLimitPerHour: rateLimit };
+      if (apiKey) value.apiKey = apiKey;
+      await setPlatformConfig('llm', value, userId);
+      logAdminAction('update_config', null, 'llm').catch(() => {}); // best-effort, never blocks the save
+      setApiKey('');
+      const proxyStatus = await getLlmProxyStatus().catch(() => null);
+      if (proxyStatus) setKeyStatus({ hasApiKey: proxyStatus.hasApiKey, apiKeyPreview: proxyStatus.apiKeyPreview });
+      setStatus({ state: 'success', message: 'AI settings saved.' });
+    } catch (err) {
+      setStatus({ state: 'error', message: err.message });
+    }
+    setSaving(false);
+  }
+
+  const labelStyle = { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs, color: d.textMuted };
+  const inputStyle = { width: '100%', boxSizing: 'border-box', padding: '9px 12px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.sm, color: d.text };
+
+  if (loading) return React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } }, 'Loading…');
+
+  return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: t.space.md } },
+    React.createElement('p', { style: { margin: 0, fontSize: t.fontSize.xs, color: d.textMuted } },
+      'Configures the AI provider used across every app on this platform (SD Studio, DES Studio, Lens) — this is a shared, project-wide setting, not specific to SD Studio.'),
+
+    React.createElement('div', null,
+      React.createElement('label', { style: labelStyle }, 'Provider'),
+      React.createElement('select', {
+        value: provider,
+        onChange: e => { setProvider(e.target.value); setModel(LLM_MODELS[e.target.value]?.[0] || ''); },
+        style: inputStyle,
+      }, ...LLM_PROVIDERS.map(p => React.createElement('option', { key: p.value, value: p.value }, p.label))),
+    ),
+
+    React.createElement('div', null,
+      React.createElement('label', { style: labelStyle }, 'Model'),
+      React.createElement('select', { value: model, onChange: e => setModel(e.target.value), style: inputStyle },
+        ...(LLM_MODELS[provider] || []).map(m => React.createElement('option', { key: m, value: m }, m))),
+    ),
+
+    React.createElement('div', null,
+      React.createElement('label', { style: labelStyle }, 'API Key'),
+      React.createElement('div', { style: { display: 'flex', gap: t.space.xs } },
+        React.createElement('input', {
+          type: showKey ? 'text' : 'password', value: apiKey, onChange: e => setApiKey(e.target.value),
+          placeholder: keyStatus?.hasApiKey ? `Configured (${keyStatus.apiKeyPreview}) — leave blank to keep it` : 'No key configured',
+          style: { ...inputStyle, flex: 1 },
+        }),
+        React.createElement('button', {
+          type: 'button', onClick: () => setShowKey(s => !s),
+          style: { padding: '0 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', color: d.textMuted, fontSize: t.fontSize.xs },
+        }, showKey ? 'Hide' : 'Show'),
+      ),
+      React.createElement('p', { style: { margin: '4px 0 0', fontSize: t.fontSize.xs, color: keyStatus?.hasApiKey ? d.success : d.warning } },
+        keyStatus?.hasApiKey ? `Key configured (${keyStatus.apiKeyPreview})` : 'No key configured — AI features will not work until one is set.'),
+    ),
+
+    React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: t.space.md } },
+      React.createElement('div', null,
+        React.createElement('label', { style: labelStyle }, 'Temperature'),
+        React.createElement('input', {
+          type: 'number', min: '0', max: '1', step: '0.05', value: temperature,
+          onChange: e => setTemperature(parseFloat(e.target.value) || 0.3), style: inputStyle,
+        }),
+      ),
+      React.createElement('div', null,
+        React.createElement('label', { style: labelStyle }, 'Max tokens per run'),
+        React.createElement('input', {
+          type: 'number', min: '1', max: '16000', step: '1', value: maxTokens,
+          onChange: e => setMaxTokens(parseInt(e.target.value, 10) || 450), style: inputStyle,
+        }),
+      ),
+      React.createElement('div', null,
+        React.createElement('label', { style: labelStyle }, 'Rate limit / hour'),
+        React.createElement('input', {
+          type: 'number', min: '1', max: '500', step: '1', value: rateLimit,
+          onChange: e => setRateLimit(parseInt(e.target.value, 10) || 25), style: inputStyle,
+        }),
+      ),
+    ),
+
+    status && React.createElement('p', {
+      role: 'alert', style: { margin: 0, fontSize: t.fontSize.xs, color: status.state === 'error' ? d.danger : d.success },
+    }, status.message),
+
+    React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end' } },
+      React.createElement('button', {
+        onClick: handleSave, disabled: saving,
+        style: { padding: '8px 16px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: saving ? 'default' : 'pointer', fontWeight: t.fontWeight.bold, fontSize: t.fontSize.sm, opacity: saving ? 0.6 : 1 },
+      }, saving ? 'Saving…' : 'Save'),
+    ),
+  );
+}
+
+// Admin panel — scoped to feedback triage and AI/LLM provider settings
+// (both shared, project-wide surfaces this app reuses rather than owning —
+// see docs/decisions/ADR-012-platform-roles-and-feedback.md and ADR-013).
+// Everything read here is already gated server-side by is_platform_admin()
+// RLS, so a non-admin hitting this component would just see empty/error
+// results, not a crash. This is not a full user/tier management console —
+// see ADR-012's "what was explicitly not built" for why.
+export default function AdminPanel({ onClose, userId }) {
+  const { C: d } = useTheme();
+  const [tab, setTab] = useState('feedback');
   const [feedback, setFeedback] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('new');
@@ -49,7 +215,7 @@ export default function AdminPanel({ onClose }) {
       style: { background: d.surface, borderRadius: t.radius.lg, width: 'min(680px, 100%)', maxHeight: '80vh', display: 'flex', flexDirection: 'column', boxShadow: t.shadow.xl, border: `1px solid ${d.border}` },
     },
       React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: `${t.space.md} ${t.space.lg}`, borderBottom: `1px solid ${d.border}` } },
-        React.createElement('h3', { id: 'admin-title', style: { margin: 0, color: d.text } }, 'Admin — Feedback'),
+        React.createElement('h3', { id: 'admin-title', style: { margin: 0, color: d.text } }, 'Admin'),
         React.createElement('button', {
           'aria-label': 'Close', onClick: onClose,
           style: { background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '16px', lineHeight: 1, padding: '4px' },
@@ -57,36 +223,53 @@ export default function AdminPanel({ onClose }) {
       ),
 
       React.createElement('div', { style: { display: 'flex', gap: t.space.xs, padding: `${t.space.sm} ${t.space.lg}`, borderBottom: `1px solid ${d.border}` } },
-        ...['new', 'reviewed', 'all'].map(f => React.createElement('button', {
-          key: f, onClick: () => setFilter(f),
+        ...TABS.map(tb => React.createElement('button', {
+          key: tb.id, onClick: () => setTab(tb.id),
           style: {
-            padding: '5px 12px', minHeight: '30px', border: `1px solid ${filter === f ? d.accent : d.border}`, borderRadius: t.radius.full,
-            background: filter === f ? d.accent + '14' : 'none', color: filter === f ? d.accent : d.textMuted,
-            cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: filter === f ? t.fontWeight.semibold : t.fontWeight.normal, textTransform: 'capitalize',
+            padding: '5px 12px', minHeight: '30px', border: `1px solid ${tab === tb.id ? d.accent : d.border}`, borderRadius: t.radius.full,
+            background: tab === tb.id ? d.accent + '14' : 'none', color: tab === tb.id ? d.accent : d.textMuted,
+            cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: tab === tb.id ? t.fontWeight.semibold : t.fontWeight.normal,
           },
-        }, f)),
+        }, tb.label)),
       ),
 
-      React.createElement('div', { style: { flex: 1, overflowY: 'auto', padding: t.space.lg } },
-        loading
-          ? React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } }, 'Loading…')
-          : visible.length === 0
-            ? React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } }, 'No feedback in this filter.')
-            : visible.map(item => React.createElement('div', {
-              key: item.id,
-              style: { padding: t.space.md, marginBottom: t.space.sm, border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: d.surfaceAlt },
+      tab === 'feedback' && React.createElement(React.Fragment, null,
+        React.createElement('div', { style: { display: 'flex', gap: t.space.xs, padding: `${t.space.sm} ${t.space.lg}`, borderBottom: `1px solid ${d.border}` } },
+          ...['new', 'reviewed', 'all'].map(f => React.createElement('button', {
+            key: f, onClick: () => setFilter(f),
+            style: {
+              padding: '5px 12px', minHeight: '30px', border: `1px solid ${filter === f ? d.accent : d.border}`, borderRadius: t.radius.full,
+              background: filter === f ? d.accent + '14' : 'none', color: filter === f ? d.accent : d.textMuted,
+              cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: filter === f ? t.fontWeight.semibold : t.fontWeight.normal, textTransform: 'capitalize',
             },
-              React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, marginBottom: t.space.xs } },
-                React.createElement('span', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.accent, border: `1px solid ${d.accent}`, borderRadius: t.radius.full, padding: '1px 8px' } }, CATEGORY_LABEL[item.category] || item.category),
-                React.createElement('span', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, relativeTime(item.created_at)),
-                (item.reply_email || item.account_email) && React.createElement('span', { style: { fontSize: t.fontSize.xs, color: d.textMuted, marginLeft: 'auto' } }, item.reply_email || item.account_email),
-              ),
-              React.createElement('p', { style: { margin: `0 0 ${t.space.sm}`, fontSize: t.fontSize.sm, color: d.text, whiteSpace: 'pre-wrap' } }, item.message),
-              React.createElement('button', {
-                onClick: () => toggleStatus(item),
-                style: { padding: '5px 10px', minHeight: '30px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.textMuted },
-              }, item.status === 'new' ? 'Mark reviewed' : 'Mark new'),
-            )),
+          }, f)),
+        ),
+
+        React.createElement('div', { style: { flex: 1, overflowY: 'auto', padding: t.space.lg } },
+          loading
+            ? React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } }, 'Loading…')
+            : visible.length === 0
+              ? React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } }, 'No feedback in this filter.')
+              : visible.map(item => React.createElement('div', {
+                key: item.id,
+                style: { padding: t.space.md, marginBottom: t.space.sm, border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: d.surfaceAlt },
+              },
+                React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, marginBottom: t.space.xs } },
+                  React.createElement('span', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.accent, border: `1px solid ${d.accent}`, borderRadius: t.radius.full, padding: '1px 8px' } }, CATEGORY_LABEL[item.category] || item.category),
+                  React.createElement('span', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, relativeTime(item.created_at)),
+                  (item.reply_email || item.account_email) && React.createElement('span', { style: { fontSize: t.fontSize.xs, color: d.textMuted, marginLeft: 'auto' } }, item.reply_email || item.account_email),
+                ),
+                React.createElement('p', { style: { margin: `0 0 ${t.space.sm}`, fontSize: t.fontSize.sm, color: d.text, whiteSpace: 'pre-wrap' } }, item.message),
+                React.createElement('button', {
+                  onClick: () => toggleStatus(item),
+                  style: { padding: '5px 10px', minHeight: '30px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.textMuted },
+                }, item.status === 'new' ? 'Mark reviewed' : 'Mark new'),
+              )),
+        ),
+      ),
+
+      tab === 'ai' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', padding: t.space.lg } },
+        React.createElement(AiSettingsTab, { userId }),
       ),
     ),
   );

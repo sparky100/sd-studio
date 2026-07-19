@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import t from './tokens.js';
 import { useTheme, THEME_OPTIONS } from './ThemeContext.jsx';
 import FeedbackModal from './FeedbackModal.jsx';
@@ -79,24 +80,68 @@ function SettingsPanel() {
   );
 }
 
+// Pure positioning math, split out of MenuButton so it's unit-testable
+// without jsdom's getBoundingClientRect (which returns an all-zero rect by
+// default, useless for exercising real clamp behavior). Anchors the
+// popover's right edge to the trigger's right edge and its top just below
+// the trigger, then clamps both axes so it never renders off-screen.
+export function clampPopoverPosition(triggerRect, popoverRect, viewport) {
+  const left = Math.max(8, Math.min(triggerRect.right - popoverRect.width, viewport.width - popoverRect.width - 8));
+  const top = Math.max(8, Math.min(triggerRect.bottom + 8, viewport.height - popoverRect.height - 8));
+  return { top, left };
+}
+
+// Popover is portal-rendered into document.body rather than nested inside
+// whatever header happens to contain the trigger button. ModelDetail.jsx's
+// header sets overflowX:'auto' for mobile safety, which per spec forces
+// overflow-y to 'auto' too -- turning the header into a clipping container
+// that cut off a plain position:absolute popover on every screen except
+// Model Library (whose header has no overflow set). Mirrors the portal +
+// viewport-clamp technique already established in
+// visual-designer/ContextMenu.jsx: mount off-screen/invisible first, measure
+// via getBoundingClientRect once actually in the DOM, then reveal in the
+// clamped position -- avoids a first-paint flash at the wrong spot.
 function MenuButton({ label, buttonContent, buttonStyle, children }) {
   const { C: d } = useTheme();
   const [open, setOpen] = useState(false);
-  const ref = useRef(null);
+  const triggerRef = useRef(null);
+  const popoverRef = useRef(null);
+  const [pos, setPos] = useState({ top: 0, left: 0, visible: false });
 
   useEffect(() => {
     if (!open) return;
-    function onDocClick(e) { if (ref.current && !ref.current.contains(e.target)) setOpen(false); }
+    function onDocClick(e) {
+      // A click on the trigger itself isn't an "outside" click -- let the
+      // trigger's own onClick toggle `open`. Without this exclusion the menu
+      // would close here first and then immediately reopen from the click.
+      if (triggerRef.current?.contains(e.target)) return;
+      if (popoverRef.current && !popoverRef.current.contains(e.target)) setOpen(false);
+    }
+    function onKey(e) { if (e.key === 'Escape') setOpen(false); }
     document.addEventListener('mousedown', onDocClick);
     document.addEventListener('touchstart', onDocClick);
+    document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('mousedown', onDocClick);
       document.removeEventListener('touchstart', onDocClick);
+      document.removeEventListener('keydown', onKey);
     };
   }, [open]);
 
-  return React.createElement('div', { ref, style: { position: 'relative' } },
+  useEffect(() => {
+    if (!open) { setPos(p => (p.visible ? { ...p, visible: false } : p)); return; }
+    const btn = triggerRef.current;
+    const pop = popoverRef.current;
+    if (!btn || !pop) return;
+    const btnRect = btn.getBoundingClientRect();
+    const popRect = pop.getBoundingClientRect();
+    const { top, left } = clampPopoverPosition(btnRect, popRect, { width: window.innerWidth, height: window.innerHeight });
+    setPos({ top, left, visible: true });
+  }, [open]);
+
+  return React.createElement(React.Fragment, null,
     React.createElement('button', {
+      ref: triggerRef,
       onClick: () => setOpen(o => !o),
       title: label,
       'aria-label': label,
@@ -108,14 +153,18 @@ function MenuButton({ label, buttonContent, buttonStyle, children }) {
         ...buttonStyle,
       },
     }, buttonContent),
-    open && React.createElement('div', {
-      style: {
-        position: 'absolute', top: '44px', right: 0, minWidth: '180px', maxWidth: 'min(260px, 90vw)', background: d.surfaceAlt,
-        border: `1px solid ${d.border}`, borderRadius: t.radius.md, boxShadow: t.shadow.lg, zIndex: 200,
-        padding: t.space.sm,
-      },
-      onClick: e => e.stopPropagation(),
-    }, children),
+    open && createPortal(
+      React.createElement('div', {
+        ref: popoverRef,
+        style: {
+          position: 'fixed', top: `${pos.top}px`, left: `${pos.left}px`, minWidth: '180px', maxWidth: 'min(260px, 90vw)',
+          background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, boxShadow: t.shadow.lg,
+          zIndex: t.zIndex.modal, padding: t.space.sm, opacity: pos.visible ? 1 : 0,
+        },
+        onClick: e => e.stopPropagation(),
+      }, children),
+      document.body,
+    ),
   );
 }
 
@@ -179,6 +228,6 @@ export default function TopBarActions({ userEmail, userId, isAdmin, onSignOut })
 
     React.createElement(FeedbackModal, { isOpen: feedbackOpen, onClose: () => setFeedbackOpen(false), userId, userEmail }),
     React.createElement(AboutModal, { isOpen: aboutOpen, onClose: () => setAboutOpen(false) }),
-    isAdmin && adminOpen && React.createElement(AdminPanel, { onClose: () => setAdminOpen(false) }),
+    isAdmin && adminOpen && React.createElement(AdminPanel, { onClose: () => setAdminOpen(false), userId }),
   );
 }
