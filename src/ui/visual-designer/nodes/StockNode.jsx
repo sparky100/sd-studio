@@ -19,6 +19,7 @@ export default function StockNode({ data, selected }) {
       padding: '6px 8px', boxSizing: 'border-box',
       boxShadow: selected ? `0 0 0 2px ${d.sdStock.border}, 0 0 12px ${d.sdStock.border}44` : 'none',
       transition: 'border-color 0.15s, box-shadow 0.15s',
+      title: data.initialEquation && data.initialEquation !== '0' ? `= ${data.initialEquation}` : undefined,
     },
   },
     React.createElement(Handle, { type: 'target', position: Position.Left,  id: 'left',  style: handleStyle }),
@@ -29,9 +30,6 @@ export default function StockNode({ data, selected }) {
       style: { fontWeight: 600, fontSize: '13px', textAlign: 'center', color: d.text, lineHeight: 1.2, cursor: 'text' },
     }),
     data.units && React.createElement('div', { style: { fontSize: '10px', color: d.textMuted, marginTop: '2px' } }, data.units),
-    data.initialEquation && data.initialEquation !== '0' && React.createElement('div', {
-      style: { fontSize: '9px', fontFamily: t.fontMono, color: d.textMuted, marginTop: '2px', maxWidth: '120px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-    }, `= ${data.initialEquation}`),
     typeof data.scrubValue === 'number' && React.createElement('div', {
       style: { marginTop: '3px', fontSize: '10px', fontWeight: 700, color: d.sdStock.text, background: d.sdStock.border + '25', borderRadius: t.radius.full, padding: '1px 8px' },
     }, Math.round(data.scrubValue * 100) / 100),
