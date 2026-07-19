@@ -115,7 +115,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const { run, cancel, status, result, error } = useSimulation();
   const [resolvedSeed, setResolvedSeed] = useState(null);
   const [snapshotRef, setSnapshotRef] = useState(null);
-  const [view, setView] = useState('Overlay'); // 'Overlay' | 'Per variable' | 'Table' | 'Diagram'
+  const [view, setView] = useState('Overlay'); // 'Overlay' | 'Per variable' | 'Table' | 'Flow'
   const [showSettings, setShowSettings] = useState(false);
   const [showGoals, setShowGoals] = useState(false);
   const isSliderRun = useRef(false);
@@ -225,8 +225,8 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const goalsEval = useRef([]);
   if (displayResult && model.goals) goalsEval.current = evaluateGoals(model.goals, displayResult, model);
 
-  // View options — include Diagram when a result exists
-  const viewOptions = ['Overlay', 'Per variable', 'Table', 'Diagram'];
+  // View options — include Flow when a result exists
+  const viewOptions = ['Overlay', 'Per variable', 'Table', 'Flow'];
 
   return React.createElement('div', { style: { padding: t.space.lg, fontFamily: t.fontFamily } },
     // Controls
@@ -371,9 +371,9 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     ),
 
     // Results: chart / per-variable / table / diagram
-    showResults && React.createElement('div', { style: { maxWidth: view === 'Diagram' ? '100%' : '900px', margin: '0 auto' } },
-      view === 'Diagram'
-        ? React.createElement('div', { style: { display: 'flex', flexDirection: 'column', minHeight: '500px', border: `1px solid ${d.border}`, borderRadius: t.radius.md } },
+    showResults && React.createElement('div', { style: { maxWidth: view === 'Flow' ? '100%' : '900px', margin: '0 auto' } },
+      view === 'Flow'
+        ? React.createElement('div', { style: { display: 'flex', flexDirection: 'column', minHeight: '500px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, position: 'relative' } },
           React.createElement('div', { style: { flex: 1, minHeight: 0 } },
             React.createElement(VisualDesigner, {
               model, readOnly: true,
@@ -381,6 +381,16 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
               scrubIndex, showSparklines,
             }),
           ),
+          // Floating time badge
+          displayResult && React.createElement('div', {
+            style: {
+              position: 'absolute', top: '12px', right: '12px', zIndex: 20,
+              background: d.surfaceAlt, border: `1px solid ${d.accent}44`,
+              borderRadius: t.radius.md, padding: '6px 14px',
+              fontSize: '15px', fontWeight: 'bold', color: d.accent,
+              fontFamily: t.fontMono, boxShadow: t.shadow.sm, pointerEvents: 'none',
+            },
+          }, `t = ${Math.round((displayResult.timeAxis[scrubIndex] ?? 0) * 1000) / 1000}`),
           React.createElement(TimeScrubber, {
             result: displayResult, index: scrubIndex, onIndexChange: setScrubIndex,
             playing, onPlayingChange: setPlaying,
@@ -430,7 +440,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
                 }),
               )
               : React.createElement(ResultsTable, { result: displayResult, model }),
-      displayResult && view !== 'Diagram' && React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm } },
+      displayResult && view !== 'Flow' && React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm } },
         `${displayResult.meta?.integrationMethod?.toUpperCase()} · DT=${displayResult.meta?.dt} · ${displayResult.meta?.stepsRecorded} steps · Seed: ${displayResult.meta?.seed} · ${displayResult.meta?.wallClockMs}ms`),
     ),
     React.createElement(LiveParameterSliders, { model, onRunWithOverrides: overrides => handleRun(overrides) }),

@@ -95,7 +95,7 @@ export function computeScrubValues(simulationResult, scrubIndex) {
 // Trailing window of recent values per node id — used for the inline
 // sparkline on each node in the Replay tab. Subscripted (array) outputs
 // are skipped (same guard as computeScrubValues).
-export function computeScrubHistory(simulationResult, scrubIndex, windowSize = 20) {
+export function computeScrubHistory(simulationResult, scrubIndex, windowSize = 40) {
   const history = {};
   if (!simulationResult?.timeSeries) return history;
   for (const [id, series] of Object.entries(simulationResult.timeSeries)) {
