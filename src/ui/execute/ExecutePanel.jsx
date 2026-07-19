@@ -3,6 +3,7 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Responsi
 import { useSimulation } from './useSimulation.js';
 import ValidationPanel from '../shared/ValidationPanel.jsx';
 import ResultsTable from './ResultsTable.jsx';
+import VisualDesigner from '../visual-designer/VisualDesigner.jsx';
 import { createRun } from '../../db/models.js';
 import { applyOverrides, listOverridableVariables } from '../../engine/applyOverrides.js';
 import { computeSliderRange } from './sliderUtils.js';
@@ -24,10 +25,6 @@ function lineStyle(id, model) {
   return { strokeWidth: 1.5, strokeDasharray: '2 2' };
 }
 
-// Subscripted (array) outputs record one value-per-element per time step
-// (see docs/decisions/ADR-004-subscripts.md) — expand each into its own
-// chart series "Var[Element]" rather than the single "Var" series a scalar
-// output gets.
 function expandSeries(result, model) {
   if (!result) return [];
   const ranges = Object.fromEntries((model.subscriptRanges || []).map(r => [r.id, r]));
@@ -58,41 +55,37 @@ function buildChartData(result, seriesList) {
   });
 }
 
-// Live-parameter-slider panel — an additional, isolated simulation workflow
-// for "what if" exploration during Run without committing changes to the model
-// or polluting run history. See the project roadmap for the design discussion.
-function LiveParameterSliders({ model }) {
+// Pure function: evaluate goal conditions against simulation results
+function evaluateGoals(goals, result, model) {
+  if (!goals || !result) return [];
+  return goals.map(g => {
+    const series = result.timeSeries[g.variableId];
+    if (!series || series.length === 0) return { ...g, actual: null, pass: false, evaluated: false };
+    let actual;
+    if (g.metric === 'stock final value' || g.metric === 'auxiliary final') actual = series.at(-1);
+    else if (g.metric === 'stock mean' || g.metric === 'flow mean') actual = series.reduce((a, b) => a + b, 0) / series.length;
+    else if (g.metric === 'stock peak') actual = Math.max(...series);
+    else actual = series.at(-1);
+    try { const pass = Function('a', `return a ${g.operator} ${g.target}`)(actual); return { ...g, actual, pass, evaluated: true }; }
+    catch { return { ...g, actual, pass: false, evaluated: true }; }
+  });
+}
+
+// ── Live parameter sliders (now feeds into the main simulation pipeline) ─
+function LiveParameterSliders({ model, onRunWithOverrides }) {
   const { C: d } = useTheme();
   const params = listOverridableVariables(model).filter(p => p.kind === 'Constant');
   const [overrides, setOverrides] = useState(() => Object.fromEntries(params.map(p => [p.id, p.value])));
-  const { run, cancel, status, result, error } = useSimulation();
   const debounceRef = useRef(null);
-  const snapshotRef = useRef(null);
 
   useEffect(() => {
-    if (params.length === 0) return;
-    const snapshot = applyOverrides(model, overrides).model;
-    snapshotRef.current = snapshot;
+    if (params.length === 0 || !onRunWithOverrides) return;
     clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => {
-      const ed = model.experimentDefaults || {};
-      const config = {
-        stopTime: ed.stopTime || 100, dt: ed.dt || 0.25,
-        integrationMethod: ed.integrationMethod || 'rk4',
-        warmupPeriod: ed.warmupPeriod || 0,
-        seed: ed.seed !== null && ed.seed !== undefined ? ed.seed : Math.floor(Math.random() * 2147483647),
-        stochasticTerms: !!ed.stochasticTerms,
-        outputVariables: ed.outputVariables || [],
-      };
-      run(snapshot, config);
-    }, 300);
+    debounceRef.current = setTimeout(() => onRunWithOverrides(overrides), 300);
     return () => clearTimeout(debounceRef.current);
   }, [overrides]);
 
   if (params.length === 0) return null;
-
-  const seriesList = result ? expandSeries(result, model) : [];
-  const chartData = result ? buildChartData(result, seriesList) : [];
 
   return React.createElement('div', { style: { maxWidth: '900px', margin: `${t.space.xl} auto 0`, borderTop: `1px solid ${d.border}`, paddingTop: t.space.lg } },
     React.createElement('div', { style: { fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: t.space.md, textTransform: 'uppercase', letterSpacing: '0.06em' } }, 'Live Parameter Sliders'),
@@ -112,20 +105,6 @@ function LiveParameterSliders({ model }) {
         ),
       );
     }),
-    status === 'error' && React.createElement('p', { style: { color: d.danger, fontSize: t.fontSize.xs } }, `Error: ${error}`),
-    status === 'complete' && chartData.length > 0 && React.createElement('div', { style: { marginTop: t.space.sm } },
-      React.createElement(ResponsiveContainer, { width: '100%', height: 180 },
-        React.createElement(LineChart, { data: chartData, margin: { top: 5, right: 20, bottom: 5, left: 0 } },
-          React.createElement(CartesianGrid, { strokeDasharray: '3 3', stroke: d.chartGrid }),
-          React.createElement(XAxis, { dataKey: 'time', stroke: d.textMuted, tick: { fontSize: 10, fill: d.textMuted }, label: { value: (model.experimentDefaults?.timeUnit && model.experimentDefaults.timeUnit !== 'unitless') ? `Time (${model.experimentDefaults.timeUnit})` : 'Time', position: 'insideBottomRight', offset: -3, fontSize: 10, fill: d.textMuted } }),
-          React.createElement(YAxis, { stroke: d.textMuted, tick: { fontSize: 10, fill: d.textMuted }, width: 40 }),
-          ...seriesList.map((s, i) => React.createElement(Line, {
-            key: s.key, type: 'monotone', dataKey: s.key, name: s.label,
-            stroke: t.chartColors[i % t.chartColors.length], dot: false,
-          })),
-        ),
-      ),
-    ),
   );
 }
 
@@ -134,22 +113,24 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const { run, cancel, status, result, error } = useSimulation();
   const [resolvedSeed, setResolvedSeed] = useState(null);
   const [snapshotRef, setSnapshotRef] = useState(null);
-  const [view, setView] = useState('Overlay'); // 'Overlay' | 'Per variable' | 'Table'
+  const [view, setView] = useState('Overlay'); // 'Overlay' | 'Per variable' | 'Table' | 'Diagram'
   const [showSettings, setShowSettings] = useState(false);
   const [showGoals, setShowGoals] = useState(false);
+  const isSliderRun = useRef(false);
 
-  // Show existing result immediately (from Draw replay or a previous run)
-  // without requiring the user to click Run again. A new Run replaces it.
   const displayResult = result || simulationResult;
 
-  async function handleRun() {
+  async function handleRun(overrides) {
     const ed = model.experimentDefaults || {};
     const seed = ed.seed !== null && ed.seed !== undefined
       ? ed.seed
       : Math.floor(Math.random() * 2147483647);
     setResolvedSeed(seed);
 
-    const snapshot = JSON.parse(JSON.stringify(model));
+    let snapshot = JSON.parse(JSON.stringify(model));
+    if (overrides) {
+      snapshot = applyOverrides(snapshot, overrides).model;
+    }
     setSnapshotRef(snapshot);
 
     const config = {
@@ -162,17 +143,18 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
       outputVariables: ed.outputVariables || [],
     };
 
+    isSliderRun.current = !!overrides;
     run(snapshot, config);
   }
 
-  // Surface the latest completed result to the parent (e.g. for AI Insights).
-  React.useEffect(() => {
+  // Surface the latest completed result to the parent
+  useEffect(() => {
     if (status === 'complete' && result) onResult?.(result);
   }, [status]);
 
-  // Write run record when complete
-  React.useEffect(() => {
-    if (status === 'complete' && result && snapshotRef && userId) {
+  // Write run record when complete (skip slider-triggered runs)
+  useEffect(() => {
+    if (status === 'complete' && result && snapshotRef && userId && !isSliderRun.current) {
       const ed = snapshotRef.experimentDefaults || {};
       const runLabel = `${snapshotRef.name || 'Model'} — ${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} — ${resolvedSeed}`;
       const runRecord = {
@@ -183,8 +165,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
         prng_algorithm: 'mulberry32',
         base_seed: resolvedSeed,
         experiment_config: {
-          stopTime: ed.stopTime,
-          dt: ed.dt,
+          stopTime: ed.stopTime, dt: ed.dt,
           integrationMethod: ed.integrationMethod,
           warmupPeriod: ed.warmupPeriod,
           stochasticTerms: ed.stochasticTerms,
@@ -205,11 +186,18 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const hasData = chartData.length > 0 && seriesList.length > 0;
   const showResults = status === 'complete' || (simulationResult && !result);
 
+  // Evaluate goals against the latest result
+  const goalsEval = useRef([]);
+  if (displayResult && model.goals) goalsEval.current = evaluateGoals(model.goals, displayResult, model);
+
+  // View options — include Diagram when a result exists
+  const viewOptions = ['Overlay', 'Per variable', 'Table', 'Diagram'];
+
   return React.createElement('div', { style: { padding: t.space.lg, fontFamily: t.fontFamily } },
     // Controls
     React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.lg, marginBottom: t.space.lg } },
       React.createElement('button', {
-        onClick: status === 'running' ? cancel : handleRun,
+        onClick: status === 'running' ? cancel : () => handleRun(),
         disabled: validationErrors.length > 0 && status !== 'running',
         title: validationErrors.length > 0 ? 'Fix validation errors before running.' : undefined,
         style: {
@@ -230,7 +218,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
       }, '🎯 Goals'),
       resolvedSeed !== null && React.createElement('span', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, `Seed: ${resolvedSeed}`),
       showResults && hasData && React.createElement('div', { style: { display: 'flex', gap: '2px', marginLeft: 'auto' } },
-        ...['Overlay', 'Per variable', 'Table'].map(v => React.createElement('button', {
+        ...viewOptions.map(v => React.createElement('button', {
           key: v, onClick: () => setView(v),
           style: {
             padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md,
@@ -288,7 +276,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
       })(),
     ),
 
-    // Goals inline section
+    // Goals inline section with evaluation results
     showGoals && React.createElement('div', { style: { maxWidth: '900px', margin: '0 auto 16px', padding: t.space.md, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md } },
       (() => {
         const goals = model.goals || [];
@@ -305,12 +293,14 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
             React.createElement('span', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted } }, `Goals (${goals.length})`),
             React.createElement('button', { onClick: addGoal, style: { padding: '3px 8px', fontSize: t.fontSize.xs, color: d.accent, background: 'none', border: `1px solid ${d.accent}44`, borderRadius: t.radius.sm, cursor: 'pointer' } }, '+ Add goal'),
           ),
-          goals.length === 0 && React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, 'No goals defined. Goals let you check whether a variable stays within a target range.'),
+          goals.length === 0 && React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, 'No goals defined. Goals check whether a variable stays within a target range.'),
           goals.length > 0 && React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: t.space.sm } },
             ...goals.map(g => {
               const varsForMetric = g.metric?.startsWith('stock') ? stockVars : allVars;
+              const ev = goalsEval.current.find(e => e.id === g.id);
               return React.createElement('div', { key: g.id, style: { display: 'flex', alignItems: 'center', gap: t.space.sm, background: d.bg, padding: '6px 10px', borderRadius: t.radius.sm, border: `1px solid ${d.border}` } },
-                React.createElement('input', { type: 'text', value: g.label || '', placeholder: 'Label', onChange: e => updateGoal(g.id, { label: e.target.value }), style: { width: '100px', padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs } }),
+                ev?.evaluated && React.createElement('span', { style: { fontSize: '12px', color: ev.pass ? d.success : d.danger, flexShrink: 0 } }, ev.pass ? '✓' : '✗'),
+                React.createElement('input', { type: 'text', value: g.label || '', placeholder: 'Label', onChange: e => updateGoal(g.id, { label: e.target.value }), style: { width: '80px', padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs } }),
                 React.createElement('select', { value: g.metric || 'stock final value', onChange: e => updateGoal(g.id, { metric: e.target.value, variableId: null }), style: { padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs } },
                   React.createElement('option', { value: 'stock final value' }, 'Stock final'),
                   React.createElement('option', { value: 'stock mean' }, 'Stock mean'),
@@ -329,7 +319,8 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
                   React.createElement('option', { value: '>=' }, '>='),
                   React.createElement('option', { value: '=' }, '='),
                 ),
-                React.createElement('input', { type: 'number', step: 'any', value: g.target ?? 0, onChange: e => updateGoal(g.id, { target: Number(e.target.value) }), style: { width: '70px', padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs } }),
+                React.createElement('input', { type: 'number', step: 'any', value: g.target ?? 0, onChange: e => updateGoal(g.id, { target: Number(e.target.value) }), style: { width: '60px', padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs } }),
+                ev?.evaluated && React.createElement('span', { style: { fontSize: t.fontSize.xs, color: d.textMuted, minWidth: '60px', textAlign: 'right' } }, ev.actual != null ? ev.actual.toFixed(2) : ''),
                 React.createElement('button', { onClick: () => deleteGoal(g.id), style: { background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '12px', padding: 0, lineHeight: 1 } }, '×'),
               );
             }),
@@ -338,54 +329,63 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
       })(),
     ),
 
-    // Chart / Table
-    showResults && React.createElement('div', { style: { maxWidth: '900px', margin: '0 auto' } },
-      !hasData
-        ? React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } },
-          'No output variables declared. Go to Experiment tab and declare at least one output.')
-        : view === 'Overlay'
-          ? React.createElement(ResponsiveContainer, { width: '100%', height: 320 },
-            React.createElement(LineChart, { data: chartData, margin: { top: 5, right: 20, bottom: 5, left: 0 } },
-              React.createElement(CartesianGrid, { strokeDasharray: '3 3', stroke: d.chartGrid }),
-              React.createElement(XAxis, { dataKey: 'time', stroke: d.textMuted, tick: { fontSize: 11, fill: d.textMuted }, label: { value: (model.experimentDefaults?.timeUnit && model.experimentDefaults.timeUnit !== 'unitless') ? `Time (${model.experimentDefaults.timeUnit})` : 'Time', position: 'insideBottomRight', offset: -5, fontSize: 11, fill: d.textMuted } }),
-              React.createElement(YAxis, { stroke: d.textMuted, tick: { fontSize: 11, fill: d.textMuted } }),
-              React.createElement(Tooltip, { contentStyle: { fontSize: '12px', background: d.surfaceAlt, border: `1px solid ${d.border}`, color: d.text } }),
-              React.createElement(Legend, { wrapperStyle: { fontSize: '12px', color: d.textMuted } }),
-              ...seriesList.map((s, i) => {
-                const style = lineStyle(s.id, model);
-                return React.createElement(Line, {
-                  key: s.key, type: 'monotone', dataKey: s.key,
-                  name: s.label,
-                  stroke: t.chartColors[i % t.chartColors.length],
-                  strokeWidth: style.strokeWidth,
-                  strokeDasharray: style.strokeDasharray,
-                  dot: false,
-                });
-              }),
-            ),
-          )
-          : view === 'Per variable'
-            ? React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: t.space.md } },
-              ...seriesList.map((s, i) => {
-                const style = lineStyle(s.id, model);
-                const seriesData = chartData.map(row => ({ time: row.time, [s.key]: row[s.key] }));
-                return React.createElement('div', { key: s.key, style: { background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.sm } },
-                  React.createElement('div', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: '4px' } }, s.label),
-                  React.createElement(ResponsiveContainer, { width: '100%', height: 120 },
-                    React.createElement(LineChart, { data: seriesData, margin: { top: 5, right: 5, bottom: 5, left: 0 } },
-                      React.createElement(CartesianGrid, { strokeDasharray: '3 3', stroke: d.chartGrid }),
-                      React.createElement(XAxis, { dataKey: 'time', stroke: d.textMuted, tick: { fontSize: 10, fill: d.textMuted }, label: { value: (model.experimentDefaults?.timeUnit && model.experimentDefaults.timeUnit !== 'unitless') ? `Time (${model.experimentDefaults.timeUnit})` : 'Time', position: 'insideBottomRight', offset: -3, fontSize: 10, fill: d.textMuted } }),
-                      React.createElement(YAxis, { stroke: d.textMuted, tick: { fontSize: 10, fill: d.textMuted }, width: 40 }),
-                      React.createElement(Line, { type: 'monotone', dataKey: s.key, stroke: t.chartColors[i % t.chartColors.length], strokeWidth: style.strokeWidth, strokeDasharray: style.strokeDasharray, dot: false }),
-                    ),
-                  ),
-                );
-              }),
+    // Results: chart / per-variable / table / diagram
+    showResults && React.createElement('div', { style: { maxWidth: view === 'Diagram' ? '100%' : '900px', margin: '0 auto' } },
+      view === 'Diagram'
+        ? React.createElement('div', { style: { height: '500px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, overflow: 'hidden' } },
+          React.createElement(VisualDesigner, {
+            model, readOnly: true,
+            simulationResult: displayResult,
+            scrubIndex: (displayResult?.timeAxis?.length || 1) - 1,
+            showSparklines: true,
+          }),
+        )
+        : !hasData
+          ? React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } },
+            'No output variables declared.')
+          : view === 'Overlay'
+            ? React.createElement(ResponsiveContainer, { width: '100%', height: 320 },
+              React.createElement(LineChart, { data: chartData, margin: { top: 5, right: 20, bottom: 5, left: 0 } },
+                React.createElement(CartesianGrid, { strokeDasharray: '3 3', stroke: d.chartGrid }),
+                React.createElement(XAxis, { dataKey: 'time', stroke: d.textMuted, tick: { fontSize: 11, fill: d.textMuted }, label: { value: (model.experimentDefaults?.timeUnit && model.experimentDefaults.timeUnit !== 'unitless') ? `Time (${model.experimentDefaults.timeUnit})` : 'Time', position: 'insideBottomRight', offset: -5, fontSize: 11, fill: d.textMuted } }),
+                React.createElement(YAxis, { stroke: d.textMuted, tick: { fontSize: 11, fill: d.textMuted } }),
+                React.createElement(Tooltip, { contentStyle: { fontSize: '12px', background: d.surfaceAlt, border: `1px solid ${d.border}`, color: d.text } }),
+                React.createElement(Legend, { wrapperStyle: { fontSize: '12px', color: d.textMuted } }),
+                ...seriesList.map((s, i) => {
+                  const style = lineStyle(s.id, model);
+                  return React.createElement(Line, {
+                    key: s.key, type: 'monotone', dataKey: s.key,
+                    name: s.label,
+                    stroke: t.chartColors[i % t.chartColors.length],
+                    strokeWidth: style.strokeWidth,
+                    strokeDasharray: style.strokeDasharray,
+                    dot: false,
+                  });
+                }),
+              ),
             )
-            : React.createElement(ResultsTable, { result: displayResult, model }),
-      displayResult && React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm } },
+            : view === 'Per variable'
+              ? React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: t.space.md } },
+                ...seriesList.map((s, i) => {
+                  const style = lineStyle(s.id, model);
+                  const seriesData = chartData.map(row => ({ time: row.time, [s.key]: row[s.key] }));
+                  return React.createElement('div', { key: s.key, style: { background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.sm } },
+                    React.createElement('div', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: '4px' } }, s.label),
+                    React.createElement(ResponsiveContainer, { width: '100%', height: 120 },
+                      React.createElement(LineChart, { data: seriesData, margin: { top: 5, right: 5, bottom: 5, left: 0 } },
+                        React.createElement(CartesianGrid, { strokeDasharray: '3 3', stroke: d.chartGrid }),
+                        React.createElement(XAxis, { dataKey: 'time', stroke: d.textMuted, tick: { fontSize: 10, fill: d.textMuted }, label: { value: (model.experimentDefaults?.timeUnit && model.experimentDefaults.timeUnit !== 'unitless') ? `Time (${model.experimentDefaults.timeUnit})` : 'Time', position: 'insideBottomRight', offset: -3, fontSize: 10, fill: d.textMuted } }),
+                        React.createElement(YAxis, { stroke: d.textMuted, tick: { fontSize: 10, fill: d.textMuted }, width: 40 }),
+                        React.createElement(Line, { type: 'monotone', dataKey: s.key, stroke: t.chartColors[i % t.chartColors.length], strokeWidth: style.strokeWidth, strokeDasharray: style.strokeDasharray, dot: false }),
+                      ),
+                    ),
+                  );
+                }),
+              )
+              : React.createElement(ResultsTable, { result: displayResult, model }),
+      displayResult && view !== 'Diagram' && React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm } },
         `${displayResult.meta?.integrationMethod?.toUpperCase()} · DT=${displayResult.meta?.dt} · ${displayResult.meta?.stepsRecorded} steps · Seed: ${displayResult.meta?.seed} · ${displayResult.meta?.wallClockMs}ms`),
     ),
-    React.createElement(LiveParameterSliders, { model }),
+    React.createElement(LiveParameterSliders, { model, onRunWithOverrides: overrides => handleRun(overrides) }),
   );
 }

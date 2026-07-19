@@ -175,7 +175,7 @@ function CollapseToggle({ open, onClick, label, icon }) {
   }, icon);
 }
 
-export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms }) {
+export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -424,11 +424,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // ── Canvas (with floating palette + loops panel) ────────────────────────
     React.createElement('div', { style: { flex: 1, position: 'relative' } },
 
-      // Variable Explorer — shows all variables grouped by type with live
-      // values, search, visibility toggles, and drag-and-drop. Collapsible
-      // to an icon when not needed. Replaces the old icon-only palette +
-      // separate type-visibility panel.
-      React.createElement(VariableExplorer, {
+      // Variable Explorer — hidden in read-only mode (Run Diagram view)
+      !readOnly && React.createElement(VariableExplorer, {
         model, visibleTypes, onToggleType: toggleType,
         onSelect: (id, kind) => { setSelectedId(id); setSelectedType(kind); },
         onAdd: addNode,
@@ -439,14 +436,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         hasFocus: !!focusNodeId,
       }),
 
-      // Floating loop/causal-link overlay — the toggle here is the escape
-      // hatch for "the diagram looks muddled": auto-synced causal links
-      // (equationCausalLinks.js) can pile up fast on a model with more than
-      // a few cross-referencing equations, and neither this panel's layout
-      // nor handleAutoLayout's dagre pass knows to route around them, so
-      // letting you switch the whole overlay off keeps the physical
-      // stock-flow structure readable on demand.
-      (allLoops.length > 0 || causalLinkCount > 0) && React.createElement('div', {
+      // Floating loop/causal-link overlay — hidden in read-only mode (Run
+      // Diagram view). Auto-synced causal links can pile up fast on a model
+      // with more than a few cross-referencing equations, so this checkbox
+      // is the escape hatch: switch the whole overlay off to read the
+      // physical stock-flow structure clearly.
+      !readOnly && (allLoops.length > 0 || causalLinkCount > 0) && React.createElement('div', {
         style: {
           position: 'absolute', top: '162px', right: '12px', zIndex: 10, maxWidth: '200px',
           background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
@@ -462,9 +457,6 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           React.createElement('span', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, letterSpacing: '0.06em', textTransform: 'uppercase' } },
             `Causal links (${causalLinkCount})`),
         ),
-        // The polarity badge's title="..." tooltip only shows on hover,
-        // which doesn't exist on a touchscreen — spell it out here instead
-        // of leaving +/- as unexplained decorations on the canvas.
         showCausalLinks && causalLinkCount > 0 && React.createElement('div', { style: { fontSize: '10px', color: d.textMuted, lineHeight: 1.4, marginBottom: t.space.xs } },
           'Tap a link\'s ', React.createElement('span', { style: { color: d.success, fontWeight: t.fontWeight.bold } }, '+'), '/', React.createElement('span', { style: { color: d.danger, fontWeight: t.fontWeight.bold } }, '−'),
           ' badge to say whether it increases or decreases the target.'),
@@ -485,8 +477,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         ),
       ),
 
-      // Floating sector filter
-      sectors.length > 0 && React.createElement('div', {
+      // Floating sector filter — hidden in read-only mode
+      !readOnly && sectors.length > 0 && React.createElement('div', {
         style: {
           position: 'absolute', top: (allLoops.length > 0 || causalLinkCount > 0) ? '312px' : '162px', right: '12px', zIndex: 10, maxWidth: '200px',
           background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
@@ -524,14 +516,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         onInit: setRfInstance,
         onPaneContextMenu, onNodeContextMenu,
         onDragOver, onDrop,
+        nodesDraggable: !readOnly, nodesConnectable: !readOnly,
         fitView: true, fitViewOptions: { padding: 0.2 },
         style: { background: d.bg },
       },
         React.createElement(Background, { color: d.border, gap: 20, variant: 'dots' }),
-        React.createElement(Controls, { style: { background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md } }),
-        // Minimap costs valuable screen real-estate on phones and isn't
-        // essential there — hide it below the mobile breakpoint.
-        !isMobile && React.createElement(MiniMap, {
+        // Controls and minimap hidden in read-only mode
+        !readOnly && React.createElement(Controls, { style: { background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md } }),
+        !isMobile && !readOnly && React.createElement(MiniMap, {
           style: { background: d.surface, border: `1px solid ${d.border}` },
           nodeColor: n => ({ stock: d.sdStock.border, flow: d.sdFlow.border, auxiliary: d.sdAux.border, constant: d.sdConstant.border, tableFunction: d.sdTable.border }[n.type] || '#555'),
         }),
@@ -540,7 +532,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         style: { position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', color: d.textMuted, fontSize: t.fontSize.sm, textAlign: 'center', padding: t.space.lg },
       }, paletteOpen ? 'Tap a button in the Node Palette to add variables, or use Define' : 'Open the Node Palette (top-left) to add variables, or use Define'),
 
-      paneMenu && React.createElement(ContextMenu, {
+      !readOnly && paneMenu && React.createElement(ContextMenu, {
         x: paneMenu.x, y: paneMenu.y, onClose: () => setPaneMenu(null),
         items: [
           ...items.map(item => ({ label: item.label, onClick: () => addNode(item.kind, paneMenu.flowPos) })),
@@ -550,7 +542,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         ],
       }),
 
-      nodeMenu && React.createElement(ContextMenu, {
+      !readOnly && nodeMenu && React.createElement(ContextMenu, {
         x: nodeMenu.x, y: nodeMenu.y, onClose: () => setNodeMenu(null),
         items: [
           { label: 'Focus', onClick: () => setFocusNodeId(nodeMenu.nodeId) },
@@ -560,11 +552,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         ],
       }),
 
-      // Inspector collapse/expand tab, pinned to the canvas's right edge —
-      // sits right where the sidebar attaches on tablet/desktop, so it
-      // reads as "the handle for that panel" whether it's open or shut.
-      // Not shown on phones, which use the bottom-sheet pattern instead.
-      !isMobile && React.createElement('div', { style: { position: 'absolute', top: '50%', right: '12px', transform: 'translateY(-50%)', zIndex: 10 } },
+      // Inspector collapse/expand tab — hidden in read-only mode
+      !readOnly && !isMobile && React.createElement('div', { style: { position: 'absolute', top: '50%', right: '12px', transform: 'translateY(-50%)', zIndex: 10 } },
         React.createElement(CollapseToggle, {
           open: inspectorOpen, onClick: () => setInspectorOpen(o => !o),
           label: inspectorOpen ? 'Collapse inspector' : 'Expand inspector',
@@ -573,11 +562,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       ),
     ),
 
-    // ── Inspector ───────────────────────────────────────────────────────────
-    // Phones: a fixed bottom sheet that opens automatically when a node is
-    // selected (a permanent 280px sidebar would eat most of the viewport
-    // width) rather than a persistent flex sibling.
-    isMobile
+    // ── Inspector (hidden in read-only mode) ─────────────────────────────────
+    readOnly ? null : isMobile
       ? selectedId && React.createElement('div', {
           style: {
             position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: t.zIndex.overlay,
