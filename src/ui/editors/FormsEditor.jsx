@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import EquationEditor from '../shared/EquationEditor.jsx';
 import TableCurveEditor from './TableCurveEditor.jsx';
-import SubscriptsTab from './SubscriptsTab.jsx';
-import SectorsTab from './SectorsTab.jsx';
+
 import { getVariableNames } from './variableNames.js';
 import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
 import { validateModel } from '../../engine/validator.js';
@@ -26,13 +25,18 @@ const TABS = [
 const LIST_KEY = {
   stocks: 'stocks', flows: 'flows', auxiliaries: 'auxiliaries',
   constants: 'constants', tableFunctions: 'tableFunctions',
+  subscripts: 'subscriptRanges', sectors: 'sectors',
 };
+
+const SWATCHES = ['#3498DB', '#1ABC9C', '#E74C3C', '#F39C12', '#9B59B6', '#2ECC71', '#E67E22', '#EC407A'];
 
 function itemSummary(item, key) {
   if (key === 'constants') return String(item.value ?? '');
   if (key === 'stocks') return item.initialEquation || '';
   if (key === 'flows' || key === 'auxiliaries') return item.equation || '';
   if (key === 'tableFunctions') return `${item.interpolation || 'linear'} · ${(item.xyData || []).length} pts`;
+  if (key === 'subscripts') return `${(item.elements || []).length} element(s)`;
+  if (key === 'sectors') return item.color || '';
   return '';
 }
 
@@ -44,8 +48,16 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
   const [expandedIds, setExpandedIds] = useState(new Set());
   const [csvMsg, setCsvMsg] = useState(null);
   const csvRef = useRef(null);
+  const [tfView, setTfView] = useState('table');
+  const [elementsText, setElementsText] = useState('');
   const pendingFocus = useRef(focusTableFunctionId);
   const cardRefs = useRef({});
+
+  // Sync elementsText when viewing a subscript range
+  const activeItem = activeTab === 'subscripts' ? items[0] : null;
+  useEffect(() => {
+    if (activeTab === 'subscripts') setElementsText((activeItem?.elements || []).join(', '));
+  }, [activeTab, activeItem?.id]);
 
   if (focusTableFunctionId) pendingFocus.current = focusTableFunctionId;
 
@@ -89,6 +101,12 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
     else if (key === 'auxiliaries') item = { id: uid('a'), name: 'New Auxiliary', units: '', equation: '0', description: '' };
     else if (key === 'constants') item = { id: uid('c'), name: 'New Constant', units: '', value: 1, min: null, max: null, description: '' };
     else if (key === 'tableFunctions') item = { id: uid('tf'), name: 'New Table Function', inputVariableId: null, outputUnits: '', xyData: [{x:0,y:0},{x:1,y:1}], interpolation: 'linear' };
+    else if (key === 'subscripts') item = { id: uid('s'), name: 'New Range', elements: ['Element1', 'Element2'] };
+    else if (key === 'sectors') {
+      const used = new Set((model.sectors || []).map(s => s.color));
+      const color = SWATCHES.find(c => !used.has(c)) || SWATCHES[(model.sectors || []).length % SWATCHES.length];
+      item = { id: uid('sec'), name: 'New Sector', color };
+    }
     onChange({ ...model, [LIST_KEY[key]]: [...list, item] });
     setExpandedIds(prev => new Set([...prev, item.id]));
   }
@@ -254,7 +272,6 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
 
       case 'tableFunctions': {
         const allVars = [...(model.stocks||[]), ...(model.flows||[]), ...(model.auxiliaries||[]), ...(model.constants||[])];
-        const [tfView, setTfView] = useState('table');
         const xyData = item.xyData || [];
 
         function updateRow(idx, f, val) {
@@ -344,6 +361,43 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
         );
       }
 
+      case 'subscripts': {
+        const usedBy = [...(model.stocks||[]), ...(model.flows||[]), ...(model.auxiliaries||[]), ...(model.constants||[])]
+          .filter(v => v.subscript === item.id);
+        return React.createElement('div', null,
+          Field({ label: 'Elements (comma-separated)' },
+            React.createElement('input', {
+              type: 'text', value: elementsText,
+              onChange: e => setElementsText(e.target.value),
+              onBlur: () => handleUpdate(key, item.id, { elements: elementsText.split(',').map(s => s.trim()).filter(Boolean) }),
+              style: inStyle,
+            }),
+          ),
+          (item.elements || []).length === 0 && React.createElement('p', { style: { color: d.warning, fontSize: t.fontSize.xs } }, 'A subscript range needs at least one element.'),
+          usedBy.length > 0 && React.createElement('div', { style: { marginTop: t.space.md } },
+            React.createElement('span', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium, color: d.textMuted } }, `Used by ${usedBy.length} variable(s): `),
+            usedBy.map(v => React.createElement('span', { key: v.id, style: { fontSize: t.fontSize.xs, color: d.text, marginRight: '8px' } }, v.name)),
+          ),
+        );
+      }
+
+      case 'sectors':
+        return React.createElement('div', null,
+          Field({ label: 'Color' },
+            React.createElement('div', { style: { display: 'flex', gap: t.space.xs, flexWrap: 'wrap' } },
+              ...SWATCHES.map(c => React.createElement('button', {
+                key: c, onClick: () => handleUpdate(key, item.id, { color: c }),
+                style: { width: '28px', height: '28px', borderRadius: '50%', background: c, cursor: 'pointer', border: item.color === c ? `2px solid ${d.text}` : '2px solid transparent' },
+              })),
+            ),
+          ),
+          (() => {
+            const count = [...(model.stocks||[]), ...(model.flows||[]), ...(model.auxiliaries||[]), ...(model.constants||[])]
+              .filter(v => v.sectorId === item.id).length;
+            return React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, `${count} variable(s) in this sector`);
+          })(),
+        );
+
       default:
         return null;
     }
@@ -362,8 +416,8 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
       }, `+ Add ${TABS.find(t => t.key === activeTab)?.label.slice(0, -1) || 'Item'}`),
     ),
 
-    // Sub-tab bar
-    React.createElement('div', { style: { display: 'flex', gap: t.space.sm, padding: `${t.space.sm} ${t.space.md}`, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, flexShrink: 0, overflowX: 'auto' } },
+    // Sub-tab bar (centred)
+    React.createElement('div', { style: { display: 'flex', gap: t.space.sm, padding: `${t.space.sm} ${t.space.md}`, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, flexShrink: 0, overflowX: 'auto', justifyContent: 'center' } },
       ...TABS.map(tab => React.createElement('button', {
         key: tab.key, role: 'tab', 'aria-selected': activeTab === tab.key,
         onClick: () => { setActiveTab(tab.key); setExpandedIds(new Set()); },
@@ -402,9 +456,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
 
     // Content
     React.createElement('div', { style: { flex: 1, overflowY: 'auto' } },
-      activeTab === 'subscripts' && React.createElement(SubscriptsTab, { model, onChange }),
-      activeTab === 'sectors' && React.createElement(SectorsTab, { model, onChange }),
-      activeTab !== 'subscripts' && activeTab !== 'sectors' && renderCards(),
+      renderCards(),
     ),
   );
 }
