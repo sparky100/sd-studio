@@ -136,12 +136,14 @@ let _idCounter = 0;
 function uid(prefix) { return `${prefix}_${Date.now()}_${_idCounter++}`; }
 
 // ── Floating node-palette button ──────────────────────────────────────────────
-function PaletteBtn({ label, icon, color, onClick }) {
+function PaletteBtn({ label, icon, color, onClick, kind }) {
   const [hov, setHov] = useState(false);
   return React.createElement('button', {
+    draggable: true,
     onClick,
     onMouseEnter: () => setHov(true),
     onMouseLeave: () => setHov(false),
+    onDragStart: e => { e.dataTransfer.setData('text/plain', kind); e.dataTransfer.effectAllowed = 'copy'; },
     title: label,
     'aria-label': label,
     style: {
@@ -150,7 +152,7 @@ function PaletteBtn({ label, icon, color, onClick }) {
       border: `2px solid ${hov ? color : color + '35'}`,
       borderRadius: t.radius.md,
       color, fontSize: '16px', fontWeight: t.fontWeight.semibold,
-      cursor: 'pointer', transition: 'all 0.12s',
+      cursor: 'grab', transition: 'all 0.12s',
       pointerEvents: 'auto',
     },
   }, icon);
@@ -201,6 +203,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // visual overlay you can switch off to read the stock-flow structure
   // clean, same as Vensim's causal-arrow visibility toggle.
   const [showCausalLinks, setShowCausalLinks] = useState(true);
+  const [focusNodeId, setFocusNodeId] = useState(null);
+  const [visibleTypes, setVisibleTypes] = useState(() => new Set(['stock', 'flow', 'auxiliary', 'constant', 'tableFunction']));
 
   function deselect() { setSelectedId(null); setSelectedType(null); }
 
@@ -226,6 +230,35 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // toggle now lives in TimeScrubber, alongside play/pause/speed, since
   // replay is rendered directly on this canvas rather than a separate tab).
   const scrubHistory = useMemo(() => (showSparklines ? computeScrubHistory(simulationResult, scrubIndex) : {}), [simulationResult, scrubIndex, showSparklines]);
+
+  // Focus mode: compute the set of node ids directly connected to the
+  // focused node (via flow pipes or causal links), including the node itself.
+  const focusNeighbors = useMemo(() => {
+    if (!focusNodeId) return null;
+    const ids = new Set([focusNodeId]);
+    for (const e of edges) {
+      if (e.source === focusNodeId) ids.add(e.target);
+      if (e.target === focusNodeId) ids.add(e.source);
+    }
+    return ids;
+  }, [focusNodeId, edges]);
+
+  // Escape exits focus mode
+  useEffect(() => {
+    if (!focusNodeId) return;
+    function onKey(e) { if (e.key === 'Escape') setFocusNodeId(null); }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [focusNodeId]);
+
+  // Toggle node type visibility
+  function toggleType(kind) {
+    setVisibleTypes(prev => {
+      const next = new Set(prev);
+      if (next.has(kind)) next.delete(kind); else next.add(kind);
+      return next;
+    });
+  }
 
   function getNodeType(id) {
     if ((model.stocks        || []).find(x => x.id === id)) return 'stock';
@@ -333,6 +366,19 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     setNodeMenu({ x: event.clientX, y: event.clientY, nodeId: node.id, nodeType: getNodeType(node.id) });
   }
 
+  function onDragOver(event) {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+  }
+
+  function onDrop(event) {
+    event.preventDefault();
+    const kind = event.dataTransfer.getData('text/plain');
+    if (!kind || !LIST_KEY[kind]) return;
+    const flowPos = rfInstance ? rfInstance.screenToFlowPosition({ x: event.clientX, y: event.clientY }) : { x: 100, y: 100 };
+    addNode(kind, flowPos);
+  }
+
   function updateAnnotation(id, patch) {
     onChange({ ...model, annotations: (model.annotations || []).map(an => an.id === id ? { ...an, ...patch } : an) });
   }
@@ -348,6 +394,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
 
   const edgesWithH = edges
     .filter(e => showCausalLinks || e.type !== 'causalLink')
+    .filter(e => !focusNodeId || focusNeighbors?.has(e.source) && focusNeighbors?.has(e.target))
     .map(e => e.type === 'causalLink' ? { ...e, data: { ...e.data, onTogglePolarity: togglePolarity } } : e);
   const causalLinkCount = edges.filter(e => e.type === 'causalLink').length;
   const styledNodes = nodes.map(n => ({
@@ -356,6 +403,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       ? { ...n.data, onTextChange: text => updateAnnotation(n.id, { text }), onColorChange: color => updateAnnotation(n.id, { color }) }
       : { ...n.data, onRename: name => renameNode(n.id, n.type, name), scrubValue: scrubValues[n.id], scrubHistory: scrubHistory[n.id] || [] },
     style: {
+      ...(focusNodeId && !focusNeighbors?.has(n.id) ? { opacity: 0.08, pointerEvents: 'none' } : {}),
+      ...(!focusNodeId && !visibleTypes.has(n.type) ? { opacity: 0.15, pointerEvents: 'none' } : {}),
       ...(hilited.has(n.id) ? { filter: 'brightness(0.7)' } : {}),
       ...(sectorFiltered.has(n.id) ? { opacity: 0.25 } : {}),
     },
@@ -382,9 +431,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           icon: paletteOpen ? '‹' : '+',
         }),
         ...(paletteOpen ? items.map(item =>
-          React.createElement(PaletteBtn, { key: item.kind, label: item.label, icon: item.icon, color: item.color, onClick: () => addNode(item.kind) }),
+          React.createElement(PaletteBtn, { key: item.kind, kind: item.kind, label: item.label, icon: item.icon, color: item.color, onClick: () => addNode(item.kind) }),
         ) : []),
         paletteOpen && nodes.length > 1 && React.createElement(PaletteBtn, { label: 'Auto-layout', icon: '⇄', color: d.textMuted, onClick: handleAutoLayout }),
+        paletteOpen && focusNodeId && React.createElement(PaletteBtn, { label: 'Clear focus', icon: '✕', color: d.danger, onClick: () => setFocusNodeId(null) }),
       ),
 
       // Floating loop/causal-link overlay — the toggle here is the escape
@@ -396,7 +446,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       // stock-flow structure readable on demand.
       (allLoops.length > 0 || causalLinkCount > 0) && React.createElement('div', {
         style: {
-          position: 'absolute', top: '12px', right: '12px', zIndex: 10, maxWidth: '200px',
+          position: 'absolute', top: '162px', right: '12px', zIndex: 10, maxWidth: '200px',
           background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
           padding: t.space.sm, boxShadow: t.shadow.md,
         },
@@ -433,10 +483,32 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         ),
       ),
 
+      // Node type visibility toggles
+      React.createElement('div', {
+        style: {
+          position: 'absolute', top: '12px', right: '12px', zIndex: 10, maxWidth: '180px',
+          background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
+          padding: t.space.sm, boxShadow: t.shadow.md,
+        },
+      },
+        React.createElement('div', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, marginBottom: t.space.xs, letterSpacing: '0.06em', textTransform: 'uppercase' } }, 'Show'),
+        ...['stock', 'flow', 'auxiliary', 'constant', 'tableFunction'].map(kind =>
+          React.createElement('label', {
+            key: kind, style: { display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', marginBottom: '2px', fontSize: t.fontSize.xs, color: d.text },
+          },
+            React.createElement('input', {
+              type: 'checkbox', checked: visibleTypes.has(kind),
+              onChange: () => toggleType(kind),
+            }),
+            kind.charAt(0).toUpperCase() + kind.slice(1),
+          ),
+        ),
+      ),
+
       // Floating sector filter
       sectors.length > 0 && React.createElement('div', {
         style: {
-          position: 'absolute', top: (allLoops.length > 0 || causalLinkCount > 0) ? '132px' : '12px', right: '12px', zIndex: 10, maxWidth: '200px',
+          position: 'absolute', top: (allLoops.length > 0 || causalLinkCount > 0) ? '312px' : '162px', right: '12px', zIndex: 10, maxWidth: '200px',
           background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
           padding: t.space.sm, boxShadow: t.shadow.md,
         },
@@ -471,6 +543,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         onNodeClick, onPaneClick, onNodeDragStop, onNodesDelete,
         onInit: setRfInstance,
         onPaneContextMenu, onNodeContextMenu,
+        onDragOver, onDrop,
         fitView: true, fitViewOptions: { padding: 0.2 },
         style: { background: d.bg },
       },
@@ -500,6 +573,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       nodeMenu && React.createElement(ContextMenu, {
         x: nodeMenu.x, y: nodeMenu.y, onClose: () => setNodeMenu(null),
         items: [
+          { label: 'Focus', onClick: () => setFocusNodeId(nodeMenu.nodeId) },
           { label: 'Duplicate', onClick: () => duplicateNode(nodeMenu.nodeId, nodeMenu.nodeType) },
           'divider',
           { label: 'Delete', danger: true, onClick: () => onNodesDelete([{ id: nodeMenu.nodeId }]) },
@@ -541,6 +615,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             onDuplicate: (id, kind) => duplicateNode(id, kind),
             onDelete: (id) => { onNodesDelete([{ id }]); deselect(); },
             onSwitchToForms,
+            onFocus: setFocusNodeId,
           }),
         )
       // Tablet/desktop: persistent collapsible sidebar (width animates to 0
@@ -561,6 +636,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               onDuplicate: (id, kind) => duplicateNode(id, kind),
               onDelete: (id) => { onNodesDelete([{ id }]); deselect(); },
               onSwitchToForms,
+              onFocus: setFocusNodeId,
             }),
           ),
         ),

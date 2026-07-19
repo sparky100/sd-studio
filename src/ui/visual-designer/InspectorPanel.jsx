@@ -5,7 +5,7 @@ import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
-export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms }) {
+export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus }) {
   const { C: d } = useTheme();
 
   function Field({ label }, children) {
@@ -58,6 +58,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
     React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.md } },
       React.createElement('span', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: typeColor, padding: '4px 8px', background: typeColor + '18', borderRadius: t.radius.sm } }, typeLabel),
       React.createElement('div', { style: { display: 'flex', gap: t.space.xs, alignItems: 'center' } },
+        onFocus && React.createElement(ActionBtn, { label: 'Focus', onClick: () => onFocus(selectedId) }),
         onDuplicate && React.createElement(ActionBtn, { label: 'Duplicate', onClick: () => onDuplicate(selectedId, selectedType) }),
         onDelete && React.createElement(ActionBtn, { label: 'Delete', danger: true, onClick: () => onDelete(selectedId, selectedType) }),
         onClose && React.createElement('button', {
