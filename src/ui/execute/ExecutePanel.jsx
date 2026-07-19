@@ -135,6 +135,8 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const [resolvedSeed, setResolvedSeed] = useState(null);
   const [snapshotRef, setSnapshotRef] = useState(null);
   const [view, setView] = useState('Overlay'); // 'Overlay' | 'Per variable' | 'Table'
+  const [showSettings, setShowSettings] = useState(false);
+  const [showGoals, setShowGoals] = useState(false);
 
   // Show existing result immediately (from Draw replay or a previous run)
   // without requiring the user to click Run again. A new Run replaces it.
@@ -218,6 +220,14 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
         },
       }, status === 'running' ? '⏹ Running…' : '▶ Run'),
       React.createElement(ValidationPanel, { errors: validationErrors, warnings: [], compact: true }),
+      React.createElement('button', {
+        onClick: () => setShowSettings(s => !s),
+        style: { padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: showSettings ? d.accent : 'none', color: showSettings ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs },
+      }, '⚙ Settings'),
+      React.createElement('button', {
+        onClick: () => setShowGoals(s => !s),
+        style: { padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: showGoals ? d.accent : 'none', color: showGoals ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs },
+      }, '🎯 Goals'),
       resolvedSeed !== null && React.createElement('span', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, `Seed: ${resolvedSeed}`),
       showResults && hasData && React.createElement('div', { style: { display: 'flex', gap: '2px', marginLeft: 'auto' } },
         ...['Overlay', 'Per variable', 'Table'].map(v => React.createElement('button', {
@@ -235,6 +245,98 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     status === 'error' && React.createElement('div', {
       role: 'alert', style: { background: d.danger + '18', border: `1px solid ${d.danger}`, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.lg, fontSize: t.fontSize.sm, color: d.danger },
     }, `Simulation error: ${error}`),
+
+    // Settings inline section
+    showSettings && React.createElement('div', { style: { maxWidth: '900px', margin: '0 auto 16px', padding: t.space.md, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md } },
+      (() => {
+        const ed = model.experimentDefaults || {};
+        function update(patch) { onChange({ ...model, experimentDefaults: { ...ed, ...patch } }); }
+        return React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: t.space.md } },
+          React.createElement('label', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, 'Stop time',
+            React.createElement('input', { type: 'number', min: 1, value: ed.stopTime ?? '', onChange: e => update({ stopTime: Number(e.target.value) }), style: { display: 'block', width: '100%', marginTop: '2px', padding: '5px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm } }),
+          ),
+          React.createElement('label', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, 'DT',
+            React.createElement('input', { type: 'number', step: '0.001', min: '0.001', value: ed.dt ?? '', onChange: e => update({ dt: Number(e.target.value) }), style: { display: 'block', width: '100%', marginTop: '2px', padding: '5px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm } }),
+          ),
+          React.createElement('label', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, 'Method',
+            React.createElement('select', { value: ed.integrationMethod || 'rk4', onChange: e => update({ integrationMethod: e.target.value }), style: { display: 'block', width: '100%', marginTop: '2px', padding: '5px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm } },
+              React.createElement('option', { value: 'rk4' }, 'RK4'),
+              React.createElement('option', { value: 'euler' }, 'Euler'),
+            ),
+          ),
+          React.createElement('label', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, 'Time unit',
+            React.createElement('select', { value: ed.timeUnit || 'unitless', onChange: e => update({ timeUnit: e.target.value }), style: { display: 'block', width: '100%', marginTop: '2px', padding: '5px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm } },
+              React.createElement('option', { value: 'unitless' }, 'Unitless'),
+              React.createElement('option', { value: 'seconds' }, 'Seconds'),
+              React.createElement('option', { value: 'days' }, 'Days'),
+              React.createElement('option', { value: 'weeks' }, 'Weeks'),
+              React.createElement('option', { value: 'months' }, 'Months'),
+              React.createElement('option', { value: 'years' }, 'Years'),
+            ),
+          ),
+          React.createElement('label', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, 'Warmup',
+            React.createElement('input', { type: 'number', min: 0, value: ed.warmupPeriod ?? '', onChange: e => update({ warmupPeriod: Number(e.target.value) }), style: { display: 'block', width: '100%', marginTop: '2px', padding: '5px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm } }),
+          ),
+          React.createElement('label', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, 'Seed',
+            React.createElement('input', { type: 'number', step: '1', value: ed.seed ?? '', placeholder: 'Random', onChange: e => update({ seed: e.target.value === '' ? null : Number(e.target.value) }), style: { display: 'block', width: '100%', marginTop: '2px', padding: '5px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm } }),
+          ),
+          React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: t.space.xs, fontSize: t.fontSize.xs, color: d.textMuted, cursor: 'pointer' } },
+            React.createElement('input', { type: 'checkbox', checked: !!ed.stochasticTerms, onChange: e => update({ stochasticTerms: e.target.checked }) }),
+            'Stochastic terms',
+          ),
+        );
+      })(),
+    ),
+
+    // Goals inline section
+    showGoals && React.createElement('div', { style: { maxWidth: '900px', margin: '0 auto 16px', padding: t.space.md, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md } },
+      (() => {
+        const goals = model.goals || [];
+        const stockVars = model.stocks || [];
+        const allVars = [...stockVars, ...(model.flows || []), ...(model.auxiliaries || [])];
+        function updateGoal(id, patch) { onChange({ ...model, goals: goals.map(g => g.id === id ? { ...g, ...patch } : g) }); }
+        function addGoal() {
+          const id = `g_${Date.now()}`;
+          onChange({ ...model, goals: [...goals, { id, label: 'New Goal', metric: 'stock final value', variableId: null, operator: '<', target: 0 }] });
+        }
+        function deleteGoal(id) { onChange({ ...model, goals: goals.filter(g => g.id !== id) }); }
+        return React.createElement('div', null,
+          React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: t.space.sm } },
+            React.createElement('span', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted } }, `Goals (${goals.length})`),
+            React.createElement('button', { onClick: addGoal, style: { padding: '3px 8px', fontSize: t.fontSize.xs, color: d.accent, background: 'none', border: `1px solid ${d.accent}44`, borderRadius: t.radius.sm, cursor: 'pointer' } }, '+ Add goal'),
+          ),
+          goals.length === 0 && React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, 'No goals defined. Goals let you check whether a variable stays within a target range.'),
+          goals.length > 0 && React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: t.space.sm } },
+            ...goals.map(g => {
+              const varsForMetric = g.metric?.startsWith('stock') ? stockVars : allVars;
+              return React.createElement('div', { key: g.id, style: { display: 'flex', alignItems: 'center', gap: t.space.sm, background: d.bg, padding: '6px 10px', borderRadius: t.radius.sm, border: `1px solid ${d.border}` } },
+                React.createElement('input', { type: 'text', value: g.label || '', placeholder: 'Label', onChange: e => updateGoal(g.id, { label: e.target.value }), style: { width: '100px', padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs } }),
+                React.createElement('select', { value: g.metric || 'stock final value', onChange: e => updateGoal(g.id, { metric: e.target.value, variableId: null }), style: { padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs } },
+                  React.createElement('option', { value: 'stock final value' }, 'Stock final'),
+                  React.createElement('option', { value: 'stock mean' }, 'Stock mean'),
+                  React.createElement('option', { value: 'stock peak' }, 'Stock peak'),
+                  React.createElement('option', { value: 'flow mean' }, 'Flow mean'),
+                  React.createElement('option', { value: 'auxiliary final' }, 'Aux final'),
+                ),
+                React.createElement('select', { value: g.variableId || '', onChange: e => updateGoal(g.id, { variableId: e.target.value || null }), style: { padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs } },
+                  React.createElement('option', { value: '' }, 'Select…'),
+                  ...varsForMetric.map(v => React.createElement('option', { key: v.id, value: v.id }, v.name)),
+                ),
+                React.createElement('select', { value: g.operator || '<', onChange: e => updateGoal(g.id, { operator: e.target.value }), style: { padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs } },
+                  React.createElement('option', { value: '<' }, '<'),
+                  React.createElement('option', { value: '<=' }, '<='),
+                  React.createElement('option', { value: '>' }, '>'),
+                  React.createElement('option', { value: '>=' }, '>='),
+                  React.createElement('option', { value: '=' }, '='),
+                ),
+                React.createElement('input', { type: 'number', step: 'any', value: g.target ?? 0, onChange: e => updateGoal(g.id, { target: Number(e.target.value) }), style: { width: '70px', padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs } }),
+                React.createElement('button', { onClick: () => deleteGoal(g.id), style: { background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '12px', padding: 0, lineHeight: 1 } }, '×'),
+              );
+            }),
+          ),
+        );
+      })(),
+    ),
 
     // Chart / Table
     showResults && React.createElement('div', { style: { maxWidth: '900px', margin: '0 auto' } },

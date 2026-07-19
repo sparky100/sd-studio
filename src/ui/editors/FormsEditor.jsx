@@ -3,8 +3,6 @@ import EquationEditor from '../shared/EquationEditor.jsx';
 import TableCurveEditor from './TableCurveEditor.jsx';
 import SubscriptsTab from './SubscriptsTab.jsx';
 import SectorsTab from './SectorsTab.jsx';
-import GoalsTab from './GoalsTab.jsx';
-import ExperimentTab from './ExperimentTab.jsx';
 import { getVariableNames } from './variableNames.js';
 import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
 import { validateModel } from '../../engine/validator.js';
@@ -26,8 +24,6 @@ const TYPE_CONFIG = [
 const BOTTOM_TABS = [
   { key: 'subscripts', label: 'Subscripts' },
   { key: 'sectors',    label: 'Sectors' },
-  { key: 'goals',      label: 'Goals' },
-  { key: 'experiment', label: 'Experiment' },
 ];
 
 function itemValue(item, type) {
@@ -61,6 +57,13 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
 
   const inStyle = { width: '100%', boxSizing: 'border-box', padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text, outline: 'none' };
   const selectStyle = { ...inStyle };
+  const sectionColor = {
+    stocks: d.sdStock.border,
+    flows: d.sdFlow.border,
+    auxiliaries: d.sdAux.border,
+    constants: d.sdConstant.border,
+    tableFunctions: d.sdTable.border,
+  };
 
   function Field({ label }, children) {
     return React.createElement('div', { style: { marginBottom: t.space.md } },
@@ -140,7 +143,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
     return React.createElement('div', { key, style: { borderBottom: `1px solid ${d.border}` } },
       // Section header
       React.createElement('div', {
-        style: { display: 'flex', alignItems: 'center', gap: t.space.sm, padding: '10px 16px', cursor: 'pointer', background: d.surfaceAlt },
+        style: { display: 'flex', alignItems: 'center', gap: t.space.sm, padding: '10px 16px', cursor: 'pointer', background: d.surfaceAlt, borderLeft: `3px solid ${sectionColor[key]}` },
         onClick: () => toggleSection(key),
       },
         React.createElement('span', { style: { fontSize: '12px', color: d.textMuted, width: '16px', textAlign: 'center' } }, isOpen ? '▾' : '▸'),
@@ -382,23 +385,23 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
       React.createElement(ValidationPanel, { errors, warnings }),
     ),
 
-    // Accordion sections
+    // Accordion sections (centred on wide screens)
     React.createElement('div', { style: { flex: 1, overflowY: 'auto' } },
-      ...TYPE_CONFIG.map(renderSection),
+      React.createElement('div', { style: { maxWidth: '800px', margin: '0 auto' } },
+        ...TYPE_CONFIG.map(renderSection),
+      ),
     ),
 
-    // Bottom tabs
+    // Bottom tabs (Subscripts, Sectors)
     bottomTab !== null
       ? React.createElement('div', { style: { flex: 1, overflowY: 'auto', borderTop: `1px solid ${d.border}` } },
         bottomTab === 'subscripts' && React.createElement(SubscriptsTab, { model, onChange }),
         bottomTab === 'sectors' && React.createElement(SectorsTab, { model, onChange }),
-        bottomTab === 'goals' && React.createElement(GoalsTab, { model, onChange }),
-        bottomTab === 'experiment' && React.createElement(ExperimentTab, { model, onChange, validationErrors: warnings }),
         React.createElement('div', { style: { padding: t.space.sm, textAlign: 'center', borderTop: `1px solid ${d.border}` } },
           React.createElement('button', { onClick: () => setBottomTab(null), style: { fontSize: t.fontSize.xs, color: d.accent, background: 'none', border: 'none', cursor: 'pointer' } }, '← Back to variables'),
         ),
       )
-      : React.createElement('div', { style: { display: 'flex', gap: t.space.xs, padding: t.space.sm, borderTop: `1px solid ${d.border}`, background: d.surfaceAlt, flexShrink: 0, overflowX: 'auto' } },
+      : React.createElement('div', { style: { display: 'flex', gap: t.space.xs, padding: t.space.sm, borderTop: `1px solid ${d.border}`, background: d.surfaceAlt, flexShrink: 0, overflowX: 'auto', justifyContent: 'center' } },
         ...BOTTOM_TABS.map(tab =>
           React.createElement('button', {
             key: tab.key, onClick: () => setBottomTab(tab.key),

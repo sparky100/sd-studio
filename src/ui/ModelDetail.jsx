@@ -307,8 +307,8 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
         simulationResult, onResult: setSimulationResult,
       }),
       activeView === 'history' && React.createElement(HistoryPanel, { modelId, model }),
-      activeView === 'access' && React.createElement('div', { style: { flex: 1, overflowY: 'auto' } }, React.createElement(CollaboratorsPanel, { modelId, userId, inline: true })),
-      activeView === 'versions' && React.createElement(VersionHistoryPanel, { modelId, userId, model, onRestore: handleModelChange }),
+      activeView === 'access' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(CollaboratorsPanel, { modelId, userId, inline: true }))),
+      activeView === 'versions' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(VersionHistoryPanel, { modelId, userId, model, onRestore: handleModelChange }))),
     ),
   );
 }
