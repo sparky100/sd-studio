@@ -2,8 +2,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
-const SPEEDS = [0.5, 1, 2, 4];
-
 // Scrub through a completed run's recorded time steps. See
 // docs/decisions/ADR-010-canvas-replay.md — playback only, no live
 // streaming; this reads a result that's already fully computed.
@@ -15,7 +13,7 @@ export default function TimeScrubber({ result, index, onIndexChange, playing, on
 
   useEffect(() => {
     if (!playing || stepsRecorded === 0) return;
-    const delay = 120 / speed;
+    const delay = Math.max(20, 120 / speed);
     intervalRef.current = setInterval(() => {
       onIndexChange(i => {
         const next = i + 1;
@@ -30,34 +28,61 @@ export default function TimeScrubber({ result, index, onIndexChange, playing, on
 
   const time = result.timeAxis[index] ?? 0;
 
-  return React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: t.space.md, padding: t.space.md, background: d.surfaceAlt, borderTop: `1px solid ${d.border}` } },
+  const btnStyle = {
+    width: '36px', height: '36px', borderRadius: '50%',
+    border: `1px solid ${d.border}`, background: 'none', color: d.text,
+    cursor: 'pointer', fontSize: '11px', flexShrink: 0, display: 'flex',
+    alignItems: 'center', justifyContent: 'center',
+  };
+
+  return React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: t.space.sm, padding: t.space.md, background: d.surfaceAlt, borderTop: `1px solid ${d.border}`, flexWrap: 'wrap' } },
+    // Rewind to start
+    React.createElement('button', {
+      onClick: () => { onPlayingChange(false); onIndexChange(0); },
+      title: 'Rewind to start', style: btnStyle,
+    }, '⏮'),
+    // Step back
+    React.createElement('button', {
+      onClick: () => { onPlayingChange(false); onIndexChange(i => Math.max(0, i - 1)); },
+      title: 'Step back', style: btnStyle,
+    }, '⏪'),
+    // Play / Pause
     React.createElement('button', {
       onClick: () => onPlayingChange(p => !p),
-      style: { width: '36px', height: '36px', borderRadius: '50%', border: `1px solid ${d.border}`, background: 'none', color: d.text, cursor: 'pointer', fontSize: '13px', flexShrink: 0 },
+      title: playing ? 'Pause' : 'Play', style: btnStyle,
     }, playing ? '⏸' : '▶'),
+    // Step forward
+    React.createElement('button', {
+      onClick: () => { onPlayingChange(false); onIndexChange(i => Math.min(stepsRecorded - 1, i + 1)); },
+      title: 'Step forward', style: btnStyle,
+    }, '⏩'),
+    // Scrub slider
     React.createElement('input', {
       type: 'range', min: 0, max: stepsRecorded - 1, value: index,
       onChange: e => { onPlayingChange(false); onIndexChange(Number(e.target.value)); },
-      style: { flex: 1 },
+      style: { flex: 1, minWidth: '80px' },
     }),
-    ...SPEEDS.map(s => React.createElement('button', {
-      key: s, onClick: () => setSpeed(s),
-      style: {
-        padding: '4px 8px', minHeight: '28px', border: `1px solid ${speed === s ? d.accent : d.border}`,
-        borderRadius: t.radius.sm, background: speed === s ? d.accent + '18' : 'none',
-        color: speed === s ? d.accent : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs,
-        fontWeight: speed === s ? t.fontWeight.semibold : t.fontWeight.normal,
-      },
-    }, `${s}×`)),
+    // Speed slider
+    React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 } },
+      React.createElement('span', { style: { fontSize: '10px', color: d.textMuted, minWidth: '28px', textAlign: 'right' } }, `${speed.toFixed(1)}×`),
+      React.createElement('input', {
+        type: 'range', min: 0.1, max: 5, step: 0.1, value: speed,
+        onChange: e => setSpeed(Number(e.target.value)),
+        title: 'Playback speed',
+        style: { width: '80px' },
+      }),
+    ),
+    // Sparklines toggle
     onShowSparklinesChange && React.createElement('label', {
-      style: { display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', flexShrink: 0 },
+      style: { display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', flexShrink: 0, fontSize: '10px', color: d.textMuted },
     },
       React.createElement('input', {
         type: 'checkbox', checked: showSparklines, onChange: e => onShowSparklinesChange(e.target.checked),
       }),
-      React.createElement('span', { style: { fontSize: t.fontSize.xs, color: d.textMuted, whiteSpace: 'nowrap' } }, 'Sparklines'),
+      'Sparklines',
     ),
-    React.createElement('span', { style: { fontSize: t.fontSize.xs, color: d.textMuted, minWidth: '110px', textAlign: 'right', flexShrink: 0 } },
+    // Time label
+    React.createElement('span', { style: { fontSize: '10px', color: d.textMuted, minWidth: '120px', textAlign: 'right', flexShrink: 0 } },
       `t = ${Math.round(time * 1000) / 1000} (${index + 1}/${stepsRecorded})`),
   );
 }
