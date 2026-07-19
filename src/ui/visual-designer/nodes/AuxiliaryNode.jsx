@@ -26,6 +26,9 @@ export default function AuxiliaryNode({ data, selected }) {
       value: data.name || 'Aux', placeholder: 'Aux', onCommit: data.onRename,
       style: { fontSize: '11px', fontWeight: 600, color: d.text, lineHeight: 1.2, cursor: 'text', maxWidth: '64px', wordBreak: 'break-word', overflowWrap: 'break-word' },
     }),
+    data.equation && data.equation !== '0' && React.createElement('div', {
+      style: { fontSize: '9px', fontFamily: t.fontMono, color: d.textMuted, marginTop: '2px', maxWidth: '66px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+    }, `= ${data.equation}`),
     typeof data.scrubValue === 'number' && React.createElement('div', {
       style: { marginTop: '2px', fontSize: '10px', fontWeight: 700, color: d.sdAux.text },
     }, Math.round(data.scrubValue * 100) / 100),

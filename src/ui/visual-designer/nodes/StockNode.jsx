@@ -29,6 +29,9 @@ export default function StockNode({ data, selected }) {
       style: { fontWeight: 600, fontSize: '13px', textAlign: 'center', color: d.text, lineHeight: 1.2, cursor: 'text' },
     }),
     data.units && React.createElement('div', { style: { fontSize: '10px', color: d.textMuted, marginTop: '2px' } }, data.units),
+    data.initialEquation && data.initialEquation !== '0' && React.createElement('div', {
+      style: { fontSize: '9px', fontFamily: t.fontMono, color: d.textMuted, marginTop: '2px', maxWidth: '120px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+    }, `= ${data.initialEquation}`),
     typeof data.scrubValue === 'number' && React.createElement('div', {
       style: { marginTop: '3px', fontSize: '10px', fontWeight: 700, color: d.sdStock.text, background: d.sdStock.border + '25', borderRadius: t.radius.full, padding: '1px 8px' },
     }, Math.round(data.scrubValue * 100) / 100),

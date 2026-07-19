@@ -27,6 +27,9 @@ export default function FlowNode({ data, selected }) {
       // overflow, silently swallowing the first/last few characters.
       style: { fontSize: '9px', textAlign: 'center', color: d.sdFlow.text, fontWeight: 600, lineHeight: 1.15, cursor: 'text', maxWidth: '48px', wordBreak: 'break-word', overflowWrap: 'break-word' },
     }),
+    data.equation && data.equation !== '0' && React.createElement('div', {
+      style: { fontSize: '8px', fontFamily: t.fontMono, color: d.textMuted, marginTop: '1px', maxWidth: '50px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+    }, `= ${data.equation}`),
     typeof data.scrubValue === 'number' && React.createElement('div', {
       style: { fontSize: '8px', fontWeight: 700, color: d.sdFlow.text, lineHeight: 1 },
     }, Math.round(data.scrubValue * 100) / 100),
