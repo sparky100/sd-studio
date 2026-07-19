@@ -6,6 +6,15 @@ const APP_VERSION = typeof import.meta !== 'undefined' && import.meta.env
   ? (import.meta.env.VITE_ENGINE_VERSION || '0.1.0')
   : '0.1.0';
 
+// __BUILD_SHA__/__BUILD_TIME__ are injected by vite.config.js's `define` at
+// build time — guarded because that define doesn't reach the vitest config,
+// so referencing the bare global would throw a ReferenceError under test.
+const BUILD_SHA  = typeof __BUILD_SHA__  !== 'undefined' ? __BUILD_SHA__  : 'dev';
+const BUILD_TIME = typeof __BUILD_TIME__ !== 'undefined' ? __BUILD_TIME__ : null;
+const BUILD_TIME_LABEL = BUILD_TIME
+  ? new Date(BUILD_TIME).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+  : 'unknown';
+
 const headingId = 'about-modal-heading';
 
 function Row({ label, value, d }) {
@@ -56,6 +65,7 @@ export default function AboutModal({ isOpen, onClose }) {
         ),
         React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: t.space.sm } },
           Row({ label: 'Version', value: `v${APP_VERSION}`, d }),
+          Row({ label: 'Build', value: `${BUILD_SHA} · ${BUILD_TIME_LABEL}`, d }),
           Row({ label: 'Method', value: 'Continuous-time stock-and-flow simulation (Forrester/Sterman)', d }),
           Row({ label: 'Contact', value: React.createElement('a', { href: 'mailto:support@simmodlr.app', style: { color: d.accent, textDecoration: 'none' } }, 'support@simmodlr.app'), d }),
         ),
