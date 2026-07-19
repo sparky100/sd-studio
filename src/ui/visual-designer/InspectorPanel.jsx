@@ -5,7 +5,7 @@ import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
-export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete }) {
+export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms }) {
   const { C: d } = useTheme();
 
   function Field({ label }, children) {
@@ -114,6 +114,58 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
     selectedType === 'constant' && React.createElement('div', null,
       Field({ label: 'Units' }, React.createElement('input', { type: 'text', value: item.units || '', onChange: e => updateItem({ units: e.target.value }), style: inStyle })),
       Field({ label: 'Value' }, React.createElement('input', { type: 'number', step: 'any', value: item.value ?? '', onChange: e => updateItem({ value: Number(e.target.value) }), style: inStyle })),
+    ),
+
+    selectedType === 'tableFunction' && React.createElement('div', null,
+      Field({ label: 'Input variable' },
+        React.createElement('select', {
+          value: item.inputVariableId || '',
+          onChange: e => updateItem({ inputVariableId: e.target.value || null }),
+          style: inStyle,
+        },
+          React.createElement('option', { value: '' }, 'Select…'),
+          ...[...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])].map(v =>
+            React.createElement('option', { key: v.id, value: v.id }, v.name),
+          ),
+        ),
+      ),
+      React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: t.space.sm, marginBottom: t.space.md } },
+        Field({ label: 'Output units' }, React.createElement('input', { type: 'text', value: item.outputUnits || '', onChange: e => updateItem({ outputUnits: e.target.value }), style: inStyle })),
+        Field({ label: 'Interpolation' },
+          React.createElement('select', {
+            value: item.interpolation || 'linear',
+            onChange: e => updateItem({ interpolation: e.target.value }),
+            style: inStyle,
+          },
+            React.createElement('option', { value: 'linear' }, 'Linear'),
+            React.createElement('option', { value: 'discrete' }, 'Discrete'),
+          ),
+        ),
+      ),
+      Field({ label: 'Data points' },
+        React.createElement('div', { style: { maxHeight: '140px', overflowY: 'auto', border: `1px solid ${d.border}`, borderRadius: t.radius.sm } },
+          React.createElement('table', { style: { width: '100%', borderCollapse: 'collapse', fontSize: t.fontSize.xs } },
+            React.createElement('thead', null,
+              React.createElement('tr', null,
+                React.createElement('th', { style: { padding: '4px 6px', borderBottom: `1px solid ${d.border}`, textAlign: 'right', color: d.textMuted } }, 'X'),
+                React.createElement('th', { style: { padding: '4px 6px', borderBottom: `1px solid ${d.border}`, textAlign: 'right', color: d.textMuted } }, 'Y'),
+              ),
+            ),
+            React.createElement('tbody', null,
+              ...(item.xyData || []).map((row, i) =>
+                React.createElement('tr', { key: i },
+                  React.createElement('td', { style: { padding: '2px 6px' } }, row.x),
+                  React.createElement('td', { style: { padding: '2px 6px' } }, row.y),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      onSwitchToForms && React.createElement('button', {
+        onClick: () => onSwitchToForms(selectedId),
+        style: { marginTop: t.space.sm, width: '100%', padding: '7px 10px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.accent, fontSize: t.fontSize.xs, cursor: 'pointer', fontWeight: t.fontWeight.medium },
+      }, 'Edit in Define → Table Functions'),
     ),
   );
 }

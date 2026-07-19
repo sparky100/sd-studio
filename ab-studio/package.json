@@ -1,0 +1,30 @@
+{
+  "name": "ab-studio",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:engine": "vitest run tests/engine --environment node",
+    "test:ui": "vitest run tests/ui --environment jsdom",
+    "bench": "vitest run tests/engine/benchmarks --environment node --reporter verbose",
+    "build:wasm": "wasm-pack build engine-rust --target web --out-dir src/engine/wasm"
+  },
+  "dependencies": {
+    "react": "^18.3.0",
+    "react-dom": "^18.3.0",
+    "@xyflow/react": "latest",
+    "recharts": "latest",
+    "@supabase/supabase-js": "^2.0.0",
+    "docx": "latest",
+    "html2canvas": "latest"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "latest",
+    "vite": "^5.0.0",
+    "vitest": "latest",
+    "jsdom": "latest",
+    "@testing-library/react": "latest"
+  }
+}

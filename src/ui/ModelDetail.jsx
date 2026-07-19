@@ -48,6 +48,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
   const [savedModel, setSavedModel] = useState(null);
   const [activeView, setActiveView] = useState('model');
   const [authoringMode, setAuthoringMode] = useState(initialAuthoringMode || 'forms');
+  const [focusTableFunctionId, setFocusTableFunctionId] = useState(null);
   const [loading, setLoading]       = useState(true);
   const [loadError, setLoadError]   = useState(null);
   const [saving, setSaving]         = useState(false);
@@ -282,12 +283,16 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
 
     // ── Content area ───────────────────────────────────────────────────────
     React.createElement('div', { style: { flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 } },
-      activeView === 'model' && authoringMode === 'forms'  && React.createElement(FormsEditor, { model, onChange: handleModelChange }),
+      activeView === 'model' && authoringMode === 'forms'  && React.createElement(FormsEditor, {
+        model, onChange: handleModelChange,
+        focusTableFunctionId, onClearFocus: () => setFocusTableFunctionId(null),
+      }),
       activeView === 'model' && authoringMode === 'visual' && React.createElement('div', { style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } },
         React.createElement('div', { style: { flex: 1, minHeight: 0 } },
           React.createElement(VisualDesigner, {
             model, onChange: handleModelChange,
             simulationResult, scrubIndex, showSparklines,
+            onSwitchToForms: (id) => { setFocusTableFunctionId(id); setAuthoringMode('forms'); },
           }),
         ),
         simulationResult && React.createElement(TimeScrubber, {

@@ -172,7 +172,7 @@ function CollapseToggle({ open, onClick, label, icon }) {
   }, icon);
 }
 
-export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false }) {
+export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -540,6 +540,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             onClose: deselect,
             onDuplicate: (id, kind) => duplicateNode(id, kind),
             onDelete: (id) => { onNodesDelete([{ id }]); deselect(); },
+            onSwitchToForms,
           }),
         )
       // Tablet/desktop: persistent collapsible sidebar (width animates to 0
@@ -559,6 +560,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               onClose: selectedId ? deselect : null,
               onDuplicate: (id, kind) => duplicateNode(id, kind),
               onDelete: (id) => { onNodesDelete([{ id }]); deselect(); },
+              onSwitchToForms,
             }),
           ),
         ),

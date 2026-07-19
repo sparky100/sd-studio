@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import SplitPanel from './SplitPanel.jsx';
 import TableCurveEditor from './TableCurveEditor.jsx';
 import t from '../shared/tokens.js';
@@ -7,11 +7,27 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 let idCounter = 0;
 function uid() { return `tf_${Date.now()}_${idCounter++}`; }
 
-export default function TableFunctionsTab({ model, onChange }) {
+function parseCsv(text) {
+  const lines = text.trim().split('\n');
+  const data = [];
+  for (let i = 0; i < lines.length; i++) {
+    const parts = lines[i].split(',');
+    if (parts.length < 2) continue;
+    const x = parseFloat(parts[0].trim());
+    const y = parseFloat(parts[1].trim());
+    if (isNaN(x) || isNaN(y)) continue;
+    data.push({ x, y });
+  }
+  return data;
+}
+
+export default function TableFunctionsTab({ model, onChange, initialSelectedId }) {
   const { C: d } = useTheme();
   const inStyle = { width: '100%', boxSizing: 'border-box', padding: '7px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, background: d.inputBg, color: d.text };
-  const [selectedId, setSelectedId] = useState(null);
+  const [selectedId, setSelectedId] = useState(initialSelectedId || null);
   const [view, setView] = useState('table'); // 'table' | 'curve'
+  const [csvMsg, setCsvMsg] = useState(null);
+  const csvRef = useRef(null);
   const tableFunctions = model.tableFunctions || [];
   const allVars = [...(model.stocks||[]), ...(model.flows||[]), ...(model.auxiliaries||[]), ...(model.constants||[])];
   const selected = tableFunctions.find(tf => tf.id === selectedId);
@@ -148,10 +164,36 @@ export default function TableFunctionsTab({ model, onChange }) {
           ),
         ),
       ),
-      view === 'table' && React.createElement('button', {
-        onClick: addRow,
-        style: { fontSize: t.fontSize.sm, color: d.accent, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: '4px 10px', cursor: 'pointer' },
-      }, '+ Add row'),
+      view === 'table' && React.createElement('div', { style: { display: 'flex', gap: t.space.sm, alignItems: 'center', marginBottom: t.space.sm } },
+        React.createElement('button', {
+          onClick: addRow,
+          style: { fontSize: t.fontSize.sm, color: d.accent, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: '4px 10px', cursor: 'pointer' },
+        }, '+ Add row'),
+        React.createElement('button', {
+          onClick: () => csvRef.current?.click(),
+          style: { fontSize: t.fontSize.sm, color: d.accent, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: '4px 10px', cursor: 'pointer' },
+        }, '📄 Import CSV'),
+        React.createElement('input', {
+          ref: csvRef, type: 'file', accept: '.csv',
+          style: { display: 'none' },
+          onChange: e => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = ev => {
+              const text = ev.target?.result;
+              if (typeof text !== 'string') { setCsvMsg({ ok: false, text: 'Failed to read file.' }); return; }
+              const data = parseCsv(text);
+              if (data.length < 2) { setCsvMsg({ ok: false, text: 'CSV must have at least 2 data points (X,Y).' }); return; }
+              update(selected.id, { xyData: data });
+              setCsvMsg({ ok: true, text: `Imported ${data.length} data points.` });
+            };
+            reader.readAsText(file);
+            e.target.value = '';
+          },
+        }),
+        csvMsg && React.createElement('span', { style: { fontSize: t.fontSize.xs, color: csvMsg.ok ? d.success : d.danger } }, csvMsg.text),
+      ),
     ),
   );
 }

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import StocksTab from './StocksTab.jsx';
 import FlowsTab from './FlowsTab.jsx';
 import AuxiliariesTab from './AuxiliariesTab.jsx';
@@ -15,10 +15,19 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 
 const TABS = ['Stocks', 'Flows', 'Auxiliaries', 'Constants', 'Table Functions', 'Subscripts', 'Sectors', 'Goals', 'Experiment'];
 
-export default function FormsEditor({ model, onChange }) {
+export default function FormsEditor({ model, onChange, focusTableFunctionId, onClearFocus }) {
   const { C: d } = useTheme();
-  const [activeTab, setActiveTab] = useState('Stocks');
+  const [activeTab, setActiveTab] = useState(focusTableFunctionId ? 'Table Functions' : 'Stocks');
   const { errors, warnings } = validateModel(model);
+  const pendingFocus = useRef(focusTableFunctionId);
+  if (focusTableFunctionId) pendingFocus.current = focusTableFunctionId;
+
+  useEffect(() => {
+    if (focusTableFunctionId) {
+      setActiveTab('Table Functions');
+      onClearFocus?.();
+    }
+  }, [focusTableFunctionId]);
 
   function renderTab() {
     switch (activeTab) {
@@ -26,7 +35,7 @@ export default function FormsEditor({ model, onChange }) {
       case 'Flows':          return React.createElement(FlowsTab,          { model, onChange });
       case 'Auxiliaries':    return React.createElement(AuxiliariesTab,    { model, onChange });
       case 'Constants':      return React.createElement(ConstantsTab,      { model, onChange });
-      case 'Table Functions':return React.createElement(TableFunctionsTab, { model, onChange });
+      case 'Table Functions':return React.createElement(TableFunctionsTab, { model, onChange, initialSelectedId: activeTab === 'Table Functions' ? pendingFocus.current : undefined });
       case 'Subscripts':     return React.createElement(SubscriptsTab,     { model, onChange });
       case 'Sectors':        return React.createElement(SectorsTab,        { model, onChange });
       case 'Goals':          return React.createElement(GoalsTab,          { model, onChange });
