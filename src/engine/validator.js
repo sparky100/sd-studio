@@ -104,7 +104,7 @@ export function validateModel(modelJson) {
 
   // ── E4: Auxiliary cycle ───────────────────────────────────────────────────────
   try {
-    topologicalSort(auxiliaries, flows, constants);
+    topologicalSort(auxiliaries, flows, constants, stocks, tableFunctions);
   } catch (e) {
     errors.push(`Circular dependency among auxiliaries: ${e.message.replace('Circular dependency detected among auxiliaries: ', '')}`);
   }
@@ -177,6 +177,28 @@ export function validateModel(modelJson) {
     if (inputVar?.subscript) {
       errors.push(`Table function '${tf.name}': input variable '${inputVar.name}' is subscripted — table functions do not yet support subscripted inputs.`);
     }
+  }
+
+  // LOOKUP(tableName, x) — first argument must name an actual table function
+  const tableFnNames = new Set(tableFunctions.map(t => t.name));
+  const allParsedASTs = [...Object.values(parsedStockInitials), ...Object.values(parsedFlows), ...Object.values(parsedAuxs)];
+  for (const ast of allParsedASTs) {
+    if (!ast) continue;
+    function walk(node) {
+      if (!node) return;
+      if (node.type === 'Call' && node.name === 'LOOKUP') {
+        if (!node.args[0] || node.args[0].type !== 'Var') {
+          errors.push(`LOOKUP: first argument must be a table function name (not an expression).`);
+        } else if (!tableFnNames.has(node.args[0].name)) {
+          errors.push(`LOOKUP: '${node.args[0].name}' is not a table function.`);
+        }
+      }
+      if (node.left) walk(node.left);
+      if (node.right) walk(node.right);
+      if (node.operand) walk(node.operand);
+      if (node.args) node.args.forEach(walk);
+    }
+    walk(ast);
   }
 
   // W5: duplicate elements within a subscript range

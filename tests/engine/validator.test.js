@@ -117,4 +117,28 @@ describe('validateModel', () => {
     const { warnings } = validateModel(m);
     expect(warnings.some(w => w.includes('Isolated') && w.includes('no flows'))).toBe(true);
   });
+
+  test('LOOKUP referencing a real table function → no error', () => {
+    const m = minimal();
+    m.tableFunctions = [{ id: 'tf1', name: 'revenueTable', inputVariableId: null, xyData: [{x:0,y:0},{x:100,y:1000}], interpolation: 'linear' }];
+    m.auxiliaries = [{ id: 'a1', name: 'revenue', units: 'dollars', equation: 'LOOKUP(revenueTable, S)' }];
+    const { errors } = validateModel(m);
+    expect(errors.some(e => e.includes('LOOKUP'))).toBe(false);
+  });
+
+  test('LOOKUP with first arg not a Var → error', () => {
+    const m = minimal();
+    m.tableFunctions = [{ id: 'tf1', name: 't', inputVariableId: null, xyData: [{x:0,y:0},{x:1,y:1}], interpolation: 'linear' }];
+    m.auxiliaries = [{ id: 'a1', name: 'bad', units: '', equation: 'LOOKUP(1+2, S)' }];
+    const { errors } = validateModel(m);
+    expect(errors.some(e => e.includes('first argument must be a table function name'))).toBe(true);
+  });
+
+  test('LOOKUP with a non-table-function variable → error', () => {
+    const m = minimal();
+    m.constants = [{ id: 'c1', name: 'growthRate', units: '', value: 1 }];
+    m.auxiliaries = [{ id: 'a1', name: 'bad', units: '', equation: 'LOOKUP(growthRate, S)' }];
+    const { errors } = validateModel(m);
+    expect(errors.some(e => e.includes('is not a table function'))).toBe(true);
+  });
 });

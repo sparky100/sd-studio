@@ -152,6 +152,52 @@ describe('evaluateEquation', () => {
     const v = evaluateEquation(r.ast, {}, rng);
     expect(typeof v).toBe('number');
   });
+
+  test('LOOKUP(tableName, x) returns interpolated table value', () => {
+    const r = parseEquation('LOOKUP(revenueTable, sales)', new Set(['revenueTable', 'sales']));
+    const scope = {
+      sales: 50,
+      __tableFunctions: {
+        revenueTable: { xyData: [{ x: 0, y: 0 }, { x: 100, y: 1000 }], interpolation: 'linear' },
+      },
+    };
+    expect(evaluateEquation(r.ast, scope)).toBe(500);
+  });
+
+  test('LOOKUP with x outside table range clamps to boundary', () => {
+    const r = parseEquation('LOOKUP(t, 150)', new Set(['t']));
+    const scope = {
+      __tableFunctions: {
+        t: { xyData: [{ x: 0, y: 0 }, { x: 100, y: 1000 }], interpolation: 'linear' },
+      },
+    };
+    expect(evaluateEquation(r.ast, scope)).toBe(1000);
+  });
+
+  test('LOOKUP with first arg not a Var throws', () => {
+    const r = parseEquation('LOOKUP(1+2, x)', new Set(['x']));
+    // Parse succeeds (1+2 is a valid expression), but eval should throw
+    expect(() => evaluateEquation(r.ast, { x: 5, __tableFunctions: {} }))
+      .toThrow(/first argument must be a table function name/);
+  });
+
+  test('LOOKUP with unknown table function throws', () => {
+    const r = parseEquation('LOOKUP(bogus, 10)', new Set(['bogus']));
+    const r2 = parseEquation('LOOKUP(bogus, 10)', new Set(['bogus']));
+    expect(r2.ok).toBe(true);
+    expect(() => evaluateEquation(r2.ast, { __tableFunctions: {} }))
+      .toThrow(/unknown table function/);
+  });
+
+  test('LOOKUP with discrete interpolation returns left step value', () => {
+    const r = parseEquation('LOOKUP(t, 60)', new Set(['t']));
+    const scope = {
+      __tableFunctions: {
+        t: { xyData: [{ x: 0, y: 100 }, { x: 50, y: 200 }, { x: 100, y: 300 }], interpolation: 'discrete' },
+      },
+    };
+    expect(evaluateEquation(r.ast, scope)).toBe(200);
+  });
 });
 
 describe('getReferencedVariables', () => {

@@ -31,6 +31,16 @@ export default function FlowNode({ data, selected }) {
     typeof data.scrubValue === 'number' && React.createElement('div', {
       style: { fontSize: '8px', fontWeight: 700, color: d.sdFlow.text, lineHeight: 1 },
     }, Math.round(data.scrubValue * 100) / 100),
+    data.scrubHistory && data.scrubHistory.length >= 2 && React.createElement('svg', {
+      width: 36, height: 12, viewBox: '0 0 36 12', style: { marginTop: '1px', display: 'block' },
+    }, (() => {
+      const vals = data.scrubHistory;
+      const mn = Math.min(...vals);
+      const mx = Math.max(...vals);
+      const range = mx - mn || 1;
+      const points = vals.map((v, i) => `${(i / (vals.length - 1)) * 36},${((mx - v) / range) * 10 + 1}`).join(' ');
+      return React.createElement('polyline', { points, fill: 'none', stroke: d.sdFlow.border, strokeWidth: 1.5 });
+    })()),
     React.createElement(Handle, { type: 'source', position: Position.Right, style: handleStyle }),
   );
 }

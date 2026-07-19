@@ -30,6 +30,16 @@ export default function AuxiliaryNode({ data, selected }) {
     typeof data.scrubValue === 'number' && React.createElement('div', {
       style: { marginTop: '2px', fontSize: '10px', fontWeight: 700, color: d.sdAux.text },
     }, Math.round(data.scrubValue * 100) / 100),
+    data.scrubHistory && data.scrubHistory.length >= 2 && React.createElement('svg', {
+      width: 40, height: 14, viewBox: '0 0 40 14', style: { marginTop: '1px', display: 'block' },
+    }, (() => {
+      const vals = data.scrubHistory;
+      const mn = Math.min(...vals);
+      const mx = Math.max(...vals);
+      const range = mx - mn || 1;
+      const points = vals.map((v, i) => `${(i / (vals.length - 1)) * 40},${((mx - v) / range) * 12 + 1}`).join(' ');
+      return React.createElement('polyline', { points, fill: 'none', stroke: d.sdAux.border, strokeWidth: 1.5 });
+    })()),
     React.createElement(Handle, { type: 'source', position: Position.Right,  style: handleStyle }),
     React.createElement(Handle, { type: 'source', position: Position.Bottom, style: handleStyle }),
   );

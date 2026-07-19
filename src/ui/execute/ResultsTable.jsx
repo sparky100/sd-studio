@@ -25,7 +25,8 @@ export default function ResultsTable({ result, model }) {
   const tdStyle = { textAlign: 'right', padding: '4px 10px', borderBottom: `1px solid ${d.border}`, color: d.textMuted };
 
   function handleDownload() {
-    const csv = buildResultsCsv(result, model);
+    const timeUnit = model?.experimentDefaults?.timeUnit;
+    const csv = buildResultsCsv(result, model, timeUnit);
     const safeName = (model.name || 'model').replace(/[^a-z0-9]+/gi, '_').toLowerCase();
     downloadText(csv, `${safeName}_results.csv`, 'text/csv');
   }

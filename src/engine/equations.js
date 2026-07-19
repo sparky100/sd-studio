@@ -8,6 +8,8 @@
 //   getReferencedVariables(ast) → Set<string>
 //   getDelayTimeConstants(ast) → number[]
 
+import { interpolateTable } from './tableInterpolation.js';
+
 // ── Token types ───────────────────────────────────────────────────────────────
 const TT = {
   NUM: 'NUM', IDENT: 'IDENT',
@@ -89,6 +91,7 @@ export const FUNCTION_CATALOG = [
   { name: 'DELAY3', signature: 'DELAY3(input, delayTime)', description: 'Third-order exponential delay' },
   { name: 'SMOOTH', signature: 'SMOOTH(input, smoothTime)', description: 'Exponential smoothing (first-order)' },
   { name: 'DELAY_FIXED', signature: 'DELAY_FIXED(input, delayTime, initial)', description: 'Fixed-length (pipeline) delay' },
+  { name: 'LOOKUP', signature: 'LOOKUP(tableName, x)', description: 'Look up x in a table function by name' },
 ];
 const DELAY_FNS = new Set(['DELAY1', 'DELAY3', 'SMOOTH', 'DELAY_FIXED']);
 const BUILTIN_FNS = new Set(FUNCTION_CATALOG.map(f => f.name));
@@ -280,6 +283,20 @@ function evalNode(node, scope, rng) {
         // Return sentinel — integrator routes to delay registry
         const evArgs = args.map(a => { try { return evalNode(a, scope, rng); } catch (_) { return 0; } });
         return { __delayRef: true, fnName: name, args: evArgs };
+      }
+      if (name === 'LOOKUP') {
+        // LOOKUP(tableName, x) — first arg is a Var node naming a table
+        // function, NOT a generic expression (evaluating it normally would
+        // read the table function's pre-computed scalar from scope).
+        if (!args[0] || args[0].type !== 'Var') {
+          throw new Error('LOOKUP: first argument must be a table function name (not an expression).');
+        }
+        const tfName = args[0].name;
+        const tableFns = scope.__tableFunctions;
+        const tf = tableFns?.[tfName];
+        if (!tf) throw new Error(`LOOKUP: unknown table function '${tfName}'.`);
+        const x = evalNode(args[1], scope, rng);
+        return interpolateTable(tf, x);
       }
       const a = args.map(arg => evalNode(arg, scope, rng));
       const TIME = scope.TIME ?? 0;

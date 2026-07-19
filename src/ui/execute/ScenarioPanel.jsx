@@ -207,7 +207,7 @@ export default function ScenarioPanel({ model, modelId, userId, onResults }) {
       React.createElement(ResponsiveContainer, { width: '100%', height: 320 },
         React.createElement(LineChart, { data: chartData, margin: { top: 5, right: 20, bottom: 5, left: 0 } },
           React.createElement(CartesianGrid, { strokeDasharray: '3 3', stroke: d.chartGrid }),
-          React.createElement(XAxis, { dataKey: 'time', stroke: d.textMuted, tick: { fontSize: 11, fill: d.textMuted } }),
+          React.createElement(XAxis, { dataKey: 'time', stroke: d.textMuted, tick: { fontSize: 11, fill: d.textMuted }, label: model?.experimentDefaults?.timeUnit && model.experimentDefaults.timeUnit !== 'unitless' ? { value: `Time (${model.experimentDefaults.timeUnit})`, position: 'insideBottomRight', offset: -5, fontSize: 11, fill: d.textMuted } : undefined }),
           React.createElement(YAxis, { stroke: d.textMuted, tick: { fontSize: 11, fill: d.textMuted } }),
           React.createElement(Tooltip, { contentStyle: { fontSize: '12px', background: d.surfaceAlt, border: `1px solid ${d.border}`, color: d.text } }),
           React.createElement(Legend, { wrapperStyle: { fontSize: '12px', color: d.textMuted } }),

@@ -91,6 +91,26 @@ export function computeScrubValues(simulationResult, scrubIndex) {
   return values;
 }
 
+// Trailing window of recent values per node id — used for the inline
+// sparkline on each node in the Replay tab. Subscripted (array) outputs
+// are skipped (same guard as computeScrubValues).
+export function computeScrubHistory(simulationResult, scrubIndex, windowSize = 20) {
+  const history = {};
+  if (!simulationResult?.timeSeries) return history;
+  for (const [id, series] of Object.entries(simulationResult.timeSeries)) {
+    if (series.length === 0) continue;
+    const end = Math.min(scrubIndex + 1, series.length);
+    const start = Math.max(0, end - windowSize);
+    const slice = [];
+    for (let i = start; i < end; i++) {
+      const v = series[i];
+      if (typeof v === 'number') slice.push(v);
+    }
+    if (slice.length >= 2) history[id] = slice;
+  }
+  return history;
+}
+
 // Node ids to dim when a sector filter is active — every variable that is
 // NOT a member of activeSectorId. Purely a canvas display aid; the engine
 // never reads sectorId. See docs/decisions/ADR-007-sectors.md.
@@ -201,7 +221,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // See docs/decisions/ADR-007-sectors.md.
   const sectors = model.sectors || [];
   const sectorFiltered = useMemo(() => computeSectorFiltered(model, activeSectorId), [model, activeSectorId]);
-  const scrubValues = useMemo(() => computeScrubValues(simulationResult, scrubIndex), [simulationResult, scrubIndex]);
+  const scrubValues  = useMemo(() => computeScrubValues(simulationResult, scrubIndex), [simulationResult, scrubIndex]);
+  const scrubHistory = useMemo(() => computeScrubHistory(simulationResult, scrubIndex), [simulationResult, scrubIndex]);
+  const [showSparklines, setShowSparklines] = useState(false);
 
   function getNodeType(id) {
     if ((model.stocks        || []).find(x => x.id === id)) return 'stock';
@@ -330,7 +352,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     ...n,
     data: n.type === 'annotation'
       ? { ...n.data, onTextChange: text => updateAnnotation(n.id, { text }), onColorChange: color => updateAnnotation(n.id, { color }) }
-      : { ...n.data, onRename: name => renameNode(n.id, n.type, name), scrubValue: scrubValues[n.id] },
+      : { ...n.data, onRename: name => renameNode(n.id, n.type, name), scrubValue: scrubValues[n.id], scrubHistory: showSparklines ? (scrubHistory[n.id] || []) : [] },
     style: {
       ...(hilited.has(n.id) ? { filter: 'brightness(0.7)' } : {}),
       ...(sectorFiltered.has(n.id) ? { opacity: 0.25 } : {}),
@@ -361,6 +383,31 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           React.createElement(PaletteBtn, { key: item.kind, label: item.label, icon: item.icon, color: item.color, onClick: () => addNode(item.kind) }),
         ) : []),
         paletteOpen && nodes.length > 1 && React.createElement(PaletteBtn, { label: 'Auto-layout', icon: '⇄', color: d.textMuted, onClick: handleAutoLayout }),
+      ),
+
+      // Sparkline toggle — only meaningful during Replay when simulation
+      // results are present. A separate small panel positioned next to the
+      // loops overlay so both are visible at the same time if needed.
+      simulationResult && React.createElement('div', {
+        style: {
+          position: 'absolute',
+          top: (allLoops.length > 0 || causalLinkCount > 0) ? '12px' : '12px',
+          left: '12px',
+          marginTop: (paletteOpen ? items.length * 48 + 48 : 48) + 12 + 'px',
+          zIndex: 10, maxWidth: '200px',
+          background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
+          padding: t.space.sm, boxShadow: t.shadow.md,
+        },
+      },
+        React.createElement('label', {
+          style: { display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' },
+        },
+          React.createElement('input', {
+            type: 'checkbox', checked: showSparklines, onChange: e => setShowSparklines(e.target.checked),
+          }),
+          React.createElement('span', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, letterSpacing: '0.06em', textTransform: 'uppercase' } },
+            'Sparklines'),
+        ),
       ),
 
       // Floating loop/causal-link overlay — the toggle here is the escape

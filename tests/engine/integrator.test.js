@@ -86,4 +86,17 @@ describe('topologicalSort', () => {
     const order = topologicalSort(auxs, [], []);
     expect(order.indexOf('a1')).toBeLessThan(order.indexOf('a2'));
   });
+
+  test('does not throw when aux references a stock or table function name', () => {
+    // Regression: topologicalSort previously passed only aux/flow/constant
+    // names to parseEquation, so an aux referencing a stock or table function
+    // by name would throw "Unknown variable" and silently drop all deps.
+    const auxs = [
+      { id: 'a2', name: 'C', equation: 'B + Population' },
+      { id: 'a1', name: 'B', equation: '1' },
+    ];
+    const stocks = [{ id: 's1', name: 'Population', units: '', initialEquation: '100', nonNegative: false }];
+    const order = topologicalSort(auxs, [], [], stocks, []);
+    expect(order.indexOf('a1')).toBeLessThan(order.indexOf('a2'));
+  });
 });

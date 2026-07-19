@@ -14,14 +14,19 @@
 
 import { evaluateEquation, getReferencedVariables, parseEquation, getDelayTimeConstants } from './equations.js';
 import { createDelay } from './delays.js';
+import { interpolateTable } from './tableInterpolation.js';
 
 // ── Topological sort of auxiliaries ──────────────────────────────────────────
-export function topologicalSort(auxiliaries, flows, constants) {
-  // Build name→id map for all non-stock variables
+export function topologicalSort(auxiliaries, flows, constants, stocks = [], tableFunctions = []) {
+  // Build name→id map for all variables (stocks and table functions too —
+  // an auxiliary can reference them in its equation and still need correct
+  // dependency ordering relative to other auxiliaries)
   const nameToId = {};
   for (const a of auxiliaries) nameToId[a.name] = a.id;
   for (const c of constants) nameToId[c.name] = c.id;
   for (const f of flows) nameToId[f.name] = f.id;
+  for (const s of stocks) nameToId[s.name] = s.id;
+  for (const t of tableFunctions) nameToId[t.name] = t.id;
 
   // Build dependency graph for auxiliaries only
   const deps = {}; // auxId → Set of auxIds it depends on
@@ -159,14 +164,15 @@ export function runModel(model, config) {
     auxASTs[a.id] = parseOrThrow(a.equation || '0', a.name);
   }
 
-  // Table function lookup
+  // Table function lookup (id-keyed for existing usage, name-keyed for LOOKUP)
   const tableMap = {};
-  for (const tf of tableFunctions) tableMap[tf.id] = tf;
+  const tableByName = {};
+  for (const tf of tableFunctions) { tableMap[tf.id] = tf; tableByName[tf.name] = tf; }
 
   // ── Topological sort of auxiliaries ─────────────────────────────────────────
   let auxOrder = [];
   try {
-    auxOrder = topologicalSort(auxiliaries, flows, constants);
+    auxOrder = topologicalSort(auxiliaries, flows, constants, stocks, tableFunctions);
   } catch (e) {
     throw e; // cycle detected — propagate
   }
@@ -201,7 +207,7 @@ export function runModel(model, config) {
   // they're reached either via buildElementScope (same-range bare reference)
   // or via scope.__arrays (Var[Element] bracket syntax, any range).
   function buildScope(stockVals, t) {
-    const scope = { TIME: t, ...constValues };
+    const scope = { TIME: t, ...constValues, __tableFunctions: tableByName };
     for (const s of stocks) {
       if (!s.subscript) scope[s.name] = stockVals[s.id] ?? 0;
     }
@@ -222,7 +228,7 @@ export function runModel(model, config) {
   // ── Initial stock values ──────────────────────────────────────────────────────
   const stockValues = {};
   {
-    const initialScope = { TIME: 0, ...constValues };
+    const initialScope = { TIME: 0, ...constValues, __tableFunctions: tableByName };
     const initialArrays = { ...constArrayValues };
     initialScope.__arrays = initialArrays;
     for (const s of stocks) {
@@ -497,23 +503,6 @@ export function runModel(model, config) {
     },
     warnings,
   };
-}
-
-// ── Table function interpolation ──────────────────────────────────────────────
-function interpolateTable(tf, inputVal) {
-  const xy = tf.xyData;
-  if (!xy || xy.length === 0) return 0;
-  if (inputVal <= xy[0].x) return xy[0].y;
-  if (inputVal >= xy[xy.length - 1].x) return xy[xy.length - 1].y;
-
-  for (let i = 0; i < xy.length - 1; i++) {
-    if (inputVal >= xy[i].x && inputVal <= xy[i + 1].x) {
-      if (tf.interpolation === 'discrete') return xy[i].y;
-      const t = (inputVal - xy[i].x) / (xy[i + 1].x - xy[i].x);
-      return xy[i].y + t * (xy[i + 1].y - xy[i].y);
-    }
-  }
-  return xy[xy.length - 1].y;
 }
 
 // ── Lazy distributions import (avoid circular) ────────────────────────────────

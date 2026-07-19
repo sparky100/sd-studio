@@ -1,26 +1,30 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+
+const SPEEDS = [0.5, 1, 2, 4];
 
 // Scrub through a completed run's recorded time steps. See
 // docs/decisions/ADR-010-canvas-replay.md — playback only, no live
 // streaming; this reads a result that's already fully computed.
 export default function TimeScrubber({ result, index, onIndexChange, playing, onPlayingChange }) {
   const { C: d } = useTheme();
+  const [speed, setSpeed] = useState(1);
   const intervalRef = useRef(null);
   const stepsRecorded = result?.timeAxis?.length || 0;
 
   useEffect(() => {
     if (!playing || stepsRecorded === 0) return;
+    const delay = 120 / speed;
     intervalRef.current = setInterval(() => {
       onIndexChange(i => {
         const next = i + 1;
         if (next >= stepsRecorded) { onPlayingChange(false); return i; }
         return next;
       });
-    }, 120);
+    }, delay);
     return () => clearInterval(intervalRef.current);
-  }, [playing, stepsRecorded]); // eslint-disable-line
+  }, [playing, stepsRecorded, speed]); // eslint-disable-line
 
   if (stepsRecorded === 0) return null;
 
@@ -36,6 +40,15 @@ export default function TimeScrubber({ result, index, onIndexChange, playing, on
       onChange: e => { onPlayingChange(false); onIndexChange(Number(e.target.value)); },
       style: { flex: 1 },
     }),
+    ...SPEEDS.map(s => React.createElement('button', {
+      key: s, onClick: () => setSpeed(s),
+      style: {
+        padding: '4px 8px', minHeight: '28px', border: `1px solid ${speed === s ? d.accent : d.border}`,
+        borderRadius: t.radius.sm, background: speed === s ? d.accent + '18' : 'none',
+        color: speed === s ? d.accent : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs,
+        fontWeight: speed === s ? t.fontWeight.semibold : t.fontWeight.normal,
+      },
+    }, `${s}×`)),
     React.createElement('span', { style: { fontSize: t.fontSize.xs, color: d.textMuted, minWidth: '110px', textAlign: 'right', flexShrink: 0 } },
       `t = ${Math.round(time * 1000) / 1000} (${index + 1}/${stepsRecorded})`),
   );

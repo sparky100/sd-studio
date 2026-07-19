@@ -39,10 +39,11 @@ export function expandOutputColumns(result, model) {
   return columns;
 }
 
-export function buildResultsCsv(result, model) {
+export function buildResultsCsv(result, model, timeUnit) {
   if (!result || !result.timeAxis) return '';
   const columns = expandOutputColumns(result, model);
-  const header = ['time', ...columns.map(c => c.label)].map(csvField).join(',');
+  const timeLabel = timeUnit && timeUnit !== 'unitless' ? `time (${timeUnit})` : 'time';
+  const header = [timeLabel, ...columns.map(c => c.label)].map(csvField).join(',');
   const rows = result.timeAxis.map((time, i) => {
     const cells = [time, ...columns.map(c => {
       const raw = result.timeSeries[c.id][i];

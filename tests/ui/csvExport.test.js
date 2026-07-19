@@ -42,4 +42,15 @@ describe('buildResultsCsv', () => {
     expect(buildResultsCsv(null, model())).toBe('');
     expect(buildResultsCsv({}, model())).toBe('');
   });
+
+  test('header includes time unit suffix when provided', () => {
+    const csv = buildResultsCsv(result(), model(), 'years');
+    const [header] = csv.split('\n');
+    expect(header).toBe('time (years),Inventory,Shipment Rate');
+  });
+
+  test('header omits time unit suffix when absent or unitless', () => {
+    expect(buildResultsCsv(result(), model()).split('\n')[0]).toBe('time,Inventory,Shipment Rate');
+    expect(buildResultsCsv(result(), model(), 'unitless').split('\n')[0]).toBe('time,Inventory,Shipment Rate');
+  });
 });
