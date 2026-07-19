@@ -153,7 +153,8 @@ export default function ScenarioPanel({ model, modelId, userId, onResults }) {
   const okResults = results ? results.filter(r => r.result) : [];
   const failedResults = results ? results.filter(r => r.error) : [];
 
-  return React.createElement('div', { style: { padding: t.space.lg } },
+  return React.createElement('div', { style: { padding: t.space.lg, display: 'flex', justifyContent: 'center' } },
+    React.createElement('div', { style: { width: '100%', maxWidth: '900px' } },
     React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: t.space.sm, justifyContent: 'space-between', alignItems: 'center', marginBottom: t.space.md } },
       React.createElement('h3', { style: { margin: 0, fontSize: t.fontSize.lg, color: d.text } }, 'Scenarios'),
       !showForm && React.createElement('button', { onClick: () => setShowForm(true), disabled: overridables.length === 0, style: { ...btnStyle, background: d.accent, color: d.accentText, border: 'none' } }, '+ New Scenario'),
@@ -222,6 +223,7 @@ export default function ScenarioPanel({ model, modelId, userId, onResults }) {
       ),
       failedResults.length > 0 && React.createElement('p', { style: { color: d.danger, fontSize: t.fontSize.xs, marginTop: t.space.sm } },
         `${failedResults.length} run(s) failed validation: ${failedResults.map(r => r.label).join(', ')}`),
+      ),
     ),
   );
 }

@@ -104,8 +104,9 @@ export default function SensitivityPanel({ model, onResults }) {
   const okResults = results ? results.filter(r => r.result) : [];
   const failedResults = results ? results.filter(r => r.error) : [];
 
-  return React.createElement('div', { style: { padding: t.space.lg } },
-    React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: t.space.md, maxWidth: '760px', marginBottom: t.space.lg } },
+  return React.createElement('div', { style: { padding: t.space.lg, display: 'flex', justifyContent: 'center' } },
+    React.createElement('div', { style: { width: '100%', maxWidth: '900px' } },
+      React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: t.space.md, maxWidth: '760px', marginBottom: t.space.lg } },
       React.createElement('div', null,
         React.createElement('span', { style: { ...labelStyle, color: d.textMuted } }, 'Parameter'),
         React.createElement('select', { value: paramId, onChange: e => { setParamId(e.target.value); setMin(''); setMax(''); }, style: selectStyle },
@@ -188,6 +189,7 @@ export default function SensitivityPanel({ model, onResults }) {
       ),
       failedResults.length > 0 && React.createElement('p', { style: { color: d.danger, fontSize: t.fontSize.xs, marginTop: t.space.sm } },
         `${failedResults.length} run(s) failed validation: ${failedResults.map(r => r.label).join(', ')}`),
+      ),
     ),
   );
 }

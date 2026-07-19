@@ -117,6 +117,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const [showSettings, setShowSettings] = useState(false);
   const [showGoals, setShowGoals] = useState(false);
   const isSliderRun = useRef(false);
+  const [runSaved, setRunSaved] = useState(null); // null | 'saved' | 'prompt'
 
   const displayResult = result || simulationResult;
 
@@ -152,6 +153,31 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     if (status === 'complete' && result) onResult?.(result);
   }, [status]);
 
+  // Save a slider-run result as a permanent run record (user-initiated)
+  function saveSliderRun() {
+    if (!displayResult || !snapshotRef || !userId) return;
+    const ed = snapshotRef.experimentDefaults || {};
+    const runLabel = `Slider — ${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} — ${resolvedSeed}`;
+    createRun({
+      model_id: snapshotRef.id, user_id: userId,
+      model_snapshot: snapshotRef, engine_version: ENGINE_VERSION,
+      prng_algorithm: 'mulberry32', base_seed: resolvedSeed,
+      experiment_config: {
+        stopTime: ed.stopTime, dt: ed.dt,
+        integrationMethod: ed.integrationMethod,
+        warmupPeriod: ed.warmupPeriod,
+        stochasticTerms: ed.stochasticTerms,
+        outputVariables: ed.outputVariables || [],
+      },
+      results: displayResult, run_label: runLabel, notes: '',
+    }).then(({ error: err }) => {
+      if (err) console.error('Failed to save slider run:', err);
+      else { setRunSaved('saved'); setTimeout(() => setRunSaved(null), 4000); }
+    });
+    setRunSaved('saved');
+    setTimeout(() => setRunSaved(null), 4000);
+  }
+
   // Write run record when complete (skip slider-triggered runs)
   useEffect(() => {
     if (status === 'complete' && result && snapshotRef && userId && !isSliderRun.current) {
@@ -177,6 +203,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
       };
       createRun(runRecord).then(({ error: err }) => {
         if (err) console.error('Failed to write run record:', err);
+        else { setRunSaved('saved'); setTimeout(() => setRunSaved(null), 4000); }
       });
     }
   }, [status]);
@@ -216,6 +243,12 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
         onClick: () => setShowGoals(s => !s),
         style: { padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: showGoals ? d.accent : 'none', color: showGoals ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs },
       }, '🎯 Goals'),
+      // Save prompt for slider runs
+      isSliderRun.current && status === 'complete' && displayResult && React.createElement('button', {
+        onClick: saveSliderRun,
+        style: { padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.accent}44`, borderRadius: t.radius.md, background: d.accent + '14', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold },
+      }, '💾 Save this run'),
+      runSaved === 'saved' && React.createElement('span', { style: { fontSize: t.fontSize.xs, color: d.success, fontWeight: t.fontWeight.medium } }, '✓ Run saved'),
       resolvedSeed !== null && React.createElement('span', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, `Seed: ${resolvedSeed}`),
       showResults && hasData && React.createElement('div', { style: { display: 'flex', gap: '2px', marginLeft: 'auto' } },
         ...viewOptions.map(v => React.createElement('button', {
