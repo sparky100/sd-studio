@@ -18,9 +18,9 @@ const BUILD_TIME_LABEL = BUILD_TIME
 const headingId = 'about-modal-heading';
 
 function Row({ label, value, d }) {
-  return React.createElement('div', { style: { display: 'flex', gap: t.space.md, fontSize: t.fontSize.sm } },
-    React.createElement('span', { style: { color: d.textMuted, minWidth: '72px', flexShrink: 0 } }, label),
-    React.createElement('span', { style: { color: d.text } }, value),
+  return React.createElement('div', { style: { display: 'flex', gap: t.space.sm, fontSize: t.fontSize.sm, flexWrap: 'wrap' } },
+    React.createElement('span', { style: { color: d.textMuted, minWidth: '60px', flexShrink: 0 } }, label),
+    React.createElement('span', { style: { color: d.text, wordBreak: 'break-word', flex: 1 } }, value),
   );
 }
 

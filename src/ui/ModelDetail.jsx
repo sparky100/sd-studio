@@ -197,11 +197,11 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
             onChange: e => setTempName(e.target.value),
             onBlur: handleNameBlur,
             onKeyDown: e => e.key === 'Enter' && e.target.blur(),
-            style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.lg, background: d.inputBg, border: `1px solid ${d.accent}`, borderRadius: t.radius.sm, padding: '2px 8px', color: d.text, minWidth: '200px', flexShrink: 0 },
+            style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.lg, background: d.inputBg, border: `1px solid ${d.accent}`, borderRadius: t.radius.sm, padding: '2px 8px', color: d.text, minWidth: isMobile ? '100px' : '200px', flexShrink: 0 },
           })
         : React.createElement('span', {
             onClick: () => { setTempName(model.name); setEditingName(true); },
-            style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.lg, cursor: 'text', color: d.text, whiteSpace: 'nowrap', flexShrink: 0 },
+            style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.lg, cursor: 'text', color: d.text, whiteSpace: 'nowrap', flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: isMobile ? '120px' : 'none' },
           }, model.name),
 
       React.createElement('span', {
