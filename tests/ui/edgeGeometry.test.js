@@ -1,0 +1,100 @@
+import { describe, test, expect } from 'vitest';
+import { getRectBorderPoint, getCircleBorderPoint, getNodeBorderPoint, getFloatingEdgeParams } from '../../src/ui/visual-designer/edgeGeometry.js';
+
+describe('getRectBorderPoint', () => {
+  const rect = { cx: 100, cy: 100, halfWidth: 50, halfHeight: 30 };
+
+  test('target due right lands on the right edge midpoint', () => {
+    expect(getRectBorderPoint(rect, { x: 500, y: 100 })).toEqual({ x: 150, y: 100 });
+  });
+
+  test('target due left lands on the left edge midpoint', () => {
+    expect(getRectBorderPoint(rect, { x: -500, y: 100 })).toEqual({ x: 50, y: 100 });
+  });
+
+  test('target due up lands on the top edge midpoint', () => {
+    expect(getRectBorderPoint(rect, { x: 100, y: -500 })).toEqual({ x: 100, y: 70 });
+  });
+
+  test('target due down lands on the bottom edge midpoint', () => {
+    expect(getRectBorderPoint(rect, { x: 100, y: 500 })).toEqual({ x: 100, y: 130 });
+  });
+
+  test('target toward a corner still lands exactly on the rect border', () => {
+    const p = getRectBorderPoint(rect, { x: 1000, y: 1000 });
+    const onVerticalEdge = Math.abs(Math.abs(p.x - rect.cx) - rect.halfWidth) < 1e-9;
+    const onHorizontalEdge = Math.abs(Math.abs(p.y - rect.cy) - rect.halfHeight) < 1e-9;
+    expect(onVerticalEdge || onHorizontalEdge).toBe(true);
+    expect(Math.abs(p.x - rect.cx)).toBeLessThanOrEqual(rect.halfWidth + 1e-9);
+    expect(Math.abs(p.y - rect.cy)).toBeLessThanOrEqual(rect.halfHeight + 1e-9);
+  });
+
+  test('degenerate same-center target returns the center without NaN', () => {
+    expect(getRectBorderPoint(rect, { x: rect.cx, y: rect.cy })).toEqual({ x: 100, y: 100 });
+  });
+});
+
+describe('getCircleBorderPoint', () => {
+  const circle = { cx: 200, cy: 200, radius: 32 };
+
+  test('border point is always exactly radius from center', () => {
+    for (const target of [{ x: 500, y: 200 }, { x: 200, y: -50 }, { x: 0, y: 0 }, { x: 300, y: 350 }]) {
+      const p = getCircleBorderPoint(circle, target);
+      expect(Math.hypot(p.x - circle.cx, p.y - circle.cy)).toBeCloseTo(circle.radius, 9);
+    }
+  });
+
+  test('target due right lands at (cx + radius, cy)', () => {
+    const p = getCircleBorderPoint(circle, { x: 1000, y: 200 });
+    expect(p.x).toBeCloseTo(232, 9);
+    expect(p.y).toBeCloseTo(200, 9);
+  });
+
+  test('degenerate same-center target returns the center without NaN', () => {
+    const p = getCircleBorderPoint(circle, { x: circle.cx, y: circle.cy });
+    expect(p).toEqual({ x: 200, y: 200 });
+    expect(Number.isNaN(p.x)).toBe(false);
+  });
+});
+
+describe('getNodeBorderPoint', () => {
+  test('dispatches to rect math for shape: "rect"', () => {
+    const node = { cx: 0, cy: 0, width: 140, height: 60, shape: 'rect' };
+    expect(getNodeBorderPoint(node, { x: 1000, y: 0 })).toEqual({ x: 70, y: 0 });
+  });
+
+  test('dispatches to circle math for shape: "circle"', () => {
+    const node = { cx: 0, cy: 0, width: 64, height: 64, shape: 'circle' };
+    const p = getNodeBorderPoint(node, { x: 1000, y: 0 });
+    expect(p.x).toBeCloseTo(32, 9);
+    expect(p.y).toBeCloseTo(0, 9);
+  });
+});
+
+describe('getFloatingEdgeParams', () => {
+  test('attaches each end to the border facing the other node', () => {
+    const source = { cx: 0, cy: 0, width: 140, height: 60, shape: 'rect' };
+    const target = { cx: 500, cy: 0, width: 64, height: 64, shape: 'circle' };
+    const params = getFloatingEdgeParams(source, target);
+    expect(params.sourceX).toBeCloseTo(70, 9); // right edge of the rect
+    expect(params.targetX).toBeCloseTo(468, 9); // left edge of the circle (500 - 32)
+  });
+
+  test('swapping source and target swaps the returned points', () => {
+    const a = { cx: 0, cy: 0, width: 140, height: 60, shape: 'rect' };
+    const b = { cx: 300, cy: 200, width: 84, height: 84, shape: 'circle' };
+    const forward = getFloatingEdgeParams(a, b);
+    const backward = getFloatingEdgeParams(b, a);
+    expect(backward.sourceX).toBeCloseTo(forward.targetX, 9);
+    expect(backward.sourceY).toBeCloseTo(forward.targetY, 9);
+    expect(backward.targetX).toBeCloseTo(forward.sourceX, 9);
+    expect(backward.targetY).toBeCloseTo(forward.sourceY, 9);
+  });
+
+  test('degenerate same-position nodes do not throw or produce NaN', () => {
+    const node = { cx: 50, cy: 50, width: 64, height: 64, shape: 'circle' };
+    const params = getFloatingEdgeParams(node, { ...node });
+    expect(Number.isNaN(params.sourceX)).toBe(false);
+    expect(Number.isNaN(params.targetX)).toBe(false);
+  });
+});

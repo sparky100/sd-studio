@@ -238,6 +238,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   }, [model, onChange]);
 
   const onConnect = useCallback(({ source, target }) => {
+    // A self-loop causal link (dragged from a node's own handle back onto
+    // itself) degenerates to a zero-length dot under floating-edge routing
+    // (CausalLinkEdge.jsx) since both ends resolve to the same node center.
+    if (source === target) return;
     const isFlow  = (model.flows  || []).find(f => f.id === source);
     const isDest  = (model.stocks || []).find(s => s.id === target);
     const isSrc   = (model.stocks || []).find(s => s.id === source);
