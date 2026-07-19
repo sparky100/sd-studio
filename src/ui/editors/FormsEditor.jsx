@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import SplitPanel from './SplitPanel.jsx';
 import EquationEditor from '../shared/EquationEditor.jsx';
 import TableCurveEditor from './TableCurveEditor.jsx';
 import SubscriptsTab from './SubscriptsTab.jsx';
@@ -15,13 +14,13 @@ let idCounter = 0;
 function uid(prefix) { return `${prefix}_${Date.now()}_${idCounter++}`; }
 
 const TABS = [
-  { key: 'stocks',         label: 'Stocks',          icon: '▭' },
-  { key: 'flows',          label: 'Flows',           icon: '▶' },
-  { key: 'auxiliaries',    label: 'Auxiliaries',     icon: '◯' },
-  { key: 'constants',      label: 'Constants',       icon: '⊙' },
-  { key: 'tableFunctions', label: 'Table Functions', icon: '📈' },
-  { key: 'subscripts',     label: 'Subscripts',      icon: null },
-  { key: 'sectors',        label: 'Sectors',         icon: null },
+  { key: 'stocks',         label: 'Stocks',          icon: '▭',  colorKey: 'sdStock' },
+  { key: 'flows',          label: 'Flows',           icon: '▶',  colorKey: 'sdFlow' },
+  { key: 'auxiliaries',    label: 'Auxiliaries',     icon: '◯',  colorKey: 'sdAux' },
+  { key: 'constants',      label: 'Constants',       icon: '⊙',  colorKey: 'sdConstant' },
+  { key: 'tableFunctions', label: 'Table Functions', icon: '📈', colorKey: 'sdTable' },
+  { key: 'subscripts',     label: 'Subscripts',      icon: null, colorKey: null },
+  { key: 'sectors',        label: 'Sectors',         icon: null, colorKey: null },
 ];
 
 const LIST_KEY = {
@@ -29,11 +28,11 @@ const LIST_KEY = {
   constants: 'constants', tableFunctions: 'tableFunctions',
 };
 
-function itemValue(item, key) {
+function itemSummary(item, key) {
   if (key === 'constants') return String(item.value ?? '');
   if (key === 'stocks') return item.initialEquation || '';
   if (key === 'flows' || key === 'auxiliaries') return item.equation || '';
-  if (key === 'tableFunctions') return item.interpolation || '';
+  if (key === 'tableFunctions') return `${item.interpolation || 'linear'} · ${(item.xyData || []).length} pts`;
   return '';
 }
 
@@ -42,27 +41,30 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
   const { errors, warnings } = validateModel(model);
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState(focusTableFunctionId ? 'tableFunctions' : 'stocks');
-  const [selectedId, setSelectedId] = useState(null);
+  const [expandedIds, setExpandedIds] = useState(new Set());
+  const [csvMsg, setCsvMsg] = useState(null);
+  const csvRef = useRef(null);
   const pendingFocus = useRef(focusTableFunctionId);
+  const cardRefs = useRef({});
+
   if (focusTableFunctionId) pendingFocus.current = focusTableFunctionId;
 
   useEffect(() => {
     if (focusTableFunctionId) {
       setActiveTab('tableFunctions');
-      setSelectedId(focusTableFunctionId);
+      setExpandedIds(prev => new Set([...prev, focusTableFunctionId]));
       onClearFocus?.();
     }
   }, [focusTableFunctionId]);
 
   const inStyle = { width: '100%', boxSizing: 'border-box', padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text, outline: 'none' };
   const selectStyle = { ...inStyle };
-  const sectionColor = {
-    stocks: d.sdStock.border,
-    flows: d.sdFlow.border,
-    auxiliaries: d.sdAux.border,
-    constants: d.sdConstant.border,
-    tableFunctions: d.sdTable.border,
-  };
+
+  function sectionColor(key) {
+    const cfg = TABS.find(t => t.key === key);
+    if (!cfg || !cfg.colorKey) return d.textMuted;
+    return d[cfg.colorKey]?.border || d.textMuted;
+  }
 
   function Field({ label }, children) {
     return React.createElement('div', { style: { marginBottom: t.space.md } },
@@ -71,29 +73,28 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
     );
   }
 
+  function toggleExpand(id) {
+    setExpandedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+
   function handleAdd(key) {
     const list = model[LIST_KEY[key]] || [];
-    if (key === 'stocks') {
-      const ns = { id: uid('s'), name: 'New Stock', units: '', initialEquation: '0', nonNegative: false, description: '' };
-      onChange({ ...model, stocks: [...list, ns] }); setSelectedId(ns.id);
-    } else if (key === 'flows') {
-      const nf = { id: uid('f'), name: 'New Flow', units: '', equation: '0', sourceStockId: null, destStockId: null, biflow: false, description: '' };
-      onChange({ ...model, flows: [...list, nf] }); setSelectedId(nf.id);
-    } else if (key === 'auxiliaries') {
-      const na = { id: uid('a'), name: 'New Auxiliary', units: '', equation: '0', description: '' };
-      onChange({ ...model, auxiliaries: [...list, na] }); setSelectedId(na.id);
-    } else if (key === 'constants') {
-      const nc = { id: uid('c'), name: 'New Constant', units: '', value: 1, min: null, max: null, description: '' };
-      onChange({ ...model, constants: [...list, nc] }); setSelectedId(nc.id);
-    } else if (key === 'tableFunctions') {
-      const nt = { id: uid('tf'), name: 'New Table Function', inputVariableId: null, outputUnits: '', xyData: [{x:0,y:0},{x:1,y:1}], interpolation: 'linear' };
-      onChange({ ...model, tableFunctions: [...list, nt] }); setSelectedId(nt.id);
-    }
+    let item;
+    if (key === 'stocks') item = { id: uid('s'), name: 'New Stock', units: '', initialEquation: '0', nonNegative: false, description: '' };
+    else if (key === 'flows') item = { id: uid('f'), name: 'New Flow', units: '', equation: '0', sourceStockId: null, destStockId: null, biflow: false, description: '' };
+    else if (key === 'auxiliaries') item = { id: uid('a'), name: 'New Auxiliary', units: '', equation: '0', description: '' };
+    else if (key === 'constants') item = { id: uid('c'), name: 'New Constant', units: '', value: 1, min: null, max: null, description: '' };
+    else if (key === 'tableFunctions') item = { id: uid('tf'), name: 'New Table Function', inputVariableId: null, outputUnits: '', xyData: [{x:0,y:0},{x:1,y:1}], interpolation: 'linear' };
+    onChange({ ...model, [LIST_KEY[key]]: [...list, item] });
+    setExpandedIds(prev => new Set([...prev, item.id]));
   }
 
   function handleDelete(key, id) {
     onChange({ ...model, [LIST_KEY[key]]: (model[LIST_KEY[key]] || []).filter(v => v.id !== id) });
-    if (selectedId === id) setSelectedId(null);
   }
 
   function handleUpdate(key, id, patch) {
@@ -105,38 +106,82 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
     onChange(newModel);
   }
 
-  // ── Filtered items ──────────────────────────────────────────────────────
+  // ── Filter ──────────────────────────────────────────────────────────────
+  const lcFilter = search.toLowerCase();
   const filteredItems = useMemo(() => {
-    if (!search.trim()) return null;
-    const q = search.toLowerCase();
-    const result = {};
-    for (const tab of TABS) {
-      if (!LIST_KEY[tab.key]) continue;
-      result[tab.key] = (model[LIST_KEY[tab.key]] || []).filter(v => v.name?.toLowerCase().includes(q));
-    }
-    return result;
-  }, [model, search]);
+    const key = activeTab;
+    if (!LIST_KEY[key]) return null;
+    return (model[LIST_KEY[key]] || []).filter(v =>
+      !lcFilter || (v.name || '').toLowerCase().includes(lcFilter)
+    );
+  }, [model, activeTab, search]);
 
-  // ── Pill tab style ─────────────────────────────────────────────────────
-  function PillTab({ label, active, onClick, badge }) {
-    return React.createElement('button', {
-      role: 'tab', 'aria-selected': active, onClick,
-      style: {
-        padding: '7px 14px', minHeight: '36px', boxSizing: 'border-box',
-        border: `1px solid ${active ? d.accent : d.border}`, borderRadius: t.radius.full,
-        background: active ? d.accent + '14' : 'none', cursor: 'pointer',
-        fontSize: t.fontSize.sm, fontWeight: active ? t.fontWeight.semibold : t.fontWeight.normal,
-        color: active ? d.accent : d.textMuted, whiteSpace: 'nowrap', flexShrink: 0,
-      },
-    }, label);
+  const items = filteredItems || model[LIST_KEY[activeTab]] || [];
+  const color = sectionColor(activeTab);
+
+  // ── Expand all / collapse all ───────────────────────────────────────────
+  const effectiveExpanded = lcFilter ? new Set(items.map(v => v.id)) : expandedIds;
+
+  function renderCards() {
+    if (items.length === 0) {
+      return React.createElement('div', { style: { padding: t.space.lg } },
+        React.createElement('div', { style: { background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.lg, padding: '40px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 } },
+          React.createElement('div', { style: { fontSize: '32px', lineHeight: 1 } }, '📋'),
+          React.createElement('div', { style: { fontSize: '14px', fontWeight: 600, color: d.text } }, `No ${activeTab} yet`),
+          React.createElement('div', { style: { fontSize: '13px', color: d.textMuted, lineHeight: 1.6, maxWidth: 380 } }, `Add a ${activeTab.slice(0, -1)} to get started.`),
+          React.createElement('button', {
+            onClick: () => handleAdd(activeTab),
+            style: { padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.sm },
+          }, `+ Add ${TABS.find(t => t.key === activeTab)?.label.slice(0, -1) || 'Item'}`),
+        ),
+      );
+    }
+
+    return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 8, padding: t.space.md } },
+      ...items.map(v => {
+        const isExpanded = effectiveExpanded.has(v.id);
+        const summary = itemSummary(v, activeTab);
+
+        return React.createElement('div', {
+          key: v.id, ref: el => cardRefs.current[v.id] = el,
+          style: {
+            background: d.bg, border: `1px solid ${color}33`,
+            borderLeft: `3px solid ${color}`,
+            borderRadius: 6, padding: 12,
+            display: 'flex', flexDirection: 'column', gap: 8,
+          },
+        },
+          // Header row
+          React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+            React.createElement('button', {
+              onClick: () => toggleExpand(v.id),
+              style: { background: 'none', border: 'none', cursor: 'pointer', padding: '2px 3px', color: isExpanded ? color : d.textMuted, fontSize: '11px', lineHeight: 1, flexShrink: 0 },
+            }, isExpanded ? '▾' : '▸'),
+            React.createElement('span', {
+              style: { fontSize: '10px', fontWeight: 600, color, background: `${color}18`, border: `1px solid ${color}44`, borderRadius: 3, padding: '2px 7px', letterSpacing: '0.05em', textTransform: 'uppercase' },
+            }, activeTab === 'tableFunctions' ? 'TABLE' : activeTab === 'auxiliaries' ? 'AUX' : activeTab === 'constants' ? 'CONST' : activeTab.slice(0, -1).toUpperCase()),
+            React.createElement('input', {
+              type: 'text', value: v.name || '', placeholder: 'Name',
+              onChange: e => handleUpdate(activeTab, v.id, { name: e.target.value }),
+              style: { flex: 1, minWidth: 130, background: 'transparent', border: `1px solid ${d.border}`, borderRadius: 4, color: d.text, fontSize: '12px', padding: '5px 8px', outline: 'none' },
+            }),
+            !isExpanded && summary && React.createElement('span', { style: { fontSize: '10px', color: d.textMuted, background: `${color}18`, borderRadius: 3, padding: '2px 6px', fontFamily: t.fontMono } }, summary),
+            React.createElement('button', {
+              onClick: () => handleDelete(activeTab, v.id),
+              style: { background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '14px', padding: '2px 4px', lineHeight: 1 },
+            }, '✕'),
+          ),
+          // Expanded editing form
+          isExpanded && renderForm(activeTab, v),
+        );
+      }),
+    );
   }
 
-  // ── Render detail form ─────────────────────────────────────────────────
   function renderForm(key, item) {
     switch (key) {
       case 'stocks':
         return React.createElement('div', null,
-          Field({ label: 'Name' }, React.createElement('input', { type: 'text', value: item.name || '', onChange: e => handleUpdate(key, item.id, { name: e.target.value }), style: inStyle })),
           Field({ label: 'Units' }, React.createElement('input', { type: 'text', value: item.units || '', onChange: e => handleUpdate(key, item.id, { units: e.target.value }), style: inStyle })),
           React.createElement(EquationEditor, {
             label: 'Initial Value', value: item.initialEquation,
@@ -154,7 +199,6 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
 
       case 'flows':
         return React.createElement('div', null,
-          Field({ label: 'Name' }, React.createElement('input', { type: 'text', value: item.name || '', onChange: e => handleUpdate(key, item.id, { name: e.target.value }), style: inStyle })),
           Field({ label: 'Units' },
             React.createElement('div', null,
               React.createElement('input', { type: 'text', value: item.units || '', onChange: e => handleUpdate(key, item.id, { units: e.target.value }), style: inStyle }),
@@ -189,7 +233,6 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
 
       case 'auxiliaries':
         return React.createElement('div', null,
-          Field({ label: 'Name' }, React.createElement('input', { type: 'text', value: item.name || '', onChange: e => handleUpdate(key, item.id, { name: e.target.value }), style: inStyle })),
           Field({ label: 'Units' }, React.createElement('input', { type: 'text', value: item.units || '', onChange: e => handleUpdate(key, item.id, { units: e.target.value }), style: inStyle })),
           React.createElement(EquationEditor, {
             label: 'Equation', value: item.equation,
@@ -201,7 +244,6 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
 
       case 'constants':
         return React.createElement('div', null,
-          Field({ label: 'Name' }, React.createElement('input', { type: 'text', value: item.name || '', onChange: e => handleUpdate(key, item.id, { name: e.target.value }), style: inStyle })),
           Field({ label: 'Units' }, React.createElement('input', { type: 'text', value: item.units || '', onChange: e => handleUpdate(key, item.id, { units: e.target.value }), style: inStyle })),
           Field({ label: 'Value' }, React.createElement('input', { type: 'number', step: '0.01', value: item.value ?? '', onChange: e => handleUpdate(key, item.id, { value: Number(e.target.value) }), style: inStyle })),
           React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: t.space.md, marginBottom: t.space.md } },
@@ -213,8 +255,6 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
       case 'tableFunctions': {
         const allVars = [...(model.stocks||[]), ...(model.flows||[]), ...(model.auxiliaries||[]), ...(model.constants||[])];
         const [tfView, setTfView] = useState('table');
-        const [csvMsg, setCsvMsg] = useState(null);
-        const csvRef = useRef(null);
         const xyData = item.xyData || [];
 
         function updateRow(idx, f, val) {
@@ -235,7 +275,6 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
         }
 
         return React.createElement('div', null,
-          Field({ label: 'Name' }, React.createElement('input', { type: 'text', value: item.name || '', onChange: e => handleUpdate(key, item.id, { name: e.target.value }), style: inStyle })),
           Field({ label: 'Input variable' },
             React.createElement('select', { value: item.inputVariableId || '', onChange: e => handleUpdate(key, item.id, { inputVariableId: e.target.value || null }), style: selectStyle },
               React.createElement('option', { value: '' }, 'Select…'),
@@ -310,43 +349,32 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
     }
   }
 
-  // ── Build SplitPanel items ──────────────────────────────────────────────
-  function splitPanelItems(key) {
-    const items = (filteredItems ? filteredItems[key] : model[LIST_KEY[key]]) || [];
-    return items.map(v => ({ id: v.id, label: v.name, sublabel: itemValue(v, key) }));
-  }
-
-  // ── Content for the active tab ──────────────────────────────────────────
-  function renderContent() {
-    if (activeTab === 'subscripts') return React.createElement(SubscriptsTab, { model, onChange });
-    if (activeTab === 'sectors') return React.createElement(SectorsTab, { model, onChange });
-
-    const key = activeTab;
-    const items = splitPanelItems(key);
-    const selected = (model[LIST_KEY[key]] || []).find(v => v.id === selectedId);
-
-    return React.createElement('div', { style: { flex: 1, minHeight: 0, display: 'flex' } },
-      React.createElement(SplitPanel, {
-        items,
-        selectedId, onSelect: setSelectedId,
-        onAdd: () => handleAdd(key),
-        addLabel: `+ Add ${TABS.find(t => t.key === key)?.label?.slice(0, -1) || 'Item'}`,
-        onDelete: id => handleDelete(key, id),
-        emptyMessage: 'Select an item to edit.',
-      },
-        selected && renderForm(key, selected),
-      ),
-    );
-  }
-
   return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', height: '100%', background: d.bg } },
-    // Search bar
-    React.createElement('div', { style: { padding: t.space.sm, borderBottom: `1px solid ${d.border}`, background: d.surfaceAlt } },
-      React.createElement('input', {
-        type: 'text', value: search, placeholder: 'Search variables…',
-        onChange: e => setSearch(e.target.value),
-        style: { width: '100%', boxSizing: 'border-box', padding: '7px 12px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text, outline: 'none' },
-      }),
+    // Header area
+    React.createElement('div', { style: { padding: t.space.md, borderBottom: `1px solid ${d.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
+      React.createElement('div', null,
+        React.createElement('div', { style: { fontSize: '18px', fontWeight: 700, color: d.text } }, TABS.find(t => t.key === activeTab)?.label || activeTab),
+        React.createElement('div', { style: { fontSize: '12px', color: d.textMuted, marginTop: '2px' } }, `${items.length} item${items.length !== 1 ? 's' : ''}`),
+      ),
+      React.createElement('button', {
+        onClick: () => handleAdd(activeTab),
+        style: { padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.sm },
+      }, `+ Add ${TABS.find(t => t.key === activeTab)?.label.slice(0, -1) || 'Item'}`),
+    ),
+
+    // Sub-tab bar
+    React.createElement('div', { style: { display: 'flex', gap: t.space.sm, padding: `${t.space.sm} ${t.space.md}`, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, flexShrink: 0, overflowX: 'auto' } },
+      ...TABS.map(tab => React.createElement('button', {
+        key: tab.key, role: 'tab', 'aria-selected': activeTab === tab.key,
+        onClick: () => { setActiveTab(tab.key); setExpandedIds(new Set()); },
+        style: {
+          padding: '7px 14px', minHeight: '36px', boxSizing: 'border-box',
+          border: `1px solid ${activeTab === tab.key ? d.accent : d.border}`, borderRadius: t.radius.full,
+          background: activeTab === tab.key ? d.accent + '14' : 'none', cursor: 'pointer',
+          fontSize: t.fontSize.sm, fontWeight: activeTab === tab.key ? t.fontWeight.semibold : t.fontWeight.normal,
+          color: activeTab === tab.key ? d.accent : d.textMuted, whiteSpace: 'nowrap',
+        },
+      }, tab.label)),
     ),
 
     // Validation banner
@@ -354,17 +382,29 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
       React.createElement(ValidationPanel, { errors, warnings }),
     ),
 
-    // Pill tabs
-    React.createElement('div', { style: { display: 'flex', gap: t.space.sm, padding: `${t.space.sm} ${t.space.lg}`, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, flexShrink: 0, overflowX: 'auto' } },
-      ...TABS.map(tab => React.createElement(PillTab, {
-        key: tab.key, label: tab.label, active: activeTab === tab.key,
-        onClick: () => { setActiveTab(tab.key); setSelectedId(null); },
-      })),
+    // Filter + expand/collapse
+    items.length > 1 && React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center', padding: t.space.sm, borderBottom: `1px solid ${d.border}22` } },
+      React.createElement('input', {
+        type: 'text', value: search,
+        onChange: e => setSearch(e.target.value),
+        placeholder: 'Filter by name…',
+        style: { flex: 1, background: 'transparent', border: `1px solid ${d.border}`, borderRadius: 4, color: d.text, fontSize: '11px', padding: '5px 8px', outline: 'none' },
+      }),
+      React.createElement('button', {
+        onClick: () => setExpandedIds(new Set(items.map(v => v.id))),
+        style: { padding: '4px 8px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' },
+      }, 'Expand all'),
+      React.createElement('button', {
+        onClick: () => setExpandedIds(new Set()),
+        style: { padding: '4px 8px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' },
+      }, 'Collapse all'),
     ),
 
     // Content
-    React.createElement('div', { style: { flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' } },
-      renderContent(),
+    React.createElement('div', { style: { flex: 1, overflowY: 'auto' } },
+      activeTab === 'subscripts' && React.createElement(SubscriptsTab, { model, onChange }),
+      activeTab === 'sectors' && React.createElement(SectorsTab, { model, onChange }),
+      activeTab !== 'subscripts' && activeTab !== 'sectors' && renderCards(),
     ),
   );
 }
