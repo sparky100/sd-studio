@@ -9,6 +9,7 @@ import AnnotationNode from './nodes/AnnotationNode.jsx';
 import CausalLinkEdge from './edges/CausalLinkEdge.jsx';
 import InspectorPanel from './InspectorPanel.jsx';
 import ContextMenu from './ContextMenu.jsx';
+import VariableExplorer from './VariableExplorer.jsx';
 import { detectLoops } from '../../engine/loops.js';
 import { computeAutoLayout } from './autoLayout.js';
 import t from '../shared/tokens.js';
@@ -415,27 +416,20 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // ── Canvas (with floating palette + loops panel) ────────────────────────
     React.createElement('div', { style: { flex: 1, position: 'relative' } },
 
-      // Floating node palette (mirrors DES Studio / Lens icon rail) — collapsible
-      // so it doesn't crowd the canvas on small screens; the toggle itself
-      // stays put whichever state it's in. The wrapper is pointer-events:none
-      // so the gaps between buttons pass clicks/drags through to the canvas —
-      // otherwise a node dragged under this column (a real risk since it's
-      // pinned over the same top-left corner nodes naturally cluster near)
-      // becomes stuck behind an invisible hit-box and can't be reselected.
-      React.createElement('div', {
-        style: { position: 'absolute', left: '12px', top: '12px', zIndex: 10, display: 'flex', flexDirection: 'column', gap: t.space.xs, pointerEvents: 'none' },
-      },
-        React.createElement(CollapseToggle, {
-          open: paletteOpen, onClick: () => setPaletteOpen(o => !o),
-          label: paletteOpen ? 'Collapse palette' : 'Expand palette',
-          icon: paletteOpen ? '‹' : '+',
-        }),
-        ...(paletteOpen ? items.map(item =>
-          React.createElement(PaletteBtn, { key: item.kind, kind: item.kind, label: item.label, icon: item.icon, color: item.color, onClick: () => addNode(item.kind) }),
-        ) : []),
-        paletteOpen && nodes.length > 1 && React.createElement(PaletteBtn, { label: 'Auto-layout', icon: '⇄', color: d.textMuted, onClick: handleAutoLayout }),
-        paletteOpen && focusNodeId && React.createElement(PaletteBtn, { label: 'Clear focus', icon: '✕', color: d.danger, onClick: () => setFocusNodeId(null) }),
-      ),
+      // Variable Explorer — shows all variables grouped by type with live
+      // values, search, visibility toggles, and drag-and-drop. Collapsible
+      // to an icon when not needed. Replaces the old icon-only palette +
+      // separate type-visibility panel.
+      React.createElement(VariableExplorer, {
+        model, visibleTypes, onToggleType: toggleType,
+        onSelect: (id, kind) => { setSelectedId(id); setSelectedType(kind); },
+        onAdd: addNode,
+        scrubValues,
+        onAutoLayout: nodes.length > 1 ? handleAutoLayout : null,
+        onClearFocus: focusNodeId ? () => setFocusNodeId(null) : null,
+        hasAutoLayout: nodes.length > 1,
+        hasFocus: !!focusNodeId,
+      }),
 
       // Floating loop/causal-link overlay — the toggle here is the escape
       // hatch for "the diagram looks muddled": auto-synced causal links
@@ -480,28 +474,6 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.xs,
             },
           }, loop.label + (loop.type === 'R' ? ' (R)' : ' (B)')),
-        ),
-      ),
-
-      // Node type visibility toggles
-      React.createElement('div', {
-        style: {
-          position: 'absolute', top: '12px', right: '12px', zIndex: 10, maxWidth: '180px',
-          background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
-          padding: t.space.sm, boxShadow: t.shadow.md,
-        },
-      },
-        React.createElement('div', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, marginBottom: t.space.xs, letterSpacing: '0.06em', textTransform: 'uppercase' } }, 'Show'),
-        ...['stock', 'flow', 'auxiliary', 'constant', 'tableFunction'].map(kind =>
-          React.createElement('label', {
-            key: kind, style: { display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', marginBottom: '2px', fontSize: t.fontSize.xs, color: d.text },
-          },
-            React.createElement('input', {
-              type: 'checkbox', checked: visibleTypes.has(kind),
-              onChange: () => toggleType(kind),
-            }),
-            kind.charAt(0).toUpperCase() + kind.slice(1),
-          ),
         ),
       ),
 
