@@ -1,6 +1,7 @@
 import React from 'react';
 import { Handle, Position } from '@xyflow/react';
 import EditableLabel from './EditableLabel.jsx';
+import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 
 export default function FlowNode({ data, selected }) {
