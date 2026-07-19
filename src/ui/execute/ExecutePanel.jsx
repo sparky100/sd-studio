@@ -129,12 +129,16 @@ function LiveParameterSliders({ model }) {
   );
 }
 
-export default function ExecutePanel({ model, validationErrors = [], userId, onResult }) {
+export default function ExecutePanel({ model, validationErrors = [], userId, onResult, simulationResult }) {
   const { C: d } = useTheme();
   const { run, cancel, status, result, error } = useSimulation();
   const [resolvedSeed, setResolvedSeed] = useState(null);
   const [snapshotRef, setSnapshotRef] = useState(null);
-  const [view, setView] = useState('chart'); // 'chart' | 'table' | 'small-multiples'
+  const [view, setView] = useState('Overlay'); // 'Overlay' | 'Per variable' | 'Table'
+
+  // Show existing result immediately (from Draw replay or a previous run)
+  // without requiring the user to click Run again. A new Run replaces it.
+  const displayResult = result || simulationResult;
 
   async function handleRun() {
     const ed = model.experimentDefaults || {};
@@ -194,9 +198,10 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     }
   }, [status]);
 
-  const seriesList = expandSeries(result, model);
-  const chartData = buildChartData(result, seriesList);
+  const seriesList = expandSeries(displayResult, model);
+  const chartData = buildChartData(displayResult, seriesList);
   const hasData = chartData.length > 0 && seriesList.length > 0;
+  const showResults = status === 'complete' || (simulationResult && !result);
 
   return React.createElement('div', { style: { padding: t.space.lg, fontFamily: t.fontFamily } },
     // Controls
@@ -214,8 +219,8 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
       }, status === 'running' ? '⏹ Running…' : '▶ Run'),
       React.createElement(ValidationPanel, { errors: validationErrors, warnings: [], compact: true }),
       resolvedSeed !== null && React.createElement('span', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, `Seed: ${resolvedSeed}`),
-      status === 'complete' && hasData && React.createElement('div', { style: { display: 'flex', gap: '2px', marginLeft: 'auto' } },
-        ...['chart', 'table', 'small-multiples'].map(v => React.createElement('button', {
+      showResults && hasData && React.createElement('div', { style: { display: 'flex', gap: '2px', marginLeft: 'auto' } },
+        ...['Overlay', 'Per variable', 'Table'].map(v => React.createElement('button', {
           key: v, onClick: () => setView(v),
           style: {
             padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md,
@@ -232,11 +237,11 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     }, `Simulation error: ${error}`),
 
     // Chart / Table
-    status === 'complete' && React.createElement('div', null,
+    showResults && React.createElement('div', { style: { maxWidth: '900px', margin: '0 auto' } },
       !hasData
         ? React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } },
           'No output variables declared. Go to Experiment tab and declare at least one output.')
-        : view === 'chart'
+        : view === 'Overlay'
           ? React.createElement(ResponsiveContainer, { width: '100%', height: 320 },
             React.createElement(LineChart, { data: chartData, margin: { top: 5, right: 20, bottom: 5, left: 0 } },
               React.createElement(CartesianGrid, { strokeDasharray: '3 3', stroke: d.chartGrid }),
@@ -257,7 +262,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
               }),
             ),
           )
-          : view === 'small-multiples'
+          : view === 'Per variable'
             ? React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: t.space.md } },
               ...seriesList.map((s, i) => {
                 const style = lineStyle(s.id, model);
@@ -275,9 +280,9 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
                 );
               }),
             )
-            : React.createElement(ResultsTable, { result, model }),
-      result && React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm } },
-        `${result.meta?.integrationMethod?.toUpperCase()} · DT=${result.meta?.dt} · ${result.meta?.stepsRecorded} steps · Seed: ${result.meta?.seed} · ${result.meta?.wallClockMs}ms`),
+            : React.createElement(ResultsTable, { result: displayResult, model }),
+      displayResult && React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm } },
+        `${displayResult.meta?.integrationMethod?.toUpperCase()} · DT=${displayResult.meta?.dt} · ${displayResult.meta?.stepsRecorded} steps · Seed: ${displayResult.meta?.seed} · ${displayResult.meta?.wallClockMs}ms`),
     ),
     React.createElement(LiveParameterSliders, { model }),
   );

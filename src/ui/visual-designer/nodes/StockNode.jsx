@@ -31,9 +31,14 @@ export default function StockNode({ data, selected }) {
     }),
     data.units && React.createElement('div', { style: { fontSize: '10px', color: d.textMuted, marginTop: '2px' } }, data.units),
     typeof data.scrubValue === 'number' && React.createElement('div', {
-      style: { marginTop: '3px', fontSize: '10px', fontWeight: 700, color: d.sdStock.text, background: d.sdStock.border + '25', borderRadius: t.radius.full, padding: '1px 8px' },
-    }, Math.round(data.scrubValue * 100) / 100),
-    data.scrubHistory && data.scrubHistory.length >= 2 && React.createElement('svg', {
+      style: { display: 'flex', alignItems: 'center', gap: '4px', marginTop: '3px' },
+    },
+      React.createElement('span', { style: { fontSize: '10px', fontWeight: 700, color: d.sdStock.text, background: d.sdStock.border + '25', borderRadius: t.radius.full, padding: '1px 8px' } }, Math.round(data.scrubValue)),
+      data.scrubHistory && data.scrubHistory.length >= 2 && React.createElement('div', { style: { width: '30px', height: '4px', background: d.border + '44', borderRadius: t.radius.full, overflow: 'hidden' } },
+        React.createElement('div', { style: { width: `${((() => { const vals = data.scrubHistory; const mn = Math.min(...vals); const mx = Math.max(...vals); return ((data.scrubValue - mn) / (mx - mn || 1)) * 100; })())}%`, height: '100%', background: d.sdStock.border, borderRadius: t.radius.full } }),
+      ),
+    ),
+    data.scrubHistory && data.scrubHistory.length >= 5 && React.createElement('svg', {
       width: 40, height: 16, viewBox: '0 0 40 16', style: { marginTop: '2px', display: 'block' },
     }, (() => {
       const vals = data.scrubHistory;

@@ -29,9 +29,14 @@ export default function FlowNode({ data, selected }) {
       style: { fontSize: '9px', textAlign: 'center', color: d.sdFlow.text, fontWeight: 600, lineHeight: 1.15, cursor: 'text', maxWidth: '48px', wordBreak: 'break-word', overflowWrap: 'break-word' },
     }),
     typeof data.scrubValue === 'number' && React.createElement('div', {
-      style: { fontSize: '8px', fontWeight: 700, color: d.sdFlow.text, lineHeight: 1 },
-    }, Math.round(data.scrubValue * 100) / 100),
-    data.scrubHistory && data.scrubHistory.length >= 2 && React.createElement('svg', {
+      style: { display: 'flex', alignItems: 'center', gap: '3px', lineHeight: 1 },
+    },
+      React.createElement('span', { style: { fontSize: '8px', fontWeight: 700, color: d.sdFlow.text } }, Math.round(data.scrubValue)),
+      data.scrubHistory && data.scrubHistory.length >= 2 && React.createElement('div', { style: { width: '24px', height: '3px', background: d.border + '44', borderRadius: t.radius.full, overflow: 'hidden' } },
+        React.createElement('div', { style: { width: `${((() => { const vals = data.scrubHistory; const mn = Math.min(...vals); const mx = Math.max(...vals); return ((data.scrubValue - mn) / (mx - mn || 1)) * 100; })())}%`, height: '100%', background: d.sdFlow.border, borderRadius: t.radius.full } }),
+      ),
+    ),
+    data.scrubHistory && data.scrubHistory.length >= 5 && React.createElement('svg', {
       width: 36, height: 12, viewBox: '0 0 36 12', style: { marginTop: '1px', display: 'block' },
     }, (() => {
       const vals = data.scrubHistory;
