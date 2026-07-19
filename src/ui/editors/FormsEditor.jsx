@@ -454,9 +454,11 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
       }, 'Collapse all'),
     ),
 
-    // Content
-    React.createElement('div', { style: { flex: 1, overflowY: 'auto' } },
-      renderCards(),
+    // Content (centred)
+    React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } },
+      React.createElement('div', { style: { width: '100%', maxWidth: '800px' } },
+        renderCards(),
+      ),
     ),
   );
 }
