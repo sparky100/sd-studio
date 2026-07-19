@@ -3,6 +3,7 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Responsi
 import { useSimulation } from './useSimulation.js';
 import ValidationPanel from '../shared/ValidationPanel.jsx';
 import ResultsTable from './ResultsTable.jsx';
+import TimeScrubber from './TimeScrubber.jsx';
 import VisualDesigner from '../visual-designer/VisualDesigner.jsx';
 import { createRun } from '../../db/models.js';
 import { applyOverrides, listOverridableVariables } from '../../engine/applyOverrides.js';
@@ -118,8 +119,14 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const [showGoals, setShowGoals] = useState(false);
   const isSliderRun = useRef(false);
   const [runSaved, setRunSaved] = useState(null); // null | 'saved' | 'prompt'
+  const [scrubIndex, setScrubIndex] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [showSparklines, setShowSparklines] = useState(false);
 
   const displayResult = result || simulationResult;
+
+  // Reset scrub when a new result arrives
+  useEffect(() => { if (displayResult) setScrubIndex(0); }, [displayResult]);
 
   async function handleRun(overrides) {
     const ed = model.experimentDefaults || {};
@@ -365,12 +372,18 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     // Results: chart / per-variable / table / diagram
     showResults && React.createElement('div', { style: { maxWidth: view === 'Diagram' ? '100%' : '900px', margin: '0 auto' } },
       view === 'Diagram'
-        ? React.createElement('div', { style: { height: '500px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, overflow: 'hidden' } },
-          React.createElement(VisualDesigner, {
-            model, readOnly: true,
-            simulationResult: displayResult,
-            scrubIndex: (displayResult?.timeAxis?.length || 1) - 1,
-            showSparklines: true,
+        ? React.createElement('div', { style: { display: 'flex', flexDirection: 'column', height: '500px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, overflow: 'hidden' } },
+          React.createElement('div', { style: { flex: 1, minHeight: 0 } },
+            React.createElement(VisualDesigner, {
+              model, readOnly: true,
+              simulationResult: displayResult,
+              scrubIndex, showSparklines,
+            }),
+          ),
+          React.createElement(TimeScrubber, {
+            result: displayResult, index: scrubIndex, onIndexChange: setScrubIndex,
+            playing, onPlayingChange: setPlaying,
+            showSparklines, onShowSparklinesChange: setShowSparklines,
           }),
         )
         : !hasData

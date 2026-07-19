@@ -72,7 +72,7 @@ export function buildGraphFromModel(model) {
   (model.tableFunctions || []).forEach((tf, i) => nodes.push({ id: tf.id, type: 'tableFunction', position: gn[tf.id] || autoPosition('tableFunction', i), data: { ...tf } }));
   (model.annotations    || []).forEach((an, i) => nodes.push({ id: an.id, type: 'annotation',    position: gn[an.id] || autoPosition('annotation',   i), data: { ...an } }));
 
-  (model.causalLinks || []).forEach(l => edges.push({ id: l.id, source: l.fromId, target: l.toId, sourceHandle: 'top', targetHandle: 'top', type: 'causalLink', data: { polarity: l.polarity, onTogglePolarity: null, reconnectable: true } }));
+  (model.causalLinks || []).forEach(l => edges.push({ id: l.id, source: l.fromId, target: l.toId, type: 'causalLink', reconnectable: true, data: { polarity: l.polarity, onTogglePolarity: null } }));
 
   return { nodes, edges };
 }

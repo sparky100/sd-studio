@@ -6,7 +6,6 @@ import FormsEditor from './editors/FormsEditor.jsx';
 import VisualDesigner from './visual-designer/VisualDesigner.jsx';
 import AIDesigner from './ai-designer/AIDesigner.jsx';
 import ExecuteShell from './execute/ExecuteShell.jsx';
-import TimeScrubber from './execute/TimeScrubber.jsx';
 import HistoryPanel from './execute/HistoryPanel.jsx';
 import VersionHistoryPanel from './shared/VersionHistoryPanel.jsx';
 import CollaboratorsPanel from './shared/CollaboratorsPanel.jsx';
@@ -55,15 +54,9 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
   const [editingName, setEditingName] = useState(false);
   const [tempName, setTempName]     = useState('');
 
-  // Simulation replay state — shared between the Draw canvas (renders
-  // sparklines + the scrub bar directly once a run exists) and the Run
-  // tab's Run/Sensitivity/Scenarios sub-tabs (which produce the result).
-  // Single source of truth here rather than duplicated in ExecuteShell, so
-  // scrubbing/sparklines work the same whichever tab you're looking at.
+  // Simulation result — produced by Run/Sensitivity/Scenarios sub-tabs.
+  // Consumed by Draw (for editor reference) and Run's Diagram view.
   const [simulationResult, setSimulationResult] = useState(null);
-  const [scrubIndex, setScrubIndex] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const [showSparklines, setShowSparklines] = useState(false);
 
   const historyHook = useModelHistory(null);
 
@@ -287,18 +280,10 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
         model, onChange: handleModelChange,
         focusTableFunctionId, onClearFocus: () => setFocusTableFunctionId(null),
       }),
-      activeView === 'model' && authoringMode === 'visual' && React.createElement('div', { style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } },
-        React.createElement('div', { style: { flex: 1, minHeight: 0 } },
-          React.createElement(VisualDesigner, {
-            model, onChange: handleModelChange,
-            simulationResult, scrubIndex, showSparklines,
-            onSwitchToForms: (id) => { setFocusTableFunctionId(id); setAuthoringMode('forms'); },
-          }),
-        ),
-        simulationResult && React.createElement(TimeScrubber, {
-          result: simulationResult, index: scrubIndex, onIndexChange: setScrubIndex,
-          playing, onPlayingChange: setPlaying,
-          showSparklines, onShowSparklinesChange: setShowSparklines,
+      activeView === 'model' && authoringMode === 'visual' && React.createElement('div', { style: { flex: 1, minHeight: 0 } },
+        React.createElement(VisualDesigner, {
+          model, onChange: handleModelChange,
+          onSwitchToForms: (id) => { setFocusTableFunctionId(id); setAuthoringMode('forms'); },
         }),
       ),
       activeView === 'model' && authoringMode === 'ai'     && React.createElement(AIDesigner, { model, onChange: handleModelChange, userId }),

@@ -6,6 +6,7 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 
 export default function StockNode({ data, selected }) {
   const { C: d } = useTheme();
+  const hs = { background: d.sdStock.border };
 
   return React.createElement('div', {
     style: {
@@ -20,8 +21,8 @@ export default function StockNode({ data, selected }) {
     },
     title: data.initialEquation && data.initialEquation !== '0' ? `= ${data.initialEquation}` : undefined,
   },
-    React.createElement(Handle, { type: 'target', position: Position.Left,  id: 'left' }),
-    React.createElement(Handle, { type: 'target', position: Position.Top,   id: 'top' }),
+    React.createElement(Handle, { type: 'target', position: Position.Left,  id: 'left',  style: hs }),
+    React.createElement(Handle, { type: 'target', position: Position.Top,   id: 'top',   style: hs }),
     React.createElement('div', { style: { fontSize: '9px', fontWeight: 'bold', letterSpacing: '0.08em', color: d.sdStock.text, textTransform: 'uppercase', marginBottom: '2px', opacity: 0.7 } }, 'STOCK'),
     React.createElement(EditableLabel, {
       value: data.name || 'Stock', placeholder: 'Stock', onCommit: data.onRename,
@@ -46,7 +47,7 @@ export default function StockNode({ data, selected }) {
       const points = vals.map((v, i) => `${(i / (vals.length - 1)) * 40},${((mx - v) / range) * 14 + 1}`).join(' ');
       return React.createElement('polyline', { points, fill: 'none', stroke: d.sdStock.border, strokeWidth: 1.5 });
     })()),
-    React.createElement(Handle, { type: 'source', position: Position.Right,  id: 'right' }),
-    React.createElement(Handle, { type: 'source', position: Position.Bottom, id: 'bottom' }),
+    React.createElement(Handle, { type: 'source', position: Position.Right,  id: 'right',  style: hs }),
+    React.createElement(Handle, { type: 'source', position: Position.Bottom, id: 'bottom', style: hs }),
   );
 }
