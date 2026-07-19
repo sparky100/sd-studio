@@ -58,4 +58,42 @@ describe('detectLoops', () => {
     expect(reinforcing.length).toBe(0);
     expect(balancing.length).toBe(0);
   });
+
+  test('a simple two-node cycle is reported exactly once, not once per starting node', () => {
+    const m = model([
+      { id: 'c1', fromId: 'a', toId: 'b', polarity: '+' },
+      { id: 'c2', fromId: 'b', toId: 'a', polarity: '+' },
+    ],
+      [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }]);
+    const { reinforcing, balancing } = detectLoops(m);
+    expect(reinforcing.length).toBe(1);
+    expect(balancing.length).toBe(0);
+  });
+
+  test('SIR-shaped graph (stocks with no incoming edges + a shared hub) reports exactly the 3 real loops, not one per DFS restart', () => {
+    // susceptible/beta/gamma have no incoming edges (pure sources, can't be
+    // part of any cycle) -- restarting DFS from every node used to
+    // rediscover each real cycle once per node it passes through before
+    // finding it, e.g. the 5-node loop got reported up to 5 times.
+    const m = {
+      stocks: [{ id: 's1', name: 'susceptible' }, { id: 's2', name: 'infected' }, { id: 's3', name: 'recovered' }],
+      flows: [
+        { id: 'f1', name: 'infection_rate', sourceStockId: 's1', destStockId: 's2' },
+        { id: 'f2', name: 'recovery_rate', sourceStockId: 's2', destStockId: 's3' },
+      ],
+      auxiliaries: [{ id: 'a1', name: 'total_population' }],
+      constants: [{ id: 'c1', name: 'beta' }, { id: 'c2', name: 'gamma' }],
+      causalLinks: [
+        { id: 'cl1', fromId: 'c1', toId: 'f1', polarity: '+' },
+        { id: 'cl2', fromId: 's2', toId: 'f1', polarity: '+' },
+        { id: 'cl3', fromId: 'a1', toId: 'f1', polarity: '+' },
+        { id: 'cl4', fromId: 'c2', toId: 'f2', polarity: '+' },
+        { id: 'cl5', fromId: 's1', toId: 'a1', polarity: '+' },
+        { id: 'cl6', fromId: 's2', toId: 'a1', polarity: '+' },
+        { id: 'cl7', fromId: 's3', toId: 'a1', polarity: '+' },
+      ],
+    };
+    const { reinforcing, balancing } = detectLoops(m);
+    expect(reinforcing.length + balancing.length).toBe(3);
+  });
 });
