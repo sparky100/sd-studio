@@ -386,6 +386,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           React.createElement('span', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, letterSpacing: '0.06em', textTransform: 'uppercase' } },
             `Causal links (${causalLinkCount})`),
         ),
+        // The polarity badge's title="..." tooltip only shows on hover,
+        // which doesn't exist on a touchscreen — spell it out here instead
+        // of leaving +/- as unexplained decorations on the canvas.
+        showCausalLinks && causalLinkCount > 0 && React.createElement('div', { style: { fontSize: '10px', color: d.textMuted, lineHeight: 1.4, marginBottom: t.space.xs } },
+          'Tap a link\'s ', React.createElement('span', { style: { color: d.success, fontWeight: t.fontWeight.bold } }, '+'), '/', React.createElement('span', { style: { color: d.danger, fontWeight: t.fontWeight.bold } }, '−'),
+          ' badge to say whether it increases or decreases the target.'),
         showCausalLinks && allLoops.length > 0 && React.createElement('div', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, margin: `${t.space.xs} 0`, letterSpacing: '0.08em', textTransform: 'uppercase' } }, 'Loops'),
         ...(showCausalLinks ? allLoops : []).map(loop =>
           React.createElement('div', {

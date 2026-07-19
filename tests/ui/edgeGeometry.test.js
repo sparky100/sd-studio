@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { getRectBorderPoint, getCircleBorderPoint, getNodeBorderPoint, getFloatingEdgeParams } from '../../src/ui/visual-designer/edgeGeometry.js';
+import { getRectBorderPoint, getCircleBorderPoint, getNodeBorderPoint, getFloatingEdgeParams, getFloatingCurvedPath } from '../../src/ui/visual-designer/edgeGeometry.js';
 
 describe('getRectBorderPoint', () => {
   const rect = { cx: 100, cy: 100, halfWidth: 50, halfHeight: 30 };
@@ -96,5 +96,41 @@ describe('getFloatingEdgeParams', () => {
     const params = getFloatingEdgeParams(node, { ...node });
     expect(Number.isNaN(params.sourceX)).toBe(false);
     expect(Number.isNaN(params.targetX)).toBe(false);
+  });
+});
+
+describe('getFloatingCurvedPath', () => {
+  test('starts and ends exactly at the given source/target points', () => {
+    const { path } = getFloatingCurvedPath(0, 0, 200, 0);
+    expect(path.startsWith('M0,0')).toBe(true);
+    expect(path.endsWith('200,0')).toBe(true);
+  });
+
+  test('bows away from the straight line -- the midpoint is not exactly on it', () => {
+    // A straight line from (0,0) to (200,0) has midpoint (100,0); the curve's
+    // actual midpoint must be offset from that, which is the whole point --
+    // it must never coincide with a straight pipe between the same two nodes.
+    const { labelX, labelY } = getFloatingCurvedPath(0, 0, 200, 0);
+    expect(labelX).toBeCloseTo(100, 9); // still centered along the axis...
+    expect(Math.abs(labelY)).toBeGreaterThan(10); // ...but bowed off it perpendicular
+  });
+
+  test('bow direction is consistent regardless of edge length or angle (same rotational sense)', () => {
+    const short = getFloatingCurvedPath(0, 0, 50, 0);
+    const long = getFloatingCurvedPath(0, 0, 500, 0);
+    // Both bow to the same side (same sign) for the same left-to-right direction.
+    expect(Math.sign(short.labelY)).toBe(Math.sign(long.labelY));
+  });
+
+  test('bow magnitude is clamped -- does not grow unbounded for very long edges', () => {
+    const { labelY } = getFloatingCurvedPath(0, 0, 5000, 0);
+    expect(Math.abs(labelY)).toBeLessThanOrEqual(50); // half of the 100px max control-point offset (midpoint of quadratic bezier)
+  });
+
+  test('does not throw or produce NaN for a zero-length edge', () => {
+    const { path, labelX, labelY } = getFloatingCurvedPath(10, 10, 10, 10);
+    expect(Number.isNaN(labelX)).toBe(false);
+    expect(Number.isNaN(labelY)).toBe(false);
+    expect(typeof path).toBe('string');
   });
 });
