@@ -7,7 +7,7 @@ const SPEEDS = [0.5, 1, 2, 4];
 // Scrub through a completed run's recorded time steps. See
 // docs/decisions/ADR-010-canvas-replay.md — playback only, no live
 // streaming; this reads a result that's already fully computed.
-export default function TimeScrubber({ result, index, onIndexChange, playing, onPlayingChange }) {
+export default function TimeScrubber({ result, index, onIndexChange, playing, onPlayingChange, showSparklines = false, onShowSparklinesChange }) {
   const { C: d } = useTheme();
   const [speed, setSpeed] = useState(1);
   const intervalRef = useRef(null);
@@ -49,6 +49,14 @@ export default function TimeScrubber({ result, index, onIndexChange, playing, on
         fontWeight: speed === s ? t.fontWeight.semibold : t.fontWeight.normal,
       },
     }, `${s}×`)),
+    onShowSparklinesChange && React.createElement('label', {
+      style: { display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', flexShrink: 0 },
+    },
+      React.createElement('input', {
+        type: 'checkbox', checked: showSparklines, onChange: e => onShowSparklinesChange(e.target.checked),
+      }),
+      React.createElement('span', { style: { fontSize: t.fontSize.xs, color: d.textMuted, whiteSpace: 'nowrap' } }, 'Sparklines'),
+    ),
     React.createElement('span', { style: { fontSize: t.fontSize.xs, color: d.textMuted, minWidth: '110px', textAlign: 'right', flexShrink: 0 } },
       `t = ${Math.round(time * 1000) / 1000} (${index + 1}/${stepsRecorded})`),
   );
