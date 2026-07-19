@@ -3,6 +3,7 @@ import { getModels, getSharedModels, createModel, createModelFromJson, deleteMod
 import { referenceModels } from '../../data/referenceModels.js';
 import { validateModel } from '../../engine/validator.js';
 import { xmileToModelJson } from '../../engine/xmile.js';
+import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
 import t from '../shared/tokens.js';
 import TopBarActions from '../shared/TopBarActions.jsx';
 import ValidationPanel from '../shared/ValidationPanel.jsx';
@@ -248,7 +249,14 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
     if (!newName.trim()) return;
     setCreating(true);
     const authoringMode = pendingModelJson ? 'visual' : startWith;
-    const { data } = await createModel(userId, newName.trim(), newDesc.trim(), pendingModelJson || undefined);
+    // A template/file-import/paste-import arrives with every equation
+    // already written but no causal links, since nothing ever fired the
+    // per-field onChange that normally generates them — backfill once here
+    // rather than leaving the Loops/Causal-links panel silently empty.
+    const modelJsonToCreate = pendingModelJson
+      ? { ...pendingModelJson, causalLinks: backfillCausalLinks(pendingModelJson) }
+      : undefined;
+    const { data } = await createModel(userId, newName.trim(), newDesc.trim(), modelJsonToCreate);
     setCreating(false);
     setShowCreate(false);
     setPendingModelJson(null);
@@ -263,7 +271,18 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
 
   async function handleDuplicate(model) {
     const { data } = await duplicateModel(model.id, userId);
-    if (data) setModels(m => [data, ...m]);
+    if (data) {
+      // Defensive backfill for models duplicated from an older, pre-backfill
+      // save — a no-op (and no extra round trip) for anything already
+      // carrying complete causal links.
+      const links = backfillCausalLinks(data.model_json);
+      if (links.length !== (data.model_json.causalLinks || []).length) {
+        const updatedJson = { ...data.model_json, causalLinks: links };
+        await updateModel(data.id, { model_json: updatedJson });
+        data.model_json = updatedJson;
+      }
+      setModels(m => [data, ...m]);
+    }
   }
 
   async function handleSaveTags(id, tags) {
@@ -282,7 +301,11 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
     try {
       const text = await file.text();
       const { model: modelJson, warnings } = xmileToModelJson(text);
-      const { data, error } = await createModelFromJson(userId, modelJson.name, modelJson.description, modelJson);
+      // xmileToModelJson always returns causalLinks: [] -- XMILE has no
+      // concept of causal-link arrows, so backfill from the imported
+      // equations the same way template/paste-import does.
+      const modelJsonWithLinks = { ...modelJson, causalLinks: backfillCausalLinks(modelJson) };
+      const { data, error } = await createModelFromJson(userId, modelJson.name, modelJson.description, modelJsonWithLinks);
       if (error) throw new Error(error.message || 'Failed to save imported model.');
       if (warnings.length > 0) setImportError(`Imported with ${warnings.length} warning(s): ${warnings.join(' ')}`);
       if (data) onOpenModel(data.id);

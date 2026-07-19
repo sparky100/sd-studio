@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { buildVariableIndex, syncCausalLinksForEquation } from '../../src/ui/shared/equationCausalLinks.js';
+import { buildVariableIndex, syncCausalLinksForEquation, backfillCausalLinks } from '../../src/ui/shared/equationCausalLinks.js';
 
 function baseModel() {
   return {
@@ -95,5 +95,63 @@ describe('syncCausalLinksForEquation', () => {
     const model = baseModel();
     expect(syncCausalLinksForEquation(model, 'f1', '')).toBe(model.causalLinks);
     expect(syncCausalLinksForEquation(model, 'f1', '   ')).toBe(model.causalLinks);
+  });
+});
+
+// SIR model shared by the backfill tests below — same shape used to verify
+// syncCausalLinksForEquation live in the browser this session. Equations
+// are pre-populated (as if copied from a template/import), never touched
+// through an onChange handler, which is exactly the gap backfillCausalLinks
+// closes.
+function sirModel() {
+  return {
+    stocks: [
+      { id: 's1', name: 'susceptible', initialEquation: '990' },
+      { id: 's2', name: 'infected', initialEquation: '10' },
+      { id: 's3', name: 'recovered', initialEquation: '0' },
+    ],
+    flows: [
+      { id: 'f1', name: 'infection_rate', equation: 'beta*susceptible*infected/total_population', sourceStockId: 's1', destStockId: 's2' },
+      { id: 'f2', name: 'recovery_rate', equation: 'gamma*infected', sourceStockId: 's2', destStockId: 's3' },
+    ],
+    auxiliaries: [{ id: 'a1', name: 'total_population', equation: 'susceptible+infected+recovered' }],
+    constants: [{ id: 'c1', name: 'beta' }, { id: 'c2', name: 'gamma' }],
+    tableFunctions: [],
+    causalLinks: [],
+  };
+}
+
+describe('backfillCausalLinks', () => {
+  test('derives the full link set from pre-populated equations in one pass, with no onChange ever fired', () => {
+    const links = backfillCausalLinks(sirModel());
+    // infection_rate: susceptible is its own source stock (exempt), beta +
+    // infected (own dest stock, not exempt) + total_population all link in.
+    expect(links).toContainEqual(expect.objectContaining({ fromId: 'c1', toId: 'f1' })); // beta
+    expect(links).toContainEqual(expect.objectContaining({ fromId: 's2', toId: 'f1' })); // infected
+    expect(links).toContainEqual(expect.objectContaining({ fromId: 'a1', toId: 'f1' })); // total_population
+    expect(links.some(l => l.fromId === 's1' && l.toId === 'f1')).toBe(false); // susceptible, exempt (own source)
+
+    // recovery_rate: infected is its own source stock (exempt), gamma links in.
+    expect(links).toContainEqual(expect.objectContaining({ fromId: 'c2', toId: 'f2' })); // gamma
+    expect(links.some(l => l.fromId === 's2' && l.toId === 'f2')).toBe(false); // infected, exempt (own source)
+
+    // total_population (an auxiliary, not a flow -- no source-stock exemption applies).
+    expect(links).toContainEqual(expect.objectContaining({ fromId: 's1', toId: 'a1' }));
+    expect(links).toContainEqual(expect.objectContaining({ fromId: 's2', toId: 'a1' }));
+    expect(links).toContainEqual(expect.objectContaining({ fromId: 's3', toId: 'a1' }));
+
+    expect(links).toHaveLength(7);
+  });
+
+  test('is idempotent -- backfilling an already-backfilled model adds nothing new', () => {
+    const once = backfillCausalLinks(sirModel());
+    const twice = backfillCausalLinks({ ...sirModel(), causalLinks: once });
+    expect(twice).toHaveLength(once.length);
+    expect(twice.map(l => `${l.fromId}->${l.toId}`).sort()).toEqual(once.map(l => `${l.fromId}->${l.toId}`).sort());
+  });
+
+  test('a model with no equations at all backfills to an empty array', () => {
+    const model = { stocks: [{ id: 's1', name: 'x' }], flows: [], auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [] };
+    expect(backfillCausalLinks(model)).toEqual([]);
   });
 });

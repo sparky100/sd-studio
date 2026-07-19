@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { callLLM } from '../../llm/apiClient.js';
 import { buildAIDesignerPrompt } from '../../llm/prompts.js';
 import { validateModel } from '../../engine/validator.js';
+import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
@@ -79,7 +80,10 @@ export default function AIDesigner({ model, onChange }) {
 
   function accept() {
     if (!candidate) return;
-    onChange(candidate);
+    // The LLM is instructed to include causalLinks (see buildAIDesignerPrompt
+    // in src/llm/prompts.js), but nothing enforces it actually did — this is
+    // a deterministic safety net that catches whatever it missed.
+    onChange({ ...candidate, causalLinks: backfillCausalLinks(candidate) });
     setCandidate(null);
     setMessages(m => [...m, { role: 'assistant', content: 'Model accepted and applied.' }]);
   }
