@@ -89,7 +89,8 @@ function LiveParameterSliders({ model, onRunWithOverrides }) {
   if (params.length === 0) return null;
 
   return React.createElement('div', { style: { maxWidth: '900px', margin: `${t.space.xl} auto 0`, borderTop: `1px solid ${d.border}`, paddingTop: t.space.lg } },
-    React.createElement('div', { style: { fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: t.space.md, textTransform: 'uppercase', letterSpacing: '0.06em' } }, 'Live Parameter Sliders'),
+    React.createElement('div', { style: { fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: t.space.sm, textTransform: 'uppercase', letterSpacing: '0.06em' } }, 'Live Parameter Sliders'),
+    React.createElement('p', { style: { fontSize: '11px', color: d.textMuted, marginBottom: t.space.md, lineHeight: 1.4 } }, 'Adjust parameters to preview — click "💾 Save this run" to keep a result.'),
     params.map(p => {
       const range = computeSliderRange(p);
       const val = overrides[p.id] ?? p.value;
@@ -240,7 +241,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.base,
           opacity: validationErrors.length > 0 && status !== 'running' ? 0.5 : 1,
         },
-      }, status === 'running' ? '⏹ Running…' : '▶ Run'),
+      }, status === 'running' ? '⏹ Running…' : '▶ Run & Save'),
       React.createElement(ValidationPanel, { errors: validationErrors, warnings: [], compact: true }),
       React.createElement('button', {
         onClick: () => setShowSettings(s => !s),
@@ -372,7 +373,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     // Results: chart / per-variable / table / diagram
     showResults && React.createElement('div', { style: { maxWidth: view === 'Diagram' ? '100%' : '900px', margin: '0 auto' } },
       view === 'Diagram'
-        ? React.createElement('div', { style: { display: 'flex', flexDirection: 'column', height: '500px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, overflow: 'hidden' } },
+        ? React.createElement('div', { style: { display: 'flex', flexDirection: 'column', minHeight: '500px', border: `1px solid ${d.border}`, borderRadius: t.radius.md } },
           React.createElement('div', { style: { flex: 1, minHeight: 0 } },
             React.createElement(VisualDesigner, {
               model, readOnly: true,
