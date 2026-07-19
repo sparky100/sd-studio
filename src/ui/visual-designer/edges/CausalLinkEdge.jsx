@@ -1,7 +1,7 @@
 import React from 'react';
-import { getBezierPath, EdgeLabelRenderer, useInternalNode } from '@xyflow/react';
+import { EdgeLabelRenderer, useInternalNode } from '@xyflow/react';
 import { NODE_SHAPES, DEFAULT_SHAPE } from '../nodeShapes.js';
-import { getFloatingEdgeParams } from '../edgeGeometry.js';
+import { getFloatingEdgeParams, getFloatingCurvedPath } from '../edgeGeometry.js';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 
@@ -28,9 +28,13 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
 
   if (!sourceNode || !targetNode) return null; // not mounted this frame (e.g. mid-delete)
 
-  const { sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition } =
+  const { sourceX, sourceY, targetX, targetY } =
     getFloatingEdgeParams(toFloatingNode(sourceNode), toFloatingNode(targetNode));
-  const [edgePath, labelX, labelY] = getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition });
+  // A causal link very often shares its node pair with a physical
+  // stock-flow pipe (e.g. a flow's rate depending on its own destination
+  // stock) -- the consistent perpendicular bow keeps this curve visually
+  // distinct from that straight pipe instead of running parallel to it.
+  const { path: edgePath, labelX, labelY } = getFloatingCurvedPath(sourceX, sourceY, targetX, targetY);
   const polarity = data?.polarity || '+';
 
   function togglePolarity(e) {

@@ -1,9 +1,8 @@
 // Pure geometry for floating-edge routing — computing where a causal-link
 // curve should attach to a node's perimeter, based on the direction toward
 // the other end of the edge, rather than a fixed <Handle> position. No
-// React/DOM dependency (Position is an inert string-enum), so this stays
-// unit-testable the same way autoLayout.js is.
-import { Position } from '@xyflow/react';
+// React/DOM dependency, so this stays unit-testable the same way
+// autoLayout.js is.
 
 // rect: { cx, cy, halfWidth, halfHeight }, target: { x, y } → point on the
 // rect's border along the line from its center toward target. Parametric
@@ -38,28 +37,48 @@ export function getNodeBorderPoint(node, target) {
 }
 
 // sourceNode/targetNode: { cx, cy, width, height, shape }
-// → { sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition }
-// sourcePosition/targetPosition are only used so getBezierPath's control
-// points bow the curve outward correctly rather than looping back on
-// itself -- derived from whichever axis dominates between the two centers.
+// → { sourceX, sourceY, targetX, targetY }
+// No Position/curvature concept here — getBezierPath's cardinal-direction
+// curvature model assumes the line enters/exits each node from one of 4
+// fixed sides, which produces visibly wrong swinging S-curves once the
+// attachment point can land anywhere around a circle or a rect corner (as
+// it does here). getFloatingCurvedPath below draws the curve directly
+// instead.
 export function getFloatingEdgeParams(sourceNode, targetNode) {
   const sourcePoint = getNodeBorderPoint(sourceNode, { x: targetNode.cx, y: targetNode.cy });
   const targetPoint = getNodeBorderPoint(targetNode, { x: sourceNode.cx, y: sourceNode.cy });
+  return { sourceX: sourcePoint.x, sourceY: sourcePoint.y, targetX: targetPoint.x, targetY: targetPoint.y };
+}
 
-  const dx = targetNode.cx - sourceNode.cx;
-  const dy = targetNode.cy - sourceNode.cy;
-  let sourcePosition, targetPosition;
-  if (Math.abs(dx) > Math.abs(dy)) {
-    sourcePosition = dx > 0 ? Position.Right : Position.Left;
-    targetPosition = dx > 0 ? Position.Left : Position.Right;
-  } else {
-    sourcePosition = dy > 0 ? Position.Bottom : Position.Top;
-    targetPosition = dy > 0 ? Position.Top : Position.Bottom;
-  }
-
-  return {
-    sourceX: sourcePoint.x, sourceY: sourcePoint.y,
-    targetX: targetPoint.x, targetY: targetPoint.y,
-    sourcePosition, targetPosition,
-  };
+// A causal link very often shares its node pair with a physical stock-flow
+// pipe (e.g. a flow's rate depending on its own destination stock is the
+// textbook SIR reinforcing loop) -- a straight line between the same two
+// border points would then run exactly parallel to, or on top of, that
+// pipe. Bowing every causal-link curve consistently to one side (the
+// perpendicular direction from source to target, scaled to the edge's own
+// length so short and long edges both look proportionate) guarantees
+// visual separation from any straight connection between the same pair,
+// without needing to detect whether a pipe actually exists.
+//
+// Note: `bow` below is the *control point's* perpendicular offset, not the
+// rendered curve's. A quadratic bezier's actual peak deviation from the
+// straight chord (at t=0.5) is only half the control point's offset, so
+// the clamp range here is deliberately double the on-screen separation we
+// actually want (e.g. a 40px control offset reads as a ~20px visible gap).
+export function getFloatingCurvedPath(sourceX, sourceY, targetX, targetY) {
+  const dx = targetX - sourceX;
+  const dy = targetY - sourceY;
+  const dist = Math.hypot(dx, dy) || 1;
+  const bow = Math.min(100, Math.max(40, dist * 0.35));
+  const mx = (sourceX + targetX) / 2;
+  const my = (sourceY + targetY) / 2;
+  const px = -dy / dist; // unit vector perpendicular to source->target,
+  const py = dx / dist;  // consistent rotational sense (always same side)
+  const cx = mx + px * bow;
+  const cy = my + py * bow;
+  const path = `M${sourceX},${sourceY} Q${cx},${cy} ${targetX},${targetY}`;
+  // Point at t=0.5 on the quadratic bezier: B(0.5) = 0.25*P0 + 0.5*P1 + 0.25*P2.
+  const labelX = 0.25 * sourceX + 0.5 * cx + 0.25 * targetX;
+  const labelY = 0.25 * sourceY + 0.5 * cy + 0.25 * targetY;
+  return { path, labelX, labelY };
 }
