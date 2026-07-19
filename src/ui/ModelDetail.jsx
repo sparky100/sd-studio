@@ -6,6 +6,7 @@ import FormsEditor from './editors/FormsEditor.jsx';
 import VisualDesigner from './visual-designer/VisualDesigner.jsx';
 import AIDesigner from './ai-designer/AIDesigner.jsx';
 import ExecuteShell from './execute/ExecuteShell.jsx';
+import TimeScrubber from './execute/TimeScrubber.jsx';
 import HistoryPanel from './execute/HistoryPanel.jsx';
 import VersionHistoryPanel from './shared/VersionHistoryPanel.jsx';
 import CollaboratorsPanel from './shared/CollaboratorsPanel.jsx';
@@ -52,6 +53,16 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
   const [saving, setSaving]         = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [tempName, setTempName]     = useState('');
+
+  // Simulation replay state — shared between the Draw canvas (renders
+  // sparklines + the scrub bar directly once a run exists) and the Run
+  // tab's Run/Sensitivity/Scenarios sub-tabs (which produce the result).
+  // Single source of truth here rather than duplicated in ExecuteShell, so
+  // scrubbing/sparklines work the same whichever tab you're looking at.
+  const [simulationResult, setSimulationResult] = useState(null);
+  const [scrubIndex, setScrubIndex] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [showSparklines, setShowSparklines] = useState(false);
 
   const historyHook = useModelHistory(null);
 
@@ -272,9 +283,24 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
     // ── Content area ───────────────────────────────────────────────────────
     React.createElement('div', { style: { flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 } },
       activeView === 'model' && authoringMode === 'forms'  && React.createElement(FormsEditor, { model, onChange: handleModelChange }),
-      activeView === 'model' && authoringMode === 'visual' && React.createElement(VisualDesigner, { model, onChange: handleModelChange }),
+      activeView === 'model' && authoringMode === 'visual' && React.createElement('div', { style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } },
+        React.createElement('div', { style: { flex: 1, minHeight: 0 } },
+          React.createElement(VisualDesigner, {
+            model, onChange: handleModelChange,
+            simulationResult, scrubIndex, showSparklines,
+          }),
+        ),
+        simulationResult && React.createElement(TimeScrubber, {
+          result: simulationResult, index: scrubIndex, onIndexChange: setScrubIndex,
+          playing, onPlayingChange: setPlaying,
+          showSparklines, onShowSparklinesChange: setShowSparklines,
+        }),
+      ),
       activeView === 'model' && authoringMode === 'ai'     && React.createElement(AIDesigner, { model, onChange: handleModelChange, userId }),
-      activeView === 'execute' && React.createElement(ExecuteShell, { model, modelId, validationErrors, userId, onChange: handleModelChange }),
+      activeView === 'execute' && React.createElement(ExecuteShell, {
+        model, modelId, validationErrors, userId, onChange: handleModelChange,
+        simulationResult, onResult: setSimulationResult,
+      }),
       activeView === 'history' && React.createElement(HistoryPanel, { modelId, model }),
       activeView === 'access' && React.createElement('div', { style: { flex: 1, overflowY: 'auto' } }, React.createElement(CollaboratorsPanel, { modelId, userId, inline: true })),
       activeView === 'versions' && React.createElement(VersionHistoryPanel, { modelId, userId, model, onRestore: handleModelChange }),

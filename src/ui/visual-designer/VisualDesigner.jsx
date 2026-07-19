@@ -172,7 +172,7 @@ function CollapseToggle({ open, onClick, label, icon }) {
   }, icon);
 }
 
-export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null }) {
+export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -222,8 +222,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const sectors = model.sectors || [];
   const sectorFiltered = useMemo(() => computeSectorFiltered(model, activeSectorId), [model, activeSectorId]);
   const scrubValues  = useMemo(() => computeScrubValues(simulationResult, scrubIndex), [simulationResult, scrubIndex]);
-  const scrubHistory = useMemo(() => computeScrubHistory(simulationResult, scrubIndex), [simulationResult, scrubIndex]);
-  const [showSparklines, setShowSparklines] = useState(false);
+  // Skip the windowing/slicing work entirely when sparklines are off (the
+  // toggle now lives in TimeScrubber, alongside play/pause/speed, since
+  // replay is rendered directly on this canvas rather than a separate tab).
+  const scrubHistory = useMemo(() => (showSparklines ? computeScrubHistory(simulationResult, scrubIndex) : {}), [simulationResult, scrubIndex, showSparklines]);
 
   function getNodeType(id) {
     if ((model.stocks        || []).find(x => x.id === id)) return 'stock';
@@ -352,7 +354,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     ...n,
     data: n.type === 'annotation'
       ? { ...n.data, onTextChange: text => updateAnnotation(n.id, { text }), onColorChange: color => updateAnnotation(n.id, { color }) }
-      : { ...n.data, onRename: name => renameNode(n.id, n.type, name), scrubValue: scrubValues[n.id], scrubHistory: showSparklines ? (scrubHistory[n.id] || []) : [] },
+      : { ...n.data, onRename: name => renameNode(n.id, n.type, name), scrubValue: scrubValues[n.id], scrubHistory: scrubHistory[n.id] || [] },
     style: {
       ...(hilited.has(n.id) ? { filter: 'brightness(0.7)' } : {}),
       ...(sectorFiltered.has(n.id) ? { opacity: 0.25 } : {}),
@@ -383,31 +385,6 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           React.createElement(PaletteBtn, { key: item.kind, label: item.label, icon: item.icon, color: item.color, onClick: () => addNode(item.kind) }),
         ) : []),
         paletteOpen && nodes.length > 1 && React.createElement(PaletteBtn, { label: 'Auto-layout', icon: '⇄', color: d.textMuted, onClick: handleAutoLayout }),
-      ),
-
-      // Sparkline toggle — only meaningful during Replay when simulation
-      // results are present. A separate small panel positioned next to the
-      // loops overlay so both are visible at the same time if needed.
-      simulationResult && React.createElement('div', {
-        style: {
-          position: 'absolute',
-          top: (allLoops.length > 0 || causalLinkCount > 0) ? '12px' : '12px',
-          left: '12px',
-          marginTop: (paletteOpen ? items.length * 48 + 48 : 48) + 12 + 'px',
-          zIndex: 10, maxWidth: '200px',
-          background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
-          padding: t.space.sm, boxShadow: t.shadow.md,
-        },
-      },
-        React.createElement('label', {
-          style: { display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' },
-        },
-          React.createElement('input', {
-            type: 'checkbox', checked: showSparklines, onChange: e => setShowSparklines(e.target.checked),
-          }),
-          React.createElement('span', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, letterSpacing: '0.06em', textTransform: 'uppercase' } },
-            'Sparklines'),
-        ),
       ),
 
       // Floating loop/causal-link overlay — the toggle here is the escape
