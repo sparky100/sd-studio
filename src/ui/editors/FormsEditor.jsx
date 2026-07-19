@@ -412,8 +412,8 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
       }, `+ Add ${TABS.find(t => t.key === activeTab)?.label.slice(0, -1) || 'Item'}`),
     ),
 
-    // Sub-tab bar (centred)
-    React.createElement('div', { style: { display: 'flex', gap: t.space.sm, padding: `${t.space.sm} ${t.space.md}`, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, flexShrink: 0, overflowX: 'auto', justifyContent: 'center' } },
+    // Sub-tab bar (centred, wraps on mobile)
+    React.createElement('div', { style: { display: 'flex', gap: t.space.sm, padding: `${t.space.sm} ${t.space.md}`, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, flexShrink: 0, flexWrap: 'wrap', justifyContent: 'center' } },
       ...TABS.map(tab => React.createElement('button', {
         key: tab.key, role: 'tab', 'aria-selected': activeTab === tab.key,
         onClick: () => { setActiveTab(tab.key); setExpandedIds(new Set()); },

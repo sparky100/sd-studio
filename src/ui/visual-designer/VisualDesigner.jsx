@@ -450,7 +450,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       // physical stock-flow structure clearly.
       !readOnly && (allLoops.length > 0 || causalLinkCount > 0) && React.createElement('div', {
         style: {
-          position: 'absolute', top: '162px', right: '12px', zIndex: 10, maxWidth: '200px',
+          position: 'absolute', top: '12px', right: '12px', zIndex: 10, maxWidth: '200px',
           background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
           padding: t.space.sm, boxShadow: t.shadow.md,
         },
@@ -487,7 +487,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       // Floating sector filter — hidden in read-only mode
       !readOnly && sectors.length > 0 && React.createElement('div', {
         style: {
-          position: 'absolute', top: (allLoops.length > 0 || causalLinkCount > 0) ? '312px' : '162px', right: '12px', zIndex: 10, maxWidth: '200px',
+          position: 'absolute', top: (allLoops.length > 0 || causalLinkCount > 0) ? '162px' : '12px', right: '12px', zIndex: 10, maxWidth: '200px',
           background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
           padding: t.space.sm, boxShadow: t.shadow.md,
         },

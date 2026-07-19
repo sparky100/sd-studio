@@ -10,6 +10,7 @@ import { applyOverrides, listOverridableVariables } from '../../engine/applyOver
 import { computeSliderRange } from './sliderUtils.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { useMediaQuery } from '../shared/useMediaQuery.js';
 
 const ENGINE_VERSION = typeof import.meta !== 'undefined' && import.meta.env
   ? (import.meta.env.VITE_ENGINE_VERSION || '0.1.0')
@@ -96,7 +97,7 @@ function LiveParameterSliders({ model, onRunWithOverrides }) {
       const val = overrides[p.id] ?? p.value;
       return React.createElement('div', { key: p.id, style: { marginBottom: t.space.md } },
         React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: t.space.sm, fontSize: t.fontSize.sm, color: d.text } },
-          React.createElement('span', { style: { minWidth: '120px', fontWeight: t.fontWeight.medium } }, p.name),
+          React.createElement('span', { style: { minWidth: isMobile ? '60px' : '120px', fontWeight: t.fontWeight.medium } }, p.name),
           React.createElement('input', {
             type: 'range', min: range.min, max: range.max, step: (range.max - range.min) / 100,
             value: val,
@@ -118,6 +119,8 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const [view, setView] = useState('Overlay'); // 'Overlay' | 'Per variable' | 'Table' | 'Flow'
   const [showSettings, setShowSettings] = useState(false);
   const [showGoals, setShowGoals] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
+  const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const isSliderRun = useRef(false);
   const [runSaved, setRunSaved] = useState(null); // null | 'saved' | 'prompt'
   const [scrubIndex, setScrubIndex] = useState(0);
@@ -243,14 +246,33 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
         },
       }, status === 'running' ? '⏹ Running…' : '▶ Run & Save'),
       React.createElement(ValidationPanel, { errors: validationErrors, warnings: [], compact: true }),
-      React.createElement('button', {
-        onClick: () => setShowSettings(s => !s),
-        style: { padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: showSettings ? d.accent : 'none', color: showSettings ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs },
-      }, '⚙ Settings'),
-      React.createElement('button', {
-        onClick: () => setShowGoals(s => !s),
-        style: { padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: showGoals ? d.accent : 'none', color: showGoals ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs },
-      }, '🎯 Goals'),
+      isMobile
+        ? React.createElement('div', { style: { position: 'relative', flexShrink: 0 } },
+            React.createElement('button', {
+              onClick: () => setShowMenu(m => !m),
+              style: { padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', color: d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs },
+            }, '☰'),
+            showMenu && React.createElement('div', { style: { position: 'absolute', top: '100%', left: 0, zIndex: 20, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, boxShadow: t.shadow.lg, padding: t.space.xs, display: 'flex', flexDirection: 'column', gap: '2px' } },
+              React.createElement('button', {
+                onClick: () => { setShowSettings(s => !s); setShowMenu(false); },
+                style: { padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: showSettings ? d.accent + '18' : 'none', color: showSettings ? d.accent : d.text, cursor: 'pointer', fontSize: t.fontSize.xs, textAlign: 'left' },
+              }, '⚙ Settings'),
+              React.createElement('button', {
+                onClick: () => { setShowGoals(s => !s); setShowMenu(false); },
+                style: { padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: showGoals ? d.accent + '18' : 'none', color: showGoals ? d.accent : d.text, cursor: 'pointer', fontSize: t.fontSize.xs, textAlign: 'left' },
+              }, '🎯 Goals'),
+            ),
+          )
+        : React.createElement(React.Fragment, null,
+            React.createElement('button', {
+              onClick: () => setShowSettings(s => !s),
+              style: { padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: showSettings ? d.accent : 'none', color: showSettings ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs },
+            }, '⚙ Settings'),
+            React.createElement('button', {
+              onClick: () => setShowGoals(s => !s),
+              style: { padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: showGoals ? d.accent : 'none', color: showGoals ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs },
+            }, '🎯 Goals'),
+          ),
       // Save prompt for slider runs
       isSliderRun.current && status === 'complete' && displayResult && React.createElement('button', {
         onClick: saveSliderRun,
@@ -280,7 +302,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
       (() => {
         const ed = model.experimentDefaults || {};
         function update(patch) { onChange({ ...model, experimentDefaults: { ...ed, ...patch } }); }
-        return React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: t.space.md } },
+        return React.createElement('div', { style: { display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: t.space.md } },
           React.createElement('label', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, 'Stop time',
             React.createElement('input', { type: 'number', min: 1, value: ed.stopTime ?? '', onChange: e => update({ stopTime: Number(e.target.value) }), style: { display: 'block', width: '100%', marginTop: '2px', padding: '5px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm } }),
           ),

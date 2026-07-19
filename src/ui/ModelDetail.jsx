@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useMediaQuery } from './shared/useMediaQuery.js';
 import { getModel, updateModel } from '../db/models.js';
 import { validateModel } from '../engine/validator.js';
 import { modelJsonToXmile } from '../engine/xmile.js';
@@ -43,6 +44,8 @@ function PillTab({ label, active, onClick, badge }) {
 
 export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initialAuthoringMode, onSignOut, onBackToLibrary }) {
   const { C: d } = useTheme();
+  const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
+  const [actionMenu, setActionMenu] = useState(false);
   const [rawModel, setRawModel]     = useState(null);
   const [savedModel, setSavedModel] = useState(null);
   const [activeView, setActiveView] = useState('model');
@@ -210,39 +213,55 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
 
       isDirty && React.createElement('span', { title: 'Unsaved changes', style: { width: '7px', height: '7px', borderRadius: '50%', background: d.warning, flexShrink: 0 } }),
 
-      React.createElement('div', { style: { display: 'flex', gap: t.space.sm, alignItems: 'center', marginLeft: 'auto', flexShrink: 0 } },
-        // Undo / Redo
-        activeView === 'model' && React.createElement('div', { style: { display: 'flex', gap: '2px' } },
-          React.createElement('button', {
-            onClick: historyHook.undo, disabled: !historyHook.canUndo, title: 'Undo (Ctrl+Z)',
-            style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '3px 8px', cursor: historyHook.canUndo ? 'pointer' : 'default', opacity: historyHook.canUndo ? 1 : 0.3, fontSize: '13px', color: d.textMuted },
-          }, '↩'),
-          React.createElement('button', {
-            onClick: historyHook.redo, disabled: !historyHook.canRedo, title: 'Redo (Ctrl+Y)',
-            style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '3px 8px', cursor: historyHook.canRedo ? 'pointer' : 'default', opacity: historyHook.canRedo ? 1 : 0.3, fontSize: '13px', color: d.textMuted },
-          }, '↪'),
-        ),
-
-        React.createElement('button', {
-          onClick: handleExportXmile, title: 'Export this model as a standard XMILE file',
-          style: {
-            padding: '7px 14px', minHeight: '36px', background: 'none', color: d.textMuted,
-            border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer',
-            fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, whiteSpace: 'nowrap',
-          },
-        }, 'Export XMILE'),
-
-        React.createElement('button', {
-          onClick: handleSave, disabled: !isDirty || saving,
-          style: {
-            padding: '7px 14px', minHeight: '36px', background: isDirty ? d.accent : 'transparent',
-            color: isDirty ? d.accentText : d.textMuted,
-            border: `1px solid ${isDirty ? d.accent : d.border}`,
-            borderRadius: t.radius.md, cursor: isDirty ? 'pointer' : 'default',
-            fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, whiteSpace: 'nowrap',
-          },
-        }, saving ? 'Saving…' : 'Save'),
-      ),
+      isMobile
+        ? React.createElement('div', { style: { position: 'relative', flexShrink: 0 } },
+            React.createElement('button', {
+              onClick: () => setActionMenu(m => !m),
+              style: { padding: '7px 10px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer', color: d.textMuted, fontSize: '16px' },
+            }, '⋮'),
+            actionMenu && React.createElement('div', { style: { position: 'absolute', top: '100%', right: 0, zIndex: 20, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, boxShadow: t.shadow.lg, padding: t.space.xs, minWidth: '150px' } },
+              activeView === 'model' && React.createElement('div', { style: { display: 'flex', gap: '2px', marginBottom: t.space.xs, justifyContent: 'center' } },
+                React.createElement('button', {
+                  onClick: () => { historyHook.undo(); setActionMenu(false); }, disabled: !historyHook.canUndo,
+                  style: { padding: '6px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, cursor: historyHook.canUndo ? 'pointer' : 'default', opacity: historyHook.canUndo ? 1 : 0.3, fontSize: '13px', color: d.textMuted, background: 'none' },
+                }, '↩ Undo'),
+                React.createElement('button', {
+                  onClick: () => { historyHook.redo(); setActionMenu(false); }, disabled: !historyHook.canRedo,
+                  style: { padding: '6px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, cursor: historyHook.canRedo ? 'pointer' : 'default', opacity: historyHook.canRedo ? 1 : 0.3, fontSize: '13px', color: d.textMuted, background: 'none' },
+                }, '↪ Redo'),
+              ),
+              React.createElement('button', {
+                onClick: () => { handleExportXmile(); setActionMenu(false); },
+                style: { display: 'block', width: '100%', padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text, textAlign: 'left' },
+              }, 'Export XMILE'),
+              React.createElement('button', {
+                onClick: () => { handleSave(); setActionMenu(false); },
+                disabled: !isDirty || saving,
+                style: { display: 'block', width: '100%', padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: isDirty ? d.accent + '18' : 'none', cursor: isDirty ? 'pointer' : 'default', fontSize: t.fontSize.xs, color: isDirty ? d.accent : d.textMuted, textAlign: 'left' },
+              }, saving ? 'Saving…' : 'Save'),
+            ),
+          )
+        : React.createElement('div', { style: { display: 'flex', gap: t.space.sm, alignItems: 'center', marginLeft: 'auto', flexShrink: 0 } },
+            // Undo / Redo
+            activeView === 'model' && React.createElement('div', { style: { display: 'flex', gap: '2px' } },
+              React.createElement('button', {
+                onClick: historyHook.undo, disabled: !historyHook.canUndo, title: 'Undo (Ctrl+Z)',
+                style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '3px 8px', cursor: historyHook.canUndo ? 'pointer' : 'default', opacity: historyHook.canUndo ? 1 : 0.3, fontSize: '13px', color: d.textMuted },
+              }, '↩'),
+              React.createElement('button', {
+                onClick: historyHook.redo, disabled: !historyHook.canRedo, title: 'Redo (Ctrl+Y)',
+                style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '3px 8px', cursor: historyHook.canRedo ? 'pointer' : 'default', opacity: historyHook.canRedo ? 1 : 0.3, fontSize: '13px', color: d.textMuted },
+              }, '↪'),
+            ),
+            React.createElement('button', {
+              onClick: handleExportXmile, title: 'Export this model as a standard XMILE file',
+              style: { padding: '7px 14px', minHeight: '36px', background: 'none', color: d.textMuted, border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, whiteSpace: 'nowrap' },
+            }, 'Export XMILE'),
+            React.createElement('button', {
+              onClick: handleSave, disabled: !isDirty || saving,
+              style: { padding: '7px 14px', minHeight: '36px', background: isDirty ? d.accent : 'transparent', color: isDirty ? d.accentText : d.textMuted, border: `1px solid ${isDirty ? d.accent : d.border}`, borderRadius: t.radius.md, cursor: isDirty ? 'pointer' : 'default', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, whiteSpace: 'nowrap' },
+            }, saving ? 'Saving…' : 'Save'),
+          ),
     ),
 
     // ── Row 3: pill-style view tabs ──────────────────────────────────────
