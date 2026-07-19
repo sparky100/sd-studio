@@ -393,17 +393,18 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     setNodes(ns => ns.map(n => (positions[n.id] ? { ...n, position: positions[n.id] } : n)));
   }
 
+  // Filter hidden node types out entirely (not just dimmed) so the canvas
+  // stays clean. Edges connecting hidden nodes are filtered too.
+  // Declared before edgesWithH which references it — const TDZ is load-bearing.
+  const visibleNodeIds = new Set([
+    ...nodes.filter(n => visibleTypes.has(n.type) || n.type === 'annotation').map(n => n.id),
+  ]);
   const edgesWithH = edges
     .filter(e => showCausalLinks || e.type !== 'causalLink')
     .filter(e => !focusNodeId || focusNeighbors?.has(e.source) && focusNeighbors?.has(e.target))
     .filter(e => focusNodeId || (visibleNodeIds.has(e.source) && visibleNodeIds.has(e.target)))
     .map(e => e.type === 'causalLink' ? { ...e, data: { ...e.data, onTogglePolarity: togglePolarity } } : e);
   const causalLinkCount = edges.filter(e => e.type === 'causalLink').length;
-  // Filter hidden node types out entirely (not just dimmed) so the canvas
-  // stays clean. Edges connecting hidden nodes are filtered too.
-  const visibleNodeIds = new Set([
-    ...nodes.filter(n => visibleTypes.has(n.type) || n.type === 'annotation').map(n => n.id),
-  ]);
   const styledNodes = nodes
     .filter(n => focusNodeId || visibleNodeIds.has(n.id))
     .map(n => ({
