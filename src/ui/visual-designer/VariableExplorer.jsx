@@ -91,7 +91,7 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
         return React.createElement('div', { key: sec.kind },
           // Section header
           React.createElement('div', {
-            style: { display: 'flex', alignItems: 'center', gap: t.space.xs, padding: '6px 10px', borderBottom: `1px solid ${d.border}22`, cursor: 'pointer' },
+            style: { display: 'flex', alignItems: 'center', gap: t.space.xs, padding: '6px 10px', borderBottom: `1px solid ${d.border}22`, cursor: 'pointer', pointerEvents: 'auto' },
             onClick: () => onToggleType(sec.kind),
           },
             React.createElement('span', { style: { fontSize: '13px', opacity: isVisible ? 1 : 0.3 } }, sec.icon),
@@ -99,7 +99,7 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
             React.createElement('span', { style: { fontSize: '10px', color: d.textMuted } }, items.length),
             React.createElement('button', {
               onClick: e => { e.stopPropagation(); onAdd(sec.kind); },
-              style: { background: 'none', border: 'none', cursor: 'pointer', color: d.accent, fontSize: '14px', padding: 0, lineHeight: 1 },
+              style: { background: 'none', border: 'none', cursor: 'pointer', color: d.accent, fontSize: '14px', padding: 0, lineHeight: 1, pointerEvents: 'auto' },
             }, '+'),
           ),
           // Items
@@ -111,7 +111,7 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
               onDragStart: e => { e.dataTransfer.setData('text/plain', sec.kind); e.dataTransfer.effectAllowed = 'copy'; },
               style: {
                 display: 'flex', alignItems: 'center', gap: t.space.xs, padding: '4px 10px 4px 28px',
-                borderBottom: `1px solid ${d.border}11`, cursor: 'pointer',
+                borderBottom: `1px solid ${d.border}11`, cursor: 'pointer', pointerEvents: 'auto',
                 opacity: isVisible ? 1 : 0.4,
               },
             },
