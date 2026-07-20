@@ -121,7 +121,7 @@ export default function HistoryPanel({ modelId, model }) {
     const getName = id => allVars.find(v => v.id === id)?.name || id;
     const cfg = selectedRun.experiment_config || {};
 
-  return React.createElement('div', { style: { padding: t.space.lg, maxWidth: '1100px', margin: '0 auto' } },
+  return React.createElement('div', { style: { padding: t.space.lg, maxWidth: '900px', margin: '0 auto' } },
       React.createElement('button', { onClick: () => { setSelectedRun(null); setReproduceResult(null); }, style: { background: 'none', border: 'none', cursor: 'pointer', color: d.accent, fontSize: t.fontSize.sm, marginBottom: t.space.lg } }, '← Back to history'),
       React.createElement('h3', { style: { margin: '0 0 8px', color: d.text } }, selectedRun.run_label || 'Run'),
       React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: t.space.sm, marginBottom: t.space.md, fontSize: t.fontSize.xs } },
