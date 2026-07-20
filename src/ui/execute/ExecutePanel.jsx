@@ -76,6 +76,7 @@ function evaluateGoals(goals, result, model) {
 // ── Live parameter sliders (now feeds into the main simulation pipeline) ─
 function LiveParameterSliders({ model, onRunWithOverrides }) {
   const { C: d } = useTheme();
+  const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const params = listOverridableVariables(model).filter(p => p.kind === 'Constant');
   const [overrides, setOverrides] = useState(() => Object.fromEntries(params.map(p => [p.id, p.value])));
   const debounceRef = useRef(null);
