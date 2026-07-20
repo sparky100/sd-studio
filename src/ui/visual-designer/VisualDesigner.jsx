@@ -63,8 +63,8 @@ export function buildGraphFromModel(model) {
       def = { x: (sp.x + dp.x) / 2, y: (sp.y + dp.y) / 2 - 60 };
     } else { def = autoPosition('flow', i); }
     nodes.push({ id: f.id, type: 'flow', position: gn[f.id] || def, data: { ...f } });
-    if (f.sourceStockId) edges.push({ id: `e-${f.sourceStockId}-${f.id}`, source: f.sourceStockId, target: f.id, type: 'flowPipe', style: { stroke: '#3D5166', strokeWidth: 2 } });
-    if (f.destStockId)   edges.push({ id: `e-${f.id}-${f.destStockId}`, source: f.id, target: f.destStockId, type: 'flowPipe', style: { stroke: '#3D5166', strokeWidth: 2 } });
+    if (f.sourceStockId) edges.push({ id: `e-${f.sourceStockId}-${f.id}`, source: f.sourceStockId, target: f.id, style: { stroke: '#4A7FB5', strokeWidth: 2.5 } });
+    if (f.destStockId)   edges.push({ id: `e-${f.id}-${f.destStockId}`, source: f.id, target: f.destStockId, style: { stroke: '#4A7FB5', strokeWidth: 2.5 } });
   });
 
   (model.auxiliaries    || []).forEach((a, i)  => nodes.push({ id: a.id,  type: 'auxiliary',     position: gn[a.id]  || autoPosition('auxiliary',    i), data: { ...a }  }));
@@ -411,9 +411,6 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     setNodes(ns => ns.map(n => (positions[n.id] ? { ...n, position: positions[n.id] } : n)));
   }
 
-  // Filter hidden node types out entirely (not just dimmed) so the canvas
-  // stays clean. Edges connecting hidden nodes are filtered too.
-  // Declared before edgesWithH which references it — const TDZ is load-bearing.
   const visibleNodeIds = new Set([
     ...nodes.filter(n => visibleTypes.has(n.type) || n.type === 'annotation').map(n => n.id),
   ]);
@@ -423,9 +420,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     .filter(e => focusNodeId || (visibleNodeIds.has(e.source) && visibleNodeIds.has(e.target)))
     .map(e => e.type === 'causalLink'
       ? { ...e, data: { ...e.data, onTogglePolarity: togglePolarity } }
-      : e.type === 'flowPipe'
-        ? { ...e, style: { ...e.style, strokeWidth: 2 } }
-        : e);
+      : e);
   const causalLinkCount = edges.filter(e => e.type === 'causalLink').length;
   const styledNodes = nodes
     .filter(n => focusNodeId || visibleNodeIds.has(n.id))
@@ -539,7 +534,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         onInit: setRfInstance,
         onPaneContextMenu, onNodeContextMenu,
         onReconnect, onDragOver, onDrop,
-        nodesDraggable: !readOnly, nodesConnectable: !readOnly,
+        nodesDraggable: !readOnly,
         fitView: true, fitViewOptions: { padding: 0.2 },
         style: { background: d.bg },
       },
