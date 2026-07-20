@@ -385,6 +385,30 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
             'Stochastic terms',
           ),
         );
+        // Output variables
+        const allOutputVars = [...(model.stocks||[]), ...(model.flows||[]), ...(model.auxiliaries||[])];
+        const outputVars = ed.outputVariables || [];
+        return React.createElement('div', null,
+          React.createElement('div', { style: { marginTop: t.space.md, borderTop: `1px solid ${d.border}22`, paddingTop: t.space.md } },
+            React.createElement('span', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, display: 'block', marginBottom: t.space.xs } }, 'Output Variables'),
+            React.createElement('p', { style: { fontSize: '10px', color: d.textMuted, marginBottom: t.space.sm } }, 'Only selected variables appear in charts and tables.'),
+            React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: t.space.xs } },
+              ...allOutputVars.map(v => React.createElement('label', {
+                key: v.id, style: { display: 'flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.text, cursor: 'pointer', padding: '2px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: outputVars.includes(v.id) ? d.accent + '14' : 'transparent' },
+              },
+                React.createElement('input', {
+                  type: 'checkbox',
+                  checked: outputVars.includes(v.id),
+                  onChange: e => {
+                    const next = e.target.checked ? [...outputVars, v.id] : outputVars.filter(id => id !== v.id);
+                    update({ outputVariables: next });
+                  },
+                }),
+                `${v.name} (${(model.stocks||[]).includes(v) ? 'Stock' : (model.flows||[]).includes(v) ? 'Flow' : 'Aux'})`,
+              )),
+            ),
+          ),
+        );
       })(),
     ),
 
