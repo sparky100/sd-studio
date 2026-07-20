@@ -63,8 +63,8 @@ export function buildGraphFromModel(model) {
       def = { x: (sp.x + dp.x) / 2, y: (sp.y + dp.y) / 2 - 60 };
     } else { def = autoPosition('flow', i); }
     nodes.push({ id: f.id, type: 'flow', position: gn[f.id] || def, data: { ...f } });
-    if (f.sourceStockId) edges.push({ id: `e-${f.sourceStockId}-${f.id}`, source: f.sourceStockId, target: f.id, style: { stroke: '#4A7FB5', strokeWidth: 2.5 } });
-    if (f.destStockId)   edges.push({ id: `e-${f.id}-${f.destStockId}`, source: f.id, target: f.destStockId, style: { stroke: '#4A7FB5', strokeWidth: 2.5 } });
+    if (f.sourceStockId) edges.push({ id: `e-${f.sourceStockId}-${f.id}`, source: f.sourceStockId, target: f.id });
+    if (f.destStockId)   edges.push({ id: `e-${f.id}-${f.destStockId}`, source: f.id, target: f.destStockId });
   });
 
   (model.auxiliaries    || []).forEach((a, i)  => nodes.push({ id: a.id,  type: 'auxiliary',     position: gn[a.id]  || autoPosition('auxiliary',    i), data: { ...a }  }));
