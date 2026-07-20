@@ -123,6 +123,8 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const [showMenu, setShowMenu] = useState(false);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const isSliderRun = useRef(false);
+  const baselineRef = useRef(null); // stores the last non-slider run for comparison
+  const [showBaseline, setShowBaseline] = useState(false);
   const [runSaved, setRunSaved] = useState(null); // null | 'saved' | 'prompt'
   const [scrubIndex, setScrubIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -213,6 +215,8 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
         run_label: runLabel,
         notes: '',
       };
+      // Store baseline for comparison overlay
+      baselineRef.current = result;
       createRun(runRecord).then(({ error: err }) => {
         if (err) console.error('Failed to write run record:', err);
         else { setRunSaved('saved'); setTimeout(() => setRunSaved(null), 4000); }
@@ -222,7 +226,20 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
 
   const seriesList = expandSeries(displayResult, model);
   const chartData = buildChartData(displayResult, seriesList);
+  const baselineSeries = baselineRef.current ? expandSeries(baselineRef.current, model) : [];
+  const baselineChartData = baselineRef.current ? buildChartData(baselineRef.current, baselineSeries) : [];
   const hasData = chartData.length > 0 && seriesList.length > 0;
+  // Merge baseline values into chart data for overlay comparison
+  const combinedChartData = showBaseline && baselineChartData.length > 0
+    ? chartData.map((row, i) => {
+        const baseRow = baselineChartData[i] || {};
+        const merged = { ...row };
+        for (const k of Object.keys(baseRow)) {
+          if (k !== 'time') merged[`baseline_${k}`] = baseRow[k];
+        }
+        return merged;
+      })
+    : chartData;
   const showResults = status === 'complete' || (simulationResult && !result);
 
   // Evaluate goals against the latest result
@@ -281,6 +298,14 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
       }, '💾 Save this run'),
       runSaved === 'saved' && React.createElement('span', { style: { fontSize: t.fontSize.xs, color: d.success, fontWeight: t.fontWeight.medium } }, '✓ Run saved'),
       resolvedSeed !== null && React.createElement('span', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, `Seed: ${resolvedSeed}`),
+      baselineRef.current && React.createElement('label', {
+        style: { display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', fontSize: '10px', color: d.textMuted },
+      },
+        React.createElement('input', {
+          type: 'checkbox', checked: showBaseline, onChange: e => setShowBaseline(e.target.checked),
+        }),
+        'Baseline',
+      ),
       showResults && hasData && React.createElement('div', { style: { display: 'flex', gap: '2px', marginLeft: 'auto' } },
         ...viewOptions.map(v => React.createElement('button', {
           key: v, onClick: () => setView(v),
@@ -425,7 +450,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
             'No output variables declared.')
           : view === 'Overlay'
             ? React.createElement(ResponsiveContainer, { width: '100%', height: 320 },
-              React.createElement(LineChart, { data: chartData, margin: { top: 5, right: 20, bottom: 5, left: 0 } },
+              React.createElement(LineChart, { data: combinedChartData, margin: { top: 5, right: 20, bottom: 5, left: 0 } },
                 React.createElement(CartesianGrid, { strokeDasharray: '3 3', stroke: d.chartGrid }),
                 React.createElement(XAxis, { dataKey: 'time', stroke: d.textMuted, tick: { fontSize: 11, fill: d.textMuted }, label: { value: (model.experimentDefaults?.timeUnit && model.experimentDefaults.timeUnit !== 'unitless') ? `Time (${model.experimentDefaults.timeUnit})` : 'Time', position: 'insideBottomRight', offset: -5, fontSize: 11, fill: d.textMuted } }),
                 React.createElement(YAxis, { stroke: d.textMuted, tick: { fontSize: 11, fill: d.textMuted } }),
@@ -440,6 +465,16 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
                     strokeWidth: style.strokeWidth,
                     strokeDasharray: style.strokeDasharray,
                     dot: false,
+                  });
+                }),
+                // Baseline overlay series (faded, dashed)
+                showBaseline && baselineSeries.map((s, i) => {
+                  const baseColor = t.chartColors[i % t.chartColors.length];
+                  return React.createElement(Line, {
+                    key: `baseline_${s.key}`, type: 'monotone', dataKey: `baseline_${s.key}`,
+                    name: `${s.label} (baseline)`,
+                    stroke: baseColor, strokeWidth: 1, strokeDasharray: '4 3', dot: false,
+                    opacity: 0.5,
                   });
                 }),
               ),

@@ -8,12 +8,17 @@ export default function StockNode({ data, selected }) {
   const { C: d } = useTheme();
   const hs = { background: d.sdStock.border };
 
+  // Compute tank fill level from scrub history
+  const tankFill = data.scrubHistory && data.scrubHistory.length >= 2
+    ? Math.max(0, Math.min(100, ((data.scrubValue - Math.min(...data.scrubHistory)) / (Math.max(...data.scrubHistory) - Math.min(...data.scrubHistory) || 1)) * 100))
+    : null;
+
   return React.createElement('div', {
     style: {
       width: '140px', minHeight: '60px',
       borderRadius: '6px',
       border: `2px solid ${selected ? d.sdStock.border : d.sdStock.border + '60'}`,
-      background: d.sdStock.fill,
+      background: tankFill !== null ? `linear-gradient(to top, ${d.sdStock.border}44 0%, ${d.sdStock.border}44 ${tankFill}%, ${d.sdStock.fill} ${tankFill}%, ${d.sdStock.fill} 100%)` : d.sdStock.fill,
       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
       padding: '6px 8px', boxSizing: 'border-box',
       boxShadow: selected ? `0 0 0 2px ${d.sdStock.border}, 0 0 12px ${d.sdStock.border}44` : 'none',

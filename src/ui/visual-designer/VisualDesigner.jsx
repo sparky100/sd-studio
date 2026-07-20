@@ -63,8 +63,8 @@ export function buildGraphFromModel(model) {
       def = { x: (sp.x + dp.x) / 2, y: (sp.y + dp.y) / 2 - 60 };
     } else { def = autoPosition('flow', i); }
     nodes.push({ id: f.id, type: 'flow', position: gn[f.id] || def, data: { ...f } });
-    if (f.sourceStockId) edges.push({ id: `e-${f.sourceStockId}-${f.id}`, source: f.sourceStockId, target: f.id, style: { stroke: '#3D5166', strokeWidth: 2 } });
-    if (f.destStockId)   edges.push({ id: `e-${f.id}-${f.destStockId}`, source: f.id, target: f.destStockId, style: { stroke: '#3D5166', strokeWidth: 2 } });
+    if (f.sourceStockId) edges.push({ id: `e-${f.sourceStockId}-${f.id}`, source: f.sourceStockId, target: f.id, type: 'flowPipe', style: { stroke: '#3D5166', strokeWidth: 2 } });
+    if (f.destStockId)   edges.push({ id: `e-${f.id}-${f.destStockId}`, source: f.id, target: f.destStockId, type: 'flowPipe', style: { stroke: '#3D5166', strokeWidth: 2 } });
   });
 
   (model.auxiliaries    || []).forEach((a, i)  => nodes.push({ id: a.id,  type: 'auxiliary',     position: gn[a.id]  || autoPosition('auxiliary',    i), data: { ...a }  }));
@@ -406,11 +406,22 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const visibleNodeIds = new Set([
     ...nodes.filter(n => visibleTypes.has(n.type) || n.type === 'annotation').map(n => n.id),
   ]);
+  // Compute max flow rate for dynamic pipe thickness scaling (Flow view)
+  const maxFlowRate = readOnly && simulationResult ? Math.max(1, ...(model.flows || []).map(f => Math.abs(scrubValues[f.id] ?? 0))) : 1;
+
   const edgesWithH = edges
     .filter(e => showCausalLinks || e.type !== 'causalLink')
     .filter(e => !focusNodeId || focusNeighbors?.has(e.source) && focusNeighbors?.has(e.target))
     .filter(e => focusNodeId || (visibleNodeIds.has(e.source) && visibleNodeIds.has(e.target)))
-    .map(e => e.type === 'causalLink' ? { ...e, data: { ...e.data, onTogglePolarity: togglePolarity } } : e);
+    .map(e => e.type === 'causalLink'
+      ? { ...e, data: { ...e.data, onTogglePolarity: togglePolarity } }
+      : e.type === 'flowPipe'
+        ? (() => {
+            const fv = (model.flows || []).find(f => f.id === e.source || f.id === e.target);
+            const ratio = fv ? Math.abs(scrubValues[fv.id] ?? 0) / maxFlowRate : 0.5;
+            return { ...e, style: { ...e.style, strokeWidth: Math.max(1, Math.min(6, 1 + 5 * ratio)) } };
+          })()
+        : e);
   const causalLinkCount = edges.filter(e => e.type === 'causalLink').length;
   const styledNodes = nodes
     .filter(n => focusNodeId || visibleNodeIds.has(n.id))
@@ -420,6 +431,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         ? { ...n.data, onTextChange: text => updateAnnotation(n.id, { text }), onColorChange: color => updateAnnotation(n.id, { color }) }
         : { ...n.data, onRename: name => renameNode(n.id, n.type, name), scrubValue: scrubValues[n.id], scrubHistory: scrubHistory[n.id] || [] },
       style: {
+        ...(readOnly ? { minWidth: '150px', minHeight: '90px' } : {}),
         ...(focusNodeId && !focusNeighbors?.has(n.id) ? { opacity: 0.08, pointerEvents: 'none' } : {}),
         ...(hilited.has(n.id) ? { filter: 'brightness(0.7)' } : {}),
         ...(sectorFiltered.has(n.id) ? { opacity: 0.25 } : {}),
