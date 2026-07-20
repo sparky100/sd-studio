@@ -12,12 +12,17 @@ export default function StockNode({ data, selected }) {
   const tankFill = data.scrubHistory && data.scrubHistory.length >= 2
     ? Math.max(0, Math.min(100, ((data.scrubValue - Math.min(...data.scrubHistory)) / (Math.max(...data.scrubHistory) - Math.min(...data.scrubHistory) || 1)) * 100))
     : null;
+  // Heat color: extremes → red, middle → green
+  const heatPct = tankFill !== null ? tankFill / 100 : 0.5;
+  const heatBorder = tankFill !== null
+    ? ['#ff4444','#ff6644','#ff8844','#44bb44','#44bb44','#ff8844','#ff6644','#ff4444'][Math.round(heatPct * 7)]
+    : null;
 
   return React.createElement('div', {
     style: {
       width: '140px', minHeight: '60px',
       borderRadius: '6px',
-      border: `2px solid ${selected ? d.sdStock.border : d.sdStock.border + '60'}`,
+      border: `2px solid ${heatBorder ? heatBorder : (selected ? d.sdStock.border : d.sdStock.border + '60')}`,
       background: tankFill !== null ? `linear-gradient(to top, ${d.sdStock.border}44 0%, ${d.sdStock.border}44 ${tankFill}%, ${d.sdStock.fill} ${tankFill}%, ${d.sdStock.fill} 100%)` : d.sdStock.fill,
       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
       padding: '6px 8px', boxSizing: 'border-box',

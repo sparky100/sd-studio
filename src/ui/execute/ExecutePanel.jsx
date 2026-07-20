@@ -5,7 +5,7 @@ import ValidationPanel from '../shared/ValidationPanel.jsx';
 import ResultsTable from './ResultsTable.jsx';
 import TimeScrubber from './TimeScrubber.jsx';
 import VisualDesigner from '../visual-designer/VisualDesigner.jsx';
-import { createRun } from '../../db/models.js';
+import { createRun, createScenario } from '../../db/models.js';
 import { applyOverrides, listOverridableVariables } from '../../engine/applyOverrides.js';
 import { computeSliderRange } from './sliderUtils.js';
 import t from '../shared/tokens.js';
@@ -123,6 +123,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const [showMenu, setShowMenu] = useState(false);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const isSliderRun = useRef(false);
+  const sliderOverridesRef = useRef(null); // stores current slider overrides for scenario save
   const baselineRef = useRef(null); // stores the last non-slider run for comparison
   const [showBaseline, setShowBaseline] = useState(false);
   const [runSaved, setRunSaved] = useState(null); // null | 'saved' | 'prompt'
@@ -159,6 +160,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     };
 
     isSliderRun.current = !!overrides;
+    if (overrides) sliderOverridesRef.current = overrides;
     run(snapshot, config);
   }
 
@@ -167,11 +169,15 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     if (status === 'complete' && result) onResult?.(result);
   }, [status]);
 
-  // Save a slider-run result as a permanent run record (user-initiated)
+  // Save a slider-run result as a permanent run record and scenario (user-initiated)
   function saveSliderRun() {
     if (!displayResult || !snapshotRef || !userId) return;
     const ed = snapshotRef.experimentDefaults || {};
     const runLabel = `Slider — ${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} — ${resolvedSeed}`;
+    // Save as scenario for comparison
+    if (snapshotRef.id && sliderOverridesRef.current) {
+      createScenario(snapshotRef.id, userId, `Slider ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`, sliderOverridesRef.current);
+    }
     createRun({
       model_id: snapshotRef.id, user_id: userId,
       model_snapshot: snapshotRef, engine_version: ENGINE_VERSION,
