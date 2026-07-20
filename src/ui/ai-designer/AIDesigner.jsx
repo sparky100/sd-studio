@@ -1,11 +1,46 @@
 import React, { useState } from 'react';
 import { callLLM } from '../../llm/apiClient.js';
 import { buildAIDesignerPrompt } from '../../llm/prompts.js';
+import { parseEquation } from '../../engine/equations.js';
 import { validateModel } from '../../engine/validator.js';
 import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
+
+// Post-processor: if the LLM names a variable "contact_rate" but writes
+// "const_contact_rate" in an equation, strip the prefix automatically.
+const PREFIXES = ['const_', 'stock_', 'flow_', 'aux_', 'rate_', 'var_'];
+function normalizeModelVars(model) {
+  const allNames = new Set();
+  for (const list of ['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions']) {
+    for (const v of (model[list] || [])) { if (v.name) allNames.add(v.name); }
+  }
+  // Also add any names that parse correctly (avoids false positives for function names, TIME, etc.)
+  function fixEquation(eq) {
+    if (!eq) return eq;
+    const tokens = eq.split(/\b/);
+    const fixed = tokens.map(t => {
+      if (!/[a-zA-Z_]/.test(t[0])) return t; // not an identifier
+      if (allNames.has(t) || t === 'TIME') return t; // already valid
+      // Try stripping common prefixes
+      for (const p of PREFIXES) {
+        if (t.startsWith(p)) {
+          const stripped = t.slice(p.length);
+          if (allNames.has(stripped)) return stripped;
+        }
+        // Try adding prefix (equation uses "contact_rate" but var is "const_contact_rate")
+        if (allNames.has(p + t)) return p + t;
+      }
+      return t; // can't fix, leave as-is (parser will error)
+    });
+    return fixed.join('');
+  }
+  for (const f of (model.flows || [])) { if (f.equation) f.equation = fixEquation(f.equation); }
+  for (const a of (model.auxiliaries || [])) { if (a.equation) a.equation = fixEquation(a.equation); }
+  for (const s of (model.stocks || [])) { if (s.initialEquation) s.initialEquation = fixEquation(s.initialEquation); }
+  return model;
+}
 
 export default function AIDesigner({ model, onChange }) {
   const { C: d } = useTheme();
@@ -45,11 +80,19 @@ export default function AIDesigner({ model, onChange }) {
         return;
       }
 
+      normalizeModelVars(parsed);
       const { errors } = validateModel(parsed);
       if (errors.length > 0) {
         // Self-correction attempt
+        const errorDetail = errors.map(e => {
+          if (e.includes('Unknown variable')) {
+            const m = e.match(/Unknown variable '(\w+)'/);
+            if (m) return `The equation references '${m[1]}' but no variable with that name exists. Try naming it '${m[1].replace(/^const_|^stock_|^flow_|^aux_/, '')}' instead.`;
+          }
+          return e;
+        }).join('; ');
         const corrPrompt = buildAIDesignerPrompt(
-          `The model has these validation errors. Fix them and return only the corrected JSON: ${errors.join('; ')}`,
+          `The model has these validation errors. Fix them and return only the corrected JSON. Pay close attention to exact variable name matches — equations must use the EXACT variable name defined in stocks/flows/auxiliaries/constants, not "const_contact_rate" when the constant is named "contact_rate". Errors: ${errorDetail}`,
           model, newMessages
         );
         try {
