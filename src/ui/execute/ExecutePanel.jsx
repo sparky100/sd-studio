@@ -94,8 +94,25 @@ function LiveParameterSliders({ model, onRunWithOverrides }) {
     React.createElement('div', { style: { fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: t.space.sm, textTransform: 'uppercase', letterSpacing: '0.06em' } }, 'Live Parameter Sliders'),
     React.createElement('p', { style: { fontSize: '11px', color: d.textMuted, marginBottom: t.space.md, lineHeight: 1.4 } }, 'Adjust parameters to preview — click "💾 Save this run" to keep a result.'),
     params.map(p => {
+      const isBool = (model.constants || []).find(c => c.id === p.id)?.isBoolean;
+      if (isBool) {
+        const boolVal = overrides[p.id] ?? p.value ?? 0;
+        return React.createElement('div', { key: p.id, style: { marginBottom: t.space.md } },
+          React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: t.space.sm, fontSize: t.fontSize.sm, color: d.text } },
+            React.createElement('span', { style: { minWidth: isMobile ? '60px' : '120px', fontWeight: t.fontWeight.medium } }, p.name),
+            React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' } },
+              React.createElement('input', {
+                type: 'checkbox', checked: !!boolVal,
+                onChange: e => setOverrides(o => ({ ...o, [p.id]: e.target.checked ? 1 : 0 })),
+              }),
+              React.createElement('span', { style: { fontSize: t.fontSize.xs, color: boolVal ? d.success : d.textMuted, fontWeight: t.fontWeight.semibold } }, boolVal ? 'ON' : 'OFF'),
+            ),
+          ),
+        );
+      }
       const range = computeSliderRange(p);
       const val = overrides[p.id] ?? p.value;
+      const displayVal = (model.constants || []).find(c => c.id === p.id)?.displayAsPercent ? `${(val * 100).toFixed(1)}%` : Number(val).toFixed(3);
       return React.createElement('div', { key: p.id, style: { marginBottom: t.space.md } },
         React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: t.space.sm, fontSize: t.fontSize.sm, color: d.text } },
           React.createElement('span', { style: { minWidth: isMobile ? '60px' : '120px', fontWeight: t.fontWeight.medium } }, p.name),
@@ -105,7 +122,7 @@ function LiveParameterSliders({ model, onRunWithOverrides }) {
             onChange: e => setOverrides(o => ({ ...o, [p.id]: Number(e.target.value) })),
             style: { flex: 1 },
           }),
-          React.createElement('span', { style: { minWidth: '60px', textAlign: 'right', fontFamily: t.fontMono, fontSize: t.fontSize.xs } }, Number(val).toFixed(3)),
+          React.createElement('span', { style: { minWidth: '60px', textAlign: 'right', fontFamily: t.fontMono, fontSize: t.fontSize.xs } }, displayVal),
         ),
       );
     }),
