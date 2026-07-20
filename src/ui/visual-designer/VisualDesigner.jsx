@@ -406,9 +406,6 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const visibleNodeIds = new Set([
     ...nodes.filter(n => visibleTypes.has(n.type) || n.type === 'annotation').map(n => n.id),
   ]);
-  // Compute global max flow rate across ALL time steps for consistent pipe thickness scaling
-  const maxFlowRate = readOnly && simulationResult ? Math.max(1, ...(model.flows || []).map(f => Math.max(...((simulationResult.timeSeries[f.id] || []).map(v => Math.abs(v))), 0))) : 1;
-
   const edgesWithH = edges
     .filter(e => showCausalLinks || e.type !== 'causalLink')
     .filter(e => !focusNodeId || focusNeighbors?.has(e.source) && focusNeighbors?.has(e.target))
@@ -416,11 +413,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     .map(e => e.type === 'causalLink'
       ? { ...e, data: { ...e.data, onTogglePolarity: togglePolarity } }
       : e.type === 'flowPipe'
-        ? (() => {
-            const fv = (model.flows || []).find(f => f.id === e.source || f.id === e.target);
-            const ratio = fv ? Math.abs(scrubValues[fv.id] ?? 0) / maxFlowRate : 0.5;
-            return { ...e, style: { ...e.style, strokeWidth: Math.max(1, Math.min(6, 1 + 5 * ratio)) } };
-          })()
+        ? { ...e, style: { ...e.style, strokeWidth: 2 } }
         : e);
   const causalLinkCount = edges.filter(e => e.type === 'causalLink').length;
   const styledNodes = nodes

@@ -432,46 +432,42 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
       }, tab.label)),
     ),
 
-    // Section header (below sub-tab bar, per DES Studio layout)
-    React.createElement('div', { style: { padding: t.space.md, borderBottom: `1px solid ${d.border}22`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
-      React.createElement('div', null,
-        React.createElement('div', { style: { fontSize: '18px', fontWeight: 700, color: d.text } }, TABS.find(t => t.key === activeTab)?.label || activeTab),
-        React.createElement('div', { style: { fontSize: '12px', color: d.textMuted, marginTop: '2px' } }, `${items.length} item${items.length !== 1 ? 's' : ''}`),
-      ),
-      React.createElement('button', {
-        onClick: () => handleAdd(activeTab),
-        style: { padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.sm },
-      }, `+ Add ${TABS.find(t => t.key === activeTab)?.label.slice(0, -1) || 'Item'}`),
-    ),
-
     // Validation banner
     (errors.length > 0 || warnings.length > 0) && React.createElement('div', { style: { padding: `${t.space.xs} ${t.space.lg}`, flexShrink: 0 } },
       React.createElement(ValidationPanel, { errors, warnings }),
     ),
 
-    // Filter + expand/collapse (centred)
-    items.length > 1 && React.createElement('div', { style: { display: 'flex', justifyContent: 'center', borderBottom: `1px solid ${d.border}22` } },
-      React.createElement('div', { style: { width: '100%', maxWidth: '800px', display: 'flex', gap: 8, alignItems: 'center', padding: t.space.sm } },
-        React.createElement('input', {
-          type: 'text', value: search,
-          onChange: e => setSearch(e.target.value),
-          placeholder: 'Filter by name…',
-          style: { flex: 1, background: 'transparent', border: `1px solid ${d.border}`, borderRadius: 4, color: d.text, fontSize: '11px', padding: '5px 8px', outline: 'none' },
-        }),
-        React.createElement('button', {
-          onClick: () => setExpandedIds(new Set(items.map(v => v.id))),
-          style: { padding: '4px 8px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' },
-        }, 'Expand all'),
-        React.createElement('button', {
-          onClick: () => setExpandedIds(new Set()),
-          style: { padding: '4px 8px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' },
-        }, 'Collapse all'),
-      ),
-    ),
-
-    // Content (centred)
+    // Content (centred) — includes section header, filter, and cards
     React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } },
-      React.createElement('div', { style: { width: '100%', maxWidth: '800px' } },
+      React.createElement('div', { style: { width: '100%', maxWidth: '800px', display: 'flex', flexDirection: 'column' } },
+        // Section header — left-aligned title, right-aligned Add button
+        React.createElement('div', { style: { padding: t.space.md, borderBottom: `1px solid ${d.border}22`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
+          React.createElement('div', null,
+            React.createElement('div', { style: { fontSize: '18px', fontWeight: 700, color: d.text } }, TABS.find(t => t.key === activeTab)?.label || activeTab),
+            React.createElement('div', { style: { fontSize: '12px', color: d.textMuted, marginTop: '2px' } }, `${items.length} item${items.length !== 1 ? 's' : ''}`),
+          ),
+          React.createElement('button', {
+            onClick: () => handleAdd(activeTab),
+            style: { padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.sm },
+          }, `+ Add ${TABS.find(t => t.key === activeTab)?.label.slice(0, -1) || 'Item'}`),
+        ),
+        // Filter + expand/collapse
+        items.length > 1 && React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center', padding: t.space.sm } },
+          React.createElement('input', {
+            type: 'text', value: search,
+            onChange: e => setSearch(e.target.value),
+            placeholder: 'Filter by name…',
+            style: { flex: 1, background: 'transparent', border: `1px solid ${d.border}`, borderRadius: 4, color: d.text, fontSize: '11px', padding: '5px 8px', outline: 'none' },
+          }),
+          React.createElement('button', {
+            onClick: () => setExpandedIds(new Set(items.map(v => v.id))),
+            style: { padding: '4px 8px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' },
+          }, 'Expand all'),
+          React.createElement('button', {
+            onClick: () => setExpandedIds(new Set()),
+            style: { padding: '4px 8px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' },
+          }, 'Collapse all'),
+        ),
         renderCards(),
       ),
     ),
