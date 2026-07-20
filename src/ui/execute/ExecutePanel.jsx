@@ -412,7 +412,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
               fontSize: '15px', fontWeight: 'bold', color: d.accent,
               fontFamily: t.fontMono, boxShadow: t.shadow.sm, pointerEvents: 'none',
             },
-          }, `t = ${Math.round((displayResult.timeAxis[scrubIndex] ?? 0) * 1000) / 1000}`),
+          }, `t = ${Math.round((displayResult.timeAxis?.[scrubIndex] ?? 0) * 1000) / 1000}`),
           React.createElement(TimeScrubber, {
             result: displayResult, index: scrubIndex, onIndexChange: setScrubIndex,
             playing, onPlayingChange: setPlaying,
