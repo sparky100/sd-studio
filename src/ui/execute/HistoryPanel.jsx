@@ -38,6 +38,7 @@ export default function HistoryPanel({ modelId, model }) {
   const [selectedRun, setSelectedRun] = useState(null);
   const [reproduceResult, setReproduceResult] = useState(null);
   const [reproducing, setReproducing] = useState(false);
+  const [showModelDiff, setShowModelDiff] = useState(false);
   const [filter, setFilter] = useState('');
   const [selectedIds, setSelectedIds] = useState(new Set());
 
@@ -155,6 +156,62 @@ export default function HistoryPanel({ modelId, model }) {
         'Output: ', outputIds.map(id => getName(id)).join(', ')),
       React.createElement('div', { style: { marginTop: t.space.xs, fontSize: t.fontSize.xs, color: d.textMuted } },
         `${selectedRun.results?.timeAxis?.length || 0} steps recorded`),
+
+      // Model snapshot diff
+      React.createElement('button', {
+        onClick: () => setShowModelDiff(s => !s),
+        style: { marginTop: t.space.md, padding: '7px 14px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.accent },
+      }, showModelDiff ? 'Hide model changes' : 'Show model changes'),
+      showModelDiff && (() => {
+        const snap = selectedRun.model_snapshot;
+        if (!snap) return React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, 'No snapshot data available.');
+        const cur = {
+          stocks: (model.stocks || []).reduce((a, v) => { a[v.id] = v; return a; }, {}),
+          flows: (model.flows || []).reduce((a, v) => { a[v.id] = v; return a; }, {}),
+          auxiliaries: (model.auxiliaries || []).reduce((a, v) => { a[v.id] = v; return a; }, {}),
+          constants: (model.constants || []).reduce((a, v) => { a[v.id] = v; return a; }, {}),
+          tableFunctions: (model.tableFunctions || []).reduce((a, v) => { a[v.id] = v; return a; }, {}),
+        };
+        const sLists = { stocks: snap.stocks || [], flows: snap.flows || [], auxiliaries: snap.auxiliaries || [], constants: snap.constants || [], tableFunctions: snap.tableFunctions || [] };
+        const added = [], removed = [], changed = [];
+        for (const [type, list] of Object.entries(sLists)) {
+          for (const v of list) {
+            const curV = cur[type][v.id];
+            if (!curV) removed.push({ type, name: v.name, id: v.id });
+            else {
+              const snapStr = JSON.stringify({ initialEquation: v.initialEquation, equation: v.equation, value: v.value });
+              const curStr = JSON.stringify({ initialEquation: curV.initialEquation, equation: curV.equation, value: curV.value });
+              if (snapStr !== curStr) changed.push({ type, name: v.name, id: v.id, was: v, now: curV });
+            }
+          }
+        }
+        for (const [type, list] of Object.entries(sLists)) {
+          for (const v of Object.values(cur[type] || {})) {
+            if (!list.find(x => x.id === v.id)) added.push({ type, name: v.name, id: v.id, value: v });
+          }
+        }
+        const badge = (label, color) => React.createElement('span', { style: { fontSize: '10px', fontWeight: 600, color, border: `1px solid ${color}44`, borderRadius: 3, padding: '1px 6px', marginRight: '4px' } }, label);
+        return React.createElement('div', { style: { marginTop: t.space.sm, padding: t.space.md, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.xs, display: 'flex', flexDirection: 'column', gap: t.space.sm } },
+          added.length > 0 && React.createElement('div', null,
+            React.createElement('div', { style: { fontWeight: t.fontWeight.semibold, color: d.success, marginBottom: '4px' } }, `Added (${added.length})`),
+            ...added.map(v => React.createElement('div', { key: v.id }, badge('NEW', d.success), `${v.type.slice(0, -1)}: ${v.name}`)),
+          ),
+          removed.length > 0 && React.createElement('div', null,
+            React.createElement('div', { style: { fontWeight: t.fontWeight.semibold, color: d.danger, marginBottom: '4px' } }, `Removed (${removed.length})`),
+            ...removed.map(v => React.createElement('div', { key: v.id }, badge('DEL', d.danger), `${v.type.slice(0, -1)}: ${v.name}`)),
+          ),
+          changed.length > 0 && React.createElement('div', null,
+            React.createElement('div', { style: { fontWeight: t.fontWeight.semibold, color: d.warning, marginBottom: '4px' } }, `Changed (${changed.length})`),
+            ...changed.map(v => React.createElement('div', { key: v.id },
+              badge('CHG', d.warning), `${v.type.slice(0, -1)}: ${v.name}`,
+              React.createElement('span', { style: { color: d.danger, marginLeft: '4px' } }, `${v.was.initialEquation ?? v.was.equation ?? v.was.value ?? '?'}`),
+              ' → ',
+              React.createElement('span', { style: { color: d.success } }, `${v.now.initialEquation ?? v.now.equation ?? v.now.value ?? '?'}`),
+            )),
+          ),
+          added.length === 0 && removed.length === 0 && changed.length === 0 && React.createElement('div', { style: { color: d.textMuted } }, 'No changes — current model matches the snapshot used for this run.'),
+        );
+      })(),
 
       // Reproduce
       React.createElement('button', {
