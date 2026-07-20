@@ -52,11 +52,11 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
     style: {
       position: 'absolute', left: '12px', top: '12px', zIndex: 10, width: '220px', maxHeight: 'calc(100% - 24px)',
       background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
-      boxShadow: t.shadow.md, display: 'flex', flexDirection: 'column', pointerEvents: 'none',
+      boxShadow: t.shadow.md, display: 'flex', flexDirection: 'column',
     },
   },
     // Header
-    React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: t.space.sm, padding: t.space.sm, borderBottom: `1px solid ${d.border}`, pointerEvents: 'auto' } },
+    React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: t.space.sm, padding: t.space.sm, borderBottom: `1px solid ${d.border}` } },
       React.createElement('input', {
         type: 'text', value: search, placeholder: 'Find…',
         onChange: e => setSearch(e.target.value),
@@ -69,7 +69,7 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
     ),
 
     // Footer actions
-    (hasAutoLayout || hasFocus) && React.createElement('div', { style: { display: 'flex', gap: t.space.xs, padding: t.space.xs, borderTop: `1px solid ${d.border}`, pointerEvents: 'auto' } },
+    (hasAutoLayout || hasFocus) && React.createElement('div', { style: { display: 'flex', gap: t.space.xs, padding: t.space.xs, borderTop: `1px solid ${d.border}` } },
       hasAutoLayout && React.createElement('button', {
         onClick: onAutoLayout, title: 'Auto-layout',
         style: { flex: 1, padding: '4px 0', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' },
@@ -81,7 +81,7 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
     ),
 
     // Sections
-    React.createElement('div', { style: { flex: 1, overflowY: 'auto', pointerEvents: 'auto' } },
+    React.createElement('div', { style: { flex: 1, overflowY: 'auto' } },
       ...SECTIONS.map(sec => {
         const key = LIST_KEY[sec.kind];
         const items = (filtered ? filtered[sec.kind] : model[key]) || [];
@@ -91,7 +91,7 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
         return React.createElement('div', { key: sec.kind },
           // Section header
           React.createElement('div', {
-            style: { display: 'flex', alignItems: 'center', gap: t.space.xs, padding: '6px 10px', borderBottom: `1px solid ${d.border}22`, cursor: 'pointer', pointerEvents: 'auto' },
+            style: { display: 'flex', alignItems: 'center', gap: t.space.xs, padding: '6px 10px', borderBottom: `1px solid ${d.border}22`, cursor: 'pointer' },
             onClick: () => onToggleType(sec.kind),
           },
             React.createElement('span', { style: { fontSize: '13px', opacity: isVisible ? 1 : 0.3 } }, sec.icon),
@@ -99,7 +99,7 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
             React.createElement('span', { style: { fontSize: '10px', color: d.textMuted } }, items.length),
             React.createElement('button', {
               onClick: e => { e.stopPropagation(); onAdd(sec.kind); },
-              style: { background: 'none', border: 'none', cursor: 'pointer', color: d.accent, fontSize: '14px', padding: 0, lineHeight: 1, pointerEvents: 'auto' },
+              style: { background: 'none', border: 'none', cursor: 'pointer', color: d.accent, fontSize: '14px', padding: 0, lineHeight: 1 },
             }, '+'),
           ),
           // Items
@@ -111,7 +111,7 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
               onDragStart: e => { e.dataTransfer.setData('text/plain', sec.kind); e.dataTransfer.effectAllowed = 'copy'; },
               style: {
                 display: 'flex', alignItems: 'center', gap: t.space.xs, padding: '4px 10px 4px 28px',
-                borderBottom: `1px solid ${d.border}11`, cursor: 'pointer', pointerEvents: 'auto',
+                borderBottom: `1px solid ${d.border}11`, cursor: 'pointer',
                 opacity: isVisible ? 1 : 0.4,
               },
             },
