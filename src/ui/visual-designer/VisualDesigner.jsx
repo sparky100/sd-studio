@@ -63,8 +63,8 @@ export function buildGraphFromModel(model) {
       def = { x: (sp.x + dp.x) / 2, y: (sp.y + dp.y) / 2 - 60 };
     } else { def = autoPosition('flow', i); }
     nodes.push({ id: f.id, type: 'flow', position: gn[f.id] || def, data: { ...f } });
-    if (f.sourceStockId) edges.push({ id: `e-${f.sourceStockId}-${f.id}`, source: f.sourceStockId, target: f.id });
-    if (f.destStockId)   edges.push({ id: `e-${f.id}-${f.destStockId}`, source: f.id, target: f.destStockId });
+    if (f.sourceStockId) edges.push({ id: `e-${f.sourceStockId}-${f.id}`, source: f.sourceStockId, target: f.id, style: { stroke: '#3D5166', strokeWidth: 2 } });
+    if (f.destStockId)   edges.push({ id: `e-${f.id}-${f.destStockId}`, source: f.id, target: f.destStockId, style: { stroke: '#3D5166', strokeWidth: 2 } });
   });
 
   (model.auxiliaries    || []).forEach((a, i)  => nodes.push({ id: a.id,  type: 'auxiliary',     position: gn[a.id]  || autoPosition('auxiliary',    i), data: { ...a }  }));
@@ -430,7 +430,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         ? { ...n.data, onTextChange: text => updateAnnotation(n.id, { text }), onColorChange: color => updateAnnotation(n.id, { color }) }
         : { ...n.data, onRename: name => renameNode(n.id, n.type, name), scrubValue: scrubValues[n.id], scrubHistory: scrubHistory[n.id] || [], scrubMin: globalRange[n.id]?.min, scrubMax: globalRange[n.id]?.max },
       style: {
-        ...(readOnly ? { minWidth: '150px', minHeight: '90px' } : {}),
+        ...(readOnly ? { minWidth: '140px', minHeight: '70px' } : {}),
         ...(focusNodeId && !focusNeighbors?.has(n.id) ? { opacity: 0.08, pointerEvents: 'none' } : {}),
         ...(hilited.has(n.id) ? { filter: 'brightness(0.7)' } : {}),
         ...(sectorFiltered.has(n.id) ? { opacity: 0.25 } : {}),
