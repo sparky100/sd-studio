@@ -417,19 +417,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
   }
 
   return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', height: '100%', background: d.bg } },
-    // Header area
-    React.createElement('div', { style: { padding: t.space.md, borderBottom: `1px solid ${d.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
-      React.createElement('div', null,
-        React.createElement('div', { style: { fontSize: '18px', fontWeight: 700, color: d.text } }, TABS.find(t => t.key === activeTab)?.label || activeTab),
-        React.createElement('div', { style: { fontSize: '12px', color: d.textMuted, marginTop: '2px' } }, `${items.length} item${items.length !== 1 ? 's' : ''}`),
-      ),
-      React.createElement('button', {
-        onClick: () => handleAdd(activeTab),
-        style: { padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.sm },
-      }, `+ Add ${TABS.find(t => t.key === activeTab)?.label.slice(0, -1) || 'Item'}`),
-    ),
-
-    // Sub-tab bar (centred, wraps on mobile)
+    // Sub-tab bar (centred, wraps on mobile) — must be above the section header
     React.createElement('div', { style: { display: 'flex', gap: t.space.sm, padding: `${t.space.sm} ${t.space.md}`, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, flexShrink: 0, flexWrap: 'wrap', justifyContent: 'center' } },
       ...TABS.map(tab => React.createElement('button', {
         key: tab.key, role: 'tab', 'aria-selected': activeTab === tab.key,
@@ -442,6 +430,18 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
           color: activeTab === tab.key ? d.accent : d.textMuted, whiteSpace: 'nowrap',
         },
       }, tab.label)),
+    ),
+
+    // Section header (below sub-tab bar, per DES Studio layout)
+    React.createElement('div', { style: { padding: t.space.md, borderBottom: `1px solid ${d.border}22`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
+      React.createElement('div', null,
+        React.createElement('div', { style: { fontSize: '18px', fontWeight: 700, color: d.text } }, TABS.find(t => t.key === activeTab)?.label || activeTab),
+        React.createElement('div', { style: { fontSize: '12px', color: d.textMuted, marginTop: '2px' } }, `${items.length} item${items.length !== 1 ? 's' : ''}`),
+      ),
+      React.createElement('button', {
+        onClick: () => handleAdd(activeTab),
+        style: { padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.sm },
+      }, `+ Add ${TABS.find(t => t.key === activeTab)?.label.slice(0, -1) || 'Item'}`),
     ),
 
     // Validation banner
