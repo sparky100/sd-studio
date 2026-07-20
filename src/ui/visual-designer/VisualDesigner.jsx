@@ -406,8 +406,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const visibleNodeIds = new Set([
     ...nodes.filter(n => visibleTypes.has(n.type) || n.type === 'annotation').map(n => n.id),
   ]);
-  // Compute max flow rate for dynamic pipe thickness scaling (Flow view)
-  const maxFlowRate = readOnly && simulationResult ? Math.max(1, ...(model.flows || []).map(f => Math.abs(scrubValues[f.id] ?? 0))) : 1;
+  // Compute global max flow rate across ALL time steps for consistent pipe thickness scaling
+  const maxFlowRate = readOnly && simulationResult ? Math.max(1, ...(model.flows || []).map(f => Math.max(...((simulationResult.timeSeries[f.id] || []).map(v => Math.abs(v))), 0))) : 1;
 
   const edgesWithH = edges
     .filter(e => showCausalLinks || e.type !== 'causalLink')
