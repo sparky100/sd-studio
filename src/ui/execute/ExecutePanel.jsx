@@ -520,8 +520,8 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
                   return React.createElement(Line, {
                     key: `baseline_${s.key}`, type: 'monotone', dataKey: `baseline_${s.key}`,
                     name: `${s.label} (baseline)`,
-                    stroke: baseColor, strokeWidth: 1, strokeDasharray: '4 3', dot: false,
-                    opacity: 0.5,
+                    stroke: baseColor, strokeWidth: 2, strokeDasharray: '6 3', dot: false,
+                    opacity: 0.7,
                   });
                 }),
               ),

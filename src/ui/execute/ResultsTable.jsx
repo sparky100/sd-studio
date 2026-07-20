@@ -52,7 +52,7 @@ export default function ResultsTable({ result, model }) {
             ...columns.map((c, ci) => {
               const raw = result.timeSeries[c.id][i];
               const v = c.element !== null ? raw?.[c.element] : raw;
-              return React.createElement('td', { key: `${c.id}::${c.element ?? ''}::${ci}`, style: tdStyle }, typeof v === 'number' ? Math.round(v * 10000) / 10000 : '');
+              return React.createElement('td', { key: `${c.id}::${c.element ?? ''}::${ci}`, style: tdStyle }, typeof v === 'number' ? Math.round(v * 10) / 10 : '');
             }),
           )),
         ),

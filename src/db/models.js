@@ -156,6 +156,13 @@ export async function createRun(runRecord) {
     .single();
 }
 
+export async function deleteRun(runId) {
+  return supabase
+    .from('sd_runs')
+    .delete()
+    .eq('id', runId);
+}
+
 export async function updateRun(runId, updates) {
   // Only allows updating mutable fields and the once-settable narrative fields.
   const allowed = ['run_label', 'notes', 'archived', 'narrative_text', 'model_description_text', 'results', 'status'];

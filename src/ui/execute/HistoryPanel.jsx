@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
-import { getRuns, getRun } from '../../db/models.js';
+import { getRuns, getRun, deleteRun } from '../../db/models.js';
 import { buildModel } from '../../engine/index.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -17,7 +17,7 @@ function compareTimeSeries(a, b) {
     const va = a.timeSeries[id] || [];
     const vb = (b.timeSeries || {})[id] || [];
     if (va.length !== vb.length) return false;
-    for (let i = 0; i < va.length; i++) { if (va[i] !== vb[i]) return false; }
+    for (let i = 0; i < va.length; i++) { if (Math.round(va[i] * 10) !== Math.round(vb[i] * 10)) return false; }
   }
   return true;
 }
@@ -38,11 +38,22 @@ export default function HistoryPanel({ modelId, model }) {
   const [selectedRun, setSelectedRun] = useState(null);
   const [reproduceResult, setReproduceResult] = useState(null);
   const [reproducing, setReproducing] = useState(false);
+  const [filter, setFilter] = useState('');
+  const [selectedIds, setSelectedIds] = useState(new Set());
 
   useEffect(() => {
     setLoading(true);
     getRuns(modelId).then(({ data }) => { setRuns(data || []); setLoading(false); });
   }, [modelId]);
+
+  const filtered = filter
+    ? runs.filter(r => {
+        const q = filter.toLowerCase();
+        return (r.run_label || '').toLowerCase().includes(q)
+          || String(r.base_seed || '').includes(q)
+          || (r.experiment_config?.integrationMethod || '').toLowerCase().includes(q);
+      })
+    : runs;
 
   async function viewRun(runId) {
     const { data } = await getRun(runId);
@@ -72,6 +83,30 @@ export default function HistoryPanel({ modelId, model }) {
     }
   }
 
+  function toggleSelect(id) {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleSelectAll() {
+    if (selectedIds.size === filtered.length) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(filtered.map(r => r.id)));
+    }
+  }
+
+  async function deleteSelected() {
+    if (selectedIds.size === 0) return;
+    if (!window.confirm(`Delete ${selectedIds.size} run record(s)? This cannot be undone.`)) return;
+    for (const id of selectedIds) await deleteRun(id);
+    setRuns(prev => prev.filter(r => !selectedIds.has(r.id)));
+    setSelectedIds(new Set());
+  }
+
   if (loading) return React.createElement('div', { style: { padding: t.space.lg, color: d.textMuted } }, 'Loading run history…');
 
   if (selectedRun) {
@@ -83,12 +118,22 @@ export default function HistoryPanel({ modelId, model }) {
       ...((selectedRun.model_snapshot?.auxiliaries) || []),
     ];
     const getName = id => allVars.find(v => v.id === id)?.name || id;
+    const cfg = selectedRun.experiment_config || {};
 
-    return React.createElement('div', { style: { padding: t.space.lg } },
+    return React.createElement('div', { style: { padding: t.space.lg, maxWidth: '900px', margin: '0 auto' } },
       React.createElement('button', { onClick: () => { setSelectedRun(null); setReproduceResult(null); }, style: { background: 'none', border: 'none', cursor: 'pointer', color: d.accent, fontSize: t.fontSize.sm, marginBottom: t.space.lg } }, '← Back to history'),
-      React.createElement('h3', { style: { margin: '0 0 8px', color: d.text } }, selectedRun.run_label),
-      React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.textMuted, marginBottom: t.space.md } },
-        `${selectedRun.experiment_config?.integrationMethod?.toUpperCase()} · DT=${selectedRun.experiment_config?.dt} · Seed: ${selectedRun.base_seed} · Engine: ${selectedRun.engine_version}`),
+      React.createElement('h3', { style: { margin: '0 0 8px', color: d.text } }, selectedRun.run_label || 'Run'),
+      React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: t.space.sm, marginBottom: t.space.md, fontSize: t.fontSize.xs } },
+        React.createElement('span', null, React.createElement('strong', { style: { color: d.textMuted } }, 'Method: '), `${(cfg.integrationMethod || 'rk4').toUpperCase()}`),
+        React.createElement('span', null, React.createElement('strong', { style: { color: d.textMuted } }, 'DT: '), String(cfg.dt ?? '—')),
+        React.createElement('span', null, React.createElement('strong', { style: { color: d.textMuted } }, 'Stop time: '), String(cfg.stopTime ?? '—')),
+        React.createElement('span', null, React.createElement('strong', { style: { color: d.textMuted } }, 'Seed: '), String(selectedRun.base_seed ?? '—')),
+        React.createElement('span', null, React.createElement('strong', { style: { color: d.textMuted } }, 'Warmup: '), String(cfg.warmupPeriod ?? '0')),
+        React.createElement('span', null, React.createElement('strong', { style: { color: d.textMuted } }, 'Stochastic: '), cfg.stochasticTerms ? 'Yes' : 'No'),
+        React.createElement('span', null, React.createElement('strong', { style: { color: d.textMuted } }, 'Engine: '), `v${selectedRun.engine_version}`),
+        selectedRun.model_version_label && React.createElement('span', null, React.createElement('strong', { style: { color: d.textMuted } }, 'Model version: '), selectedRun.model_version_label),
+      ),
+      React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.textMuted, marginBottom: t.space.md } }, `Run at: ${new Date(selectedRun.run_at).toLocaleString()}`),
 
       // Chart
       chartData.length > 0 && React.createElement(ResponsiveContainer, { width: '100%', height: 280 },
@@ -104,6 +149,12 @@ export default function HistoryPanel({ modelId, model }) {
           })),
         ),
       ),
+
+      // Output variables
+      React.createElement('div', { style: { marginTop: t.space.md, fontSize: t.fontSize.xs, color: d.textMuted } },
+        'Output: ', outputIds.map(id => getName(id)).join(', ')),
+      React.createElement('div', { style: { marginTop: t.space.xs, fontSize: t.fontSize.xs, color: d.textMuted } },
+        `${selectedRun.results?.timeAxis?.length || 0} steps recorded`),
 
       // Reproduce
       React.createElement('button', {
@@ -128,24 +179,56 @@ export default function HistoryPanel({ modelId, model }) {
     );
   }
 
-  return React.createElement('div', { style: { padding: t.space.lg } },
+  return React.createElement('div', { style: { padding: t.space.lg, maxWidth: '900px', margin: '0 auto' } },
+    React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: t.space.md } },
+      React.createElement('h3', { style: { margin: 0, fontSize: t.fontSize.lg, color: d.text } }, `Run History (${runs.length})`),
+      selectedIds.size > 0 && React.createElement('button', {
+        onClick: deleteSelected,
+        style: { padding: '7px 14px', border: `1px solid ${d.danger}`, borderRadius: t.radius.md, background: d.danger + '14', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.danger, fontWeight: t.fontWeight.semibold },
+      }, `Delete ${selectedIds.size} selected`),
+    ),
+    runs.length > 1 && React.createElement('div', { style: { display: 'flex', gap: t.space.sm, marginBottom: t.space.md } },
+      React.createElement('input', {
+        type: 'text', value: filter, placeholder: 'Filter by label, seed, method…',
+        onChange: e => setFilter(e.target.value),
+        style: { flex: 1, padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text, outline: 'none' },
+      }),
+    ),
     runs.length === 0
       ? React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } }, 'No runs yet. Run the model to see results here.')
       : React.createElement('div', null,
-        ...runs.map(run => React.createElement('div', {
-          key: run.id,
-          style: { display: 'flex', flexWrap: 'wrap', gap: t.space.sm, justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: `1px solid ${d.border}` },
-        },
-          React.createElement('div', { style: { flex: '1 1 200px', minWidth: 0 } },
-            React.createElement('div', { style: { fontWeight: t.fontWeight.medium, fontSize: t.fontSize.sm, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, run.run_label || 'Untitled run'),
-            React.createElement('div', { style: { fontSize: t.fontSize.xs, color: d.textMuted } },
-              `${relativeTime(run.run_at)} · ${run.experiment_config?.integrationMethod?.toUpperCase()} · Seed: ${run.base_seed}`),
+        filtered.length === 0 && React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } }, 'No runs match the filter.'),
+        React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: t.space.sm, padding: '8px 0', borderBottom: `1px solid ${d.border}`, fontSize: t.fontSize.xs, color: d.textMuted } },
+          React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' } },
+            React.createElement('input', {
+              type: 'checkbox',
+              checked: filtered.length > 0 && selectedIds.size === filtered.length,
+              onChange: toggleSelectAll,
+            }),
+            'Select all',
           ),
-          React.createElement('button', {
-            onClick: () => viewRun(run.id),
-            style: { padding: '7px 12px', minHeight: '34px', flexShrink: 0, border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.sm, color: d.accent },
-          }, 'View Results'),
-        )),
+        ),
+        ...filtered.map(run => {
+          const cfg = run.experiment_config || {};
+          return React.createElement('div', {
+            key: run.id,
+            style: { display: 'flex', flexWrap: 'wrap', gap: t.space.sm, alignItems: 'center', padding: '10px 0', borderBottom: `1px solid ${d.border}22` },
+          },
+            React.createElement('input', {
+              type: 'checkbox', checked: selectedIds.has(run.id),
+              onChange: () => toggleSelect(run.id),
+            }),
+            React.createElement('div', { style: { flex: '1 1 180px', minWidth: 0 } },
+              React.createElement('div', { style: { fontWeight: t.fontWeight.medium, fontSize: t.fontSize.sm, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, run.run_label || 'Untitled run'),
+              React.createElement('div', { style: { fontSize: t.fontSize.xs, color: d.textMuted } },
+                `${(cfg.integrationMethod || 'rk4').toUpperCase()} · DT=${cfg.dt} · Seed: ${run.base_seed} · ${relativeTime(run.run_at)}`),
+            ),
+            React.createElement('button', {
+              onClick: () => viewRun(run.id),
+              style: { padding: '6px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.accent },
+            }, 'View'),
+          );
+        }),
       ),
   );
 }
