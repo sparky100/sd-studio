@@ -8,9 +8,11 @@ export default function StockNode({ data, selected }) {
   const { C: d } = useTheme();
   const hs = { background: d.sdStock.border };
 
-  // Compute tank fill level from scrub history
-  const tankFill = data.scrubHistory && data.scrubHistory.length >= 2
-    ? Math.max(0, Math.min(100, ((data.scrubValue - Math.min(...data.scrubHistory)) / (Math.max(...data.scrubHistory) - Math.min(...data.scrubHistory) || 1)) * 100))
+  // Compute tank fill level from global min/max (entire run, not rolling window)
+  const rangeMin = data.scrubMin !== undefined ? data.scrubMin : (data.scrubHistory ? Math.min(...data.scrubHistory) : null);
+  const rangeMax = data.scrubMax !== undefined ? data.scrubMax : (data.scrubHistory ? Math.max(...data.scrubHistory) : null);
+  const tankFill = rangeMin !== null && rangeMax !== null && rangeMax > rangeMin && typeof data.scrubValue === 'number'
+    ? Math.max(0, Math.min(100, ((data.scrubValue - rangeMin) / (rangeMax - rangeMin)) * 100))
     : null;
   // Heat color: extremes → red, middle → green
   const heatPct = tankFill !== null ? tankFill / 100 : 0.5;

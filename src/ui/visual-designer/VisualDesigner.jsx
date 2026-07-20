@@ -231,6 +231,17 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // toggle now lives in TimeScrubber, alongside play/pause/speed, since
   // replay is rendered directly on this canvas rather than a separate tab).
   const scrubHistory = useMemo(() => (showSparklines ? computeScrubHistory(simulationResult, scrubIndex) : {}), [simulationResult, scrubIndex, showSparklines]);
+  // Global min/max per variable across the entire run — stable reference for
+  // tank fill levels (not affected by the rolling scrub window).
+  const globalRange = useMemo(() => {
+    if (!simulationResult?.timeSeries) return {};
+    const ranges = {};
+    for (const [id, series] of Object.entries(simulationResult.timeSeries)) {
+      const valid = series.filter(v => typeof v === 'number');
+      if (valid.length > 0) ranges[id] = { min: Math.min(...valid), max: Math.max(...valid) };
+    }
+    return ranges;
+  }, [simulationResult]);
 
   // Focus mode: compute the set of node ids directly connected to the
   // focused node (via flow pipes or causal links), including the node itself.
@@ -422,7 +433,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       ...n,
       data: n.type === 'annotation'
         ? { ...n.data, onTextChange: text => updateAnnotation(n.id, { text }), onColorChange: color => updateAnnotation(n.id, { color }) }
-        : { ...n.data, onRename: name => renameNode(n.id, n.type, name), scrubValue: scrubValues[n.id], scrubHistory: scrubHistory[n.id] || [] },
+        : { ...n.data, onRename: name => renameNode(n.id, n.type, name), scrubValue: scrubValues[n.id], scrubHistory: scrubHistory[n.id] || [], scrubMin: globalRange[n.id]?.min, scrubMax: globalRange[n.id]?.max },
       style: {
         ...(readOnly ? { minWidth: '150px', minHeight: '90px' } : {}),
         ...(focusNodeId && !focusNeighbors?.has(n.id) ? { opacity: 0.08, pointerEvents: 'none' } : {}),
