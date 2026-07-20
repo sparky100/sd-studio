@@ -535,6 +535,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         onPaneContextMenu, onNodeContextMenu,
         onReconnect, onDragOver, onDrop,
         nodesDraggable: !readOnly,
+        defaultEdgeOptions: { style: { stroke: '#3D5166', strokeWidth: 2 } },
         fitView: true, fitViewOptions: { padding: 0.2 },
         style: { background: d.bg },
       },
