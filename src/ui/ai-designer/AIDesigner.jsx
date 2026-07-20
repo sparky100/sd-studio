@@ -28,11 +28,13 @@ export default function AIDesigner({ model, onChange }) {
     try {
       const prompt = buildAIDesignerPrompt(userMsg, model, messages);
       let text = await callLLM(prompt, 2000);
-      text = text.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+      // Extract JSON from surrounding text (LLM sometimes adds extra commentary)
+      const jsonMatch = text.match(/\{[\s\S]*\}/);
+      text = jsonMatch ? jsonMatch[0] : text.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
 
       let parsed;
       try { parsed = JSON.parse(text); } catch (e) {
-        setMessages(m => [...m, { role: 'assistant', content: `Parse error: ${e.message}. Please rephrase.` }]);
+        setMessages(m => [...m, { role: 'assistant', content: `Parse error: ${e.message}. Please rephrase your description.` }]);
         setLoading(false);
         return;
       }
@@ -52,7 +54,8 @@ export default function AIDesigner({ model, onChange }) {
         );
         try {
           let corrText = await callLLM(corrPrompt, 2000);
-          corrText = corrText.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+          const corrMatch = corrText.match(/\{[\s\S]*\}/);
+          corrText = corrMatch ? corrMatch[0] : corrText.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
           const corrParsed = JSON.parse(corrText);
           const { errors: corrErrors } = validateModel(corrParsed);
           if (corrErrors.length === 0) {

@@ -114,16 +114,17 @@ export function buildAIDesignerPrompt(userMessage, currentModel, conversationHis
 
   const history = conversationHistory.map(m => `${m.role}: ${m.content}`).join('\n');
 
-  return `You are a Loop model generator. The user will describe a system in natural language. You must respond ONLY with a valid Loop model JSON matching the schema below. No preamble, no explanation, no markdown fences. If the user asks a question rather than requesting a model, respond with {"error":"Please describe the system you want to model."}.
+  return `You are a Loop model generator. The user will describe a system in natural language. You must respond ONLY with a valid Loop model JSON matching the schema below. No preamble, no explanation, no markdown fences.
 
 Required schema: ${schema}
 
-Rules:
-- All id fields must be unique strings (use descriptive names like "stock_prey")
-- All equations must use only variables defined in the model or TIME
-- Flow sourceStockId and destStockId must be valid stock ids or null
-- CausalLink fromId and toId must be valid variable ids
-- outputVariables in experimentDefaults must list all stock ids
+CRITICAL RULES:
+- Every variable name referenced in any "equation" field or "initialEquation" field must exactly match the "name" field of a stock, flow, auxiliary, or constant defined elsewhere in the model (or be "TIME").
+- Do NOT use prefixes like "stock_", "flow_", "const_" — use simple descriptive names like "prey", "predator", "contact_rate".
+- Example: if a constant has name "contact_rate", a flow equation must reference it as "contact_rate", NOT "const_contact_rate".
+- "sourceStockId" and "destStockId" must reference the "id" of a stock, or be null.
+- "fromId" and "toId" in causalLinks must reference existing variable "id" values.
+- "outputVariables" in experimentDefaults must list the ids of all stocks.
 
 ${history ? `Conversation so far:\n${history}\n\n` : ''}User: ${userMessage}`;
 }
