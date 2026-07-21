@@ -430,7 +430,6 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         ? { ...n.data, onTextChange: text => updateAnnotation(n.id, { text }), onColorChange: color => updateAnnotation(n.id, { color }) }
         : { ...n.data, onRename: name => renameNode(n.id, n.type, name), scrubValue: scrubValues[n.id], scrubHistory: scrubHistory[n.id] || [], scrubMin: globalRange[n.id]?.min, scrubMax: globalRange[n.id]?.max, readOnly },
       style: {
-        ...(readOnly ? { minWidth: '140px', minHeight: '70px', overflow: 'hidden' } : {}),
         ...(focusNodeId && !focusNeighbors?.has(n.id) ? { opacity: 0.08, pointerEvents: 'none' } : {}),
         ...(hilited.has(n.id) ? { filter: 'brightness(0.7)' } : {}),
         ...(sectorFiltered.has(n.id) ? { opacity: 0.25 } : {}),
