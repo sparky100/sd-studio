@@ -5,7 +5,7 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 
 export default function ConstantNode({ data, selected }) {
   const { C: d } = useTheme();
-  const hs = data.readOnly ? { background: 'transparent', opacity: 0, pointerEvents: 'none' } : { background: d.sdConstant.border };
+  const hs = { background: d.sdConstant.border };
 
   return React.createElement('div', {
     style: {

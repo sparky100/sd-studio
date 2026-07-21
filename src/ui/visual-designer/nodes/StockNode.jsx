@@ -6,7 +6,7 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 
 export default function StockNode({ data, selected }) {
   const { C: d } = useTheme();
-  const hs = data.readOnly ? { background: 'transparent', opacity: 0, pointerEvents: 'none' } : { background: d.sdStock.border };
+  const hs = { background: d.sdStock.border };
 
   // Compute tank fill level from global min/max (entire run, not rolling window)
   const rangeMin = data.scrubMin !== undefined ? data.scrubMin : (data.scrubHistory ? Math.min(...data.scrubHistory) : null);

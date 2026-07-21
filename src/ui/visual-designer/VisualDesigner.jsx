@@ -418,9 +418,16 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     .filter(e => showCausalLinks || e.type !== 'causalLink')
     .filter(e => !focusNodeId || focusNeighbors?.has(e.source) && focusNeighbors?.has(e.target))
     .filter(e => focusNodeId || (visibleNodeIds.has(e.source) && visibleNodeIds.has(e.target)))
-    .map(e => e.type === 'causalLink'
-      ? { ...e, data: { ...e.data, onTogglePolarity: togglePolarity } }
-      : e);
+    .map(e => {
+      if (e.type === 'causalLink') return { ...e, data: { ...e.data, onTogglePolarity: togglePolarity } };
+      const flow = (model.flows || []).find(f => f.id === e.source || f.id === e.target);
+      if (!flow || typeof scrubValues[flow.id] !== 'number') return e;
+      const rate = Math.abs(scrubValues[flow.id]);
+      const range = globalRange[flow.id];
+      const maxAbs = range ? Math.max(Math.abs(range.min || 0), Math.abs(range.max || 0)) : 1;
+      const normalized = Math.min(1, rate / (maxAbs || 1));
+      return { ...e, style: { ...e.style, strokeWidth: 1.5 + normalized * 6.5 } };
+    });
   const causalLinkCount = edges.filter(e => e.type === 'causalLink').length;
   const styledNodes = nodes
     .filter(n => focusNodeId || visibleNodeIds.has(n.id))
