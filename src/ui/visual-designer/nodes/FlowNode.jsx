@@ -5,7 +5,7 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 
 export default function FlowNode({ data, selected }) {
   const { C: d } = useTheme();
-  const hs = { background: d.sdFlow.border };
+  const hs = data.readOnly ? { background: 'transparent', opacity: 0, pointerEvents: 'none' } : { background: d.sdFlow.border };
 
   return React.createElement('div', {
     style: {

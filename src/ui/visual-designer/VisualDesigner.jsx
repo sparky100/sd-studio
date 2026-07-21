@@ -203,7 +203,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // and none of the layout code knows about them, so they're a purely
   // visual overlay you can switch off to read the stock-flow structure
   // clean, same as Vensim's causal-arrow visibility toggle.
-  const [showCausalLinks, setShowCausalLinks] = useState(true);
+  const [showCausalLinks, setShowCausalLinks] = useState(!readOnly);
   const [focusNodeId, setFocusNodeId] = useState(null);
   const [visibleTypes, setVisibleTypes] = useState(() => new Set(readOnly ? ['stock', 'flow'] : ['stock', 'flow', 'auxiliary', 'constant', 'tableFunction']));
 
@@ -428,9 +428,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       ...n,
       data: n.type === 'annotation'
         ? { ...n.data, onTextChange: text => updateAnnotation(n.id, { text }), onColorChange: color => updateAnnotation(n.id, { color }) }
-        : { ...n.data, onRename: name => renameNode(n.id, n.type, name), scrubValue: scrubValues[n.id], scrubHistory: scrubHistory[n.id] || [], scrubMin: globalRange[n.id]?.min, scrubMax: globalRange[n.id]?.max },
+        : { ...n.data, onRename: name => renameNode(n.id, n.type, name), scrubValue: scrubValues[n.id], scrubHistory: scrubHistory[n.id] || [], scrubMin: globalRange[n.id]?.min, scrubMax: globalRange[n.id]?.max, readOnly },
       style: {
-        ...(readOnly ? { minWidth: '140px', minHeight: '70px' } : {}),
+        ...(readOnly ? { minWidth: '140px', minHeight: '70px', overflow: 'hidden' } : {}),
         ...(focusNodeId && !focusNeighbors?.has(n.id) ? { opacity: 0.08, pointerEvents: 'none' } : {}),
         ...(hilited.has(n.id) ? { filter: 'brightness(0.7)' } : {}),
         ...(sectorFiltered.has(n.id) ? { opacity: 0.25 } : {}),

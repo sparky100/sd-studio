@@ -5,7 +5,7 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 
 export default function AuxiliaryNode({ data, selected }) {
   const { C: d } = useTheme();
-  const hs = { background: d.sdAux.border };
+  const hs = data.readOnly ? { background: 'transparent', opacity: 0, pointerEvents: 'none' } : { background: d.sdAux.border };
 
   return React.createElement('div', {
     style: {
