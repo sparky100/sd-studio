@@ -18,14 +18,14 @@ export default function TableFunctionNode({ data, selected }) {
       transition: 'border-color 0.15s, box-shadow 0.15s',
     },
   },
-    React.createElement(Handle, { type: 'target', position: Position.Left, style: hs }),
-    React.createElement(Handle, { type: 'target', position: Position.Top, style: hs }),
+    React.createElement(Handle, { type: 'target', position: Position.Left,  id: 'left',  style: hs }),
+    React.createElement(Handle, { type: 'target', position: Position.Top,   id: 'top',   style: hs }),
     React.createElement('div', { style: { fontSize: '14px', color: d.sdTable.text } }, '📈'),
     React.createElement(EditableLabel, {
       value: data.name || 'Table', placeholder: 'Table', onCommit: data.onRename,
       style: { fontSize: '10px', fontWeight: 600, color: d.text, lineHeight: 1.2, cursor: 'text' },
     }),
-    React.createElement(Handle, { type: 'source', position: Position.Right, style: hs }),
-    React.createElement(Handle, { type: 'source', position: Position.Bottom, style: hs }),
+    React.createElement(Handle, { type: 'source', position: Position.Right,  id: 'right',  style: hs }),
+    React.createElement(Handle, { type: 'source', position: Position.Bottom, id: 'bottom', style: hs }),
   );
 }

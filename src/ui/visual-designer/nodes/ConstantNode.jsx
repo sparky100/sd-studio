@@ -23,7 +23,7 @@ export default function ConstantNode({ data, selected }) {
       style: { fontSize: '10px', color: d.sdConstant.text, fontWeight: 600, lineHeight: 1.2, cursor: 'text', maxWidth: '58px', wordBreak: 'break-word', overflowWrap: 'break-word' },
     }),
     React.createElement('div', { style: { fontSize: '12px', fontWeight: 'bold', color: d.text, marginTop: '2px' } }, String(data.value ?? '')),
-    React.createElement(Handle, { type: 'source', position: Position.Top, style: hs }),
-    React.createElement(Handle, { type: 'source', position: Position.Right, style: hs }),
+    React.createElement(Handle, { type: 'source', position: Position.Top,   id: 'top',   style: hs }),
+    React.createElement(Handle, { type: 'source', position: Position.Right, id: 'right', style: hs }),
   );
 }

@@ -19,8 +19,8 @@ export default function FlowNode({ data, selected }) {
     },
     title: data.equation && data.equation !== '0' ? `= ${data.equation}` : undefined,
   },
-    React.createElement(Handle, { type: 'target', position: Position.Left, style: hs }),
-    React.createElement(Handle, { type: 'target', position: Position.Top, style: hs }),
+    React.createElement(Handle, { type: 'target', position: Position.Left,  id: 'left',  style: hs }),
+    React.createElement(Handle, { type: 'target', position: Position.Top,   id: 'top',   style: hs }),
     React.createElement(EditableLabel, {
       value: data.name || 'Flow', placeholder: 'Flow', onCommit: data.onRename,
       // maxWidth keeps long names wrapping *inside* the circle instead of
@@ -46,7 +46,7 @@ export default function FlowNode({ data, selected }) {
       const points = vals.map((v, i) => `${(i / (vals.length - 1)) * 36},${((mx - v) / range) * 10 + 1}`).join(' ');
       return React.createElement('polyline', { points, fill: 'none', stroke: d.sdFlow.border, strokeWidth: 1.5 });
     })()),
-    React.createElement(Handle, { type: 'source', position: Position.Right, style: hs }),
-    React.createElement(Handle, { type: 'source', position: Position.Bottom, style: hs }),
+    React.createElement(Handle, { type: 'source', position: Position.Right,  id: 'right',  style: hs }),
+    React.createElement(Handle, { type: 'source', position: Position.Bottom, id: 'bottom', style: hs }),
   );
 }
