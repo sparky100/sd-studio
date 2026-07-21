@@ -31,7 +31,14 @@ export default function FlowNode({ data, selected }) {
     typeof data.scrubValue === 'number' && React.createElement('div', {
       style: { display: 'flex', alignItems: 'center', gap: '3px', lineHeight: 1 },
     },
-      React.createElement('span', { style: { fontSize: '8px', fontWeight: 700, color: d.sdFlow.text } }, Math.round(data.scrubValue)),
+      React.createElement('span', { style: { fontSize: '8px', fontWeight: 700, color: d.sdFlow.text } }, (() => {
+        const rate = Math.abs(data.scrubValue);
+        const min = data.scrubMin, max = data.scrubMax;
+        const maxAbs = (min !== undefined && max !== undefined) ? Math.max(Math.abs(min), Math.abs(max)) : 1;
+        const norm = Math.min(1, rate / (maxAbs || 1));
+        const pw = Math.round((1 + norm * 13) * 10) / 10;
+        return `${Math.round(data.scrubValue)} (${pw}px)`;
+      })()),
     ),
     data.scrubHistory && data.scrubHistory.length >= 5 && React.createElement('svg', {
       width: 36, height: 12, viewBox: '0 0 36 12', style: { marginTop: '1px', display: 'block' },
