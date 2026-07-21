@@ -48,7 +48,6 @@ function autoPosition(kind, index) {
 
 export function buildGraphFromModel(model) {
   const gn = model.graph?.nodes || {};
-  const savedHandles = model.graph?.edgeHandles || {};
   const nodes = [], edges = [];
 
   (model.stocks || []).forEach((s, i) => nodes.push({ id: s.id, type: 'stock', position: gn[s.id] || autoPosition('stock', i), data: { ...s } }));
@@ -64,14 +63,8 @@ export function buildGraphFromModel(model) {
       def = { x: (sp.x + dp.x) / 2, y: (sp.y + dp.y) / 2 - 60 };
     } else { def = autoPosition('flow', i); }
     nodes.push({ id: f.id, type: 'flow', position: gn[f.id] || def, data: { ...f } });
-    if (f.sourceStockId) {
-      const sh = savedHandles[`src-${f.id}`] || {};
-      edges.push({ id: `e-${f.sourceStockId}-${f.id}`, source: f.sourceStockId, target: f.id, sourceHandle: sh.sourceHandle || 'right', targetHandle: sh.targetHandle || 'left', reconnectable: true, style: { stroke: '#ff4444', strokeWidth: 3 } });
-    }
-    if (f.destStockId) {
-      const sh = savedHandles[`dst-${f.id}`] || {};
-      edges.push({ id: `e-${f.id}-${f.destStockId}`, source: f.id, target: f.destStockId, sourceHandle: sh.sourceHandle || 'right', targetHandle: sh.targetHandle || 'left', reconnectable: true, style: { stroke: '#ff4444', strokeWidth: 3 } });
-    }
+    if (f.sourceStockId) edges.push({ id: `e-${f.sourceStockId}-${f.id}`, source: f.sourceStockId, target: f.id, sourceHandle: 'right', targetHandle: 'left' });
+    if (f.destStockId)   edges.push({ id: `e-${f.id}-${f.destStockId}`, source: f.id, target: f.destStockId, sourceHandle: 'right', targetHandle: 'left' });
   });
 
   (model.auxiliaries    || []).forEach((a, i)  => nodes.push({ id: a.id,  type: 'auxiliary',     position: gn[a.id]  || autoPosition('auxiliary',    i), data: { ...a }  }));
@@ -79,10 +72,7 @@ export function buildGraphFromModel(model) {
   (model.tableFunctions || []).forEach((tf, i) => nodes.push({ id: tf.id, type: 'tableFunction', position: gn[tf.id] || autoPosition('tableFunction', i), data: { ...tf } }));
   (model.annotations    || []).forEach((an, i) => nodes.push({ id: an.id, type: 'annotation',    position: gn[an.id] || autoPosition('annotation',   i), data: { ...an } }));
 
-  (model.causalLinks || []).forEach(l => {
-    const sh = savedHandles[l.id] || {};
-    edges.push({ id: l.id, source: l.fromId, target: l.toId, sourceHandle: sh.sourceHandle, targetHandle: sh.targetHandle, type: 'causalLink', reconnectable: true, data: { polarity: l.polarity, onTogglePolarity: null } });
-  });
+  (model.causalLinks || []).forEach(l => edges.push({ id: l.id, source: l.fromId, target: l.toId, type: 'causalLink', reconnectable: true, data: { polarity: l.polarity, onTogglePolarity: null } }));
 
   return { nodes, edges };
 }
@@ -316,7 +306,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     onChange(u);
   }, [model, onChange]);
 
-  const onConnect = useCallback(({ source, target, sourceHandle, targetHandle }) => {
+  const onConnect = useCallback(({ source, target }) => {
     // A self-loop causal link (dragged from a node's own handle back onto
     // itself) degenerates to a zero-length dot under floating-edge routing
     // (CausalLinkEdge.jsx) since both ends resolve to the same node center.
@@ -325,15 +315,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     const isDest  = (model.stocks || []).find(s => s.id === target);
     const isSrc   = (model.stocks || []).find(s => s.id === source);
     const isFlowT = (model.flows  || []).find(f => f.id === target);
-    let updated = { ...model };
-    let handleKey;
-    if      (isFlow && isDest)  { handleKey = `dst-${source}`; updated = { ...updated, flows: (model.flows || []).map(f => f.id === source ? { ...f, destStockId: target } : f) }; }
-    else if (isSrc  && isFlowT) { handleKey = `src-${target}`; updated = { ...updated, flows: (model.flows || []).map(f => f.id === target ? { ...f, sourceStockId: source } : f) }; }
-    else { const linkId = uid('cl'); handleKey = linkId; updated = { ...updated, causalLinks: [...(model.causalLinks || []), { id: linkId, fromId: source, toId: target, polarity: '+' }] }; }
-    if (sourceHandle || targetHandle) {
-      updated = { ...updated, graph: { ...(updated.graph || {}), edgeHandles: { ...(updated.graph?.edgeHandles || {}), [handleKey]: { sourceHandle, targetHandle } } } };
-    }
-    onChange(updated);
+    if      (isFlow && isDest)  onChange({ ...model, flows: (model.flows || []).map(f => f.id === source ? { ...f, destStockId:   target } : f) });
+    else if (isSrc  && isFlowT) onChange({ ...model, flows: (model.flows || []).map(f => f.id === target ? { ...f, sourceStockId: source } : f) });
+    else onChange({ ...model, causalLinks: [...(model.causalLinks || []), { id: uid('cl'), fromId: source, toId: target, polarity: '+' }] });
   }, [model, onChange]);
 
   function togglePolarity(linkId, newPolarity) {
@@ -394,31 +378,11 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     setNodeMenu({ x: event.clientX, y: event.clientY, nodeId: node.id, nodeType: getNodeType(node.id) });
   }
 
-  const onReconnect = useCallback(({ edge, source, target, sourceHandle, targetHandle }) => {
+  const onReconnect = useCallback(({ edge, source, target }) => {
     const link = (model.causalLinks || []).find(l => l.id === edge.id);
-    let updated = { ...model };
-    let handleKey;
     if (link) {
-      handleKey = edge.id;
-      updated = { ...updated, causalLinks: (model.causalLinks || []).map(l => l.id === edge.id ? { ...l, fromId: source, toId: target } : l) };
-    } else {
-      // Stock-flow pipe reconnect — determine direction from source/target types
-      const srcIsStock = (model.stocks || []).find(s => s.id === source);
-      const tgtIsFlow  = (model.flows  || []).find(f => f.id === target);
-      const srcIsFlow  = (model.flows  || []).find(f => f.id === source);
-      const tgtIsStock = (model.stocks || []).find(s => s.id === target);
-      if (srcIsStock && tgtIsFlow) {
-        handleKey = `src-${target}`;
-        updated = { ...updated, flows: (model.flows || []).map(f => f.id === target ? { ...f, sourceStockId: source } : f) };
-      } else if (srcIsFlow && tgtIsStock) {
-        handleKey = `dst-${source}`;
-        updated = { ...updated, flows: (model.flows || []).map(f => f.id === source ? { ...f, destStockId: target } : f) };
-      }
+      onChange({ ...model, causalLinks: (model.causalLinks || []).map(l => l.id === edge.id ? { ...l, fromId: source, toId: target } : l) });
     }
-    if (handleKey && (sourceHandle || targetHandle)) {
-      updated = { ...updated, graph: { ...(updated.graph || {}), edgeHandles: { ...(updated.graph?.edgeHandles || {}), [handleKey]: { sourceHandle, targetHandle } } } };
-    }
-    onChange(updated);
   }, [model, onChange]);
 
   function onDragOver(event) {
