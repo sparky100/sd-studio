@@ -236,7 +236,7 @@ export default function HistoryPanel({ modelId, model }) {
     );
   }
 
-  return React.createElement('div', { style: { padding: t.space.lg, maxWidth: '1200px', margin: '0 auto' } },
+  return React.createElement('div', { style: { padding: t.space.lg, maxWidth: '1600px', margin: '0 auto' } },
     React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: t.space.md } },
       React.createElement('h3', { style: { margin: 0, fontSize: t.fontSize.lg, color: d.text } }, `Run History (${runs.length})`),
       selectedIds.size > 0 && React.createElement('button', {
