@@ -129,7 +129,7 @@ function LiveParameterSliders({ model, onRunWithOverrides }) {
   );
 }
 
-export default function ExecutePanel({ model, validationErrors = [], userId, onResult, simulationResult }) {
+export default function ExecutePanel({ model, validationErrors = [], userId, onResult, simulationResult, onChange }) {
   const { C: d } = useTheme();
   const { run, cancel, status, result, error } = useSimulation();
   const [resolvedSeed, setResolvedSeed] = useState(null);
