@@ -422,21 +422,19 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       ? { ...e, data: { ...e.data, onTogglePolarity: togglePolarity } }
       : e);
 
-  // React Flow v12 ignores `edges` prop changes after mount — dynamic edge
-  // styles must go through setEdges to be picked up by the internal state.
-  useEffect(() => {
-    if (!simulationResult) return;
-    setEdges(prev => prev.map(e => {
-      if (e.type === 'causalLink') return e;
-      const flow = (model.flows || []).find(f => f.id === e.source || f.id === e.target);
-      if (!flow || typeof scrubValues[flow.id] !== 'number') return e;
-      const rate = Math.abs(scrubValues[flow.id]);
-      const range = globalRange[flow.id];
-      const maxAbs = range ? Math.max(Math.abs(range.min || 0), Math.abs(range.max || 0)) : 1;
-      const normalized = Math.min(1, rate / (maxAbs || 1));
-      return { ...e, style: { stroke: '#3D5166', strokeWidth: 1.5 + normalized * 6.5 } };
-    }));
-  }, [scrubValues, globalRange, simulationResult]);
+  // Dynamic pipe edge stroke width based on current scrub flow rate.
+  // Applied in-edges so React Flow receives updated styles each render
+  // via the edges prop (it does respect prop changes for style fields).
+  const styledEdges = edgesWithH.map(e => {
+    if (e.type === 'causalLink') return e;
+    const flow = (model.flows || []).find(f => f.id === e.source || f.id === e.target);
+    if (!flow || typeof scrubValues[flow.id] !== 'number') return e;
+    const rate = Math.abs(scrubValues[flow.id]);
+    const range = globalRange[flow.id];
+    const maxAbs = range ? Math.max(Math.abs(range.min || 0), Math.abs(range.max || 0)) : 1;
+    const normalized = Math.min(1, rate / (maxAbs || 1));
+    return { ...e, style: { stroke: '#3D5166', strokeWidth: 1 + normalized * 13 } };
+  });
   const causalLinkCount = edges.filter(e => e.type === 'causalLink').length;
   const styledNodes = nodes
     .filter(n => focusNodeId || visibleNodeIds.has(n.id))
@@ -542,7 +540,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       ),
 
       React.createElement(ReactFlow, {
-        nodes: styledNodes, edges: edgesWithH,
+        nodes: styledNodes, edges: styledEdges,
         nodeTypes: NODE_TYPES, edgeTypes: EDGE_TYPES,
         onNodesChange, onEdgesChange, onConnect,
         onNodeClick, onPaneClick, onNodeDragStop, onNodesDelete,
