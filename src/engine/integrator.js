@@ -248,7 +248,7 @@ export function runModel(model, config) {
   }
 
   // ── Determine which variables to output ──────────────────────────────────────
-  const outputSet = new Set(outputVariables.length > 0 ? outputVariables : [...stocks, ...flows, ...auxiliaries].map(v => v.id));
+  const outputSet = new Set([...stocks, ...flows, ...auxiliaries].map(v => v.id));
   const idToName = {};
   for (const s of stocks) idToName[s.id] = s.name;
   for (const f of flows) idToName[f.id] = f.name;

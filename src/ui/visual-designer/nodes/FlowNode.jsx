@@ -28,10 +28,11 @@ export default function FlowNode({ data, selected }) {
       // overflow, silently swallowing the first/last few characters.
       style: { fontSize: '9px', textAlign: 'center', color: d.sdFlow.text, fontWeight: 600, lineHeight: 1.15, cursor: 'text', maxWidth: '48px', wordBreak: 'break-word', overflowWrap: 'break-word' },
     }),
-    typeof data.scrubValue === 'number' && React.createElement('div', {
+    React.createElement('div', {
       style: { display: 'flex', alignItems: 'center', gap: '3px', lineHeight: 1 },
     },
-      React.createElement('span', { style: { fontSize: '8px', fontWeight: 700, color: d.sdFlow.text } }, Math.round(data.scrubValue)),
+      React.createElement('span', { style: { fontSize: '8px', fontWeight: 700, color: d.sdFlow.text } },
+        typeof data.scrubValue === 'number' ? Math.round(data.scrubValue) : '—'),
     ),
     data.scrubHistory && data.scrubHistory.length >= 5 && React.createElement('svg', {
       width: 36, height: 12, viewBox: '0 0 36 12', style: { marginTop: '1px', display: 'block' },
