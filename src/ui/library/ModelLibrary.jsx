@@ -176,6 +176,7 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
   const [importError, setImportError] = useState('');
   const [importingXmile, setImportingXmile] = useState(false);
   const xmileInputRef = useRef(null);
+  const nameInputRef = useRef(null);
 
   async function load() {
     setLoading(true);
@@ -235,7 +236,11 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
 
   async function handleCreate(e) {
     e.preventDefault();
-    if (!newName.trim()) return;
+    if (!newName.trim()) {
+      setImportError('Model name is required.');
+      nameInputRef.current?.focus();
+      return;
+    }
     setCreating(true);
     const authoringMode = pendingModelJson ? 'visual' : startWith;
     const modelJsonToCreate = pendingModelJson
@@ -421,7 +426,7 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
               React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
                 React.createElement('div', null,
                   React.createElement('label', { style: { fontSize: 10, fontWeight: 700, color: d.textMuted, letterSpacing: 1, marginBottom: 4 } }, 'NAME *'),
-                  React.createElement('input', { type: 'text', value: newName, onChange: e => setNewName(e.target.value), placeholder: 'e.g. SIR Epidemic Model', required: true, autoFocus: true, style: inputStyle }),
+                  React.createElement('input', { ref: nameInputRef, type: 'text', value: newName, onChange: e => { setNewName(e.target.value); if (importError) setImportError(''); }, placeholder: 'e.g. SIR Epidemic Model', required: true, autoFocus: true, style: inputStyle }),
                 ),
                 React.createElement('div', null,
                   React.createElement('label', { style: { fontSize: 10, fontWeight: 700, color: d.textMuted, letterSpacing: 1, marginBottom: 4 } }, 'DESCRIPTION'),
@@ -497,7 +502,7 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
 
               React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 10 } },
                 React.createElement('button', { type: 'button', onClick: () => setShowCreate(false), style: btnStyle }, 'Cancel'),
-                React.createElement('button', { type: 'submit', disabled: creating || !newName.trim(), style: { ...primaryBtn, opacity: creating || !newName.trim() ? 0.5 : 1 } }, creating ? 'Creating…' : 'Create'),
+                React.createElement('button', { type: 'submit', disabled: creating, style: { ...primaryBtn, opacity: creating ? 0.5 : 1 } }, creating ? 'Creating…' : 'Create'),
               ),
             ),
       ),
