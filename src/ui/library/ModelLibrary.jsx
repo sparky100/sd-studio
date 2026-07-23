@@ -479,7 +479,16 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
 
                 // Import options
                 React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 } },
-                  React.createElement('label', { style: { ...optBtn, alignItems: 'center' } },
+                  React.createElement('label', {
+                    style: { ...optBtn, alignItems: 'center' },
+                    onClick: (e) => {
+                      if (!newName.trim()) {
+                        e.preventDefault();
+                        setImportError('Model name is required.');
+                        nameInputRef.current?.focus();
+                      }
+                    },
+                  },
                     React.createElement('span', { style: { fontSize: '16px', flexShrink: 0 } }, '📄'),
                     React.createElement('div', null,
                       React.createElement('div', { style: { fontSize: 12, fontWeight: 700, color: d.text } }, 'Import a file'),
@@ -487,7 +496,18 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
                     ),
                     React.createElement('input', { type: 'file', accept: '.json', onChange: handleFileImport, style: { display: 'none' } }),
                   ),
-                  React.createElement('button', { type: 'button', onClick: () => setCreateMode('paste'), style: { ...optBtn, alignItems: 'center' } },
+                  React.createElement('button', {
+                    type: 'button',
+                    onClick: () => {
+                      if (!newName.trim()) {
+                        setImportError('Model name is required.');
+                        nameInputRef.current?.focus();
+                        return;
+                      }
+                      setCreateMode('paste');
+                    },
+                    style: { ...optBtn, alignItems: 'center' },
+                  },
                     React.createElement('span', { style: { fontSize: '16px', flexShrink: 0 } }, '📋'),
                     React.createElement('div', null,
                       React.createElement('div', { style: { fontSize: 12, fontWeight: 700, color: d.text } }, 'Paste model'),
