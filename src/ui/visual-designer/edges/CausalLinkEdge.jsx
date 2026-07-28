@@ -41,6 +41,14 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
     if (data?.onTogglePolarity) data.onTogglePolarity(id, polarity === '+' ? '-' : '+');
   }
 
+  // Opens the edit popover (VisualDesigner.jsx) — an alternative to the
+  // node/pane right-click context menu for editing a link's polarity or
+  // deleting it, reachable by clicking anywhere along the curve.
+  function openEditor(e) {
+    e.stopPropagation();
+    if (data?.onOpenEditor) data.onOpenEditor(id, e.clientX, e.clientY);
+  }
+
   const badgeColor = polarity === '+' ? d.success : d.danger;
 
   return (
@@ -50,6 +58,15 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
         d={edgePath}
         style={{ stroke: d.borderLight, strokeWidth: 1.5, fill: 'none', ...style }}
         markerEnd={markerEnd}
+      />
+      {/* Wider, invisible hit-target so clicking anywhere near the curve (not
+          just the 18px polarity badge) opens the edit popover — the visible
+          stroke above is only 1.5px, too thin to reliably click. */}
+      <path
+        d={edgePath}
+        className="nodrag nopan"
+        style={{ stroke: 'transparent', strokeWidth: 14, fill: 'none', cursor: 'pointer' }}
+        onClick={openEditor}
       />
       <EdgeLabelRenderer>
         <div

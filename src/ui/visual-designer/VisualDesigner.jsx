@@ -7,6 +7,7 @@ import ConstantNode from './nodes/ConstantNode.jsx';
 import TableFunctionNode from './nodes/TableFunctionNode.jsx';
 import AnnotationNode from './nodes/AnnotationNode.jsx';
 import CausalLinkEdge from './edges/CausalLinkEdge.jsx';
+import CausalLinkEditPopover from './edges/CausalLinkEditPopover.jsx';
 import InspectorPanel from './InspectorPanel.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import VariableExplorer from './VariableExplorer.jsx';
@@ -162,6 +163,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const [rfInstance, setRfInstance] = useState(null);
   const [paneMenu, setPaneMenu] = useState(null); // { x, y, flowPos }
   const [nodeMenu, setNodeMenu] = useState(null); // { x, y, nodeId, nodeType }
+  const [edgeMenu, setEdgeMenu] = useState(null); // { x, y, edgeId } — causal-link edit popover
   // Multi-selection (Shift-drag box or Ctrl/Cmd-click, both built into React
   // Flow) — only ids are kept here; the live node objects (position,
   // measured size) are re-derived from `nodes` every render below, so the
@@ -265,7 +267,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   }
 
   const onNodeClick    = useCallback((_, node) => { setSelectedId(node.id); setSelectedType(getNodeType(node.id)); }, [model]);
-  const onPaneClick    = useCallback(() => { deselect(); setPaneMenu(null); setNodeMenu(null); setSelectedNodeIds(new Set()); }, []);
+  const onPaneClick    = useCallback(() => { deselect(); setPaneMenu(null); setNodeMenu(null); setEdgeMenu(null); setSelectedNodeIds(new Set()); }, []);
   const onSelectionChange = useCallback(({ nodes: selNodes }) => {
     setSelectedNodeIds(new Set(selNodes.map(n => n.id)));
   }, []);
@@ -331,6 +333,19 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     onChange({ ...model, causalLinks: (model.causalLinks || []).map(l => l.id === linkId ? { ...l, polarity: newPolarity } : l) });
   }
 
+  function deleteCausalLink(linkId) {
+    onChange({ ...model, causalLinks: (model.causalLinks || []).filter(l => l.id !== linkId) });
+  }
+
+  // Opens the click-the-edge popover (CausalLinkEditPopover) — reuses the
+  // same togglePolarity/deleteCausalLink logic as the polarity badge and
+  // the node/pane context menu, just from a third entry point.
+  function openEdgeEditor(edgeId, clientX, clientY) {
+    setPaneMenu(null);
+    setNodeMenu(null);
+    setEdgeMenu({ x: clientX, y: clientY, edgeId });
+  }
+
   // ── Add from palette / context menu ───────────────────────────────────────
   function addNode(kind, posOverride) {
     const listKey = LIST_KEY[kind];
@@ -389,12 +404,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     event.preventDefault();
     const flowPos = rfInstance ? rfInstance.screenToFlowPosition({ x: event.clientX, y: event.clientY }) : { x: 100, y: 100 };
     setNodeMenu(null);
+    setEdgeMenu(null);
     setPaneMenu({ x: event.clientX, y: event.clientY, flowPos });
   }
 
   function onNodeContextMenu(event, node) {
     event.preventDefault();
     setPaneMenu(null);
+    setEdgeMenu(null);
     setNodeMenu({ x: event.clientX, y: event.clientY, nodeId: node.id, nodeType: getNodeType(node.id) });
   }
 
@@ -442,7 +459,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     .filter(e => !focusNodeId || focusNeighbors?.has(e.source) && focusNeighbors?.has(e.target))
     .filter(e => focusNodeId || (visibleNodeIds.has(e.source) && visibleNodeIds.has(e.target)))
     .map(e => e.type === 'causalLink'
-      ? { ...e, data: { ...e.data, onTogglePolarity: togglePolarity } }
+      ? { ...e, data: { ...e.data, onTogglePolarity: togglePolarity, onOpenEditor: readOnly ? null : openEdgeEditor } }
       : e);
 
   // Dynamic pipe edge stroke width based on current scrub flow rate.
@@ -584,6 +601,19 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             ]}
           />
         )}
+
+        {!readOnly && edgeMenu && (() => {
+          const link = (model.causalLinks || []).find(l => l.id === edgeMenu.edgeId);
+          if (!link) return null;
+          return (
+            <CausalLinkEditPopover
+              x={edgeMenu.x} y={edgeMenu.y} polarity={link.polarity || '+'}
+              onSetPolarity={p => togglePolarity(edgeMenu.edgeId, p)}
+              onDelete={() => { deleteCausalLink(edgeMenu.edgeId); setEdgeMenu(null); }}
+              onClose={() => setEdgeMenu(null)}
+            />
+          );
+        })()}
 
         {/* Inspector collapse/expand tab — hidden in read-only mode, aligned to top-right */}
         {!readOnly && !isMobile && (
