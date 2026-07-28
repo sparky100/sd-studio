@@ -10,6 +10,9 @@ import CausalLinkEdge from './edges/CausalLinkEdge.jsx';
 import InspectorPanel from './InspectorPanel.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import VariableExplorer from './VariableExplorer.jsx';
+import NodePalette, { paletteItems } from './panels/NodePalette.jsx';
+import LoopsPanel from './panels/LoopsPanel.jsx';
+import SectorFilterPanel from './panels/SectorFilterPanel.jsx';
 import { detectLoops } from '../../engine/loops.js';
 import { computeAutoLayout } from './autoLayout.js';
 import t from '../shared/tokens.js';
@@ -27,19 +30,6 @@ const NODE_TYPES = {
 const EDGE_TYPES = { causalLink: CausalLinkEdge };
 
 const LIST_KEY = { stock: 'stocks', flow: 'flows', auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions', annotation: 'annotations' };
-
-// A function (not a module-scope constant) because sd* node colors are
-// theme-dependent — see docs/decisions and ThemeContext.jsx's sdNodeColors.
-function paletteItems(d) {
-  return [
-    { kind: 'stock',         label: 'Add Stock',      icon: '▭',  color: d.sdStock.border },
-    { kind: 'flow',          label: 'Add Flow',       icon: '▶',  color: d.sdFlow.border },
-    { kind: 'auxiliary',     label: 'Add Auxiliary',  icon: '◯',  color: d.sdAux.border },
-    { kind: 'constant',      label: 'Add Constant',   icon: '⊙',  color: d.sdConstant.border },
-    { kind: 'tableFunction', label: 'Add Table',      icon: '📈', color: d.sdTable.border },
-    { kind: 'annotation',    label: 'Add Note',       icon: '📝', color: t.warning },
-  ];
-}
 
 function autoPosition(kind, index) {
   const p = { stock: { y: 220, xBase: 100, xStep: 220 }, flow: { y: 220, xBase: 220, xStep: 220 }, auxiliary: { y: 420, xBase: 100, xStep: 180 }, constant: { y: 560, xBase: 100, xStep: 180 }, tableFunction: { y: 420, xBase: 300, xStep: 180 }, annotation: { y: 40, xBase: 100, xStep: 200 } }[kind] || { y: 300, xBase: 100, xStep: 180 };
@@ -135,31 +125,6 @@ function structureKey(model) {
 
 let _idCounter = 0;
 function uid(prefix) { return `${prefix}_${Date.now()}_${_idCounter++}`; }
-
-// ── Floating node-palette button ──────────────────────────────────────────────
-function PaletteBtn({ label, icon, color, onClick, kind }) {
-  const [hov, setHov] = useState(false);
-  return (
-    <button
-      draggable
-      onClick={onClick}
-      onMouseEnter={() => setHov(true)}
-      onMouseLeave={() => setHov(false)}
-      onDragStart={e => { e.dataTransfer.setData('text/plain', kind); e.dataTransfer.effectAllowed = 'copy'; }}
-      title={label}
-      aria-label={label}
-      style={{
-        width: '44px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center',
-        background: hov ? color + '30' : color + '12',
-        border: `2px solid ${hov ? color : color + '35'}`,
-        borderRadius: t.radius.md,
-        color, fontSize: '16px', fontWeight: t.fontWeight.semibold,
-        cursor: 'grab', transition: 'all 0.12s',
-        pointerEvents: 'auto',
-      }}
-    >{icon}</button>
-  );
-}
 
 // Small pill/tab button that collapses/expands a floating panel — kept
 // separate from the panel content so it stays visible (and tappable) in
@@ -474,83 +439,31 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           />
         )}
 
+        {/* Floating node-add palette — hidden in read-only mode / on phones
+            (VariableExplorer's own per-section "+" buttons cover mobile). */}
+        {!readOnly && !isMobile && (
+          <NodePalette items={items} open={paletteOpen} onToggleOpen={() => setPaletteOpen(o => !o)} onAdd={addNode} />
+        )}
+
         {/* Floating loop/causal-link overlay — hidden in read-only mode (Run
             Diagram view). Auto-synced causal links can pile up fast on a model
             with more than a few cross-referencing equations, so this checkbox
             is the escape hatch: switch the whole overlay off to read the
             physical stock-flow structure clearly. */}
-        {!readOnly && (allLoops.length > 0 || causalLinkCount > 0) && (
-          <div
-            style={{
-              position: 'absolute', top: '12px', right: '12px', zIndex: 10, maxWidth: '200px',
-              background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
-              padding: t.space.sm, boxShadow: t.shadow.md,
-            }}
-          >
-            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', marginBottom: allLoops.length > 0 ? t.space.xs : 0 }}>
-              <input type="checkbox" checked={showCausalLinks} onChange={e => setShowCausalLinks(e.target.checked)} />
-              <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, letterSpacing: '0.06em', textTransform: 'uppercase' }}>
-                {`Causal links (${causalLinkCount})`}
-              </span>
-            </label>
-            {showCausalLinks && causalLinkCount > 0 && (
-              <div style={{ fontSize: '10px', color: d.textMuted, lineHeight: 1.4, marginBottom: t.space.xs }}>
-                Tap a link's <span style={{ color: d.success, fontWeight: t.fontWeight.bold }}>+</span>/<span style={{ color: d.danger, fontWeight: t.fontWeight.bold }}>−</span> badge to say whether it increases or decreases the target.
-              </div>
-            )}
-            {showCausalLinks && allLoops.length > 0 && (
-              <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, margin: `${t.space.xs} 0`, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Loops</div>
-            )}
-            {(showCausalLinks ? allLoops : []).map(loop => (
-              <div
-                key={loop.id}
-                onMouseEnter={() => setHoveredLoopId(loop.id)}
-                onMouseLeave={() => setHoveredLoopId(null)}
-                style={{
-                  padding: '3px 8px', borderRadius: t.radius.sm, cursor: 'default', marginBottom: '2px',
-                  background: loop.type === 'R' ? d.success + '22' : d.warning + '22',
-                  color: loop.type === 'R' ? d.success : d.warning,
-                  border: `1px solid ${loop.type === 'R' ? d.success : d.warning}44`,
-                  fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.xs,
-                }}
-              >{loop.label + (loop.type === 'R' ? ' (R)' : ' (B)')}</div>
-            ))}
-          </div>
+        {!readOnly && (
+          <LoopsPanel
+            allLoops={allLoops} causalLinkCount={causalLinkCount}
+            showCausalLinks={showCausalLinks} onToggleShowCausalLinks={setShowCausalLinks}
+            onHoverLoop={setHoveredLoopId}
+          />
         )}
 
         {/* Floating sector filter — hidden in read-only mode */}
-        {!readOnly && sectors.length > 0 && (
-          <div
-            style={{
-              position: 'absolute', top: (allLoops.length > 0 || causalLinkCount > 0) ? '162px' : '12px', right: '12px', zIndex: 10, maxWidth: '200px',
-              background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
-              padding: t.space.sm, boxShadow: t.shadow.md,
-            }}
-          >
-            <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, marginBottom: t.space.xs, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Sectors</div>
-            {sectors.map(sec => (
-              <div
-                key={sec.id}
-                onClick={() => setActiveSectorId(id => id === sec.id ? null : sec.id)}
-                style={{
-                  display: 'flex', alignItems: 'center', gap: '6px',
-                  padding: '3px 8px', borderRadius: t.radius.sm, cursor: 'pointer', marginBottom: '2px',
-                  background: activeSectorId === sec.id ? sec.color + '33' : 'transparent',
-                  border: `1px solid ${activeSectorId === sec.id ? sec.color : 'transparent'}`,
-                  fontSize: t.fontSize.xs, color: d.text,
-                }}
-              >
-                <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: sec.color, flexShrink: 0 }} />
-                {sec.name}
-              </div>
-            ))}
-            {activeSectorId && (
-              <button
-                onClick={() => setActiveSectorId(null)}
-                style={{ marginTop: '4px', width: '100%', padding: '3px 6px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.xs, cursor: 'pointer' }}
-              >Clear filter</button>
-            )}
-          </div>
+        {!readOnly && (
+          <SectorFilterPanel
+            sectors={sectors} activeSectorId={activeSectorId} onSelectSector={setActiveSectorId}
+            offsetTop={(allLoops.length > 0 || causalLinkCount > 0) ? '162px' : '12px'}
+          />
         )}
 
         <ReactFlow
@@ -578,7 +491,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         </ReactFlow>
         {nodes.length === 0 && (
           <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', color: d.textMuted, fontSize: t.fontSize.sm, textAlign: 'center', padding: t.space.lg }}>
-            {paletteOpen ? 'Tap a button in the Node Palette to add variables, or use Define' : 'Open the Node Palette (top-left) to add variables, or use Define'}
+            {paletteOpen ? 'Tap a button in the Node Palette to add variables, or use Define' : 'Open the Node Palette (top of canvas) to add variables, or use Define'}
           </div>
         )}
 
