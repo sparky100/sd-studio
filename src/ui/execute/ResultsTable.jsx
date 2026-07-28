@@ -1,4 +1,3 @@
-import React from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { buildResultsCsv, expandOutputColumns } from '../../reports/csvExport.js';
@@ -31,32 +30,36 @@ export default function ResultsTable({ result, model }) {
     downloadText(csv, `${safeName}_results.csv`, 'text/csv');
   }
 
-  return React.createElement('div', null,
-    React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', marginBottom: t.space.sm } },
-      React.createElement('button', {
-        onClick: handleDownload,
-        style: { padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text },
-      }, '⬇ Download CSV'),
-    ),
-    React.createElement('div', { style: { overflow: 'auto', maxHeight: '360px', border: `1px solid ${d.border}`, borderRadius: t.radius.md } },
-      React.createElement('table', { style: { borderCollapse: 'collapse', width: '100%', fontSize: t.fontSize.xs } },
-        React.createElement('thead', null,
-          React.createElement('tr', null,
-            React.createElement('th', { style: thStyle }, 'Time'),
-            ...columns.map((c, i) => React.createElement('th', { key: `${c.id}::${c.element ?? ''}::${i}`, style: thStyle }, c.label)),
-          ),
-        ),
-        React.createElement('tbody', null,
-          ...result.timeAxis.map((time, i) => React.createElement('tr', { key: i },
-            React.createElement('td', { style: tdStyle }, Math.round(time * 1000) / 1000),
-            ...columns.map((c, ci) => {
-              const raw = result.timeSeries[c.id][i];
-              const v = c.element !== null ? raw?.[c.element] : raw;
-              return React.createElement('td', { key: `${c.id}::${c.element ?? ''}::${ci}`, style: tdStyle }, typeof v === 'number' ? Math.round(v * 10) / 10 : '');
-            }),
-          )),
-        ),
-      ),
-    ),
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: t.space.sm }}>
+        <button
+          onClick={handleDownload}
+          style={{ padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
+        >⬇ Download CSV</button>
+      </div>
+      <div style={{ overflow: 'auto', maxHeight: '360px', border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
+        <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: t.fontSize.xs }}>
+          <thead>
+            <tr>
+              <th style={thStyle}>Time</th>
+              {columns.map((c, i) => <th key={`${c.id}::${c.element ?? ''}::${i}`} style={thStyle}>{c.label}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {result.timeAxis.map((time, i) => (
+              <tr key={i}>
+                <td style={tdStyle}>{Math.round(time * 1000) / 1000}</td>
+                {columns.map((c, ci) => {
+                  const raw = result.timeSeries[c.id][i];
+                  const v = c.element !== null ? raw?.[c.element] : raw;
+                  return <td key={`${c.id}::${c.element ?? ''}::${ci}`} style={tdStyle}>{typeof v === 'number' ? Math.round(v * 10) / 10 : ''}</td>;
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }

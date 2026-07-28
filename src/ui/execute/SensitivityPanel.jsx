@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { useBatchSimulation } from './useBatchSimulation.js';
 import { applyOverrides, listOverridableVariables } from '../../engine/applyOverrides.js';
@@ -96,100 +96,114 @@ export default function SensitivityPanel({ model, onResults }) {
   }, [status]);
 
   if (overridables.length === 0) {
-    return React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm, padding: t.space.lg } },
-      'No constants or stocks to sweep. Add a constant to the model first.');
+    return (
+      <p style={{ color: d.textMuted, fontSize: t.fontSize.sm, padding: t.space.lg }}>
+        No constants or stocks to sweep. Add a constant to the model first.
+      </p>
+    );
   }
 
   const chartData = status === 'complete' && results ? buildOverlayChartData(results, outputId) : [];
   const okResults = results ? results.filter(r => r.result) : [];
   const failedResults = results ? results.filter(r => r.error) : [];
 
-  return React.createElement('div', { style: { padding: t.space.lg, display: 'flex', justifyContent: 'center' } },
-    React.createElement('div', { style: { width: '100%', maxWidth: '900px' } },
-      React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: t.space.md, maxWidth: '760px', marginBottom: t.space.lg } },
-      React.createElement('div', null,
-        React.createElement('span', { style: { ...labelStyle, color: d.textMuted } }, 'Parameter'),
-        React.createElement('select', { value: paramId, onChange: e => { setParamId(e.target.value); setMin(''); setMax(''); }, style: selectStyle },
-          ...overridables.map(v => React.createElement('option', { key: v.id, value: v.id }, `${v.name} (${v.kind})`)),
-        ),
-      ),
-      React.createElement('div', null,
-        React.createElement('span', { style: { ...labelStyle, color: d.textMuted } }, 'Output to chart'),
-        React.createElement('select', { value: outputId, onChange: e => setOutputId(e.target.value), style: selectStyle },
-          ...outputs.map(v => React.createElement('option', { key: v.id, value: v.id }, `${v.name} (${v.kind})`)),
-        ),
-      ),
-      React.createElement('div', null,
-        React.createElement('span', { style: { ...labelStyle, color: d.textMuted } }, 'Min'),
-        React.createElement('input', { type: 'number', step: 'any', value: min, onChange: e => setMin(e.target.value), style: selectStyle }),
-      ),
-      React.createElement('div', null,
-        React.createElement('span', { style: { ...labelStyle, color: d.textMuted } }, 'Max'),
-        React.createElement('input', { type: 'number', step: 'any', value: max, onChange: e => setMax(e.target.value), style: selectStyle }),
-      ),
-      React.createElement('div', null,
-        React.createElement('span', { style: { ...labelStyle, color: d.textMuted } }, 'Steps'),
-        React.createElement('input', { type: 'number', min: 2, max: 10, value: steps, onChange: e => setSteps(e.target.value), style: selectStyle }),
-      ),
-    ),
+  return (
+    <div style={{ padding: t.space.lg, display: 'flex', justifyContent: 'center' }}>
+      <div style={{ width: '100%', maxWidth: '900px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: t.space.md, maxWidth: '760px', marginBottom: t.space.lg }}>
+          <div>
+            <span style={{ ...labelStyle, color: d.textMuted }}>Parameter</span>
+            <select value={paramId} onChange={e => { setParamId(e.target.value); setMin(''); setMax(''); }} style={selectStyle}>
+              {overridables.map(v => <option key={v.id} value={v.id}>{`${v.name} (${v.kind})`}</option>)}
+            </select>
+          </div>
+          <div>
+            <span style={{ ...labelStyle, color: d.textMuted }}>Output to chart</span>
+            <select value={outputId} onChange={e => setOutputId(e.target.value)} style={selectStyle}>
+              {outputs.map(v => <option key={v.id} value={v.id}>{`${v.name} (${v.kind})`}</option>)}
+            </select>
+          </div>
+          <div>
+            <span style={{ ...labelStyle, color: d.textMuted }}>Min</span>
+            <input type="number" step="any" value={min} onChange={e => setMin(e.target.value)} style={selectStyle} />
+          </div>
+          <div>
+            <span style={{ ...labelStyle, color: d.textMuted }}>Max</span>
+            <input type="number" step="any" value={max} onChange={e => setMax(e.target.value)} style={selectStyle} />
+          </div>
+          <div>
+            <span style={{ ...labelStyle, color: d.textMuted }}>Steps</span>
+            <input type="number" min={2} max={10} value={steps} onChange={e => setSteps(e.target.value)} style={selectStyle} />
+          </div>
+        </div>
 
-    React.createElement('button', {
-      onClick: handleRun,
-      disabled: status === 'running' || !outputId || min === '' || max === '',
-      style: {
-        padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md,
-        cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.base,
-        opacity: status === 'running' ? 0.6 : 1, marginBottom: t.space.lg,
-      },
-    }, status === 'running' ? `Running ${progress.done}/${progress.total}…` : '▶ Run Sensitivity Sweep'),
+        <button
+          onClick={handleRun}
+          disabled={status === 'running' || !outputId || min === '' || max === ''}
+          style={{
+            padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md,
+            cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.base,
+            opacity: status === 'running' ? 0.6 : 1, marginBottom: t.space.lg,
+          }}
+        >{status === 'running' ? `Running ${progress.done}/${progress.total}…` : '▶ Run Sensitivity Sweep'}</button>
 
-    status === 'error' && React.createElement('div', {
-      role: 'alert', style: { background: d.danger + '18', border: `1px solid ${d.danger}`, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.lg, fontSize: t.fontSize.sm, color: d.danger },
-    }, `Sensitivity run failed: ${error}`),
+        {status === 'error' && (
+          <div
+            role="alert"
+            style={{ background: d.danger + '18', border: `1px solid ${d.danger}`, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.lg, fontSize: t.fontSize.sm, color: d.danger }}
+          >{`Sensitivity run failed: ${error}`}</div>
+        )}
 
-    status === 'complete' && chartData.length > 0 && React.createElement('div', null,
-      React.createElement(ResponsiveContainer, { width: '100%', height: 320 },
-        React.createElement(LineChart, { data: chartData, margin: { top: 5, right: 20, bottom: 5, left: 0 } },
-          React.createElement(CartesianGrid, { strokeDasharray: '3 3', stroke: d.chartGrid }),
-          React.createElement(XAxis, { dataKey: 'time', stroke: d.textMuted, tick: { fontSize: 11, fill: d.textMuted } }),
-          React.createElement(YAxis, { stroke: d.textMuted, tick: { fontSize: 11, fill: d.textMuted } }),
-          React.createElement(Tooltip, { contentStyle: { fontSize: '12px', background: d.surfaceAlt, border: `1px solid ${d.border}`, color: d.text } }),
-          React.createElement(Legend, { wrapperStyle: { fontSize: '12px', color: d.textMuted } }),
-          ...okResults.map((r, i) => React.createElement(Line, {
-            key: r.label, type: 'monotone', dataKey: r.label,
-            stroke: t.chartColors[i % t.chartColors.length], strokeWidth: 2, dot: false,
-          })),
-        ),
-      ),
-      React.createElement('div', { style: { overflowX: 'auto', marginTop: t.space.lg } },
-        React.createElement('table', { style: { borderCollapse: 'collapse', fontSize: t.fontSize.xs, width: '100%' } },
-          React.createElement('thead', null,
-            React.createElement('tr', null,
-              React.createElement('th', { style: sensTh }, 'Run'),
-              React.createElement('th', { style: sensTh }, 'Final value'),
-              React.createElement('th', { style: sensTh }, 'Min'),
-              React.createElement('th', { style: sensTh }, 'Max'),
-            ),
-          ),
-          React.createElement('tbody', null,
-            ...okResults.map(r => {
-              const vals = r.result.timeSeries[outputId] || [];
-              const final = vals.at(-1);
-              const lo = vals.length ? Math.min(...vals) : null;
-              const hi = vals.length ? Math.max(...vals) : null;
-              return React.createElement('tr', { key: r.label },
-                React.createElement('td', { style: { ...sensTd, whiteSpace: 'nowrap' } }, r.label),
-                React.createElement('td', { style: sensTd }, typeof final === 'number' ? final.toFixed(4) : '—'),
-                React.createElement('td', { style: sensTd }, typeof lo === 'number' ? lo.toFixed(4) : '—'),
-                React.createElement('td', { style: sensTd }, typeof hi === 'number' ? hi.toFixed(4) : '—'),
-              );
-            }),
-          ),
-        ),
-      ),
-      failedResults.length > 0 && React.createElement('p', { style: { color: d.danger, fontSize: t.fontSize.xs, marginTop: t.space.sm } },
-        `${failedResults.length} run(s) failed validation: ${failedResults.map(r => r.label).join(', ')}`),
-      ),
-    ),
+        {status === 'complete' && chartData.length > 0 && (
+          <div>
+            <ResponsiveContainer width="100%" height={320}>
+              <LineChart data={chartData} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke={d.chartGrid} />
+                <XAxis dataKey="time" stroke={d.textMuted} tick={{ fontSize: 11, fill: d.textMuted }} />
+                <YAxis stroke={d.textMuted} tick={{ fontSize: 11, fill: d.textMuted }} />
+                <Tooltip contentStyle={{ fontSize: '12px', background: d.surfaceAlt, border: `1px solid ${d.border}`, color: d.text }} />
+                <Legend wrapperStyle={{ fontSize: '12px', color: d.textMuted }} />
+                {okResults.map((r, i) => (
+                  <Line key={r.label} type="monotone" dataKey={r.label} stroke={t.chartColors[i % t.chartColors.length]} strokeWidth={2} dot={false} />
+                ))}
+              </LineChart>
+            </ResponsiveContainer>
+            <div style={{ overflowX: 'auto', marginTop: t.space.lg }}>
+              <table style={{ borderCollapse: 'collapse', fontSize: t.fontSize.xs, width: '100%' }}>
+                <thead>
+                  <tr>
+                    <th style={sensTh}>Run</th>
+                    <th style={sensTh}>Final value</th>
+                    <th style={sensTh}>Min</th>
+                    <th style={sensTh}>Max</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {okResults.map(r => {
+                    const vals = r.result.timeSeries[outputId] || [];
+                    const final = vals.at(-1);
+                    const lo = vals.length ? Math.min(...vals) : null;
+                    const hi = vals.length ? Math.max(...vals) : null;
+                    return (
+                      <tr key={r.label}>
+                        <td style={{ ...sensTd, whiteSpace: 'nowrap' }}>{r.label}</td>
+                        <td style={sensTd}>{typeof final === 'number' ? final.toFixed(4) : '—'}</td>
+                        <td style={sensTd}>{typeof lo === 'number' ? lo.toFixed(4) : '—'}</td>
+                        <td style={sensTd}>{typeof hi === 'number' ? hi.toFixed(4) : '—'}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {failedResults.length > 0 && (
+              <p style={{ color: d.danger, fontSize: t.fontSize.xs, marginTop: t.space.sm }}>
+                {`${failedResults.length} run(s) failed validation: ${failedResults.map(r => r.label).join(', ')}`}
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }

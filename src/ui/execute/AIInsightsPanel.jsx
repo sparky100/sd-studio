@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { callLLM } from '../../llm/apiClient.js';
 import { buildNarrativePrompt, buildLoopAnalysisPrompt, buildSensitivityPrompt, buildComparisonPrompt, buildResultsQueryPrompt } from '../../llm/prompts.js';
 import { detectLoops } from '../../engine/loops.js';
@@ -6,24 +6,28 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
 function Tab({ label, active, onClick, disabled, d }) {
-  return React.createElement('button', {
-    onClick, disabled,
-    style: {
-      padding: '10px 14px', minHeight: '40px', boxSizing: 'border-box', border: 'none', background: 'none', cursor: disabled ? 'default' : 'pointer',
-      fontSize: t.fontSize.sm, fontWeight: active ? t.fontWeight.semibold : t.fontWeight.normal,
-      color: disabled ? d.border : active ? d.accent : d.textMuted,
-      borderBottom: active ? `2px solid ${d.accent}` : '2px solid transparent',
-      whiteSpace: 'nowrap', flexShrink: 0,
-    },
-  }, label);
+  return (
+    <button
+      onClick={onClick} disabled={disabled}
+      style={{
+        padding: '10px 14px', minHeight: '40px', boxSizing: 'border-box', border: 'none', background: 'none', cursor: disabled ? 'default' : 'pointer',
+        fontSize: t.fontSize.sm, fontWeight: active ? t.fontWeight.semibold : t.fontWeight.normal,
+        color: disabled ? d.border : active ? d.accent : d.textMuted,
+        borderBottom: active ? `2px solid ${d.accent}` : '2px solid transparent',
+        whiteSpace: 'nowrap', flexShrink: 0,
+      }}
+    >{label}</button>
+  );
 }
 
 function TextArea({ text, loading, error, d }) {
-  if (loading) return React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } }, 'Generating analysis…');
-  if (error) return React.createElement('p', { style: { color: d.danger, fontSize: t.fontSize.sm } }, 'Analysis unavailable. Try again.');
+  if (loading) return <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>Generating analysis…</p>;
+  if (error) return <p style={{ color: d.danger, fontSize: t.fontSize.sm }}>Analysis unavailable. Try again.</p>;
   if (!text) return null;
-  return React.createElement('div', { style: { fontSize: t.fontSize.sm, lineHeight: 1.7, color: d.text } },
-    ...text.split('\n').filter(Boolean).map((p, i) => React.createElement('p', { key: i, style: { margin: '0 0 8px' } }, p)),
+  return (
+    <div style={{ fontSize: t.fontSize.sm, lineHeight: 1.7, color: d.text }}>
+      {text.split('\n').filter(Boolean).map((p, i) => <p key={i} style={{ margin: '0 0 8px' }}>{p}</p>)}
+    </div>
   );
 }
 
@@ -73,90 +77,109 @@ export default function AIInsightsPanel({ model, result, sensitivityResults = nu
   const btnStyle = { marginBottom: t.space.md, padding: '6px 14px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.sm, color: d.text };
   const selectStyle = { padding: '7px 8px', minHeight: '34px', maxWidth: '100%', width: 'min(220px, 100%)', border: `1px solid ${d.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.sm, background: d.inputBg, color: d.text };
 
-  return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', height: '100%', fontFamily: t.fontFamily } },
-    React.createElement('div', { style: { display: 'flex', borderBottom: `1px solid ${d.border}`, flexShrink: 0, overflowX: 'auto' } },
-      React.createElement(Tab, { label: 'Narrative', active: activeTab === 'Narrative', onClick: () => setActiveTab('Narrative'), disabled: !result, d }),
-      React.createElement(Tab, { label: 'Loops', active: activeTab === 'Loops', onClick: () => setActiveTab('Loops'), disabled: !result || !hasLoops, d }),
-      React.createElement(Tab, { label: 'Sensitivity', active: activeTab === 'Sensitivity', onClick: () => setActiveTab('Sensitivity'), disabled: !sensitivityResults, d }),
-      React.createElement(Tab, { label: 'Compare', active: activeTab === 'Compare', onClick: () => setActiveTab('Compare'), disabled: allRunResults.length < 2, d }),
-      React.createElement(Tab, { label: 'Ask', active: activeTab === 'Ask', onClick: () => setActiveTab('Ask'), disabled: !result, d }),
-    ),
-    React.createElement('div', { style: { flex: 1, overflowY: 'auto', padding: t.space.lg } },
-      activeTab === 'Narrative' && React.createElement('div', null,
-        React.createElement('button', {
-          onClick: () => generate('Narrative', buildNarrativePrompt(model, config, result), 450),
-          disabled: loading.Narrative,
-          style: btnStyle,
-        }, loading.Narrative ? 'Generating…' : texts.Narrative ? 'Regenerate' : 'Generate Narrative'),
-        React.createElement(TextArea, { text: texts.Narrative, loading: loading.Narrative, error: errors.Narrative, d }),
-      ),
-      activeTab === 'Loops' && React.createElement('div', null,
-        !hasLoops && React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } }, 'No feedback loops detected in this model.'),
-        hasLoops && React.createElement('div', null,
-          React.createElement('button', {
-            onClick: () => generate('Loops', buildLoopAnalysisPrompt(model, result), 500),
-            disabled: loading.Loops,
-            style: btnStyle,
-          }, loading.Loops ? 'Analysing…' : 'Analyse Loops'),
-          React.createElement(TextArea, { text: texts.Loops, loading: loading.Loops, error: errors.Loops, d }),
-        ),
-      ),
-      activeTab === 'Sensitivity' && React.createElement('div', null,
-        !sensitivityResults
-          ? React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } }, 'Run a sensitivity analysis first.')
-          : React.createElement('div', null,
-            React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.textMuted, marginBottom: t.space.sm } },
-              `Parameter: ${sensitivityResults.parameterName} · Range: ${sensitivityResults.min}–${sensitivityResults.max} · Output: ${sensitivityResults.outputName}`),
-            React.createElement('button', {
-              onClick: () => generate('Sensitivity', buildSensitivityPrompt(model, result, sensitivityResults), 500),
-              disabled: loading.Sensitivity,
-              style: btnStyle,
-            }, loading.Sensitivity ? 'Analysing…' : texts.Sensitivity ? 'Regenerate' : 'Analyse Sensitivity'),
-            React.createElement(TextArea, { text: texts.Sensitivity, loading: loading.Sensitivity, error: errors.Sensitivity, d }),
-          ),
-      ),
-      activeTab === 'Compare' && React.createElement('div', null,
-        allRunResults.length < 2
-          ? React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } }, 'Run at least two scenarios to compare.')
-          : React.createElement('div', null,
-            React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: t.space.sm, marginBottom: t.space.md } },
-              React.createElement('select', {
-                value: compareA, onChange: e => setCompareA(Number(e.target.value)),
-                style: selectStyle,
-              }, ...allRunResults.map((r, i) => React.createElement('option', { key: i, value: i }, r.run_label))),
-              React.createElement('span', { style: { alignSelf: 'center', color: d.textMuted, fontSize: t.fontSize.sm } }, 'vs.'),
-              React.createElement('select', {
-                value: compareB, onChange: e => setCompareB(Number(e.target.value)),
-                style: selectStyle,
-              }, ...allRunResults.map((r, i) => React.createElement('option', { key: i, value: i }, r.run_label))),
-            ),
-            React.createElement('button', {
-              onClick: () => generate('Compare', buildComparisonPrompt(model.name, allRunResults[compareA], allRunResults[compareB]), 500),
-              disabled: loading.Compare || compareA === compareB,
-              style: btnStyle,
-            }, loading.Compare ? 'Comparing…' : texts.Compare ? 'Regenerate' : 'Compare Runs'),
-            compareA === compareB && React.createElement('p', { style: { color: d.warning, fontSize: t.fontSize.xs, marginBottom: t.space.sm } }, 'Choose two different runs to compare.'),
-            React.createElement(TextArea, { text: texts.Compare, loading: loading.Compare, error: errors.Compare, d }),
-          ),
-      ),
-      activeTab === 'Ask' && React.createElement('div', null,
-        ...qaHistory.map((item, i) => React.createElement('div', { key: i, style: { marginBottom: t.space.md } },
-          React.createElement('p', { style: { fontWeight: t.fontWeight.medium, fontSize: t.fontSize.sm, color: d.accent } }, item.q),
-          React.createElement('p', { style: { fontSize: t.fontSize.sm, color: d.text, marginLeft: '12px', lineHeight: 1.6 } }, item.a),
-        )),
-        React.createElement('div', { style: { display: 'flex', gap: t.space.sm } },
-          React.createElement('input', {
-            type: 'text', value: question, onChange: e => setQuestion(e.target.value),
-            onKeyDown: e => e.key === 'Enter' && handleAsk(),
-            placeholder: 'Ask a question about this run…',
-            style: { flex: 1, padding: '7px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.sm, background: d.inputBg, color: d.text },
-          }),
-          React.createElement('button', {
-            onClick: handleAsk, disabled: loading.Ask || !question.trim(),
-            style: { padding: '7px 14px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontSize: t.fontSize.sm },
-          }, loading.Ask ? '…' : 'Ask'),
-        ),
-      ),
-    ),
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', fontFamily: t.fontFamily }}>
+      <div style={{ display: 'flex', borderBottom: `1px solid ${d.border}`, flexShrink: 0, overflowX: 'auto' }}>
+        <Tab label="Narrative" active={activeTab === 'Narrative'} onClick={() => setActiveTab('Narrative')} disabled={!result} d={d} />
+        <Tab label="Loops" active={activeTab === 'Loops'} onClick={() => setActiveTab('Loops')} disabled={!result || !hasLoops} d={d} />
+        <Tab label="Sensitivity" active={activeTab === 'Sensitivity'} onClick={() => setActiveTab('Sensitivity')} disabled={!sensitivityResults} d={d} />
+        <Tab label="Compare" active={activeTab === 'Compare'} onClick={() => setActiveTab('Compare')} disabled={allRunResults.length < 2} d={d} />
+        <Tab label="Ask" active={activeTab === 'Ask'} onClick={() => setActiveTab('Ask')} disabled={!result} d={d} />
+      </div>
+      <div style={{ flex: 1, overflowY: 'auto', padding: t.space.lg }}>
+        {activeTab === 'Narrative' && (
+          <div>
+            <button
+              onClick={() => generate('Narrative', buildNarrativePrompt(model, config, result), 450)}
+              disabled={loading.Narrative}
+              style={btnStyle}
+            >{loading.Narrative ? 'Generating…' : texts.Narrative ? 'Regenerate' : 'Generate Narrative'}</button>
+            <TextArea text={texts.Narrative} loading={loading.Narrative} error={errors.Narrative} d={d} />
+          </div>
+        )}
+        {activeTab === 'Loops' && (
+          <div>
+            {!hasLoops && <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>No feedback loops detected in this model.</p>}
+            {hasLoops && (
+              <div>
+                <button
+                  onClick={() => generate('Loops', buildLoopAnalysisPrompt(model, result), 500)}
+                  disabled={loading.Loops}
+                  style={btnStyle}
+                >{loading.Loops ? 'Analysing…' : 'Analyse Loops'}</button>
+                <TextArea text={texts.Loops} loading={loading.Loops} error={errors.Loops} d={d} />
+              </div>
+            )}
+          </div>
+        )}
+        {activeTab === 'Sensitivity' && (
+          <div>
+            {!sensitivityResults ? (
+              <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>Run a sensitivity analysis first.</p>
+            ) : (
+              <div>
+                <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginBottom: t.space.sm }}>
+                  {`Parameter: ${sensitivityResults.parameterName} · Range: ${sensitivityResults.min}–${sensitivityResults.max} · Output: ${sensitivityResults.outputName}`}
+                </p>
+                <button
+                  onClick={() => generate('Sensitivity', buildSensitivityPrompt(model, result, sensitivityResults), 500)}
+                  disabled={loading.Sensitivity}
+                  style={btnStyle}
+                >{loading.Sensitivity ? 'Analysing…' : texts.Sensitivity ? 'Regenerate' : 'Analyse Sensitivity'}</button>
+                <TextArea text={texts.Sensitivity} loading={loading.Sensitivity} error={errors.Sensitivity} d={d} />
+              </div>
+            )}
+          </div>
+        )}
+        {activeTab === 'Compare' && (
+          <div>
+            {allRunResults.length < 2 ? (
+              <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>Run at least two scenarios to compare.</p>
+            ) : (
+              <div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm, marginBottom: t.space.md }}>
+                  <select value={compareA} onChange={e => setCompareA(Number(e.target.value))} style={selectStyle}>
+                    {allRunResults.map((r, i) => <option key={i} value={i}>{r.run_label}</option>)}
+                  </select>
+                  <span style={{ alignSelf: 'center', color: d.textMuted, fontSize: t.fontSize.sm }}>vs.</span>
+                  <select value={compareB} onChange={e => setCompareB(Number(e.target.value))} style={selectStyle}>
+                    {allRunResults.map((r, i) => <option key={i} value={i}>{r.run_label}</option>)}
+                  </select>
+                </div>
+                <button
+                  onClick={() => generate('Compare', buildComparisonPrompt(model.name, allRunResults[compareA], allRunResults[compareB]), 500)}
+                  disabled={loading.Compare || compareA === compareB}
+                  style={btnStyle}
+                >{loading.Compare ? 'Comparing…' : texts.Compare ? 'Regenerate' : 'Compare Runs'}</button>
+                {compareA === compareB && <p style={{ color: d.warning, fontSize: t.fontSize.xs, marginBottom: t.space.sm }}>Choose two different runs to compare.</p>}
+                <TextArea text={texts.Compare} loading={loading.Compare} error={errors.Compare} d={d} />
+              </div>
+            )}
+          </div>
+        )}
+        {activeTab === 'Ask' && (
+          <div>
+            {qaHistory.map((item, i) => (
+              <div key={i} style={{ marginBottom: t.space.md }}>
+                <p style={{ fontWeight: t.fontWeight.medium, fontSize: t.fontSize.sm, color: d.accent }}>{item.q}</p>
+                <p style={{ fontSize: t.fontSize.sm, color: d.text, marginLeft: '12px', lineHeight: 1.6 }}>{item.a}</p>
+              </div>
+            ))}
+            <div style={{ display: 'flex', gap: t.space.sm }}>
+              <input
+                type="text" value={question} onChange={e => setQuestion(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && handleAsk()}
+                placeholder="Ask a question about this run…"
+                style={{ flex: 1, padding: '7px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.sm, background: d.inputBg, color: d.text }}
+              />
+              <button
+                onClick={handleAsk} disabled={loading.Ask || !question.trim()}
+                style={{ padding: '7px 14px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontSize: t.fontSize.sm }}
+              >{loading.Ask ? '…' : 'Ask'}</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
