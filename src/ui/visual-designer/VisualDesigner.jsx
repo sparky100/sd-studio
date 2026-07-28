@@ -13,6 +13,7 @@ import VariableExplorer from './VariableExplorer.jsx';
 import NodePalette, { paletteItems } from './panels/NodePalette.jsx';
 import LoopsPanel from './panels/LoopsPanel.jsx';
 import SectorFilterPanel from './panels/SectorFilterPanel.jsx';
+import SelectionToolbar from './panels/SelectionToolbar.jsx';
 import { detectLoops } from '../../engine/loops.js';
 import { computeAutoLayout } from './autoLayout.js';
 import t from '../shared/tokens.js';
@@ -159,6 +160,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const [rfInstance, setRfInstance] = useState(null);
   const [paneMenu, setPaneMenu] = useState(null); // { x, y, flowPos }
   const [nodeMenu, setNodeMenu] = useState(null); // { x, y, nodeId, nodeType }
+  // Multi-selection (Shift-drag box or Ctrl/Cmd-click, both built into React
+  // Flow) — only ids are kept here; the live node objects (position,
+  // measured size) are re-derived from `nodes` every render below, so the
+  // selection toolbar tracks a node's position live while it's being dragged
+  // instead of freezing at the position selection last changed at.
+  const [selectedNodeIds, setSelectedNodeIds] = useState(() => new Set());
   // Palette starts collapsed on phones to save canvas space; open elsewhere.
   // Lazy initializer only reads isMobile once, on mount — resizing the
   // window afterwards never fights a deliberate user toggle.
@@ -252,7 +259,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   }
 
   const onNodeClick    = useCallback((_, node) => { setSelectedId(node.id); setSelectedType(getNodeType(node.id)); }, [model]);
-  const onPaneClick    = useCallback(() => { deselect(); setPaneMenu(null); setNodeMenu(null); }, []);
+  const onPaneClick    = useCallback(() => { deselect(); setPaneMenu(null); setNodeMenu(null); setSelectedNodeIds(new Set()); }, []);
+  const onSelectionChange = useCallback(({ nodes: selNodes }) => {
+    setSelectedNodeIds(new Set(selNodes.map(n => n.id)));
+  }, []);
   const onNodeDragStop = useCallback((_, node) => {
     onChange({ ...model, graph: { ...(model.graph || {}), nodes: { ...(model.graph?.nodes || {}), [node.id]: { x: node.position.x, y: node.position.y } } } });
   }, [model, onChange]);
@@ -334,6 +344,19 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     onChange({ ...model, [listKey]: (model[listKey] || []).map(x => x.id === id ? { ...x, name: newName } : x) });
   }
 
+  // ── Multi-selection bulk actions ────────────────────────────────────────
+  // Same duplicateNode/onNodesDelete logic the single-node context menu
+  // uses, just applied to every currently-selected node.
+  function duplicateSelectedNodes() {
+    for (const n of selectedNodesLive) duplicateNode(n.id, n.type);
+    setSelectedNodeIds(new Set());
+  }
+
+  function deleteSelectedNodes() {
+    onNodesDelete(selectedNodesLive.map(n => ({ id: n.id })));
+    setSelectedNodeIds(new Set());
+  }
+
   function onPaneContextMenu(event) {
     event.preventDefault();
     const flowPos = rfInstance ? rfInstance.screenToFlowPosition({ x: event.clientX, y: event.clientY }) : { x: 100, y: 100 };
@@ -383,6 +406,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const visibleNodeIds = new Set([
     ...nodes.filter(n => visibleTypes.has(n.type) || n.type === 'annotation').map(n => n.id),
   ]);
+  // Live selected-node objects (position, measured size) re-derived from
+  // `nodes` every render — see selectedNodeIds comment above.
+  const selectedNodesLive = nodes.filter(n => selectedNodeIds.has(n.id));
   const edgesWithH = edges
     .filter(e => showCausalLinks || e.type !== 'causalLink')
     .filter(e => !focusNodeId || focusNeighbors?.has(e.source) && focusNeighbors?.has(e.target))
@@ -471,6 +497,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           nodeTypes={NODE_TYPES} edgeTypes={EDGE_TYPES}
           onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect}
           onNodeClick={onNodeClick} onPaneClick={onPaneClick} onNodeDragStop={onNodeDragStop} onNodesDelete={onNodesDelete}
+          onSelectionChange={onSelectionChange}
           onInit={setRfInstance}
           onPaneContextMenu={onPaneContextMenu} onNodeContextMenu={onNodeContextMenu}
           onReconnect={onReconnect} onDragOver={onDragOver} onDrop={onDrop}
@@ -493,6 +520,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', color: d.textMuted, fontSize: t.fontSize.sm, textAlign: 'center', padding: t.space.lg }}>
             {paletteOpen ? 'Tap a button in the Node Palette to add variables, or use Define' : 'Open the Node Palette (top of canvas) to add variables, or use Define'}
           </div>
+        )}
+
+        {!readOnly && (
+          <SelectionToolbar
+            selectedNodes={selectedNodesLive} reactFlowInstance={rfInstance}
+            onDuplicate={duplicateSelectedNodes} onDelete={deleteSelectedNodes}
+          />
         )}
 
         {!readOnly && paneMenu && (
