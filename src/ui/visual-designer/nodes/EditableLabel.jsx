@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 
 // Double-click to rename in place. Enter/blur commits, Escape reverts.
 export default function EditableLabel({ value, onCommit, style, placeholder }) {
@@ -16,26 +16,32 @@ export default function EditableLabel({ value, onCommit, style, placeholder }) {
   }
 
   if (editing) {
-    return React.createElement('input', {
-      ref: inputRef,
-      className: 'nodrag nopan',
-      value: draft,
-      placeholder,
-      onChange: e => setDraft(e.target.value),
-      onBlur: commit,
-      onKeyDown: e => {
-        e.stopPropagation();
-        if (e.key === 'Enter') { e.preventDefault(); commit(); }
-        if (e.key === 'Escape') { e.preventDefault(); setDraft(value); setEditing(false); }
-      },
-      onClick: e => e.stopPropagation(),
-      style: { ...style, background: 'transparent', border: 'none', outline: 'none', textAlign: 'center', width: '100%', padding: 0, font: 'inherit', color: 'inherit' },
-    });
+    return (
+      <input
+        ref={inputRef}
+        className="nodrag nopan"
+        value={draft}
+        placeholder={placeholder}
+        onChange={e => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={e => {
+          e.stopPropagation();
+          if (e.key === 'Enter') { e.preventDefault(); commit(); }
+          if (e.key === 'Escape') { e.preventDefault(); setDraft(value); setEditing(false); }
+        }}
+        onClick={e => e.stopPropagation()}
+        style={{ ...style, background: 'transparent', border: 'none', outline: 'none', textAlign: 'center', width: '100%', padding: 0, font: 'inherit', color: 'inherit' }}
+      />
+    );
   }
 
-  return React.createElement('div', {
-    onDoubleClick: e => { e.stopPropagation(); setDraft(value); setEditing(true); },
-    title: 'Double-click to rename',
-    style,
-  }, value || placeholder);
+  return (
+    <div
+      onDoubleClick={e => { e.stopPropagation(); setDraft(value); setEditing(true); }}
+      title="Double-click to rename"
+      style={style}
+    >
+      {value || placeholder}
+    </div>
+  );
 }

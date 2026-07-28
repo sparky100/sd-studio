@@ -1,0 +1,71 @@
+import { useState, useRef, useEffect } from 'react';
+import { listOverridableVariables } from '../../engine/applyOverrides.js';
+import { computeSliderRange } from './sliderUtils.js';
+import t from '../shared/tokens.js';
+import { useTheme } from '../shared/ThemeContext.jsx';
+import { useMediaQuery } from '../shared/useMediaQuery.js';
+
+// Live parameter sliders — feeds into the main simulation pipeline via
+// onRunWithOverrides (debounced), so dragging a slider re-runs the model
+// with that constant overridden. Only shown when the model has overridable
+// constants.
+export default function LiveParameterSliders({ model, onRunWithOverrides }) {
+  const { C: d } = useTheme();
+  const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
+  const params = listOverridableVariables(model).filter(p => p.kind === 'Constant');
+  const [overrides, setOverrides] = useState(() => Object.fromEntries(params.map(p => [p.id, p.value])));
+  const debounceRef = useRef(null);
+
+  useEffect(() => {
+    if (params.length === 0 || !onRunWithOverrides) return;
+    clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => onRunWithOverrides(overrides), 300);
+    return () => clearTimeout(debounceRef.current);
+  }, [overrides]);
+
+  if (params.length === 0) return null;
+
+  return (
+    <div style={{ maxWidth: '900px', margin: `${t.space.xl} auto 0`, borderTop: `1px solid ${d.border}`, paddingTop: t.space.lg }}>
+      <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: t.space.sm, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Live Parameter Sliders</div>
+      <p style={{ fontSize: '11px', color: d.textMuted, marginBottom: t.space.md, lineHeight: 1.4 }}>Adjust parameters to preview — click "💾 Save this run" to keep a result.</p>
+      {params.map(p => {
+        const isBool = (model.constants || []).find(c => c.id === p.id)?.isBoolean;
+        if (isBool) {
+          const boolVal = overrides[p.id] ?? p.value ?? 0;
+          return (
+            <div key={p.id} style={{ marginBottom: t.space.md }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, fontSize: t.fontSize.sm, color: d.text }}>
+                <span style={{ minWidth: isMobile ? '60px' : '120px', fontWeight: t.fontWeight.medium }}>{p.name}</span>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox" checked={!!boolVal}
+                    onChange={e => setOverrides(o => ({ ...o, [p.id]: e.target.checked ? 1 : 0 }))}
+                  />
+                  <span style={{ fontSize: t.fontSize.xs, color: boolVal ? d.success : d.textMuted, fontWeight: t.fontWeight.semibold }}>{boolVal ? 'ON' : 'OFF'}</span>
+                </label>
+              </label>
+            </div>
+          );
+        }
+        const range = computeSliderRange(p);
+        const val = overrides[p.id] ?? p.value;
+        const displayVal = (model.constants || []).find(c => c.id === p.id)?.displayAsPercent ? `${(val * 100).toFixed(1)}%` : Number(val).toFixed(3);
+        return (
+          <div key={p.id} style={{ marginBottom: t.space.md }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, fontSize: t.fontSize.sm, color: d.text }}>
+              <span style={{ minWidth: isMobile ? '60px' : '120px', fontWeight: t.fontWeight.medium }}>{p.name}</span>
+              <input
+                type="range" min={range.min} max={range.max} step={(range.max - range.min) / 100}
+                value={val}
+                onChange={e => setOverrides(o => ({ ...o, [p.id]: Number(e.target.value) }))}
+                style={{ flex: 1 }}
+              />
+              <span style={{ minWidth: '60px', textAlign: 'right', fontFamily: t.fontMono, fontSize: t.fontSize.xs }}>{displayVal}</span>
+            </label>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

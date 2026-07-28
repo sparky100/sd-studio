@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { useBatchSimulation } from './useBatchSimulation.js';
 import { applyOverrides, listOverridableVariables } from '../../engine/applyOverrides.js';
@@ -70,26 +70,30 @@ function NewScenarioForm({ model, onCreate, onCancel }) {
     onCreate(name.trim(), overrides);
   }
 
-  return React.createElement('div', { style: { border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.lg } },
-    React.createElement('span', { style: { ...labelStyle, color: d.textMuted } }, 'Scenario name'),
-    React.createElement('input', { type: 'text', value: name, onChange: e => setName(e.target.value), placeholder: 'e.g. Aggressive expansion', style: { ...selectStyle, marginBottom: t.space.md } }),
-    React.createElement('span', { style: { ...labelStyle, color: d.textMuted } }, 'Parameter overrides'),
-    React.createElement('div', { style: { marginBottom: t.space.md } },
-      ...overridables.map(v => React.createElement('div', { key: v.id, style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, padding: '6px 0' } },
-        React.createElement('input', { type: 'checkbox', checked: !!checked[v.id], onChange: () => toggle(v.id, v.value) }),
-        React.createElement('span', { style: { fontSize: t.fontSize.sm, flex: '1 1 140px', minWidth: 0, color: d.text } }, `${v.name} (${v.kind})`),
-        React.createElement('input', {
-          type: 'number', step: 'any', disabled: !checked[v.id],
-          value: values[v.id] ?? v.value,
-          onChange: e => setValues(val => ({ ...val, [v.id]: e.target.value })),
-          style: { width: '110px', flexShrink: 0, boxSizing: 'border-box', padding: '7px 8px', minHeight: '34px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, fontSize: t.fontSize.sm, background: d.inputBg, color: d.text },
-        }),
-      )),
-    ),
-    React.createElement('div', { style: { display: 'flex', gap: t.space.sm } },
-      React.createElement('button', { onClick: submit, style: { ...btnStyle, background: d.accent, color: d.accentText, border: 'none' } }, 'Save Scenario'),
-      React.createElement('button', { onClick: onCancel, style: btnStyle }, 'Cancel'),
-    ),
+  return (
+    <div style={{ border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.lg }}>
+      <span style={{ ...labelStyle, color: d.textMuted }}>Scenario name</span>
+      <input type="text" value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Aggressive expansion" style={{ ...selectStyle, marginBottom: t.space.md }} />
+      <span style={{ ...labelStyle, color: d.textMuted }}>Parameter overrides</span>
+      <div style={{ marginBottom: t.space.md }}>
+        {overridables.map(v => (
+          <div key={v.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, padding: '6px 0' }}>
+            <input type="checkbox" checked={!!checked[v.id]} onChange={() => toggle(v.id, v.value)} />
+            <span style={{ fontSize: t.fontSize.sm, flex: '1 1 140px', minWidth: 0, color: d.text }}>{`${v.name} (${v.kind})`}</span>
+            <input
+              type="number" step="any" disabled={!checked[v.id]}
+              value={values[v.id] ?? v.value}
+              onChange={e => setValues(val => ({ ...val, [v.id]: e.target.value }))}
+              style={{ width: '110px', flexShrink: 0, boxSizing: 'border-box', padding: '7px 8px', minHeight: '34px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, fontSize: t.fontSize.sm, background: d.inputBg, color: d.text }}
+            />
+          </div>
+        ))}
+      </div>
+      <div style={{ display: 'flex', gap: t.space.sm }}>
+        <button onClick={submit} style={{ ...btnStyle, background: d.accent, color: d.accentText, border: 'none' }}>Save Scenario</button>
+        <button onClick={onCancel} style={btnStyle}>Cancel</button>
+      </div>
+    </div>
   );
 }
 
@@ -153,77 +157,100 @@ export default function ScenarioPanel({ model, modelId, userId, onResults }) {
   const okResults = results ? results.filter(r => r.result) : [];
   const failedResults = results ? results.filter(r => r.error) : [];
 
-  return React.createElement('div', { style: { padding: t.space.lg, display: 'flex', justifyContent: 'center' } },
-    React.createElement('div', { style: { width: '100%', maxWidth: '900px' } },
-    React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: t.space.sm, justifyContent: 'space-between', alignItems: 'center', marginBottom: t.space.md } },
-      React.createElement('h3', { style: { margin: 0, fontSize: t.fontSize.lg, color: d.text } }, 'Scenarios'),
-      !showForm && React.createElement('button', { onClick: () => setShowForm(true), disabled: overridables.length === 0, style: { ...btnStyle, background: d.accent, color: d.accentText, border: 'none' } }, '+ New Scenario'),
-    ),
+  return (
+    <div style={{ padding: t.space.lg, display: 'flex', justifyContent: 'center' }}>
+      <div style={{ width: '100%', maxWidth: '900px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm, justifyContent: 'space-between', alignItems: 'center', marginBottom: t.space.md }}>
+          <h3 style={{ margin: 0, fontSize: t.fontSize.lg, color: d.text }}>Scenarios</h3>
+          {!showForm && (
+            <button onClick={() => setShowForm(true)} disabled={overridables.length === 0} style={{ ...btnStyle, background: d.accent, color: d.accentText, border: 'none' }}>+ New Scenario</button>
+          )}
+        </div>
 
-    overridables.length === 0 && React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } }, 'No constants or stocks to override. Add a constant to the model first.'),
+        {overridables.length === 0 && <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>No constants or stocks to override. Add a constant to the model first.</p>}
 
-    showForm && React.createElement(NewScenarioForm, { model, onCreate: handleCreate, onCancel: () => setShowForm(false) }),
+        {showForm && <NewScenarioForm model={model} onCreate={handleCreate} onCancel={() => setShowForm(false)} />}
 
-    loading
-      ? React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } }, 'Loading scenarios…')
-      : scenarios.length === 0
-        ? React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } }, 'No scenarios yet. Create one to compare against the baseline.')
-        : React.createElement('div', { style: { marginBottom: t.space.lg } },
-          ...scenarios.map(s => {
-            const stale = staleOverrideIds(s, overridables);
-            return React.createElement('div', { key: s.id, style: rowStyle },
-              React.createElement('input', { type: 'checkbox', checked: !!selected[s.id], onChange: () => setSelected(sel => ({ ...sel, [s.id]: !sel[s.id] })) }),
-              React.createElement('div', { style: { flex: 1, minWidth: 0 } },
-                React.createElement('div', { style: { fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, color: d.text } }, s.name),
-                React.createElement('div', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, `${Object.keys(s.overrides || {}).length} override(s)`),
-                stale.length > 0 && React.createElement('div', { style: { fontSize: t.fontSize.xs, color: d.warning } }, `${stale.length} override(s) reference a deleted variable and will be ignored.`),
-              ),
-              React.createElement('button', { onClick: () => handleDelete(s.id), style: { ...btnStyle, flexShrink: 0 } }, 'Delete'),
-            );
-          }),
-        ),
+        {loading ? (
+          <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>Loading scenarios…</p>
+        ) : scenarios.length === 0 ? (
+          <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>No scenarios yet. Create one to compare against the baseline.</p>
+        ) : (
+          <div style={{ marginBottom: t.space.lg }}>
+            {scenarios.map(s => {
+              const stale = staleOverrideIds(s, overridables);
+              return (
+                <div key={s.id} style={rowStyle}>
+                  <input type="checkbox" checked={!!selected[s.id]} onChange={() => setSelected(sel => ({ ...sel, [s.id]: !sel[s.id] }))} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, color: d.text }}>{s.name}</div>
+                    <div style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>{`${Object.keys(s.overrides || {}).length} override(s)`}</div>
+                    {stale.length > 0 && <div style={{ fontSize: t.fontSize.xs, color: d.warning }}>{`${stale.length} override(s) reference a deleted variable and will be ignored.`}</div>}
+                  </div>
+                  <button onClick={() => handleDelete(s.id)} style={{ ...btnStyle, flexShrink: 0 }}>Delete</button>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
-    scenarios.length > 0 && React.createElement('div', { style: { display: 'flex', gap: t.space.md, alignItems: 'flex-end', marginBottom: t.space.lg, flexWrap: 'wrap' } },
-      React.createElement('div', { style: { minWidth: '200px' } },
-        React.createElement('span', { style: { ...labelStyle, color: d.textMuted } }, 'Output to chart'),
-        React.createElement('select', { value: outputId, onChange: e => setOutputId(e.target.value), style: selectStyle },
-          ...outputs.map(v => React.createElement('option', { key: v.id, value: v.id }, `${v.name} (${v.kind})`)),
-        ),
-      ),
-      React.createElement('button', {
-        onClick: handleRunComparison, disabled: status === 'running' || !outputId,
-        style: {
-          padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md,
-          cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.base,
-          opacity: status === 'running' ? 0.6 : 1,
-        },
-      }, status === 'running' ? `Running ${progress.done}/${progress.total}…` : '▶ Run Comparison (incl. baseline)'),
-    ),
+        {scenarios.length > 0 && (
+          <div style={{ display: 'flex', gap: t.space.md, alignItems: 'flex-end', marginBottom: t.space.lg, flexWrap: 'wrap' }}>
+            <div style={{ minWidth: '200px' }}>
+              <span style={{ ...labelStyle, color: d.textMuted }}>Output to chart</span>
+              <select value={outputId} onChange={e => setOutputId(e.target.value)} style={selectStyle}>
+                {outputs.map(v => <option key={v.id} value={v.id}>{`${v.name} (${v.kind})`}</option>)}
+              </select>
+            </div>
+            <button
+              onClick={handleRunComparison} disabled={status === 'running' || !outputId}
+              style={{
+                padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md,
+                cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.base,
+                opacity: status === 'running' ? 0.6 : 1,
+              }}
+            >{status === 'running' ? `Running ${progress.done}/${progress.total}…` : '▶ Run Comparison (incl. baseline)'}</button>
+          </div>
+        )}
 
-    status === 'error' && React.createElement('div', {
-      role: 'alert', style: { background: d.danger + '18', border: `1px solid ${d.danger}`, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.lg, fontSize: t.fontSize.sm, color: d.danger },
-    }, `Comparison run failed: ${error}`),
+        {status === 'error' && (
+          <div
+            role="alert"
+            style={{ background: d.danger + '18', border: `1px solid ${d.danger}`, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.lg, fontSize: t.fontSize.sm, color: d.danger }}
+          >{`Comparison run failed: ${error}`}</div>
+        )}
 
-    status === 'complete' && chartData.length > 0 && React.createElement('div', null,
-      React.createElement(ResponsiveContainer, { width: '100%', height: 320 },
-        React.createElement(LineChart, { data: chartData, margin: { top: 5, right: 20, bottom: 5, left: 0 } },
-          React.createElement(CartesianGrid, { strokeDasharray: '3 3', stroke: d.chartGrid }),
-          React.createElement(XAxis, { dataKey: 'time', stroke: d.textMuted, tick: { fontSize: 11, fill: d.textMuted }, label: model?.experimentDefaults?.timeUnit && model.experimentDefaults.timeUnit !== 'unitless' ? { value: `Time (${model.experimentDefaults.timeUnit})`, position: 'insideBottomRight', offset: -5, fontSize: 11, fill: d.textMuted } : undefined }),
-          React.createElement(YAxis, { stroke: d.textMuted, tick: { fontSize: 11, fill: d.textMuted } }),
-          React.createElement(Tooltip, { contentStyle: { fontSize: '12px', background: d.surfaceAlt, border: `1px solid ${d.border}`, color: d.text } }),
-          React.createElement(Legend, { wrapperStyle: { fontSize: '12px', color: d.textMuted } }),
-          ...okResults.map((r, i) => React.createElement(Line, {
-            key: r.label, type: 'monotone', dataKey: r.label,
-            stroke: r.label === BASELINE_LABEL ? d.textMuted : t.chartColors[i % t.chartColors.length],
-            strokeWidth: r.label === BASELINE_LABEL ? 2 : 2,
-            strokeDasharray: r.label === BASELINE_LABEL ? '4 3' : undefined,
-            dot: false,
-          })),
-        ),
-      ),
-      failedResults.length > 0 && React.createElement('p', { style: { color: d.danger, fontSize: t.fontSize.xs, marginTop: t.space.sm } },
-        `${failedResults.length} run(s) failed validation: ${failedResults.map(r => r.label).join(', ')}`),
-      ),
-    ),
+        {status === 'complete' && chartData.length > 0 && (
+          <div>
+            <ResponsiveContainer width="100%" height={320}>
+              <LineChart data={chartData} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke={d.chartGrid} />
+                <XAxis
+                  dataKey="time" stroke={d.textMuted} tick={{ fontSize: 11, fill: d.textMuted }}
+                  label={model?.experimentDefaults?.timeUnit && model.experimentDefaults.timeUnit !== 'unitless' ? { value: `Time (${model.experimentDefaults.timeUnit})`, position: 'insideBottomRight', offset: -5, fontSize: 11, fill: d.textMuted } : undefined}
+                />
+                <YAxis stroke={d.textMuted} tick={{ fontSize: 11, fill: d.textMuted }} />
+                <Tooltip contentStyle={{ fontSize: '12px', background: d.surfaceAlt, border: `1px solid ${d.border}`, color: d.text }} />
+                <Legend wrapperStyle={{ fontSize: '12px', color: d.textMuted }} />
+                {okResults.map((r, i) => (
+                  <Line
+                    key={r.label} type="monotone" dataKey={r.label}
+                    stroke={r.label === BASELINE_LABEL ? d.textMuted : t.chartColors[i % t.chartColors.length]}
+                    strokeWidth={r.label === BASELINE_LABEL ? 2 : 2}
+                    strokeDasharray={r.label === BASELINE_LABEL ? '4 3' : undefined}
+                    dot={false}
+                  />
+                ))}
+              </LineChart>
+            </ResponsiveContainer>
+            {failedResults.length > 0 && (
+              <p style={{ color: d.danger, fontSize: t.fontSize.xs, marginTop: t.space.sm }}>
+                {`${failedResults.length} run(s) failed validation: ${failedResults.map(r => r.label).join(', ')}`}
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
