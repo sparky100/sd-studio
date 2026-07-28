@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useEffect } from 'react';
+import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { ReactFlow, Background, Controls, MiniMap, useNodesState, useEdgesState } from '@xyflow/react';
 import StockNode from './nodes/StockNode.jsx';
 import FlowNode from './nodes/FlowNode.jsx';
@@ -14,6 +14,8 @@ import NodePalette, { paletteItems } from './panels/NodePalette.jsx';
 import LoopsPanel from './panels/LoopsPanel.jsx';
 import SectorFilterPanel from './panels/SectorFilterPanel.jsx';
 import SelectionToolbar from './panels/SelectionToolbar.jsx';
+import AlignmentGuidesOverlay from './panels/AlignmentGuidesOverlay.jsx';
+import { computeAlignmentGuides } from './alignmentGuides.js';
 import { detectLoops } from '../../engine/loops.js';
 import { computeAutoLayout } from './autoLayout.js';
 import t from '../shared/tokens.js';
@@ -166,6 +168,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // selection toolbar tracks a node's position live while it's being dragged
   // instead of freezing at the position selection last changed at.
   const [selectedNodeIds, setSelectedNodeIds] = useState(() => new Set());
+  // Drag-time alignment guides (dashed lines shown when the dragged node's
+  // edge/center lines up with another node's) — see alignmentGuides.js.
+  const [alignmentGuides, setAlignmentGuides] = useState([]);
+  const wrapperRef = useRef(null);
   // Palette starts collapsed on phones to save canvas space; open elsewhere.
   // Lazy initializer only reads isMobile once, on mount — resizing the
   // window afterwards never fights a deliberate user toggle.
@@ -264,8 +270,30 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     setSelectedNodeIds(new Set(selNodes.map(n => n.id)));
   }, []);
   const onNodeDragStop = useCallback((_, node) => {
+    setAlignmentGuides([]);
     onChange({ ...model, graph: { ...(model.graph || {}), nodes: { ...(model.graph?.nodes || {}), [node.id]: { x: node.position.x, y: node.position.y } } } });
   }, [model, onChange]);
+
+  // Recomputed on every drag frame — a pure visual aid (dashed guide lines)
+  // that also snaps the node's live position to a nearby alignment within a
+  // small threshold, same as most canvas tools' "hold near an edge to snap"
+  // behavior. Deliberately does NOT touch model/onChange — onNodeDragStop
+  // above (unchanged) is still what persists the final position, so a drag
+  // that never lands within the snap threshold of anything behaves exactly
+  // as before.
+  const onNodeDrag = useCallback((_e, node, draggingNodes) => {
+    if (node.type === 'annotation' || (draggingNodes && draggingNodes.length > 1)) {
+      setAlignmentGuides([]);
+      return;
+    }
+    const others = nodes.filter(n => n.id !== node.id && n.type !== 'annotation');
+    const zoom = rfInstance?.getViewport().zoom ?? 1;
+    const { snappedPosition, guides } = computeAlignmentGuides(node, others, zoom);
+    setAlignmentGuides(guides);
+    if (snappedPosition.x !== node.position.x || snappedPosition.y !== node.position.y) {
+      setNodes(nds => nds.map(n => n.id === node.id ? { ...n, position: snappedPosition } : n));
+    }
+  }, [nodes, rfInstance, setNodes]);
 
   const onNodesDelete = useCallback((del) => {
     let u = { ...model };
@@ -449,7 +477,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     <div style={{ display: 'flex', height: '100%', minHeight: '500px', background: d.bg }}>
 
       {/* ── Canvas (with floating palette + loops panel) ──────────────────── */}
-      <div style={{ flex: 1, position: 'relative' }}>
+      <div ref={wrapperRef} style={{ flex: 1, position: 'relative' }}>
 
         {/* Variable Explorer — hidden in read-only mode (Run Diagram view) */}
         {!readOnly && (
@@ -496,7 +524,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           nodes={styledNodes} edges={styledEdges}
           nodeTypes={NODE_TYPES} edgeTypes={EDGE_TYPES}
           onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect}
-          onNodeClick={onNodeClick} onPaneClick={onPaneClick} onNodeDragStop={onNodeDragStop} onNodesDelete={onNodesDelete}
+          onNodeClick={onNodeClick} onPaneClick={onPaneClick} onNodeDrag={onNodeDrag} onNodeDragStop={onNodeDragStop} onNodesDelete={onNodesDelete}
           onSelectionChange={onSelectionChange}
           onInit={setRfInstance}
           onPaneContextMenu={onPaneContextMenu} onNodeContextMenu={onNodeContextMenu}
@@ -527,6 +555,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             selectedNodes={selectedNodesLive} reactFlowInstance={rfInstance}
             onDuplicate={duplicateSelectedNodes} onDelete={deleteSelectedNodes}
           />
+        )}
+
+        {!readOnly && (
+          <AlignmentGuidesOverlay guides={alignmentGuides} reactFlowInstance={rfInstance} wrapperRef={wrapperRef} />
         )}
 
         {!readOnly && paneMenu && (
