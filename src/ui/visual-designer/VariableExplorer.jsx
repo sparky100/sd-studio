@@ -21,10 +21,9 @@ function itemValue(item, kind, scrubValues) {
   return '';
 }
 
-export default function VariableExplorer({ model, visibleTypes, onToggleType, onSelect, onAdd, onDragStart, scrubValues, onAutoLayout, onClearFocus, hasAutoLayout, hasFocus }) {
+export default function VariableExplorer({ model, visibleTypes, onToggleType, onSelect, onAdd, onDragStart, scrubValues, onAutoLayout, onClearFocus, hasAutoLayout, hasFocus, collapsed, onCollapsedChange }) {
   const { C: d } = useTheme();
   const [search, setSearch] = useState('');
-  const [collapsed, setCollapsed] = useState(false);
 
   const filtered = useMemo(() => {
     if (!search.trim()) return null;
@@ -41,7 +40,7 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
     return (
       <div style={{ position: 'absolute', left: '12px', top: '12px', zIndex: 10, display: 'flex', flexDirection: 'column', gap: t.space.xs, pointerEvents: 'none' }}>
         <button
-          onClick={() => setCollapsed(false)} title="Expand Variable Explorer"
+          onClick={() => onCollapsedChange(false)} title="Expand Variable Explorer"
           style={{ width: '44px', height: '44px', background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, color: d.textMuted, fontSize: '15px', cursor: 'pointer', boxShadow: t.shadow.sm, pointerEvents: 'auto' }}
         >+</button>
       </div>
@@ -64,7 +63,7 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
           style={{ flex: 1, boxSizing: 'border-box', padding: '5px 8px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, fontSize: t.fontSize.xs, color: d.text, outline: 'none' }}
         />
         <button
-          onClick={() => setCollapsed(true)} title="Collapse"
+          onClick={() => onCollapsedChange(true)} title="Collapse"
           style={{ background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '14px', minWidth: '44px', minHeight: '44px', padding: 0, lineHeight: 1 }}
         >✕</button>
       </div>
