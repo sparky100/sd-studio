@@ -1,4 +1,3 @@
-import React from 'react';
 import { EdgeLabelRenderer, useInternalNode } from '@xyflow/react';
 import { NODE_SHAPES, DEFAULT_SHAPE } from '../nodeShapes.js';
 import { getFloatingEdgeParams, getFloatingCurvedPath } from '../edgeGeometry.js';
@@ -44,30 +43,34 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
 
   const badgeColor = polarity === '+' ? d.success : d.danger;
 
-  return React.createElement(React.Fragment, null,
-    React.createElement('path', {
-      id, className: 'react-flow__edge-path',
-      d: edgePath,
-      style: { stroke: d.borderLight, strokeWidth: 1.5, fill: 'none', ...style },
-      markerEnd,
-    }),
-    React.createElement(EdgeLabelRenderer, null,
-      React.createElement('div', {
-        style: {
-          position: 'absolute',
-          transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
-          pointerEvents: 'all', cursor: 'pointer', zIndex: 10,
-          background: d.surfaceAlt, border: `1px solid ${badgeColor}`,
-          borderRadius: '50%', width: '18px', height: '18px',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          fontSize: '11px', fontWeight: 'bold', color: badgeColor,
-          boxShadow: t.shadow.sm,
-        },
-        className: 'nodrag nopan',
-        onClick: togglePolarity,
-        title: `Polarity: ${polarity}. Click to toggle.`,
-        'aria-label': `Causal link polarity ${polarity}`,
-      }, polarity === '+' ? '+' : '−'),
-    ),
+  return (
+    <>
+      <path
+        id={id} className="react-flow__edge-path"
+        d={edgePath}
+        style={{ stroke: d.borderLight, strokeWidth: 1.5, fill: 'none', ...style }}
+        markerEnd={markerEnd}
+      />
+      <EdgeLabelRenderer>
+        <div
+          style={{
+            position: 'absolute',
+            transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
+            pointerEvents: 'all', cursor: 'pointer', zIndex: 10,
+            background: d.surfaceAlt, border: `1px solid ${badgeColor}`,
+            borderRadius: '50%', width: '18px', height: '18px',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            fontSize: '11px', fontWeight: 'bold', color: badgeColor,
+            boxShadow: t.shadow.sm,
+          }}
+          className="nodrag nopan"
+          onClick={togglePolarity}
+          title={`Polarity: ${polarity}. Click to toggle.`}
+          aria-label={`Causal link polarity ${polarity}`}
+        >
+          {polarity === '+' ? '+' : '−'}
+        </div>
+      </EdgeLabelRenderer>
+    </>
   );
 }

@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo, useEffect } from 'react';
+import { useState, useCallback, useMemo, useEffect } from 'react';
 import { ReactFlow, Background, Controls, MiniMap, useNodesState, useEdgesState } from '@xyflow/react';
 import StockNode from './nodes/StockNode.jsx';
 import FlowNode from './nodes/FlowNode.jsx';
@@ -139,24 +139,26 @@ function uid(prefix) { return `${prefix}_${Date.now()}_${_idCounter++}`; }
 // ── Floating node-palette button ──────────────────────────────────────────────
 function PaletteBtn({ label, icon, color, onClick, kind }) {
   const [hov, setHov] = useState(false);
-  return React.createElement('button', {
-    draggable: true,
-    onClick,
-    onMouseEnter: () => setHov(true),
-    onMouseLeave: () => setHov(false),
-    onDragStart: e => { e.dataTransfer.setData('text/plain', kind); e.dataTransfer.effectAllowed = 'copy'; },
-    title: label,
-    'aria-label': label,
-    style: {
-      width: '44px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center',
-      background: hov ? color + '30' : color + '12',
-      border: `2px solid ${hov ? color : color + '35'}`,
-      borderRadius: t.radius.md,
-      color, fontSize: '16px', fontWeight: t.fontWeight.semibold,
-      cursor: 'grab', transition: 'all 0.12s',
-      pointerEvents: 'auto',
-    },
-  }, icon);
+  return (
+    <button
+      draggable
+      onClick={onClick}
+      onMouseEnter={() => setHov(true)}
+      onMouseLeave={() => setHov(false)}
+      onDragStart={e => { e.dataTransfer.setData('text/plain', kind); e.dataTransfer.effectAllowed = 'copy'; }}
+      title={label}
+      aria-label={label}
+      style={{
+        width: '44px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+        background: hov ? color + '30' : color + '12',
+        border: `2px solid ${hov ? color : color + '35'}`,
+        borderRadius: t.radius.md,
+        color, fontSize: '16px', fontWeight: t.fontWeight.semibold,
+        cursor: 'grab', transition: 'all 0.12s',
+        pointerEvents: 'auto',
+      }}
+    >{icon}</button>
+  );
 }
 
 // Small pill/tab button that collapses/expands a floating panel — kept
@@ -164,15 +166,17 @@ function PaletteBtn({ label, icon, color, onClick, kind }) {
 // both the open and collapsed state.
 function CollapseToggle({ open, onClick, label, icon }) {
   const { C: d } = useTheme();
-  return React.createElement('button', {
-    onClick, title: label, 'aria-label': label, 'aria-expanded': open,
-    style: {
-      width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center',
-      background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
-      color: d.textMuted, fontSize: '15px', cursor: 'pointer', boxShadow: t.shadow.sm, flexShrink: 0,
-      pointerEvents: 'auto',
-    },
-  }, icon);
+  return (
+    <button
+      onClick={onClick} title={label} aria-label={label} aria-expanded={open}
+      style={{
+        width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+        background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
+        color: d.textMuted, fontSize: '15px', cursor: 'pointer', boxShadow: t.shadow.sm, flexShrink: 0,
+        pointerEvents: 'auto',
+      }}
+    >{icon}</button>
+  );
 }
 
 export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false }) {
@@ -450,193 +454,218 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       },
     }));
 
-  return React.createElement('div', { style: { display: 'flex', height: '100%', minHeight: '500px', background: d.bg } },
+  return (
+    <div style={{ display: 'flex', height: '100%', minHeight: '500px', background: d.bg }}>
 
-    // ── Canvas (with floating palette + loops panel) ────────────────────────
-    React.createElement('div', { style: { flex: 1, position: 'relative' } },
+      {/* ── Canvas (with floating palette + loops panel) ──────────────────── */}
+      <div style={{ flex: 1, position: 'relative' }}>
 
-      // Variable Explorer — hidden in read-only mode (Run Diagram view)
-      !readOnly && React.createElement(VariableExplorer, {
-        model, visibleTypes, onToggleType: toggleType,
-        onSelect: (id, kind) => { setSelectedId(id); setSelectedType(kind); },
-        onAdd: addNode,
-        scrubValues,
-        onAutoLayout: nodes.length > 1 ? handleAutoLayout : null,
-        onClearFocus: focusNodeId ? () => setFocusNodeId(null) : null,
-        hasAutoLayout: nodes.length > 1,
-        hasFocus: !!focusNodeId,
-      }),
+        {/* Variable Explorer — hidden in read-only mode (Run Diagram view) */}
+        {!readOnly && (
+          <VariableExplorer
+            model={model} visibleTypes={visibleTypes} onToggleType={toggleType}
+            onSelect={(id, kind) => { setSelectedId(id); setSelectedType(kind); }}
+            onAdd={addNode}
+            scrubValues={scrubValues}
+            onAutoLayout={nodes.length > 1 ? handleAutoLayout : null}
+            onClearFocus={focusNodeId ? () => setFocusNodeId(null) : null}
+            hasAutoLayout={nodes.length > 1}
+            hasFocus={!!focusNodeId}
+          />
+        )}
 
-      // Floating loop/causal-link overlay — hidden in read-only mode (Run
-      // Diagram view). Auto-synced causal links can pile up fast on a model
-      // with more than a few cross-referencing equations, so this checkbox
-      // is the escape hatch: switch the whole overlay off to read the
-      // physical stock-flow structure clearly.
-      !readOnly && (allLoops.length > 0 || causalLinkCount > 0) && React.createElement('div', {
-        style: {
-          position: 'absolute', top: '12px', right: '12px', zIndex: 10, maxWidth: '200px',
-          background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
-          padding: t.space.sm, boxShadow: t.shadow.md,
-        },
-      },
-        React.createElement('label', {
-          style: { display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', marginBottom: allLoops.length > 0 ? t.space.xs : 0 },
-        },
-          React.createElement('input', {
-            type: 'checkbox', checked: showCausalLinks, onChange: e => setShowCausalLinks(e.target.checked),
-          }),
-          React.createElement('span', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, letterSpacing: '0.06em', textTransform: 'uppercase' } },
-            `Causal links (${causalLinkCount})`),
-        ),
-        showCausalLinks && causalLinkCount > 0 && React.createElement('div', { style: { fontSize: '10px', color: d.textMuted, lineHeight: 1.4, marginBottom: t.space.xs } },
-          'Tap a link\'s ', React.createElement('span', { style: { color: d.success, fontWeight: t.fontWeight.bold } }, '+'), '/', React.createElement('span', { style: { color: d.danger, fontWeight: t.fontWeight.bold } }, '−'),
-          ' badge to say whether it increases or decreases the target.'),
-        showCausalLinks && allLoops.length > 0 && React.createElement('div', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, margin: `${t.space.xs} 0`, letterSpacing: '0.08em', textTransform: 'uppercase' } }, 'Loops'),
-        ...(showCausalLinks ? allLoops : []).map(loop =>
-          React.createElement('div', {
-            key: loop.id,
-            onMouseEnter: () => setHoveredLoopId(loop.id),
-            onMouseLeave: () => setHoveredLoopId(null),
-            style: {
-              padding: '3px 8px', borderRadius: t.radius.sm, cursor: 'default', marginBottom: '2px',
-              background: loop.type === 'R' ? d.success + '22' : d.warning + '22',
-              color: loop.type === 'R' ? d.success : d.warning,
-              border: `1px solid ${loop.type === 'R' ? d.success : d.warning}44`,
-              fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.xs,
-            },
-          }, loop.label + (loop.type === 'R' ? ' (R)' : ' (B)')),
-        ),
-      ),
+        {/* Floating loop/causal-link overlay — hidden in read-only mode (Run
+            Diagram view). Auto-synced causal links can pile up fast on a model
+            with more than a few cross-referencing equations, so this checkbox
+            is the escape hatch: switch the whole overlay off to read the
+            physical stock-flow structure clearly. */}
+        {!readOnly && (allLoops.length > 0 || causalLinkCount > 0) && (
+          <div
+            style={{
+              position: 'absolute', top: '12px', right: '12px', zIndex: 10, maxWidth: '200px',
+              background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
+              padding: t.space.sm, boxShadow: t.shadow.md,
+            }}
+          >
+            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', marginBottom: allLoops.length > 0 ? t.space.xs : 0 }}>
+              <input type="checkbox" checked={showCausalLinks} onChange={e => setShowCausalLinks(e.target.checked)} />
+              <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+                {`Causal links (${causalLinkCount})`}
+              </span>
+            </label>
+            {showCausalLinks && causalLinkCount > 0 && (
+              <div style={{ fontSize: '10px', color: d.textMuted, lineHeight: 1.4, marginBottom: t.space.xs }}>
+                Tap a link's <span style={{ color: d.success, fontWeight: t.fontWeight.bold }}>+</span>/<span style={{ color: d.danger, fontWeight: t.fontWeight.bold }}>−</span> badge to say whether it increases or decreases the target.
+              </div>
+            )}
+            {showCausalLinks && allLoops.length > 0 && (
+              <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, margin: `${t.space.xs} 0`, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Loops</div>
+            )}
+            {(showCausalLinks ? allLoops : []).map(loop => (
+              <div
+                key={loop.id}
+                onMouseEnter={() => setHoveredLoopId(loop.id)}
+                onMouseLeave={() => setHoveredLoopId(null)}
+                style={{
+                  padding: '3px 8px', borderRadius: t.radius.sm, cursor: 'default', marginBottom: '2px',
+                  background: loop.type === 'R' ? d.success + '22' : d.warning + '22',
+                  color: loop.type === 'R' ? d.success : d.warning,
+                  border: `1px solid ${loop.type === 'R' ? d.success : d.warning}44`,
+                  fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.xs,
+                }}
+              >{loop.label + (loop.type === 'R' ? ' (R)' : ' (B)')}</div>
+            ))}
+          </div>
+        )}
 
-      // Floating sector filter — hidden in read-only mode
-      !readOnly && sectors.length > 0 && React.createElement('div', {
-        style: {
-          position: 'absolute', top: (allLoops.length > 0 || causalLinkCount > 0) ? '162px' : '12px', right: '12px', zIndex: 10, maxWidth: '200px',
-          background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
-          padding: t.space.sm, boxShadow: t.shadow.md,
-        },
-      },
-        React.createElement('div', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, marginBottom: t.space.xs, letterSpacing: '0.08em', textTransform: 'uppercase' } }, 'Sectors'),
-        ...sectors.map(sec =>
-          React.createElement('div', {
-            key: sec.id,
-            onClick: () => setActiveSectorId(id => id === sec.id ? null : sec.id),
-            style: {
-              display: 'flex', alignItems: 'center', gap: '6px',
-              padding: '3px 8px', borderRadius: t.radius.sm, cursor: 'pointer', marginBottom: '2px',
-              background: activeSectorId === sec.id ? sec.color + '33' : 'transparent',
-              border: `1px solid ${activeSectorId === sec.id ? sec.color : 'transparent'}`,
-              fontSize: t.fontSize.xs, color: d.text,
-            },
-          },
-            React.createElement('span', { style: { width: '8px', height: '8px', borderRadius: '50%', background: sec.color, flexShrink: 0 } }),
-            sec.name,
-          ),
-        ),
-        activeSectorId && React.createElement('button', {
-          onClick: () => setActiveSectorId(null),
-          style: { marginTop: '4px', width: '100%', padding: '3px 6px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.xs, cursor: 'pointer' },
-        }, 'Clear filter'),
-      ),
+        {/* Floating sector filter — hidden in read-only mode */}
+        {!readOnly && sectors.length > 0 && (
+          <div
+            style={{
+              position: 'absolute', top: (allLoops.length > 0 || causalLinkCount > 0) ? '162px' : '12px', right: '12px', zIndex: 10, maxWidth: '200px',
+              background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
+              padding: t.space.sm, boxShadow: t.shadow.md,
+            }}
+          >
+            <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, marginBottom: t.space.xs, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Sectors</div>
+            {sectors.map(sec => (
+              <div
+                key={sec.id}
+                onClick={() => setActiveSectorId(id => id === sec.id ? null : sec.id)}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: '6px',
+                  padding: '3px 8px', borderRadius: t.radius.sm, cursor: 'pointer', marginBottom: '2px',
+                  background: activeSectorId === sec.id ? sec.color + '33' : 'transparent',
+                  border: `1px solid ${activeSectorId === sec.id ? sec.color : 'transparent'}`,
+                  fontSize: t.fontSize.xs, color: d.text,
+                }}
+              >
+                <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: sec.color, flexShrink: 0 }} />
+                {sec.name}
+              </div>
+            ))}
+            {activeSectorId && (
+              <button
+                onClick={() => setActiveSectorId(null)}
+                style={{ marginTop: '4px', width: '100%', padding: '3px 6px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.xs, cursor: 'pointer' }}
+              >Clear filter</button>
+            )}
+          </div>
+        )}
 
-      React.createElement(ReactFlow, {
-        nodes: styledNodes, edges: styledEdges,
-        nodeTypes: NODE_TYPES, edgeTypes: EDGE_TYPES,
-        onNodesChange, onEdgesChange, onConnect,
-        onNodeClick, onPaneClick, onNodeDragStop, onNodesDelete,
-        onInit: setRfInstance,
-        onPaneContextMenu, onNodeContextMenu,
-        onReconnect, onDragOver, onDrop,
-        nodesDraggable: !readOnly,
-        defaultEdgeOptions: { style: { stroke: '#3D5166', strokeWidth: 2 } },
-        fitView: true, fitViewOptions: { padding: 0.2 },
-        style: { background: d.bg },
-      },
-        React.createElement(Background, { color: d.border, gap: 20, variant: 'dots' }),
-        // Controls and minimap hidden in read-only mode
-        !readOnly && React.createElement(Controls, { style: { background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md } }),
-        !isMobile && !readOnly && React.createElement(MiniMap, {
-          style: { background: d.surface, border: `1px solid ${d.border}` },
-          nodeColor: n => ({ stock: d.sdStock.border, flow: d.sdFlow.border, auxiliary: d.sdAux.border, constant: d.sdConstant.border, tableFunction: d.sdTable.border }[n.type] || '#555'),
-        }),
-      ),
-      nodes.length === 0 && React.createElement('div', {
-        style: { position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', color: d.textMuted, fontSize: t.fontSize.sm, textAlign: 'center', padding: t.space.lg },
-      }, paletteOpen ? 'Tap a button in the Node Palette to add variables, or use Define' : 'Open the Node Palette (top-left) to add variables, or use Define'),
+        <ReactFlow
+          nodes={styledNodes} edges={styledEdges}
+          nodeTypes={NODE_TYPES} edgeTypes={EDGE_TYPES}
+          onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect}
+          onNodeClick={onNodeClick} onPaneClick={onPaneClick} onNodeDragStop={onNodeDragStop} onNodesDelete={onNodesDelete}
+          onInit={setRfInstance}
+          onPaneContextMenu={onPaneContextMenu} onNodeContextMenu={onNodeContextMenu}
+          onReconnect={onReconnect} onDragOver={onDragOver} onDrop={onDrop}
+          nodesDraggable={!readOnly}
+          defaultEdgeOptions={{ style: { stroke: '#3D5166', strokeWidth: 2 } }}
+          fitView fitViewOptions={{ padding: 0.2 }}
+          style={{ background: d.bg }}
+        >
+          <Background color={d.border} gap={20} variant="dots" />
+          {/* Controls and minimap hidden in read-only mode */}
+          {!readOnly && <Controls style={{ background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md }} />}
+          {!isMobile && !readOnly && (
+            <MiniMap
+              style={{ background: d.surface, border: `1px solid ${d.border}` }}
+              nodeColor={n => ({ stock: d.sdStock.border, flow: d.sdFlow.border, auxiliary: d.sdAux.border, constant: d.sdConstant.border, tableFunction: d.sdTable.border }[n.type] || '#555')}
+            />
+          )}
+        </ReactFlow>
+        {nodes.length === 0 && (
+          <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', color: d.textMuted, fontSize: t.fontSize.sm, textAlign: 'center', padding: t.space.lg }}>
+            {paletteOpen ? 'Tap a button in the Node Palette to add variables, or use Define' : 'Open the Node Palette (top-left) to add variables, or use Define'}
+          </div>
+        )}
 
-      !readOnly && paneMenu && React.createElement(ContextMenu, {
-        x: paneMenu.x, y: paneMenu.y, onClose: () => setPaneMenu(null),
-        items: [
-          ...items.map(item => ({ label: item.label, onClick: () => addNode(item.kind, paneMenu.flowPos) })),
-          'divider',
-          { label: 'Fit view', onClick: () => rfInstance?.fitView({ padding: 0.2 }) },
-          { label: 'Auto-layout', onClick: handleAutoLayout },
-        ],
-      }),
+        {!readOnly && paneMenu && (
+          <ContextMenu
+            x={paneMenu.x} y={paneMenu.y} onClose={() => setPaneMenu(null)}
+            items={[
+              ...items.map(item => ({ label: item.label, onClick: () => addNode(item.kind, paneMenu.flowPos) })),
+              'divider',
+              { label: 'Fit view', onClick: () => rfInstance?.fitView({ padding: 0.2 }) },
+              { label: 'Auto-layout', onClick: handleAutoLayout },
+            ]}
+          />
+        )}
 
-      !readOnly && nodeMenu && React.createElement(ContextMenu, {
-        x: nodeMenu.x, y: nodeMenu.y, onClose: () => setNodeMenu(null),
-        items: [
-          { label: 'Focus', onClick: () => setFocusNodeId(nodeMenu.nodeId) },
-          { label: 'Duplicate', onClick: () => duplicateNode(nodeMenu.nodeId, nodeMenu.nodeType) },
-          'divider',
-          { label: 'Delete', danger: true, onClick: () => onNodesDelete([{ id: nodeMenu.nodeId }]) },
-        ],
-      }),
+        {!readOnly && nodeMenu && (
+          <ContextMenu
+            x={nodeMenu.x} y={nodeMenu.y} onClose={() => setNodeMenu(null)}
+            items={[
+              { label: 'Focus', onClick: () => setFocusNodeId(nodeMenu.nodeId) },
+              { label: 'Duplicate', onClick: () => duplicateNode(nodeMenu.nodeId, nodeMenu.nodeType) },
+              'divider',
+              { label: 'Delete', danger: true, onClick: () => onNodesDelete([{ id: nodeMenu.nodeId }]) },
+            ]}
+          />
+        )}
 
-      // Inspector collapse/expand tab — hidden in read-only mode, aligned to top-right
-      !readOnly && !isMobile && React.createElement('div', { style: { position: 'absolute', top: '12px', right: '12px', zIndex: 10 } },
-        React.createElement(CollapseToggle, {
-          open: inspectorOpen, onClick: () => setInspectorOpen(o => !o),
-          label: inspectorOpen ? 'Collapse inspector' : 'Expand inspector',
-          icon: inspectorOpen ? '›' : '‹',
-        }),
-      ),
-    ),
+        {/* Inspector collapse/expand tab — hidden in read-only mode, aligned to top-right */}
+        {!readOnly && !isMobile && (
+          <div style={{ position: 'absolute', top: '12px', right: '12px', zIndex: 10 }}>
+            <CollapseToggle
+              open={inspectorOpen} onClick={() => setInspectorOpen(o => !o)}
+              label={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'}
+              icon={inspectorOpen ? '›' : '‹'}
+            />
+          </div>
+        )}
+      </div>
 
-    // ── Inspector (hidden in read-only mode) ─────────────────────────────────
-    readOnly ? null : isMobile
-      ? selectedId && React.createElement('div', {
-          style: {
-            position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: t.zIndex.overlay,
-            maxHeight: '60vh', overflowY: 'auto', background: d.surfaceAlt,
-            borderTop: `1px solid ${d.border}`, borderTopLeftRadius: t.radius.lg, borderTopRightRadius: t.radius.lg,
-            boxShadow: t.shadow.xl,
-          },
-        },
-          React.createElement('div', { style: { display: 'flex', justifyContent: 'center', padding: '8px 0 0' } },
-            React.createElement('div', { style: { width: '36px', height: '4px', borderRadius: t.radius.full, background: d.border } }),
-          ),
-          React.createElement(InspectorPanel, {
-            selectedId, selectedType, model, onChange,
-            onClose: deselect,
-            onDuplicate: (id, kind) => duplicateNode(id, kind),
-            onDelete: (id) => { onNodesDelete([{ id }]); deselect(); },
-            onSwitchToForms,
-            onFocus: setFocusNodeId,
-          }),
-        )
-      // Tablet/desktop: persistent collapsible sidebar (width animates to 0
-      // rather than unmounting, so the toggle in the canvas layer above
-      // never has to reposition against a resized containing block).
-      : React.createElement('div', {
-          style: {
-            width: inspectorOpen ? (isTablet ? '240px' : '280px') : '0px',
-            overflow: 'hidden', transition: 'width 0.15s', flexShrink: 0,
-            borderLeft: inspectorOpen ? `1px solid ${d.border}` : 'none',
-            background: d.surfaceAlt,
-          },
-        },
-          React.createElement('div', { style: { width: isTablet ? '240px' : '280px', height: '100%', overflowY: 'auto' } },
-            React.createElement(InspectorPanel, {
-              selectedId, selectedType, model, onChange,
-              onClose: selectedId ? deselect : null,
-              onDuplicate: (id, kind) => duplicateNode(id, kind),
-              onDelete: (id) => { onNodesDelete([{ id }]); deselect(); },
-              onSwitchToForms,
-              onFocus: setFocusNodeId,
-            }),
-          ),
-        ),
+      {/* ── Inspector (hidden in read-only mode) ───────────────────────────── */}
+      {readOnly ? null : isMobile
+        ? (selectedId && (
+            <div
+              style={{
+                position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: t.zIndex.overlay,
+                maxHeight: '60vh', overflowY: 'auto', background: d.surfaceAlt,
+                borderTop: `1px solid ${d.border}`, borderTopLeftRadius: t.radius.lg, borderTopRightRadius: t.radius.lg,
+                boxShadow: t.shadow.xl,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'center', padding: '8px 0 0' }}>
+                <div style={{ width: '36px', height: '4px', borderRadius: t.radius.full, background: d.border }} />
+              </div>
+              <InspectorPanel
+                selectedId={selectedId} selectedType={selectedType} model={model} onChange={onChange}
+                onClose={deselect}
+                onDuplicate={(id, kind) => duplicateNode(id, kind)}
+                onDelete={(id) => { onNodesDelete([{ id }]); deselect(); }}
+                onSwitchToForms={onSwitchToForms}
+                onFocus={setFocusNodeId}
+              />
+            </div>
+          ))
+        // Tablet/desktop: persistent collapsible sidebar (width animates to 0
+        // rather than unmounting, so the toggle in the canvas layer above
+        // never has to reposition against a resized containing block).
+        : (
+          <div
+            style={{
+              width: inspectorOpen ? (isTablet ? '240px' : '280px') : '0px',
+              overflow: 'hidden', transition: 'width 0.15s', flexShrink: 0,
+              borderLeft: inspectorOpen ? `1px solid ${d.border}` : 'none',
+              background: d.surfaceAlt,
+            }}
+          >
+            <div style={{ width: isTablet ? '240px' : '280px', height: '100%', overflowY: 'auto' }}>
+              <InspectorPanel
+                selectedId={selectedId} selectedType={selectedType} model={model} onChange={onChange}
+                onClose={selectedId ? deselect : null}
+                onDuplicate={(id, kind) => duplicateNode(id, kind)}
+                onDelete={(id) => { onNodesDelete([{ id }]); deselect(); }}
+                onSwitchToForms={onSwitchToForms}
+                onFocus={setFocusNodeId}
+              />
+            </div>
+          </div>
+        )}
+    </div>
   );
 }
