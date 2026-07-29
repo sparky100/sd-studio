@@ -173,6 +173,10 @@ CRITICAL RULES:
 - "outputVariables" in experimentDefaults must list the ids of all stocks.
 - Equations may ONLY use the grammar and functions documented above. Never use a function or operator not in that list (e.g. no "IF(...)", no "==", no "&&"/"||").
 
+RESPONSE FORMAT:
+- If the request gives you enough to work with — even loosely specified — respond with the model JSON as usual, plus an optional "assumptions" array of short strings (each <=15 words) listing any parameter values, units, or structural choices you had to invent because they weren't specified. Omit or leave "assumptions" empty if nothing had to be guessed.
+- Only respond with {"clarifyingQuestion": "..."} instead of a model when the request names no real-world system, process, or domain to model at all. Do NOT ask about missing parameter values, units, or numeric details — always invent those and list them under "assumptions" instead.
+
 ${history ? `Conversation so far:\n${history}\n\n` : ''}User: ${userMessage}`;
 }
 

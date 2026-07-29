@@ -114,6 +114,12 @@ export default function AIDesigner({ model, onChange }) {
         return;
       }
 
+      if (parsed.clarifyingQuestion) {
+        setMessages(m => [...m, { role: 'assistant', content: parsed.clarifyingQuestion }]);
+        setLoading(false);
+        return;
+      }
+
       if (parsed.error) {
         setMessages(m => [...m, { role: 'assistant', content: parsed.error }]);
         setLoading(false);
@@ -132,7 +138,7 @@ export default function AIDesigner({ model, onChange }) {
           return e;
         }).join('; ');
         const corrPrompt = buildAIDesignerPrompt(
-          `The model has these validation errors. Fix them and return only the corrected JSON. Pay close attention to exact variable name matches — equations must use the EXACT variable name defined in stocks/flows/auxiliaries/constants, not "const_contact_rate" when the constant is named "contact_rate". Errors: ${errorDetail}`,
+          `The model has these validation errors. Fix them and return only the corrected JSON. Pay close attention to exact variable name matches — equations must use the EXACT variable name defined in stocks/flows/auxiliaries/constants, not "const_contact_rate" when the constant is named "contact_rate". Do not ask a clarifying question here — always return a corrected model. Errors: ${errorDetail}`,
           model, newMessages
         );
         try {
@@ -144,7 +150,10 @@ export default function AIDesigner({ model, onChange }) {
           if (corrErrors.length === 0) {
             setCandidate(corrParsed);
             setCandidateErrors([]);
-            setMessages(m => [...m, { role: 'assistant', content: 'I generated a model. Review the preview on the right.' }]);
+            const corrAssumptionsNote = Array.isArray(corrParsed.assumptions) && corrParsed.assumptions.length > 0
+              ? `\n\nAssumptions I made:\n${corrParsed.assumptions.map(a => `- ${a}`).join('\n')}`
+              : '';
+            setMessages(m => [...m, { role: 'assistant', content: `I generated a model. Review the preview on the right.${corrAssumptionsNote}` }]);
           } else {
             setCandidateErrors(corrErrors);
             setMessages(m => [...m, { role: 'assistant', content: `The model could not be validated. Errors: ${corrErrors.join('; ')}. Please rephrase your description.` }]);
@@ -155,7 +164,10 @@ export default function AIDesigner({ model, onChange }) {
       } else {
         setCandidate(parsed);
         setCandidateErrors([]);
-        setMessages(m => [...m, { role: 'assistant', content: 'I generated a model. Review the preview on the right and accept or reject it.' }]);
+        const assumptionsNote = Array.isArray(parsed.assumptions) && parsed.assumptions.length > 0
+          ? `\n\nAssumptions I made:\n${parsed.assumptions.map(a => `- ${a}`).join('\n')}`
+          : '';
+        setMessages(m => [...m, { role: 'assistant', content: `I generated a model. Review the preview on the right and accept or reject it.${assumptionsNote}` }]);
       }
     } catch (err) {
       setMessages(m => [...m, { role: 'assistant', content: `Error: ${err.message}` }]);
@@ -166,10 +178,13 @@ export default function AIDesigner({ model, onChange }) {
 
   function accept() {
     if (!candidate) return;
+    // Strip the LLM's "assumptions" list — it's chat-facing context, not part
+    // of the Loop model schema, and shouldn't leak into the saved model_json.
+    const { assumptions, ...modelOnly } = candidate;
     // The LLM is instructed to include causalLinks (see buildAIDesignerPrompt
     // in src/llm/prompts.js), but nothing enforces it actually did — this is
     // a deterministic safety net that catches whatever it missed.
-    onChange({ ...candidate, causalLinks: backfillCausalLinks(candidate) });
+    onChange({ ...modelOnly, causalLinks: backfillCausalLinks(modelOnly) });
     setCandidate(null);
     setMessages(m => [...m, { role: 'assistant', content: 'Model accepted and applied.' }]);
   }
