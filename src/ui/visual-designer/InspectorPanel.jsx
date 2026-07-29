@@ -65,9 +65,11 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.md }}>
         <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: typeColor, padding: '4px 8px', background: typeColor + '18', borderRadius: t.radius.sm }}>{typeLabel}</span>
         <div style={{ display: 'flex', gap: t.space.xs, alignItems: 'center' }}>
-          {onFocus && <ActionBtn label="Focus" onClick={() => onFocus(selectedId)} />}
-          {onDuplicate && <ActionBtn label="Duplicate" onClick={() => onDuplicate(selectedId, selectedType)} />}
-          {onDelete && <ActionBtn label="Delete" danger onClick={() => onDelete(selectedId, selectedType)} />}
+          {/* Icons match SelectionToolbar.jsx's multi-select toolbar (⧉/🗑),
+              which established this icon set first — keep them in sync. */}
+          {onFocus && <ActionBtn label="🔍 Focus" onClick={() => onFocus(selectedId)} />}
+          {onDuplicate && <ActionBtn label="⧉ Duplicate" onClick={() => onDuplicate(selectedId, selectedType)} />}
+          {onDelete && <ActionBtn label="🗑 Delete" danger onClick={() => onDelete(selectedId, selectedType)} />}
           {onClose && (
             <button
               onClick={onClose} title="Close" aria-label="Close inspector"
@@ -133,6 +135,23 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
           {Field({ label: 'Value' }, <input type="number" step="any" value={item.value ?? ''} onChange={e => updateItem({ value: Number(e.target.value) })} style={inStyle} />)}
         </div>
       )}
+
+      {/* Every stock/flow/auxiliary/constant row already carries a
+          description field (set on creation in VisualDesigner.jsx's
+          addNode) and it's editable from Define → the relevant tab
+          (StocksTab.jsx etc.) — this was the one field missing from the
+          canvas-side Inspector, unlike Name/Units/Equation/Value which are
+          already editable here. Table functions and annotations have no
+          description field in the data model, so this is intentionally
+          gated to the same four types Define exposes it for. */}
+      {(selectedType === 'stock' || selectedType === 'flow' || selectedType === 'auxiliary' || selectedType === 'constant') &&
+        Field({ label: 'Description' },
+          <textarea
+            value={item.description || ''} rows={2} placeholder="Optional notes about this variable"
+            onChange={e => updateItem({ description: e.target.value })}
+            style={{ ...inStyle, resize: 'vertical' }}
+          />,
+        )}
 
       {selectedType === 'tableFunction' && (
         <div>

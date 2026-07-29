@@ -25,7 +25,11 @@ export default function RunControls({
       <button
         onClick={status === 'running' ? onCancel : onRun}
         disabled={validationErrors.length > 0 && status !== 'running'}
-        title={validationErrors.length > 0 ? 'Fix validation errors before running.' : undefined}
+        title={
+          validationErrors.length > 0 ? 'Fix validation errors before running.'
+          : status === 'running' ? undefined
+          : 'Runs the model with its saved settings and automatically saves the result to Run History.'
+        }
         style={{
           padding: '9px 20px', background: status === 'running' ? d.danger : d.accent,
           color: status === 'running' ? '#fff' : d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer',
@@ -65,12 +69,17 @@ export default function RunControls({
           >🎯 Goals</button>
         </Fragment>
       )}
-      {/* Save prompt for slider runs */}
+      {/* Save prompt for slider runs — distinct from "Run & Save" above:
+          dragging a Live Parameter Slider triggers a debounced preview run
+          that is deliberately NOT auto-saved (so idle slider-dragging
+          doesn't flood Run History), so this button only appears after one,
+          as the opt-in way to keep that specific result. */}
       {canSaveRun && (
         <button
           onClick={onSaveRun}
+          title="Slider previews aren't saved automatically — click to keep this result in Run History."
           style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.accent}44`, borderRadius: t.radius.md, background: d.accent + '14', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold }}
-        >💾 Save this run</button>
+        >💾 Save this preview</button>
       )}
       {runSaved === 'saved' && <span style={{ fontSize: t.fontSize.xs, color: d.success, fontWeight: t.fontWeight.medium }}>✓ Run saved</span>}
       {resolvedSeed !== null && <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>{`Seed: ${resolvedSeed}`}</span>}

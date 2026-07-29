@@ -193,9 +193,29 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
 
       {showGoals && <GoalsPanel model={model} onChange={onChange} goalsEval={goalsEval} />}
 
+      {/* Live Parameter Sliders sit above the results they drive (dragging
+          one triggers a debounced re-run whose output appears below) rather
+          than after them — a control belongs next to what it controls, not
+          on the far side of a scroll from it. */}
+      <LiveParameterSliders model={model} onRunWithOverrides={overrides => handleRun(overrides)} />
+
       {/* Results: chart / per-variable / table / diagram */}
       {showResults && (
         <div style={{ maxWidth: view === 'Flow' ? '100%' : '900px', margin: '0 auto' }}>
+          {/* result is this session's fresh run (useSimulation()'s local
+              state, reset on remount); simulationResult is the parent's
+              longer-lived copy, which survives switching away to another
+              tab and back. Showing simulationResult alone (result is null)
+              means we're displaying a run from earlier this session, not
+              one that just happened — worth saying so, since opening this
+              tab and immediately seeing a chart otherwise reads as "it
+              already ran" with no indication it's stale relative to any
+              settings changes made since. */}
+          {!result && simulationResult && (
+            <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginBottom: t.space.sm, fontStyle: 'italic' }}>
+              Showing your last run this session — click ▶ Run &amp; Save above to run again with the current settings.
+            </p>
+          )}
           {view === 'Flow' ? (
             <ResultsFlowReplay
               model={model} displayResult={displayResult}
@@ -219,7 +239,6 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           )}
         </div>
       )}
-      <LiveParameterSliders model={model} onRunWithOverrides={overrides => handleRun(overrides)} />
     </div>
   );
 }
