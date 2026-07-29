@@ -129,7 +129,15 @@ export function computeSectorFiltered(model, activeSectorId) {
 // meaning dragging to reconnect ANY edge crashed, not just stock/flow
 // pipes. Returns a partial model patch to merge in, or null for a no-op.
 export function resolveReconnect(model, oldEdge, newConnection) {
-  const { source: newSource, target: newTarget } = newConnection;
+  // A ghost's connection point always represents its underlying variable —
+  // resolve BEFORE the self-loop guard and before anything is written, so
+  // a causal link's stored fromId/toId (and a pipe's stockId) are always
+  // real variable ids, never a ghost id: "which instance is nearest" is a
+  // render-time-only choice (see the causal-link edge remap below), never
+  // stored state. Stocks/flows are never ghostable, so this is a no-op
+  // pass-through for pipe reconnects.
+  const newSource = resolveVariableId(newConnection.source, model);
+  const newTarget = resolveVariableId(newConnection.target, model);
   if (newSource === newTarget) return null; // same self-loop guard as onConnect
 
   // Causal link (auxiliary/constant influence arrow).
@@ -317,6 +325,32 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     return ids;
   }, [focusNodeId, edges]);
 
+  // Ghost/shadow variables — nearest-instance resolver for causal-link
+  // edges (the actual declutter payoff: a widely-referenced variable's
+  // causal arrows redirect to whichever physical instance is nearest each
+  // consumer, rather than every arrow converging on one primary node from
+  // across the whole diagram). Built off the LIVE `nodes` React state (not
+  // model.graph, which is only as fresh as the last drag-stop) so a
+  // ghost's edges visually track an in-progress drag in real time, the
+  // same way the alignment-guide overlay already works off live `nodes`.
+  // See ghosts.js / docs/decisions/ADR-015-ghost-shadow-variables.md.
+  const ghostInstancesByVariableId = useMemo(
+    () => buildInstancesByVariableId(nodes, model),
+    [nodes, model.graph?.ghosts], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  // Only causal-link edges are remapped — pipe edges (type !== 'causalLink')
+  // are physical, cardinality-1, and deliberately fixed-handle (out of
+  // scope for ghosting, see ADR-015), so they must pass through exactly as
+  // buildGraphFromModel already set them.
+  const ghostAwareEdges = useMemo(() => {
+    if (!(model.graph?.ghosts?.length > 0)) return edges;
+    return edges.map(e => {
+      if (e.type !== 'causalLink') return e;
+      const { sourceNodeId, targetNodeId } = resolveNearestInstancePair(e.source, e.target, ghostInstancesByVariableId);
+      return sourceNodeId === e.source && targetNodeId === e.target ? e : { ...e, source: sourceNodeId, target: targetNodeId };
+    });
+  }, [edges, ghostInstancesByVariableId, model.graph?.ghosts]);
+
   // Escape exits focus mode
   useEffect(() => {
     if (!focusNodeId) return;
@@ -389,17 +423,24 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   }, [model, onChange]);
 
   const onConnect = useCallback(({ source, target }) => {
+    // A ghost's handle represents its underlying variable — resolve BEFORE
+    // any of the branching below, including the self-loop guard (dragging
+    // from a ghost of X back onto X's own primary is a self-loop and must
+    // be rejected exactly like primary-to-primary). Stocks/flows are never
+    // ghostable, so this is a no-op pass-through for pipe connections.
+    const resolvedSource = resolveVariableId(source, model);
+    const resolvedTarget = resolveVariableId(target, model);
     // A self-loop causal link (dragged from a node's own handle back onto
     // itself) degenerates to a zero-length dot under floating-edge routing
     // (CausalLinkEdge.jsx) since both ends resolve to the same node center.
-    if (source === target) return;
-    const isFlow  = (model.flows  || []).find(f => f.id === source);
-    const isDest  = (model.stocks || []).find(s => s.id === target);
-    const isSrc   = (model.stocks || []).find(s => s.id === source);
-    const isFlowT = (model.flows  || []).find(f => f.id === target);
-    if      (isFlow && isDest)  onChange({ ...model, flows: (model.flows || []).map(f => f.id === source ? { ...f, destStockId:   target } : f) });
-    else if (isSrc  && isFlowT) onChange({ ...model, flows: (model.flows || []).map(f => f.id === target ? { ...f, sourceStockId: source } : f) });
-    else onChange({ ...model, causalLinks: [...(model.causalLinks || []), { id: uid('cl'), fromId: source, toId: target, polarity: '+' }] });
+    if (resolvedSource === resolvedTarget) return;
+    const isFlow  = (model.flows  || []).find(f => f.id === resolvedSource);
+    const isDest  = (model.stocks || []).find(s => s.id === resolvedTarget);
+    const isSrc   = (model.stocks || []).find(s => s.id === resolvedSource);
+    const isFlowT = (model.flows  || []).find(f => f.id === resolvedTarget);
+    if      (isFlow && isDest)  onChange({ ...model, flows: (model.flows || []).map(f => f.id === resolvedSource ? { ...f, destStockId:   resolvedTarget } : f) });
+    else if (isSrc  && isFlowT) onChange({ ...model, flows: (model.flows || []).map(f => f.id === resolvedTarget ? { ...f, sourceStockId: resolvedSource } : f) });
+    else onChange({ ...model, causalLinks: [...(model.causalLinks || []), { id: uid('cl'), fromId: resolvedSource, toId: resolvedTarget, polarity: '+' }] });
   }, [model, onChange]);
 
   function togglePolarity(linkId, newPolarity) {
@@ -560,7 +601,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // Live selected-node objects (position, measured size) re-derived from
   // `nodes` every render — see selectedNodeIds comment above.
   const selectedNodesLive = nodes.filter(n => selectedNodeIds.has(n.id));
-  const edgesWithH = edges
+  const edgesWithH = ghostAwareEdges
     .filter(e => showCausalLinks || e.type !== 'causalLink')
     .filter(e => !focusNodeId || focusNeighbors?.has(e.source) && focusNeighbors?.has(e.target))
     .filter(e => focusNodeId || (visibleNodeIds.has(e.source) && visibleNodeIds.has(e.target)))

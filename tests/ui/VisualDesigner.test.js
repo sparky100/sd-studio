@@ -132,6 +132,21 @@ describe('resolveReconnect', () => {
     const oldEdge = { id: 'unknown-edge', source: 'a1', target: 'f1' };
     expect(resolveReconnect(model, oldEdge, { source: 'a1', target: 's1' })).toBeNull();
   });
+
+  describe('ghost-aware reconnect', () => {
+    const modelWithGhost = { ...model, graph: { nodes: {}, ghosts: [{ id: 'g1', variableId: 'a1', x: 0, y: 0 }] } };
+
+    test('reconnecting onto a ghost node resolves to the underlying variable id, never storing the ghost id', () => {
+      const oldEdge = { id: 'cl1', source: 'a1', target: 'f1' };
+      const patch = resolveReconnect(modelWithGhost, oldEdge, { source: toGhostNodeId('g1'), target: 's1' });
+      expect(patch).toEqual({ causalLinks: [{ id: 'cl1', fromId: 'a1', toId: 's1', polarity: '+' }] });
+    });
+
+    test('dragging from a ghost of X back onto X\'s own primary is a self-loop and is rejected', () => {
+      const oldEdge = { id: 'cl1', source: 'a1', target: 'f1' };
+      expect(resolveReconnect(modelWithGhost, oldEdge, { source: toGhostNodeId('g1'), target: 'a1' })).toBeNull();
+    });
+  });
 });
 
 describe('resolveNodesDelete', () => {
