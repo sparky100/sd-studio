@@ -6,7 +6,6 @@ import { modelJsonToXmile } from '../engine/xmile.js';
 import FormsEditor from './editors/FormsEditor.jsx';
 import VisualDesigner from './visual-designer/VisualDesigner.jsx';
 import AIDesigner from './ai-designer/AIDesigner.jsx';
-import InterviewDesigner from './interview-designer/InterviewDesigner.jsx';
 import ExecuteShell from './execute/ExecuteShell.jsx';
 import HistoryPanel from './execute/HistoryPanel.jsx';
 import VersionHistoryPanel from './shared/VersionHistoryPanel.jsx';
@@ -279,7 +278,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
     activeView === 'model' && React.createElement('div', {
       style: { display: 'flex', background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, paddingLeft: t.space.lg, flexShrink: 0 },
     },
-      ...['visual', 'forms', 'ai', 'interview'].map(mode =>
+      ...['visual', 'forms', 'ai'].map(mode =>
         React.createElement('button', {
           key: mode, onClick: () => setAuthoringMode(mode),
           style: {
@@ -290,7 +289,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
             borderBottom: authoringMode === mode ? `2px solid ${d.accent}` : '2px solid transparent',
             marginBottom: '-1px',
           },
-        }, mode === 'forms' ? 'Define' : mode === 'visual' ? 'Draw' : mode === 'ai' ? 'Describe' : 'Interview'),
+        }, mode === 'forms' ? 'Define' : mode === 'visual' ? 'Draw' : 'Describe'),
       ),
     ),
 
@@ -307,7 +306,6 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
         }),
       ),
       activeView === 'model' && authoringMode === 'ai'     && React.createElement(AIDesigner, { model, onChange: handleModelChange, userId }),
-      activeView === 'model' && authoringMode === 'interview' && React.createElement(InterviewDesigner, { model, onChange: handleModelChange, userId, modelId }),
       activeView === 'execute' && React.createElement(ExecuteShell, {
         model, modelId, validationErrors, userId, onChange: handleModelChange,
         simulationResult, onResult: setSimulationResult,

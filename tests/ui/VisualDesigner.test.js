@@ -44,27 +44,6 @@ describe('buildGraphFromModel', () => {
     expect(edges.length).toBeGreaterThan(0);
     expect(edges.every(e => e.type === 'pipeFlow')).toBe(true);
   });
-
-  test('a causal link with no evidenceIds/assumptionIds is flagged unbacked', () => {
-    const model = { ...baseModel, causalLinks: [{ id: 'cl1', fromId: 'a1', toId: 'f1', polarity: '+' }] };
-    const { edges } = buildGraphFromModel(model);
-    const clEdge = edges.find(e => e.id === 'cl1');
-    expect(clEdge.data.unbacked).toBe(true);
-  });
-
-  test('a causal link with evidenceIds is not flagged unbacked', () => {
-    const model = { ...baseModel, causalLinks: [{ id: 'cl1', fromId: 'a1', toId: 'f1', polarity: '+', evidenceIds: ['ev1'] }] };
-    const { edges } = buildGraphFromModel(model);
-    const clEdge = edges.find(e => e.id === 'cl1');
-    expect(clEdge.data.unbacked).toBe(false);
-  });
-
-  test('a causal link with only assumptionIds is not flagged unbacked', () => {
-    const model = { ...baseModel, causalLinks: [{ id: 'cl1', fromId: 'a1', toId: 'f1', polarity: '+', assumptionIds: ['as1'] }] };
-    const { edges } = buildGraphFromModel(model);
-    const clEdge = edges.find(e => e.id === 'cl1');
-    expect(clEdge.data.unbacked).toBe(false);
-  });
 });
 
 describe('ALL_VISIBLE_TYPES', () => {

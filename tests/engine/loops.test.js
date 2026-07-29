@@ -96,30 +96,4 @@ describe('detectLoops', () => {
     const { reinforcing, balancing } = detectLoops(m);
     expect(reinforcing.length + balancing.length).toBe(3);
   });
-
-  test('linkIds on a loop match the causal link ids that form it', () => {
-    const m = model([
-      { id: 'c1', fromId: 'a', toId: 'b', polarity: '+' },
-      { id: 'c2', fromId: 'b', toId: 'a', polarity: '+' },
-    ],
-      [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }]);
-    const { reinforcing } = detectLoops(m);
-    expect(reinforcing[0].linkIds.sort()).toEqual(['c1', 'c2']);
-  });
-
-  test('linkIds include synthetic __pipe__ ids for implicit stock→flow→stock edges', () => {
-    const m = {
-      stocks: [{ id: 's1', name: 'S1' }, { id: 's2', name: 'S2' }],
-      flows: [{ id: 'f1', name: 'F1', sourceStockId: 's1', destStockId: 's2' }],
-      auxiliaries: [],
-      constants: [],
-      causalLinks: [
-        { id: 'cl1', fromId: 's2', toId: 'f1', polarity: '+' },
-      ],
-    };
-    const { reinforcing } = detectLoops(m);
-    expect(reinforcing.length).toBe(1);
-    expect(reinforcing[0].linkIds).toContain('cl1');
-    expect(reinforcing[0].linkIds).toContain('__pipe__f1__out');
-  });
 });

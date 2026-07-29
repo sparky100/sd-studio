@@ -247,49 +247,6 @@ export async function deleteScenario(id) {
   return supabase.from('sd_scenarios').delete().eq('id', id);
 }
 
-// ── Interview sessions ───────────────────────────────────────────────────────
-// See docs/decisions/ADR-017-interview-elicitation.md. Owner-only (not
-// shared via sd_model_collaborators like the tables above). transcript/
-// extracted_state grow turn by turn via plain full-column overwrites —
-// there is no merge-patch RPC, matching every other JSONB write in this file.
-
-export async function getInterviewSessions(modelId) {
-  return supabase
-    .from('sd_interview_sessions')
-    .select('id, model_id, active_strategy, status, created_at, updated_at')
-    .eq('model_id', modelId)
-    .order('updated_at', { ascending: false });
-}
-
-export async function getInterviewSession(id) {
-  return supabase
-    .from('sd_interview_sessions')
-    .select('*')
-    .eq('id', id)
-    .single();
-}
-
-export async function createInterviewSession(modelId, userId, strategy = 'reference_mode_first') {
-  return supabase
-    .from('sd_interview_sessions')
-    .insert({ model_id: modelId, user_id: userId, active_strategy: strategy })
-    .select()
-    .single();
-}
-
-export async function updateInterviewSession(id, updates) {
-  return supabase
-    .from('sd_interview_sessions')
-    .update({ ...updates, updated_at: new Date().toISOString() })
-    .eq('id', id)
-    .select()
-    .single();
-}
-
-export async function deleteInterviewSession(id) {
-  return supabase.from('sd_interview_sessions').delete().eq('id', id);
-}
-
 // ── Platform roles ────────────────────────────────────────────────────────────
 // See docs/decisions/ADR-012-platform-roles-and-feedback.md. `profiles` and
 // `is_platform_admin()` are shared objects on this Supabase project (also

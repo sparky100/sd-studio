@@ -112,12 +112,8 @@ export function buildAIDesignerPrompt(userMessage, currentModel, conversationHis
   auxiliaries: [{id, name, units, equation, description}],
   constants: [{id, name, units, value, min, max, description}],
   tableFunctions: [],
-  causalLinks: [{id, fromId, toId, polarity, delay, confidence, evidenceIds, assumptionIds}],
+  causalLinks: [{id, fromId, toId, polarity}],
   goals: [],
-  evidence: [{id, type, description, source, strength, dateCaptured}],
-  assumptions: [{id, text, contested, confidence, affects}],
-  referenceModes: [{id, variableId, description, trendSketch, evidenceIds, assumptionIds}],
-  openQuestions: [{id, text}],
   graph: {nodes: {}, edges: []},
   experimentDefaults: {stopTime, dt, integrationMethod, warmupPeriod, seed: null, stochasticTerms: false, outputVariables: []}
 }`;
@@ -148,10 +144,6 @@ Equation grammar (applies to every "equation" and "initialEquation" field):
         tableFunctions: currentModel.tableFunctions,
         causalLinks: currentModel.causalLinks,
         goals: currentModel.goals,
-        evidence: currentModel.evidence,
-        assumptions: currentModel.assumptions,
-        referenceModes: currentModel.referenceModes,
-        openQuestions: currentModel.openQuestions,
         experimentDefaults: currentModel.experimentDefaults,
       }, null, 2)
     : null;
@@ -164,7 +156,6 @@ ${currentModelJson}
 
 EDITING RULES:
 - Preserve every existing stock, flow, auxiliary, constant, and equation exactly as-is, UNLESS the user's request implies changing, removing, or renaming it.
-- Preserve "evidence", "assumptions", "referenceModes", and "openQuestions" verbatim if present above — these come from a structured elicitation interview (evidence/assumption tracking behind causal links and reference modes) and are never yours to invent, edit, or drop. Only touch an entry among them if the user's request explicitly refers to it.
 - Apply only the change the user is asking for on top of the existing structure.
 - Return the COMPLETE updated model — include unaffected existing elements verbatim, not just the new/changed ones.`
     : `You are a Loop model generator. The user will describe a system in natural language. You must respond ONLY with a valid Loop model JSON matching the schema below. No preamble, no explanation, no markdown fences.`;
@@ -183,8 +174,8 @@ CRITICAL RULES:
 - Equations may ONLY use the grammar and functions documented above. Never use a function or operator not in that list (e.g. no "IF(...)", no "==", no "&&"/"||").
 
 RESPONSE FORMAT:
-- If the request gives you enough to work with — even loosely specified — respond with the model JSON as usual, plus an optional "parameterGuesses" array of short strings (each <=15 words) listing any parameter values, units, or structural choices you had to invent because they weren't specified. Omit or leave "parameterGuesses" empty if nothing had to be guessed. (This is distinct from the model's own "assumptions" array, if present in the current model below — that's evidence-tracking data to preserve, not a place to log your guesses.)
-- Only respond with {"clarifyingQuestion": "..."} instead of a model when the request names no real-world system, process, or domain to model at all. Do NOT ask about missing parameter values, units, or numeric details — always invent those and list them under "parameterGuesses" instead.
+- If the request gives you enough to work with — even loosely specified — respond with the model JSON as usual, plus an optional "assumptions" array of short strings (each <=15 words) listing any parameter values, units, or structural choices you had to invent because they weren't specified. Omit or leave "assumptions" empty if nothing had to be guessed.
+- Only respond with {"clarifyingQuestion": "..."} instead of a model when the request names no real-world system, process, or domain to model at all. Do NOT ask about missing parameter values, units, or numeric details — always invent those and list them under "assumptions" instead.
 
 ${history ? `Conversation so far:\n${history}\n\n` : ''}User: ${userMessage}`;
 }
