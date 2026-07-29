@@ -49,7 +49,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
   const [rawModel, setRawModel]     = useState(null);
   const [savedModel, setSavedModel] = useState(null);
   const [activeView, setActiveView] = useState('model');
-  const [authoringMode, setAuthoringMode] = useState(initialAuthoringMode || 'forms');
+  const [authoringMode, setAuthoringMode] = useState(initialAuthoringMode || 'visual');
   const [focusTableFunctionId, setFocusTableFunctionId] = useState(null);
   const [loading, setLoading]       = useState(true);
   const [loadError, setLoadError]   = useState(null);
@@ -278,7 +278,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
     activeView === 'model' && React.createElement('div', {
       style: { display: 'flex', background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, paddingLeft: t.space.lg, flexShrink: 0 },
     },
-      ...['forms', 'visual', 'ai'].map(mode =>
+      ...['visual', 'forms', 'ai'].map(mode =>
         React.createElement('button', {
           key: mode, onClick: () => setAuthoringMode(mode),
           style: {

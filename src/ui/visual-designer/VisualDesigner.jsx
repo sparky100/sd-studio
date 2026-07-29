@@ -11,7 +11,8 @@ import CausalLinkEditPopover from './edges/CausalLinkEditPopover.jsx';
 import InspectorPanel from './InspectorPanel.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import VariableExplorer from './VariableExplorer.jsx';
-import NodePalette, { paletteItems } from './panels/NodePalette.jsx';
+import NodePalette, { paletteItems, patternItems } from './panels/NodePalette.jsx';
+import { PATTERN_CATALOG } from './patterns.js';
 import LoopsPanel from './panels/LoopsPanel.jsx';
 import SectorFilterPanel from './panels/SectorFilterPanel.jsx';
 import SelectionToolbar from './panels/SelectionToolbar.jsx';
@@ -237,6 +238,7 @@ function CollapseToggle({ open, onClick, label, icon }) {
 export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
+  const patterns = patternItems(d);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const isTablet = useMediaQuery(`(max-width: ${t.breakpoints.tablet}px)`);
   const initial = useMemo(() => buildGraphFromModel(model), []); // eslint-disable-line
@@ -519,6 +521,26 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     setTimeout(() => { setSelectedId(id); setSelectedType(kind); }, 50);
   }
 
+  // Inserts a standard loop pattern (reinforcing/balancing) from
+  // patterns.js's PATTERN_CATALOG — two new auxiliary variables + causal
+  // links, selected as a group so the user can immediately drag or delete
+  // it as one unit (reuses SelectionToolbar for free).
+  function addPattern(patternId) {
+    const pattern = PATTERN_CATALOG.find(p => p.id === patternId);
+    if (!pattern) return;
+    const basePos = autoPosition('auxiliary', (model.auxiliaries || []).length);
+    const { nodes: newNodes, positions, causalLinks: newLinks } = pattern.build(basePos, uid);
+    const updated = {
+      ...model,
+      auxiliaries: [...(model.auxiliaries || []), ...newNodes],
+      causalLinks: [...(model.causalLinks || []), ...newLinks],
+      graph: { ...(model.graph || {}), nodes: { ...(model.graph?.nodes || {}), ...positions } },
+    };
+    onChange(updated);
+    deselect();
+    setTimeout(() => setSelectedNodeIds(new Set(newNodes.map(n => n.id))), 50);
+  }
+
   // Adds a new ghost entry for variableId, offset (+30/+30, same convention
   // as duplicateNode below) from origPos, then selects the underlying
   // variable so the Inspector opens on it (same as duplicateNode/addNode).
@@ -713,7 +735,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             Always visible (no collapse step) and tracks VariableExplorer's
             edge via paletteLeft — see lens's NodePalette for the pattern. */}
         {!readOnly && !isMobile && (
-          <NodePalette items={items} left={paletteLeft} onAdd={addNode} />
+          <NodePalette items={items} patterns={patterns} left={paletteLeft} onAdd={addNode} onAddPattern={addPattern} />
         )}
 
         {/* Floating loop/causal-link overlay — hidden in read-only mode (Run
