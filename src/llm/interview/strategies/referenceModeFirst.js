@@ -1,0 +1,33 @@
+// Reference-mode-first: classic SD elicitation. Start from the behavior
+// over time that's worrying, work backward to the stocks that could produce
+// it, then flows, then the causal structure that closes the loop.
+
+import { evidenceAssumptionInstructions, responseFormatInstructions, describeExtractedState } from '../sharedInstructions.js';
+import { STRATEGY_IDS, defaultIsConverged, defaultExtractModel } from '../strategyInterface.js';
+
+const TECHNIQUE_INSTRUCTIONS = `You are conducting a reference-mode-first System Dynamics elicitation interview — the classic SD facilitation technique. Guide the conversation through these steps, in order, but follow the person's actual answers rather than forcing a rigid script if they reveal the next thing early:
+1. If there's no transcript yet, ask what behavior over time they're worried about — the "reference mode": a real trend they've observed or expect (e.g. "sales have been declining for two years and I don't know why", "our on-call load spikes every quarter-end").
+2. Once you have a reference mode, get it precise enough to sketch: which variable, roughly what shape (e.g. "s-shaped growth then plateau", "oscillating with growing amplitude", "steady decline"), roughly what time frame. Capture it as a "referenceModes" entry — "trendSketch" is a short qualitative shape description you infer from their words.
+3. Once the reference mode is captured, work BACKWARD: ask what stock could plausibly accumulate to produce that shape (the thing rising/falling/oscillating usually IS or maps directly onto a stock).
+4. Ask what flows change that stock — what makes it go up, what makes it go down.
+5. Ask what causes those flows to speed up or slow down (surfacing auxiliaries/variables and causal links). Once a chain of at least two variables points back toward the original stock, ask directly whether it closes a loop ("does this eventually feed back and affect [X] again?") to surface feedback structure.`;
+
+export const id = STRATEGY_IDS.REFERENCE_MODE_FIRST;
+export const label = 'Reference mode first';
+
+export function buildTurnPrompt(sessionState, userAnswer) {
+  const history = (sessionState?.transcript || []).map(m => `${m.role}: ${m.content}`).join('\n');
+  return `${TECHNIQUE_INSTRUCTIONS}
+
+${evidenceAssumptionInstructions()}
+
+Extracted so far:
+${describeExtractedState(sessionState?.extractedState)}
+
+${responseFormatInstructions()}
+
+${history ? `Conversation so far:\n${history}\n\n` : ''}User: ${userAnswer}`;
+}
+
+export const isConverged = defaultIsConverged;
+export const extractModel = defaultExtractModel;
