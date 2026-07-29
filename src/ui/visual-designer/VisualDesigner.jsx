@@ -19,7 +19,7 @@ import AlignmentGuidesOverlay from './panels/AlignmentGuidesOverlay.jsx';
 import { computeAlignmentGuides } from './alignmentGuides.js';
 import { detectLoops } from '../../engine/loops.js';
 import { computeAutoLayout } from './autoLayout.js';
-import { isGhostNodeId, resolveVariableId, buildGhostNodes } from './ghosts.js';
+import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId } from './ghosts.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
@@ -317,6 +317,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   }, []);
   const onNodeDragStop = useCallback((_, node) => {
     setAlignmentGuides([]);
+    // A ghost's dropped position writes into model.graph.ghosts (its own
+    // entry), never into model.graph.nodes — that field stays the primary's
+    // placement exclusively. See ghosts.js.
+    if (isGhostNodeId(node.id)) {
+      const entryId = ghostEntryIdFromNodeId(node.id);
+      onChange({ ...model, graph: { ...(model.graph || {}), ghosts: setGhostPosition(model, entryId, { x: node.position.x, y: node.position.y }) } });
+      return;
+    }
     onChange({ ...model, graph: { ...(model.graph || {}), nodes: { ...(model.graph?.nodes || {}), [node.id]: { x: node.position.x, y: node.position.y } } } });
   }, [model, onChange]);
 
