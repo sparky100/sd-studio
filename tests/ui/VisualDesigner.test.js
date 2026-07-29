@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { buildGraphFromModel, computeSectorFiltered, computeScrubValues } from '../../src/ui/visual-designer/VisualDesigner.jsx';
+import { buildGraphFromModel, computeSectorFiltered, computeScrubValues, resolveReconnect } from '../../src/ui/visual-designer/VisualDesigner.jsx';
 
 const baseModel = {
   stocks: [
@@ -81,5 +81,54 @@ describe('computeScrubValues', () => {
   test('an out-of-range index yields no entry for that variable', () => {
     const result = { timeSeries: { s1: [10, 20] } };
     expect(computeScrubValues(result, 5)).toEqual({});
+  });
+});
+
+describe('resolveReconnect', () => {
+  const model = {
+    stocks: [
+      { id: 's1', name: 'Population' },
+      { id: 's2', name: 'Resources' },
+    ],
+    flows: [
+      { id: 'f1', name: 'growth', sourceStockId: 's2', destStockId: 's1' },
+    ],
+    auxiliaries: [{ id: 'a1', name: 'rate' }],
+    causalLinks: [{ id: 'cl1', fromId: 'a1', toId: 'f1', polarity: '+' }],
+  };
+
+  test('reconnecting a causal link updates its fromId/toId', () => {
+    const oldEdge = { id: 'cl1', source: 'a1', target: 'f1' };
+    const patch = resolveReconnect(model, oldEdge, { source: 'a1', target: 's1' });
+    expect(patch).toEqual({ causalLinks: [{ id: 'cl1', fromId: 'a1', toId: 's1', polarity: '+' }] });
+  });
+
+  test('reconnecting a destStockId pipe (flow -> stock) rewires the flow\'s destStockId', () => {
+    const oldEdge = { id: 'e-f1-s1', source: 'f1', target: 's1' };
+    const patch = resolveReconnect(model, oldEdge, { source: 'f1', target: 's2' });
+    expect(patch.flows.find(f => f.id === 'f1').destStockId).toBe('s2');
+    expect(patch.flows.find(f => f.id === 'f1').sourceStockId).toBe('s2'); // unrelated field untouched
+  });
+
+  test('reconnecting a sourceStockId pipe (stock -> flow) rewires the flow\'s sourceStockId', () => {
+    const oldEdge = { id: 'e-s2-f1', source: 's2', target: 'f1' };
+    const patch = resolveReconnect(model, oldEdge, { source: 's1', target: 'f1' });
+    expect(patch.flows.find(f => f.id === 'f1').sourceStockId).toBe('s1');
+    expect(patch.flows.find(f => f.id === 'f1').destStockId).toBe('s1'); // unrelated field untouched
+  });
+
+  test('dragging a pipe endpoint onto a non-stock node is a no-op', () => {
+    const oldEdge = { id: 'e-f1-s1', source: 'f1', target: 's1' };
+    expect(resolveReconnect(model, oldEdge, { source: 'f1', target: 'a1' })).toBeNull();
+  });
+
+  test('self-loop (same source and target) is a no-op', () => {
+    const oldEdge = { id: 'cl1', source: 'a1', target: 'f1' };
+    expect(resolveReconnect(model, oldEdge, { source: 'f1', target: 'f1' })).toBeNull();
+  });
+
+  test('an edge id matching neither a causal link nor a recognized flow is a no-op', () => {
+    const oldEdge = { id: 'unknown-edge', source: 'a1', target: 'f1' };
+    expect(resolveReconnect(model, oldEdge, { source: 'a1', target: 's1' })).toBeNull();
   });
 });
