@@ -1,4 +1,4 @@
-// Five canonical reference models — all pass validateModel() with zero errors.
+// Canonical reference models — all pass validateModel() with zero errors.
 // Bass and Predator-Prey match benchmark parameters exactly.
 
 export const referenceModels = [
@@ -133,23 +133,65 @@ export const referenceModels = [
   {
     id: 'ref-thermostat',
     name: 'Thermostat',
-    description: 'Threshold-controlled heating model: a heater switches on whenever room temperature drops below the setpoint, while heat continuously leaks out to the ambient environment. Exercises comparison operators (<, >, etc.) via IF_THEN_ELSE.',
+    description: 'Threshold-controlled heating model over a 24-hour day: a heater switches on whenever room temperature drops below the setpoint, while heat continuously leaks out to an ambient temperature that swings colder overnight and warmer in the afternoon. Exercises comparison operators (<, >, etc.) via IF_THEN_ELSE and table-driven exogenous forcing via LOOKUP. All temperatures in Centigrade (degC).',
     stocks: [
-      { id: 'room_temperature', name: 'room_temperature', units: 'degF', initialEquation: '60', nonNegative: false, description: 'Current room temperature' },
+      { id: 'room_temperature', name: 'room_temperature', units: 'degC', initialEquation: '18', nonNegative: false, description: 'Current room temperature' },
     ],
     flows: [
-      { id: 'heating_flow', name: 'heating_flow', units: 'degF/min', equation: 'IF_THEN_ELSE(room_temperature < setpoint, heater_power, 0)', sourceStockId: null, destStockId: 'room_temperature', biflow: false },
-      { id: 'heat_loss_flow', name: 'heat_loss_flow', units: 'degF/min', equation: 'heat_loss_rate * (room_temperature - ambient_temperature)', sourceStockId: 'room_temperature', destStockId: null, biflow: false },
+      { id: 'heating_flow', name: 'heating_flow', units: 'degC/hr', equation: 'IF_THEN_ELSE(room_temperature < setpoint, heater_power, 0)', sourceStockId: null, destStockId: 'room_temperature', biflow: false },
+      { id: 'heat_loss_flow', name: 'heat_loss_flow', units: 'degC/hr', equation: 'heat_loss_rate * (room_temperature - ambient_temperature)', sourceStockId: 'room_temperature', destStockId: null, biflow: false },
     ],
-    auxiliaries: [],
+    auxiliaries: [
+      { id: 'ambient_temperature', name: 'ambient_temperature', units: 'degC', equation: 'LOOKUP(ambient_temp_table, TIME)', description: 'Outside temperature over the day — coldest before dawn, warmest mid-afternoon' },
+    ],
     constants: [
-      { id: 'setpoint', name: 'setpoint', units: 'degF', value: 68, description: 'Desired room temperature' },
-      { id: 'heater_power', name: 'heater_power', units: 'degF/min', value: 5, description: 'Heating rate when the heater is on' },
-      { id: 'heat_loss_rate', name: 'heat_loss_rate', units: '1/min', value: 0.05, description: 'Fractional heat loss to ambient' },
-      { id: 'ambient_temperature', name: 'ambient_temperature', units: 'degF', value: 40, description: 'Outside/ambient temperature' },
+      { id: 'setpoint', name: 'setpoint', units: 'degC', value: 20, description: 'Desired room temperature' },
+      { id: 'heater_power', name: 'heater_power', units: 'degC/hr', value: 3, description: 'Heating rate when the heater is on' },
+      { id: 'heat_loss_rate', name: 'heat_loss_rate', units: '1/hr', value: 0.15, description: 'Fractional heat loss to ambient' },
+    ],
+    tableFunctions: [
+      {
+        id: 'ambient_temp_table', name: 'ambient_temp_table', inputVariableId: null, outputUnits: 'degC', interpolation: 'linear',
+        xyData: [
+          { x: 0, y: 9 }, { x: 1, y: 8 }, { x: 2, y: 7.5 }, { x: 3, y: 7 }, { x: 4, y: 6.5 }, { x: 5, y: 6.5 },
+          { x: 6, y: 7 }, { x: 7, y: 8 }, { x: 8, y: 10 }, { x: 9, y: 12 }, { x: 10, y: 14 }, { x: 11, y: 16 },
+          { x: 12, y: 17.5 }, { x: 13, y: 18.5 }, { x: 14, y: 19 }, { x: 15, y: 19 }, { x: 16, y: 18.5 }, { x: 17, y: 17 },
+          { x: 18, y: 15 }, { x: 19, y: 13 }, { x: 20, y: 11.5 }, { x: 21, y: 10.5 }, { x: 22, y: 10 }, { x: 23, y: 9.5 }, { x: 24, y: 9 },
+        ],
+      },
+    ],
+    causalLinks: [], goals: [],
+    graph: { nodes: {}, edges: [] },
+    experimentDefaults: { stopTime: 24, dt: 0.1, integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['room_temperature', 'ambient_temperature'] },
+  },
+
+  {
+    id: 'ref-order-fulfillment',
+    name: 'Order Fulfillment Delays',
+    description: 'Demonstrates the difference between an information delay (demand forecasting, via SMOOTH) and a material delay (shipping lead time, via DELAY3). Customer demand steps up partway through the run; because the forecast and the shipments both lag, inventory dips well below target before recovering — the classic delay-induced overshoot seen in real supply chains.',
+    stocks: [
+      { id: 'inventory', name: 'inventory', units: 'units', initialEquation: '600', nonNegative: false, description: 'Stock on hand (goes negative if demand outpaces shipments, representing backlog)' },
+    ],
+    flows: [
+      { id: 'shipments_received', name: 'shipments_received', units: 'units/week', equation: 'DELAY3(orders_placed, shipping_delay)', sourceStockId: null, destStockId: 'inventory', biflow: false },
+      { id: 'sales', name: 'sales', units: 'units/week', equation: 'customer_demand', sourceStockId: 'inventory', destStockId: null, biflow: false },
+    ],
+    auxiliaries: [
+      { id: 'customer_demand', name: 'customer_demand', units: 'units/week', equation: 'base_demand + STEP(demand_increase, step_time)', description: 'Actual demand — steps up partway through the run' },
+      { id: 'perceived_demand', name: 'perceived_demand', units: 'units/week', equation: 'SMOOTH(customer_demand, demand_smoothing_time)', description: 'Forecast demand — lags actual demand (information delay)' },
+      { id: 'orders_placed', name: 'orders_placed', units: 'units/week', equation: 'MAX(0, perceived_demand + (desired_inventory - inventory) / adjustment_time)', description: 'Orders placed with the supplier: forecast demand plus an inventory correction' },
+    ],
+    constants: [
+      { id: 'base_demand', name: 'base_demand', units: 'units/week', value: 100, description: 'Starting demand level' },
+      { id: 'demand_increase', name: 'demand_increase', units: 'units/week', value: 50, description: 'Size of the demand step' },
+      { id: 'step_time', name: 'step_time', units: 'week', value: 30, description: 'When customer demand steps up' },
+      { id: 'demand_smoothing_time', name: 'demand_smoothing_time', units: 'week', value: 4, description: 'Information delay: how slowly the forecast catches up to actual demand' },
+      { id: 'shipping_delay', name: 'shipping_delay', units: 'week', value: 6, description: 'Material delay: lead time from order placed to shipment received' },
+      { id: 'desired_inventory', name: 'desired_inventory', units: 'units', value: 600, description: 'Target inventory level' },
+      { id: 'adjustment_time', name: 'adjustment_time', units: 'week', value: 8, description: 'How aggressively orders correct an inventory gap' },
     ],
     tableFunctions: [], causalLinks: [], goals: [],
     graph: { nodes: {}, edges: [] },
-    experimentDefaults: { stopTime: 200, dt: 1, integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['room_temperature'] },
+    experimentDefaults: { stopTime: 80, dt: 0.25, integrationMethod: 'rk4', warmupPeriod: 20, seed: null, stochasticTerms: false, outputVariables: ['inventory', 'customer_demand', 'perceived_demand', 'orders_placed', 'shipments_received'] },
   },
 ];
