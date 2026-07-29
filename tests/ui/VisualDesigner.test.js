@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { buildGraphFromModel, computeSectorFiltered, computeScrubValues, resolveReconnect, resolveNodesDelete } from '../../src/ui/visual-designer/VisualDesigner.jsx';
+import { buildGraphFromModel, computeSectorFiltered, computeScrubValues, computeFlowAnimation, resolveReconnect, resolveNodesDelete, ALL_VISIBLE_TYPES, PIPE_DEFAULT_MARKER_END } from '../../src/ui/visual-designer/VisualDesigner.jsx';
 import { toGhostNodeId } from '../../src/ui/visual-designer/ghosts.js';
 
 const baseModel = {
@@ -37,6 +37,46 @@ describe('buildGraphFromModel', () => {
     const s1 = nodes.find(n => n.id === 's1');
     expect(s1.position.x).toBe(300);
     expect(s1.position.y).toBe(150);
+  });
+
+  test('stock<->flow pipe edges are tagged type: pipeFlow', () => {
+    const { edges } = buildGraphFromModel(baseModel);
+    expect(edges.length).toBeGreaterThan(0);
+    expect(edges.every(e => e.type === 'pipeFlow')).toBe(true);
+  });
+});
+
+describe('ALL_VISIBLE_TYPES', () => {
+  test('includes every non-annotation variable kind — Design and Flow/Replay share this default', () => {
+    expect(ALL_VISIBLE_TYPES).toEqual(['stock', 'flow', 'auxiliary', 'constant', 'tableFunction']);
+  });
+});
+
+describe('PIPE_DEFAULT_MARKER_END', () => {
+  test('markerUnits is userSpaceOnUse, not the SVG-default strokeWidth-relative sizing', () => {
+    expect(PIPE_DEFAULT_MARKER_END.markerUnits).toBe('userSpaceOnUse');
+  });
+});
+
+describe('computeFlowAnimation', () => {
+  test('no scrub value (undefined) → null (static pipe)', () => {
+    expect(computeFlowAnimation(undefined, { min: 0, max: 10 })).toBeNull();
+  });
+
+  test('positive rate at the top of its recorded range → normalized 1, not reversed', () => {
+    expect(computeFlowAnimation(10, { min: 0, max: 10 })).toEqual({ normalized: 1, reverse: false });
+  });
+
+  test('negative rate (biflow running backward) sets reverse: true', () => {
+    expect(computeFlowAnimation(-5, { min: -10, max: 10 })).toEqual({ normalized: 0.5, reverse: true });
+  });
+
+  test('no recorded range falls back to maxAbs 1, matching the old width calc\'s fallback', () => {
+    expect(computeFlowAnimation(0.5, null)).toEqual({ normalized: 0.5, reverse: false });
+  });
+
+  test('rate exceeding the recorded max clamps normalized to 1', () => {
+    expect(computeFlowAnimation(50, { min: 0, max: 10 })).toEqual({ normalized: 1, reverse: false });
   });
 });
 

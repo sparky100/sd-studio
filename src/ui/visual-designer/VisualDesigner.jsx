@@ -7,6 +7,8 @@ import ConstantNode from './nodes/ConstantNode.jsx';
 import TableFunctionNode from './nodes/TableFunctionNode.jsx';
 import AnnotationNode from './nodes/AnnotationNode.jsx';
 import CausalLinkEdge from './edges/CausalLinkEdge.jsx';
+import PipeFlowEdge from './edges/PipeFlowEdge.jsx';
+import { PIPE_STROKE_COLOR } from './edges/pipeStyle.js';
 import CausalLinkEditPopover from './edges/CausalLinkEditPopover.jsx';
 import InspectorPanel from './InspectorPanel.jsx';
 import ContextMenu from './ContextMenu.jsx';
@@ -33,7 +35,19 @@ const NODE_TYPES = {
   tableFunction: TableFunctionNode,
   annotation: AnnotationNode,
 };
-const EDGE_TYPES = { causalLink: CausalLinkEdge };
+const EDGE_TYPES = { causalLink: CausalLinkEdge, pipeFlow: PipeFlowEdge };
+
+// Design and Flow/Replay now start on the identical full set -- Flow view
+// has no UI to widen it back (LoopsPanel/SectorFilterPanel are both hidden
+// when readOnly), so there is no reduced default to fall back to.
+export const ALL_VISIBLE_TYPES = ['stock', 'flow', 'auxiliary', 'constant', 'tableFunction'];
+
+// markerUnits: 'userSpaceOnUse' keeps this a fixed 16x16 arrowhead no matter
+// what strokeWidth the edge it terminates ends up with -- SVG's own default
+// ('strokeWidth') scales the marker proportionally to the referencing
+// edge's stroke width, which used to balloon into a huge arrowhead back
+// when pipe stroke width varied with flow rate (see computeFlowAnimation).
+export const PIPE_DEFAULT_MARKER_END = { type: MarkerType.ArrowClosed, color: PIPE_STROKE_COLOR, width: 16, height: 16, markerUnits: 'userSpaceOnUse' };
 
 const LIST_KEY = { stock: 'stocks', flow: 'flows', auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions', annotation: 'annotations' };
 
@@ -59,8 +73,8 @@ export function buildGraphFromModel(model) {
       def = { x: (sp.x + dp.x) / 2, y: (sp.y + dp.y) / 2 - 60 };
     } else { def = autoPosition('flow', i); }
     nodes.push({ id: f.id, type: 'flow', position: gn[f.id] || def, data: { ...f } });
-    if (f.sourceStockId) edges.push({ id: `e-${f.sourceStockId}-${f.id}`, source: f.sourceStockId, target: f.id, sourceHandle: 'right', targetHandle: 'left' });
-    if (f.destStockId)   edges.push({ id: `e-${f.id}-${f.destStockId}`, source: f.id, target: f.destStockId, sourceHandle: 'right', targetHandle: 'left' });
+    if (f.sourceStockId) edges.push({ id: `e-${f.sourceStockId}-${f.id}`, source: f.sourceStockId, target: f.id, sourceHandle: 'right', targetHandle: 'left', type: 'pipeFlow' });
+    if (f.destStockId)   edges.push({ id: `e-${f.id}-${f.destStockId}`, source: f.id, target: f.destStockId, sourceHandle: 'right', targetHandle: 'left', type: 'pipeFlow' });
   });
 
   (model.auxiliaries    || []).forEach((a, i)  => nodes.push({ id: a.id,  type: 'auxiliary',     position: gn[a.id]  || autoPosition('auxiliary',    i), data: { ...a }  }));
@@ -111,6 +125,20 @@ export function computeScrubHistory(simulationResult, scrubIndex, windowSize = 4
     if (slice.length >= 2) history[id] = slice;
   }
   return history;
+}
+
+// Maps a flow's current scrub-rate reading + its run-wide range to the pipe
+// edge's animated-dot parameters (PipeFlowEdge.jsx). Pure, mirrors the old
+// normalized-width calculation's exact clamp/maxAbs-fallback behavior, just
+// producing {normalized, reverse} instead of a stroke-width number. Returns
+// null when there's no live scrub value for this flow -- PipeFlowEdge then
+// renders a plain static pipe (Design view, which has no simulationResult,
+// always takes this path).
+export function computeFlowAnimation(rawValue, range) {
+  if (typeof rawValue !== 'number') return null;
+  const maxAbs = range ? Math.max(Math.abs(range.min || 0), Math.abs(range.max || 0)) : 1;
+  const normalized = Math.min(1, Math.abs(rawValue) / (maxAbs || 1));
+  return { normalized, reverse: rawValue < 0 };
 }
 
 // Node ids to dim when a sector filter is active — every variable that is
@@ -313,9 +341,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // and none of the layout code knows about them, so they're a purely
   // visual overlay you can switch off to read the stock-flow structure
   // clean, same as Vensim's causal-arrow visibility toggle.
-  const [showCausalLinks, setShowCausalLinks] = useState(!readOnly);
+  // Design and Flow/Replay both start on the full diagram — Flow/Replay has
+  // no UI to widen a reduced default back out (LoopsPanel/SectorFilterPanel
+  // are hidden when readOnly), so there is no safe reduced default here.
+  const [showCausalLinks, setShowCausalLinks] = useState(true);
   const [focusNodeId, setFocusNodeId] = useState(null);
-  const [visibleTypes, setVisibleTypes] = useState(() => new Set(readOnly ? ['stock', 'flow'] : ['stock', 'flow', 'auxiliary', 'constant', 'tableFunction']));
+  const [visibleTypes, setVisibleTypes] = useState(() => new Set(ALL_VISIBLE_TYPES));
 
   function deselect() { setSelectedId(null); setSelectedType(null); }
 
@@ -669,18 +700,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       ? { ...e, data: { ...e.data, onTogglePolarity: togglePolarity, onOpenEditor: readOnly ? null : openEdgeEditor } }
       : e);
 
-  // Dynamic pipe edge stroke width based on current scrub flow rate.
-  // Applied in-edges so React Flow receives updated styles each render
-  // via the edges prop (it does respect prop changes for style fields).
+  // Attaches each pipe edge's animated-dot parameters (PipeFlowEdge reads
+  // data.flowAnimation itself) based on the current scrub flow rate.
+  // Applied in-edges so React Flow receives updated data each render via
+  // the edges prop, same pattern the old style-based version used.
   const styledEdges = edgesWithH.map(e => {
     if (e.type === 'causalLink') return e;
     const flow = (model.flows || []).find(f => f.id === e.source || f.id === e.target);
-    if (!flow || typeof scrubValues[flow.id] !== 'number') return e;
-    const rate = Math.abs(scrubValues[flow.id]);
-    const range = globalRange[flow.id];
-    const maxAbs = range ? Math.max(Math.abs(range.min || 0), Math.abs(range.max || 0)) : 1;
-    const normalized = Math.min(1, rate / (maxAbs || 1));
-    return { ...e, style: { stroke: '#3D5166', strokeWidth: 1 + normalized * 13 } };
+    return { ...e, data: { ...e.data, flowAnimation: flow ? computeFlowAnimation(scrubValues[flow.id], globalRange[flow.id]) : null } };
   });
   const causalLinkCount = edges.filter(e => e.type === 'causalLink').length;
   const styledNodes = nodes
@@ -770,17 +797,20 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           onReconnect={onReconnect} onDragOver={onDragOver} onDrop={onDrop}
           nodesDraggable={!readOnly}
           // markerEnd puts an arrowhead on every edge that doesn't override
-          // it — stock/flow pipes (the default renderer, no custom edge
-          // component) pick this up automatically; CausalLinkEdge.jsx
-          // already forwards whatever markerEnd it's given onto its own
-          // path, so causal links get one too, alongside their existing
-          // +/- polarity badge (standard CLD notation shows both). Color
+          // it — PipeFlowEdge.jsx forwards it onto the pipe's <BaseEdge>,
+          // and CausalLinkEdge.jsx forwards it onto its own path, so both
+          // edge kinds get one, alongside causal links' existing +/-
+          // polarity badge (standard CLD notation shows both). Color
           // matches the pipe stroke's own fixed (non-theme-reactive) color
           // rather than a theme token, so the arrowhead never mismatches
-          // the line it terminates.
+          // the line it terminates. markerUnits: 'userSpaceOnUse' keeps the
+          // arrowhead a fixed size regardless of the edge's own stroke
+          // width (SVG's own default, 'strokeWidth', scales the marker
+          // proportionally to it — harmless today since pipe stroke width
+          // is now always fixed, but kept as a defensive, correct default).
           defaultEdgeOptions={{
-            style: { stroke: '#3D5166', strokeWidth: 2 },
-            markerEnd: { type: MarkerType.ArrowClosed, color: '#3D5166', width: 16, height: 16 },
+            style: { stroke: PIPE_STROKE_COLOR, strokeWidth: 2 },
+            markerEnd: PIPE_DEFAULT_MARKER_END,
           }}
           fitView fitViewOptions={{ padding: 0.2 }}
           style={{ background: d.bg }}

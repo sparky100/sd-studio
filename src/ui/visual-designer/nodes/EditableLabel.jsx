@@ -1,5 +1,17 @@
 import { useState, useRef, useEffect } from 'react';
 
+// Breaks a snake_case name at underscore boundaries first (a <wbr/> after
+// each "_") so long variable names prefer wrapping there over an arbitrary
+// mid-syllable split from a node's own `wordBreak: 'break-word'` CSS (e.g.
+// "heat_loss_flow" wraps after "heat_"/"heat_loss_", not "heat_los"/
+// "s_flow"). Returns an array of strings/elements for direct JSX rendering.
+// Display-only -- EditableLabel's live-editing <input> below always shows
+// the raw, untransformed value.
+export function withSoftBreaks(text) {
+  const segments = String(text).split('_');
+  return segments.flatMap((seg, i) => (i === 0 ? [seg] : ['_', <wbr key={i} />, seg]));
+}
+
 // Double-click to rename in place. Enter/blur commits, Escape reverts.
 export default function EditableLabel({ value, onCommit, style, placeholder }) {
   const [editing, setEditing] = useState(false);
@@ -41,7 +53,7 @@ export default function EditableLabel({ value, onCommit, style, placeholder }) {
       title="Double-click to rename"
       style={style}
     >
-      {value || placeholder}
+      {value ? withSoftBreaks(value) : placeholder}
     </div>
   );
 }
