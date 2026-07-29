@@ -19,7 +19,7 @@ import AlignmentGuidesOverlay from './panels/AlignmentGuidesOverlay.jsx';
 import { computeAlignmentGuides } from './alignmentGuides.js';
 import { detectLoops } from '../../engine/loops.js';
 import { computeAutoLayout } from './autoLayout.js';
-import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable } from './ghosts.js';
+import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable, buildInstancesByVariableId, resolveNearestInstancePair } from './ghosts.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
