@@ -129,4 +129,27 @@ export const referenceModels = [
     graph: { nodes: {}, edges: [] },
     experimentDefaults: { stopTime: 50, dt: 0.5, integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['workforce', 'trainees'] },
   },
+
+  {
+    id: 'ref-thermostat',
+    name: 'Thermostat',
+    description: 'Threshold-controlled heating model: a heater switches on whenever room temperature drops below the setpoint, while heat continuously leaks out to the ambient environment. Exercises comparison operators (<, >, etc.) via IF_THEN_ELSE.',
+    stocks: [
+      { id: 'room_temperature', name: 'room_temperature', units: 'degF', initialEquation: '60', nonNegative: false, description: 'Current room temperature' },
+    ],
+    flows: [
+      { id: 'heating_flow', name: 'heating_flow', units: 'degF/min', equation: 'IF_THEN_ELSE(room_temperature < setpoint, heater_power, 0)', sourceStockId: null, destStockId: 'room_temperature', biflow: false },
+      { id: 'heat_loss_flow', name: 'heat_loss_flow', units: 'degF/min', equation: 'heat_loss_rate * (room_temperature - ambient_temperature)', sourceStockId: 'room_temperature', destStockId: null, biflow: false },
+    ],
+    auxiliaries: [],
+    constants: [
+      { id: 'setpoint', name: 'setpoint', units: 'degF', value: 68, description: 'Desired room temperature' },
+      { id: 'heater_power', name: 'heater_power', units: 'degF/min', value: 5, description: 'Heating rate when the heater is on' },
+      { id: 'heat_loss_rate', name: 'heat_loss_rate', units: '1/min', value: 0.05, description: 'Fractional heat loss to ambient' },
+      { id: 'ambient_temperature', name: 'ambient_temperature', units: 'degF', value: 40, description: 'Outside/ambient temperature' },
+    ],
+    tableFunctions: [], causalLinks: [], goals: [],
+    graph: { nodes: {}, edges: [] },
+    experimentDefaults: { stopTime: 200, dt: 1, integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['room_temperature'] },
+  },
 ];

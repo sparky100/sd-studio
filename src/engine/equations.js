@@ -12,7 +12,7 @@ import { interpolateTable } from './tableInterpolation.js';
 
 // ── Token types ───────────────────────────────────────────────────────────────
 const TT = {
-  NUM: 'NUM', IDENT: 'IDENT',
+  NUM: 'NUM', IDENT: 'IDENT', COMPARE: 'COMPARE',
   PLUS: '+', MINUS: '-', STAR: '*', SLASH: '/', CARET: '^',
   LPAREN: '(', RPAREN: ')', COMMA: ',',
   LBRACKET: '[', RBRACKET: ']', EOF: 'EOF',
@@ -66,6 +66,16 @@ function tokenise(src) {
       continue;
     }
 
+    if (c === '<' || c === '>' || c === '=') {
+      let s = c;
+      i++;
+      if (c === '<' && src[i] === '=') { s = '<='; i++; }
+      else if (c === '<' && src[i] === '>') { s = '<>'; i++; }
+      else if (c === '>' && src[i] === '=') { s = '>='; i++; }
+      tokens.push({ type: TT.COMPARE, value: s });
+      continue;
+    }
+
     throw new Error(`Unknown character '${c}' at position ${i}`);
   }
   tokens.push({ type: TT.EOF, value: '' });
@@ -96,6 +106,21 @@ export const FUNCTION_CATALOG = [
 const DELAY_FNS = new Set(['DELAY1', 'DELAY3', 'SMOOTH', 'DELAY_FIXED']);
 const BUILTIN_FNS = new Set(FUNCTION_CATALOG.map(f => f.name));
 
+// UI-facing only (unlike FUNCTION_CATALOG, this does NOT drive the parser —
+// comparison/logical operators are baked into the tokenizer/parser above;
+// keep this list in sync with them by hand).
+export const OPERATOR_CATALOG = [
+  { symbol: '<',  label: '<',  description: 'Less than' },
+  { symbol: '>',  label: '>',  description: 'Greater than' },
+  { symbol: '<=', label: '<=', description: 'Less than or equal to' },
+  { symbol: '>=', label: '>=', description: 'Greater than or equal to' },
+  { symbol: '=',  label: '=',  description: 'Equal to' },
+  { symbol: '<>', label: '<>', description: 'Not equal to' },
+  { symbol: 'AND', label: 'AND', description: 'Logical AND — true if both sides are nonzero' },
+  { symbol: 'OR',  label: 'OR',  description: 'Logical OR — true if either side is nonzero' },
+  { symbol: 'NOT', label: 'NOT', description: 'Logical NOT — negate a condition' },
+];
+
 // ── Parser ────────────────────────────────────────────────────────────────────
 function createParser(tokens, variableNames) {
   let pos = 0;
@@ -107,6 +132,46 @@ function createParser(tokens, variableNames) {
     const t = next();
     if (t.type !== type) throw new Error(`Expected '${type}' but got '${t.value || t.type}'`);
     return t;
+  }
+
+  // or = and { 'OR' and }
+  function parseOr() {
+    let left = parseAnd();
+    while (peek().type === TT.IDENT && peek().value === 'OR') {
+      next();
+      left = { type: 'BinOp', op: 'OR', left, right: parseAnd() };
+    }
+    return left;
+  }
+
+  // and = not { 'AND' not }
+  function parseAnd() {
+    let left = parseNot();
+    while (peek().type === TT.IDENT && peek().value === 'AND') {
+      next();
+      left = { type: 'BinOp', op: 'AND', left, right: parseNot() };
+    }
+    return left;
+  }
+
+  // not = 'NOT' not | comparison   (right-associative, allows "NOT NOT a")
+  function parseNot() {
+    if (peek().type === TT.IDENT && peek().value === 'NOT') {
+      next();
+      return { type: 'Not', operand: parseNot() };
+    }
+    return parseComparison();
+  }
+
+  // comparison = expression [ COMPARE expression ]  (non-chaining)
+  function parseComparison() {
+    const left = parseExpression();
+    if (peek().type === TT.COMPARE) {
+      const op = next().value;
+      const right = parseExpression();
+      return { type: 'BinOp', op, left, right };
+    }
+    return left;
   }
 
   // expression = term { ('+' | '-') term }
@@ -159,7 +224,7 @@ function createParser(tokens, variableNames) {
 
     if (t.type === TT.LPAREN) {
       next();
-      const expr = parseExpression();
+      const expr = parseOr();
       expect(TT.RPAREN);
       return expr;
     }
@@ -174,8 +239,8 @@ function createParser(tokens, variableNames) {
         next(); // consume '('
         const args = [];
         if (peek().type !== TT.RPAREN) {
-          args.push(parseExpression());
-          while (peek().type === TT.COMMA) { next(); args.push(parseExpression()); }
+          args.push(parseOr());
+          while (peek().type === TT.COMMA) { next(); args.push(parseOr()); }
         }
         expect(TT.RPAREN);
         return { type: 'Call', name, args };
@@ -200,7 +265,7 @@ function createParser(tokens, variableNames) {
     throw new Error(`Unexpected token '${t.value || t.type}'`);
   }
 
-  return { parseExpression, getPos: () => pos };
+  return { parseOr, getPos: () => pos };
 }
 
 // ── Public: parseEquation ─────────────────────────────────────────────────────
@@ -211,7 +276,7 @@ export function parseEquation(expression, variableNames = new Set()) {
   try {
     const tokens = tokenise(expression.trim());
     const parser = createParser(tokens, variableNames);
-    const ast = parser.parseExpression();
+    const ast = parser.parseOr();
     const pos = parser.getPos();
     if (tokens[pos].type !== TT.EOF) {
       throw new Error(`Unexpected token '${tokens[pos].value}' after expression`);
@@ -264,6 +329,9 @@ function evalNode(node, scope, rng) {
     case 'Unary':
       return -evalNode(node.operand, scope, rng);
 
+    case 'Not':
+      return evalNode(node.operand, scope, rng) === 0 ? 1 : 0;
+
     case 'BinOp': {
       const l = evalNode(node.left, scope, rng);
       const r = evalNode(node.right, scope, rng);
@@ -273,6 +341,14 @@ function evalNode(node, scope, rng) {
         case '*': return l * r;
         case '/': if (r === 0) throw new Error('Division by zero'); return l / r;
         case '^': return Math.pow(l, r);
+        case '<': return l < r ? 1 : 0;
+        case '>': return l > r ? 1 : 0;
+        case '<=': return l <= r ? 1 : 0;
+        case '>=': return l >= r ? 1 : 0;
+        case '=': return l === r ? 1 : 0;
+        case '<>': return l !== r ? 1 : 0;
+        case 'AND': return (l !== 0 && r !== 0) ? 1 : 0;
+        case 'OR': return (l !== 0 || r !== 0) ? 1 : 0;
         default: throw new Error(`Unknown operator '${node.op}'`);
       }
     }

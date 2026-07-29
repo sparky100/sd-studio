@@ -1,5 +1,7 @@
 // All prompt builder functions for Loop LLM calls.
 
+import { FUNCTION_CATALOG } from '../engine/equations.js';
+
 const SYSTEM_BASE = `You are an expert System Dynamics modeller. You are helping a practitioner using Loop, a browser-based modelling tool. Be precise, grounded in the data provided, and concise.`;
 
 function summariseResults(results) {
@@ -114,10 +116,22 @@ export function buildAIDesignerPrompt(userMessage, currentModel, conversationHis
 
   const history = conversationHistory.map(m => `${m.role}: ${m.content}`).join('\n');
 
+  const grammarRules = `
+Equation grammar (applies to every "equation" and "initialEquation" field):
+- Arithmetic: + - * / ^ (power), unary minus, parentheses.
+- Comparison operators (each returns 1 if true, 0 if false): < > <= >= = <>
+- Logical operators: AND, OR, NOT — operate on 1/0 values; any nonzero value counts as true.
+- Built-in functions (this is the COMPLETE list — do not invent others, e.g. there is no "IF()"):
+  ${FUNCTION_CATALOG.map(f => f.signature).join(', ')}
+- To express a condition, use IF_THEN_ELSE(condition, valueIfTrue, valueIfFalse), where "condition" is
+  any expression built from comparison/logical operators. Example (thermostat):
+  IF_THEN_ELSE(temperature < setpoint, max_heating_rate, 0)
+`;
+
   return `You are a Loop model generator. The user will describe a system in natural language. You must respond ONLY with a valid Loop model JSON matching the schema below. No preamble, no explanation, no markdown fences.
 
 Required schema: ${schema}
-
+${grammarRules}
 CRITICAL RULES:
 - Every variable name referenced in any "equation" field or "initialEquation" field must exactly match the "name" field of a stock, flow, auxiliary, or constant defined elsewhere in the model (or be "TIME").
 - Do NOT use prefixes like "stock_", "flow_", "const_" — use simple descriptive names like "prey", "predator", "contact_rate".
@@ -125,6 +139,7 @@ CRITICAL RULES:
 - "sourceStockId" and "destStockId" must reference the "id" of a stock, or be null.
 - "fromId" and "toId" in causalLinks must reference existing variable "id" values.
 - "outputVariables" in experimentDefaults must list the ids of all stocks.
+- Equations may ONLY use the grammar and functions documented above. Never use a function or operator not in that list (e.g. no "IF(...)", no "==", no "&&"/"||").
 
 ${history ? `Conversation so far:\n${history}\n\n` : ''}User: ${userMessage}`;
 }

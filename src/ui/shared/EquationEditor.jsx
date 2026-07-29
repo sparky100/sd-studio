@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { parseEquation, FUNCTION_CATALOG } from '../../engine/equations.js';
+import { parseEquation, FUNCTION_CATALOG, OPERATOR_CATALOG } from '../../engine/equations.js';
 import t from './tokens.js';
 import { useTheme } from './ThemeContext.jsx';
 
@@ -108,7 +108,7 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
     const pos = cursorRef.current ?? current.length;
     const before = current.slice(0, pos);
     const after = current.slice(pos);
-    const needsSpaceBefore = before && !/[\s(+\-*/^,]$/.test(before);
+    const needsSpaceBefore = before && !/[\s(+\-*/^,<>=]$/.test(before);
     const insertion = (needsSpaceBefore ? ' ' : '') + text;
     const next = before + insertion + after;
     onChange(next);
@@ -130,7 +130,7 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
     const wordStart = prefix ? pos - prefix.length : pos;
     const before = current.slice(0, wordStart);
     const after = current.slice(pos);
-    const needsSpaceBefore = before && !/[\s(+\-*/^,]$/.test(before);
+    const needsSpaceBefore = before && !/[\s(+\-*/^,<>=]$/.test(before);
     const insertion = (needsSpaceBefore ? ' ' : '') + text;
     const next = before + insertion + after;
     onChange(next);
@@ -320,6 +320,18 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
         onPick: item => {
           const fn = FUNCTION_CATALOG.find(f => f.signature === item.title);
           insertAtCursor(`${fn.name}()`, -1);
+        },
+      }),
+      React.createElement(InsertMenu, {
+        label: 'Insert Operator ▾',
+        empty: 'No operators available.',
+        items: OPERATOR_CATALOG.map(op => ({ key: op.symbol, title: op.label, subtitle: op.description })),
+        onPick: item => {
+          const op = OPERATOR_CATALOG.find(o => o.symbol === item.key);
+          // Word-operators (AND/OR/NOT) need a trailing space so they don't
+          // merge with whatever follows; symbol operators (<, >=, ...) don't.
+          const text = /^[A-Z]+$/.test(op.symbol) ? `${op.symbol} ` : op.symbol;
+          insertAtCursor(text);
         },
       }),
     ),
