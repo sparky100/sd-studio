@@ -678,9 +678,19 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // would place them arbitrarily, likely stacked at the origin — exclude
     // them from the layout input entirely; their own graph.ghosts position
     // is untouched by auto-layout.
+    //
+    // Causal links ARE included (they used to be filtered out entirely,
+    // which meant auto-layout could never reduce a causal-link crossing —
+    // it never saw that topology). Weighted below pipes (1 vs 3) so the
+    // stock-flow backbone still dominates rank assignment — matching the
+    // existing left-to-right flow-reading convention — while causal-link
+    // topology still pulls auxiliaries/constants toward their consumers
+    // and informs dagre's crossing-reduction ordering pass. `edges` here is
+    // the base, non-ghost-aware list, so causal links always carry real
+    // variable ids (fromId/toId), never a ghost id.
     const positions = computeAutoLayout(
       nodes.filter(n => !isGhostNodeId(n.id)).map(n => ({ id: n.id })),
-      edges.filter(e => e.type !== 'causalLink').map(e => ({ source: e.source, target: e.target })),
+      edges.map(e => ({ source: e.source, target: e.target, weight: e.type === 'causalLink' ? 1 : 3 })),
     );
     onChange({ ...model, graph: { ...(model.graph || {}), nodes: { ...(model.graph?.nodes || {}), ...positions } } });
     setNodes(ns => ns.map(n => (positions[n.id] ? { ...n, position: positions[n.id] } : n)));
