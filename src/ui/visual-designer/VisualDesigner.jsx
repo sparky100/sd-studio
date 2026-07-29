@@ -174,10 +174,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // edge/center lines up with another node's) — see alignmentGuides.js.
   const [alignmentGuides, setAlignmentGuides] = useState([]);
   const wrapperRef = useRef(null);
-  // Palette starts collapsed on phones to save canvas space; open elsewhere.
-  // Lazy initializer only reads isMobile once, on mount — resizing the
-  // window afterwards never fights a deliberate user toggle.
-  const [paletteOpen, setPaletteOpen] = useState(() => !isMobile);
+  // Lifted out of VariableExplorer (rather than local state there) so the
+  // node palette below can track its right edge and never end up floating
+  // in an orphaned gap when the explorer is collapsed.
+  const [explorerCollapsed, setExplorerCollapsed] = useState(false);
   // Inspector: a persistent collapsible sidebar on tablet/desktop, but a
   // fixed bottom sheet on phones (a 280px sidebar would eat most of a
   // phone-width screen) that opens automatically on node selection instead.
@@ -490,6 +490,11 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       },
     }));
 
+  // 12px explorer offset + its current width (44px collapsed / 220px
+  // expanded) + 12px gap — keeps the node palette hugging VariableExplorer's
+  // edge either way instead of assuming it's always expanded.
+  const paletteLeft = explorerCollapsed ? '68px' : '244px';
+
   return (
     <div style={{ display: 'flex', height: '100%', minHeight: '500px', background: d.bg }}>
 
@@ -507,13 +512,16 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             onClearFocus={focusNodeId ? () => setFocusNodeId(null) : null}
             hasAutoLayout={nodes.length > 1}
             hasFocus={!!focusNodeId}
+            collapsed={explorerCollapsed} onCollapsedChange={setExplorerCollapsed}
           />
         )}
 
         {/* Floating node-add palette — hidden in read-only mode / on phones
-            (VariableExplorer's own per-section "+" buttons cover mobile). */}
+            (VariableExplorer's own per-section "+" buttons cover mobile).
+            Always visible (no collapse step) and tracks VariableExplorer's
+            edge via paletteLeft — see lens's NodePalette for the pattern. */}
         {!readOnly && !isMobile && (
-          <NodePalette items={items} open={paletteOpen} onToggleOpen={() => setPaletteOpen(o => !o)} onAdd={addNode} />
+          <NodePalette items={items} left={paletteLeft} onAdd={addNode} />
         )}
 
         {/* Floating loop/causal-link overlay — hidden in read-only mode (Run
@@ -563,7 +571,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         </ReactFlow>
         {nodes.length === 0 && (
           <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', color: d.textMuted, fontSize: t.fontSize.sm, textAlign: 'center', padding: t.space.lg }}>
-            {paletteOpen ? 'Tap a button in the Node Palette to add variables, or use Define' : 'Open the Node Palette (top of canvas) to add variables, or use Define'}
+            {isMobile ? 'Use the + buttons in Variables to add stocks, flows, and other variables, or use Define' : 'Drag or click a shape in the Node Palette to add variables, or use Define'}
           </div>
         )}
 
