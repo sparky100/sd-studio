@@ -19,6 +19,7 @@ import AlignmentGuidesOverlay from './panels/AlignmentGuidesOverlay.jsx';
 import { computeAlignmentGuides } from './alignmentGuides.js';
 import { detectLoops } from '../../engine/loops.js';
 import { computeAutoLayout } from './autoLayout.js';
+import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable, buildInstancesByVariableId, resolveNearestInstancePair } from './ghosts.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
@@ -67,6 +68,11 @@ export function buildGraphFromModel(model) {
   (model.annotations    || []).forEach((an, i) => nodes.push({ id: an.id, type: 'annotation',    position: gn[an.id] || autoPosition('annotation',   i), data: { ...an } }));
 
   (model.causalLinks || []).forEach(l => edges.push({ id: l.id, source: l.fromId, target: l.toId, type: 'causalLink', reconnectable: true, data: { polarity: l.polarity, onTogglePolarity: null } }));
+
+  // Ghost/shadow variables — extra placements of an already-built
+  // auxiliary/constant/table-function node, additive over the loops above.
+  // See ghosts.js / docs/decisions/ADR-015-ghost-shadow-variables.md.
+  nodes.push(...buildGhostNodes(model));
 
   return { nodes, edges };
 }
@@ -123,7 +129,15 @@ export function computeSectorFiltered(model, activeSectorId) {
 // meaning dragging to reconnect ANY edge crashed, not just stock/flow
 // pipes. Returns a partial model patch to merge in, or null for a no-op.
 export function resolveReconnect(model, oldEdge, newConnection) {
-  const { source: newSource, target: newTarget } = newConnection;
+  // A ghost's connection point always represents its underlying variable —
+  // resolve BEFORE the self-loop guard and before anything is written, so
+  // a causal link's stored fromId/toId (and a pipe's stockId) are always
+  // real variable ids, never a ghost id: "which instance is nearest" is a
+  // render-time-only choice (see the causal-link edge remap below), never
+  // stored state. Stocks/flows are never ghostable, so this is a no-op
+  // pass-through for pipe reconnects.
+  const newSource = resolveVariableId(newConnection.source, model);
+  const newTarget = resolveVariableId(newConnection.target, model);
   if (newSource === newTarget) return null; // same self-loop guard as onConnect
 
   // Causal link (auxiliary/constant influence arrow).
@@ -150,6 +164,41 @@ export function resolveReconnect(model, oldEdge, newConnection) {
   const newStockId = newTarget === flowId ? newSource : newTarget;
   if (!(model.stocks || []).some(s => s.id === newStockId)) return null;
   return { flows: (model.flows || []).map(f => f.id === flowId ? { ...f, destStockId: newStockId } : f) };
+}
+
+// Applies a node deletion (or bulk deletion) to the model — pulled out as a
+// pure, exported function for the same reason resolveReconnect above is:
+// independent unit-testability without rendering the component. del is an
+// array of ids being deleted (React Flow's onNodesDelete callback passes
+// node objects; the component maps to ids before calling this).
+export function resolveNodesDelete(model, ids) {
+  let u = { ...model };
+  for (const id of ids) {
+    // A ghost node deletes only its own graph.ghosts entry — it must never
+    // touch the variable's row in any list, its primary graph.nodes entry,
+    // or any causalLinks/flows referencing it.
+    if (isGhostNodeId(id)) {
+      u = { ...u, graph: { ...(u.graph || {}), ghosts: removeGhostEntry(u, ghostEntryIdFromNodeId(id)) } };
+      continue;
+    }
+    u = { ...u,
+      stocks:         (u.stocks        || []).filter(s  => s.id  !== id),
+      flows:          (u.flows         || []).filter(f  => f.id  !== id).map(f => ({ ...f, sourceStockId: f.sourceStockId === id ? null : f.sourceStockId, destStockId: f.destStockId === id ? null : f.destStockId })),
+      auxiliaries:    (u.auxiliaries   || []).filter(a  => a.id  !== id),
+      constants:      (u.constants     || []).filter(c  => c.id  !== id),
+      tableFunctions: (u.tableFunctions|| []).filter(tf => tf.id !== id),
+      annotations:    (u.annotations   || []).filter(an => an.id !== id),
+      causalLinks:    (u.causalLinks   || []).filter(l  => l.fromId !== id && l.toId !== id),
+      graph: {
+        ...(u.graph || {}),
+        nodes: Object.fromEntries(Object.entries(u.graph?.nodes || {}).filter(([k]) => k !== id)),
+        // Deleting the primary must never leave a ghost pointing at a
+        // variable that no longer exists — strip every ghost entry for it too.
+        ghosts: cascadeDeleteGhostsForVariable(u, id),
+      },
+    };
+  }
+  return u;
 }
 
 function structureKey(model) {
@@ -276,6 +325,32 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     return ids;
   }, [focusNodeId, edges]);
 
+  // Ghost/shadow variables — nearest-instance resolver for causal-link
+  // edges (the actual declutter payoff: a widely-referenced variable's
+  // causal arrows redirect to whichever physical instance is nearest each
+  // consumer, rather than every arrow converging on one primary node from
+  // across the whole diagram). Built off the LIVE `nodes` React state (not
+  // model.graph, which is only as fresh as the last drag-stop) so a
+  // ghost's edges visually track an in-progress drag in real time, the
+  // same way the alignment-guide overlay already works off live `nodes`.
+  // See ghosts.js / docs/decisions/ADR-015-ghost-shadow-variables.md.
+  const ghostInstancesByVariableId = useMemo(
+    () => buildInstancesByVariableId(nodes, model),
+    [nodes, model.graph?.ghosts], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  // Only causal-link edges are remapped — pipe edges (type !== 'causalLink')
+  // are physical, cardinality-1, and deliberately fixed-handle (out of
+  // scope for ghosting, see ADR-015), so they must pass through exactly as
+  // buildGraphFromModel already set them.
+  const ghostAwareEdges = useMemo(() => {
+    if (!(model.graph?.ghosts?.length > 0)) return edges;
+    return edges.map(e => {
+      if (e.type !== 'causalLink') return e;
+      const { sourceNodeId, targetNodeId } = resolveNearestInstancePair(e.source, e.target, ghostInstancesByVariableId);
+      return sourceNodeId === e.source && targetNodeId === e.target ? e : { ...e, source: sourceNodeId, target: targetNodeId };
+    });
+  }, [edges, ghostInstancesByVariableId, model.graph?.ghosts]);
+
   // Escape exits focus mode
   useEffect(() => {
     if (!focusNodeId) return;
@@ -294,6 +369,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   }
 
   function getNodeType(id) {
+    if (isGhostNodeId(id)) id = resolveVariableId(id, model);
     if ((model.stocks        || []).find(x => x.id === id)) return 'stock';
     if ((model.flows         || []).find(x => x.id === id)) return 'flow';
     if ((model.auxiliaries   || []).find(x => x.id === id)) return 'auxiliary';
@@ -303,13 +379,21 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     return null;
   }
 
-  const onNodeClick    = useCallback((_, node) => { setSelectedId(node.id); setSelectedType(getNodeType(node.id)); }, [model]);
+  const onNodeClick    = useCallback((_, node) => { setSelectedId(resolveVariableId(node.id, model)); setSelectedType(getNodeType(node.id)); }, [model]);
   const onPaneClick    = useCallback(() => { deselect(); setPaneMenu(null); setNodeMenu(null); setEdgeMenu(null); setSelectedNodeIds(new Set()); }, []);
   const onSelectionChange = useCallback(({ nodes: selNodes }) => {
     setSelectedNodeIds(new Set(selNodes.map(n => n.id)));
   }, []);
   const onNodeDragStop = useCallback((_, node) => {
     setAlignmentGuides([]);
+    // A ghost's dropped position writes into model.graph.ghosts (its own
+    // entry), never into model.graph.nodes — that field stays the primary's
+    // placement exclusively. See ghosts.js.
+    if (isGhostNodeId(node.id)) {
+      const entryId = ghostEntryIdFromNodeId(node.id);
+      onChange({ ...model, graph: { ...(model.graph || {}), ghosts: setGhostPosition(model, entryId, { x: node.position.x, y: node.position.y }) } });
+      return;
+    }
     onChange({ ...model, graph: { ...(model.graph || {}), nodes: { ...(model.graph?.nodes || {}), [node.id]: { x: node.position.x, y: node.position.y } } } });
   }, [model, onChange]);
 
@@ -335,35 +419,28 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   }, [nodes, rfInstance, setNodes]);
 
   const onNodesDelete = useCallback((del) => {
-    let u = { ...model };
-    for (const node of del) {
-      const id = node.id;
-      u = { ...u,
-        stocks:         (u.stocks        || []).filter(s  => s.id  !== id),
-        flows:          (u.flows         || []).filter(f  => f.id  !== id).map(f => ({ ...f, sourceStockId: f.sourceStockId === id ? null : f.sourceStockId, destStockId: f.destStockId === id ? null : f.destStockId })),
-        auxiliaries:    (u.auxiliaries   || []).filter(a  => a.id  !== id),
-        constants:      (u.constants     || []).filter(c  => c.id  !== id),
-        tableFunctions: (u.tableFunctions|| []).filter(tf => tf.id !== id),
-        annotations:    (u.annotations   || []).filter(an => an.id !== id),
-        causalLinks:    (u.causalLinks   || []).filter(l  => l.fromId !== id && l.toId !== id),
-        graph: { ...(u.graph || {}), nodes: Object.fromEntries(Object.entries(u.graph?.nodes || {}).filter(([k]) => k !== id)) },
-      };
-    }
-    onChange(u);
+    onChange(resolveNodesDelete(model, del.map(n => n.id)));
   }, [model, onChange]);
 
   const onConnect = useCallback(({ source, target }) => {
+    // A ghost's handle represents its underlying variable — resolve BEFORE
+    // any of the branching below, including the self-loop guard (dragging
+    // from a ghost of X back onto X's own primary is a self-loop and must
+    // be rejected exactly like primary-to-primary). Stocks/flows are never
+    // ghostable, so this is a no-op pass-through for pipe connections.
+    const resolvedSource = resolveVariableId(source, model);
+    const resolvedTarget = resolveVariableId(target, model);
     // A self-loop causal link (dragged from a node's own handle back onto
     // itself) degenerates to a zero-length dot under floating-edge routing
     // (CausalLinkEdge.jsx) since both ends resolve to the same node center.
-    if (source === target) return;
-    const isFlow  = (model.flows  || []).find(f => f.id === source);
-    const isDest  = (model.stocks || []).find(s => s.id === target);
-    const isSrc   = (model.stocks || []).find(s => s.id === source);
-    const isFlowT = (model.flows  || []).find(f => f.id === target);
-    if      (isFlow && isDest)  onChange({ ...model, flows: (model.flows || []).map(f => f.id === source ? { ...f, destStockId:   target } : f) });
-    else if (isSrc  && isFlowT) onChange({ ...model, flows: (model.flows || []).map(f => f.id === target ? { ...f, sourceStockId: source } : f) });
-    else onChange({ ...model, causalLinks: [...(model.causalLinks || []), { id: uid('cl'), fromId: source, toId: target, polarity: '+' }] });
+    if (resolvedSource === resolvedTarget) return;
+    const isFlow  = (model.flows  || []).find(f => f.id === resolvedSource);
+    const isDest  = (model.stocks || []).find(s => s.id === resolvedTarget);
+    const isSrc   = (model.stocks || []).find(s => s.id === resolvedSource);
+    const isFlowT = (model.flows  || []).find(f => f.id === resolvedTarget);
+    if      (isFlow && isDest)  onChange({ ...model, flows: (model.flows || []).map(f => f.id === resolvedSource ? { ...f, destStockId:   resolvedTarget } : f) });
+    else if (isSrc  && isFlowT) onChange({ ...model, flows: (model.flows || []).map(f => f.id === resolvedTarget ? { ...f, sourceStockId: resolvedSource } : f) });
+    else onChange({ ...model, causalLinks: [...(model.causalLinks || []), { id: uid('cl'), fromId: resolvedSource, toId: resolvedTarget, polarity: '+' }] });
   }, [model, onChange]);
 
   function togglePolarity(linkId, newPolarity) {
@@ -404,7 +481,37 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     setTimeout(() => { setSelectedId(id); setSelectedType(kind); }, 50);
   }
 
+  // Adds a new ghost entry for variableId, offset (+30/+30, same convention
+  // as duplicateNode below) from origPos, then selects the underlying
+  // variable so the Inspector opens on it (same as duplicateNode/addNode).
+  function addGhostAtOffset(variableId, kind, origPos) {
+    const newPos = { x: origPos.x + 30, y: origPos.y + 30 };
+    const ghosts = addGhostEntry(model, variableId, newPos);
+    onChange({ ...model, graph: { ...(model.graph || {}), ghosts } });
+    setTimeout(() => { setSelectedId(variableId); setSelectedType(kind); }, 50);
+  }
+
+  // "Add ghost here" — a primary node's context-menu action, anchored at
+  // the primary's own stored position.
+  function addGhostHere(variableId, kind) {
+    const listKey = LIST_KEY[kind];
+    const origPos = model.graph?.nodes?.[variableId] || autoPosition(kind, (model[listKey] || []).length);
+    addGhostAtOffset(variableId, kind, origPos);
+  }
+
   function duplicateNode(id, kind) {
+    // A ghost node "duplicates" into another ghost of the same underlying
+    // variable, anchored at the ghost's own current position — never a
+    // clone-into-a-new-variable the way a primary node's duplicate does.
+    // This one branch is also what makes SelectionToolbar's bulk
+    // duplicate correct for a mixed primary+ghost selection.
+    if (isGhostNodeId(id)) {
+      const variableId = resolveVariableId(id, model);
+      const entry = (model.graph?.ghosts || []).find(g => g.id === ghostEntryIdFromNodeId(id));
+      const origPos = entry ? { x: entry.x, y: entry.y } : autoPosition(kind, 0);
+      addGhostAtOffset(variableId, kind, origPos);
+      return;
+    }
     const listKey = LIST_KEY[kind];
     const item = (model[listKey] || []).find(x => x.id === id);
     if (!item) return;
@@ -475,8 +582,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   }
 
   function handleAutoLayout() {
+    // Ghost nodes have no pipe edges of their own (they're extra placements
+    // of a variable, not physically connected), so feeding them into dagre
+    // would place them arbitrarily, likely stacked at the origin — exclude
+    // them from the layout input entirely; their own graph.ghosts position
+    // is untouched by auto-layout.
     const positions = computeAutoLayout(
-      nodes.map(n => ({ id: n.id })),
+      nodes.filter(n => !isGhostNodeId(n.id)).map(n => ({ id: n.id })),
       edges.filter(e => e.type !== 'causalLink').map(e => ({ source: e.source, target: e.target })),
     );
     onChange({ ...model, graph: { ...(model.graph || {}), nodes: { ...(model.graph?.nodes || {}), ...positions } } });
@@ -489,7 +601,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // Live selected-node objects (position, measured size) re-derived from
   // `nodes` every render — see selectedNodeIds comment above.
   const selectedNodesLive = nodes.filter(n => selectedNodeIds.has(n.id));
-  const edgesWithH = edges
+  const edgesWithH = ghostAwareEdges
     .filter(e => showCausalLinks || e.type !== 'causalLink')
     .filter(e => !focusNodeId || focusNeighbors?.has(e.source) && focusNeighbors?.has(e.target))
     .filter(e => focusNodeId || (visibleNodeIds.has(e.source) && visibleNodeIds.has(e.target)))
@@ -513,17 +625,24 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const causalLinkCount = edges.filter(e => e.type === 'causalLink').length;
   const styledNodes = nodes
     .filter(n => focusNodeId || visibleNodeIds.has(n.id))
-    .map(n => ({
-      ...n,
-      data: n.type === 'annotation'
-        ? { ...n.data, onTextChange: text => updateAnnotation(n.id, { text }), onColorChange: color => updateAnnotation(n.id, { color }) }
-        : { ...n.data, onRename: name => renameNode(n.id, n.type, name), scrubValue: scrubValues[n.id], scrubHistory: scrubHistory[n.id] || [], scrubMin: globalRange[n.id]?.min, scrubMax: globalRange[n.id]?.max, readOnly },
-      style: {
-        ...(focusNodeId && !focusNeighbors?.has(n.id) ? { opacity: 0.08, pointerEvents: 'none' } : {}),
-        ...(hilited.has(n.id) ? { filter: 'brightness(0.7)' } : {}),
-        ...(sectorFiltered.has(n.id) ? { opacity: 0.25 } : {}),
-      },
-    }));
+    .map(n => {
+      // A ghost node's replay/scrub data and rename must resolve through
+      // its underlying variableId — the simulation's timeSeries and the
+      // model's name/equation are both keyed by the real variable id, never
+      // by the ghost's own React Flow node id.
+      const realId = resolveVariableId(n.id, model);
+      return {
+        ...n,
+        data: n.type === 'annotation'
+          ? { ...n.data, onTextChange: text => updateAnnotation(n.id, { text }), onColorChange: color => updateAnnotation(n.id, { color }) }
+          : { ...n.data, onRename: name => renameNode(realId, n.type, name), scrubValue: scrubValues[realId], scrubHistory: scrubHistory[realId] || [], scrubMin: globalRange[realId]?.min, scrubMax: globalRange[realId]?.max, readOnly },
+        style: {
+          ...(focusNodeId && !focusNeighbors?.has(n.id) ? { opacity: 0.08, pointerEvents: 'none' } : {}),
+          ...(hilited.has(n.id) ? { filter: 'brightness(0.7)' } : {}),
+          ...(sectorFiltered.has(realId) ? { opacity: 0.25 } : {}),
+        },
+      };
+    });
 
   // 12px explorer offset + its current width (44px collapsed / 220px
   // expanded) + 12px gap — keeps the node palette hugging VariableExplorer's
@@ -633,17 +752,30 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           />
         )}
 
-        {!readOnly && nodeMenu && (
-          <ContextMenu
-            x={nodeMenu.x} y={nodeMenu.y} onClose={() => setNodeMenu(null)}
-            items={[
-              { label: 'Focus', onClick: () => setFocusNodeId(nodeMenu.nodeId) },
-              { label: 'Duplicate', onClick: () => duplicateNode(nodeMenu.nodeId, nodeMenu.nodeType) },
-              'divider',
-              { label: 'Delete', danger: true, onClick: () => onNodesDelete([{ id: nodeMenu.nodeId }]) },
-            ]}
-          />
-        )}
+        {!readOnly && nodeMenu && (() => {
+          const isGhost = isGhostNodeId(nodeMenu.nodeId);
+          const variableId = resolveVariableId(nodeMenu.nodeId, model);
+          const items = [{ label: 'Focus', onClick: () => setFocusNodeId(nodeMenu.nodeId) }];
+          if (isGhost) {
+            // "Add ghost" anchored at this ghost's own position — same
+            // logic duplicateNode already special-cases for a ghost id.
+            items.push({ label: 'Add ghost', onClick: () => duplicateNode(nodeMenu.nodeId, nodeMenu.nodeType) });
+          } else {
+            items.push({ label: 'Duplicate', onClick: () => duplicateNode(nodeMenu.nodeId, nodeMenu.nodeType) });
+            // Only auxiliaries/constants/table functions are ghostable in
+            // v1 — see ghosts.js's ghostableKind and
+            // docs/decisions/ADR-015-ghost-shadow-variables.md.
+            if (ghostableKind(model, variableId)) {
+              items.push({ label: 'Add ghost here', onClick: () => addGhostHere(variableId, nodeMenu.nodeType) });
+            }
+          }
+          items.push('divider');
+          items.push({
+            label: isGhost ? 'Delete ghost' : 'Delete', danger: true,
+            onClick: () => onNodesDelete([{ id: nodeMenu.nodeId }]),
+          });
+          return <ContextMenu x={nodeMenu.x} y={nodeMenu.y} onClose={() => setNodeMenu(null)} items={items} />;
+        })()}
 
         {!readOnly && edgeMenu && (() => {
           const link = (model.causalLinks || []).find(l => l.id === edgeMenu.edgeId);

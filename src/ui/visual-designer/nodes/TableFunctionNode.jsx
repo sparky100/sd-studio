@@ -9,15 +9,27 @@ export default function TableFunctionNode({ data, selected }) {
   return (
     <div
       style={{
+        position: 'relative',
         width: '76px', height: '76px', borderRadius: '50%',
-        border: `2px solid ${selected ? d.sdTable.border : d.sdTable.border + '60'}`,
+        border: `2px ${data.isGhost ? 'dashed' : 'solid'} ${selected ? d.sdTable.border : d.sdTable.border + '60'}`,
         background: d.sdTable.fill,
         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
         textAlign: 'center', padding: '4px', boxSizing: 'border-box',
         boxShadow: selected ? `0 0 0 2px ${d.sdTable.border}, 0 0 12px ${d.sdTable.border}44` : 'none',
+        opacity: data.isGhost ? 0.85 : 1,
         transition: 'border-color 0.15s, box-shadow 0.15s',
       }}
     >
+      {data.isGhost && (
+        <div
+          title="Ghost variable — shares its table data with the primary instance"
+          style={{
+            position: 'absolute', top: '-6px', right: '-6px', width: '16px', height: '16px',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '9px', lineHeight: 1,
+            background: d.surfaceAlt, border: `1px solid ${d.sdTable.border}`, borderRadius: '50%', color: d.sdTable.text,
+          }}
+        >👻</div>
+      )}
       <Handle type="target" position={Position.Left} id="left" style={hs} />
       <Handle type="target" position={Position.Top} id="top" style={hs} />
       <div style={{ fontSize: '14px', color: d.sdTable.text }}>📈</div>
