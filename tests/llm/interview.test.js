@@ -1,0 +1,233 @@
+import { describe, test, expect } from 'vitest';
+import {
+  emptyExtractedState,
+  mergeExtractedStateDelta,
+  defaultIsConverged,
+  defaultExtractModel,
+  remapDraftIds,
+  STRATEGY_IDS,
+} from '../../src/llm/interview/strategyInterface.js';
+import { STRATEGIES, STRATEGY_LIST, getStrategy, suggestSwitch } from '../../src/llm/interview/controller.js';
+import * as referenceModeFirst from '../../src/llm/interview/strategies/referenceModeFirst.js';
+import * as causalMapping from '../../src/llm/interview/strategies/causalMapping.js';
+import * as structuralIceberg from '../../src/llm/interview/strategies/structuralIceberg.js';
+
+describe('mergeExtractedStateDelta', () => {
+  test('appends new items and counts them', () => {
+    const { state, deltaSize } = mergeExtractedStateDelta(emptyExtractedState(), {
+      variables: [{ id: 'v1', name: 'sales', type: 'auxiliary' }],
+      causalLinks: [{ id: 'cl1', fromId: 'v1', toId: 'v2', polarity: '+' }],
+    });
+    expect(deltaSize).toBe(2);
+    expect(state.variables).toHaveLength(1);
+    expect(state.causalLinks).toHaveLength(1);
+  });
+
+  test('an item with an existing id replaces (corrects) it in place, not appends', () => {
+    const first = mergeExtractedStateDelta(emptyExtractedState(), {
+      variables: [{ id: 'v1', name: 'sales', type: 'auxiliary' }],
+    }).state;
+    const { state, deltaSize } = mergeExtractedStateDelta(first, {
+      variables: [{ id: 'v1', name: 'sales revenue', type: 'auxiliary' }],
+    });
+    expect(deltaSize).toBe(1);
+    expect(state.variables).toHaveLength(1);
+    expect(state.variables[0].name).toBe('sales revenue');
+  });
+
+  test('an empty or missing delta key leaves that list untouched', () => {
+    const first = mergeExtractedStateDelta(emptyExtractedState(), {
+      stocks: [{ id: 's1', name: 'inventory' }],
+    }).state;
+    const { state, deltaSize } = mergeExtractedStateDelta(first, { evidence: [] });
+    expect(deltaSize).toBe(0);
+    expect(state.stocks).toHaveLength(1);
+  });
+});
+
+describe('defaultIsConverged', () => {
+  test('false with fewer than 3 recorded turns', () => {
+    expect(defaultIsConverged({ recentDeltaSizes: [0, 0] })).toBe(false);
+  });
+
+  test('false if any of the last 3 turns had new elements', () => {
+    expect(defaultIsConverged({ recentDeltaSizes: [3, 0, 1, 0] })).toBe(false);
+  });
+
+  test('true after 3 consecutive turns with zero new elements', () => {
+    expect(defaultIsConverged({ recentDeltaSizes: [4, 2, 0, 0, 0] })).toBe(true);
+  });
+});
+
+describe('defaultExtractModel', () => {
+  test('promotes an auxiliary-typed variable into auxiliaries, exogenous into constants', () => {
+    const sessionState = {
+      extractedState: {
+        ...emptyExtractedState(),
+        variables: [
+          { id: 'v1', name: 'contact_rate', type: 'auxiliary' },
+          { id: 'v2', name: 'population', type: 'exogenous', value: 10000 },
+        ],
+      },
+    };
+    const model = defaultExtractModel(sessionState);
+    expect(model.auxiliaries).toHaveLength(1);
+    expect(model.auxiliaries[0].name).toBe('contact_rate');
+    expect(model.constants).toHaveLength(1);
+    expect(model.constants[0].name).toBe('population');
+    expect(model.constants[0].value).toBe(10000);
+  });
+
+  test('carries stocks, flows, causalLinks, referenceModes, evidence, assumptions, openQuestions through', () => {
+    const sessionState = {
+      extractedState: {
+        ...emptyExtractedState(),
+        stocks: [{ id: 's1', name: 'inventory' }],
+        flows: [{ id: 'f1', name: 'shipments', sourceId: null, destId: 's1' }],
+        causalLinks: [{ id: 'cl1', fromId: 's1', toId: 'f1', polarity: '+' }],
+        referenceModes: [{ id: 'rm1', variableId: 's1', description: 'declining', trendSketch: 'down' }],
+        evidence: [{ id: 'ev1', type: 'data', description: 'sales report' }],
+        assumptions: [{ id: 'as1', text: 'demand is steady', contested: false, confidence: 0.5, affects: ['cl1'] }],
+        openQuestions: [{ id: 'oq1', text: 'what drives seasonal demand?' }],
+      },
+    };
+    const model = defaultExtractModel(sessionState);
+    expect(model.stocks[0].name).toBe('inventory');
+    expect(model.flows[0].name).toBe('shipments');
+    expect(model.causalLinks).toEqual(sessionState.extractedState.causalLinks);
+    expect(model.referenceModes).toEqual(sessionState.extractedState.referenceModes);
+    expect(model.evidence).toEqual(sessionState.extractedState.evidence);
+    expect(model.assumptions).toEqual(sessionState.extractedState.assumptions);
+    expect(model.openQuestions).toEqual(sessionState.extractedState.openQuestions);
+  });
+});
+
+describe('remapDraftIds', () => {
+  function draft() {
+    return {
+      stocks: [{ id: 's1', name: 'inventory' }],
+      flows: [{ id: 'f1', name: 'shipments', sourceStockId: null, destStockId: 's1' }],
+      auxiliaries: [{ id: 'a1', name: 'contact_rate' }],
+      constants: [],
+      causalLinks: [
+        { id: 'cl1', fromId: 'a1', toId: 'f1', polarity: '+', evidenceIds: ['ev1'], assumptionIds: [] },
+      ],
+      referenceModes: [{ id: 'rm1', variableId: 's1', description: 'declining', evidenceIds: [], assumptionIds: ['as1'] }],
+      evidence: [{ id: 'ev1', type: 'data', description: 'sales report' }],
+      assumptions: [{ id: 'as1', text: 'demand is steady', contested: false, confidence: 0.5, affects: ['cl1', 's1'] }],
+      openQuestions: [{ id: 'oq1', text: 'what drives seasonal demand?' }],
+    };
+  }
+
+  test('every element gets a fresh id, none reused from the draft', () => {
+    const original = draft();
+    const originalIds = new Set([
+      ...original.stocks, ...original.flows, ...original.auxiliaries, ...original.constants,
+      ...original.causalLinks, ...original.referenceModes, ...original.evidence,
+      ...original.assumptions, ...original.openQuestions,
+    ].map(x => x.id));
+    const remapped = remapDraftIds(original);
+    const remappedIds = [
+      ...remapped.stocks, ...remapped.flows, ...remapped.auxiliaries, ...remapped.constants,
+      ...remapped.causalLinks, ...remapped.referenceModes, ...remapped.evidence,
+      ...remapped.assumptions, ...remapped.openQuestions,
+    ].map(x => x.id);
+    expect(new Set(remappedIds).size).toBe(remappedIds.length); // no internal collisions
+    for (const id of remappedIds) expect(originalIds.has(id)).toBe(false); // none reused
+  });
+
+  test('cross-references are rewritten consistently to the new ids', () => {
+    const remapped = remapDraftIds(draft());
+    const newStockId = remapped.stocks[0].id;
+    const newFlowId = remapped.flows[0].id;
+    const newAuxId = remapped.auxiliaries[0].id;
+    const newLinkId = remapped.causalLinks[0].id;
+    const newEvidenceId = remapped.evidence[0].id;
+    const newAssumptionId = remapped.assumptions[0].id;
+
+    expect(remapped.flows[0].destStockId).toBe(newStockId);
+    expect(remapped.causalLinks[0].fromId).toBe(newAuxId);
+    expect(remapped.causalLinks[0].toId).toBe(newFlowId);
+    expect(remapped.causalLinks[0].evidenceIds).toEqual([newEvidenceId]);
+    expect(remapped.referenceModes[0].variableId).toBe(newStockId);
+    expect(remapped.referenceModes[0].assumptionIds).toEqual([newAssumptionId]);
+    expect(remapped.assumptions[0].affects).toEqual([newLinkId, newStockId]);
+  });
+
+  test('a null/absent reference stays null, not rewritten to undefined', () => {
+    const remapped = remapDraftIds(draft());
+    expect(remapped.flows[0].sourceStockId).toBeNull();
+  });
+});
+
+describe('strategy modules', () => {
+  const strategies = [referenceModeFirst, causalMapping, structuralIceberg];
+
+  test('each strategy has the expected id matching STRATEGY_IDS', () => {
+    expect(referenceModeFirst.id).toBe(STRATEGY_IDS.REFERENCE_MODE_FIRST);
+    expect(causalMapping.id).toBe(STRATEGY_IDS.CAUSAL_MAPPING);
+    expect(structuralIceberg.id).toBe(STRATEGY_IDS.STRUCTURAL_ICEBERG);
+  });
+
+  test('every strategy conforms to the shared interface', () => {
+    for (const s of strategies) {
+      expect(typeof s.id).toBe('string');
+      expect(typeof s.label).toBe('string');
+      expect(typeof s.buildTurnPrompt).toBe('function');
+      expect(typeof s.isConverged).toBe('function');
+      expect(typeof s.extractModel).toBe('function');
+    }
+  });
+
+  test('buildTurnPrompt produces a non-empty prompt including the user answer and response format', () => {
+    for (const s of strategies) {
+      const prompt = s.buildTurnPrompt({ transcript: [], extractedState: emptyExtractedState(), recentDeltaSizes: [] }, 'Sales have been declining for two years.');
+      expect(prompt).toContain('Sales have been declining for two years.');
+      expect(prompt).toContain('extractedDelta');
+      expect(prompt).toContain('evidenceIds');
+    }
+  });
+
+  test('buildTurnPrompt includes prior conversation history when present', () => {
+    const prompt = referenceModeFirst.buildTurnPrompt(
+      { transcript: [{ role: 'assistant', content: 'What behavior worries you?' }], extractedState: emptyExtractedState(), recentDeltaSizes: [] },
+      'Our on-call load spikes every quarter-end.'
+    );
+    expect(prompt).toContain('What behavior worries you?');
+  });
+});
+
+describe('controller', () => {
+  test('getStrategy falls back to reference_mode_first for an unknown id', () => {
+    expect(getStrategy('nonexistent').id).toBe(STRATEGY_IDS.REFERENCE_MODE_FIRST);
+  });
+
+  test('STRATEGY_LIST has exactly the 3 registered strategies', () => {
+    expect(STRATEGY_LIST).toHaveLength(3);
+    expect(Object.keys(STRATEGIES).sort()).toEqual(Object.values(STRATEGY_IDS).sort());
+  });
+
+  test('suggestSwitch returns null before enough turns have happened', () => {
+    expect(suggestSwitch({ recentDeltaSizes: [0] }, STRATEGY_IDS.REFERENCE_MODE_FIRST)).toBeNull();
+  });
+
+  test('suggestSwitch returns null while still extracting new elements', () => {
+    expect(suggestSwitch({ recentDeltaSizes: [2, 1, 3] }, STRATEGY_IDS.REFERENCE_MODE_FIRST)).toBeNull();
+  });
+
+  test('suggestSwitch offers a different strategy after 2 stuck turns (not yet converged)', () => {
+    // Last 2 deltas are 0 (stuck), but the last 3 are [5,0,0] (not all 0,
+    // so not yet converged) — this is exactly the gap STUCK_THRESHOLD <
+    // CONVERGED_STREAK exists to create.
+    const suggestion = suggestSwitch({ recentDeltaSizes: [5, 0, 0] }, STRATEGY_IDS.REFERENCE_MODE_FIRST);
+    expect(suggestion).not.toBeNull();
+    expect(suggestion.id).not.toBe(STRATEGY_IDS.REFERENCE_MODE_FIRST);
+  });
+
+  test('suggestSwitch returns null once the session has actually converged', () => {
+    // isConverged also looks at the last 3 deltas being 0 — same session
+    // state reads as "stuck" and "converged" simultaneously; converged wins.
+    const suggestion = suggestSwitch({ recentDeltaSizes: [0, 0, 0, 0, 0] }, STRATEGY_IDS.REFERENCE_MODE_FIRST);
+    expect(suggestion).toBeNull();
+  });
+});

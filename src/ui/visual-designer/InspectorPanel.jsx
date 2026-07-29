@@ -41,6 +41,138 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
     );
   }
 
+  // Causal links live in model.causalLinks, not one of the node lists below
+  // — handled as its own early-return branch rather than shoehorned into the
+  // listKey/item lookup pattern the node types share. Evidence/assumption
+  // records referenced by evidenceIds/assumptionIds live in the model's own
+  // evidence/assumptions arrays (see docs/decisions/ADR-017-interview-elicitation.md),
+  // added/edited here directly rather than needing the Interview tab.
+  if (selectedType === 'causalLink') {
+    const link = (model.causalLinks || []).find(l => l.id === selectedId);
+    if (!link) return null;
+
+    const allVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
+    const nameOf = id => allVars.find(v => v.id === id)?.name || id;
+
+    function updateLink(patch) {
+      onChange({ ...model, causalLinks: (model.causalLinks || []).map(l => l.id === selectedId ? { ...l, ...patch } : l) });
+    }
+    function deleteLink() {
+      onChange({ ...model, causalLinks: (model.causalLinks || []).filter(l => l.id !== selectedId) });
+      if (onClose) onClose();
+    }
+
+    const evidenceIds = link.evidenceIds || [];
+    const assumptionIds = link.assumptionIds || [];
+    const evidenceById = Object.fromEntries((model.evidence || []).map(e => [e.id, e]));
+    const assumptionById = Object.fromEntries((model.assumptions || []).map(a => [a.id, a]));
+
+    function addEvidence() {
+      const id = `ev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const record = { id, type: 'data', description: '', source: '', strength: 0.5, dateCaptured: new Date().toISOString().slice(0, 10) };
+      onChange({
+        ...model,
+        evidence: [...(model.evidence || []), record],
+        causalLinks: (model.causalLinks || []).map(l => l.id === selectedId ? { ...l, evidenceIds: [...evidenceIds, id] } : l),
+      });
+    }
+    function updateEvidence(id, patch) {
+      onChange({ ...model, evidence: (model.evidence || []).map(e => e.id === id ? { ...e, ...patch } : e) });
+    }
+    function removeEvidence(id) {
+      onChange({ ...model, causalLinks: (model.causalLinks || []).map(l => l.id === selectedId ? { ...l, evidenceIds: evidenceIds.filter(x => x !== id) } : l) });
+    }
+
+    function addAssumption() {
+      const id = `as_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const record = { id, text: '', contested: false, confidence: 0.5, affects: [selectedId] };
+      onChange({
+        ...model,
+        assumptions: [...(model.assumptions || []), record],
+        causalLinks: (model.causalLinks || []).map(l => l.id === selectedId ? { ...l, assumptionIds: [...assumptionIds, id] } : l),
+      });
+    }
+    function updateAssumption(id, patch) {
+      onChange({ ...model, assumptions: (model.assumptions || []).map(a => a.id === id ? { ...a, ...patch } : a) });
+    }
+    function removeAssumption(id) {
+      onChange({ ...model, causalLinks: (model.causalLinks || []).map(l => l.id === selectedId ? { ...l, assumptionIds: assumptionIds.filter(x => x !== id) } : l) });
+    }
+
+    return (
+      <div style={{ padding: t.space.md }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.md }}>
+          <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: d.accent, padding: '4px 8px', background: d.accent + '18', borderRadius: t.radius.sm }}>CAUSAL LINK</span>
+          <div style={{ display: 'flex', gap: t.space.xs, alignItems: 'center' }}>
+            <ActionBtn label="🗑 Delete" danger onClick={deleteLink} />
+            {onClose && (
+              <button onClick={onClose} title="Close" aria-label="Close inspector" style={{ minWidth: '36px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.md, cursor: 'pointer', lineHeight: 1 }}>✕</button>
+            )}
+          </div>
+        </div>
+
+        {Field({ label: '' }, <div style={{ fontSize: t.fontSize.sm, color: d.text, marginBottom: t.space.sm }}>{nameOf(link.fromId)} → {nameOf(link.toId)} ({link.polarity === '-' ? '−' : '+'})</div>)}
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: t.space.sm }}>
+          {Field({ label: 'Delay' },
+            <select value={link.delay || 'none'} onChange={e => updateLink({ delay: e.target.value })} style={inStyle}>
+              <option value="none">None</option>
+              <option value="short">Short</option>
+              <option value="long">Long</option>
+            </select>,
+          )}
+          {Field({ label: 'Confidence' },
+            <input type="number" min="0" max="1" step="0.1" value={link.confidence ?? ''} onChange={e => updateLink({ confidence: e.target.value === '' ? undefined : Number(e.target.value) })} style={inStyle} />,
+          )}
+        </div>
+
+        {Field({ label: `Evidence (${evidenceIds.length})` },
+          <div>
+            {evidenceIds.map(id => {
+              const ev = evidenceById[id];
+              if (!ev) return null;
+              return (
+                <div key={id} style={{ border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: t.space.sm, marginBottom: t.space.xs }}>
+                  <input type="text" value={ev.description || ''} placeholder="What's the evidence?" onChange={e => updateEvidence(id, { description: e.target.value })} style={{ ...inStyle, marginBottom: t.space.xs }} />
+                  <div style={{ display: 'flex', gap: t.space.xs, alignItems: 'center' }}>
+                    <select value={ev.type || 'data'} onChange={e => updateEvidence(id, { type: e.target.value })} style={{ ...inStyle, flex: 1 }}>
+                      <option value="data">Data</option>
+                      <option value="literature">Literature</option>
+                      <option value="expert_judgment">Expert judgment</option>
+                      <option value="anecdote">Anecdote</option>
+                    </select>
+                    <button onClick={() => removeEvidence(id)} title="Remove" style={{ background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.danger, cursor: 'pointer', padding: '6px 10px' }}>✕</button>
+                  </div>
+                </div>
+              );
+            })}
+            <button onClick={addEvidence} style={{ width: '100%', padding: '6px 10px', background: 'none', border: `1px dashed ${d.border}`, borderRadius: t.radius.sm, color: d.accent, fontSize: t.fontSize.xs, cursor: 'pointer' }}>+ Add evidence</button>
+          </div>,
+        )}
+
+        {Field({ label: `Assumptions (${assumptionIds.length})` },
+          <div>
+            {assumptionIds.map(id => {
+              const as = assumptionById[id];
+              if (!as) return null;
+              return (
+                <div key={id} style={{ border: `1px solid ${as.contested ? d.warning : d.border}`, borderRadius: t.radius.sm, padding: t.space.sm, marginBottom: t.space.xs }}>
+                  <input type="text" value={as.text || ''} placeholder="What's being assumed?" onChange={e => updateAssumption(id, { text: e.target.value })} style={{ ...inStyle, marginBottom: t.space.xs }} />
+                  <label style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, cursor: 'pointer', color: as.contested ? d.warning : d.text, fontSize: t.fontSize.xs }}>
+                    <input type="checkbox" checked={!!as.contested} onChange={e => updateAssumption(id, { contested: e.target.checked })} />
+                    {as.contested ? '⚠ Contested' : 'Contested?'}
+                  </label>
+                  <button onClick={() => removeAssumption(id)} title="Remove" style={{ marginTop: t.space.xs, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.danger, cursor: 'pointer', padding: '4px 10px', fontSize: t.fontSize.xs }}>Remove</button>
+                </div>
+              );
+            })}
+            <button onClick={addAssumption} style={{ width: '100%', padding: '6px 10px', background: 'none', border: `1px dashed ${d.border}`, borderRadius: t.radius.sm, color: d.accent, fontSize: t.fontSize.xs, cursor: 'pointer' }}>+ Add assumption</button>
+          </div>,
+        )}
+      </div>
+    );
+  }
+
   const listKey = { stock: 'stocks', flow: 'flows', auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions' }[selectedType];
   const item = (model[listKey] || []).find(v => v.id === selectedId);
   if (!item) return null;

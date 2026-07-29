@@ -4,6 +4,7 @@
 import { parseEquation, getReferencedVariables, getDelayTimeConstants } from './equations.js';
 import { topologicalSort } from './integrator.js';
 import { parseUnitString, formatUnit, inferUnits } from './units.js';
+import { detectLoops } from './loops.js';
 
 export function validateModel(modelJson) {
   const errors = [];
@@ -19,6 +20,10 @@ export function validateModel(modelJson) {
     auxiliaries = [],
     constants = [],
     tableFunctions = [],
+    causalLinks = [],
+    evidence = [],
+    assumptions = [],
+    referenceModes = [],
     experimentDefaults = {},
     subscriptRanges = [],
   } = modelJson;
@@ -314,6 +319,77 @@ export function validateModel(modelJson) {
     const hasFlow = flows.some(f => f.sourceStockId === s.id || f.destStockId === s.id);
     if (!hasFlow) {
       warnings.push(`Stock '${s.name}': has no flows. Should this be a constant?`);
+    }
+  }
+
+  // ── W10: Evidence/assumption referential integrity ───────────────────────────
+  {
+    const evidenceIdSet = new Set(evidence.map(e => e.id));
+    const assumptionIdSet = new Set(assumptions.map(a => a.id));
+    for (const link of causalLinks) {
+      for (const eid of (link.evidenceIds || [])) {
+        if (!evidenceIdSet.has(eid)) warnings.push(`Causal link '${link.id}': references unknown evidence '${eid}'.`);
+      }
+      for (const aid of (link.assumptionIds || [])) {
+        if (!assumptionIdSet.has(aid)) warnings.push(`Causal link '${link.id}': references unknown assumption '${aid}'.`);
+      }
+    }
+    for (const rm of referenceModes) {
+      for (const eid of (rm.evidenceIds || [])) {
+        if (!evidenceIdSet.has(eid)) warnings.push(`Reference mode '${rm.id}': references unknown evidence '${eid}'.`);
+      }
+      for (const aid of (rm.assumptionIds || [])) {
+        if (!assumptionIdSet.has(aid)) warnings.push(`Reference mode '${rm.id}': references unknown assumption '${aid}'.`);
+      }
+    }
+  }
+
+  // ── W11: Reference mode variableId must name a real variable ─────────────────
+  {
+    const allVarIds = new Set([...stocks, ...flows, ...auxiliaries, ...constants].map(v => v.id));
+    for (const rm of referenceModes) {
+      if (rm.variableId && !allVarIds.has(rm.variableId)) {
+        warnings.push(`Reference mode '${rm.id}': variableId '${rm.variableId}' does not match any stock, flow, auxiliary, or constant.`);
+      }
+    }
+  }
+
+  // ── W12 & W13: Loop-aware evidence gaps ───────────────────────────────────────
+  // Uses detectLoops (src/engine/loops.js) rather than tracking loop
+  // membership here — feedback loops are a derived property of causalLinks,
+  // not something this validator computes independently.
+  {
+    const { reinforcing, balancing } = detectLoops(modelJson);
+    const allLoops = [...reinforcing, ...balancing];
+
+    // W12: a causal link inside 2+ feedback loops with no evidence and no
+    // assumptions — these silently drive model behavior the most.
+    const loopCountByLinkId = {};
+    for (const loop of allLoops) {
+      for (const linkId of loop.linkIds) {
+        loopCountByLinkId[linkId] = (loopCountByLinkId[linkId] || 0) + 1;
+      }
+    }
+    for (const link of causalLinks) {
+      const loopCount = loopCountByLinkId[link.id] || 0;
+      const hasEvidence = (link.evidenceIds || []).length > 0;
+      const hasAssumption = (link.assumptionIds || []).length > 0;
+      if (loopCount >= 2 && !hasEvidence && !hasAssumption) {
+        warnings.push(`Causal link '${link.id}' (${link.fromId} → ${link.toId}): participates in ${loopCount} feedback loops but has no evidence or assumption backing it.`);
+      }
+    }
+
+    // W13: a contested assumption whose affected causal links span 2+ distinct loops.
+    for (const assumption of assumptions) {
+      if (!assumption.contested) continue;
+      const affectedLoopIds = new Set();
+      for (const loop of allLoops) {
+        const touchesLoop = (assumption.affects || []).some(id => loop.linkIds.includes(id));
+        if (touchesLoop) affectedLoopIds.add(loop.id);
+      }
+      if (affectedLoopIds.size >= 2) {
+        warnings.push(`Assumption '${assumption.id}' is contested and affects ${affectedLoopIds.size} different feedback loops — disagreement here has outsized downstream effect.`);
+      }
     }
   }
 

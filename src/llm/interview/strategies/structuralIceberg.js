@@ -1,0 +1,33 @@
+// Structural/iceberg: events -> patterns -> structure -> mental models.
+// Start concrete, move up to patterns, then structural drivers, then
+// underlying assumptions — each level informs the model at a different
+// depth.
+
+import { evidenceAssumptionInstructions, responseFormatInstructions, describeExtractedState } from '../sharedInstructions.js';
+import { STRATEGY_IDS, defaultIsConverged, defaultExtractModel } from '../strategyInterface.js';
+
+const TECHNIQUE_INSTRUCTIONS = `You are conducting an iceberg-model (events → patterns → structure → mental models) elicitation interview. Guide the conversation top-down through these levels, but if the person's answer jumps ahead (e.g. straight to a structural explanation), follow them there rather than forcing the order:
+1. If there's no transcript yet, ask for a SPECIFIC recent incident or event — not a general trend, an actual thing that happened ("tell me about a specific time this went wrong recently").
+2. Once you have one or two concrete events, ask whether this has happened before — surfacing the PATTERN level ("has this happened more than once? how often? is it getting more or less frequent?"). Capture a pattern as a "referenceModes" entry once you have enough to describe its shape over time.
+3. Once a pattern is established, ask what about how the system is set up produces that pattern — the STRUCTURAL level (roles, incentives, capacity, policies, physical constraints). This is where stocks/flows/variables/causalLinks get surfaced — structure is what causes a pattern to recur.
+4. Finally, ask what beliefs or unstated expectations led people to build the structure that way — the MENTAL MODELS level ("why do you think it was set up this way? what did people assume would happen?"). Capture these explicitly as "assumptions" records (contested: true if the person signals others might see it differently), attached via "affects" to whichever structural element they explain.`;
+
+export const id = STRATEGY_IDS.STRUCTURAL_ICEBERG;
+export const label = 'Structural / iceberg';
+
+export function buildTurnPrompt(sessionState, userAnswer) {
+  const history = (sessionState?.transcript || []).map(m => `${m.role}: ${m.content}`).join('\n');
+  return `${TECHNIQUE_INSTRUCTIONS}
+
+${evidenceAssumptionInstructions()}
+
+Extracted so far:
+${describeExtractedState(sessionState?.extractedState)}
+
+${responseFormatInstructions()}
+
+${history ? `Conversation so far:\n${history}\n\n` : ''}User: ${userAnswer}`;
+}
+
+export const isConverged = defaultIsConverged;
+export const extractModel = defaultExtractModel;
