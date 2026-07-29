@@ -198,6 +198,41 @@ describe('evaluateEquation', () => {
     };
     expect(evaluateEquation(r.ast, scope)).toBe(200);
   });
+
+  describe('comparison and logical operators', () => {
+    test('5 < 10 = 1', () => expect(evaluateEquation(p('5 < 10'), {})).toBe(1));
+    test('5 > 10 = 0', () => expect(evaluateEquation(p('5 > 10'), {})).toBe(0));
+    test('5 <= 5 = 1', () => expect(evaluateEquation(p('5 <= 5'), {})).toBe(1));
+    test('4 >= 5 = 0', () => expect(evaluateEquation(p('4 >= 5'), {})).toBe(0));
+    test('5 = 5 = 1', () => expect(evaluateEquation(p('5 = 5'), {})).toBe(1));
+    test('5 <> 5 = 0', () => expect(evaluateEquation(p('5 <> 5'), {})).toBe(0));
+    test('5 <> 6 = 1', () => expect(evaluateEquation(p('5 <> 6'), {})).toBe(1));
+
+    test('2 + 3 < 10 = 1 (comparison binds looser than +)', () =>
+      expect(evaluateEquation(p('2 + 3 < 10'), {})).toBe(1));
+    test('2 + 3 < 4 = 0 (comparison binds looser than +)', () =>
+      expect(evaluateEquation(p('2 + 3 < 4'), {})).toBe(0));
+    test('0 AND 0 OR 1 = 1 (AND binds tighter than OR)', () =>
+      expect(evaluateEquation(p('0 AND 0 OR 1'), {})).toBe(1));
+    test('NOT 0 AND 1 = 1 (NOT binds tighter than AND)', () =>
+      expect(evaluateEquation(p('NOT 0 AND 1'), {})).toBe(1));
+
+    test('NOT (1 < 2) = 0', () => expect(evaluateEquation(p('NOT (1 < 2)'), {})).toBe(0));
+    test('NOT (2 < 1) = 1', () => expect(evaluateEquation(p('NOT (2 < 1)'), {})).toBe(1));
+
+    test('comparison result usable arithmetically: (5 < 10) * 3 = 3', () =>
+      expect(evaluateEquation(p('(5 < 10) * 3'), {})).toBe(3));
+
+    test('thermostat-shaped: IF_THEN_ELSE(temp < setpoint, 1, 0)', () => {
+      const ast = p('IF_THEN_ELSE(temp < setpoint, 1, 0)', new Set(['temp', 'setpoint']));
+      expect(evaluateEquation(ast, { temp: 60, setpoint: 68 })).toBe(1);
+    });
+
+    test('non-chaining comparisons rejected: 1 < 2 < 3', () => {
+      const r = parseEquation('1 < 2 < 3', new Set());
+      expect(r.ok).toBe(false);
+    });
+  });
 });
 
 describe('getReferencedVariables', () => {
@@ -214,5 +249,15 @@ describe('getReferencedVariables', () => {
     const refs = getReferencedVariables(r.ast);
     expect(refs.has('MAX')).toBe(false);
     expect(refs.has('a')).toBe(true);
+  });
+
+  test('comparison operator: temperature < setpoint', () => {
+    const r = parseEquation('temperature < setpoint', new Set(['temperature', 'setpoint']));
+    expect(getReferencedVariables(r.ast)).toEqual(new Set(['temperature', 'setpoint']));
+  });
+
+  test('mixed comparison/logical: a < b AND NOT (c > d)', () => {
+    const r = parseEquation('a < b AND NOT (c > d)', new Set(['a', 'b', 'c', 'd']));
+    expect(getReferencedVariables(r.ast)).toEqual(new Set(['a', 'b', 'c', 'd']));
   });
 });
