@@ -106,6 +106,21 @@ export const FUNCTION_CATALOG = [
 const DELAY_FNS = new Set(['DELAY1', 'DELAY3', 'SMOOTH', 'DELAY_FIXED']);
 const BUILTIN_FNS = new Set(FUNCTION_CATALOG.map(f => f.name));
 
+// UI-facing only (unlike FUNCTION_CATALOG, this does NOT drive the parser —
+// comparison/logical operators are baked into the tokenizer/parser above;
+// keep this list in sync with them by hand).
+export const OPERATOR_CATALOG = [
+  { symbol: '<',  label: '<',  description: 'Less than' },
+  { symbol: '>',  label: '>',  description: 'Greater than' },
+  { symbol: '<=', label: '<=', description: 'Less than or equal to' },
+  { symbol: '>=', label: '>=', description: 'Greater than or equal to' },
+  { symbol: '=',  label: '=',  description: 'Equal to' },
+  { symbol: '<>', label: '<>', description: 'Not equal to' },
+  { symbol: 'AND', label: 'AND', description: 'Logical AND — true if both sides are nonzero' },
+  { symbol: 'OR',  label: 'OR',  description: 'Logical OR — true if either side is nonzero' },
+  { symbol: 'NOT', label: 'NOT', description: 'Logical NOT — negate a condition' },
+];
+
 // ── Parser ────────────────────────────────────────────────────────────────────
 function createParser(tokens, variableNames) {
   let pos = 0;
