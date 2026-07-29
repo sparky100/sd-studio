@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import t from '../../shared/tokens.js';
+import { PATTERN_CATALOG } from '../patterns.js';
 
 // A function (not a module-scope constant) because sd* node colors are
 // theme-dependent — see docs/decisions and ThemeContext.jsx's sdNodeColors.
@@ -14,15 +15,22 @@ export function paletteItems(d) {
   ];
 }
 
-function PaletteBtn({ label, icon, color, hint, onClick, kind }) {
+// Same theme-resolution shape as paletteItems(d), for the Patterns section
+// below — PATTERN_CATALOG itself stays pure/theme-agnostic (colorKey, not a
+// resolved color), resolved here the same way paletteItems resolves d.sdX.
+export function patternItems(d) {
+  return PATTERN_CATALOG.map(p => ({ kind: p.id, label: p.label, icon: p.icon, color: d[p.colorKey], hint: p.description }));
+}
+
+function PaletteBtn({ label, icon, color, hint, onClick, kind, draggable = true }) {
   const [hov, setHov] = useState(false);
   return (
     <button
-      draggable
+      draggable={draggable}
       onClick={onClick}
       onMouseEnter={() => setHov(true)}
       onMouseLeave={() => setHov(false)}
-      onDragStart={e => { e.dataTransfer.setData('text/plain', kind); e.dataTransfer.effectAllowed = 'copy'; }}
+      onDragStart={draggable ? (e => { e.dataTransfer.setData('text/plain', kind); e.dataTransfer.effectAllowed = 'copy'; }) : undefined}
       title={`Add ${label} — ${hint}`}
       aria-label={`Add ${label}`}
       style={{
@@ -31,7 +39,7 @@ function PaletteBtn({ label, icon, color, hint, onClick, kind }) {
         border: `2px solid ${hov ? color : color + '35'}`,
         borderRadius: t.radius.md,
         color, fontSize: '16px', fontWeight: t.fontWeight.semibold,
-        cursor: 'grab', transition: 'all 0.15s',
+        cursor: draggable ? 'grab' : 'pointer', transition: 'all 0.15s',
         pointerEvents: 'auto',
       }}
     >{icon}</button>
@@ -46,7 +54,7 @@ function PaletteBtn({ label, icon, color, hint, onClick, kind }) {
 // VariableExplorer's own per-section "+" buttons: this one is meant to be
 // dragged straight onto a specific canvas position (handled by
 // VisualDesigner's onDrop), same as dragging an item out of VariableExplorer.
-export default function NodePalette({ items, left, onAdd }) {
+export default function NodePalette({ items, patterns, left, onAdd, onAddPattern }) {
   return (
     <div
       style={{
@@ -59,6 +67,14 @@ export default function NodePalette({ items, left, onAdd }) {
       {items.map(item => (
         <PaletteBtn key={item.kind} label={item.label} icon={item.icon} color={item.color} hint={item.hint} kind={item.kind} onClick={() => onAdd(item.kind)} />
       ))}
+      {patterns && patterns.length > 0 && (
+        <>
+          <div style={{ height: '1px', background: t.border, margin: '2px 4px', pointerEvents: 'auto' }} />
+          {patterns.map(item => (
+            <PaletteBtn key={item.kind} label={item.label} icon={item.icon} color={item.color} hint={item.hint} kind={item.kind} draggable={false} onClick={() => onAddPattern(item.kind)} />
+          ))}
+        </>
+      )}
     </div>
   );
 }

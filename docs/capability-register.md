@@ -26,6 +26,7 @@ Updated to accurate statuses before Sprint S7 exit gate.
 | Run-time canvas animation | ✓ Supported — scrub, not live | ADR-010. "Replay" tab scrubs a completed run's values onto the canvas; no live streaming during a run |
 | Collaboration | ✓ Supported — named access, Phase A | ADR-011. Viewer/editor invites by email via RLS; no live co-editing (Phase B, not built) |
 | Arrays / subscripted variables | ✓ Supported — single dimension | ADR-004; BM-10 benchmark. Apply-to-all equations only; no multi-dimension, no per-element overrides |
+| Comparison / logical operators in equations | ✓ Supported | ADR-016. `<`, `>`, `<=`, `>=`, `=`, `<>`, `AND`, `OR`, `NOT` — evaluate to 1/0, compose with IF_THEN_ELSE for threshold/hysteresis behavior (e.g. thermostats) |
 | GIS / real-world geography | ✗ Not supported | Out of scope v1.0 |
 | Agent-based extensions | ✗ Not supported | Use AB Studio |
 | Hybrid DES/SD models | ✗ Not supported | Deferred post-maturity |
