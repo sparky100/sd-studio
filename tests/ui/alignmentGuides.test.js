@@ -62,4 +62,19 @@ describe('computeAlignmentGuides', () => {
     const other = { id: 'b', type: 'not-a-real-type', position: { x: 200, y: 400 } };
     expect(() => computeAlignmentGuides(dragged, [other])).not.toThrow();
   });
+
+  // Ghost nodes (see ghosts.js's buildGhostNodes) carry a real `type` (the
+  // underlying variable's kind, e.g. 'auxiliary') and a normal
+  // {id, type, position} shape — this module only ever reads those fields,
+  // never `data`/`data.isGhost`, so a ghost node snaps exactly like any
+  // other node of the same type with no ghost-specific code needed here.
+  test('a ghost-shaped node (real type, extra data.isGhost flag) snaps identically to a plain node', () => {
+    const draggedGhost = { id: 'ghost:g1', type: 'auxiliary', position: { x: 203, y: 100 }, data: { isGhost: true } };
+    const other = { id: 'a1', type: 'auxiliary', position: { x: 200, y: 400 } };
+    const plain = { id: 'a1b', type: 'auxiliary', position: { x: 203, y: 100 } };
+    const ghostResult = computeAlignmentGuides(draggedGhost, [other]);
+    const plainResult = computeAlignmentGuides(plain, [other]);
+    expect(ghostResult.snappedPosition).toEqual(plainResult.snappedPosition);
+    expect(ghostResult.guides).toEqual(plainResult.guides);
+  });
 });

@@ -9,16 +9,28 @@ export default function AuxiliaryNode({ data, selected }) {
   return (
     <div
       style={{
+        position: 'relative',
         width: '84px', height: '84px', borderRadius: '50%',
-        border: `2px solid ${selected ? d.sdAux.border : d.sdAux.border + '60'}`,
+        border: `2px ${data.isGhost ? 'dashed' : 'solid'} ${selected ? d.sdAux.border : d.sdAux.border + '60'}`,
         background: d.sdAux.fill,
         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
         textAlign: 'center', padding: '6px', boxSizing: 'border-box',
         boxShadow: selected ? `0 0 0 2px ${d.sdAux.border}, 0 0 12px ${d.sdAux.border}44` : 'none',
+        opacity: data.isGhost ? 0.85 : 1,
         transition: 'border-color 0.15s, box-shadow 0.15s',
       }}
       title={data.equation && data.equation !== '0' ? `= ${data.equation}` : undefined}
     >
+      {data.isGhost && (
+        <div
+          title="Ghost variable — shares its equation and value with the primary instance"
+          style={{
+            position: 'absolute', top: '-6px', right: '-6px', width: '16px', height: '16px',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '9px', lineHeight: 1,
+            background: d.surfaceAlt, border: `1px solid ${d.sdAux.border}`, borderRadius: '50%', color: d.sdAux.text,
+          }}
+        >👻</div>
+      )}
       <Handle type="target" position={Position.Left} id="left" style={hs} />
       <Handle type="target" position={Position.Top} id="top" style={hs} />
       <div style={{ fontSize: '9px', fontWeight: 'bold', letterSpacing: '0.08em', color: d.sdAux.text, textTransform: 'uppercase', marginBottom: '1px', opacity: 0.7 }}>AUX</div>
