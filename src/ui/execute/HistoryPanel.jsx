@@ -264,7 +264,7 @@ export default function HistoryPanel({ modelId, model }) {
   }
 
   return (
-    <div style={{ padding: `${t.space.lg} 48px`, maxWidth: '800px', margin: '0 auto' }}>
+    <div style={{ padding: `${t.space.lg} 48px` }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: t.space.md }}>
         <h3 style={{ margin: 0, fontSize: t.fontSize.lg, color: d.text }}>{`Run History (${runs.length})`}</h3>
         {selectedIds.size > 0 && (
