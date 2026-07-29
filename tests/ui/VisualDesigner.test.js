@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'vitest';
-import { buildGraphFromModel, computeSectorFiltered, computeScrubValues, resolveReconnect } from '../../src/ui/visual-designer/VisualDesigner.jsx';
+import { buildGraphFromModel, computeSectorFiltered, computeScrubValues, resolveReconnect, resolveNodesDelete } from '../../src/ui/visual-designer/VisualDesigner.jsx';
+import { toGhostNodeId } from '../../src/ui/visual-designer/ghosts.js';
 
 const baseModel = {
   stocks: [
@@ -130,5 +131,60 @@ describe('resolveReconnect', () => {
   test('an edge id matching neither a causal link nor a recognized flow is a no-op', () => {
     const oldEdge = { id: 'unknown-edge', source: 'a1', target: 'f1' };
     expect(resolveReconnect(model, oldEdge, { source: 'a1', target: 's1' })).toBeNull();
+  });
+});
+
+describe('resolveNodesDelete', () => {
+  const modelWithGhost = {
+    stocks: [{ id: 's1', name: 'Population' }],
+    flows: [{ id: 'f1', name: 'growth', sourceStockId: null, destStockId: 's1' }],
+    auxiliaries: [{ id: 'a1', name: 'rate', equation: '0.1' }],
+    constants: [{ id: 'c1', name: 'k', value: 5 }],
+    tableFunctions: [],
+    annotations: [],
+    causalLinks: [{ id: 'cl1', fromId: 'a1', toId: 'f1', polarity: '+' }],
+    graph: {
+      nodes: { s1: { x: 0, y: 0 }, f1: { x: 100, y: 0 }, a1: { x: 200, y: 0 }, c1: { x: 300, y: 0 } },
+      ghosts: [{ id: 'g1', variableId: 'a1', x: 250, y: 50 }],
+    },
+  };
+
+  // The highest-value correctness case for ghosts: deleting a primary must
+  // never leave an orphaned ghost pointing at a variable that no longer
+  // exists.
+  test('deleting a primary variable also cascades to strip every ghost entry that references it', () => {
+    const result = resolveNodesDelete(modelWithGhost, ['a1']);
+    expect(result.auxiliaries.find(a => a.id === 'a1')).toBeUndefined();
+    expect(result.graph.ghosts).toEqual([]);
+  });
+
+  test('deleting a primary variable also removes causal links referencing it, same as before ghosts existed', () => {
+    const result = resolveNodesDelete(modelWithGhost, ['a1']);
+    expect(result.causalLinks).toEqual([]);
+  });
+
+  test('deleting a primary with no ghosts leaves graph.ghosts empty (no crash on an absent/empty array)', () => {
+    const result = resolveNodesDelete(modelWithGhost, ['c1']);
+    expect(result.graph.ghosts).toEqual(modelWithGhost.graph.ghosts); // untouched — c1 has no ghost
+  });
+
+  test('deleting a ghost node removes only that ghost entry — the variable, its primary position, and causal links are untouched', () => {
+    const result = resolveNodesDelete(modelWithGhost, [toGhostNodeId('g1')]);
+    expect(result.graph.ghosts).toEqual([]);
+    expect(result.auxiliaries).toEqual(modelWithGhost.auxiliaries);
+    expect(result.graph.nodes).toEqual(modelWithGhost.graph.nodes);
+    expect(result.causalLinks).toEqual(modelWithGhost.causalLinks);
+  });
+
+  test('deleting both a primary and one of its ghosts in the same bulk call still ends with zero dangling ghosts', () => {
+    const twoGhosts = {
+      ...modelWithGhost,
+      graph: { ...modelWithGhost.graph, ghosts: [
+        { id: 'g1', variableId: 'a1', x: 250, y: 50 },
+        { id: 'g2', variableId: 'a1', x: 260, y: 60 },
+      ] },
+    };
+    const result = resolveNodesDelete(twoGhosts, [toGhostNodeId('g1'), 'a1']);
+    expect(result.graph.ghosts).toEqual([]);
   });
 });

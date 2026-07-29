@@ -158,6 +158,41 @@ export function resolveReconnect(model, oldEdge, newConnection) {
   return { flows: (model.flows || []).map(f => f.id === flowId ? { ...f, destStockId: newStockId } : f) };
 }
 
+// Applies a node deletion (or bulk deletion) to the model — pulled out as a
+// pure, exported function for the same reason resolveReconnect above is:
+// independent unit-testability without rendering the component. del is an
+// array of ids being deleted (React Flow's onNodesDelete callback passes
+// node objects; the component maps to ids before calling this).
+export function resolveNodesDelete(model, ids) {
+  let u = { ...model };
+  for (const id of ids) {
+    // A ghost node deletes only its own graph.ghosts entry — it must never
+    // touch the variable's row in any list, its primary graph.nodes entry,
+    // or any causalLinks/flows referencing it.
+    if (isGhostNodeId(id)) {
+      u = { ...u, graph: { ...(u.graph || {}), ghosts: removeGhostEntry(u, ghostEntryIdFromNodeId(id)) } };
+      continue;
+    }
+    u = { ...u,
+      stocks:         (u.stocks        || []).filter(s  => s.id  !== id),
+      flows:          (u.flows         || []).filter(f  => f.id  !== id).map(f => ({ ...f, sourceStockId: f.sourceStockId === id ? null : f.sourceStockId, destStockId: f.destStockId === id ? null : f.destStockId })),
+      auxiliaries:    (u.auxiliaries   || []).filter(a  => a.id  !== id),
+      constants:      (u.constants     || []).filter(c  => c.id  !== id),
+      tableFunctions: (u.tableFunctions|| []).filter(tf => tf.id !== id),
+      annotations:    (u.annotations   || []).filter(an => an.id !== id),
+      causalLinks:    (u.causalLinks   || []).filter(l  => l.fromId !== id && l.toId !== id),
+      graph: {
+        ...(u.graph || {}),
+        nodes: Object.fromEntries(Object.entries(u.graph?.nodes || {}).filter(([k]) => k !== id)),
+        // Deleting the primary must never leave a ghost pointing at a
+        // variable that no longer exists — strip every ghost entry for it too.
+        ghosts: cascadeDeleteGhostsForVariable(u, id),
+      },
+    };
+  }
+  return u;
+}
+
 function structureKey(model) {
   return [
     ...(model.stocks        || []).map(s  => `s:${s.id}:${s.name}`),
@@ -350,28 +385,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   }, [nodes, rfInstance, setNodes]);
 
   const onNodesDelete = useCallback((del) => {
-    let u = { ...model };
-    for (const node of del) {
-      const id = node.id;
-      // A ghost node deletes only its own graph.ghosts entry — it must
-      // never touch the variable's row in any list, its primary
-      // graph.nodes entry, or any causalLinks/flows referencing it.
-      if (isGhostNodeId(id)) {
-        u = { ...u, graph: { ...(u.graph || {}), ghosts: removeGhostEntry(u, ghostEntryIdFromNodeId(id)) } };
-        continue;
-      }
-      u = { ...u,
-        stocks:         (u.stocks        || []).filter(s  => s.id  !== id),
-        flows:          (u.flows         || []).filter(f  => f.id  !== id).map(f => ({ ...f, sourceStockId: f.sourceStockId === id ? null : f.sourceStockId, destStockId: f.destStockId === id ? null : f.destStockId })),
-        auxiliaries:    (u.auxiliaries   || []).filter(a  => a.id  !== id),
-        constants:      (u.constants     || []).filter(c  => c.id  !== id),
-        tableFunctions: (u.tableFunctions|| []).filter(tf => tf.id !== id),
-        annotations:    (u.annotations   || []).filter(an => an.id !== id),
-        causalLinks:    (u.causalLinks   || []).filter(l  => l.fromId !== id && l.toId !== id),
-        graph: { ...(u.graph || {}), nodes: Object.fromEntries(Object.entries(u.graph?.nodes || {}).filter(([k]) => k !== id)) },
-      };
-    }
-    onChange(u);
+    onChange(resolveNodesDelete(model, del.map(n => n.id)));
   }, [model, onChange]);
 
   const onConnect = useCallback(({ source, target }) => {
