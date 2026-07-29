@@ -246,6 +246,16 @@ export function validateModel(modelJson) {
     }
   }
 
+  // ── W9: Reserved-word variable name (collides with a logical operator) ───────
+  {
+    const RESERVED_WORDS = new Set(['AND', 'OR', 'NOT']);
+    for (const v of [...stocks, ...flows, ...auxiliaries, ...constants]) {
+      if (RESERVED_WORDS.has(v.name)) {
+        warnings.push(`'${v.name}': this name is a reserved word (used for logical operators in equations) and cannot be referenced in any equation. Please rename it.`);
+      }
+    }
+  }
+
   // ── W1: Missing units ─────────────────────────────────────────────────────────
   for (const v of [...stocks, ...flows, ...auxiliaries, ...constants]) {
     if (!v.units || v.units.trim() === '') {

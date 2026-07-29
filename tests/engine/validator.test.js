@@ -111,6 +111,13 @@ describe('validateModel', () => {
     expect(warnings.some(w => /sector/.test(w))).toBe(false);
   });
 
+  test("W9: a constant named 'AND' → reserved-word warning", () => {
+    const m = minimal();
+    m.constants.push({ id: 'c1', name: 'AND', units: '', value: 1 });
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => /reserved word/.test(w) && w.includes("'AND'"))).toBe(true);
+  });
+
   test('W4: stock with no flows → warning', () => {
     const m = minimal();
     m.stocks.push({ id: 's2', name: 'Isolated', units: 'units', initialEquation: '50', nonNegative: false });
