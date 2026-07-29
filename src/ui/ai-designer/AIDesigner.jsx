@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { callLLM } from '../../llm/apiClient.js';
-import { buildAIDesignerPrompt } from '../../llm/prompts.js';
+import { buildAIDesignerPrompt, buildAIDesignerSuggestionsPrompt, modelSummary } from '../../llm/prompts.js';
 import { parseEquation } from '../../engine/equations.js';
 import { validateModel } from '../../engine/validator.js';
 import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
@@ -42,6 +42,17 @@ function normalizeModelVars(model) {
   return model;
 }
 
+const STATIC_SUGGESTIONS = [
+  'Add a new stock or flow',
+  'Introduce a feedback loop',
+  'Add a policy lever to test',
+  'Simplify the model',
+];
+
+function isEmptyModel(model) {
+  return !['stocks', 'flows', 'auxiliaries', 'constants'].some(k => (model?.[k] || []).length > 0);
+}
+
 export default function AIDesigner({ model, onChange }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -50,6 +61,35 @@ export default function AIDesigner({ model, onChange }) {
   const [loading, setLoading] = useState(false);
   const [candidate, setCandidate] = useState(null);
   const [candidateErrors, setCandidateErrors] = useState([]);
+  const [suggestions, setSuggestions] = useState(STATIC_SUGGESTIONS);
+  const [suggestLoading, setSuggestLoading] = useState(false);
+
+  const hasExistingModel = !isEmptyModel(model);
+
+  // Greet with a summary of the existing model instead of an empty chat,
+  // so Describe mode reads as editing "this model" rather than starting over.
+  useEffect(() => {
+    if (hasExistingModel && messages.length === 0) {
+      setMessages([{ role: 'assistant', content: `This model currently has:\n${modelSummary(model)}\n\nHow would you like to enhance it?` }]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [model.id]);
+
+  async function fetchTailoredSuggestions() {
+    if (suggestLoading) return;
+    setSuggestLoading(true);
+    try {
+      let text = await callLLM(buildAIDesignerSuggestionsPrompt(model), 500);
+      const jsonMatch = text.match(/\[[\s\S]*\]/);
+      text = jsonMatch ? jsonMatch[0] : text.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+      const parsed = JSON.parse(text);
+      if (Array.isArray(parsed) && parsed.length > 0) setSuggestions(parsed);
+    } catch (_) {
+      // Keep the existing (static) suggestions on failure.
+    } finally {
+      setSuggestLoading(false);
+    }
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -158,10 +198,28 @@ export default function AIDesigner({ model, onChange }) {
             background: m.role === 'user' ? d.accent : d.surfaceAlt,
             color: m.role === 'user' ? d.accentText : d.text,
             alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start',
-            maxWidth: '85%', fontSize: t.fontSize.sm, lineHeight: 1.5,
+            maxWidth: '85%', fontSize: t.fontSize.sm, lineHeight: 1.5, whiteSpace: 'pre-line',
           },
         }, m.content)),
         loading && React.createElement('div', { style: { color: d.textMuted, fontSize: t.fontSize.sm } }, 'Generating model…'),
+        hasExistingModel && !loading && React.createElement('div', { style: { marginTop: t.space.sm } },
+          React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: t.space.sm, marginBottom: t.space.sm } },
+            ...suggestions.map((s, i) => React.createElement('button', {
+              key: i, type: 'button', onClick: () => setInput(s),
+              style: {
+                padding: '4px 10px', fontSize: t.fontSize.sm, borderRadius: t.radius.pill || '999px',
+                border: `1px solid ${d.border}`, background: d.surfaceAlt, color: d.text, cursor: 'pointer',
+              },
+            }, s)),
+          ),
+          React.createElement('button', {
+            type: 'button', onClick: fetchTailoredSuggestions, disabled: suggestLoading,
+            style: {
+              padding: '4px 10px', fontSize: t.fontSize.sm, borderRadius: t.radius.md,
+              border: `1px solid ${d.border}`, background: 'transparent', color: d.textMuted, cursor: 'pointer',
+            },
+          }, suggestLoading ? 'Thinking of ideas…' : '✨ Suggest tailored ideas'),
+        ),
       ),
       React.createElement('form', { onSubmit: handleSubmit, style: { padding: t.space.md, borderTop: `1px solid ${d.border}`, display: 'flex', gap: t.space.sm } },
         React.createElement('input', {

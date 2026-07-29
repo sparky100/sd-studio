@@ -15,7 +15,7 @@ function summariseResults(results) {
   return parts.join('; ');
 }
 
-function modelSummary(model) {
+export function modelSummary(model) {
   return [
     `Model: ${model.name}`,
     `Stocks: ${(model.stocks||[]).map(s => `${s.name} (${s.units||'?'})`).join(', ')}`,
@@ -99,6 +99,10 @@ ${modelSummary(model)}
 Results: ${summariseResults(results)}`;
 }
 
+function isEmptyModel(model) {
+  return !['stocks', 'flows', 'auxiliaries', 'constants'].some(k => (model?.[k] || []).length > 0);
+}
+
 export function buildAIDesignerPrompt(userMessage, currentModel, conversationHistory = []) {
   const schema = `{
   name: string,
@@ -128,7 +132,35 @@ Equation grammar (applies to every "equation" and "initialEquation" field):
   IF_THEN_ELSE(temperature < setpoint, max_heating_rate, 0)
 `;
 
-  return `You are a Loop model generator. The user will describe a system in natural language. You must respond ONLY with a valid Loop model JSON matching the schema below. No preamble, no explanation, no markdown fences.
+  const editingExisting = !isEmptyModel(currentModel);
+  const currentModelJson = editingExisting
+    ? JSON.stringify({
+        name: currentModel.name,
+        description: currentModel.description,
+        stocks: currentModel.stocks,
+        flows: currentModel.flows,
+        auxiliaries: currentModel.auxiliaries,
+        constants: currentModel.constants,
+        tableFunctions: currentModel.tableFunctions,
+        causalLinks: currentModel.causalLinks,
+        goals: currentModel.goals,
+        experimentDefaults: currentModel.experimentDefaults,
+      }, null, 2)
+    : null;
+
+  const task = editingExisting
+    ? `You are a Loop model editor. The user is modifying an existing model — see "Current model" below. You must respond ONLY with a valid Loop model JSON matching the schema below. No preamble, no explanation, no markdown fences.
+
+Current model (edit this):
+${currentModelJson}
+
+EDITING RULES:
+- Preserve every existing stock, flow, auxiliary, constant, and equation exactly as-is, UNLESS the user's request implies changing, removing, or renaming it.
+- Apply only the change the user is asking for on top of the existing structure.
+- Return the COMPLETE updated model — include unaffected existing elements verbatim, not just the new/changed ones.`
+    : `You are a Loop model generator. The user will describe a system in natural language. You must respond ONLY with a valid Loop model JSON matching the schema below. No preamble, no explanation, no markdown fences.`;
+
+  return `${task}
 
 Required schema: ${schema}
 ${grammarRules}
@@ -142,6 +174,14 @@ CRITICAL RULES:
 - Equations may ONLY use the grammar and functions documented above. Never use a function or operator not in that list (e.g. no "IF(...)", no "==", no "&&"/"||").
 
 ${history ? `Conversation so far:\n${history}\n\n` : ''}User: ${userMessage}`;
+}
+
+export function buildAIDesignerSuggestionsPrompt(model) {
+  return `${SYSTEM_BASE}
+
+Propose exactly 3-4 short, concrete enhancement ideas for the following System Dynamics model — things a modeller might plausibly want to add or change next (e.g. a missing feedback loop, a plausible new stock or flow, a policy lever worth testing). Ground every suggestion in the model's actual structure below; do not suggest anything already present. Respond ONLY with a JSON array of short strings (each ≤12 words), no preamble, no markdown fences.
+
+${modelSummary(model)}`;
 }
 
 export function parseReportRecommendations(text) {
