@@ -1,0 +1,14 @@
+/* Animated flow-dots overlay for stock<->flow pipe edges (PipeFlowEdge.jsx).
+   The -10/10 offsets must match PipeFlowEdge.jsx's DOT_DASH cycle length
+   ('1 9' = 10 units), or the loop visibly jumps at the seam. */
+@keyframes sd-pipe-flow-dash { to { stroke-dashoffset: -10; } }
+@keyframes sd-pipe-flow-dash-reverse { to { stroke-dashoffset: 10; } }
+
+.sd-pipe-flow-dots {
+  animation-name: sd-pipe-flow-dash;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+.sd-pipe-flow-dots.sd-pipe-flow-reverse {
+  animation-name: sd-pipe-flow-dash-reverse;
+}
