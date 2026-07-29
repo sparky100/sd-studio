@@ -1,5 +1,5 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
-import { ReactFlow, Background, Controls, MiniMap, useNodesState, useEdgesState } from '@xyflow/react';
+import { ReactFlow, Background, Controls, MiniMap, MarkerType, useNodesState, useEdgesState } from '@xyflow/react';
 import StockNode from './nodes/StockNode.jsx';
 import FlowNode from './nodes/FlowNode.jsx';
 import AuxiliaryNode from './nodes/AuxiliaryNode.jsx';
@@ -747,7 +747,19 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           onPaneContextMenu={onPaneContextMenu} onNodeContextMenu={onNodeContextMenu}
           onReconnect={onReconnect} onDragOver={onDragOver} onDrop={onDrop}
           nodesDraggable={!readOnly}
-          defaultEdgeOptions={{ style: { stroke: '#3D5166', strokeWidth: 2 } }}
+          // markerEnd puts an arrowhead on every edge that doesn't override
+          // it — stock/flow pipes (the default renderer, no custom edge
+          // component) pick this up automatically; CausalLinkEdge.jsx
+          // already forwards whatever markerEnd it's given onto its own
+          // path, so causal links get one too, alongside their existing
+          // +/- polarity badge (standard CLD notation shows both). Color
+          // matches the pipe stroke's own fixed (non-theme-reactive) color
+          // rather than a theme token, so the arrowhead never mismatches
+          // the line it terminates.
+          defaultEdgeOptions={{
+            style: { stroke: '#3D5166', strokeWidth: 2 },
+            markerEnd: { type: MarkerType.ArrowClosed, color: '#3D5166', width: 16, height: 16 },
+          }}
           fitView fitViewOptions={{ padding: 0.2 }}
           style={{ background: d.bg }}
         >
