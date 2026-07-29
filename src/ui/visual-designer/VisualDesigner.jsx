@@ -268,6 +268,44 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // fixed bottom sheet on phones (a 280px sidebar would eat most of a
   // phone-width screen) that opens automatically on node selection instead.
   const [inspectorOpen, setInspectorOpen] = useState(true);
+  // Horizontally resizable (desktop/tablet only) — long equations,
+  // descriptions, and variable names in dropdowns were overflowing the
+  // fixed 240/280px width. Persisted across sessions the same way the
+  // theme choice is (ThemeContext.jsx's 'sd.themeId' localStorage key).
+  const INSPECTOR_WIDTH_MIN = 220;
+  const INSPECTOR_WIDTH_MAX = 640;
+  const [inspectorWidth, setInspectorWidth] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem('sd.inspectorWidth'));
+      if (saved >= INSPECTOR_WIDTH_MIN && saved <= INSPECTOR_WIDTH_MAX) return saved;
+    } catch { /* ignore */ }
+    return isTablet ? 240 : 280;
+  });
+  const [resizingInspector, setResizingInspector] = useState(false);
+  const inspectorDragRef = useRef(null); // { startX, startWidth }
+
+  function onInspectorResizeStart(e) {
+    e.preventDefault();
+    inspectorDragRef.current = { startX: e.clientX, startWidth: inspectorWidth };
+    setResizingInspector(true);
+    function onMove(ev) {
+      const r = inspectorDragRef.current;
+      if (!r) return;
+      // Dragging left (decreasing clientX) grows the panel — the handle
+      // sits on its left edge, since the panel itself is docked right.
+      const next = Math.min(INSPECTOR_WIDTH_MAX, Math.max(INSPECTOR_WIDTH_MIN, r.startWidth + (r.startX - ev.clientX)));
+      setInspectorWidth(next);
+    }
+    function onUp() {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      inspectorDragRef.current = null;
+      setResizingInspector(false);
+      setInspectorWidth(w => { try { localStorage.setItem('sd.inspectorWidth', String(w)); } catch { /* ignore */ } return w; });
+    }
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }
   // Causal-link arrows are dense on any model with a handful of variables
   // (auto-synced from every equation reference — see equationCausalLinks.js)
   // and none of the layout code knows about them, so they're a purely
@@ -826,19 +864,28 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               />
             </div>
           ))
-        // Tablet/desktop: persistent collapsible sidebar (width animates to 0
-        // rather than unmounting, so the toggle in the canvas layer above
-        // never has to reposition against a resized containing block).
+        // Tablet/desktop: persistent collapsible, horizontally resizable
+        // sidebar (width animates to 0 rather than unmounting, so the
+        // toggle in the canvas layer above never has to reposition against
+        // a resized containing block; the resize-drag transition is
+        // suppressed so it doesn't fight the drag with a lagging animation).
         : (
           <div
             style={{
-              width: inspectorOpen ? (isTablet ? '240px' : '280px') : '0px',
-              overflow: 'hidden', transition: 'width 0.15s', flexShrink: 0,
+              width: inspectorOpen ? `${inspectorWidth}px` : '0px',
+              overflow: 'hidden', transition: resizingInspector ? 'none' : 'width 0.15s', flexShrink: 0,
               borderLeft: inspectorOpen ? `1px solid ${d.border}` : 'none',
-              background: d.surfaceAlt,
+              background: d.surfaceAlt, position: 'relative',
             }}
           >
-            <div style={{ width: isTablet ? '240px' : '280px', height: '100%', overflowY: 'auto' }}>
+            {inspectorOpen && (
+              <div
+                onMouseDown={onInspectorResizeStart}
+                title="Drag to resize"
+                style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '6px', cursor: 'col-resize', zIndex: 5 }}
+              />
+            )}
+            <div style={{ width: `${inspectorWidth}px`, height: '100%', overflowY: 'auto' }}>
               <InspectorPanel
                 selectedId={selectedId} selectedType={selectedType} model={model} onChange={onChange}
                 onClose={selectedId ? deselect : null}
