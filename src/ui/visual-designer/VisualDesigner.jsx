@@ -19,7 +19,7 @@ import AlignmentGuidesOverlay from './panels/AlignmentGuidesOverlay.jsx';
 import { computeAlignmentGuides } from './alignmentGuides.js';
 import { detectLoops } from '../../engine/loops.js';
 import { computeAutoLayout } from './autoLayout.js';
-import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId } from './ghosts.js';
+import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable } from './ghosts.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
@@ -353,6 +353,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     let u = { ...model };
     for (const node of del) {
       const id = node.id;
+      // A ghost node deletes only its own graph.ghosts entry — it must
+      // never touch the variable's row in any list, its primary
+      // graph.nodes entry, or any causalLinks/flows referencing it.
+      if (isGhostNodeId(id)) {
+        u = { ...u, graph: { ...(u.graph || {}), ghosts: removeGhostEntry(u, ghostEntryIdFromNodeId(id)) } };
+        continue;
+      }
       u = { ...u,
         stocks:         (u.stocks        || []).filter(s  => s.id  !== id),
         flows:          (u.flows         || []).filter(f  => f.id  !== id).map(f => ({ ...f, sourceStockId: f.sourceStockId === id ? null : f.sourceStockId, destStockId: f.destStockId === id ? null : f.destStockId })),
@@ -419,7 +426,37 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     setTimeout(() => { setSelectedId(id); setSelectedType(kind); }, 50);
   }
 
+  // Adds a new ghost entry for variableId, offset (+30/+30, same convention
+  // as duplicateNode below) from origPos, then selects the underlying
+  // variable so the Inspector opens on it (same as duplicateNode/addNode).
+  function addGhostAtOffset(variableId, kind, origPos) {
+    const newPos = { x: origPos.x + 30, y: origPos.y + 30 };
+    const ghosts = addGhostEntry(model, variableId, newPos);
+    onChange({ ...model, graph: { ...(model.graph || {}), ghosts } });
+    setTimeout(() => { setSelectedId(variableId); setSelectedType(kind); }, 50);
+  }
+
+  // "Add ghost here" — a primary node's context-menu action, anchored at
+  // the primary's own stored position.
+  function addGhostHere(variableId, kind) {
+    const listKey = LIST_KEY[kind];
+    const origPos = model.graph?.nodes?.[variableId] || autoPosition(kind, (model[listKey] || []).length);
+    addGhostAtOffset(variableId, kind, origPos);
+  }
+
   function duplicateNode(id, kind) {
+    // A ghost node "duplicates" into another ghost of the same underlying
+    // variable, anchored at the ghost's own current position — never a
+    // clone-into-a-new-variable the way a primary node's duplicate does.
+    // This one branch is also what makes SelectionToolbar's bulk
+    // duplicate correct for a mixed primary+ghost selection.
+    if (isGhostNodeId(id)) {
+      const variableId = resolveVariableId(id, model);
+      const entry = (model.graph?.ghosts || []).find(g => g.id === ghostEntryIdFromNodeId(id));
+      const origPos = entry ? { x: entry.x, y: entry.y } : autoPosition(kind, 0);
+      addGhostAtOffset(variableId, kind, origPos);
+      return;
+    }
     const listKey = LIST_KEY[kind];
     const item = (model[listKey] || []).find(x => x.id === id);
     if (!item) return;
@@ -660,17 +697,30 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           />
         )}
 
-        {!readOnly && nodeMenu && (
-          <ContextMenu
-            x={nodeMenu.x} y={nodeMenu.y} onClose={() => setNodeMenu(null)}
-            items={[
-              { label: 'Focus', onClick: () => setFocusNodeId(nodeMenu.nodeId) },
-              { label: 'Duplicate', onClick: () => duplicateNode(nodeMenu.nodeId, nodeMenu.nodeType) },
-              'divider',
-              { label: 'Delete', danger: true, onClick: () => onNodesDelete([{ id: nodeMenu.nodeId }]) },
-            ]}
-          />
-        )}
+        {!readOnly && nodeMenu && (() => {
+          const isGhost = isGhostNodeId(nodeMenu.nodeId);
+          const variableId = resolveVariableId(nodeMenu.nodeId, model);
+          const items = [{ label: 'Focus', onClick: () => setFocusNodeId(nodeMenu.nodeId) }];
+          if (isGhost) {
+            // "Add ghost" anchored at this ghost's own position — same
+            // logic duplicateNode already special-cases for a ghost id.
+            items.push({ label: 'Add ghost', onClick: () => duplicateNode(nodeMenu.nodeId, nodeMenu.nodeType) });
+          } else {
+            items.push({ label: 'Duplicate', onClick: () => duplicateNode(nodeMenu.nodeId, nodeMenu.nodeType) });
+            // Only auxiliaries/constants/table functions are ghostable in
+            // v1 — see ghosts.js's ghostableKind and
+            // docs/decisions/ADR-015-ghost-shadow-variables.md.
+            if (ghostableKind(model, variableId)) {
+              items.push({ label: 'Add ghost here', onClick: () => addGhostHere(variableId, nodeMenu.nodeType) });
+            }
+          }
+          items.push('divider');
+          items.push({
+            label: isGhost ? 'Delete ghost' : 'Delete', danger: true,
+            onClick: () => onNodesDelete([{ id: nodeMenu.nodeId }]),
+          });
+          return <ContextMenu x={nodeMenu.x} y={nodeMenu.y} onClose={() => setNodeMenu(null)} items={items} />;
+        })()}
 
         {!readOnly && edgeMenu && (() => {
           const link = (model.causalLinks || []).find(l => l.id === edgeMenu.edgeId);
