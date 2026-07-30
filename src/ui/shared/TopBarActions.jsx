@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import t from './tokens.js';
 import { useTheme, THEME_OPTIONS } from './ThemeContext.jsx';
+import { useMediaQuery } from './useMediaQuery.js';
 import FeedbackModal from './FeedbackModal.jsx';
 import AboutModal from './AboutModal.jsx';
 import AdminPanel from './AdminPanel.jsx';
@@ -101,6 +102,10 @@ export function clampPopoverPosition(triggerRect, popoverRect, viewport) {
 // visual-designer/ContextMenu.jsx: mount off-screen/invisible first, measure
 // via getBoundingClientRect once actually in the DOM, then reveal in the
 // clamped position -- avoids a first-paint flash at the wrong spot.
+// `children` may be a plain node (existing usages) or a function
+// `(close) => node` so mobile's flattened "⋯" menu can close itself after a
+// tap on one of its items, same as a native menu, instead of leaving the
+// popover open behind whatever modal the tap just triggered.
 function MenuButton({ label, buttonContent, buttonStyle, children }) {
   const { C: d } = useTheme();
   const [open, setOpen] = useState(false);
@@ -162,7 +167,7 @@ function MenuButton({ label, buttonContent, buttonStyle, children }) {
           zIndex: t.zIndex.modal, padding: t.space.sm, opacity: pos.visible ? 1 : 0,
         },
         onClick: e => e.stopPropagation(),
-      }, children),
+      }, typeof children === 'function' ? children(() => setOpen(false)) : children),
       document.body,
     ),
   );
@@ -174,9 +179,16 @@ function MenuButton({ label, buttonContent, buttonStyle, children }) {
 // See docs/decisions/ADR-012-platform-roles-and-feedback.md.
 export default function TopBarActions({ userEmail, userId, isAdmin, onSignOut }) {
   const { C: d } = useTheme();
+  const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+
+  const menuItemStyle = {
+    display: 'flex', alignItems: 'center', gap: '8px', width: '100%', textAlign: 'left',
+    padding: '8px 6px', border: 'none', borderRadius: t.radius.sm, cursor: 'pointer',
+    background: 'none', color: d.text, fontSize: t.fontSize.sm,
+  };
 
   return React.createElement(React.Fragment, null,
     React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: t.space.sm } },
@@ -187,39 +199,66 @@ export default function TopBarActions({ userEmail, userId, isAdmin, onSignOut })
             background: d.accent, color: d.accentText, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, flexShrink: 0,
           },
         }, initials(userEmail)),
-        React.createElement('span', { style: { fontSize: t.fontSize.sm, color: d.text, whiteSpace: 'nowrap' } }, displayName(userEmail)),
+        // Name text is the first thing to go on mobile — the avatar's title
+        // tooltip still carries the "who am I" signal without the width cost.
+        !isMobile && React.createElement('span', { style: { fontSize: t.fontSize.sm, color: d.text, whiteSpace: 'nowrap' } }, displayName(userEmail)),
       ),
 
-      React.createElement('button', {
-        onClick: () => setFeedbackOpen(true), title: 'Submit feedback', 'aria-label': 'Submit feedback',
-        style: { width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${d.borderLight}`, borderRadius: t.radius.full, cursor: 'pointer', background: 'none', color: d.textMuted, padding: 0 },
-      }, React.createElement(FeedbackIcon)),
+      isMobile
+        // Mobile: Feedback/About/Help/Settings-theme/Admin flatten into one
+        // "⋯" menu instead of five separate 36px targets — that row of
+        // individually-circled buttons plus Admin/Sign Out is what was
+        // overflowing the header on narrow screens.
+        ? React.createElement(MenuButton, { label: 'More', buttonContent: '⋯' }, close =>
+            React.createElement(React.Fragment, null,
+              React.createElement('button', {
+                onClick: () => { setFeedbackOpen(true); close(); }, style: menuItemStyle,
+              }, React.createElement(FeedbackIcon), 'Feedback'),
+              React.createElement('button', {
+                onClick: () => { setAboutOpen(true); close(); }, style: menuItemStyle,
+              }, React.createElement(InfoIcon), 'About Loop'),
+              React.createElement('div', { style: { fontSize: t.fontSize.xs, color: d.textMuted, padding: '6px 6px 2px' } }, 'Help & documentation — coming soon'),
+              React.createElement('div', { style: { height: '1px', background: d.border, margin: '6px 0' } }),
+              React.createElement(SettingsPanel),
+              isAdmin && React.createElement('div', { style: { height: '1px', background: d.border, margin: '6px 0' } }),
+              isAdmin && React.createElement('button', {
+                onClick: () => { setAdminOpen(true); close(); },
+                style: { ...menuItemStyle, color: d.accent, fontWeight: t.fontWeight.semibold },
+              }, 'Admin panel'),
+            ),
+          )
+        : React.createElement(React.Fragment, null,
+            React.createElement('button', {
+              onClick: () => setFeedbackOpen(true), title: 'Submit feedback', 'aria-label': 'Submit feedback',
+              style: { width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${d.borderLight}`, borderRadius: t.radius.full, cursor: 'pointer', background: 'none', color: d.textMuted, padding: 0 },
+            }, React.createElement(FeedbackIcon)),
 
-      React.createElement('button', {
-        onClick: () => setAboutOpen(true), title: 'About Loop', 'aria-label': 'About Loop',
-        style: { width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${d.borderLight}`, borderRadius: t.radius.full, cursor: 'pointer', background: 'none', color: d.textMuted, padding: 0 },
-      }, React.createElement(InfoIcon)),
+            React.createElement('button', {
+              onClick: () => setAboutOpen(true), title: 'About Loop', 'aria-label': 'About Loop',
+              style: { width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${d.borderLight}`, borderRadius: t.radius.full, cursor: 'pointer', background: 'none', color: d.textMuted, padding: 0 },
+            }, React.createElement(InfoIcon)),
 
-      React.createElement(MenuButton, { label: 'Help', buttonContent: '?' },
-        React.createElement('div', { style: { fontSize: t.fontSize.sm, color: d.textMuted, padding: '4px 6px' } }, 'Help & documentation — coming soon'),
-      ),
-      React.createElement(MenuButton, { label: 'Settings', buttonContent: React.createElement(GearIcon) },
-        React.createElement(SettingsPanel),
-      ),
+            React.createElement(MenuButton, { label: 'Help', buttonContent: '?' },
+              React.createElement('div', { style: { fontSize: t.fontSize.sm, color: d.textMuted, padding: '4px 6px' } }, 'Help & documentation — coming soon'),
+            ),
+            React.createElement(MenuButton, { label: 'Settings', buttonContent: React.createElement(GearIcon) },
+              React.createElement(SettingsPanel),
+            ),
 
-      isAdmin && React.createElement('button', {
-        onClick: () => setAdminOpen(true), title: 'Admin panel',
-        style: {
-          padding: '7px 14px', minHeight: '36px', background: adminOpen ? d.accent + '14' : 'none',
-          color: adminOpen ? d.accent : d.textMuted, border: `1px solid ${adminOpen ? d.accent : d.border}`,
-          borderRadius: t.radius.md, cursor: 'pointer', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, whiteSpace: 'nowrap', flexShrink: 0,
-        },
-      }, 'Admin'),
+            isAdmin && React.createElement('button', {
+              onClick: () => setAdminOpen(true), title: 'Admin panel',
+              style: {
+                padding: '7px 14px', minHeight: '36px', background: adminOpen ? d.accent + '14' : 'none',
+                color: adminOpen ? d.accent : d.textMuted, border: `1px solid ${adminOpen ? d.accent : d.border}`,
+                borderRadius: t.radius.md, cursor: 'pointer', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, whiteSpace: 'nowrap', flexShrink: 0,
+              },
+            }, 'Admin'),
+          ),
 
       onSignOut && React.createElement('button', {
         onClick: onSignOut, title: 'Sign out',
         style: {
-          padding: '7px 14px', minHeight: '36px', background: 'none', color: d.textMuted,
+          padding: isMobile ? '7px 10px' : '7px 14px', minHeight: '36px', background: 'none', color: d.textMuted,
           border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer',
           fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, whiteSpace: 'nowrap', flexShrink: 0,
         },

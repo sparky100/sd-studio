@@ -20,7 +20,10 @@ function backingOf(link) {
 // (including its hover-to-highlight mechanism), scoped to causal-link
 // evidence/assumption backing rather than loop membership. Hidden in
 // read-only mode, same as LoopsPanel/SectorFilterPanel.
-export default function EvidenceCoveragePanel({ causalLinks, model, hoveredLinkId, onHoverLink, offsetTop }) {
+//
+// `collapsed`/`onCollapsedChange` mirror LoopsPanel's toggle-button pattern —
+// defaults collapsed on phones (set by the caller).
+export default function EvidenceCoveragePanel({ causalLinks, model, hoveredLinkId, onHoverLink, offsetTop, collapsed, onCollapsedChange }) {
   const { C: d } = useTheme();
   const [filter, setFilter] = useState('all');
 
@@ -38,16 +41,38 @@ export default function EvidenceCoveragePanel({ causalLinks, model, hoveredLinkI
 
   const shown = filter === 'all' ? causalLinks : byBacking[filter];
 
+  if (collapsed) {
+    return (
+      <button
+        onClick={() => onCollapsedChange(false)} title="Evidence coverage"
+        style={{
+          position: 'absolute', top: offsetTop, right: '12px', zIndex: 10,
+          width: '44px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+          background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
+          color: d.textMuted, fontSize: '17px', cursor: 'pointer', boxShadow: t.shadow.sm,
+        }}
+      >📊</button>
+    );
+  }
+
   return (
     <div
       style={{
-        position: 'absolute', top: offsetTop, right: '12px', zIndex: 10, maxWidth: '220px',
+        position: 'absolute', top: offsetTop, right: '12px', zIndex: 10, maxWidth: 'min(220px, 82vw)',
         background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
         padding: t.space.sm, boxShadow: t.shadow.md,
       }}
     >
-      <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, marginBottom: t.space.xs, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-        Evidence coverage
+      <div style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, marginBottom: t.space.xs }}>
+        <div style={{ flex: 1, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+          Evidence coverage
+        </div>
+        {onCollapsedChange && (
+          <button
+            onClick={() => onCollapsedChange(true)} title="Collapse"
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '13px', minWidth: '32px', minHeight: '32px', padding: 0, lineHeight: 1, flexShrink: 0 }}
+          >✕</button>
+        )}
       </div>
 
       {/* Stacked coverage bar — evidenced / assumed / unbacked, left to right */}

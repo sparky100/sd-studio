@@ -1,0 +1,15 @@
+/* React Flow's <Controls> buttons default to ~26px — below a comfortable
+   touch target. <Controls> takes no per-button style prop, so a scoped
+   stylesheet is the only lever. 640px matches tokens.js's
+   `breakpoints.mobile`; desktop is untouched. */
+@media (max-width: 640px) {
+  .react-flow__controls-button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .react-flow__controls-button svg {
+    width: 18px;
+    height: 18px;
+  }
+}

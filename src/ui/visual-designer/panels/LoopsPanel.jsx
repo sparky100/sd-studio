@@ -6,25 +6,52 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 // a few cross-referencing equations, so the checkbox here is the escape
 // hatch: switch the whole overlay off to read the physical stock-flow
 // structure clearly.
-export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks, onToggleShowCausalLinks, onHoverLoop }) {
+//
+// `collapsed`/`onCollapsedChange` let this shrink to a small toggle button —
+// defaults collapsed on phones (set by the caller) so it doesn't bury the
+// canvas alongside SectorFilterPanel/EvidenceCoveragePanel, matching the
+// collapse affordance VariableExplorer already uses.
+export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks, onToggleShowCausalLinks, onHoverLoop, collapsed, onCollapsedChange }) {
   const { C: d } = useTheme();
 
   if (allLoops.length === 0 && causalLinkCount === 0) return null;
 
+  if (collapsed) {
+    return (
+      <button
+        onClick={() => onCollapsedChange(false)} title={`Causal links (${causalLinkCount})`}
+        style={{
+          position: 'absolute', top: '12px', right: '12px', zIndex: 10,
+          width: '44px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+          background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
+          color: d.textMuted, fontSize: '17px', cursor: 'pointer', boxShadow: t.shadow.sm,
+        }}
+      >🔗</button>
+    );
+  }
+
   return (
     <div
       style={{
-        position: 'absolute', top: '12px', right: '12px', zIndex: 10, maxWidth: '200px',
+        position: 'absolute', top: '12px', right: '12px', zIndex: 10, maxWidth: 'min(200px, 82vw)',
         background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
         padding: t.space.sm, boxShadow: t.shadow.md,
       }}
     >
-      <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', marginBottom: allLoops.length > 0 ? t.space.xs : 0 }}>
-        <input type="checkbox" checked={showCausalLinks} onChange={e => onToggleShowCausalLinks(e.target.checked)} />
-        <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, letterSpacing: '0.06em', textTransform: 'uppercase' }}>
-          {`Causal links (${causalLinkCount})`}
-        </span>
-      </label>
+      <div style={{ display: 'flex', alignItems: 'center', gap: t.space.xs }}>
+        <label style={{ display: 'flex', flex: 1, alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+          <input type="checkbox" checked={showCausalLinks} onChange={e => onToggleShowCausalLinks(e.target.checked)} />
+          <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+            {`Causal links (${causalLinkCount})`}
+          </span>
+        </label>
+        {onCollapsedChange && (
+          <button
+            onClick={() => onCollapsedChange(true)} title="Collapse"
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '13px', minWidth: '32px', minHeight: '32px', padding: 0, lineHeight: 1, flexShrink: 0 }}
+          >✕</button>
+        )}
+      </div>
       {showCausalLinks && causalLinkCount > 0 && (
         <div style={{ fontSize: '10px', color: d.textMuted, lineHeight: 1.4, marginBottom: t.space.xs }}>
           Tap a link's <span style={{ color: d.success, fontWeight: t.fontWeight.bold }}>+</span>/<span style={{ color: d.danger, fontWeight: t.fontWeight.bold }}>−</span> badge to say whether it increases or decreases the target.
@@ -33,20 +60,22 @@ export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks,
       {showCausalLinks && allLoops.length > 0 && (
         <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, margin: `${t.space.xs} 0`, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Loops</div>
       )}
-      {(showCausalLinks ? allLoops : []).map(loop => (
-        <div
-          key={loop.id}
-          onMouseEnter={() => onHoverLoop(loop.id)}
-          onMouseLeave={() => onHoverLoop(null)}
-          style={{
-            padding: '3px 8px', borderRadius: t.radius.sm, cursor: 'default', marginBottom: '2px',
-            background: loop.type === 'R' ? d.success + '22' : d.warning + '22',
-            color: loop.type === 'R' ? d.success : d.warning,
-            border: `1px solid ${loop.type === 'R' ? d.success : d.warning}44`,
-            fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.xs,
-          }}
-        >{loop.label + (loop.type === 'R' ? ' (R)' : ' (B)')}</div>
-      ))}
+      <div style={{ maxHeight: '30vh', overflowY: 'auto' }}>
+        {(showCausalLinks ? allLoops : []).map(loop => (
+          <div
+            key={loop.id}
+            onMouseEnter={() => onHoverLoop(loop.id)}
+            onMouseLeave={() => onHoverLoop(null)}
+            style={{
+              padding: '3px 8px', borderRadius: t.radius.sm, cursor: 'default', marginBottom: '2px',
+              background: loop.type === 'R' ? d.success + '22' : d.warning + '22',
+              color: loop.type === 'R' ? d.success : d.warning,
+              border: `1px solid ${loop.type === 'R' ? d.success : d.warning}44`,
+              fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.xs,
+            }}
+          >{loop.label + (loop.type === 'R' ? ' (R)' : ' (B)')}</div>
+        ))}
+      </div>
     </div>
   );
 }
