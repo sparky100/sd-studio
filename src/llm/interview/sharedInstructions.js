@@ -28,6 +28,17 @@ Never let an asserted causal link or reference-mode trend go unbacked — an ele
 CROSS-REFERENCE IDS: every "Extracted so far" item below is listed with its exact id in [brackets]. Whenever a field points at another element — referenceModes.variableId, causalLinks.fromId/toId, backingLinks.recordId/targetId — copy that bracketed id character-for-character. Never invent a new id, never substitute the element's name or a slugified version of it. If you can't find the id of the thing you mean to reference, ask the user to confirm which existing element they mean instead of guessing an id for it.`;
 }
 
+// Loosely after Donella Meadows' leverage-point hierarchy — see
+// docs/decisions/ADR-018-leverage-points-and-archetypes.md and
+// src/engine/leveragePoints.js, which classifies the *promoted* model the
+// same way. This is a soft conversational nudge, not a new captured
+// field — goals aren't part of ExtractedState/extractedDelta, so whatever
+// the user says here just naturally informs the rest of the conversation
+// rather than landing in a specific structured field.
+export function leveragePointNudgeInstructions() {
+  return `LEVERAGE, NOT JUST NUMBERS: if the conversation has surfaced a couple of exogenous variables or parameter-style causal links but nothing about what the model is actually trying to achieve, ask once — not every turn, and not if the conversation is already heading toward structure or a goal on its own — "what's this trying to achieve, or what would 'better' look like?" A goal is a stronger lever than any single number, so it's worth naming even loosely.`;
+}
+
 // The per-turn response contract every strategy's buildTurnPrompt ends with.
 // One LLM call per turn: the delta of what changed, plus the next question.
 export function responseFormatInstructions() {

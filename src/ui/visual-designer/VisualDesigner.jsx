@@ -19,10 +19,12 @@ import { PATTERN_CATALOG } from './patterns.js';
 import LoopsPanel from './panels/LoopsPanel.jsx';
 import SectorFilterPanel from './panels/SectorFilterPanel.jsx';
 import EvidenceCoveragePanel from './panels/EvidenceCoveragePanel.jsx';
+import LeveragePointsPanel from './panels/LeveragePointsPanel.jsx';
 import SelectionToolbar from './panels/SelectionToolbar.jsx';
 import AlignmentGuidesOverlay from './panels/AlignmentGuidesOverlay.jsx';
 import { computeAlignmentGuides } from './alignmentGuides.js';
 import { detectLoops } from '../../engine/loops.js';
+import { detectArchetypeHints } from '../../engine/archetypes.js';
 import { computeAutoLayout } from './autoLayout.js';
 import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable, buildInstancesByVariableId, resolveNearestInstancePair } from './ghosts.js';
 import t from '../shared/tokens.js';
@@ -285,6 +287,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const [selectedId,   setSelectedId]   = useState(null);
   const [selectedType, setSelectedType] = useState(null);
   const [hoveredLoopId, setHoveredLoopId] = useState(null);
+  const [hoveredPatternLoopIds, setHoveredPatternLoopIds] = useState(null); // string[] of loop stableIds | null
   const [activeSectorId, setActiveSectorId] = useState(null);
   const [rfInstance, setRfInstance] = useState(null);
   const [paneMenu, setPaneMenu] = useState(null); // { x, y, flowPos }
@@ -378,8 +381,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
 
   const loops    = useMemo(() => detectLoops(model), [model]);
   const allLoops = [...loops.reinforcing, ...loops.balancing];
+  const archetypeHints = useMemo(() => detectArchetypeHints(model), [model]);
   const hovLoop  = allLoops.find(l => l.id === hoveredLoopId);
-  const hilited  = hovLoop ? new Set(hovLoop.nodeIds) : new Set();
+  const patternHighlightLoops = hoveredPatternLoopIds ? allLoops.filter(l => hoveredPatternLoopIds.includes(l.stableId)) : [];
+  const hilited  = new Set([
+    ...(hovLoop ? hovLoop.nodeIds : []),
+    ...patternHighlightLoops.flatMap(l => l.nodeIds),
+  ]);
 
   // Sector filter — dims every node that isn't a member of the active
   // sector. Purely a canvas display aid, zero model/engine impact.
@@ -807,6 +815,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const sectorPanelPresent = sectors.length > 0;
   const sectorPanelReserved = !sectorPanelPresent ? 0
     : sectorPanelCollapsed ? 56 : 56 + sectors.length * 26 + (activeSectorId ? 34 : 0);
+  // EvidenceCoveragePanel/LeveragePointsPanel both manage their own open/
+  // collapsed state internally (not lifted here) and always render
+  // collapsed-pill-only by default — same rough-estimate tolerance as the
+  // other two reserves above, just for a fixed pill height + gap rather
+  // than a measured one.
+  const evidencePanelReserved = 44;
 
   return (
     <div style={{ display: 'flex', height: '100%', minHeight: '500px', background: d.bg }}>
@@ -851,6 +865,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             onSelectLoop={stableId => { setSelectedId(stableId); setSelectedType('feedbackLoop'); }}
             selectedLoopId={selectedType === 'feedbackLoop' ? selectedId : null}
             collapsed={loopsPanelCollapsed} onCollapsedChange={setLoopsPanelCollapsed}
+            archetypeHints={archetypeHints} onHoverPattern={setHoveredPatternLoopIds}
           />
         )}
 
@@ -871,6 +886,15 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             model={model}
             onSelect={(id, kind) => { setSelectedId(id); setSelectedType(kind); }}
             offsetTop={`${12 + loopsPanelReserved + sectorPanelReserved}px`}
+          />
+        )}
+
+        {/* Floating leverage-point audit (Meadows-inspired, see ADR-018) —
+            hidden in read-only mode. Always last in the stack. */}
+        {!readOnly && (
+          <LeveragePointsPanel
+            model={model}
+            offsetTop={`${12 + loopsPanelReserved + sectorPanelReserved + evidencePanelReserved}px`}
           />
         )}
 

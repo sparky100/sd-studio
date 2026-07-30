@@ -28,6 +28,7 @@ Updated to accurate statuses before Sprint S7 exit gate.
 | Arrays / subscripted variables | ✓ Supported — single dimension | ADR-004; BM-10 benchmark. Apply-to-all equations only; no multi-dimension, no per-element overrides |
 | Comparison / logical operators in equations | ✓ Supported | ADR-016. `<`, `>`, `<=`, `>=`, `=`, `<>`, `AND`, `OR`, `NOT` — evaluate to 1/0, compose with IF_THEN_ELSE for threshold/hysteresis behavior (e.g. thermostats) |
 | AI-led interview elicitation + evidence/assumption tracking | ✓ Supported | ADR-017. One-question-per-turn structural drafting (Interview tab); generic `backingLinks` join connects evidence/assumption records to any element type (stock/flow/variable/causal link/reference mode/feedback loop) |
+| Leverage-point + system-archetype hints | ✓ Supported — advisory only | ADR-018. Five observable tiers (Meadows-inspired) tallied from the live model; topology-only, hedged archetype candidates (Shifting the Burden, Limits to Growth, Tragedy of the Commons, etc.) from loop-pair overlap. Never a diagnosis, never blocking |
 | GIS / real-world geography | ✗ Not supported | Out of scope v1.0 |
 | Agent-based extensions | ✗ Not supported | Use AB Studio |
 | Hybrid DES/SD models | ✗ Not supported | Deferred post-maturity |

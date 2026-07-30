@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 
@@ -11,8 +12,14 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 // defaults collapsed on phones (set by the caller) so it doesn't bury the
 // canvas alongside SectorFilterPanel/EvidenceCoveragePanel, matching the
 // collapse affordance VariableExplorer already uses.
-export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks, onToggleShowCausalLinks, onHoverLoop, onSelectLoop, selectedLoopId, collapsed, onCollapsedChange }) {
+//
+// `archetypeHints` (from src/engine/archetypes.js, see ADR-018) lists
+// system-archetype candidates — hedged questions to check, never a
+// diagnosis. Collapsed by default (own local state, not lifted) since it's
+// secondary to the loop list itself.
+export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks, onToggleShowCausalLinks, onHoverLoop, onSelectLoop, selectedLoopId, collapsed, onCollapsedChange, archetypeHints = [], onHoverPattern }) {
   const { C: d } = useTheme();
+  const [patternsOpen, setPatternsOpen] = useState(false);
 
   if (allLoops.length === 0 && causalLinkCount === 0) return null;
 
@@ -77,6 +84,41 @@ export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks,
           >{loop.label + (loop.type === 'R' ? ' (R)' : ' (B)')}</div>
         ))}
       </div>
+
+      {showCausalLinks && archetypeHints.length > 0 && (
+        <div style={{ marginTop: t.space.xs, paddingTop: t.space.xs, borderTop: `1px solid ${d.border}` }}>
+          <div
+            onClick={() => setPatternsOpen(o => !o)}
+            style={{
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer',
+              fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted,
+              letterSpacing: '0.08em', textTransform: 'uppercase',
+            }}
+          >
+            <span>{`Patterns (${archetypeHints.length})`}</span>
+            <span style={{ fontSize: '10px' }}>{patternsOpen ? '▾' : '▸'}</span>
+          </div>
+          {patternsOpen && (
+            <div style={{ maxHeight: '30vh', overflowY: 'auto', marginTop: t.space.xs }}>
+              {archetypeHints.map((h, i) => (
+                <div
+                  key={i}
+                  onMouseEnter={() => onHoverPattern && onHoverPattern(h.loopIds)}
+                  onMouseLeave={() => onHoverPattern && onHoverPattern(null)}
+                  style={{
+                    padding: '4px 6px', borderRadius: t.radius.sm, marginBottom: '3px',
+                    background: d.accent + '14', border: `1px solid ${d.accent}33`,
+                    fontSize: '10px', color: d.text, lineHeight: 1.4,
+                  }}
+                >
+                  <div style={{ fontWeight: t.fontWeight.semibold, color: d.accent, marginBottom: '2px' }}>{h.archetypeName}</div>
+                  {h.hint}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

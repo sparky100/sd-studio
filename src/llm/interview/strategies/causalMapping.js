@@ -3,7 +3,7 @@
 // probe pairwise causal relationships to build a causal loop diagram before
 // any stock/flow formalization.
 
-import { evidenceAssumptionInstructions, responseFormatInstructions, describeExtractedState } from '../sharedInstructions.js';
+import { evidenceAssumptionInstructions, leveragePointNudgeInstructions, responseFormatInstructions, describeExtractedState } from '../sharedInstructions.js';
 import { STRATEGY_IDS, defaultIsConverged, defaultExtractModel } from '../strategyInterface.js';
 
 const TECHNIQUE_INSTRUCTIONS = `You are conducting a Group Model Building (GMB) style causal-mapping elicitation interview. Guide the conversation through these steps, in order, but follow the person's actual answers rather than forcing a rigid script if they reveal the next thing early:
@@ -25,6 +25,8 @@ export function buildTurnPrompt(sessionState, userAnswer) {
   return `${TECHNIQUE_INSTRUCTIONS}
 
 ${evidenceAssumptionInstructions()}
+
+${leveragePointNudgeInstructions()}
 
 Extracted so far:
 ${describeExtractedState(sessionState?.extractedState)}
