@@ -147,6 +147,18 @@ function freshId(prefix) {
 // one pass remapping backingLinks[].recordId/.targetId through the same
 // idMap used for everything else, rather than special-casing which target
 // types carry which id-list fields.
+//
+// Defensive fallback: sharedInstructions.js now shows the LLM every
+// element's real id and tells it to reuse them exactly, but an LLM can
+// still invent one (observed in practice: a referenceModes.variableId that
+// never matched any variable the interview had actually created). via()
+// treats an id that isn't in idMap as unresolved rather than passing the
+// invented value through — a null-safe field (flows' source/dest,
+// referenceModes.variableId) degrades to null/unattached; a field with no
+// null-safe representation (a causalLink's or backingLink's endpoints)
+// causes that whole entry to be dropped rather than promoted broken. The
+// returned `dropped` counts let the caller report this instead of it
+// silently vanishing.
 export function remapDraftIds(draft) {
   const idMap = new Map();
   const remap = (kind, items) => items.map(item => {
@@ -154,7 +166,9 @@ export function remapDraftIds(draft) {
     idMap.set(item.id, id);
     return { ...item, id };
   });
-  const via = id => (id == null ? id : (idMap.get(id) ?? id));
+  // Normalizes both "no id given" and "id given but doesn't resolve to
+  // anything this draft ever created" to null — see comment above.
+  const via = id => (id == null ? null : (idMap.get(id) ?? null));
 
   const stocks = remap('stock', draft.stocks || []);
   const auxiliaries = remap('aux', draft.auxiliaries || []);
@@ -168,10 +182,22 @@ export function remapDraftIds(draft) {
   const flows = remap('flow', draft.flows || []).map(f => ({
     ...f, sourceStockId: via(f.sourceStockId), destStockId: via(f.destStockId),
   }));
-  const causalLinks = remap('cl', draft.causalLinks || []).map(l => ({
-    ...l, fromId: via(l.fromId), toId: via(l.toId),
-  }));
-  for (const r of referenceModes) r.variableId = via(r.variableId);
+
+  let droppedCausalLinks = 0;
+  const causalLinks = remap('cl', draft.causalLinks || [])
+    .map(l => ({ ...l, fromId: via(l.fromId), toId: via(l.toId) }))
+    .filter(l => {
+      const keep = l.fromId != null && l.toId != null;
+      if (!keep) droppedCausalLinks++;
+      return keep;
+    });
+
+  let unattachedReferenceModes = 0;
+  for (const r of referenceModes) {
+    const hadOriginal = r.variableId != null;
+    r.variableId = via(r.variableId);
+    if (hadOriginal && r.variableId == null) unattachedReferenceModes++;
+  }
 
   // backingLinks remapped last (references everything above). A
   // feedback_loop target's id is content-derived from causal-link ids
@@ -179,11 +205,21 @@ export function remapDraftIds(draft) {
   // produces one of these (conversational capture is scoped to causal
   // links and reference modes only), but pass it through unresolved
   // defensively rather than assume it can never appear.
-  const backingLinks = remap('bl', draft.backingLinks || []).map(a => ({
-    ...a,
-    recordId: via(a.recordId),
-    targetId: a.targetType === 'feedback_loop' ? a.targetId : via(a.targetId),
-  }));
+  let droppedBackingLinks = 0;
+  const backingLinks = remap('bl', draft.backingLinks || [])
+    .map(a => ({
+      ...a,
+      recordId: via(a.recordId),
+      targetId: a.targetType === 'feedback_loop' ? a.targetId : via(a.targetId),
+    }))
+    .filter(a => {
+      const keep = a.recordId != null && a.targetId != null;
+      if (!keep) droppedBackingLinks++;
+      return keep;
+    });
 
-  return { stocks, flows, auxiliaries, constants, causalLinks, referenceModes, evidence, assumptions, backingLinks, openQuestions };
+  return {
+    stocks, flows, auxiliaries, constants, causalLinks, referenceModes, evidence, assumptions, backingLinks, openQuestions,
+    dropped: { causalLinks: droppedCausalLinks, backingLinks: droppedBackingLinks, unattachedReferenceModes },
+  };
 }

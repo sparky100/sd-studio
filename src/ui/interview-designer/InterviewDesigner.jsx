@@ -19,6 +19,21 @@ function filterUnpromoted(draft, promotedIds) {
   return out;
 }
 
+// Pluralized, human-readable label per EXTRACTED_LIST_KEYS entry — used to
+// build the "✓ Promoted 3 stocks, 2 flows, ..." summary.
+const PROMOTE_LABELS = {
+  stocks: n => (n === 1 ? 'stock' : 'stocks'),
+  flows: n => (n === 1 ? 'flow' : 'flows'),
+  auxiliaries: n => (n === 1 ? 'auxiliary' : 'auxiliaries'),
+  constants: n => (n === 1 ? 'constant' : 'constants'),
+  causalLinks: n => (n === 1 ? 'causal link' : 'causal links'),
+  referenceModes: n => (n === 1 ? 'reference mode' : 'reference modes'),
+  evidence: n => (n === 1 ? 'evidence record' : 'evidence records'),
+  assumptions: n => (n === 1 ? 'assumption' : 'assumptions'),
+  backingLinks: n => (n === 1 ? 'backing link' : 'backing links'),
+  openQuestions: n => (n === 1 ? 'open question' : 'open questions'),
+};
+
 // Backing status for a causal link, derived from the generic backingLinks
 // array (targetType/targetId) rather than an embedded evidenceIds/
 // assumptionIds field — see docs/decisions/ADR-017-interview-elicitation.md.
@@ -45,6 +60,11 @@ export default function InterviewDesigner({ model, onChange, userId, modelId }) 
   const [input, setInput] = useState('');
   const [turnLoading, setTurnLoading] = useState(false);
   const [switchSuggestion, setSwitchSuggestion] = useState(null);
+  // null | { phase: 'promoting' | 'done', tone: 'success' | 'info', message }
+  // — 'promoting' is held for a beat via setTimeout even though the actual
+  // work is synchronous, so a tap always visibly registers instead of the
+  // button silently flipping straight to its result.
+  const [promoteStatus, setPromoteStatus] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -142,13 +162,26 @@ export default function InterviewDesigner({ model, onChange, userId, modelId }) 
     if (sessionId) updateInterviewSession(sessionId, { active_strategy: newId, transcript: noteTranscript });
   }
 
+  function finishPromoteStatus(status) {
+    setPromoteStatus(status);
+    setTimeout(() => setPromoteStatus(current => (current === status ? null : current)), 5000);
+  }
+
   function promote() {
+    if (turnLoading || promoteStatus?.phase === 'promoting') return;
+    setPromoteStatus({ phase: 'promoting', tone: 'info', message: '' });
+    setTimeout(runPromote, 350);
+  }
+
+  function runPromote() {
     const strategy = getStrategy(activeStrategy);
     const fullDraft = strategy.extractModel({ transcript, extractedState, recentDeltaSizes });
     const newOnly = filterUnpromoted(fullDraft, promotedIds);
     const hasContent = EXTRACTED_LIST_KEYS.some(k => (newOnly[k] || []).length > 0);
     if (!hasContent) {
-      setTranscript(m => [...m, { role: 'assistant', content: 'Nothing new to promote since the last time.' }]);
+      const message = 'Nothing new to promote since the last time.';
+      setTranscript(m => [...m, { role: 'assistant', content: message }]);
+      finishPromoteStatus({ phase: 'done', tone: 'info', message });
       return;
     }
 
@@ -162,7 +195,34 @@ export default function InterviewDesigner({ model, onChange, userId, modelId }) 
     setPromotedIds(newlyPromotedIds);
     if (sessionId) updateInterviewSession(sessionId, { extracted_state: { ...extractedState, __promotedIds: [...newlyPromotedIds] } });
 
-    setTranscript(m => [...m, { role: 'assistant', content: 'Promoted the elicited structure into the model — switch to Draw or Define to add equations and finish it off.' }]);
+    // Summarizes exactly what landed in the model (per EXTRACTED_LIST_KEYS,
+    // in that order) plus anything remapDraftIds had to drop or detach
+    // because the LLM referenced an id that never resolved to a real
+    // element — see strategyInterface.js's remapDraftIds for why that
+    // degrades instead of promoting a dangling reference.
+    const counts = EXTRACTED_LIST_KEYS
+      .map(key => ({ key, n: (remapped[key] || []).length }))
+      .filter(c => c.n > 0);
+    const summary = counts.map(c => `${c.n} ${PROMOTE_LABELS[c.key](c.n)}`).join(', ') || 'nothing new';
+
+    const dropped = remapped.dropped || {};
+    const notes = [];
+    if (dropped.unattachedReferenceModes) {
+      const n = dropped.unattachedReferenceModes;
+      notes.push(`${n} reference mode${n === 1 ? '' : 's'} couldn't be matched to a variable and ${n === 1 ? 'was' : 'were'} promoted unattached — edit ${n === 1 ? 'it' : 'them'} from Draw's Inspector`);
+    }
+    if (dropped.causalLinks) {
+      const n = dropped.causalLinks;
+      notes.push(`${n} causal link${n === 1 ? '' : 's'} skipped — couldn't resolve both ends`);
+    }
+    if (dropped.backingLinks) {
+      const n = dropped.backingLinks;
+      notes.push(`${n} evidence/assumption link${n === 1 ? '' : 's'} skipped — couldn't resolve ${n === 1 ? 'its' : 'their'} target`);
+    }
+
+    const message = `✓ Promoted ${summary}${notes.length ? ' — ' + notes.join('; ') : ''}.`;
+    setTranscript(m => [...m, { role: 'assistant', content: `${message} Switch to Draw or Define to add equations and finish it off.` }]);
+    finishPromoteStatus({ phase: 'done', tone: notes.length ? 'info' : 'success', message });
   }
 
   const causalLinks = extractedState.causalLinks || [];
@@ -253,10 +313,23 @@ export default function InterviewDesigner({ model, onChange, userId, modelId }) 
 
       EXTRACTED_LIST_KEYS.every(k => (extractedState[k] || []).length === 0) && React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } }, 'Elicited structure will appear here as the interview progresses.'),
 
-      React.createElement('button', {
-        type: 'button', onClick: promote, disabled: turnLoading,
-        style: { marginTop: t.space.lg, padding: '8px 16px', background: d.success, color: '#fff', border: 'none', borderRadius: t.radius.md, cursor: turnLoading ? 'default' : 'pointer', fontWeight: t.fontWeight.semibold },
-      }, '↑ Promote to model'),
+      React.createElement('div', { style: { marginTop: t.space.lg, display: 'flex', flexDirection: 'column', gap: t.space.xs, alignItems: 'flex-start' } },
+        React.createElement('button', {
+          type: 'button', onClick: promote, disabled: turnLoading || promoteStatus?.phase === 'promoting',
+          style: {
+            padding: '8px 16px', background: d.success, color: '#fff', border: 'none', borderRadius: t.radius.md,
+            cursor: (turnLoading || promoteStatus?.phase === 'promoting') ? 'default' : 'pointer',
+            fontWeight: t.fontWeight.semibold, opacity: promoteStatus?.phase === 'promoting' ? 0.7 : 1,
+          },
+        }, promoteStatus?.phase === 'promoting' ? 'Promoting…' : '↑ Promote to model'),
+        promoteStatus?.phase === 'done' && React.createElement('div', {
+          style: {
+            fontSize: t.fontSize.sm, maxWidth: '360px', lineHeight: 1.4,
+            color: promoteStatus.tone === 'success' ? d.success : d.textMuted,
+            fontWeight: promoteStatus.tone === 'success' ? t.fontWeight.medium : t.fontWeight.normal,
+          },
+        }, promoteStatus.message),
+      ),
     ),
   );
 }
