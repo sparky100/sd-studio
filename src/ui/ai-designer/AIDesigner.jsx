@@ -176,20 +176,24 @@ export default function AIDesigner({ model, onChange }) {
     }
   }
 
+  // Fields Describe mode doesn't generate or edit — populated elsewhere
+  // (canvas Inspector, the Interview tab) — that must survive a Describe
+  // edit untouched even though the LLM's response never mentions them.
+  // Deterministic safety net: prompts.js's EDITING RULES ask the LLM not to
+  // fabricate these, but this restores them from the pre-edit model
+  // regardless of what the LLM actually returned.
+  const PRESERVED_FIELDS = ['referenceModes', 'evidence', 'assumptions', 'backingLinks'];
+
   function accept() {
     if (!candidate) return;
     // Strip the LLM's "parameterGuesses" list — it's chat-facing context, not
     // part of the Loop model schema, and shouldn't leak into the saved
-    // model_json. Distinct from the model's own "assumptions" array (evidence
-    // tracking, from the Interview tab), which is left untouched here.
+    // model_json. (Named "parameterGuesses", not "assumptions" — the model's
+    // own "assumptions" field is structured evidence/assumption-tracking
+    // data, a different thing entirely.)
     const { parameterGuesses, ...modelOnly } = candidate;
-    // The prompt tells the LLM to echo evidence/assumptions/referenceModes/
-    // openQuestions back verbatim, but nothing enforces it actually did — if
-    // a field is missing entirely (as opposed to deliberately edited, which
-    // still comes through as a present array) fall back to the prior model's
-    // value rather than silently losing interview-derived data.
-    for (const key of ['evidence', 'assumptions', 'referenceModes', 'openQuestions']) {
-      if (modelOnly[key] === undefined && model[key] !== undefined) modelOnly[key] = model[key];
+    for (const key of PRESERVED_FIELDS) {
+      if (modelOnly[key] === undefined) modelOnly[key] = model[key];
     }
     // The LLM is instructed to include causalLinks (see buildAIDesignerPrompt
     // in src/llm/prompts.js), but nothing enforces it actually did — this is

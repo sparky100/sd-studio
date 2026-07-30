@@ -6,7 +6,7 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 // a few cross-referencing equations, so the checkbox here is the escape
 // hatch: switch the whole overlay off to read the physical stock-flow
 // structure clearly.
-export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks, onToggleShowCausalLinks, onHoverLoop }) {
+export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks, onToggleShowCausalLinks, onHoverLoop, onSelectLoop, selectedLoopId }) {
   const { C: d } = useTheme();
 
   if (allLoops.length === 0 && causalLinkCount === 0) return null;
@@ -38,11 +38,12 @@ export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks,
           key={loop.id}
           onMouseEnter={() => onHoverLoop(loop.id)}
           onMouseLeave={() => onHoverLoop(null)}
+          onClick={() => onSelectLoop && onSelectLoop(loop.stableId)}
           style={{
-            padding: '3px 8px', borderRadius: t.radius.sm, cursor: 'default', marginBottom: '2px',
+            padding: '3px 8px', borderRadius: t.radius.sm, cursor: onSelectLoop ? 'pointer' : 'default', marginBottom: '2px',
             background: loop.type === 'R' ? d.success + '22' : d.warning + '22',
             color: loop.type === 'R' ? d.success : d.warning,
-            border: `1px solid ${loop.type === 'R' ? d.success : d.warning}44`,
+            border: `1px solid ${loop.type === 'R' ? d.success : d.warning}${selectedLoopId === loop.stableId ? 'ff' : '44'}`,
             fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.xs,
           }}
         >{loop.label + (loop.type === 'R' ? ' (R)' : ' (B)')}</div>

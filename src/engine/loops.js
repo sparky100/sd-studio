@@ -3,13 +3,20 @@
 
 /**
  * detectLoops(model) → { reinforcing: Loop[], balancing: Loop[] }
- * Loop: { id, label, nodeIds, linkIds, type: 'R' | 'B' }
+ * Loop: { id, label, nodeIds, linkIds, stableId, type: 'R' | 'B' }
+ *
+ * stableId is a content-derived identifier (sorted, joined linkIds) used to
+ * target a loop from the generic backingLinks layer — unlike id/label
+ * (R1/B2, discovery-order, can shift if unrelated links are added
+ * elsewhere in the model), stableId only changes if THIS loop's own link
+ * membership changes, which is the correct time for an attached backing
+ * link to go stale rather than silently reattaching to a different loop.
  *
  * linkIds mixes real causalLinks ids with synthetic "__pipe__"-prefixed ids
  * for implicit sourceStock→flow→destStock plumbing edges (those aren't
- * assertions that can carry evidence/assumptions, so callers checking
- * evidence backing can just match against real causalLinks ids directly —
- * the synthetic ones never collide).
+ * assertions that can carry backing links, so callers checking backing
+ * status can just match against real causalLinks ids directly — the
+ * synthetic ones never collide).
  */
 export function detectLoops(model) {
   const { stocks = [], flows = [], auxiliaries = [], constants = [], causalLinks = [] } = model;
@@ -111,6 +118,7 @@ export function detectLoops(model) {
       label: isBalancing ? `B${bCount}` : `R${rCount}`,
       nodeIds: cycle,
       linkIds,
+      stableId: linkIds.slice().sort().join('|'),
       type: isBalancing ? 'B' : 'R',
     };
 

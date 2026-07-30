@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import { validateModel } from '../../src/engine/validator.js';
+import { detectLoops } from '../../src/engine/loops.js';
 
 function minimal() {
   return {
@@ -149,20 +150,42 @@ describe('validateModel', () => {
     expect(errors.some(e => e.includes('is not a table function'))).toBe(true);
   });
 
-  test('W10: causal link referencing unknown evidence id → warning', () => {
+  // ── W10: backing-link referential integrity ───────────────────────────────────
+
+  test('W10: backing link referencing an unknown evidence record → warning', () => {
     const m = minimal();
-    m.causalLinks = [{ id: 'cl1', fromId: 's1', toId: 'f1', polarity: '+', evidenceIds: ['ev-missing'] }];
+    m.causalLinks = [{ id: 'cl1', fromId: 's1', toId: 'f1', polarity: '+' }];
+    m.backingLinks = [{ id: 'bl1', recordType: 'evidence', recordId: 'ev-missing', targetType: 'causal_link', targetId: 'cl1' }];
     const { warnings } = validateModel(m);
-    expect(warnings.some(w => w.includes('cl1') && w.includes('unknown evidence'))).toBe(true);
+    expect(warnings.some(w => w.includes('bl1') && w.includes('unknown evidence record'))).toBe(true);
   });
 
-  test('W10: causal link referencing a real evidence id → no warning', () => {
+  test('W10: backing link referencing a real evidence record and target → no warning', () => {
     const m = minimal();
-    m.evidence = [{ id: 'ev1', type: 'data', description: 'sales report', source: 'internal', strength: 0.8, dateCaptured: '2026-01-01' }];
-    m.causalLinks = [{ id: 'cl1', fromId: 's1', toId: 'f1', polarity: '+', evidenceIds: ['ev1'] }];
+    m.causalLinks = [{ id: 'cl1', fromId: 's1', toId: 'f1', polarity: '+' }];
+    m.evidence = [{ id: 'ev1', type: 'data', description: 'sales report', source: 'internal', strength: 0.8, dateCaptured: new Date().toISOString() }];
+    m.backingLinks = [{ id: 'bl1', recordType: 'evidence', recordId: 'ev1', targetType: 'causal_link', targetId: 'cl1' }];
     const { warnings } = validateModel(m);
-    expect(warnings.some(w => w.includes('unknown evidence'))).toBe(false);
+    expect(warnings.some(w => w.includes('bl1'))).toBe(false);
   });
+
+  test('W10: backing link with unknown targetType → warning', () => {
+    const m = minimal();
+    m.evidence = [{ id: 'ev1', type: 'data', description: 'x', source: 'x', strength: 0.5, dateCaptured: new Date().toISOString() }];
+    m.backingLinks = [{ id: 'bl1', recordType: 'evidence', recordId: 'ev1', targetType: 'policy', targetId: 'p1' }];
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes('bl1') && w.includes('unknown targetType'))).toBe(true);
+  });
+
+  test('W10: backing link targetId not matching any real element of that targetType → warning', () => {
+    const m = minimal();
+    m.evidence = [{ id: 'ev1', type: 'data', description: 'x', source: 'x', strength: 0.5, dateCaptured: new Date().toISOString() }];
+    m.backingLinks = [{ id: 'bl1', recordType: 'evidence', recordId: 'ev1', targetType: 'stock', targetId: 'nonexistent' }];
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes('bl1') && w.includes('does not match any stock'))).toBe(true);
+  });
+
+  // ── W11: reference mode variableId ────────────────────────────────────────────
 
   test('W11: reference mode variableId not matching any variable → warning', () => {
     const m = minimal();
@@ -171,7 +194,9 @@ describe('validateModel', () => {
     expect(warnings.some(w => w.includes('rm1') && w.includes('does not match'))).toBe(true);
   });
 
-  test('W12: causal link in 2+ feedback loops with no evidence/assumption backing → warning', () => {
+  // ── W12: high-centrality unbacked causal link ─────────────────────────────────
+
+  function multiLoopModel() {
     const m = minimal();
     m.stocks = [
       { id: 's1', name: 'A', units: 'u', initialEquation: '10', nonNegative: false },
@@ -179,22 +204,24 @@ describe('validateModel', () => {
       { id: 's3', name: 'C', units: 'u', initialEquation: '10', nonNegative: false },
     ];
     m.flows = [];
-    m.auxiliaries = [];
     // cl1 (s1→s2) is shared by two distinct cycles — the 2-node loop
-    // s1→s2→s1 (cl1,cl2) and the 3-node loop s1→s2→s3→s1 (cl1,cl4,cl5) — so
-    // it has a loop count of 2 even though every individual loop here is
-    // simple.
+    // s1→s2→s1 (cl1,cl2) and the 3-node loop s1→s2→s3→s1 (cl1,cl4,cl5).
     m.causalLinks = [
       { id: 'cl1', fromId: 's1', toId: 's2', polarity: '+' },
       { id: 'cl2', fromId: 's2', toId: 's1', polarity: '+' },
       { id: 'cl4', fromId: 's2', toId: 's3', polarity: '+' },
       { id: 'cl5', fromId: 's3', toId: 's1', polarity: '+' },
     ];
+    return m;
+  }
+
+  test('W12: causal link in 2+ feedback loops with no backing link → warning', () => {
+    const m = multiLoopModel();
     const { warnings } = validateModel(m);
     expect(warnings.some(w => w.includes('cl1') && w.includes('feedback loops') && w.includes('no evidence or assumption'))).toBe(true);
   });
 
-  test('W12: unbacked link in only 1 loop → no warning', () => {
+  test('W12: a link in only 1 loop → no warning even when unbacked', () => {
     const m = minimal();
     m.stocks = [
       { id: 's1', name: 'A', units: 'u', initialEquation: '10', nonNegative: false },
@@ -209,39 +236,107 @@ describe('validateModel', () => {
     expect(warnings.some(w => w.includes('feedback loops') && w.includes('no evidence'))).toBe(false);
   });
 
-  test('W13: contested assumption spanning 2+ feedback loops → warning', () => {
-    const m = minimal();
-    m.stocks = [
-      { id: 's1', name: 'A', units: 'u', initialEquation: '10', nonNegative: false },
-      { id: 's2', name: 'B', units: 'u', initialEquation: '10', nonNegative: false },
-      { id: 's3', name: 'C', units: 'u', initialEquation: '10', nonNegative: false },
-    ];
-    m.flows = [];
-    m.causalLinks = [
-      { id: 'cl1', fromId: 's1', toId: 's2', polarity: '+' },
-      { id: 'cl2', fromId: 's2', toId: 's1', polarity: '+' },
-      { id: 'cl4', fromId: 's2', toId: 's3', polarity: '+' },
-      { id: 'cl5', fromId: 's3', toId: 's1', polarity: '+' },
-    ];
-    m.assumptions = [{ id: 'as1', text: 'A drives B', contested: true, confidence: 0.4, affects: ['cl1'] }];
+  test('W12: a link in 2+ loops WITH a backing link → no warning', () => {
+    const m = multiLoopModel();
+    m.assumptions = [{ id: 'as1', text: 'A drives B', contested: false, confidence: 0.6 }];
+    m.backingLinks = [{ id: 'bl1', recordType: 'assumption', recordId: 'as1', targetType: 'causal_link', targetId: 'cl1' }];
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes('cl1') && w.includes('no evidence or assumption'))).toBe(false);
+  });
+
+  // ── W13: contested assumption spanning multiple loops ─────────────────────────
+
+  test('W13: contested assumption spanning 2+ loops via a causal_link target → warning', () => {
+    const m = multiLoopModel();
+    m.assumptions = [{ id: 'as1', text: 'A drives B', contested: true, confidence: 0.4 }];
+    m.backingLinks = [{ id: 'bl1', recordType: 'assumption', recordId: 'as1', targetType: 'causal_link', targetId: 'cl1' }];
     const { warnings } = validateModel(m);
     expect(warnings.some(w => w.includes('as1') && w.includes('contested') && w.includes('feedback loops'))).toBe(true);
   });
 
+  test('W13: contested assumption spanning 2+ loops via direct feedback_loop targets → warning', () => {
+    const m = multiLoopModel();
+    const { reinforcing } = detectLoops(m);
+    expect(reinforcing.length).toBeGreaterThanOrEqual(2);
+    m.assumptions = [{ id: 'as1', text: 'these loops interact', contested: true, confidence: 0.4 }];
+    m.backingLinks = [
+      { id: 'bl1', recordType: 'assumption', recordId: 'as1', targetType: 'feedback_loop', targetId: reinforcing[0].stableId },
+      { id: 'bl2', recordType: 'assumption', recordId: 'as1', targetType: 'feedback_loop', targetId: reinforcing[1].stableId },
+    ];
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes('as1') && w.includes('feedback loops'))).toBe(true);
+  });
+
   test('W13: uncontested assumption spanning 2+ loops → no warning', () => {
-    const m = minimal();
-    m.stocks = [
-      { id: 's1', name: 'A', units: 'u', initialEquation: '10', nonNegative: false },
-      { id: 's2', name: 'B', units: 'u', initialEquation: '10', nonNegative: false },
-    ];
-    m.flows = [];
-    m.causalLinks = [
-      { id: 'cl1', fromId: 's1', toId: 's2', polarity: '+' },
-      { id: 'cl2', fromId: 's2', toId: 's1', polarity: '+' },
-      { id: 'cl3', fromId: 's2', toId: 's1', polarity: '-' },
-    ];
-    m.assumptions = [{ id: 'as1', text: 'A drives B', contested: false, confidence: 0.9, affects: ['cl1'] }];
+    const m = multiLoopModel();
+    m.assumptions = [{ id: 'as1', text: 'A drives B', contested: false, confidence: 0.9 }];
+    m.backingLinks = [{ id: 'bl1', recordType: 'assumption', recordId: 'as1', targetType: 'causal_link', targetId: 'cl1' }];
     const { warnings } = validateModel(m);
     expect(warnings.some(w => w.includes('as1') && w.includes('feedback loops'))).toBe(false);
+  });
+
+  // ── W14: orphaned evidence/assumption record ──────────────────────────────────
+
+  test('W14: evidence record with zero backing links → warning', () => {
+    const m = minimal();
+    m.evidence = [{ id: 'ev1', type: 'data', description: 'x', source: 'x', strength: 0.5, dateCaptured: new Date().toISOString() }];
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes('ev1') && w.includes('orphaned'))).toBe(true);
+  });
+
+  test('W14: evidence record attached via a backing link → no warning', () => {
+    const m = minimal();
+    m.causalLinks = [{ id: 'cl1', fromId: 's1', toId: 'f1', polarity: '+' }];
+    m.evidence = [{ id: 'ev1', type: 'data', description: 'x', source: 'x', strength: 0.5, dateCaptured: new Date().toISOString() }];
+    m.backingLinks = [{ id: 'bl1', recordType: 'evidence', recordId: 'ev1', targetType: 'causal_link', targetId: 'cl1' }];
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes('ev1') && w.includes('orphaned'))).toBe(false);
+  });
+
+  test('W14: assumption record with zero backing links → warning', () => {
+    const m = minimal();
+    m.assumptions = [{ id: 'as1', text: 'x', contested: false, confidence: 0.5 }];
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes('as1') && w.includes('orphaned'))).toBe(true);
+  });
+
+  // ── W15: stale evidence ────────────────────────────────────────────────────────
+
+  test('W15: evidence last verified long ago → warning', () => {
+    const m = minimal();
+    m.evidence = [{ id: 'ev1', type: 'data', description: 'x', source: 'x', strength: 0.5, dateCaptured: '2000-01-01', lastVerified: '2000-01-01' }];
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes('ev1') && w.includes('more than 12 month'))).toBe(true);
+  });
+
+  test('W15: evidence with no lastVerified falls back to dateCaptured', () => {
+    const m = minimal();
+    m.evidence = [{ id: 'ev1', type: 'data', description: 'x', source: 'x', strength: 0.5, dateCaptured: '2000-01-01' }];
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes('ev1') && w.includes('more than 12 month'))).toBe(true);
+  });
+
+  test('W15: recently verified evidence → no staleness warning', () => {
+    const m = minimal();
+    m.evidence = [{ id: 'ev1', type: 'data', description: 'x', source: 'x', strength: 0.5, dateCaptured: '2000-01-01', lastVerified: new Date().toISOString() }];
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes('ev1') && w.includes('more than'))).toBe(false);
+  });
+
+  test('W15: per-model backingLinkSettings.staleEvidenceMonths threshold is respected', () => {
+    const m = minimal();
+    const sixMonthsAgo = new Date();
+    sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
+    m.evidence = [{ id: 'ev1', type: 'data', description: 'x', source: 'x', strength: 0.5, dateCaptured: sixMonthsAgo.toISOString(), lastVerified: sixMonthsAgo.toISOString() }];
+    m.backingLinkSettings = { staleEvidenceMonths: 3 };
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes('ev1') && w.includes('more than 3 month'))).toBe(true);
+  });
+
+  test('assumptions are never flagged stale, regardless of age', () => {
+    const m = minimal();
+    m.assumptions = [{ id: 'as1', text: 'old assumption', contested: false, confidence: 0.5 }];
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes('as1') && w.includes('stale'))).toBe(false);
   });
 });

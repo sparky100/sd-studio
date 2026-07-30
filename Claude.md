@@ -176,7 +176,12 @@ The canonical model_json has these top-level fields:
   auxiliaries,  // Auxiliary[] — {id, name, units, equation, description}
   constants,    // Constant[] — {id, name, units, value, min, max, description}
   tableFunctions, // TableFunction[] — {id, name, inputVariableId, outputUnits, xyData, interpolation}
-  causalLinks,  // CausalLink[] — {id, fromId, toId, polarity ('+' or '-')}
+  causalLinks,  // CausalLink[] — {id, fromId, toId, polarity ('+' or '-'), delay ('none'|'short'|'long'), confidence (0-1, builder's confidence the link exists as specified — NOT evidence-backing strength, see backingLinks)}
+  referenceModes, // ReferenceMode[] — {id, variableId, description, trendSketch} — behavior-over-time trend attached to a stock/flow/auxiliary/constant
+  evidence,     // Evidence[] — {id, type ('data'|'literature'|'expert_judgment'|'anecdote'), description, source, strength (0-1), dateCaptured, lastVerified}
+  assumptions,  // Assumption[] — {id, text, contested, confidence (0-1)} — SD model assumption records; distinct from the LLM's chat-facing "parameterGuesses" list in Describe mode (src/llm/prompts.js), which is not part of model_json at all
+  backingLinks, // BackingLink[] — {id, recordType ('evidence'|'assumption'), recordId, targetType ('stock'|'flow'|'variable'|'causal_link'|'reference_mode'|'feedback_loop'), targetId} — generic polymorphic connector between an evidence/assumption record and any target element; see ADR-017. NOT named "annotations" — that field already means the unrelated sticky-note canvas nodes (ADR-008)
+  backingLinkSettings, // object — {staleEvidenceMonths} — per-model evidence-staleness threshold, defaults to 12 if absent
   goals,        // Goal[] — {id, label, metric, target, operator}
   graph,        // object — Visual Designer layout only, no model logic
   experimentDefaults // {stopTime, dt, integrationMethod, warmupPeriod, seed, stochasticTerms}

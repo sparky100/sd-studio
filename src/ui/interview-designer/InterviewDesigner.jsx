@@ -10,7 +10,7 @@ import { useMediaQuery } from '../shared/useMediaQuery.js';
 
 const EXTRACTED_LIST_KEYS = [
   'stocks', 'flows', 'auxiliaries', 'constants', 'causalLinks',
-  'referenceModes', 'evidence', 'assumptions', 'openQuestions',
+  'referenceModes', 'evidence', 'assumptions', 'backingLinks', 'openQuestions',
 ];
 
 function filterUnpromoted(draft, promotedIds) {
@@ -19,10 +19,13 @@ function filterUnpromoted(draft, promotedIds) {
   return out;
 }
 
-function linkBacking(link) {
-  if ((link.evidenceIds || []).length > 0) return 'evidenced';
-  if ((link.assumptionIds || []).length > 0) return 'assumed';
-  return 'unbacked';
+// Backing status for a causal link, derived from the generic backingLinks
+// array (targetType/targetId) rather than an embedded evidenceIds/
+// assumptionIds field — see docs/decisions/ADR-017-interview-elicitation.md.
+function linkBacking(link, backingLinks) {
+  const links = (backingLinks || []).filter(a => a.targetType === 'causal_link' && a.targetId === link.id);
+  if (links.length === 0) return 'unbacked';
+  return links.some(a => a.recordType === 'evidence') ? 'evidenced' : 'assumed';
 }
 
 export default function InterviewDesigner({ model, onChange, userId, modelId }) {
@@ -163,7 +166,7 @@ export default function InterviewDesigner({ model, onChange, userId, modelId }) 
   }
 
   const causalLinks = extractedState.causalLinks || [];
-  const backedCount = causalLinks.filter(l => linkBacking(l) !== 'unbacked').length;
+  const backedCount = causalLinks.filter(l => linkBacking(l, extractedState.backingLinks) !== 'unbacked').length;
   const chip = (label, active, onClick) => React.createElement('button', {
     key: label, type: 'button', onClick, disabled: turnLoading,
     style: {
@@ -244,7 +247,7 @@ export default function InterviewDesigner({ model, onChange, userId, modelId }) 
       section('Stocks', extractedState.stocks || [], s => s.name),
       section('Flows', extractedState.flows || [], f => f.name),
       section('Variables', extractedState.variables || [], v => `${v.name} (${v.type})`),
-      section('Causal links', causalLinks, l => `${l.fromId} → ${l.toId} (${l.polarity}, ${linkBacking(l)})`),
+      section('Causal links', causalLinks, l => `${l.fromId} → ${l.toId} (${l.polarity}, ${linkBacking(l, extractedState.backingLinks)})`),
       section('Reference modes', extractedState.referenceModes || [], r => r.description),
       section('Open questions', extractedState.openQuestions || [], q => q.text),
 
