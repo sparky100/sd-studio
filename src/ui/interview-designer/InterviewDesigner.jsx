@@ -254,10 +254,22 @@ export default function InterviewDesigner({ model, onChange, userId, modelId }) 
       React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: t.space.xs, padding: `${t.space.sm} ${t.space.lg} 0` } },
         ...STRATEGY_LIST.map(s => chip(s.label, s.id === activeStrategy, () => switchStrategy(s.id))),
       ),
+      // Plain-English reminder of what the currently-picked style actually
+      // does — visible the whole time you're in it, not just before you
+      // start, since it stays relevant if you switch mid-interview.
+      React.createElement('div', { style: { padding: `${t.space.xs} ${t.space.lg} 0`, fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.4 } },
+        getStrategy(activeStrategy).premise,
+      ),
       React.createElement('div', { style: { flex: 1, overflowY: 'auto', padding: t.space.lg } },
         sessionLoading && React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } }, 'Loading interview session…'),
-        !sessionLoading && transcript.length === 0 && React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } },
-          'Pick an elicitation style above, then answer the first question — this is a guided interview, not a one-shot description.'),
+        !sessionLoading && transcript.length === 0 && React.createElement('div', { style: { color: d.textMuted, fontSize: t.fontSize.sm } },
+          React.createElement('p', { style: { marginTop: 0 } }, 'Not sure which style to pick? Here\'s what each one does:'),
+          ...STRATEGY_LIST.map(s => React.createElement('div', { key: s.id, style: { marginBottom: t.space.sm } },
+            React.createElement('strong', { style: { color: d.text } }, s.label),
+            React.createElement('div', null, s.premise),
+          )),
+          React.createElement('p', null, 'Pick one above, then answer the first question — this is a guided interview, not a one-shot description.'),
+        ),
         ...transcript.map((m, i) => React.createElement('div', {
           key: i,
           style: {

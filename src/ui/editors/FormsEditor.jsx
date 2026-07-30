@@ -6,6 +6,8 @@ import { getVariableNames } from './variableNames.js';
 import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
 import { validateModel } from '../../engine/validator.js';
 import ValidationPanel from '../shared/ValidationPanel.jsx';
+import SubscriptSelector from './SubscriptSelector.jsx';
+import SectorSelector from './SectorSelector.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
@@ -22,6 +24,33 @@ const TABS = [
   { key: 'sectors',        label: 'Sectors',         icon: null, colorKey: null },
 ];
 
+// Correct singular form (+ article) per tab — naive `label.slice(0, -1)`
+// breaks on "Auxiliaries" (produces "Auxiliarie", not "Auxiliary", since
+// its plural isn't a simple "+s"). Every other tab's plural happens to be
+// a simple "+s" so slice(0,-1) coincidentally worked there, but this map
+// is the actually-correct source of truth for all seven.
+const TAB_SINGULAR = {
+  stocks: { article: 'a', label: 'Stock' },
+  flows: { article: 'a', label: 'Flow' },
+  auxiliaries: { article: 'an', label: 'Auxiliary' },
+  constants: { article: 'a', label: 'Constant' },
+  tableFunctions: { article: 'a', label: 'Table Function' },
+  subscripts: { article: 'a', label: 'Subscript' },
+  sectors: { article: 'a', label: 'Sector' },
+};
+
+// Plain-English "what is this?" shown under the section header for whichever
+// tab is active — no jargon, a concrete everyday example wherever possible.
+const TYPE_EXPLANATIONS = {
+  stocks: 'A stock is something that builds up or drains over time — like water in a bathtub, money in a bank account, or people in a population. It only changes because of the flows connected to it.',
+  flows: 'A flow is what fills or drains a stock — like the tap running into the bathtub, or interest paid into a bank account. Flows are the only things that change a stock\'s value.',
+  auxiliaries: 'An auxiliary is a value worked out from other variables — like a percentage, a rate, or a combination of other numbers. It doesn\'t build up over time; it\'s recalculated fresh at every moment.',
+  constants: 'A constant is a fixed number you set once and it stays the same — a price, a percentage, a starting assumption — unless you go in and change it yourself.',
+  tableFunctions: 'A table function lets you describe a relationship with a hand-drawn curve instead of a formula. You give it a few points, and it fills in (and smooths between) the right output for any input in between.',
+  subscripts: 'A subscript range lets one variable stand in for several similar things at once — like one "Region" variable covering North, South, East and West — instead of creating a separate variable for each one.',
+  sectors: 'A sector is a color you assign to group related parts of a large model together, purely to make the diagram easier to read. It has no effect on how the model actually runs.',
+};
+
 const LIST_KEY = {
   stocks: 'stocks', flows: 'flows', auxiliaries: 'auxiliaries',
   constants: 'constants', tableFunctions: 'tableFunctions',
@@ -31,7 +60,7 @@ const LIST_KEY = {
 const SWATCHES = ['#3498DB', '#1ABC9C', '#E74C3C', '#F39C12', '#9B59B6', '#2ECC71', '#E67E22', '#EC407A'];
 
 function itemSummary(item, key) {
-  if (key === 'constants') return String(item.value ?? '');
+  if (key === 'constants') return item.value && typeof item.value === 'object' ? `${Object.keys(item.value).length} element(s)` : String(item.value ?? '');
   if (key === 'stocks') return item.initialEquation || '';
   if (key === 'flows' || key === 'auxiliaries') return item.equation || '';
   if (key === 'tableFunctions') return `${item.interpolation || 'linear'} · ${(item.xyData || []).length} pts`;
@@ -126,6 +155,46 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
     onChange(newModel);
   }
 
+  // Description/Subscript/Sector are shared across stocks/flows/auxiliaries/
+  // constants but were never wired into this unified form when it replaced
+  // the old per-type Tab components (StocksTab.jsx etc.) — those still
+  // reference SubscriptSelector/SectorSelector directly and are kept only
+  // as a record of the fields this form needs to keep supporting.
+  // Subscript is omitted for constants here: unlike the other three types,
+  // a subscripted constant's value is one number per element rather than a
+  // single scalar, which needs its own value-shape editor — that's wired in
+  // separately, inline in the 'constants' case below, alongside
+  // handleConstantSubscriptChange.
+  function commonTrailingFields(key, item, { subscript = true } = {}) {
+    return [
+      Field({ label: 'Description (optional)' },
+        React.createElement('textarea', { value: item.description || '', rows: 2, onChange: e => handleUpdate(key, item.id, { description: e.target.value }), style: { ...inStyle, resize: 'vertical' } }),
+      ),
+      subscript && React.createElement(SubscriptSelector, { model, value: item.subscript, onChange: v => handleUpdate(key, item.id, { subscript: v }) }),
+      React.createElement(SectorSelector, { model, value: item.sectorId, onChange: v => handleUpdate(key, item.id, { sectorId: v }) }),
+    ];
+  }
+
+  // Reshapes a constant's `value` between a plain number and a per-element
+  // { [elementName]: number } object as its subscript range is set/cleared —
+  // ported from the old ConstantsTab.jsx, which this form's constants case
+  // otherwise supersedes. Clearing the range keeps the first element's
+  // value as the new scalar rather than resetting to 0, so toggling the
+  // dropdown off and back on doesn't silently discard what was entered.
+  function handleConstantSubscriptChange(id, newRangeId) {
+    const c = (model.constants || []).find(x => x.id === id);
+    if (!c) return;
+    if (!newRangeId) {
+      const first = c.value && typeof c.value === 'object' ? Object.values(c.value)[0] : c.value;
+      handleUpdate('constants', id, { subscript: null, value: typeof first === 'number' ? first : 0 });
+    } else {
+      const range = (model.subscriptRanges || []).find(r => r.id === newRangeId);
+      const base = typeof c.value === 'number' ? c.value : 0;
+      const value = Object.fromEntries((range?.elements || []).map(e => [e, base]));
+      handleUpdate('constants', id, { subscript: newRangeId, value });
+    }
+  }
+
   // ── Filter ──────────────────────────────────────────────────────────────
   const lcFilter = search.toLowerCase();
   const filteredItems = useMemo(() => {
@@ -148,11 +217,11 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
         React.createElement('div', { style: { background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.lg, padding: '40px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 } },
           React.createElement('div', { style: { fontSize: '32px', lineHeight: 1 } }, '📋'),
           React.createElement('div', { style: { fontSize: '14px', fontWeight: 600, color: d.text } }, `No ${activeTab} yet`),
-          React.createElement('div', { style: { fontSize: '13px', color: d.textMuted, lineHeight: 1.6, maxWidth: 380 } }, `Add a ${activeTab.slice(0, -1)} to get started.`),
+          React.createElement('div', { style: { fontSize: '13px', color: d.textMuted, lineHeight: 1.6, maxWidth: 380 } }, `Add ${TAB_SINGULAR[activeTab]?.article || 'a'} ${(TAB_SINGULAR[activeTab]?.label || activeTab).toLowerCase()} to get started.`),
           React.createElement('button', {
             onClick: () => handleAdd(activeTab),
             style: { padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.sm },
-          }, `+ Add ${TABS.find(t => t.key === activeTab)?.label.slice(0, -1) || 'Item'}`),
+          }, `+ Add ${TAB_SINGULAR[activeTab]?.label || 'Item'}`),
         ),
       );
     }
@@ -215,6 +284,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
               'Non-negative (clamp at zero)',
             ),
           ),
+          ...commonTrailingFields(key, item),
         );
 
       case 'flows':
@@ -249,6 +319,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
               'Allow negative values (flow can reverse)',
             ),
           ),
+          ...commonTrailingFields(key, item),
         );
 
       case 'auxiliaries':
@@ -260,12 +331,15 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
             variableNames: getVariableNames(model, 'auxiliary', item.id),
             placeholder: 'e.g. birth_rate * Population',
           }),
+          ...commonTrailingFields(key, item),
         );
 
-      case 'constants':
+      case 'constants': {
+        const range = item.subscript ? (model.subscriptRanges || []).find(r => r.id === item.subscript) : null;
         return React.createElement('div', null,
           Field({ label: 'Units' }, React.createElement('input', { type: 'text', value: item.units || '', onChange: e => handleUpdate(key, item.id, { units: e.target.value }), style: inStyle })),
-          React.createElement('div', { style: { display: 'flex', gap: t.space.sm, alignItems: 'center', marginBottom: t.space.md } },
+          React.createElement(SubscriptSelector, { model, value: item.subscript, onChange: v => handleConstantSubscriptChange(item.id, v) }),
+          !item.subscript && React.createElement('div', { style: { display: 'flex', gap: t.space.sm, alignItems: 'center', marginBottom: t.space.md } },
             React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.text, cursor: 'pointer' } },
               React.createElement('input', { type: 'checkbox', checked: !!item.isBoolean, onChange: e => handleUpdate(key, item.id, { isBoolean: e.target.checked, value: e.target.checked ? 0 : (item.value ?? 0) }) }),
               'Boolean (on/off)',
@@ -275,19 +349,36 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
               'Display as %',
             ),
           ),
-          item.isBoolean
-            ? Field({ label: 'Value' },
-                React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: t.space.sm, cursor: 'pointer', fontSize: t.fontSize.sm, color: d.text } },
-                  React.createElement('input', { type: 'checkbox', checked: !!item.value, onChange: e => handleUpdate(key, item.id, { value: e.target.checked ? 1 : 0 }) }),
-                  item.value ? 'ON' : 'OFF',
+          item.subscript
+            ? Field({ label: 'Value per element' },
+                React.createElement('div', null,
+                  ...(range?.elements || []).map(e => React.createElement('div', {
+                    key: e, style: { display: 'flex', alignItems: 'center', gap: t.space.sm, marginBottom: t.space.xs },
+                  },
+                    React.createElement('span', { style: { width: '100px', fontSize: t.fontSize.sm, color: d.textMuted, flexShrink: 0 } }, e),
+                    React.createElement('input', {
+                      type: 'number', step: 'any', value: item.value?.[e] ?? '',
+                      onChange: ev => handleUpdate(key, item.id, { value: { ...(item.value || {}), [e]: Number(ev.target.value) } }),
+                      style: inStyle,
+                    }),
+                  )),
                 ),
               )
-            : Field({ label: 'Value' }, React.createElement('input', { type: 'number', step: '0.01', value: item.value ?? '', onChange: e => handleUpdate(key, item.id, { value: Number(e.target.value) }), style: inStyle })),
-          !item.isBoolean && React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: t.space.md, marginBottom: t.space.md } },
+            : item.isBoolean
+              ? Field({ label: 'Value' },
+                  React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: t.space.sm, cursor: 'pointer', fontSize: t.fontSize.sm, color: d.text } },
+                    React.createElement('input', { type: 'checkbox', checked: !!item.value, onChange: e => handleUpdate(key, item.id, { value: e.target.checked ? 1 : 0 }) }),
+                    item.value ? 'ON' : 'OFF',
+                  ),
+                )
+              : Field({ label: 'Value' }, React.createElement('input', { type: 'number', step: '0.01', value: item.value ?? '', onChange: e => handleUpdate(key, item.id, { value: Number(e.target.value) }), style: inStyle })),
+          !item.subscript && !item.isBoolean && React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: t.space.md, marginBottom: t.space.md } },
             Field({ label: 'Min (optional)' }, React.createElement('input', { type: 'number', step: 'any', value: item.min ?? '', placeholder: 'None', onChange: e => handleUpdate(key, item.id, { min: e.target.value === '' ? null : Number(e.target.value) }), style: inStyle })),
             Field({ label: 'Max (optional)' }, React.createElement('input', { type: 'number', step: 'any', value: item.max ?? '', placeholder: 'None', onChange: e => handleUpdate(key, item.id, { max: e.target.value === '' ? null : Number(e.target.value) }), style: inStyle })),
           ),
+          ...commonTrailingFields(key, item, { subscript: false }),
         );
+      }
 
       case 'tableFunctions': {
         const allVars = [...(model.stocks||[]), ...(model.flows||[]), ...(model.auxiliaries||[]), ...(model.constants||[])];
@@ -440,16 +531,21 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
     // Content (centred) — includes section header, filter, and cards
     React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } },
       React.createElement('div', { style: { width: '100%', maxWidth: '800px', display: 'flex', flexDirection: 'column' } },
-        // Section header — left-aligned title, right-aligned Add button
-        React.createElement('div', { style: { padding: t.space.md, borderBottom: `1px solid ${d.border}22`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
-          React.createElement('div', null,
-            React.createElement('div', { style: { fontSize: '18px', fontWeight: 700, color: d.text } }, TABS.find(t => t.key === activeTab)?.label || activeTab),
-            React.createElement('div', { style: { fontSize: '12px', color: d.textMuted, marginTop: '2px' } }, `${items.length} item${items.length !== 1 ? 's' : ''}`),
+        // Section header — left-aligned title, right-aligned Add button, plain-English explanation below
+        React.createElement('div', { style: { padding: t.space.md, borderBottom: `1px solid ${d.border}22` } },
+          React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
+            React.createElement('div', null,
+              React.createElement('div', { style: { fontSize: '18px', fontWeight: 700, color: d.text } }, TABS.find(t => t.key === activeTab)?.label || activeTab),
+              React.createElement('div', { style: { fontSize: '12px', color: d.textMuted, marginTop: '2px' } }, `${items.length} item${items.length !== 1 ? 's' : ''}`),
+            ),
+            React.createElement('button', {
+              onClick: () => handleAdd(activeTab),
+              style: { padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.sm },
+            }, `+ Add ${TAB_SINGULAR[activeTab]?.label || 'Item'}`),
           ),
-          React.createElement('button', {
-            onClick: () => handleAdd(activeTab),
-            style: { padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.sm },
-          }, `+ Add ${TABS.find(t => t.key === activeTab)?.label.slice(0, -1) || 'Item'}`),
+          TYPE_EXPLANATIONS[activeTab] && React.createElement('p', {
+            style: { margin: `${t.space.xs} 0 0`, fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.5, maxWidth: '640px' },
+          }, TYPE_EXPLANATIONS[activeTab]),
         ),
         // Filter + expand/collapse
         items.length > 1 && React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center', padding: t.space.sm } },
