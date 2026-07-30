@@ -4,6 +4,7 @@ import { buildNarrativePrompt, buildLoopAnalysisPrompt, buildSensitivityPrompt, 
 import { detectLoops } from '../../engine/loops.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import Markdown from '../shared/Markdown.jsx';
 
 function Tab({ label, active, onClick, disabled, d }) {
   return (
@@ -24,11 +25,7 @@ function TextArea({ text, loading, error, d }) {
   if (loading) return <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>Generating analysis…</p>;
   if (error) return <p style={{ color: d.danger, fontSize: t.fontSize.sm }}>Analysis unavailable. Try again.</p>;
   if (!text) return null;
-  return (
-    <div style={{ fontSize: t.fontSize.sm, lineHeight: 1.7, color: d.text }}>
-      {text.split('\n').filter(Boolean).map((p, i) => <p key={i} style={{ margin: '0 0 8px' }}>{p}</p>)}
-    </div>
-  );
+  return <Markdown text={text} d={d} />;
 }
 
 export default function AIInsightsPanel({ model, result, sensitivityResults = null, allRunResults = [] }) {
@@ -162,7 +159,7 @@ export default function AIInsightsPanel({ model, result, sensitivityResults = nu
             {qaHistory.map((item, i) => (
               <div key={i} style={{ marginBottom: t.space.md }}>
                 <p style={{ fontWeight: t.fontWeight.medium, fontSize: t.fontSize.sm, color: d.accent }}>{item.q}</p>
-                <p style={{ fontSize: t.fontSize.sm, color: d.text, marginLeft: '12px', lineHeight: 1.6 }}>{item.a}</p>
+                <Markdown text={item.a} d={d} style={{ marginLeft: '12px' }} />
               </div>
             ))}
             <div style={{ display: 'flex', gap: t.space.sm }}>

@@ -242,6 +242,13 @@ function structureKey(model) {
     ...(model.tableFunctions|| []).map(tf => `tf:${tf.id}:${tf.name}`),
     ...(model.causalLinks   || []).map(l  => `l:${l.id}:${l.polarity}`),
     ...(model.annotations   || []).map(an => `an:${an.id}:${an.text}:${an.color}`),
+    // Ghost identity only (never x/y) — same convention as every other row
+    // above, which omits position too: dragging a ghost persists through
+    // onNodeDragStop straight into React Flow's own node state, and must not
+    // also retrigger this rebuild. But adding/removing a ghost entry changes
+    // neither an id/name/value already covered above, so without this the
+    // rebuild never fires and the canvas silently drifts from model.graph.ghosts.
+    ...(model.graph?.ghosts || []).map(g => `g:${g.id}:${g.variableId}`),
   ].join('|');
 }
 
