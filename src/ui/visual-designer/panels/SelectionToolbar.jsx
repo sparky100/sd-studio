@@ -15,9 +15,9 @@ function nodeBounds(node) {
 // React Flow, wired up in VisualDesigner via onSelectionChange). Portal-
 // rendered above the selection's bounding box, same fixed-position +
 // document.body pattern as ContextMenu.jsx. Only shown for 2+ selected
-// nodes — a single selected node already has Duplicate/Delete via the
-// node context menu and the Inspector panel.
-export default function SelectionToolbar({ selectedNodes, reactFlowInstance, onDuplicate, onDelete }) {
+// nodes — a single selected node already has Duplicate/Delete/Sector via
+// the node context menu and the Inspector panel.
+export default function SelectionToolbar({ selectedNodes, reactFlowInstance, sectors, onAssignSector, onDuplicate, onDelete }) {
   const { C: d } = useTheme();
   if (!reactFlowInstance || selectedNodes.length < 2) return null;
 
@@ -47,6 +47,26 @@ export default function SelectionToolbar({ selectedNodes, reactFlowInstance, onD
     >
       <span style={{ padding: '0 6px', fontSize: t.fontSize.xs, color: d.textMuted, whiteSpace: 'nowrap' }}>{selectedNodes.length} selected</span>
       <div style={{ width: '1px', height: '18px', background: d.border }} />
+      {sectors && sectors.length > 0 && (
+        <>
+          <select
+            defaultValue="__placeholder__"
+            onChange={e => {
+              const v = e.target.value;
+              if (v === '__placeholder__') return;
+              onAssignSector(v || null);
+              e.target.value = '__placeholder__'; // reset — this is a one-shot action, not a persistent selection
+            }}
+            title="Assign selected nodes to a sector" aria-label="Assign selected nodes to a sector"
+            style={{ ...btnStyle, padding: '5px 6px', border: `1px solid ${d.border}`, background: d.surfaceAlt, cursor: 'pointer' }}
+          >
+            <option value="__placeholder__" disabled>Set sector…</option>
+            <option value="">(none)</option>
+            {sectors.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+          <div style={{ width: '1px', height: '18px', background: d.border }} />
+        </>
+      )}
       <button style={btnStyle} onClick={onDuplicate} title="Duplicate selected nodes" aria-label="Duplicate selected nodes">⧉ Duplicate</button>
       <button style={{ ...btnStyle, color: d.danger }} onClick={onDelete} title="Delete selected nodes" aria-label="Delete selected nodes">🗑 Delete</button>
     </div>,
