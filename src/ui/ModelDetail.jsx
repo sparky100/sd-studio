@@ -19,13 +19,13 @@ import { useTheme } from './shared/ThemeContext.jsx';
 // Bordered pill-style tab, matching DES Studio's tab treatment (as opposed
 // to this app's older underline-tab style, still used for the Define/Draw/
 // Describe authoring sub-tabs one level down).
-function PillTab({ label, active, onClick, badge }) {
+function PillTab({ label, active, onClick, badge, isMobile }) {
   const { C: d } = useTheme();
   return React.createElement('button', {
     role: 'tab', 'aria-selected': active, onClick,
     style: {
       display: 'flex', alignItems: 'center', gap: '6px',
-      padding: '7px 16px', minHeight: '36px', boxSizing: 'border-box',
+      padding: isMobile ? '6px 10px' : '7px 16px', minHeight: '36px', boxSizing: 'border-box',
       border: `1px solid ${active ? d.accent : d.border}`, borderRadius: t.radius.full,
       background: active ? d.accent + '14' : 'none', cursor: 'pointer',
       fontSize: t.fontSize.sm, fontWeight: active ? t.fontWeight.semibold : t.fontWeight.normal,
@@ -267,24 +267,24 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
 
     // ── Row 3: pill-style view tabs ──────────────────────────────────────
     React.createElement('div', {
-      style: { display: 'flex', gap: t.space.sm, padding: `${t.space.sm} ${t.space.lg}`, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, flexShrink: 0, overflowX: 'auto' },
+      style: { display: 'flex', gap: isMobile ? t.space.xs : t.space.sm, padding: `${t.space.sm} ${t.space.lg}`, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, flexShrink: 0, overflowX: 'auto', WebkitOverflowScrolling: 'touch' },
     },
       ...TABS.map(tb => React.createElement(PillTab, {
-        key: tb.key, label: tb.label, badge: tb.badge,
+        key: tb.key, label: tb.label, badge: tb.badge, isMobile,
         active: activeView === tb.key, onClick: () => setActiveView(tb.key),
       })),
     ),
 
     // ── Authoring-mode sub-tabs (only in Design view) ──────────────────────
     activeView === 'model' && React.createElement('div', {
-      style: { display: 'flex', background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, paddingLeft: t.space.lg, flexShrink: 0 },
+      style: { display: 'flex', background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, paddingLeft: t.space.lg, flexShrink: 0, overflowX: 'auto', WebkitOverflowScrolling: 'touch' },
     },
       ...['visual', 'forms', 'ai', 'interview'].map(mode =>
         React.createElement('button', {
           key: mode, onClick: () => setAuthoringMode(mode),
           style: {
-            padding: '7px 16px', border: 'none', background: 'none', cursor: 'pointer',
-            fontSize: t.fontSize.sm,
+            padding: isMobile ? '7px 10px' : '7px 16px', border: 'none', background: 'none', cursor: 'pointer',
+            fontSize: t.fontSize.sm, whiteSpace: 'nowrap', flexShrink: 0,
             fontWeight: authoringMode === mode ? t.fontWeight.semibold : t.fontWeight.normal,
             color: authoringMode === mode ? d.accent : d.textMuted,
             borderBottom: authoringMode === mode ? `2px solid ${d.accent}` : '2px solid transparent',

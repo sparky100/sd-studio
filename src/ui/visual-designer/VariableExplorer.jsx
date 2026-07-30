@@ -21,7 +21,7 @@ function itemValue(item, kind, scrubValues) {
   return '';
 }
 
-export default function VariableExplorer({ model, visibleTypes, onToggleType, onSelect, onAdd, onDragStart, scrubValues, onAutoLayout, onClearFocus, hasAutoLayout, hasFocus, collapsed, onCollapsedChange }) {
+export default function VariableExplorer({ model, visibleTypes, onToggleType, onSelect, onAdd, onDragStart, scrubValues, onAutoLayout, onClearFocus, hasAutoLayout, hasFocus, collapsed, onCollapsedChange, isMobile }) {
   const { C: d } = useTheme();
   const [search, setSearch] = useState('');
 
@@ -50,7 +50,14 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
   return (
     <div
       style={{
-        position: 'absolute', left: '12px', top: '12px', zIndex: 10, width: '220px', maxHeight: 'calc(100% - 24px)',
+        // width: min(...) keeps this from ever exceeding ~4/5 of a
+        // phone-width canvas — on desktop 220px is always the smaller side
+        // of the min(), so it's a no-op there. maxHeight only tightens to a
+        // viewport-relative cap on phones (mirrors InspectorPanel's mobile
+        // bottom-sheet cap below) — leaving it at calc(100% - 24px) on
+        // desktop/tablet so a long variable list keeps its current room.
+        position: 'absolute', left: '12px', top: '12px', zIndex: 10, width: 'min(220px, 78vw)',
+        maxHeight: isMobile ? '60vh' : 'calc(100% - 24px)',
         background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
         boxShadow: t.shadow.md, display: 'flex', flexDirection: 'column',
       }}

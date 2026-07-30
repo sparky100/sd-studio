@@ -63,7 +63,11 @@ export default function EvidenceCoveragePanel({ model, onSelect, offsetTop }) {
   const statusColor = status => status === 'unbacked' ? d.danger : status === 'evidenced' ? d.success : d.warning;
 
   return (
-    <div style={{ position: 'absolute', top: offsetTop, right: '12px', zIndex: 10, maxWidth: open ? '280px' : undefined }}>
+    // maxWidth caps the expanded dropdown to ~4/5 of a phone-width canvas —
+    // on desktop 280px is always the smaller side of the min(), so it's a
+    // no-op there. `open` already defaults to false, so this panel starts
+    // collapsed to just the "Coverage" pill on every viewport.
+    <div style={{ position: 'absolute', top: offsetTop, right: '12px', zIndex: 10, maxWidth: open ? 'min(280px, 82vw)' : undefined }}>
       <button
         onClick={() => setOpen(o => !o)}
         title="Evidence & assumption coverage"

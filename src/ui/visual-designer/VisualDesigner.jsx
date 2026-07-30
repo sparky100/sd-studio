@@ -1,5 +1,6 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { ReactFlow, Background, Controls, MiniMap, MarkerType, useNodesState, useEdgesState } from '@xyflow/react';
+import './reactFlowMobile.css';
 import StockNode from './nodes/StockNode.jsx';
 import FlowNode from './nodes/FlowNode.jsx';
 import AuxiliaryNode from './nodes/AuxiliaryNode.jsx';
@@ -294,8 +295,17 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const wrapperRef = useRef(null);
   // Lifted out of VariableExplorer (rather than local state there) so the
   // node palette below can track its right edge and never end up floating
-  // in an orphaned gap when the explorer is collapsed.
-  const [explorerCollapsed, setExplorerCollapsed] = useState(false);
+  // in an orphaned gap when the explorer is collapsed. Defaults collapsed on
+  // phones (evaluated once at mount, not re-run on resize) so the canvas is
+  // visible-first instead of a 220px panel eating most of the width.
+  const [explorerCollapsed, setExplorerCollapsed] = useState(isMobile);
+  // Same "start collapsed on phones" treatment for the top-right floating
+  // loops/sector-filter overlays — on a 360-412px canvas both expanded at
+  // once left almost no diagram visible. EvidenceCoveragePanel needs no
+  // equivalent here — it already manages its own collapsed-by-default
+  // "Coverage" pill internally.
+  const [loopsPanelCollapsed, setLoopsPanelCollapsed] = useState(isMobile);
+  const [sectorPanelCollapsed, setSectorPanelCollapsed] = useState(isMobile);
   // Inspector: a persistent collapsible sidebar on tablet/desktop, but a
   // fixed bottom sheet on phones (a 280px sidebar would eat most of a
   // phone-width screen) that opens automatically on node selection instead.
@@ -754,6 +764,22 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // edge either way instead of assuming it's always expanded.
   const paletteLeft = explorerCollapsed ? '68px' : '244px';
 
+  // Manual stacking math for the top-right floating overlays (loops panel,
+  // sector filter) — each reserves either a collapsed toggle button's height
+  // or its full expanded height (a rough estimate, not a measured one) plus
+  // the 12px gap to whatever comes next. EvidenceCoveragePanel is always the
+  // last one stacked (via offsetTop below) and doesn't need its own entry
+  // here — it renders as a small "Coverage" pill by default regardless of
+  // viewport. Expanded headers now include a 32px-min-height collapse button
+  // (see LoopsPanel/SectorFilterPanel's own "✕" button), so the base
+  // estimates below are ~16px taller than they'd be for a plain text-only
+  // header row.
+  const loopsPanelPresent = allLoops.length > 0 || causalLinkCount > 0;
+  const loopsPanelReserved = !loopsPanelPresent ? 0 : loopsPanelCollapsed ? 56 : 168;
+  const sectorPanelPresent = sectors.length > 0;
+  const sectorPanelReserved = !sectorPanelPresent ? 0
+    : sectorPanelCollapsed ? 56 : 56 + sectors.length * 26 + (activeSectorId ? 34 : 0);
+
   return (
     <div style={{ display: 'flex', height: '100%', minHeight: '500px', background: d.bg }}>
 
@@ -772,6 +798,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             hasAutoLayout={nodes.length > 1}
             hasFocus={!!focusNodeId}
             collapsed={explorerCollapsed} onCollapsedChange={setExplorerCollapsed}
+            isMobile={isMobile}
           />
         )}
 
@@ -795,6 +822,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             onHoverLoop={setHoveredLoopId}
             onSelectLoop={stableId => { setSelectedId(stableId); setSelectedType('feedbackLoop'); }}
             selectedLoopId={selectedType === 'feedbackLoop' ? selectedId : null}
+            collapsed={loopsPanelCollapsed} onCollapsedChange={setLoopsPanelCollapsed}
           />
         )}
 
@@ -802,7 +830,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         {!readOnly && (
           <SectorFilterPanel
             sectors={sectors} activeSectorId={activeSectorId} onSelectSector={setActiveSectorId}
-            offsetTop={(allLoops.length > 0 || causalLinkCount > 0) ? '162px' : '12px'}
+            offsetTop={`${12 + loopsPanelReserved}px`}
+            collapsed={sectorPanelCollapsed} onCollapsedChange={setSectorPanelCollapsed}
           />
         )}
 
@@ -813,11 +842,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           <EvidenceCoveragePanel
             model={model}
             onSelect={(id, kind) => { setSelectedId(id); setSelectedType(kind); }}
-            offsetTop={
-              (allLoops.length > 0 || causalLinkCount > 0)
-                ? (sectors.length > 0 ? '212px' : '162px')
-                : (sectors.length > 0 ? '62px' : '12px')
-            }
+            offsetTop={`${12 + loopsPanelReserved + sectorPanelReserved}px`}
           />
         )}
 
