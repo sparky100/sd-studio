@@ -9,23 +9,27 @@
 // (the ExtractedState shape below is shared), so every strategy module
 // re-exports the defaults here rather than reimplementing them.
 //
-// Each turn is one LLM call (not the four separate methods a technique-
-// agnostic pseudocode interface might suggest) — see the response format
-// documented in sharedInstructions.js — whose JSON response carries an
-// "extractedDelta" (new/changed elements only, merged client-side via
-// mergeExtractedStateDelta) plus the next question.
+// Evidence/assumption tracking uses a generic polymorphic "backingLinks"
+// array — {id, recordType: 'evidence'|'assumption', recordId, targetType,
+// targetId} — connecting evidence/assumption content records to any target
+// element (stock/flow/variable/causal_link/reference_mode/feedback_loop),
+// rather than embedding evidenceIds/assumptionIds on each target type. One
+// record can back multiple targets via multiple backing-link rows. (Named
+// "backingLinks" rather than "annotations" — that name is already taken by
+// the unrelated sticky-note canvas feature, model.annotations.)
 
 /**
  * @typedef {Object} ExtractedState
  * @property {Array<{id: string, name: string, type: 'exogenous'|'auxiliary'}>} variables
  *   Pre-formalization candidates. Promoted on extractModel(): 'auxiliary' → a
- *   real auxiliaries entry, 'exogenous' → a constants entry (see ADR-017).
+ *   real auxiliaries entry, 'exogenous' → a constants entry.
  * @property {Array<{id: string, name: string}>} stocks
  * @property {Array<{id: string, name: string, sourceId: ?string, destId: ?string}>} flows
- * @property {Array<{id: string, fromId: string, toId: string, polarity: '+'|'-', delay?: 'none'|'short'|'long', confidence?: number, evidenceIds?: string[], assumptionIds?: string[]}>} causalLinks
- * @property {Array<{id: string, variableId: ?string, description: string, trendSketch: string, evidenceIds?: string[], assumptionIds?: string[]}>} referenceModes
- * @property {Array<{id: string, type: 'data'|'literature'|'expert_judgment'|'anecdote', description: string, source: string, strength: number, dateCaptured: string}>} evidence
- * @property {Array<{id: string, text: string, contested: boolean, confidence: number, affects: string[]}>} assumptions
+ * @property {Array<{id: string, fromId: string, toId: string, polarity: '+'|'-', delay?: 'none'|'short'|'long', confidence?: number}>} causalLinks
+ * @property {Array<{id: string, variableId: ?string, description: string, trendSketch: string}>} referenceModes
+ * @property {Array<{id: string, type: 'data'|'literature'|'expert_judgment'|'anecdote', description: string, source: string, strength: number, dateCaptured: string, lastVerified?: string}>} evidence
+ * @property {Array<{id: string, text: string, contested: boolean, confidence: number}>} assumptions
+ * @property {Array<{id: string, recordType: 'evidence'|'assumption', recordId: string, targetType: string, targetId: string}>} backingLinks
  * @property {Array<{id: string, text: string}>} openQuestions
  */
 
@@ -45,14 +49,14 @@ export const STRATEGY_IDS = Object.freeze({
 });
 
 const EXTRACTED_STATE_LIST_KEYS = [
-  'variables', 'stocks', 'flows', 'causalLinks',
-  'referenceModes', 'evidence', 'assumptions', 'openQuestions',
+  'variables', 'stocks', 'flows', 'causalLinks', 'referenceModes',
+  'evidence', 'assumptions', 'backingLinks', 'openQuestions',
 ];
 
 export function emptyExtractedState() {
   return {
-    variables: [], stocks: [], flows: [], causalLinks: [],
-    referenceModes: [], evidence: [], assumptions: [], openQuestions: [],
+    variables: [], stocks: [], flows: [], causalLinks: [], referenceModes: [],
+    evidence: [], assumptions: [], backingLinks: [], openQuestions: [],
   };
 }
 
@@ -78,9 +82,9 @@ export function mergeExtractedStateDelta(current, delta) {
 }
 
 // Convergence = the last 3 turns each contributed zero new/changed elements
-// — "diminishing new elements per turn, not a fixed question count," per
-// the proposal. Requires at least 3 turns of history so a session can't
-// converge before it's meaningfully started.
+// — "diminishing new elements per turn, not a fixed question count." Requires
+// at least 3 turns of history so a session can't converge before it's
+// meaningfully started.
 const CONVERGED_STREAK = 3;
 export function defaultIsConverged(sessionState) {
   const recent = sessionState?.recentDeltaSizes || [];
@@ -90,10 +94,11 @@ export function defaultIsConverged(sessionState) {
 
 // Maps accumulated ExtractedState onto the promotable subset of the live
 // Loop model schema. This produces a structural skeleton — stocks/flows
-// without equations, causal links with evidence/assumption backing — not a
-// simulate-ready model; equations still get written in Draw/Define/Describe
-// afterward, same as sketching a CLD before formalizing has always worked
-// in this app (see equationCausalLinks.js's own framing).
+// without equations, causal links with delay/confidence but no equations —
+// not a simulate-ready model; equations still get written in Draw/Define/
+// Describe afterward. backingLinks/evidence/assumptions pass through as-is
+// (their ids get remapped alongside everything else on promotion, see
+// remapDraftIds below).
 export function defaultExtractModel(sessionState) {
   const s = sessionState?.extractedState || emptyExtractedState();
 
@@ -119,8 +124,13 @@ export function defaultExtractModel(sessionState) {
     referenceModes: s.referenceModes || [],
     evidence: s.evidence || [],
     assumptions: s.assumptions || [],
+    backingLinks: s.backingLinks || [],
     openQuestions: s.openQuestions || [],
   };
+}
+
+function freshId(prefix) {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
 // Promoting a draft (from extractModel) into an existing model is additive
@@ -128,16 +138,15 @@ export function defaultExtractModel(sessionState) {
 // since Interview is a separate authoring tab and shouldn't blow away
 // whatever's already drawn. But the draft's ids came from the interview
 // session's own id space, generated independently of the live model's, so a
-// raw concatenation risks silent id collisions (nothing in validateModel
-// checks for duplicate ids). This assigns every draft element a fresh id
-// and rewrites every cross-reference (sourceStockId/destStockId, causal
-// link fromId/toId, evidenceIds/assumptionIds, referenceMode.variableId,
-// assumption.affects) to match, so the draft is always safe to concatenate
-// onto a live model afterward.
-function freshId(prefix) {
-  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-}
-
+// raw concatenation risks silent id collisions. This assigns every draft
+// element a fresh id and rewrites every cross-reference to match, so the
+// draft is always safe to concatenate onto a live model afterward.
+//
+// Because evidence/assumption linking is generic (the backingLinks array),
+// this is simpler than it would be with type-specific embedded id fields:
+// one pass remapping backingLinks[].recordId/.targetId through the same
+// idMap used for everything else, rather than special-casing which target
+// types carry which id-list fields.
 export function remapDraftIds(draft) {
   const idMap = new Map();
   const remap = (kind, items) => items.map(item => {
@@ -146,7 +155,6 @@ export function remapDraftIds(draft) {
     return { ...item, id };
   });
   const via = id => (id == null ? id : (idMap.get(id) ?? id));
-  const viaList = ids => (ids || []).map(via);
 
   const stocks = remap('stock', draft.stocks || []);
   const auxiliaries = remap('aux', draft.auxiliaries || []);
@@ -162,14 +170,20 @@ export function remapDraftIds(draft) {
   }));
   const causalLinks = remap('cl', draft.causalLinks || []).map(l => ({
     ...l, fromId: via(l.fromId), toId: via(l.toId),
-    evidenceIds: viaList(l.evidenceIds), assumptionIds: viaList(l.assumptionIds),
   }));
-  for (const r of referenceModes) {
-    r.variableId = via(r.variableId);
-    r.evidenceIds = viaList(r.evidenceIds);
-    r.assumptionIds = viaList(r.assumptionIds);
-  }
-  for (const a of assumptions) a.affects = viaList(a.affects);
+  for (const r of referenceModes) r.variableId = via(r.variableId);
 
-  return { stocks, flows, auxiliaries, constants, causalLinks, referenceModes, evidence, assumptions, openQuestions };
+  // backingLinks remapped last (references everything above). A
+  // feedback_loop target's id is content-derived from causal-link ids
+  // (loops.js's stableId), not itself a "draft id" — the interview never
+  // produces one of these (conversational capture is scoped to causal
+  // links and reference modes only), but pass it through unresolved
+  // defensively rather than assume it can never appear.
+  const backingLinks = remap('bl', draft.backingLinks || []).map(a => ({
+    ...a,
+    recordId: via(a.recordId),
+    targetId: a.targetType === 'feedback_loop' ? a.targetId : via(a.targetId),
+  }));
+
+  return { stocks, flows, auxiliaries, constants, causalLinks, referenceModes, evidence, assumptions, backingLinks, openQuestions };
 }

@@ -17,8 +17,8 @@ import VariableExplorer from './VariableExplorer.jsx';
 import NodePalette, { paletteItems, patternItems } from './panels/NodePalette.jsx';
 import { PATTERN_CATALOG } from './patterns.js';
 import LoopsPanel from './panels/LoopsPanel.jsx';
-import EvidenceCoveragePanel from './panels/EvidenceCoveragePanel.jsx';
 import SectorFilterPanel from './panels/SectorFilterPanel.jsx';
+import EvidenceCoveragePanel from './panels/EvidenceCoveragePanel.jsx';
 import SelectionToolbar from './panels/SelectionToolbar.jsx';
 import AlignmentGuidesOverlay from './panels/AlignmentGuidesOverlay.jsx';
 import { computeAlignmentGuides } from './alignmentGuides.js';
@@ -84,10 +84,8 @@ export function buildGraphFromModel(model) {
   (model.tableFunctions || []).forEach((tf, i) => nodes.push({ id: tf.id, type: 'tableFunction', position: gn[tf.id] || autoPosition('tableFunction', i), data: { ...tf } }));
   (model.annotations    || []).forEach((an, i) => nodes.push({ id: an.id, type: 'annotation',    position: gn[an.id] || autoPosition('annotation',   i), data: { ...an } }));
 
-  (model.causalLinks || []).forEach(l => edges.push({
-    id: l.id, source: l.fromId, target: l.toId, type: 'causalLink', reconnectable: true,
-    data: { polarity: l.polarity, onTogglePolarity: null, unbacked: (l.evidenceIds || []).length === 0 && (l.assumptionIds || []).length === 0 },
-  }));
+  const backedCausalLinkIds = new Set((model.backingLinks || []).filter(bl => bl.targetType === 'causal_link').map(bl => bl.targetId));
+  (model.causalLinks || []).forEach(l => edges.push({ id: l.id, source: l.fromId, target: l.toId, type: 'causalLink', reconnectable: true, data: { polarity: l.polarity, onTogglePolarity: null, unbacked: !backedCausalLinkIds.has(l.id) } }));
 
   // Ghost/shadow variables — extra placements of an already-built
   // auxiliary/constant/table-function node, additive over the loops above.
@@ -280,7 +278,6 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const [selectedId,   setSelectedId]   = useState(null);
   const [selectedType, setSelectedType] = useState(null);
   const [hoveredLoopId, setHoveredLoopId] = useState(null);
-  const [hoveredLinkId, setHoveredLinkId] = useState(null);
   const [activeSectorId, setActiveSectorId] = useState(null);
   const [rfInstance, setRfInstance] = useState(null);
   const [paneMenu, setPaneMenu] = useState(null); // { x, y, flowPos }
@@ -303,12 +300,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // visible-first instead of a 220px panel eating most of the width.
   const [explorerCollapsed, setExplorerCollapsed] = useState(isMobile);
   // Same "start collapsed on phones" treatment for the top-right floating
-  // overlay stack (loops/causal-links, sector filter, evidence coverage) —
-  // on a 360-412px canvas the three of them expanded at once left almost no
-  // diagram visible.
+  // loops/sector-filter overlays — on a 360-412px canvas both expanded at
+  // once left almost no diagram visible. EvidenceCoveragePanel needs no
+  // equivalent here — it already manages its own collapsed-by-default
+  // "Coverage" pill internally.
   const [loopsPanelCollapsed, setLoopsPanelCollapsed] = useState(isMobile);
   const [sectorPanelCollapsed, setSectorPanelCollapsed] = useState(isMobile);
-  const [evidencePanelCollapsed, setEvidencePanelCollapsed] = useState(isMobile);
   // Inspector: a persistent collapsible sidebar on tablet/desktop, but a
   // fixed bottom sheet on phones (a 280px sidebar would eat most of a
   // phone-width screen) that opens automatically on node selection instead.
@@ -539,10 +536,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
 
   // Opens the click-the-edge popover (CausalLinkEditPopover) — reuses the
   // same togglePolarity/deleteCausalLink logic as the polarity badge and
-  // the node/pane context menu, just from a third entry point. Also selects
-  // the link for the Inspector (evidence/assumption details, delay,
-  // confidence) — the popover stays for the quick polarity/delete actions,
-  // the Inspector is for the richer editing.
+  // the node/pane context menu, just from a third entry point.
   function openEdgeEditor(edgeId, clientX, clientY) {
     setPaneMenu(null);
     setNodeMenu(null);
@@ -727,10 +721,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     .filter(e => !focusNodeId || focusNeighbors?.has(e.source) && focusNeighbors?.has(e.target))
     .filter(e => focusNodeId || (visibleNodeIds.has(e.source) && visibleNodeIds.has(e.target)))
     .map(e => e.type === 'causalLink'
-      ? {
-          ...e, data: { ...e.data, onTogglePolarity: togglePolarity, onOpenEditor: readOnly ? null : openEdgeEditor },
-          ...(e.id === hoveredLinkId ? { style: { stroke: d.accent, strokeWidth: 3 } } : {}),
-        }
+      ? { ...e, data: { ...e.data, onTogglePolarity: togglePolarity, onOpenEditor: readOnly ? null : openEdgeEditor } }
       : e);
 
   // Attaches each pipe edge's animated-dot parameters (PipeFlowEdge reads
@@ -755,7 +746,11 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         ...n,
         data: n.type === 'annotation'
           ? { ...n.data, onTextChange: text => updateAnnotation(n.id, { text }), onColorChange: color => updateAnnotation(n.id, { color }) }
-          : { ...n.data, onRename: name => renameNode(realId, n.type, name), scrubValue: scrubValues[realId], scrubHistory: scrubHistory[realId] || [], scrubMin: globalRange[realId]?.min, scrubMax: globalRange[realId]?.max, readOnly },
+          : {
+              ...n.data, onRename: name => renameNode(realId, n.type, name), scrubValue: scrubValues[realId], scrubHistory: scrubHistory[realId] || [], scrubMin: globalRange[realId]?.min, scrubMax: globalRange[realId]?.max, readOnly,
+              referenceMode: (model.referenceModes || []).find(rm => rm.variableId === realId) || null,
+              onSelectReferenceMode: rmId => { setSelectedId(rmId); setSelectedType('referenceMode'); },
+            },
         style: {
           ...(focusNodeId && !focusNeighbors?.has(n.id) ? { opacity: 0.08, pointerEvents: 'none' } : {}),
           ...(hilited.has(n.id) ? { filter: 'brightness(0.7)' } : {}),
@@ -770,13 +765,15 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const paletteLeft = explorerCollapsed ? '68px' : '244px';
 
   // Manual stacking math for the top-right floating overlays (loops panel,
-  // sector filter, evidence coverage) — each reserves either a collapsed
-  // toggle button's height or its full expanded height (a rough estimate,
-  // not a measured one, same tradeoff the original single-tier version of
-  // this math made) plus the 12px gap to whatever comes next. Expanded
-  // headers now include a 32px-min-height collapse button (see LoopsPanel /
-  // SectorFilterPanel's own "✕" button), so the base estimates below are
-  // ~16px taller than they'd be for a plain text-only header row.
+  // sector filter) — each reserves either a collapsed toggle button's height
+  // or its full expanded height (a rough estimate, not a measured one) plus
+  // the 12px gap to whatever comes next. EvidenceCoveragePanel is always the
+  // last one stacked (via offsetTop below) and doesn't need its own entry
+  // here — it renders as a small "Coverage" pill by default regardless of
+  // viewport. Expanded headers now include a 32px-min-height collapse button
+  // (see LoopsPanel/SectorFilterPanel's own "✕" button), so the base
+  // estimates below are ~16px taller than they'd be for a plain text-only
+  // header row.
   const loopsPanelPresent = allLoops.length > 0 || causalLinkCount > 0;
   const loopsPanelReserved = !loopsPanelPresent ? 0 : loopsPanelCollapsed ? 56 : 168;
   const sectorPanelPresent = sectors.length > 0;
@@ -823,6 +820,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             allLoops={allLoops} causalLinkCount={causalLinkCount}
             showCausalLinks={showCausalLinks} onToggleShowCausalLinks={setShowCausalLinks}
             onHoverLoop={setHoveredLoopId}
+            onSelectLoop={stableId => { setSelectedId(stableId); setSelectedType('feedbackLoop'); }}
+            selectedLoopId={selectedType === 'feedbackLoop' ? selectedId : null}
             collapsed={loopsPanelCollapsed} onCollapsedChange={setLoopsPanelCollapsed}
           />
         )}
@@ -836,16 +835,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           />
         )}
 
-        {/* Floating evidence-coverage summary — hidden in read-only mode.
-            Stacked below LoopsPanel/SectorFilterPanel using the same
-            fixed-pixel-estimate approach SectorFilterPanel's own offsetTop
-            already uses, rather than measuring actual rendered height. */}
+        {/* Floating evidence/assumption coverage audit — hidden in read-only
+            mode. Stacks below LoopsPanel/SectorFilterPanel (same fixed-offset
+            approximation those two already use). */}
         {!readOnly && (
           <EvidenceCoveragePanel
-            causalLinks={model.causalLinks || []} model={model}
-            hoveredLinkId={hoveredLinkId} onHoverLink={setHoveredLinkId}
+            model={model}
+            onSelect={(id, kind) => { setSelectedId(id); setSelectedType(kind); }}
             offsetTop={`${12 + loopsPanelReserved + sectorPanelReserved}px`}
-            collapsed={evidencePanelCollapsed} onCollapsedChange={setEvidencePanelCollapsed}
           />
         )}
 

@@ -122,4 +122,44 @@ describe('detectLoops', () => {
     expect(reinforcing[0].linkIds).toContain('cl1');
     expect(reinforcing[0].linkIds).toContain('__pipe__f1__out');
   });
+
+  test('stableId is deterministic regardless of link declaration order', () => {
+    const a = model([
+      { id: 'c1', fromId: 'a', toId: 'b', polarity: '+' },
+      { id: 'c2', fromId: 'b', toId: 'a', polarity: '+' },
+    ], [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }]);
+    const b = model([
+      { id: 'c2', fromId: 'b', toId: 'a', polarity: '+' },
+      { id: 'c1', fromId: 'a', toId: 'b', polarity: '+' },
+    ], [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }]);
+    expect(detectLoops(a).reinforcing[0].stableId).toBe(detectLoops(b).reinforcing[0].stableId);
+  });
+
+  test('stableId changes if the loop\'s own link membership changes', () => {
+    const before = model([
+      { id: 'c1', fromId: 'a', toId: 'b', polarity: '+' },
+      { id: 'c2', fromId: 'b', toId: 'a', polarity: '+' },
+    ], [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }]);
+    const after = model([
+      { id: 'c1', fromId: 'a', toId: 'b', polarity: '+' },
+      { id: 'c3', fromId: 'b', toId: 'a', polarity: '+' },
+    ], [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }]);
+    expect(detectLoops(before).reinforcing[0].stableId).not.toBe(detectLoops(after).reinforcing[0].stableId);
+  });
+
+  test('stableId is unaffected by an unrelated loop elsewhere in the model', () => {
+    const withoutExtra = model([
+      { id: 'c1', fromId: 'a', toId: 'b', polarity: '+' },
+      { id: 'c2', fromId: 'b', toId: 'a', polarity: '+' },
+    ], [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }]);
+    const withExtra = model([
+      { id: 'c1', fromId: 'a', toId: 'b', polarity: '+' },
+      { id: 'c2', fromId: 'b', toId: 'a', polarity: '+' },
+      { id: 'c3', fromId: 'x', toId: 'y', polarity: '+' },
+      { id: 'c4', fromId: 'y', toId: 'x', polarity: '+' },
+    ], [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'x', name: 'X' }, { id: 'y', name: 'Y' }]);
+    const original = detectLoops(withoutExtra).reinforcing[0];
+    const stillThere = detectLoops(withExtra).reinforcing.find(l => l.stableId === original.stableId);
+    expect(stillThere).toBeDefined();
+  });
 });

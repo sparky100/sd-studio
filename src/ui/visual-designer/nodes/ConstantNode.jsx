@@ -1,5 +1,6 @@
 import { Handle, Position } from '@xyflow/react';
 import EditableLabel from './EditableLabel.jsx';
+import ReferenceModeBadge from './ReferenceModeBadge.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 
 export default function ConstantNode({ data, selected }) {
@@ -23,6 +24,7 @@ export default function ConstantNode({ data, selected }) {
         transition: 'border-color 0.15s, box-shadow 0.15s',
       }}
     >
+      <ReferenceModeBadge referenceMode={data.referenceMode} onSelect={data.onSelectReferenceMode} />
       {data.isGhost && (
         <div
           title="Ghost variable — shares its value with the primary instance"

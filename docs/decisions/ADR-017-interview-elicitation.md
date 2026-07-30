@@ -1,101 +1,165 @@
-# ADR-017: AI-led interview elicitation system
+# ADR-017: AI-Led Interview Elicitation and Generic Backing-Link Evidence Model
 
 **Status:** Accepted
-**Date:** 2026-07-29
+**Date:** 2026-07-30
 
 ## Context
 
-Describe mode (`AIDesigner.jsx` + `buildAIDesignerPrompt`) is a single
-one-shot technique: describe what you want, get a full model back, accept
-or reject. It has no notion of *why* a causal link or reference-mode trend
-is believed to be true — no evidence, no assumptions, no provenance.
+Building a System Dynamics model from scratch — deciding which stocks and
+flows exist, how they're connected, what drives each causal link — is the
+hardest part of the tool for a non-expert to do unassisted. An AI-led
+"interview" mode, where the LLM asks one grounded question per turn and
+accumulates a structural draft the user can promote into the live model, is
+a natural complement to Draw/Define/Describe: those three assume the user
+already knows the structure they want; Interview is for when they don't yet.
 
-This ADR adds a different, larger capability: a structured elicitation
-**interview** that walks a domain expert through building a model via one
-of several named SD facilitation techniques (reference-mode-first,
-GMB-style causal mapping, iceberg/structural), captures evidence and
-assumptions behind each asserted causal link and reference mode, and makes
-that provenance visible on the canvas. It is additive to Describe mode, not
-a replacement, and persists as a resumable session.
+A first version of this shipped with evidence/assumption tracking scoped
+narrowly: `evidenceIds`/`assumptionIds` arrays embedded directly on
+`causalLinks` and `referenceModes` only — the two element types the
+interview actually asks "how do you know?" about. Design review surfaced
+two problems with that shape. First, it doesn't generalize: a stock, flow,
+variable, or feedback loop can just as legitimately need "here's why we
+believe this" attached to it via the canvas Inspector, and a type-specific
+embedded-array field would have to be re-invented for each. Second, it
+can't express one piece of evidence backing multiple targets without
+duplicating the evidence content itself.
+
+That version was reverted (only the interview-system commit — an unrelated
+same-PR fix renaming a Describe-mode field to `parameterGuesses` and adding
+clarifying-question support stayed in place) and rebuilt on the generic
+model below. The `sd_interview_sessions` migration from the reverted
+version had never been applied anywhere, so no backfill was needed — this
+was a clean redesign, not a live migration.
 
 ## Decision
 
-**Live model schema gets four new optional top-level arrays** (`evidence`,
-`assumptions`, `referenceModes`, `openQuestions`) and four new optional
-fields on `causalLinks` entries (`delay`, `confidence`, `evidenceIds`,
-`assumptionIds`). All additive — `validateModel` destructures every new
-array with a `[]` default, so a model that predates this feature validates
-identically to before.
+**A single generic `backingLinks` join array, not type-specific embedded id
+fields.**
+```
+evidence:     [{id, type, description, source, strength, dateCaptured, lastVerified}]
+assumptions:  [{id, text, contested, confidence}]
+backingLinks: [{id, recordType: 'evidence'|'assumption', recordId, targetType, targetId}]
+backingLinkSettings: { staleEvidenceMonths: 12 }   // per-model, defaults to 12 if absent
+```
+`targetType` is one of `stock`, `flow`, `variable` (auxiliaries and
+constants share this one target type), `causal_link`, `reference_mode`, or
+`feedback_loop`. Evidence/assumption *content* lives once, in
+`model.evidence`/`model.assumptions`; a `backingLinks` row is purely a
+connector. One evidence record can back several targets via several
+`backingLinks` rows without duplicating its content — editing the record
+from any Inspector updates it everywhere it's attached, and the Inspector
+surfaces "also backs N other elements" so that sharedness is visible rather
+than hidden. Detaching the last backing link from a record leaves it as a
+persisting orphan, not cascade-deleted — a validator check (W14) flags
+orphaned records rather than silently losing them.
 
-**`feedback_loops` is not persisted.** It's fully derivable from
-`causalLinks` via `detectLoops()` (`src/engine/loops.js`), already
-live-recomputed via `useMemo` in `VisualDesigner.jsx`. Storing a snapshot
-would drift the moment a link changes. `detectLoops` is extended to also
-return `linkIds` per loop (previously only `nodeIds`), which the new
-validation checks and canvas highlighting both need.
+**Named `backingLinks`, not `annotations`.** The obvious name for this
+generic join concept was "annotations," but `model.annotations` was
+already taken — a shipped, documented feature (ADR-008) for freeform
+sticky-note nodes on the canvas, unrelated in every respect (shape, intent,
+UI surface) to evidence/assumption tracking. Reusing the name would have
+made the two features collide in the same array (e.g. `buildGraphFromModel`
+would try to render every backing-link row as a sticky note). `backingLinks`
+was chosen instead — it also matches vocabulary already used elsewhere in
+the codebase (`linkBacking()`, "unbacked" causal links).
 
-**The proposal's `variables` (type: exogenous|auxiliary) live only in an
-interview session's draft state, never on the live model schema.** They're
-pre-formalization candidates; on promotion, an `auxiliary`-typed variable
-becomes a real `auxiliaries` entry once it has an equation, and an
-`exogenous` one becomes a `constants` entry. A third, overlapping
-"variables" concept alongside existing `auxiliaries`/`constants` would be a
-lasting ambiguity in the live schema for no benefit once an interview ends.
+**`causalLinks[].delay`/`.confidence` are untouched, direct fields — never
+evidence/assumption fields, out of scope for this model entirely.** `delay`
+is a structural property of the causal mechanism (how long a change takes
+to show up), unrelated to why anyone believes the link exists. `confidence`
+here is the model-builder's confidence that the link exists at all, with
+that polarity and delay — a different axis from evidence-backing strength,
+and deliberately not merged with it.
 
-**Interview sessions (`sd_interview_sessions`) are owner-only** — not
-shared with model collaborators via `sd_is_collaborator`, unlike every
-other model-scoped table. A half-finished interview transcript is a
-different sharing question than a finished model; defaulting private is
-the safer call. Extending this later (via the same
-`sd_is_collaborator(model_id, role)` function used elsewhere) is a small,
-additive follow-up if wanted.
+**Feedback loops get a separate stable id for backing-link targeting,
+decoupled from their discovery-order display label.** Loops are computed
+live by `detectLoops()` (`src/engine/loops.js`), never stored — the
+existing `id`/`label` (`R1`, `B2`) is assigned in DFS discovery order and
+can shift if unrelated links are added elsewhere in the model, which would
+silently reattach an old backing link to a structurally different loop.
+`stableId` is content-derived instead: `linkIds` (the causal-link ids
+making up the loop, including synthetic `__pipe__`-prefixed ids for
+implicit stock-flow plumbing) sorted and joined. It only changes when the
+loop's own membership changes — the correct time for an attached backing
+link to go stale rather than silently reattach elsewhere. `id`/`label`
+remain exactly as before for display; `stableId` is only for backing-link
+targeting.
 
-**No merge-patch persistence pattern.** Every JSONB write in this codebase
-today is a full-column overwrite (`updateModel`, `updateScenario`,
-`setPlatformConfig`). Rather than introduce a Postgres-side merge RPC (with
-its own EXECUTE-grant hardening burden, per the lesson in `004`/`005`),
-each interview turn does a plain client-side append-then-overwrite:
-`updateInterviewSession(id, { transcript, extracted_state })`, identical in
-shape to `updateModel`. Accepted trade-off: a read-then-write race if a
-session were ever edited from two tabs concurrently — acceptable since
-sessions are single-user, owner-only in v1.
+**Evidence staleness is a per-model configurable threshold, applies to
+evidence only.** `dateCaptured` (first recorded) and `lastVerified` (most
+recently re-confirmed) are distinct fields; the staleness check (W15) uses
+`lastVerified`, falling back to `dateCaptured`, against
+`backingLinkSettings.staleEvidenceMonths` (default 12). Assumptions are
+exempt — they're governed by their `contested` flag, not a date check,
+since "this hasn't been re-verified lately" isn't a meaningful thing to say
+about a stated assumption the way it is about a data source.
 
-**The strategy interface collapses `next_question` + `ingest_response`
-into one LLM call per turn.** Every existing LLM feature in this codebase
-(`buildAIDesignerPrompt`) is one prompt in, one structured JSON response
-out. Two separate round trips per turn would double latency/cost for no
-behavioral benefit. `is_converged` and `extract_model` stay as pure JS
-functions operating on accumulated session state — no LLM call for either.
+**Conversational "how do you know?" capture stays scoped to causal links
+and reference modes.** Those are the two element types the interview
+actually elicits through dialogue; stocks, flows, variables, and feedback
+loops are annotatable manually via the canvas Inspector's generic
+`BackingSection` once the model is live, never proactively probed
+mid-interview. This keeps the interview focused on structure-building
+rather than turning into an exhaustive evidence audit of every element.
 
-**Loop detection extends the existing `loops.js`** (DFS-per-node-restart
-with node-membership dedup) rather than a from-scratch rigorous
-cycle-enumeration rewrite (e.g. Johnson's algorithm). It's already shipped
-and tested (`tests/engine/loops.test.js`); a completeness rewrite is a
-separate, independently-risky project outside this feature's scope. Known
-limitation carried forward: two parallel edges between the same node pair
-collapse to one edge under the dedup, since dedup keys on node membership,
-not edge identity — a link that's the "duplicate" side of such a pair
-won't be counted toward loop-membership checks.
+**Reference modes surface as a badge on their target variable's own canvas
+node, not a separate list panel.** Consistent with the existing causal-link
+polarity badge's visual language — a small corner badge
+(`nodes/ReferenceModeBadge.jsx`) shown on whichever stock/flow/auxiliary/
+constant node a reference mode targets, clicking it opens that reference
+mode in the Inspector. This keeps reference-mode context spatially anchored
+to the variable it describes instead of requiring a separate lookup.
+
+**`EvidenceCoveragePanel` is one audit surface across every target type**,
+not a causal-link-only feature. It flattens every backable element (stocks,
+flows, variables, causal links, reference modes, feedback loops) into one
+list with two independent, combinable filters — target type and backing
+status (unbacked / evidenced / assumption-only) — so a question like
+"which reference modes are assumption-only" is a two-click filter
+combination rather than something requiring a new bespoke view.
+
+**Interview promotion (`remapDraftIds`) is simpler than a type-specific
+scheme would be.** Because `backingLinks` is the single connector for every
+relationship, promoting a draft into the live model only needs one generic
+pass remapping `backingLinks[].recordId`/`.targetId` through the same fresh-id
+map used for every other element, rather than special-casing which target
+types carry which embedded id-list fields (`l.evidenceIds`, `r.variableId`,
+`a.affects`, ...). A `feedback_loop` target's id is content-derived
+(`stableId`), not a "draft id" that needs remapping — the interview never
+actually produces one of these (conversational capture is scoped to causal
+links and reference modes only), but it's passed through unresolved
+defensively rather than assumed impossible.
 
 ## Consequences
 
 **Good:**
-- Zero migration required for existing models — every new array/field
-  defaults to empty/absent, and every existing `causalLinks` creation site
-  already spreads (`{...l}`) rather than reconstructing objects, so adding
-  fields required no changes to those call sites.
-- `detectLoops` stays the single source of truth for loop membership —
-  validation, canvas highlighting, and the AI-insights/report features that
-  already consume it all agree by construction.
-- No new persistence primitive to reason about beyond what already exists
-  in `src/db/models.js` — `sd_interview_sessions` CRUD is a thin wrapper in
-  the same style as every other table there.
+- One generic mechanism covers every element type instead of six
+  type-specific ones — adding a seventh annotatable element type later
+  needs no new field, just a new `targetType` value.
+- Shared evidence is representable without content duplication, and the
+  Inspector surfaces sharedness ("also backs N other elements") instead of
+  hiding it.
+- Orphaned records are visible (W14) instead of silently accumulating or
+  being destructively cascade-deleted on detach.
+- Loop identity is stable across recomputation as long as the loop's own
+  membership doesn't change, fixing a real correctness gap the original
+  discovery-order `id`/`label` had for this purpose.
+- `remapDraftIds` and the validator's referential-integrity check (W10)
+  are both simpler than a type-specific embedded-id-field scheme would
+  require.
 
 **Trade-offs:**
-- Interview sessions can't currently be handed off to a collaborator
-  mid-interview; only the owner can resume one. Revisit if that turns out
-  to matter in practice.
-- The dedup-by-node-membership limitation in `loops.js` means a rare
-  parallel-edge topology can undercount a link's loop membership for the
-  new W12/W13 validation checks — same limitation that already existed for
-  loop display before this feature, not a new gap introduced by it.
+- A generic `(targetType, targetId)` pair is less self-documenting at a
+  glance than a named field like `evidenceIds` — every reader has to know
+  the six valid `targetType` values rather than seeing them enumerated as
+  distinct fields. Considered acceptable given the alternative's
+  duplication cost.
+- Describe mode (`src/llm/prompts.js`) documents `referenceModes`,
+  `evidence`, `assumptions`, and `backingLinks` in its schema but doesn't
+  ask the LLM to actually populate or reconcile them — a full-model
+  edit request is instructed to leave them alone, and `AIDesigner.jsx`'s
+  `accept()` deterministically restores them from the pre-edit model if
+  the LLM's response omits them. This means Describe mode cannot itself
+  create evidence/assumption content or reference modes; that remains an
+  Interview/Inspector-only capability, which matches how those features
+  were scoped from the start.

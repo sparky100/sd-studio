@@ -43,6 +43,15 @@ describe('mergeExtractedStateDelta', () => {
     expect(deltaSize).toBe(0);
     expect(state.stocks).toHaveLength(1);
   });
+
+  test('backingLinks merge the same generic way as every other list', () => {
+    const first = mergeExtractedStateDelta(emptyExtractedState(), {
+      evidence: [{ id: 'ev1', type: 'data', description: 'sales report' }],
+      backingLinks: [{ id: 'bl1', recordType: 'evidence', recordId: 'ev1', targetType: 'causal_link', targetId: 'cl1' }],
+    }).state;
+    expect(first.backingLinks).toHaveLength(1);
+    expect(first.backingLinks[0].targetId).toBe('cl1');
+  });
 });
 
 describe('defaultIsConverged', () => {
@@ -78,7 +87,7 @@ describe('defaultExtractModel', () => {
     expect(model.constants[0].value).toBe(10000);
   });
 
-  test('carries stocks, flows, causalLinks, referenceModes, evidence, assumptions, openQuestions through', () => {
+  test('carries stocks, flows, causalLinks, referenceModes, evidence, assumptions, backingLinks, openQuestions through', () => {
     const sessionState = {
       extractedState: {
         ...emptyExtractedState(),
@@ -87,7 +96,8 @@ describe('defaultExtractModel', () => {
         causalLinks: [{ id: 'cl1', fromId: 's1', toId: 'f1', polarity: '+' }],
         referenceModes: [{ id: 'rm1', variableId: 's1', description: 'declining', trendSketch: 'down' }],
         evidence: [{ id: 'ev1', type: 'data', description: 'sales report' }],
-        assumptions: [{ id: 'as1', text: 'demand is steady', contested: false, confidence: 0.5, affects: ['cl1'] }],
+        assumptions: [{ id: 'as1', text: 'demand is steady', contested: false, confidence: 0.5 }],
+        backingLinks: [{ id: 'bl1', recordType: 'evidence', recordId: 'ev1', targetType: 'causal_link', targetId: 'cl1' }],
         openQuestions: [{ id: 'oq1', text: 'what drives seasonal demand?' }],
       },
     };
@@ -98,6 +108,7 @@ describe('defaultExtractModel', () => {
     expect(model.referenceModes).toEqual(sessionState.extractedState.referenceModes);
     expect(model.evidence).toEqual(sessionState.extractedState.evidence);
     expect(model.assumptions).toEqual(sessionState.extractedState.assumptions);
+    expect(model.backingLinks).toEqual(sessionState.extractedState.backingLinks);
     expect(model.openQuestions).toEqual(sessionState.extractedState.openQuestions);
   });
 });
@@ -110,11 +121,15 @@ describe('remapDraftIds', () => {
       auxiliaries: [{ id: 'a1', name: 'contact_rate' }],
       constants: [],
       causalLinks: [
-        { id: 'cl1', fromId: 'a1', toId: 'f1', polarity: '+', evidenceIds: ['ev1'], assumptionIds: [] },
+        { id: 'cl1', fromId: 'a1', toId: 'f1', polarity: '+' },
       ],
-      referenceModes: [{ id: 'rm1', variableId: 's1', description: 'declining', evidenceIds: [], assumptionIds: ['as1'] }],
+      referenceModes: [{ id: 'rm1', variableId: 's1', description: 'declining' }],
       evidence: [{ id: 'ev1', type: 'data', description: 'sales report' }],
-      assumptions: [{ id: 'as1', text: 'demand is steady', contested: false, confidence: 0.5, affects: ['cl1', 's1'] }],
+      assumptions: [{ id: 'as1', text: 'demand is steady', contested: false, confidence: 0.5 }],
+      backingLinks: [
+        { id: 'bl1', recordType: 'evidence', recordId: 'ev1', targetType: 'causal_link', targetId: 'cl1' },
+        { id: 'bl2', recordType: 'assumption', recordId: 'as1', targetType: 'reference_mode', targetId: 'rm1' },
+      ],
       openQuestions: [{ id: 'oq1', text: 'what drives seasonal demand?' }],
     };
   }
@@ -124,13 +139,13 @@ describe('remapDraftIds', () => {
     const originalIds = new Set([
       ...original.stocks, ...original.flows, ...original.auxiliaries, ...original.constants,
       ...original.causalLinks, ...original.referenceModes, ...original.evidence,
-      ...original.assumptions, ...original.openQuestions,
+      ...original.assumptions, ...original.backingLinks, ...original.openQuestions,
     ].map(x => x.id));
     const remapped = remapDraftIds(original);
     const remappedIds = [
       ...remapped.stocks, ...remapped.flows, ...remapped.auxiliaries, ...remapped.constants,
       ...remapped.causalLinks, ...remapped.referenceModes, ...remapped.evidence,
-      ...remapped.assumptions, ...remapped.openQuestions,
+      ...remapped.assumptions, ...remapped.backingLinks, ...remapped.openQuestions,
     ].map(x => x.id);
     expect(new Set(remappedIds).size).toBe(remappedIds.length); // no internal collisions
     for (const id of remappedIds) expect(originalIds.has(id)).toBe(false); // none reused
@@ -141,22 +156,36 @@ describe('remapDraftIds', () => {
     const newStockId = remapped.stocks[0].id;
     const newFlowId = remapped.flows[0].id;
     const newAuxId = remapped.auxiliaries[0].id;
-    const newLinkId = remapped.causalLinks[0].id;
     const newEvidenceId = remapped.evidence[0].id;
     const newAssumptionId = remapped.assumptions[0].id;
+    const newLinkId = remapped.causalLinks[0].id;
+    const newRefModeId = remapped.referenceModes[0].id;
 
     expect(remapped.flows[0].destStockId).toBe(newStockId);
     expect(remapped.causalLinks[0].fromId).toBe(newAuxId);
     expect(remapped.causalLinks[0].toId).toBe(newFlowId);
-    expect(remapped.causalLinks[0].evidenceIds).toEqual([newEvidenceId]);
     expect(remapped.referenceModes[0].variableId).toBe(newStockId);
-    expect(remapped.referenceModes[0].assumptionIds).toEqual([newAssumptionId]);
-    expect(remapped.assumptions[0].affects).toEqual([newLinkId, newStockId]);
+
+    const evidenceLink = remapped.backingLinks.find(a => a.recordType === 'evidence');
+    expect(evidenceLink.recordId).toBe(newEvidenceId);
+    expect(evidenceLink.targetId).toBe(newLinkId);
+
+    const assumptionLink = remapped.backingLinks.find(a => a.recordType === 'assumption');
+    expect(assumptionLink.recordId).toBe(newAssumptionId);
+    expect(assumptionLink.targetId).toBe(newRefModeId);
   });
 
   test('a null/absent reference stays null, not rewritten to undefined', () => {
     const remapped = remapDraftIds(draft());
     expect(remapped.flows[0].sourceStockId).toBeNull();
+  });
+
+  test('a feedback_loop backing-link target passes through unresolved (not a draft id)', () => {
+    const d = draft();
+    d.backingLinks.push({ id: 'bl3', recordType: 'assumption', recordId: 'as1', targetType: 'feedback_loop', targetId: 'cl1|cl2' });
+    const remapped = remapDraftIds(d);
+    const loopLink = remapped.backingLinks.find(a => a.targetType === 'feedback_loop');
+    expect(loopLink.targetId).toBe('cl1|cl2');
   });
 });
 
@@ -179,12 +208,13 @@ describe('strategy modules', () => {
     }
   });
 
-  test('buildTurnPrompt produces a non-empty prompt including the user answer and response format', () => {
+  test('buildTurnPrompt produces a non-empty prompt including the user answer and backingLink-shaped response format', () => {
     for (const s of strategies) {
       const prompt = s.buildTurnPrompt({ transcript: [], extractedState: emptyExtractedState(), recentDeltaSizes: [] }, 'Sales have been declining for two years.');
       expect(prompt).toContain('Sales have been declining for two years.');
       expect(prompt).toContain('extractedDelta');
-      expect(prompt).toContain('evidenceIds');
+      expect(prompt).toContain('recordType');
+      expect(prompt).toContain('targetType');
     }
   });
 
@@ -225,8 +255,6 @@ describe('controller', () => {
   });
 
   test('suggestSwitch returns null once the session has actually converged', () => {
-    // isConverged also looks at the last 3 deltas being 0 — same session
-    // state reads as "stuck" and "converged" simultaneously; converged wins.
     const suggestion = suggestSwitch({ recentDeltaSizes: [0, 0, 0, 0, 0] }, STRATEGY_IDS.REFERENCE_MODE_FIRST);
     expect(suggestion).toBeNull();
   });

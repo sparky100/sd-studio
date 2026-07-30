@@ -1,5 +1,6 @@
 import { Handle, Position } from '@xyflow/react';
 import EditableLabel from './EditableLabel.jsx';
+import ReferenceModeBadge from './ReferenceModeBadge.jsx';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 
@@ -22,6 +23,7 @@ export default function StockNode({ data, selected }) {
   return (
     <div
       style={{
+        position: 'relative',
         width: '140px', minHeight: '60px',
         borderRadius: '6px',
         border: `2px solid ${heatBorder ? heatBorder : (selected ? d.sdStock.border : d.sdStock.border + '60')}`,
@@ -33,6 +35,7 @@ export default function StockNode({ data, selected }) {
       }}
       title={data.initialEquation && data.initialEquation !== '0' ? `= ${data.initialEquation}` : undefined}
     >
+      <ReferenceModeBadge referenceMode={data.referenceMode} onSelect={data.onSelectReferenceMode} />
       <Handle type="target" position={Position.Left} id="left" style={hs} />
       <Handle type="target" position={Position.Top} id="top" style={hs} />
       <div style={{ fontSize: '9px', fontWeight: 'bold', letterSpacing: '0.08em', color: d.sdStock.text, textTransform: 'uppercase', marginBottom: '2px', opacity: 0.7 }}>STOCK</div>

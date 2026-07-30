@@ -24,6 +24,8 @@ export function validateModel(modelJson) {
     evidence = [],
     assumptions = [],
     referenceModes = [],
+    backingLinks = [],
+    backingLinkSettings = {},
     experimentDefaults = {},
     subscriptRanges = [],
   } = modelJson;
@@ -322,24 +324,77 @@ export function validateModel(modelJson) {
     }
   }
 
-  // ── W10: Evidence/assumption referential integrity ───────────────────────────
+  // ── W10, W12, W13: Backing-link-aware checks ──────────────────────────────────
+  // backingLinks is the single generic connector between evidence/assumption
+  // records and any target element (stock/flow/variable/causal_link/
+  // reference_mode/feedback_loop) — see docs/decisions/ADR-017. Loop
+  // membership comes from detectLoops (src/engine/loops.js), computed once
+  // here and reused by both the centrality and contested-assumption checks.
   {
+    const { reinforcing, balancing } = detectLoops(modelJson);
+    const allLoops = [...reinforcing, ...balancing];
+
+    // W10: every backing link's record and target must resolve to something real.
     const evidenceIdSet = new Set(evidence.map(e => e.id));
     const assumptionIdSet = new Set(assumptions.map(a => a.id));
-    for (const link of causalLinks) {
-      for (const eid of (link.evidenceIds || [])) {
-        if (!evidenceIdSet.has(eid)) warnings.push(`Causal link '${link.id}': references unknown evidence '${eid}'.`);
+    const targetIdSets = {
+      stock: new Set(stocks.map(s => s.id)),
+      flow: new Set(flows.map(f => f.id)),
+      variable: new Set([...auxiliaries, ...constants].map(v => v.id)),
+      causal_link: new Set(causalLinks.map(l => l.id)),
+      reference_mode: new Set(referenceModes.map(r => r.id)),
+      feedback_loop: new Set(allLoops.map(l => l.stableId)),
+    };
+    for (const bl of backingLinks) {
+      const recordIdSet = bl.recordType === 'evidence' ? evidenceIdSet : bl.recordType === 'assumption' ? assumptionIdSet : null;
+      if (!recordIdSet) {
+        warnings.push(`Backing link '${bl.id}': unknown recordType '${bl.recordType}'.`);
+      } else if (!recordIdSet.has(bl.recordId)) {
+        warnings.push(`Backing link '${bl.id}': references unknown ${bl.recordType} record '${bl.recordId}'.`);
       }
-      for (const aid of (link.assumptionIds || [])) {
-        if (!assumptionIdSet.has(aid)) warnings.push(`Causal link '${link.id}': references unknown assumption '${aid}'.`);
+      const targetIdSet = targetIdSets[bl.targetType];
+      if (!targetIdSet) {
+        warnings.push(`Backing link '${bl.id}': unknown targetType '${bl.targetType}'.`);
+      } else if (!targetIdSet.has(bl.targetId)) {
+        warnings.push(`Backing link '${bl.id}': targetId '${bl.targetId}' does not match any ${bl.targetType}.`);
       }
     }
-    for (const rm of referenceModes) {
-      for (const eid of (rm.evidenceIds || [])) {
-        if (!evidenceIdSet.has(eid)) warnings.push(`Reference mode '${rm.id}': references unknown evidence '${eid}'.`);
+
+    // W12: a causal link inside 2+ feedback loops with no backing link
+    // (evidence or assumption) backing it — these silently drive model
+    // behavior the most.
+    const loopCountByLinkId = {};
+    for (const loop of allLoops) {
+      for (const linkId of loop.linkIds) {
+        loopCountByLinkId[linkId] = (loopCountByLinkId[linkId] || 0) + 1;
       }
-      for (const aid of (rm.assumptionIds || [])) {
-        if (!assumptionIdSet.has(aid)) warnings.push(`Reference mode '${rm.id}': references unknown assumption '${aid}'.`);
+    }
+    const backedCausalLinkIds = new Set(backingLinks.filter(a => a.targetType === 'causal_link').map(a => a.targetId));
+    for (const link of causalLinks) {
+      const loopCount = loopCountByLinkId[link.id] || 0;
+      if (loopCount >= 2 && !backedCausalLinkIds.has(link.id)) {
+        warnings.push(`Causal link '${link.id}' (${link.fromId} → ${link.toId}): participates in ${loopCount} feedback loops but has no evidence or assumption backing it.`);
+      }
+    }
+
+    // W13: a contested assumption whose backed targets span 2+ distinct
+    // loops — either directly (targetType: feedback_loop) or via a causal
+    // link that belongs to those loops.
+    for (const assumption of assumptions) {
+      if (!assumption.contested) continue;
+      const myBackingLinks = backingLinks.filter(a => a.recordType === 'assumption' && a.recordId === assumption.id);
+      const touchedLoopStableIds = new Set();
+      for (const bl of myBackingLinks) {
+        if (bl.targetType === 'feedback_loop') {
+          touchedLoopStableIds.add(bl.targetId);
+        } else if (bl.targetType === 'causal_link') {
+          for (const loop of allLoops) {
+            if (loop.linkIds.includes(bl.targetId)) touchedLoopStableIds.add(loop.stableId);
+          }
+        }
+      }
+      if (touchedLoopStableIds.size >= 2) {
+        warnings.push(`Assumption '${assumption.id}' is contested and affects ${touchedLoopStableIds.size} different feedback loops — disagreement here has outsized downstream effect.`);
       }
     }
   }
@@ -354,41 +409,31 @@ export function validateModel(modelJson) {
     }
   }
 
-  // ── W12 & W13: Loop-aware evidence gaps ───────────────────────────────────────
-  // Uses detectLoops (src/engine/loops.js) rather than tracking loop
-  // membership here — feedback loops are a derived property of causalLinks,
-  // not something this validator computes independently.
+  // ── W14: Orphaned evidence/assumption record (backs nothing) ─────────────────
   {
-    const { reinforcing, balancing } = detectLoops(modelJson);
-    const allLoops = [...reinforcing, ...balancing];
-
-    // W12: a causal link inside 2+ feedback loops with no evidence and no
-    // assumptions — these silently drive model behavior the most.
-    const loopCountByLinkId = {};
-    for (const loop of allLoops) {
-      for (const linkId of loop.linkIds) {
-        loopCountByLinkId[linkId] = (loopCountByLinkId[linkId] || 0) + 1;
-      }
+    const referencedRecordIds = new Set(backingLinks.map(a => a.recordId));
+    for (const e of evidence) {
+      if (!referencedRecordIds.has(e.id)) warnings.push(`Evidence '${e.id}': not attached to anything (orphaned record).`);
     }
-    for (const link of causalLinks) {
-      const loopCount = loopCountByLinkId[link.id] || 0;
-      const hasEvidence = (link.evidenceIds || []).length > 0;
-      const hasAssumption = (link.assumptionIds || []).length > 0;
-      if (loopCount >= 2 && !hasEvidence && !hasAssumption) {
-        warnings.push(`Causal link '${link.id}' (${link.fromId} → ${link.toId}): participates in ${loopCount} feedback loops but has no evidence or assumption backing it.`);
-      }
+    for (const a of assumptions) {
+      if (!referencedRecordIds.has(a.id)) warnings.push(`Assumption '${a.id}': not attached to anything (orphaned record).`);
     }
+  }
 
-    // W13: a contested assumption whose affected causal links span 2+ distinct loops.
-    for (const assumption of assumptions) {
-      if (!assumption.contested) continue;
-      const affectedLoopIds = new Set();
-      for (const loop of allLoops) {
-        const touchesLoop = (assumption.affects || []).some(id => loop.linkIds.includes(id));
-        if (touchesLoop) affectedLoopIds.add(loop.id);
-      }
-      if (affectedLoopIds.size >= 2) {
-        warnings.push(`Assumption '${assumption.id}' is contested and affects ${affectedLoopIds.size} different feedback loops — disagreement here has outsized downstream effect.`);
+  // ── W15: Stale evidence ────────────────────────────────────────────────────────
+  // Assumptions are governed by their "contested" flag, not a date check —
+  // staleness only applies to evidence (dateCaptured/lastVerified).
+  {
+    const staleAfterMonths = backingLinkSettings.staleEvidenceMonths ?? 12;
+    const cutoff = new Date();
+    cutoff.setMonth(cutoff.getMonth() - staleAfterMonths);
+    for (const e of evidence) {
+      const checkDate = e.lastVerified || e.dateCaptured;
+      if (!checkDate) continue;
+      const parsed = new Date(checkDate);
+      if (isNaN(parsed.getTime())) continue;
+      if (parsed < cutoff) {
+        warnings.push(`Evidence '${e.id}': last verified ${checkDate}, more than ${staleAfterMonths} month(s) ago — consider re-verifying.`);
       }
     }
   }

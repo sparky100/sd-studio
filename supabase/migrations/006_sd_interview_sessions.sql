@@ -10,7 +10,10 @@
 -- extracted_state are meant to grow turn by turn. Owner-only in v1, not
 -- shared via sd_is_collaborator like sd_models/sd_runs/sd_scenarios/
 -- sd_model_versions — a half-finished interview transcript is a different
--- sharing question than a finished model.
+-- sharing question than a finished model. This table's shape is independent
+-- of the evidence/assumption data model (that lives in model_json) — it
+-- only ever stores the chat transcript and the interview's own working
+-- extraction state.
 -- ─────────────────────────────────────────────────────────────────────────────
 
 create table if not exists sd_interview_sessions (

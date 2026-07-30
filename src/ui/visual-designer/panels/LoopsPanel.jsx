@@ -11,7 +11,7 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 // defaults collapsed on phones (set by the caller) so it doesn't bury the
 // canvas alongside SectorFilterPanel/EvidenceCoveragePanel, matching the
 // collapse affordance VariableExplorer already uses.
-export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks, onToggleShowCausalLinks, onHoverLoop, collapsed, onCollapsedChange }) {
+export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks, onToggleShowCausalLinks, onHoverLoop, onSelectLoop, selectedLoopId, collapsed, onCollapsedChange }) {
   const { C: d } = useTheme();
 
   if (allLoops.length === 0 && causalLinkCount === 0) return null;
@@ -66,11 +66,12 @@ export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks,
             key={loop.id}
             onMouseEnter={() => onHoverLoop(loop.id)}
             onMouseLeave={() => onHoverLoop(null)}
+            onClick={() => onSelectLoop && onSelectLoop(loop.stableId)}
             style={{
-              padding: '3px 8px', borderRadius: t.radius.sm, cursor: 'default', marginBottom: '2px',
+              padding: '3px 8px', borderRadius: t.radius.sm, cursor: onSelectLoop ? 'pointer' : 'default', marginBottom: '2px',
               background: loop.type === 'R' ? d.success + '22' : d.warning + '22',
               color: loop.type === 'R' ? d.success : d.warning,
-              border: `1px solid ${loop.type === 'R' ? d.success : d.warning}44`,
+              border: `1px solid ${loop.type === 'R' ? d.success : d.warning}${selectedLoopId === loop.stableId ? 'ff' : '44'}`,
               fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.xs,
             }}
           >{loop.label + (loop.type === 'R' ? ' (R)' : ' (B)')}</div>
