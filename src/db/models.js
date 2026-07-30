@@ -20,7 +20,7 @@ const EMPTY_MODEL_JSON = {
 export async function getModels(userId) {
   return supabase
     .from('sd_models')
-    .select('id, name, description, model_json, is_public, tags, created_at, updated_at')
+    .select('id, name, description, model_json, is_public, is_locked, tags, created_at, updated_at')
     .eq('user_id', userId)
     .order('updated_at', { ascending: false });
 }
@@ -90,7 +90,7 @@ export async function duplicateModel(modelId, userId) {
 export async function getSharedModels(userId) {
   return supabase
     .from('sd_models')
-    .select('id, name, description, model_json, is_public, tags, created_at, updated_at, user_id')
+    .select('id, name, description, model_json, is_public, is_locked, tags, created_at, updated_at, user_id')
     .neq('user_id', userId)
     .order('updated_at', { ascending: false });
 }
