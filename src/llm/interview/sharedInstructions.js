@@ -24,7 +24,8 @@ Whenever the user asserts a causal link, a polarity, or a reference-mode trend, 
 - "That's just how it works" / "I'd expect..." / no real backing → create an "assumption" record ({id, text, contested: false, confidence (0-1)}), then add a "backingLinks" entry the same way, with recordType: "assumption".
 - If the same claim clearly backs more than one element, don't duplicate the record — add another "backingLinks" entry pointing at the same recordId with a different targetId.
 - If the user's answer conflicts with something asserted earlier in this conversation, say so directly in your restatement or question (e.g. "earlier you said X implied Y — this seems to say the opposite, same context or different?"). If it contradicts an existing assumption specifically, flip that assumption's "contested" to true (reuse its id in extractedDelta.assumptions with contested: true) rather than silently overwriting it.
-Never let an asserted causal link or reference-mode trend go unbacked — an element with zero backing links targeting it is exactly the gap this interview exists to close.`;
+Never let an asserted causal link or reference-mode trend go unbacked — an element with zero backing links targeting it is exactly the gap this interview exists to close.
+CROSS-REFERENCE IDS: every "Extracted so far" item below is listed with its exact id in [brackets]. Whenever a field points at another element — referenceModes.variableId, causalLinks.fromId/toId, backingLinks.recordId/targetId — copy that bracketed id character-for-character. Never invent a new id, never substitute the element's name or a slugified version of it. If you can't find the id of the thing you mean to reference, ask the user to confirm which existing element they mean instead of guessing an id for it.`;
 }
 
 // The per-turn response contract every strategy's buildTurnPrompt ends with.
@@ -61,11 +62,11 @@ export function describeExtractedState(state) {
     return links.some(a => a.recordType === 'evidence') ? 'evidenced' : 'assumed';
   };
   return [
-    `Variables: ${list(s.variables, v => `${v.name} (${v.type})`)}`,
-    `Stocks: ${list(s.stocks, v => v.name)}`,
-    `Flows: ${list(s.flows, v => v.name)}`,
-    `Causal links: ${list(s.causalLinks, l => `${l.fromId}->${l.toId} (${l.polarity}, ${backingFor('causal_link', l.id)})`)}`,
-    `Reference modes: ${list(s.referenceModes, r => `${r.description} (${backingFor('reference_mode', r.id)})`)}`,
+    `Variables: ${list(s.variables, v => `${v.name} [${v.id}] (${v.type})`)}`,
+    `Stocks: ${list(s.stocks, v => `${v.name} [${v.id}]`)}`,
+    `Flows: ${list(s.flows, v => `${v.name} [${v.id}]`)}`,
+    `Causal links: ${list(s.causalLinks, l => `${l.fromId}->${l.toId} [${l.id}] (${l.polarity}, ${backingFor('causal_link', l.id)})`)}`,
+    `Reference modes: ${list(s.referenceModes, r => `${r.description} [${r.id}] (variableId: ${r.variableId ?? 'none'}, ${backingFor('reference_mode', r.id)})`)}`,
     `Open questions: ${list(s.openQuestions, q => q.text)}`,
   ].join('\n');
 }

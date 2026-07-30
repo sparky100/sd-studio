@@ -11,6 +11,7 @@ import { STRATEGIES, STRATEGY_LIST, getStrategy, suggestSwitch } from '../../src
 import * as referenceModeFirst from '../../src/llm/interview/strategies/referenceModeFirst.js';
 import * as causalMapping from '../../src/llm/interview/strategies/causalMapping.js';
 import * as structuralIceberg from '../../src/llm/interview/strategies/structuralIceberg.js';
+import { describeExtractedState } from '../../src/llm/interview/sharedInstructions.js';
 
 describe('mergeExtractedStateDelta', () => {
   test('appends new items and counts them', () => {
@@ -186,6 +187,95 @@ describe('remapDraftIds', () => {
     const remapped = remapDraftIds(d);
     const loopLink = remapped.backingLinks.find(a => a.targetType === 'feedback_loop');
     expect(loopLink.targetId).toBe('cl1|cl2');
+  });
+
+  test('dropped counts are all zero when every cross-reference resolves', () => {
+    const remapped = remapDraftIds(draft());
+    expect(remapped.dropped).toEqual({ causalLinks: 0, backingLinks: 0, unattachedReferenceModes: 0 });
+  });
+
+  test('an unresolvable referenceModes.variableId is nulled, not passed through — the reference mode itself survives, unattached', () => {
+    const d = draft();
+    d.referenceModes[0].variableId = 'var_invented_by_the_llm';
+    const remapped = remapDraftIds(d);
+    expect(remapped.referenceModes).toHaveLength(1);
+    expect(remapped.referenceModes[0].variableId).toBeNull();
+    expect(remapped.dropped.unattachedReferenceModes).toBe(1);
+  });
+
+  test('a referenceModes entry with no variableId at all is not counted as unattached (nothing was dropped)', () => {
+    const d = draft();
+    d.referenceModes[0].variableId = null;
+    const remapped = remapDraftIds(d);
+    expect(remapped.referenceModes[0].variableId).toBeNull();
+    expect(remapped.dropped.unattachedReferenceModes).toBe(0);
+  });
+
+  test('a causalLink whose fromId cannot resolve is dropped entirely, not promoted with a null end', () => {
+    const d = draft();
+    d.causalLinks[0].fromId = 'invented_variable_name';
+    const remapped = remapDraftIds(d);
+    expect(remapped.causalLinks).toHaveLength(0);
+    expect(remapped.dropped.causalLinks).toBe(1);
+  });
+
+  test('a causalLink whose toId cannot resolve is dropped entirely', () => {
+    const d = draft();
+    d.causalLinks[0].toId = 'invented_variable_name';
+    const remapped = remapDraftIds(d);
+    expect(remapped.causalLinks).toHaveLength(0);
+    expect(remapped.dropped.causalLinks).toBe(1);
+  });
+
+  test('a backingLink whose recordId cannot resolve is dropped entirely', () => {
+    const d = draft();
+    d.backingLinks[0].recordId = 'invented_evidence_id';
+    const remapped = remapDraftIds(d);
+    expect(remapped.backingLinks).toHaveLength(1); // only bl2 (the assumption link) survives
+    expect(remapped.backingLinks.find(bl => bl.recordType === 'evidence')).toBeUndefined();
+    expect(remapped.dropped.backingLinks).toBe(1);
+  });
+
+  test('a backingLink whose (non-feedback_loop) targetId cannot resolve is dropped entirely', () => {
+    const d = draft();
+    d.backingLinks[0].targetId = 'invented_causal_link_id';
+    const remapped = remapDraftIds(d);
+    expect(remapped.backingLinks).toHaveLength(1);
+    expect(remapped.dropped.backingLinks).toBe(1);
+  });
+
+  test('an unresolvable feedback_loop backing-link target is NOT dropped — that field is intentionally exempt from resolution', () => {
+    const d = draft();
+    d.backingLinks.push({ id: 'bl3', recordType: 'assumption', recordId: 'as1', targetType: 'feedback_loop', targetId: 'cl1|cl2' });
+    const remapped = remapDraftIds(d);
+    expect(remapped.backingLinks).toHaveLength(3);
+    expect(remapped.dropped.backingLinks).toBe(0);
+  });
+});
+
+describe('describeExtractedState', () => {
+  // Regression guard for the dangling-reference bug: the LLM can only reuse
+  // an existing element's exact id for a cross-reference (referenceModes.
+  // variableId, causalLinks.fromId/toId) if that id is actually visible in
+  // the "Extracted so far" context it's shown every turn.
+  test('includes each variable/stock/flow\'s id, not just its name', () => {
+    const state = {
+      variables: [{ id: 'v1', name: 'contact_rate', type: 'auxiliary' }],
+      stocks: [{ id: 's1', name: 'inventory' }],
+      flows: [{ id: 'f1', name: 'shipments' }],
+    };
+    const summary = describeExtractedState(state);
+    expect(summary).toContain('contact_rate');
+    expect(summary).toContain('[v1]');
+    expect(summary).toContain('inventory');
+    expect(summary).toContain('[s1]');
+    expect(summary).toContain('shipments');
+    expect(summary).toContain('[f1]');
+  });
+
+  test('handles an empty/absent state without throwing', () => {
+    expect(() => describeExtractedState(undefined)).not.toThrow();
+    expect(() => describeExtractedState({})).not.toThrow();
   });
 });
 
