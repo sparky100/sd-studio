@@ -656,6 +656,27 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     setSelectedNodeIds(new Set());
   }
 
+  // Sectors only exist on stock/flow/auxiliary/constant — table functions
+  // and sticky-note annotations are silently skipped rather than erroring,
+  // same as duplicateSelectedNodes only duplicating what duplicateNode
+  // actually supports. A ghost node resolves to its underlying variable's
+  // real id first, since sectorId belongs to the variable, not the ghost
+  // placement.
+  function assignSelectedToSector(sectorId) {
+    const idsByListKey = {};
+    for (const n of selectedNodesLive) {
+      const listKey = LIST_KEY[n.type];
+      if (!listKey || n.type === 'tableFunction' || n.type === 'annotation') continue;
+      const realId = resolveVariableId(n.id, model);
+      (idsByListKey[listKey] ||= new Set()).add(realId);
+    }
+    let updated = { ...model };
+    for (const [listKey, idSet] of Object.entries(idsByListKey)) {
+      updated[listKey] = (updated[listKey] || []).map(v => idSet.has(v.id) ? { ...v, sectorId } : v);
+    }
+    onChange(updated);
+  }
+
   function onPaneContextMenu(event) {
     event.preventDefault();
     const flowPos = rfInstance ? rfInstance.screenToFlowPosition({ x: event.clientX, y: event.clientY }) : { x: 100, y: 100 };
@@ -901,6 +922,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         {!readOnly && (
           <SelectionToolbar
             selectedNodes={selectedNodesLive} reactFlowInstance={rfInstance}
+            sectors={sectors} onAssignSector={assignSelectedToSector}
             onDuplicate={duplicateSelectedNodes} onDelete={deleteSelectedNodes}
           />
         )}

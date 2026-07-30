@@ -2,6 +2,7 @@ import EquationEditor from '../shared/EquationEditor.jsx';
 import { getVariableNames } from '../editors/variableNames.js';
 import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
 import { detectLoops } from '../../engine/loops.js';
+import SectorSelector from '../editors/SectorSelector.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
@@ -354,14 +355,14 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
         </div>
       )}
 
-      {/* Every stock/flow/auxiliary/constant row already carries a
-          description field (set on creation in VisualDesigner.jsx's
-          addNode) and it's editable from Define → the relevant tab
-          (StocksTab.jsx etc.) — this was the one field missing from the
-          canvas-side Inspector, unlike Name/Units/Equation/Value which are
-          already editable here. Table functions and annotations have no
-          description field in the data model, so this is intentionally
-          gated to the same four types Define exposes it for. */}
+      {/* Every stock/flow/auxiliary/constant row carries description/
+          sectorId fields, editable here as well as from Define →
+          FormsEditor.jsx, so a quick canvas edit doesn't need a tab switch.
+          Table functions and annotations don't have these fields in the
+          data model, so this is intentionally gated to the same four types
+          Define exposes them for. Subscript assignment is Define-only —
+          a subscripted constant's value editor (one input per element)
+          doesn't have a compact form that fits this panel. */}
       {(selectedType === 'stock' || selectedType === 'flow' || selectedType === 'auxiliary' || selectedType === 'constant') &&
         Field({ label: 'Description' },
           <textarea
@@ -370,6 +371,10 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
             style={{ ...inStyle, resize: 'vertical' }}
           />,
         )}
+
+      {(selectedType === 'stock' || selectedType === 'flow' || selectedType === 'auxiliary' || selectedType === 'constant') &&
+        <SectorSelector model={model} value={item.sectorId} onChange={v => updateItem({ sectorId: v })} />
+      }
 
       {(selectedType === 'stock' || selectedType === 'flow' || selectedType === 'auxiliary' || selectedType === 'constant') &&
         <BackingSection
