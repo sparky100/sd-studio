@@ -53,6 +53,12 @@ function isEmptyModel(model) {
   return !['stocks', 'flows', 'auxiliaries', 'constants'].some(k => (model?.[k] || []).length > 0);
 }
 
+function parseModelJson(text) {
+  const jsonMatch = text.match(/\{[\s\S]*\}/);
+  const cleaned = jsonMatch ? jsonMatch[0] : text.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+  return JSON.parse(cleaned); // throws SyntaxError on failure — caller handles it
+}
+
 export default function AIDesigner({ model, onChange }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -102,16 +108,29 @@ export default function AIDesigner({ model, onChange }) {
 
     try {
       const prompt = buildAIDesignerPrompt(userMsg, model, messages);
-      let text = await callLLM(prompt, 2000);
-      // Extract JSON from surrounding text (LLM sometimes adds extra commentary)
-      const jsonMatch = text.match(/\{[\s\S]*\}/);
-      text = jsonMatch ? jsonMatch[0] : text.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+      const text = await callLLM(prompt, 8000);
 
       let parsed;
-      try { parsed = JSON.parse(text); } catch (e) {
-        setMessages(m => [...m, { role: 'assistant', content: `Parse error: ${e.message}. Please rephrase your description.` }]);
-        setLoading(false);
-        return;
+      try {
+        parsed = parseModelJson(text);
+      } catch (e) {
+        // Most likely a truncated response for a large/complex request — give
+        // it one more shot before giving up, same as the validation-failure
+        // self-correction retry below.
+        console.error('AIDesigner: initial JSON parse failed, retrying', e, text);
+        try {
+          const retryPrompt = buildAIDesignerPrompt(
+            `Your previous response could not be parsed as JSON (it may have been cut off or contained a syntax error). Return ONLY the complete, valid JSON object for the model — no commentary, no markdown fences.`,
+            model, newMessages
+          );
+          const retryText = await callLLM(retryPrompt, 8000);
+          parsed = parseModelJson(retryText);
+        } catch (retryErr) {
+          console.error('AIDesigner: retry JSON parse also failed', retryErr, text);
+          setMessages(m => [...m, { role: 'assistant', content: `Sorry, I couldn't generate a complete model for that description. Try simplifying it or breaking it into smaller pieces.` }]);
+          setLoading(false);
+          return;
+        }
       }
 
       if (parsed.clarifyingQuestion) {
@@ -142,10 +161,8 @@ export default function AIDesigner({ model, onChange }) {
           model, newMessages
         );
         try {
-          let corrText = await callLLM(corrPrompt, 2000);
-          const corrMatch = corrText.match(/\{[\s\S]*\}/);
-          corrText = corrMatch ? corrMatch[0] : corrText.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
-          const corrParsed = JSON.parse(corrText);
+          const corrText = await callLLM(corrPrompt, 8000);
+          const corrParsed = parseModelJson(corrText);
           const { errors: corrErrors } = validateModel(corrParsed);
           if (corrErrors.length === 0) {
             setCandidate(corrParsed);
