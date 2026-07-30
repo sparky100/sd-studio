@@ -68,7 +68,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
     setLoading(true);
     getModel(modelId).then(({ data, error }) => {
       if (error || !data) { setLoadError('Failed to load model.'); setLoading(false); return; }
-      const fullModel = { ...data.model_json, id: data.id, name: data.name, description: data.description, is_public: data.is_public };
+      const fullModel = { ...data.model_json, id: data.id, name: data.name, description: data.description, is_public: data.is_public, is_locked: data.is_locked };
       setRawModel(fullModel);
       setSavedModel(fullModel);
       historyHook.pushChange(fullModel);
@@ -106,12 +106,15 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
     onBackToLibrary();
   }
 
-  function handleModelChange(updated) { historyHook.pushChange(updated); }
+  function handleModelChange(updated) {
+    if (model?.is_locked) return;
+    historyHook.pushChange(updated);
+  }
 
   async function handleSave() {
-    if (!isDirty || !model) return;
+    if (!isDirty || !model || model.is_locked) return;
     setSaving(true);
-    const { id, name, description, is_public, ...model_json } = model;
+    const { id, name, description, is_public, is_locked, ...model_json } = model;
     await updateModel(modelId, { model_json, name, description });
     setSavedModel(model);
     setSaving(false);
@@ -131,7 +134,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
 
   async function handleNameBlur() {
     setEditingName(false);
-    if (tempName.trim() && model && tempName !== model.name) {
+    if (tempName.trim() && model && !model.is_locked && tempName !== model.name) {
       const updated = { ...model, name: tempName.trim() };
       historyHook.pushChange(updated);
       await updateModel(modelId, { name: tempName.trim() });
@@ -201,8 +204,8 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
             style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.lg, background: d.inputBg, border: `1px solid ${d.accent}`, borderRadius: t.radius.sm, padding: '2px 8px', color: d.text, minWidth: isMobile ? '100px' : '200px', flexShrink: 0 },
           })
         : React.createElement('span', {
-            onClick: () => { setTempName(model.name); setEditingName(true); },
-            style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.lg, cursor: 'text', color: d.text, whiteSpace: 'nowrap', flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: isMobile ? '120px' : 'none' },
+            onClick: () => { if (model.is_locked) return; setTempName(model.name); setEditingName(true); },
+            style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.lg, cursor: model.is_locked ? 'default' : 'text', color: d.text, whiteSpace: 'nowrap', flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: isMobile ? '120px' : 'none' },
           }, model.name),
 
       React.createElement('span', {
@@ -211,6 +214,14 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
           color: d.accent, border: `1px solid ${d.accent}`, borderRadius: t.radius.sm, padding: '2px 8px', flexShrink: 0,
         },
       }, model.is_public ? 'Public' : 'Private'),
+
+      model.is_locked && React.createElement('span', {
+        title: 'This model is locked — edits are disabled until it is unlocked from the library.',
+        style: {
+          fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, letterSpacing: '0.06em', textTransform: 'uppercase',
+          color: d.warning, border: `1px solid ${d.warning}`, borderRadius: t.radius.sm, padding: '2px 8px', flexShrink: 0,
+        },
+      }, '🔒 Locked'),
 
       isDirty && React.createElement('span', { title: 'Unsaved changes', style: { width: '7px', height: '7px', borderRadius: '50%', background: d.warning, flexShrink: 0 } }),
 

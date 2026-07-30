@@ -7,6 +7,7 @@ import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
 import t from '../shared/tokens.js';
 import TopBarActions from '../shared/TopBarActions.jsx';
 import ValidationPanel from '../shared/ValidationPanel.jsx';
+import CollaboratorsPanel from '../shared/CollaboratorsPanel.jsx';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 
@@ -33,24 +34,16 @@ export function allTags(models) {
   return [...new Set(models.flatMap(m => m.tags || []))].sort();
 }
 
-function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, readOnly = false }) {
+function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleLock, onShare, readOnly = false }) {
   const { C: d } = useTheme();
-  const [menuOpen, setMenuOpen] = useState(false);
   const [editingTags, setEditingTags] = useState(false);
   const [tagsText, setTagsText] = useState((model.tags || []).join(', '));
-  const menuRef = useRef(null);
   const mj = model.model_json || {};
   const stockCount = (mj.stocks || []).length;
   const flowCount  = (mj.flows  || []).length;
   const { errors, warnings } = validateModel(mj);
 
-  useEffect(() => {
-    if (!menuOpen) return;
-    function onDocClick(e) { if (menuRef.current && !menuRef.current.contains(e.target)) setMenuOpen(false); }
-    document.addEventListener('mousedown', onDocClick);
-    document.addEventListener('touchstart', onDocClick);
-    return () => { document.removeEventListener('mousedown', onDocClick); document.removeEventListener('touchstart', onDocClick); };
-  }, [menuOpen]);
+  const iconBtnStyle = { background: 'none', border: 'none', cursor: 'pointer', fontSize: '13px', padding: '2px 4px', lineHeight: 1 };
 
   function commitTags() {
     const tags = tagsText.split(',').map(s => s.trim()).filter(Boolean);
@@ -76,13 +69,29 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, readOnly 
   },
     React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 } },
       React.createElement('div', { style: { fontWeight: 700, fontSize: 14, color: d.text, lineHeight: 1.3 } }, model.name),
-      React.createElement('div', { style: { display: 'flex', gap: 5, flexShrink: 0, flexWrap: 'wrap', alignItems: 'center' } },
-        model.is_public && React.createElement('span', { style: { fontSize: 10, fontWeight: 600, color: d.success, border: `1px solid ${d.success}44`, borderRadius: 3, padding: '1px 7px' } }, 'Public'),
+      React.createElement('div', { style: { display: 'flex', gap: 2, flexShrink: 0, flexWrap: 'wrap', alignItems: 'center' } },
+        model.is_public && React.createElement('span', { style: { fontSize: 10, fontWeight: 600, color: d.success, border: `1px solid ${d.success}44`, borderRadius: 3, padding: '1px 7px', marginRight: 3 } }, 'Public'),
         !readOnly && React.createElement('button', {
-          style: { background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '14px', padding: '2px 4px', lineHeight: 1 },
-          onClick: e => { e.stopPropagation(); setMenuOpen(!menuOpen); },
-          'aria-label': 'Model options',
-        }, '⋯'),
+          style: { ...iconBtnStyle, color: d.textMuted },
+          onClick: e => { e.stopPropagation(); onShare(model); },
+          title: 'Share', 'aria-label': 'Share model',
+        }, '🔗'),
+        !readOnly && React.createElement('button', {
+          style: { ...iconBtnStyle, color: d.textMuted },
+          onClick: e => { e.stopPropagation(); onDuplicate(model); },
+          title: 'Duplicate', 'aria-label': 'Duplicate model',
+        }, '⧉'),
+        !readOnly && React.createElement('button', {
+          style: { ...iconBtnStyle, color: model.is_locked ? d.warning : d.textMuted },
+          onClick: e => { e.stopPropagation(); onToggleLock(model); },
+          title: model.is_locked ? 'Unlock (allow edits)' : 'Lock (prevent edits)',
+          'aria-label': model.is_locked ? 'Unlock model' : 'Lock model',
+        }, model.is_locked ? '🔒' : '🔓'),
+        !readOnly && React.createElement('button', {
+          style: { ...iconBtnStyle, color: d.textMuted },
+          onClick: e => { e.stopPropagation(); if (window.confirm(`Delete "${model.name}"?`)) onDelete(model.id); },
+          title: 'Delete', 'aria-label': 'Delete model',
+        }, '✕'),
       ),
     ),
     model.description && React.createElement('div', { style: { fontSize: 12, color: d.textMuted, lineHeight: 1.5, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' } }, model.description),
@@ -98,12 +107,16 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, readOnly 
           placeholder: 'tags, comma, separated',
           style: { width: '100%', boxSizing: 'border-box', padding: '4px 8px', background: d.inputBg, border: `1px solid ${d.accent}`, borderRadius: 4, fontSize: 11, color: d.text, outline: 'none' },
         })
-      : (model.tags || []).length > 0 && React.createElement('div', { style: { display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }, onClick: e => e.stopPropagation() },
-          model.tags.map(tag => React.createElement('span', {
+      : ((model.tags || []).length > 0 || (!readOnly && onSaveTags)) && React.createElement('div', { style: { display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }, onClick: e => e.stopPropagation() },
+          (model.tags || []).map(tag => React.createElement('span', {
             key: tag, title: readOnly ? '' : 'Click to remove tag',
             onClick: readOnly ? undefined : () => onSaveTags(model.id, (model.tags || []).filter(t => t !== tag)),
             style: { padding: '2px 8px', borderRadius: 8, border: `1px solid ${d.border}`, background: 'transparent', color: d.textMuted, fontSize: 10, cursor: readOnly ? 'default' : 'pointer', lineHeight: 1.4 },
           }, `${tag} ×`)),
+          !readOnly && onSaveTags && React.createElement('button', {
+            onClick: () => setEditingTags(true),
+            style: { padding: '2px 8px', borderRadius: 8, border: `1px dashed ${d.border}`, background: 'transparent', color: d.textMuted, fontSize: 10, cursor: 'pointer', lineHeight: 1.4 },
+          }, '+ tag'),
         ),
 
     // Health badge + counts
@@ -112,26 +125,6 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, readOnly 
       React.createElement('span', { style: { fontSize: 10, color: d.textMuted, background: d.border + '66', borderRadius: 3, padding: '1px 5px' } }, `${stockCount} stock${stockCount !== 1 ? 's' : ''}`),
       React.createElement('span', { style: { fontSize: 10, color: d.textMuted, background: d.border + '66', borderRadius: 3, padding: '1px 5px' } }, `${flowCount} flow${flowCount !== 1 ? 's' : ''}`),
       React.createElement('span', { style: { fontSize: 10, color: d.textMuted, marginLeft: 'auto' } }, relativeTime(model.updated_at)),
-    ),
-
-    // Dropdown menu
-    !readOnly && menuOpen && React.createElement('div', {
-      ref: menuRef,
-      style: { position: 'absolute', top: 36, right: 12, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: 6, boxShadow: t.shadow.lg, zIndex: 100, minWidth: 140 },
-      onClick: e => e.stopPropagation(),
-    },
-      React.createElement('button', {
-        style: { display: 'block', width: '100%', padding: '8px 14px', border: 'none', borderRadius: 4, background: 'none', cursor: 'pointer', color: d.text, fontSize: 11, textAlign: 'left' },
-        onClick: () => { onDuplicate(model); setMenuOpen(false); },
-      }, 'Duplicate'),
-      React.createElement('button', {
-        style: { display: 'block', width: '100%', padding: '8px 14px', border: 'none', borderRadius: 4, background: 'none', cursor: 'pointer', color: d.text, fontSize: 11, textAlign: 'left' },
-        onClick: () => { setEditingTags(true); setMenuOpen(false); },
-      }, 'Edit tags'),
-      React.createElement('button', {
-        style: { display: 'block', width: '100%', padding: '8px 14px', border: 'none', borderRadius: 4, background: 'none', cursor: 'pointer', color: d.danger, fontSize: 11, textAlign: 'left' },
-        onClick: () => { if (window.confirm(`Delete "${model.name}"?`)) onDelete(model.id); setMenuOpen(false); },
-      }, 'Delete'),
     ),
   );
 }
@@ -163,6 +156,7 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
   const [activeTab, setActiveTab] = useState('mymodels');
   const [search, setSearch] = useState('');
   const [activeTag, setActiveTag] = useState(null);
+  const [shareModel, setShareModel] = useState(null);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
 
   const [showCreate, setShowCreate] = useState(false);
@@ -272,6 +266,12 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
   async function handleSaveTags(id, tags) {
     setModels(m => m.map(x => x.id === id ? { ...x, tags } : x));
     await updateModel(id, { tags });
+  }
+
+  async function handleToggleLock(model) {
+    const is_locked = !model.is_locked;
+    setModels(m => m.map(x => x.id === model.id ? { ...x, is_locked } : x));
+    await updateModel(model.id, { is_locked });
   }
 
   async function handleXmileImport(e) {
@@ -387,7 +387,7 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
                     React.createElement('button', { onClick: () => { setSearch(''); setActiveTag(null); }, style: btnStyle }, 'Clear filters'),
                   )
                 : React.createElement('div', { style: { display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${isMobile ? '280px' : '340px'}, 1fr))`, gap: 14 } },
-                  ...filteredModels.map(m => React.createElement(ModelCard, { key: m.id, model: m, onOpen: onOpenModel, onDelete: handleDelete, onDuplicate: handleDuplicate, onSaveTags: handleSaveTags })),
+                  ...filteredModels.map(m => React.createElement(ModelCard, { key: m.id, model: m, onOpen: onOpenModel, onDelete: handleDelete, onDuplicate: handleDuplicate, onSaveTags: handleSaveTags, onToggleLock: handleToggleLock, onShare: setShareModel })),
                 ),
 
           sharedModels.length > 0 && React.createElement('div', { style: { marginTop: t.space.xxl } },
@@ -527,5 +527,7 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
             ),
       ),
     ),
+
+    shareModel && React.createElement(CollaboratorsPanel, { modelId: shareModel.id, userId, onClose: () => setShareModel(null) }),
   );
 }
