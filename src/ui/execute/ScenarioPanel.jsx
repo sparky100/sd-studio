@@ -1,18 +1,18 @@
 import { useState, useEffect } from 'react';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { useBatchSimulation } from './useBatchSimulation.js';
 import { applyOverrides, listOverridableVariables } from '../../engine/applyOverrides.js';
 import { getScenarios, createScenario, updateScenario, deleteScenario } from '../../db/models.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import ResultsChart from '../shared/charts/ResultsChart.jsx';
 
 const BASELINE_LABEL = 'Baseline';
 
 function outputCandidates(model) {
   return [
-    ...(model.stocks || []).map(v => ({ id: v.id, name: v.name, kind: 'Stock' })),
-    ...(model.flows || []).map(v => ({ id: v.id, name: v.name, kind: 'Flow' })),
-    ...(model.auxiliaries || []).map(v => ({ id: v.id, name: v.name, kind: 'Auxiliary' })),
+    ...(model.stocks || []).map(v => ({ id: v.id, name: v.name, kind: 'Stock', unit: v.units ?? v.outputUnits })),
+    ...(model.flows || []).map(v => ({ id: v.id, name: v.name, kind: 'Flow', unit: v.units ?? v.outputUnits })),
+    ...(model.auxiliaries || []).map(v => ({ id: v.id, name: v.name, kind: 'Auxiliary', unit: v.units ?? v.outputUnits })),
   ];
 }
 
@@ -108,10 +108,19 @@ export default function ScenarioPanel({ model, modelId, userId, onResults }) {
   const [selected, setSelected] = useState({});
   const [showForm, setShowForm] = useState(false);
   const [outputId, setOutputId] = useState((model.experimentDefaults?.outputVariables || [])[0] || outputCandidates(model)[0]?.id || '');
+  const [hiddenKeys, setHiddenKeys] = useState(new Set());
   const { run, status, results, progress, error } = useBatchSimulation();
 
   const outputs = outputCandidates(model);
   const overridables = listOverridableVariables(model);
+
+  function toggleKey(key) {
+    setHiddenKeys(prev => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  }
 
   function reload() {
     setLoading(true);
@@ -135,6 +144,7 @@ export default function ScenarioPanel({ model, modelId, userId, onResults }) {
   function handleRunComparison() {
     const chosen = scenarios.filter(s => selected[s.id]);
     if (!outputId) return;
+    setHiddenKeys(new Set());
     const ed = model.experimentDefaults || {};
     const config = {
       stopTime: ed.stopTime || 100, dt: ed.dt || 0.25,
@@ -222,27 +232,20 @@ export default function ScenarioPanel({ model, modelId, userId, onResults }) {
 
         {status === 'complete' && chartData.length > 0 && (
           <div>
-            <ResponsiveContainer width="100%" height={320}>
-              <LineChart data={chartData} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke={d.chartGrid} />
-                <XAxis
-                  dataKey="time" stroke={d.textMuted} tick={{ fontSize: 11, fill: d.textMuted }}
-                  label={model?.experimentDefaults?.timeUnit && model.experimentDefaults.timeUnit !== 'unitless' ? { value: `Time (${model.experimentDefaults.timeUnit})`, position: 'insideBottomRight', offset: -5, fontSize: 11, fill: d.textMuted } : undefined}
-                />
-                <YAxis stroke={d.textMuted} tick={{ fontSize: 11, fill: d.textMuted }} />
-                <Tooltip contentStyle={{ fontSize: '12px', background: d.surfaceAlt, border: `1px solid ${d.border}`, color: d.text }} />
-                <Legend wrapperStyle={{ fontSize: '12px', color: d.textMuted }} />
-                {okResults.map((r, i) => (
-                  <Line
-                    key={r.label} type="monotone" dataKey={r.label}
-                    stroke={r.label === BASELINE_LABEL ? d.textMuted : t.chartColors[i % t.chartColors.length]}
-                    strokeWidth={r.label === BASELINE_LABEL ? 2 : 2}
-                    strokeDasharray={r.label === BASELINE_LABEL ? '4 3' : undefined}
-                    dot={false}
-                  />
-                ))}
-              </LineChart>
-            </ResponsiveContainer>
+            <ResultsChart
+              mode="overlay"
+              data={chartData}
+              series={okResults.map(r => ({
+                key: r.label, label: r.label,
+                unit: outputs.find(o => o.id === outputId)?.unit,
+                color: r.label === BASELINE_LABEL ? d.textMuted : undefined,
+                strokeDasharray: r.label === BASELINE_LABEL ? '4 3' : undefined,
+              }))}
+              hiddenKeys={hiddenKeys}
+              onToggleKey={toggleKey}
+              xLabel={model?.experimentDefaults?.timeUnit && model.experimentDefaults.timeUnit !== 'unitless' ? `Time (${model.experimentDefaults.timeUnit})` : undefined}
+              exportFilename="scenario_comparison.png"
+            />
             {failedResults.length > 0 && (
               <p style={{ color: d.danger, fontSize: t.fontSize.xs, marginTop: t.space.sm }}>
                 {`${failedResults.length} run(s) failed validation: ${failedResults.map(r => r.label).join(', ')}`}

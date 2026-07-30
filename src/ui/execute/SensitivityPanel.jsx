@@ -1,17 +1,17 @@
 import { useState, useEffect } from 'react';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { useBatchSimulation } from './useBatchSimulation.js';
 import { applyOverrides, listOverridableVariables } from '../../engine/applyOverrides.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import ResultsChart from '../shared/charts/ResultsChart.jsx';
 
 // Subscripted variables are excluded — sensitivity/scenario charting of array
 // outputs isn't supported yet (see docs/decisions/ADR-004-subscripts.md).
 function outputCandidates(model) {
   return [
-    ...(model.stocks || []).filter(v => !v.subscript).map(v => ({ id: v.id, name: v.name, kind: 'Stock' })),
-    ...(model.flows || []).filter(v => !v.subscript).map(v => ({ id: v.id, name: v.name, kind: 'Flow' })),
-    ...(model.auxiliaries || []).filter(v => !v.subscript).map(v => ({ id: v.id, name: v.name, kind: 'Auxiliary' })),
+    ...(model.stocks || []).filter(v => !v.subscript).map(v => ({ id: v.id, name: v.name, kind: 'Stock', unit: v.units ?? v.outputUnits })),
+    ...(model.flows || []).filter(v => !v.subscript).map(v => ({ id: v.id, name: v.name, kind: 'Flow', unit: v.units ?? v.outputUnits })),
+    ...(model.auxiliaries || []).filter(v => !v.subscript).map(v => ({ id: v.id, name: v.name, kind: 'Auxiliary', unit: v.units ?? v.outputUnits })),
   ];
 }
 
@@ -51,9 +51,18 @@ export default function SensitivityPanel({ model, onResults }) {
   const [min, setMin] = useState('');
   const [max, setMax] = useState('');
   const [steps, setSteps] = useState(5);
+  const [hiddenKeys, setHiddenKeys] = useState(new Set());
   const { run, status, results, progress, error } = useBatchSimulation();
 
   const param = overridables.find(v => v.id === paramId);
+
+  function toggleKey(key) {
+    setHiddenKeys(prev => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  }
 
   useEffect(() => {
     if (param && min === '' && max === '') {
@@ -66,6 +75,7 @@ export default function SensitivityPanel({ model, onResults }) {
 
   function handleRun() {
     if (!param || min === '' || max === '' || !outputId) return;
+    setHiddenKeys(new Set());
     const minV = Number(min), maxV = Number(max);
     const values = linspace(minV, maxV, Math.max(2, Math.min(10, Number(steps) || 5)));
     const ed = model.experimentDefaults || {};
@@ -156,18 +166,14 @@ export default function SensitivityPanel({ model, onResults }) {
 
         {status === 'complete' && chartData.length > 0 && (
           <div>
-            <ResponsiveContainer width="100%" height={320}>
-              <LineChart data={chartData} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke={d.chartGrid} />
-                <XAxis dataKey="time" stroke={d.textMuted} tick={{ fontSize: 11, fill: d.textMuted }} />
-                <YAxis stroke={d.textMuted} tick={{ fontSize: 11, fill: d.textMuted }} />
-                <Tooltip contentStyle={{ fontSize: '12px', background: d.surfaceAlt, border: `1px solid ${d.border}`, color: d.text }} />
-                <Legend wrapperStyle={{ fontSize: '12px', color: d.textMuted }} />
-                {okResults.map((r, i) => (
-                  <Line key={r.label} type="monotone" dataKey={r.label} stroke={t.chartColors[i % t.chartColors.length]} strokeWidth={2} dot={false} />
-                ))}
-              </LineChart>
-            </ResponsiveContainer>
+            <ResultsChart
+              mode="overlay"
+              data={chartData}
+              series={okResults.map(r => ({ key: r.label, label: r.label, unit: outputs.find(o => o.id === outputId)?.unit }))}
+              hiddenKeys={hiddenKeys}
+              onToggleKey={toggleKey}
+              exportFilename={`sensitivity_${param?.name || 'sweep'}.png`}
+            />
             <div style={{ overflowX: 'auto', marginTop: t.space.lg }}>
               <table style={{ borderCollapse: 'collapse', fontSize: t.fontSize.xs, width: '100%' }}>
                 <thead>

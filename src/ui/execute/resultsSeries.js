@@ -20,12 +20,13 @@ export function expandSeries(result, model) {
   const series = [];
   for (const id of Object.keys(result.timeSeries)) {
     const v = findVar(id, model);
+    const unit = v?.units ?? v?.outputUnits;
     if (v?.subscript && ranges[v.subscript]) {
       for (const element of ranges[v.subscript].elements) {
-        series.push({ key: `${id}::${element}`, id, element, label: `${v.name}[${element}]` });
+        series.push({ key: `${id}::${element}`, id, element, label: `${v.name}[${element}]`, unit });
       }
     } else {
-      series.push({ key: id, id, element: null, label: v?.name || id });
+      series.push({ key: id, id, element: null, label: v?.name || id, unit });
     }
   }
   return series;

@@ -1,12 +1,21 @@
 import React, { useState, useEffect } from 'react';
 import { getRun } from '../../db/models.js';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import t from './tokens.js';
+import ResultsChart from './charts/ResultsChart.jsx';
 
 export default function SharedRunView({ runId }) {
   const [run, setRun] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [hiddenKeys, setHiddenKeys] = useState(new Set());
+
+  function toggleSeriesKey(key) {
+    setHiddenKeys(prev => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  }
 
   useEffect(() => {
     getRun(runId).then(({ data, error: err }) => {
@@ -27,6 +36,7 @@ export default function SharedRunView({ runId }) {
     ...(run.model_snapshot?.auxiliaries || []),
   ];
   const getName = id => allVars.find(v => v.id === id)?.name || id;
+  const getUnit = id => { const v = allVars.find(v => v.id === id); return v?.units ?? v?.outputUnits; };
   const outputIds = run.results ? Object.keys(run.results.timeSeries || {}) : [];
   const chartData = (run.results?.timeAxis || []).map((time, i) => {
     const row = { time };
@@ -55,19 +65,15 @@ export default function SharedRunView({ runId }) {
       ),
       chartData.length > 0 && React.createElement('div', { style: { marginBottom: t.space.xl } },
         React.createElement('h2', { style: { color: t.navy, marginBottom: t.space.sm } }, 'Results'),
-        React.createElement(ResponsiveContainer, { width: '100%', height: 300 },
-          React.createElement(LineChart, { data: chartData, margin: { top: 5, right: 20, bottom: 5, left: 0 } },
-            React.createElement(CartesianGrid, { strokeDasharray: '3 3', stroke: '#eee' }),
-            React.createElement(XAxis, { dataKey: 'time', tick: { fontSize: 11 } }),
-            React.createElement(YAxis, { tick: { fontSize: 11 } }),
-            React.createElement(Tooltip, { contentStyle: { fontSize: '12px' } }),
-            React.createElement(Legend, { wrapperStyle: { fontSize: '12px' } }),
-            ...outputIds.map((id, i) => React.createElement(Line, {
-              key: id, type: 'monotone', dataKey: id, name: getName(id),
-              stroke: t.chartColors[i % t.chartColors.length], strokeWidth: 2, dot: false,
-            })),
-          ),
-        ),
+        React.createElement(ResultsChart, {
+          mode: 'overlay',
+          data: chartData,
+          series: outputIds.map(id => ({ key: id, label: getName(id), unit: getUnit(id) })),
+          height: 300,
+          hiddenKeys,
+          onToggleKey: toggleSeriesKey,
+          exportFilename: `${(run.run_label || 'run').replace(/[^a-z0-9]+/gi, '_').toLowerCase()}.png`,
+        }),
       ),
       React.createElement('p', { style: { fontSize: t.fontSize.xs, color: '#999', borderTop: `1px solid ${t.surface.border}`, paddingTop: t.space.md, marginTop: t.space.xl } },
         `Results generated with Loop · Reproducible from run record ${run.id}`),
