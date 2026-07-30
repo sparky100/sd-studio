@@ -15,6 +15,12 @@ function outputCandidates(model) {
   ];
 }
 
+// Boolean constants are switches, not ranges — a min/max/steps sweep doesn't
+// mean anything for them, so they're excluded from the sweepable parameter list.
+export function sweepableOverridables(overridables) {
+  return overridables.filter(v => !v.isBoolean);
+}
+
 export function linspace(min, max, steps) {
   if (steps <= 1) return [min];
   const out = [];
@@ -44,7 +50,7 @@ export default function SensitivityPanel({ model, onResults }) {
   const sensTh = { textAlign: 'left', padding: '5px 12px', borderBottom: `1px solid ${d.border}`, fontWeight: t.fontWeight.semibold, color: d.text };
   const sensTd = { padding: '4px 12px', borderBottom: `1px solid ${d.border}`, color: d.textMuted };
 
-  const overridables = listOverridableVariables(model);
+  const overridables = sweepableOverridables(listOverridableVariables(model));
   const outputs = outputCandidates(model);
   const [paramId, setParamId] = useState(overridables[0]?.id || '');
   const [outputId, setOutputId] = useState((model.experimentDefaults?.outputVariables || [])[0] || outputs[0]?.id || '');

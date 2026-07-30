@@ -57,7 +57,7 @@ describe('listOverridableVariables', () => {
   test('lists constants and stocks only', () => {
     const list = listOverridableVariables(baseModel());
     expect(list).toEqual([
-      { id: 'c1', name: 'rate', kind: 'Constant', value: 0.5 },
+      { id: 'c1', name: 'rate', kind: 'Constant', value: 0.5, isBoolean: false },
       { id: 's1', name: 'S', kind: 'Stock (initial)', value: 10 },
     ]);
   });
@@ -68,5 +68,12 @@ describe('listOverridableVariables', () => {
     m.stocks.push({ id: 's2', name: 'S2', initialEquation: '5', subscript: 'region' });
     const list = listOverridableVariables(m);
     expect(list.map(v => v.id)).toEqual(['c1', 's1']);
+  });
+
+  test('flags a boolean constant with isBoolean: true', () => {
+    const m = baseModel();
+    m.constants.push({ id: 'c2', name: 'flag', value: 1, isBoolean: true });
+    const list = listOverridableVariables(m);
+    expect(list.find(v => v.id === 'c2').isBoolean).toBe(true);
   });
 });

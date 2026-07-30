@@ -30,7 +30,7 @@ export default function LiveParameterSliders({ model, onRunWithOverrides }) {
       <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: t.space.sm, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Live Parameter Sliders</div>
       <p style={{ fontSize: '11px', color: d.textMuted, marginBottom: t.space.md, lineHeight: 1.4 }}>Adjust parameters to preview — click "💾 Save this run" to keep a result.</p>
       {params.map(p => {
-        const isBool = (model.constants || []).find(c => c.id === p.id)?.isBoolean;
+        const isBool = p.isBoolean;
         if (isBool) {
           const boolVal = overrides[p.id] ?? p.value ?? 0;
           return (

@@ -16,6 +16,22 @@ function outputCandidates(model) {
   ];
 }
 
+// Turns the New Scenario form's `checked`/`values` state into the overrides
+// object passed to onCreate. Boolean overridables store a clean 0/1 (no
+// string parsing); numeric ones parse `values[id]` as before.
+export function buildOverrides(checked, values, overridables) {
+  const overrides = {};
+  for (const v of overridables) {
+    if (!checked[v.id]) continue;
+    if (v.isBoolean) {
+      overrides[v.id] = values[v.id] ? 1 : 0;
+    } else if (values[v.id] !== undefined && values[v.id] !== '') {
+      overrides[v.id] = Number(values[v.id]);
+    }
+  }
+  return overrides;
+}
+
 // Overrides that reference a variable no longer present in the current model
 // (e.g. deleted since the scenario was saved) — surfaced so the UI can warn.
 export function staleOverrideIds(scenario, overridables) {
@@ -62,10 +78,7 @@ function NewScenarioForm({ model, onCreate, onCancel }) {
   }
 
   function submit() {
-    const overrides = {};
-    for (const id of Object.keys(checked)) {
-      if (checked[id] && values[id] !== undefined && values[id] !== '') overrides[id] = Number(values[id]);
-    }
+    const overrides = buildOverrides(checked, values, overridables);
     if (!name.trim() || Object.keys(overrides).length === 0) return;
     onCreate(name.trim(), overrides);
   }
@@ -80,12 +93,23 @@ function NewScenarioForm({ model, onCreate, onCancel }) {
           <div key={v.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, padding: '6px 0' }}>
             <input type="checkbox" checked={!!checked[v.id]} onChange={() => toggle(v.id, v.value)} />
             <span style={{ fontSize: t.fontSize.sm, flex: '1 1 140px', minWidth: 0, color: d.text }}>{`${v.name} (${v.kind})`}</span>
-            <input
-              type="number" step="any" disabled={!checked[v.id]}
-              value={values[v.id] ?? v.value}
-              onChange={e => setValues(val => ({ ...val, [v.id]: e.target.value }))}
-              style={{ width: '110px', flexShrink: 0, boxSizing: 'border-box', padding: '7px 8px', minHeight: '34px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, fontSize: t.fontSize.sm, background: d.inputBg, color: d.text }}
-            />
+            {v.isBoolean ? (
+              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: checked[v.id] ? 'pointer' : 'default', opacity: checked[v.id] ? 1 : 0.5, width: '110px', flexShrink: 0 }}>
+                <input
+                  type="checkbox" disabled={!checked[v.id]}
+                  checked={!!(values[v.id] ?? v.value)}
+                  onChange={e => setValues(val => ({ ...val, [v.id]: e.target.checked }))}
+                />
+                <span style={{ fontSize: t.fontSize.sm, color: d.text }}>{(values[v.id] ?? v.value) ? 'ON' : 'OFF'}</span>
+              </label>
+            ) : (
+              <input
+                type="number" step="any" disabled={!checked[v.id]}
+                value={values[v.id] ?? v.value}
+                onChange={e => setValues(val => ({ ...val, [v.id]: e.target.value }))}
+                style={{ width: '110px', flexShrink: 0, boxSizing: 'border-box', padding: '7px 8px', minHeight: '34px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, fontSize: t.fontSize.sm, background: d.inputBg, color: d.text }}
+              />
+            )}
           </div>
         ))}
       </div>

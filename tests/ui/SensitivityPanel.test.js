@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { linspace, buildOverlayChartData } from '../../src/ui/execute/SensitivityPanel.jsx';
+import { linspace, buildOverlayChartData, sweepableOverridables } from '../../src/ui/execute/SensitivityPanel.jsx';
 
 describe('linspace', () => {
   test('evenly spaces N values between min and max, inclusive', () => {
@@ -12,6 +12,22 @@ describe('linspace', () => {
 
   test('two steps returns exactly min and max', () => {
     expect(linspace(1, 5, 2)).toEqual([1, 5]);
+  });
+});
+
+describe('sweepableOverridables', () => {
+  test('excludes boolean constants', () => {
+    const overridables = [
+      { id: 'c1', name: 'rate', kind: 'Constant', value: 0.5, isBoolean: false },
+      { id: 'c2', name: 'flag', kind: 'Constant', value: 1, isBoolean: true },
+      { id: 's1', name: 'S', kind: 'Stock (initial)', value: 10 },
+    ];
+    expect(sweepableOverridables(overridables).map(v => v.id)).toEqual(['c1', 's1']);
+  });
+
+  test('returns an empty array when every overridable is boolean', () => {
+    const overridables = [{ id: 'c2', name: 'flag', kind: 'Constant', value: 1, isBoolean: true }];
+    expect(sweepableOverridables(overridables)).toEqual([]);
   });
 });
 

@@ -8,7 +8,7 @@ vi.mock('../../src/db/supabase.js', () => ({
   supabase: { from: vi.fn(() => ({ select: vi.fn().mockReturnThis(), insert: vi.fn().mockReturnThis(), update: vi.fn().mockReturnThis(), delete: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), limit: vi.fn().mockReturnThis(), single: vi.fn().mockResolvedValue({ data: null, error: null }) })) },
 }));
 
-import { staleOverrideIds, buildScenarioRuns, buildOverlayChartData } from '../../src/ui/execute/ScenarioPanel.jsx';
+import { staleOverrideIds, buildScenarioRuns, buildOverlayChartData, buildOverrides } from '../../src/ui/execute/ScenarioPanel.jsx';
 
 const model = {
   stocks: [{ id: 's1', name: 'S', initialEquation: '10' }],
@@ -29,6 +29,38 @@ describe('staleOverrideIds', () => {
 
   test('handles a scenario with no overrides', () => {
     expect(staleOverrideIds({}, overridables)).toEqual([]);
+  });
+});
+
+describe('buildOverrides', () => {
+  const overridables = [
+    { id: 'c1', name: 'rate', kind: 'Constant', value: 0.1, isBoolean: false },
+    { id: 'c2', name: 'flag', kind: 'Constant', value: 0, isBoolean: true },
+  ];
+
+  test('only includes checked overridables', () => {
+    const overrides = buildOverrides({ c1: true, c2: false }, { c1: '0.5' }, overridables);
+    expect(overrides).toEqual({ c1: 0.5 });
+  });
+
+  test('a checked boolean stores a clean 0/1, not a string', () => {
+    const overrides = buildOverrides({ c2: true }, { c2: true }, overridables);
+    expect(overrides).toEqual({ c2: 1 });
+  });
+
+  test('an unchecked boolean value stores 0', () => {
+    const overrides = buildOverrides({ c2: true }, { c2: false }, overridables);
+    expect(overrides).toEqual({ c2: 0 });
+  });
+
+  test('a checked numeric overridable parses the string value', () => {
+    const overrides = buildOverrides({ c1: true }, { c1: '2.5' }, overridables);
+    expect(overrides).toEqual({ c1: 2.5 });
+  });
+
+  test('a checked numeric overridable with an empty value is skipped', () => {
+    const overrides = buildOverrides({ c1: true }, { c1: '' }, overridables);
+    expect(overrides).toEqual({});
   });
 });
 
