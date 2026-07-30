@@ -308,6 +308,13 @@ describe('strategy modules', () => {
     }
   });
 
+  test('buildTurnPrompt includes the leverage-point nudge for every strategy', () => {
+    for (const s of strategies) {
+      const prompt = s.buildTurnPrompt({ transcript: [], extractedState: emptyExtractedState(), recentDeltaSizes: [] }, 'answer');
+      expect(prompt).toContain('LEVERAGE, NOT JUST NUMBERS');
+    }
+  });
+
   test('buildTurnPrompt includes prior conversation history when present', () => {
     const prompt = referenceModeFirst.buildTurnPrompt(
       { transcript: [{ role: 'assistant', content: 'What behavior worries you?' }], extractedState: emptyExtractedState(), recentDeltaSizes: [] },
