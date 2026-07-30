@@ -14,6 +14,10 @@ const TECHNIQUE_INSTRUCTIONS = `You are conducting a reference-mode-first System
 
 export const id = STRATEGY_IDS.REFERENCE_MODE_FIRST;
 export const label = 'Reference mode first';
+// User-facing premise/guidance shown in the strategy picker — plain
+// English on purpose, not sent to the LLM (that's TECHNIQUE_INSTRUCTIONS
+// above, which is written for the model, not the person answering).
+export const premise = 'Start with a trend that\'s already bothering you — like sales dropping for two years, or a workload that spikes every few months — and work backwards to figure out what\'s causing it. Best when you already know what problem you want explained.';
 
 export function buildTurnPrompt(sessionState, userAnswer) {
   const history = (sessionState?.transcript || []).map(m => `${m.role}: ${m.content}`).join('\n');

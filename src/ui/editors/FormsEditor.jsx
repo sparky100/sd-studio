@@ -22,6 +22,33 @@ const TABS = [
   { key: 'sectors',        label: 'Sectors',         icon: null, colorKey: null },
 ];
 
+// Correct singular form (+ article) per tab — naive `label.slice(0, -1)`
+// breaks on "Auxiliaries" (produces "Auxiliarie", not "Auxiliary", since
+// its plural isn't a simple "+s"). Every other tab's plural happens to be
+// a simple "+s" so slice(0,-1) coincidentally worked there, but this map
+// is the actually-correct source of truth for all seven.
+const TAB_SINGULAR = {
+  stocks: { article: 'a', label: 'Stock' },
+  flows: { article: 'a', label: 'Flow' },
+  auxiliaries: { article: 'an', label: 'Auxiliary' },
+  constants: { article: 'a', label: 'Constant' },
+  tableFunctions: { article: 'a', label: 'Table Function' },
+  subscripts: { article: 'a', label: 'Subscript' },
+  sectors: { article: 'a', label: 'Sector' },
+};
+
+// Plain-English "what is this?" shown under the section header for whichever
+// tab is active — no jargon, a concrete everyday example wherever possible.
+const TYPE_EXPLANATIONS = {
+  stocks: 'A stock is something that builds up or drains over time — like water in a bathtub, money in a bank account, or people in a population. It only changes because of the flows connected to it.',
+  flows: 'A flow is what fills or drains a stock — like the tap running into the bathtub, or interest paid into a bank account. Flows are the only things that change a stock\'s value.',
+  auxiliaries: 'An auxiliary is a value worked out from other variables — like a percentage, a rate, or a combination of other numbers. It doesn\'t build up over time; it\'s recalculated fresh at every moment.',
+  constants: 'A constant is a fixed number you set once and it stays the same — a price, a percentage, a starting assumption — unless you go in and change it yourself.',
+  tableFunctions: 'A table function lets you describe a relationship with a hand-drawn curve instead of a formula. You give it a few points, and it fills in (and smooths between) the right output for any input in between.',
+  subscripts: 'A subscript range lets one variable stand in for several similar things at once — like one "Region" variable covering North, South, East and West — instead of creating a separate variable for each one.',
+  sectors: 'A sector is a color you assign to group related parts of a large model together, purely to make the diagram easier to read. It has no effect on how the model actually runs.',
+};
+
 const LIST_KEY = {
   stocks: 'stocks', flows: 'flows', auxiliaries: 'auxiliaries',
   constants: 'constants', tableFunctions: 'tableFunctions',
@@ -148,11 +175,11 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
         React.createElement('div', { style: { background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.lg, padding: '40px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 } },
           React.createElement('div', { style: { fontSize: '32px', lineHeight: 1 } }, '📋'),
           React.createElement('div', { style: { fontSize: '14px', fontWeight: 600, color: d.text } }, `No ${activeTab} yet`),
-          React.createElement('div', { style: { fontSize: '13px', color: d.textMuted, lineHeight: 1.6, maxWidth: 380 } }, `Add a ${activeTab.slice(0, -1)} to get started.`),
+          React.createElement('div', { style: { fontSize: '13px', color: d.textMuted, lineHeight: 1.6, maxWidth: 380 } }, `Add ${TAB_SINGULAR[activeTab]?.article || 'a'} ${(TAB_SINGULAR[activeTab]?.label || activeTab).toLowerCase()} to get started.`),
           React.createElement('button', {
             onClick: () => handleAdd(activeTab),
             style: { padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.sm },
-          }, `+ Add ${TABS.find(t => t.key === activeTab)?.label.slice(0, -1) || 'Item'}`),
+          }, `+ Add ${TAB_SINGULAR[activeTab]?.label || 'Item'}`),
         ),
       );
     }
@@ -440,16 +467,21 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
     // Content (centred) — includes section header, filter, and cards
     React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } },
       React.createElement('div', { style: { width: '100%', maxWidth: '800px', display: 'flex', flexDirection: 'column' } },
-        // Section header — left-aligned title, right-aligned Add button
-        React.createElement('div', { style: { padding: t.space.md, borderBottom: `1px solid ${d.border}22`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
-          React.createElement('div', null,
-            React.createElement('div', { style: { fontSize: '18px', fontWeight: 700, color: d.text } }, TABS.find(t => t.key === activeTab)?.label || activeTab),
-            React.createElement('div', { style: { fontSize: '12px', color: d.textMuted, marginTop: '2px' } }, `${items.length} item${items.length !== 1 ? 's' : ''}`),
+        // Section header — left-aligned title, right-aligned Add button, plain-English explanation below
+        React.createElement('div', { style: { padding: t.space.md, borderBottom: `1px solid ${d.border}22` } },
+          React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
+            React.createElement('div', null,
+              React.createElement('div', { style: { fontSize: '18px', fontWeight: 700, color: d.text } }, TABS.find(t => t.key === activeTab)?.label || activeTab),
+              React.createElement('div', { style: { fontSize: '12px', color: d.textMuted, marginTop: '2px' } }, `${items.length} item${items.length !== 1 ? 's' : ''}`),
+            ),
+            React.createElement('button', {
+              onClick: () => handleAdd(activeTab),
+              style: { padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.sm },
+            }, `+ Add ${TAB_SINGULAR[activeTab]?.label || 'Item'}`),
           ),
-          React.createElement('button', {
-            onClick: () => handleAdd(activeTab),
-            style: { padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.sm },
-          }, `+ Add ${TABS.find(t => t.key === activeTab)?.label.slice(0, -1) || 'Item'}`),
+          TYPE_EXPLANATIONS[activeTab] && React.createElement('p', {
+            style: { margin: `${t.space.xs} 0 0`, fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.5, maxWidth: '640px' },
+          }, TYPE_EXPLANATIONS[activeTab]),
         ),
         // Filter + expand/collapse
         items.length > 1 && React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center', padding: t.space.sm } },

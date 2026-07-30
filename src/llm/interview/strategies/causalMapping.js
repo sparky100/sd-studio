@@ -14,7 +14,11 @@ const TECHNIQUE_INSTRUCTIONS = `You are conducting a Group Model Building (GMB) 
 5. Only once a reasonably connected causal map exists should you start suggesting which variables look like they're accumulating quantities over time — candidate stocks. Emit these as "stocks" entries; this formalization step comes last in this technique, not first.`;
 
 export const id = STRATEGY_IDS.CAUSAL_MAPPING;
-export const label = 'Causal mapping (GMB style)';
+export const label = 'Causal mapping';
+// User-facing premise/guidance shown in the strategy picker — plain
+// English on purpose, not sent to the LLM (that's TECHNIQUE_INSTRUCTIONS
+// above, which is written for the model, not the person answering).
+export const premise = 'Start with an open conversation — just describe what\'s going on — and build up a picture of what affects what, before pinning down any exact numbers. Best when the situation feels broad or unclear and you want to map it out first.';
 
 export function buildTurnPrompt(sessionState, userAnswer) {
   const history = (sessionState?.transcript || []).map(m => `${m.role}: ${m.content}`).join('\n');

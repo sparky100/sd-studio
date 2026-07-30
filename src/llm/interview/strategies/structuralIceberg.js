@@ -14,6 +14,10 @@ const TECHNIQUE_INSTRUCTIONS = `You are conducting an iceberg-model (events → 
 
 export const id = STRATEGY_IDS.STRUCTURAL_ICEBERG;
 export const label = 'Structural / iceberg';
+// User-facing premise/guidance shown in the strategy picker — plain
+// English on purpose, not sent to the LLM (that's TECHNIQUE_INSTRUCTIONS
+// above, which is written for the model, not the person answering).
+export const premise = 'Start with one specific thing that recently went wrong, then dig deeper: has it happened before? what about how things are set up keeps causing it? what did people assume would happen when it was set up that way? Best when you have a real incident in mind and want the root cause, not just a list of what affects what.';
 
 export function buildTurnPrompt(sessionState, userAnswer) {
   const history = (sessionState?.transcript || []).map(m => `${m.role}: ${m.content}`).join('\n');
