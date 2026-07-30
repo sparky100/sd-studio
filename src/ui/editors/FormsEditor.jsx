@@ -6,6 +6,8 @@ import { getVariableNames } from './variableNames.js';
 import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
 import { validateModel } from '../../engine/validator.js';
 import ValidationPanel from '../shared/ValidationPanel.jsx';
+import SubscriptSelector from './SubscriptSelector.jsx';
+import SectorSelector from './SectorSelector.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
@@ -153,6 +155,24 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
     onChange(newModel);
   }
 
+  // Description/Subscript/Sector are shared across stocks/flows/auxiliaries/
+  // constants but were never wired into this unified form when it replaced
+  // the old per-type Tab components (StocksTab.jsx etc.) — those still
+  // reference SubscriptSelector/SectorSelector directly and are kept only
+  // as a record of the fields this form needs to keep supporting.
+  // Subscript is omitted for constants: a subscripted constant stores its
+  // value as one number per element rather than a single scalar, which
+  // needs its own value-shape editor this form doesn't have yet.
+  function commonTrailingFields(key, item, { subscript = true } = {}) {
+    return [
+      Field({ label: 'Description (optional)' },
+        React.createElement('textarea', { value: item.description || '', rows: 2, onChange: e => handleUpdate(key, item.id, { description: e.target.value }), style: { ...inStyle, resize: 'vertical' } }),
+      ),
+      subscript && React.createElement(SubscriptSelector, { model, value: item.subscript, onChange: v => handleUpdate(key, item.id, { subscript: v }) }),
+      React.createElement(SectorSelector, { model, value: item.sectorId, onChange: v => handleUpdate(key, item.id, { sectorId: v }) }),
+    ];
+  }
+
   // ── Filter ──────────────────────────────────────────────────────────────
   const lcFilter = search.toLowerCase();
   const filteredItems = useMemo(() => {
@@ -242,6 +262,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
               'Non-negative (clamp at zero)',
             ),
           ),
+          ...commonTrailingFields(key, item),
         );
 
       case 'flows':
@@ -276,6 +297,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
               'Allow negative values (flow can reverse)',
             ),
           ),
+          ...commonTrailingFields(key, item),
         );
 
       case 'auxiliaries':
@@ -287,6 +309,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
             variableNames: getVariableNames(model, 'auxiliary', item.id),
             placeholder: 'e.g. birth_rate * Population',
           }),
+          ...commonTrailingFields(key, item),
         );
 
       case 'constants':
@@ -314,6 +337,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
             Field({ label: 'Min (optional)' }, React.createElement('input', { type: 'number', step: 'any', value: item.min ?? '', placeholder: 'None', onChange: e => handleUpdate(key, item.id, { min: e.target.value === '' ? null : Number(e.target.value) }), style: inStyle })),
             Field({ label: 'Max (optional)' }, React.createElement('input', { type: 'number', step: 'any', value: item.max ?? '', placeholder: 'None', onChange: e => handleUpdate(key, item.id, { max: e.target.value === '' ? null : Number(e.target.value) }), style: inStyle })),
           ),
+          ...commonTrailingFields(key, item, { subscript: false }),
         );
 
       case 'tableFunctions': {
