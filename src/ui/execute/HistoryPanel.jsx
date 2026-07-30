@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { getRuns, getRun, deleteRun } from '../../db/models.js';
 import { buildModel } from '../../engine/index.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import ResultsChart from '../shared/charts/ResultsChart.jsx';
 
 function relativeTime(dateStr) {
   const diff = Date.now() - new Date(dateStr).getTime();
@@ -45,6 +45,15 @@ export default function HistoryPanel({ modelId, model }) {
   const [showModelDiff, setShowModelDiff] = useState(false);
   const [filter, setFilter] = useState('');
   const [selectedIds, setSelectedIds] = useState(new Set());
+  const [hiddenKeys, setHiddenKeys] = useState(new Set());
+
+  function toggleSeriesKey(key) {
+    setHiddenKeys(prev => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  }
 
   useEffect(() => {
     setLoading(true);
@@ -64,6 +73,7 @@ export default function HistoryPanel({ modelId, model }) {
     const { data } = await getRun(runId);
     setSelectedRun(data);
     setReproduceResult(null);
+    setHiddenKeys(new Set());
   }
 
   async function reproduceRun(run) {
@@ -123,6 +133,7 @@ export default function HistoryPanel({ modelId, model }) {
       ...((selectedRun.model_snapshot?.auxiliaries) || []),
     ];
     const getName = id => allVars.find(v => v.id === id)?.name || id;
+    const getUnit = id => { const v = allVars.find(v => v.id === id); return v?.units ?? v?.outputUnits; };
     const cfg = selectedRun.experiment_config || {};
 
     let modelDiff = null;
@@ -208,21 +219,16 @@ export default function HistoryPanel({ modelId, model }) {
         <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginBottom: t.space.md }}>{`Run at: ${new Date(selectedRun.run_at).toLocaleString()}`}</p>
 
         {chartData.length > 0 && (
-          <ResponsiveContainer width="100%" height={280}>
-            <LineChart data={chartData} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke={d.chartGrid} />
-              <XAxis
-                dataKey="time" stroke={d.textMuted} tick={{ fontSize: 11, fill: d.textMuted }}
-                label={model?.experimentDefaults?.timeUnit && model.experimentDefaults.timeUnit !== 'unitless' ? { value: `Time (${model.experimentDefaults.timeUnit})`, position: 'insideBottomRight', offset: -5, fontSize: 11, fill: d.textMuted } : undefined}
-              />
-              <YAxis stroke={d.textMuted} tick={{ fontSize: 11, fill: d.textMuted }} />
-              <Tooltip contentStyle={{ fontSize: '12px', background: d.surfaceAlt, border: `1px solid ${d.border}`, color: d.text }} />
-              <Legend wrapperStyle={{ fontSize: '12px', color: d.textMuted }} />
-              {outputIds.map((id, i) => (
-                <Line key={id} type="monotone" dataKey={id} name={getName(id)} stroke={t.chartColors[i % t.chartColors.length]} strokeWidth={2} dot={false} />
-              ))}
-            </LineChart>
-          </ResponsiveContainer>
+          <ResultsChart
+            mode="overlay"
+            data={chartData}
+            series={outputIds.map(id => ({ key: id, label: getName(id), unit: getUnit(id) }))}
+            height={280}
+            hiddenKeys={hiddenKeys}
+            onToggleKey={toggleSeriesKey}
+            xLabel={model?.experimentDefaults?.timeUnit && model.experimentDefaults.timeUnit !== 'unitless' ? `Time (${model.experimentDefaults.timeUnit})` : undefined}
+            exportFilename={`${(selectedRun.run_label || 'run').replace(/[^a-z0-9]+/gi, '_').toLowerCase()}.png`}
+          />
         )}
 
         <div style={{ marginTop: t.space.md, fontSize: t.fontSize.xs, color: d.textMuted }}>

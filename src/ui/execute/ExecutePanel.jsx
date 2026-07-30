@@ -8,6 +8,7 @@ import LiveParameterSliders from './LiveParameterSliders.jsx';
 import ResultsOverlayChart from './ResultsOverlayChart.jsx';
 import ResultsPerVariableGrid from './ResultsPerVariableGrid.jsx';
 import ResultsFlowReplay from './ResultsFlowReplay.jsx';
+import SeriesSelectList from '../shared/charts/SeriesSelectList.jsx';
 import { expandSeries, buildChartData } from './resultsSeries.js';
 import { createRun, createScenario } from '../../db/models.js';
 import { applyOverrides } from '../../engine/applyOverrides.js';
@@ -46,11 +47,21 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const [scrubIndex, setScrubIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [showSparklines, setShowSparklines] = useState(false);
+  const [showSeriesPanel, setShowSeriesPanel] = useState(false);
+  const [hiddenKeys, setHiddenKeys] = useState(new Set());
 
   const displayResult = result || simulationResult;
 
-  // Reset scrub when a new result arrives
-  useEffect(() => { if (displayResult) setScrubIndex(0); }, [displayResult]);
+  // Reset scrub/series-visibility when a new result arrives
+  useEffect(() => { if (displayResult) { setScrubIndex(0); setHiddenKeys(new Set()); } }, [displayResult]);
+
+  function toggleSeriesKey(key) {
+    setHiddenKeys(prev => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  }
 
   async function handleRun(overrides) {
     const ed = model.experimentDefaults || {};
@@ -174,6 +185,8 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
         isMobile={isMobile}
         showSettings={showSettings} onToggleSettings={() => setShowSettings(s => !s)}
         showGoals={showGoals} onToggleGoals={() => setShowGoals(s => !s)}
+        showSeriesPanel={showSeriesPanel}
+        onToggleSeriesPanel={hasData ? () => setShowSeriesPanel(s => !s) : undefined}
         canSaveRun={isSliderRun.current && status === 'complete' && !!displayResult} onSaveRun={saveSliderRun}
         runSaved={runSaved}
         resolvedSeed={resolvedSeed}
@@ -216,6 +229,9 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
               Showing your last run this session — click ▶ Run &amp; Save above to run again with the current settings.
             </p>
           )}
+          {showSeriesPanel && hasData && (view === 'Overlay' || view === 'Per variable') && (
+            <SeriesSelectList series={seriesList} hiddenKeys={hiddenKeys} onChange={setHiddenKeys} />
+          )}
           {view === 'Flow' ? (
             <ResultsFlowReplay
               model={model} displayResult={displayResult}
@@ -224,11 +240,13 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
               showSparklines={showSparklines} onShowSparklinesChange={setShowSparklines}
             />
           ) : !hasData ? (
-            <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>No output variables declared.</p>
+            <div style={{ height: 320, display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px dashed ${d.border}`, borderRadius: t.radius.md, color: d.textMuted, fontSize: t.fontSize.sm }}>
+              No output variables declared.
+            </div>
           ) : view === 'Overlay' ? (
-            <ResultsOverlayChart model={model} seriesList={seriesList} combinedChartData={combinedChartData} showBaseline={showBaseline} baselineSeries={baselineSeries} />
+            <ResultsOverlayChart model={model} seriesList={seriesList} combinedChartData={combinedChartData} showBaseline={showBaseline} baselineSeries={baselineSeries} hiddenKeys={hiddenKeys} onToggleKey={toggleSeriesKey} />
           ) : view === 'Per variable' ? (
-            <ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} />
+            <ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={hiddenKeys} />
           ) : (
             <ResultsTable result={displayResult} model={model} />
           )}

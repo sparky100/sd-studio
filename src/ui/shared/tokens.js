@@ -136,6 +136,10 @@ export const chartColors = [
   '#2ECC71', '#E67E22', '#1A8CFF', '#EC407A', '#26C6DA',
 ];
 
+// Recharts tick/label font sizes — numeric (SVG props), not CSS px strings,
+// so kept separate from fontSize above.
+export const chartTick = { small: 10, base: 11 };
+
 // ── Convenience composite ─────────────────────────────────────────────────────
 const tokens = {
   navy, slate, steel, silver, cloud, white,
@@ -144,7 +148,7 @@ const tokens = {
   fontFamily, fontMono, googleFontUrl, fontSize, fontWeight, lineHeight,
   space, radius, shadow, zIndex, breakpoints, typo, alpha, lerpColor, surface,
   sdStock, sdFlow, sdAux, sdConstant, sdTable,
-  chartColors,
+  chartColors, chartTick,
 };
 
 export default tokens;

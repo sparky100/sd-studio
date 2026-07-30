@@ -12,6 +12,7 @@ export default function RunControls({
   isMobile,
   showSettings, onToggleSettings,
   showGoals, onToggleGoals,
+  showSeriesPanel, onToggleSeriesPanel,
   canSaveRun, onSaveRun, runSaved,
   resolvedSeed,
   hasBaseline, showBaseline, onShowBaselineChange,
@@ -54,6 +55,12 @@ export default function RunControls({
                 onClick={() => { onToggleGoals(); setShowMenu(false); }}
                 style={{ padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: showGoals ? d.accent + '18' : 'none', color: showGoals ? d.accent : d.text, cursor: 'pointer', fontSize: t.fontSize.xs, textAlign: 'left' }}
               >🎯 Goals</button>
+              {onToggleSeriesPanel && (
+                <button
+                  onClick={() => { onToggleSeriesPanel(); setShowMenu(false); }}
+                  style={{ padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: showSeriesPanel ? d.accent + '18' : 'none', color: showSeriesPanel ? d.accent : d.text, cursor: 'pointer', fontSize: t.fontSize.xs, textAlign: 'left' }}
+                >📊 Series</button>
+              )}
             </div>
           )}
         </div>
@@ -67,6 +74,12 @@ export default function RunControls({
             onClick={onToggleGoals}
             style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: showGoals ? d.accent : 'none', color: showGoals ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs }}
           >🎯 Goals</button>
+          {onToggleSeriesPanel && (
+            <button
+              onClick={onToggleSeriesPanel}
+              style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: showSeriesPanel ? d.accent : 'none', color: showSeriesPanel ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs }}
+            >📊 Series</button>
+          )}
         </Fragment>
       )}
       {/* Save prompt for slider runs — distinct from "Run & Save" above:
