@@ -150,8 +150,8 @@ export default function AIDesigner({ model, onChange }) {
           if (corrErrors.length === 0) {
             setCandidate(corrParsed);
             setCandidateErrors([]);
-            const corrAssumptionsNote = Array.isArray(corrParsed.assumptions) && corrParsed.assumptions.length > 0
-              ? `\n\nAssumptions I made:\n${corrParsed.assumptions.map(a => `- ${a}`).join('\n')}`
+            const corrAssumptionsNote = Array.isArray(corrParsed.parameterGuesses) && corrParsed.parameterGuesses.length > 0
+              ? `\n\nAssumptions I made:\n${corrParsed.parameterGuesses.map(a => `- ${a}`).join('\n')}`
               : '';
             setMessages(m => [...m, { role: 'assistant', content: `I generated a model. Review the preview on the right.${corrAssumptionsNote}` }]);
           } else {
@@ -164,8 +164,8 @@ export default function AIDesigner({ model, onChange }) {
       } else {
         setCandidate(parsed);
         setCandidateErrors([]);
-        const assumptionsNote = Array.isArray(parsed.assumptions) && parsed.assumptions.length > 0
-          ? `\n\nAssumptions I made:\n${parsed.assumptions.map(a => `- ${a}`).join('\n')}`
+        const assumptionsNote = Array.isArray(parsed.parameterGuesses) && parsed.parameterGuesses.length > 0
+          ? `\n\nAssumptions I made:\n${parsed.parameterGuesses.map(a => `- ${a}`).join('\n')}`
           : '';
         setMessages(m => [...m, { role: 'assistant', content: `I generated a model. Review the preview on the right and accept or reject it.${assumptionsNote}` }]);
       }
@@ -176,11 +176,25 @@ export default function AIDesigner({ model, onChange }) {
     }
   }
 
+  // Fields Describe mode doesn't generate or edit — populated elsewhere
+  // (canvas Inspector, the Interview tab) — that must survive a Describe
+  // edit untouched even though the LLM's response never mentions them.
+  // Deterministic safety net: prompts.js's EDITING RULES ask the LLM not to
+  // fabricate these, but this restores them from the pre-edit model
+  // regardless of what the LLM actually returned.
+  const PRESERVED_FIELDS = ['referenceModes', 'evidence', 'assumptions', 'backingLinks'];
+
   function accept() {
     if (!candidate) return;
-    // Strip the LLM's "assumptions" list — it's chat-facing context, not part
-    // of the Loop model schema, and shouldn't leak into the saved model_json.
-    const { assumptions, ...modelOnly } = candidate;
+    // Strip the LLM's "parameterGuesses" list — it's chat-facing context, not
+    // part of the Loop model schema, and shouldn't leak into the saved
+    // model_json. (Named "parameterGuesses", not "assumptions" — the model's
+    // own "assumptions" field is structured evidence/assumption-tracking
+    // data, a different thing entirely.)
+    const { parameterGuesses, ...modelOnly } = candidate;
+    for (const key of PRESERVED_FIELDS) {
+      if (modelOnly[key] === undefined) modelOnly[key] = model[key];
+    }
     // The LLM is instructed to include causalLinks (see buildAIDesignerPrompt
     // in src/llm/prompts.js), but nothing enforces it actually did — this is
     // a deterministic safety net that catches whatever it missed.

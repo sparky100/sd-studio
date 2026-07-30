@@ -1,5 +1,6 @@
 import { Handle, Position } from '@xyflow/react';
 import EditableLabel from './EditableLabel.jsx';
+import ReferenceModeBadge from './ReferenceModeBadge.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 
 export default function FlowNode({ data, selected }) {
@@ -9,6 +10,7 @@ export default function FlowNode({ data, selected }) {
   return (
     <div
       style={{
+        position: 'relative',
         width: '64px', height: '64px', borderRadius: '50%',
         border: `2px solid ${selected ? d.sdFlow.border : d.sdFlow.border + '60'}`,
         background: d.sdFlow.fill,
@@ -19,6 +21,7 @@ export default function FlowNode({ data, selected }) {
       }}
       title={data.equation && data.equation !== '0' ? `= ${data.equation}` : undefined}
     >
+      <ReferenceModeBadge referenceMode={data.referenceMode} onSelect={data.onSelectReferenceMode} />
       <Handle type="target" position={Position.Left} id="left" style={hs} />
       <Handle type="target" position={Position.Top} id="top" style={hs} />
       <EditableLabel

@@ -17,6 +17,7 @@ import NodePalette, { paletteItems, patternItems } from './panels/NodePalette.js
 import { PATTERN_CATALOG } from './patterns.js';
 import LoopsPanel from './panels/LoopsPanel.jsx';
 import SectorFilterPanel from './panels/SectorFilterPanel.jsx';
+import EvidenceCoveragePanel from './panels/EvidenceCoveragePanel.jsx';
 import SelectionToolbar from './panels/SelectionToolbar.jsx';
 import AlignmentGuidesOverlay from './panels/AlignmentGuidesOverlay.jsx';
 import { computeAlignmentGuides } from './alignmentGuides.js';
@@ -82,7 +83,8 @@ export function buildGraphFromModel(model) {
   (model.tableFunctions || []).forEach((tf, i) => nodes.push({ id: tf.id, type: 'tableFunction', position: gn[tf.id] || autoPosition('tableFunction', i), data: { ...tf } }));
   (model.annotations    || []).forEach((an, i) => nodes.push({ id: an.id, type: 'annotation',    position: gn[an.id] || autoPosition('annotation',   i), data: { ...an } }));
 
-  (model.causalLinks || []).forEach(l => edges.push({ id: l.id, source: l.fromId, target: l.toId, type: 'causalLink', reconnectable: true, data: { polarity: l.polarity, onTogglePolarity: null } }));
+  const backedCausalLinkIds = new Set((model.backingLinks || []).filter(bl => bl.targetType === 'causal_link').map(bl => bl.targetId));
+  (model.causalLinks || []).forEach(l => edges.push({ id: l.id, source: l.fromId, target: l.toId, type: 'causalLink', reconnectable: true, data: { polarity: l.polarity, onTogglePolarity: null, unbacked: !backedCausalLinkIds.has(l.id) } }));
 
   // Ghost/shadow variables — extra placements of an already-built
   // auxiliary/constant/table-function node, additive over the loops above.
@@ -529,6 +531,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     setPaneMenu(null);
     setNodeMenu(null);
     setEdgeMenu({ x: clientX, y: clientY, edgeId });
+    setSelectedId(edgeId);
+    setSelectedType('causalLink');
   }
 
   // ── Add from palette / context menu ───────────────────────────────────────
@@ -732,7 +736,11 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         ...n,
         data: n.type === 'annotation'
           ? { ...n.data, onTextChange: text => updateAnnotation(n.id, { text }), onColorChange: color => updateAnnotation(n.id, { color }) }
-          : { ...n.data, onRename: name => renameNode(realId, n.type, name), scrubValue: scrubValues[realId], scrubHistory: scrubHistory[realId] || [], scrubMin: globalRange[realId]?.min, scrubMax: globalRange[realId]?.max, readOnly },
+          : {
+              ...n.data, onRename: name => renameNode(realId, n.type, name), scrubValue: scrubValues[realId], scrubHistory: scrubHistory[realId] || [], scrubMin: globalRange[realId]?.min, scrubMax: globalRange[realId]?.max, readOnly,
+              referenceMode: (model.referenceModes || []).find(rm => rm.variableId === realId) || null,
+              onSelectReferenceMode: rmId => { setSelectedId(rmId); setSelectedType('referenceMode'); },
+            },
         style: {
           ...(focusNodeId && !focusNeighbors?.has(n.id) ? { opacity: 0.08, pointerEvents: 'none' } : {}),
           ...(hilited.has(n.id) ? { filter: 'brightness(0.7)' } : {}),
@@ -785,6 +793,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             allLoops={allLoops} causalLinkCount={causalLinkCount}
             showCausalLinks={showCausalLinks} onToggleShowCausalLinks={setShowCausalLinks}
             onHoverLoop={setHoveredLoopId}
+            onSelectLoop={stableId => { setSelectedId(stableId); setSelectedType('feedbackLoop'); }}
+            selectedLoopId={selectedType === 'feedbackLoop' ? selectedId : null}
           />
         )}
 
@@ -793,6 +803,21 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           <SectorFilterPanel
             sectors={sectors} activeSectorId={activeSectorId} onSelectSector={setActiveSectorId}
             offsetTop={(allLoops.length > 0 || causalLinkCount > 0) ? '162px' : '12px'}
+          />
+        )}
+
+        {/* Floating evidence/assumption coverage audit — hidden in read-only
+            mode. Stacks below LoopsPanel/SectorFilterPanel (same fixed-offset
+            approximation those two already use). */}
+        {!readOnly && (
+          <EvidenceCoveragePanel
+            model={model}
+            onSelect={(id, kind) => { setSelectedId(id); setSelectedType(kind); }}
+            offsetTop={
+              (allLoops.length > 0 || causalLinkCount > 0)
+                ? (sectors.length > 0 ? '212px' : '162px')
+                : (sectors.length > 0 ? '62px' : '12px')
+            }
           />
         )}
 

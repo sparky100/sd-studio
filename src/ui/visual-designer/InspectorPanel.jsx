@@ -1,6 +1,7 @@
 import EquationEditor from '../shared/EquationEditor.jsx';
 import { getVariableNames } from '../editors/variableNames.js';
 import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
+import { detectLoops } from '../../engine/loops.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
@@ -33,10 +34,227 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
     );
   }
 
+  // Generic evidence/assumption editing UI, reused for every backable
+  // target type (stock/flow/variable/causal_link/reference_mode/
+  // feedback_loop) — see docs/decisions/ADR-017-interview-elicitation.md.
+  // "backingLinks" is the single connector: {id, recordType, recordId,
+  // targetType, targetId}; evidence/assumption content lives once in
+  // model.evidence/model.assumptions and can be shared by multiple targets
+  // via multiple backing-link rows (editing the record here updates it
+  // everywhere it's attached — "also backs N other elements" surfaces that).
+  // Named "BackingSection" (not "AnnotationsSection") because
+  // model.annotations is already the unrelated sticky-note canvas feature.
+  function BackingSection({ targetType, targetId }) {
+    const targetLinks = (model.backingLinks || []).filter(a => a.targetType === targetType && a.targetId === targetId);
+    const evidenceById = Object.fromEntries((model.evidence || []).map(e => [e.id, e]));
+    const assumptionById = Object.fromEntries((model.assumptions || []).map(a => [a.id, a]));
+    const countBacking = recordId => (model.backingLinks || []).filter(a => a.recordId === recordId).length;
+
+    function addEvidence() {
+      const evId = `ev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const blId = `bl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const record = { id: evId, type: 'data', description: '', source: '', strength: 0.5, dateCaptured: new Date().toISOString().slice(0, 10) };
+      onChange({
+        ...model,
+        evidence: [...(model.evidence || []), record],
+        backingLinks: [...(model.backingLinks || []), { id: blId, recordType: 'evidence', recordId: evId, targetType, targetId }],
+      });
+    }
+    function addAssumption() {
+      const asId = `as_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const blId = `bl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const record = { id: asId, text: '', contested: false, confidence: 0.5 };
+      onChange({
+        ...model,
+        assumptions: [...(model.assumptions || []), record],
+        backingLinks: [...(model.backingLinks || []), { id: blId, recordType: 'assumption', recordId: asId, targetType, targetId }],
+      });
+    }
+    function updateEvidence(id, patch) {
+      onChange({ ...model, evidence: (model.evidence || []).map(e => e.id === id ? { ...e, ...patch } : e) });
+    }
+    function updateAssumption(id, patch) {
+      onChange({ ...model, assumptions: (model.assumptions || []).map(a => a.id === id ? { ...a, ...patch } : a) });
+    }
+    // Removes only the backing-link row — the record persists as an orphan,
+    // re-attachable later (see ADR-017; W14 flags orphaned records).
+    function detach(backingLinkId) {
+      onChange({ ...model, backingLinks: (model.backingLinks || []).filter(a => a.id !== backingLinkId) });
+    }
+
+    const evidenceLinks = targetLinks.filter(a => a.recordType === 'evidence');
+    const assumptionLinks = targetLinks.filter(a => a.recordType === 'assumption');
+
+    return (
+      <div>
+        {Field({ label: `Evidence (${evidenceLinks.length})` },
+          <div>
+            {evidenceLinks.map(bl => {
+              const ev = evidenceById[bl.recordId];
+              if (!ev) return null;
+              const backCount = countBacking(ev.id);
+              return (
+                <div key={bl.id} style={{ border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: t.space.sm, marginBottom: t.space.xs }}>
+                  <input type="text" value={ev.description || ''} placeholder="What's the evidence?" onChange={e => updateEvidence(ev.id, { description: e.target.value })} style={{ ...inStyle, marginBottom: t.space.xs }} />
+                  <div style={{ display: 'flex', gap: t.space.xs, alignItems: 'center' }}>
+                    <select value={ev.type || 'data'} onChange={e => updateEvidence(ev.id, { type: e.target.value })} style={{ ...inStyle, flex: 1 }}>
+                      <option value="data">Data</option>
+                      <option value="literature">Literature</option>
+                      <option value="expert_judgment">Expert judgment</option>
+                      <option value="anecdote">Anecdote</option>
+                    </select>
+                    <button onClick={() => detach(bl.id)} title="Detach" style={{ background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.danger, cursor: 'pointer', padding: '6px 10px' }}>✕</button>
+                  </div>
+                  {backCount > 1 && <div style={{ fontSize: '10px', color: d.textMuted, marginTop: '2px' }}>Also backs {backCount - 1} other element{backCount - 1 === 1 ? '' : 's'}</div>}
+                </div>
+              );
+            })}
+            <button onClick={addEvidence} style={{ width: '100%', padding: '6px 10px', background: 'none', border: `1px dashed ${d.border}`, borderRadius: t.radius.sm, color: d.accent, fontSize: t.fontSize.xs, cursor: 'pointer' }}>+ Add evidence</button>
+          </div>,
+        )}
+
+        {Field({ label: `Assumptions (${assumptionLinks.length})` },
+          <div>
+            {assumptionLinks.map(bl => {
+              const as = assumptionById[bl.recordId];
+              if (!as) return null;
+              const backCount = countBacking(as.id);
+              return (
+                <div key={bl.id} style={{ border: `1px solid ${as.contested ? d.warning : d.border}`, borderRadius: t.radius.sm, padding: t.space.sm, marginBottom: t.space.xs }}>
+                  <input type="text" value={as.text || ''} placeholder="What's being assumed?" onChange={e => updateAssumption(as.id, { text: e.target.value })} style={{ ...inStyle, marginBottom: t.space.xs }} />
+                  <label style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, cursor: 'pointer', color: as.contested ? d.warning : d.text, fontSize: t.fontSize.xs }}>
+                    <input type="checkbox" checked={!!as.contested} onChange={e => updateAssumption(as.id, { contested: e.target.checked })} />
+                    {as.contested ? '⚠ Contested' : 'Contested?'}
+                  </label>
+                  <button onClick={() => detach(bl.id)} title="Detach" style={{ marginTop: t.space.xs, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.danger, cursor: 'pointer', padding: '4px 10px', fontSize: t.fontSize.xs }}>Detach</button>
+                  {backCount > 1 && <div style={{ fontSize: '10px', color: d.textMuted, marginTop: '2px' }}>Also backs {backCount - 1} other element{backCount - 1 === 1 ? '' : 's'}</div>}
+                </div>
+              );
+            })}
+            <button onClick={addAssumption} style={{ width: '100%', padding: '6px 10px', background: 'none', border: `1px dashed ${d.border}`, borderRadius: t.radius.sm, color: d.accent, fontSize: t.fontSize.xs, cursor: 'pointer' }}>+ Add assumption</button>
+          </div>,
+        )}
+      </div>
+    );
+  }
+
   if (!selectedId || !selectedType) {
     return (
       <div style={{ padding: t.space.lg, color: d.textMuted, fontSize: t.fontSize.sm }}>
         Select a node to edit its properties.
+      </div>
+    );
+  }
+
+  // Causal links, feedback loops, and reference modes don't fit the
+  // listKey/item lookup pattern the node types below share — handled as
+  // their own early-return branches.
+  if (selectedType === 'causalLink') {
+    const link = (model.causalLinks || []).find(l => l.id === selectedId);
+    if (!link) return null;
+
+    const allVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
+    const nameOf = id => allVars.find(v => v.id === id)?.name || id;
+
+    function updateLink(patch) {
+      onChange({ ...model, causalLinks: (model.causalLinks || []).map(l => l.id === selectedId ? { ...l, ...patch } : l) });
+    }
+    function deleteLink() {
+      onChange({ ...model, causalLinks: (model.causalLinks || []).filter(l => l.id !== selectedId) });
+      if (onClose) onClose();
+    }
+
+    return (
+      <div style={{ padding: t.space.md }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.md }}>
+          <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: d.accent, padding: '4px 8px', background: d.accent + '18', borderRadius: t.radius.sm }}>CAUSAL LINK</span>
+          <div style={{ display: 'flex', gap: t.space.xs, alignItems: 'center' }}>
+            <ActionBtn label="🗑 Delete" danger onClick={deleteLink} />
+            {onClose && (
+              <button onClick={onClose} title="Close" aria-label="Close inspector" style={{ minWidth: '36px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.md, cursor: 'pointer', lineHeight: 1 }}>✕</button>
+            )}
+          </div>
+        </div>
+
+        {Field({ label: '' }, <div style={{ fontSize: t.fontSize.sm, color: d.text, marginBottom: t.space.sm }}>{nameOf(link.fromId)} → {nameOf(link.toId)} ({link.polarity === '-' ? '−' : '+'})</div>)}
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: t.space.sm }}>
+          {Field({ label: 'Delay' },
+            <select value={link.delay || 'none'} onChange={e => updateLink({ delay: e.target.value })} style={inStyle}>
+              <option value="none">None</option>
+              <option value="short">Short</option>
+              <option value="long">Long</option>
+            </select>,
+          )}
+          {Field({ label: 'Confidence' },
+            <input type="number" min="0" max="1" step="0.1" value={link.confidence ?? ''} onChange={e => updateLink({ confidence: e.target.value === '' ? undefined : Number(e.target.value) })} style={inStyle} />,
+          )}
+        </div>
+
+        <BackingSection targetType="causal_link" targetId={selectedId} />
+      </div>
+    );
+  }
+
+  if (selectedType === 'feedbackLoop') {
+    const { reinforcing, balancing } = detectLoops(model);
+    const loop = [...reinforcing, ...balancing].find(l => l.stableId === selectedId);
+    if (!loop) return null;
+
+    const allVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
+    const nameOf = id => allVars.find(v => v.id === id)?.name || id;
+    const loopColor = loop.type === 'R' ? d.success : d.warning;
+
+    return (
+      <div style={{ padding: t.space.md }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.md }}>
+          <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: loopColor, padding: '4px 8px', background: loopColor + '18', borderRadius: t.radius.sm }}>
+            {loop.label} · {loop.type === 'R' ? 'REINFORCING' : 'BALANCING'}
+          </span>
+          {onClose && (
+            <button onClick={onClose} title="Close" aria-label="Close inspector" style={{ minWidth: '36px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.md, cursor: 'pointer', lineHeight: 1 }}>✕</button>
+          )}
+        </div>
+
+        {Field({ label: 'Members' }, <div style={{ fontSize: t.fontSize.sm, color: d.text }}>{loop.nodeIds.map(nameOf).join(' → ')}</div>)}
+
+        <BackingSection targetType="feedback_loop" targetId={selectedId} />
+      </div>
+    );
+  }
+
+  if (selectedType === 'referenceMode') {
+    const rm = (model.referenceModes || []).find(r => r.id === selectedId);
+    if (!rm) return null;
+
+    function updateRM(patch) {
+      onChange({ ...model, referenceModes: (model.referenceModes || []).map(r => r.id === selectedId ? { ...r, ...patch } : r) });
+    }
+    function deleteRM() {
+      onChange({ ...model, referenceModes: (model.referenceModes || []).filter(r => r.id !== selectedId) });
+      if (onClose) onClose();
+    }
+
+    return (
+      <div style={{ padding: t.space.md }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.md }}>
+          <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: d.accent, padding: '4px 8px', background: d.accent + '18', borderRadius: t.radius.sm }}>REFERENCE MODE</span>
+          <div style={{ display: 'flex', gap: t.space.xs, alignItems: 'center' }}>
+            <ActionBtn label="🗑 Delete" danger onClick={deleteRM} />
+            {onClose && (
+              <button onClick={onClose} title="Close" aria-label="Close inspector" style={{ minWidth: '36px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.md, cursor: 'pointer', lineHeight: 1 }}>✕</button>
+            )}
+          </div>
+        </div>
+
+        {Field({ label: 'Description' },
+          <textarea value={rm.description || ''} rows={2} placeholder="What behavior over time does this describe?" onChange={e => updateRM({ description: e.target.value })} style={{ ...inStyle, resize: 'vertical' }} />,
+        )}
+        {Field({ label: 'Trend sketch' },
+          <input type="text" value={rm.trendSketch || ''} placeholder="e.g. rises steadily then plateaus" onChange={e => updateRM({ trendSketch: e.target.value })} style={inStyle} />,
+        )}
+
+        <BackingSection targetType="reference_mode" targetId={selectedId} />
       </div>
     );
   }
@@ -152,6 +370,13 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
             style={{ ...inStyle, resize: 'vertical' }}
           />,
         )}
+
+      {(selectedType === 'stock' || selectedType === 'flow' || selectedType === 'auxiliary' || selectedType === 'constant') &&
+        <BackingSection
+          targetType={selectedType === 'stock' ? 'stock' : selectedType === 'flow' ? 'flow' : 'variable'}
+          targetId={selectedId}
+        />
+      }
 
       {selectedType === 'tableFunction' && (
         <div>

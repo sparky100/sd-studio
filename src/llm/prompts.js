@@ -113,6 +113,8 @@ export function buildAIDesignerPrompt(userMessage, currentModel, conversationHis
   constants: [{id, name, units, value, min, max, description}],
   tableFunctions: [],
   causalLinks: [{id, fromId, toId, polarity}],
+  referenceModes: [{id, variableId, description, trendSketch}],
+  evidence: [], assumptions: [], backingLinks: [],
   goals: [],
   graph: {nodes: {}, edges: []},
   experimentDefaults: {stopTime, dt, integrationMethod, warmupPeriod, seed: null, stochasticTerms: false, outputVariables: []}
@@ -157,7 +159,8 @@ ${currentModelJson}
 EDITING RULES:
 - Preserve every existing stock, flow, auxiliary, constant, and equation exactly as-is, UNLESS the user's request implies changing, removing, or renaming it.
 - Apply only the change the user is asking for on top of the existing structure.
-- Return the COMPLETE updated model — include unaffected existing elements verbatim, not just the new/changed ones.`
+- Return the COMPLETE updated model — include unaffected existing elements verbatim, not just the new/changed ones.
+- The model may also carry "referenceModes", "evidence", "assumptions", and "backingLinks" data (behavior-over-time trends and evidence/assumption tracking, captured elsewhere in the app) not shown in "Current model" above — the app preserves that data automatically across your edit, so never fabricate content for these fields or worry about reproducing them yourself.`
     : `You are a Loop model generator. The user will describe a system in natural language. You must respond ONLY with a valid Loop model JSON matching the schema below. No preamble, no explanation, no markdown fences.`;
 
   return `${task}
@@ -174,8 +177,8 @@ CRITICAL RULES:
 - Equations may ONLY use the grammar and functions documented above. Never use a function or operator not in that list (e.g. no "IF(...)", no "==", no "&&"/"||").
 
 RESPONSE FORMAT:
-- If the request gives you enough to work with — even loosely specified — respond with the model JSON as usual, plus an optional "assumptions" array of short strings (each <=15 words) listing any parameter values, units, or structural choices you had to invent because they weren't specified. Omit or leave "assumptions" empty if nothing had to be guessed.
-- Only respond with {"clarifyingQuestion": "..."} instead of a model when the request names no real-world system, process, or domain to model at all. Do NOT ask about missing parameter values, units, or numeric details — always invent those and list them under "assumptions" instead.
+- If the request gives you enough to work with — even loosely specified — respond with the model JSON as usual, plus an optional "parameterGuesses" array of short strings (each <=15 words) listing any parameter values, units, or structural choices you had to invent because they weren't specified. Omit or leave "parameterGuesses" empty if nothing had to be guessed. (Note: this is separate from the model's own "assumptions" field, which is structured evidence/assumption-tracking data, not this chat-facing guess list.)
+- Only respond with {"clarifyingQuestion": "..."} instead of a model when the request names no real-world system, process, or domain to model at all. Do NOT ask about missing parameter values, units, or numeric details — always invent those and list them under "parameterGuesses" instead.
 
 ${history ? `Conversation so far:\n${history}\n\n` : ''}User: ${userMessage}`;
 }

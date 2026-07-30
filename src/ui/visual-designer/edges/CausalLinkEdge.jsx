@@ -35,6 +35,7 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
   // distinct from that straight pipe instead of running parallel to it.
   const { path: edgePath, labelX, labelY } = getFloatingCurvedPath(sourceX, sourceY, targetX, targetY);
   const polarity = data?.polarity || '+';
+  const unbacked = !!data?.unbacked;
 
   function togglePolarity(e) {
     e.stopPropagation();
@@ -56,9 +57,11 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
       <path
         id={id} className="react-flow__edge-path"
         d={edgePath}
-        style={{ stroke: d.borderLight, strokeWidth: 1.5, fill: 'none', ...style }}
+        style={{ stroke: d.borderLight, strokeWidth: 1.5, fill: 'none', strokeDasharray: unbacked ? '4 3' : undefined, ...style }}
         markerEnd={markerEnd}
-      />
+      >
+        {unbacked && <title>No evidence or assumption backs this link yet</title>}
+      </path>
       {/* Wider, invisible hit-target so clicking anywhere near the curve (not
           just the 18px polarity badge) opens the edit popover — the visible
           stroke above is only 1.5px, too thin to reliably click. */}

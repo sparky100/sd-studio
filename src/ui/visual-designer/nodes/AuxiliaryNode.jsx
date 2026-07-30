@@ -1,5 +1,6 @@
 import { Handle, Position } from '@xyflow/react';
 import EditableLabel from './EditableLabel.jsx';
+import ReferenceModeBadge from './ReferenceModeBadge.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 
 export default function AuxiliaryNode({ data, selected }) {
@@ -21,6 +22,7 @@ export default function AuxiliaryNode({ data, selected }) {
       }}
       title={data.equation && data.equation !== '0' ? `= ${data.equation}` : undefined}
     >
+      <ReferenceModeBadge referenceMode={data.referenceMode} onSelect={data.onSelectReferenceMode} />
       {data.isGhost && (
         <div
           title="Ghost variable — shares its equation and value with the primary instance"
