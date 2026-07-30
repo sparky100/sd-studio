@@ -60,7 +60,7 @@ const LIST_KEY = {
 const SWATCHES = ['#3498DB', '#1ABC9C', '#E74C3C', '#F39C12', '#9B59B6', '#2ECC71', '#E67E22', '#EC407A'];
 
 function itemSummary(item, key) {
-  if (key === 'constants') return String(item.value ?? '');
+  if (key === 'constants') return item.value && typeof item.value === 'object' ? `${Object.keys(item.value).length} element(s)` : String(item.value ?? '');
   if (key === 'stocks') return item.initialEquation || '';
   if (key === 'flows' || key === 'auxiliaries') return item.equation || '';
   if (key === 'tableFunctions') return `${item.interpolation || 'linear'} · ${(item.xyData || []).length} pts`;
@@ -160,9 +160,11 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
   // the old per-type Tab components (StocksTab.jsx etc.) — those still
   // reference SubscriptSelector/SectorSelector directly and are kept only
   // as a record of the fields this form needs to keep supporting.
-  // Subscript is omitted for constants: a subscripted constant stores its
-  // value as one number per element rather than a single scalar, which
-  // needs its own value-shape editor this form doesn't have yet.
+  // Subscript is omitted for constants here: unlike the other three types,
+  // a subscripted constant's value is one number per element rather than a
+  // single scalar, which needs its own value-shape editor — that's wired in
+  // separately, inline in the 'constants' case below, alongside
+  // handleConstantSubscriptChange.
   function commonTrailingFields(key, item, { subscript = true } = {}) {
     return [
       Field({ label: 'Description (optional)' },
@@ -171,6 +173,26 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
       subscript && React.createElement(SubscriptSelector, { model, value: item.subscript, onChange: v => handleUpdate(key, item.id, { subscript: v }) }),
       React.createElement(SectorSelector, { model, value: item.sectorId, onChange: v => handleUpdate(key, item.id, { sectorId: v }) }),
     ];
+  }
+
+  // Reshapes a constant's `value` between a plain number and a per-element
+  // { [elementName]: number } object as its subscript range is set/cleared —
+  // ported from the old ConstantsTab.jsx, which this form's constants case
+  // otherwise supersedes. Clearing the range keeps the first element's
+  // value as the new scalar rather than resetting to 0, so toggling the
+  // dropdown off and back on doesn't silently discard what was entered.
+  function handleConstantSubscriptChange(id, newRangeId) {
+    const c = (model.constants || []).find(x => x.id === id);
+    if (!c) return;
+    if (!newRangeId) {
+      const first = c.value && typeof c.value === 'object' ? Object.values(c.value)[0] : c.value;
+      handleUpdate('constants', id, { subscript: null, value: typeof first === 'number' ? first : 0 });
+    } else {
+      const range = (model.subscriptRanges || []).find(r => r.id === newRangeId);
+      const base = typeof c.value === 'number' ? c.value : 0;
+      const value = Object.fromEntries((range?.elements || []).map(e => [e, base]));
+      handleUpdate('constants', id, { subscript: newRangeId, value });
+    }
   }
 
   // ── Filter ──────────────────────────────────────────────────────────────
@@ -312,10 +334,12 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
           ...commonTrailingFields(key, item),
         );
 
-      case 'constants':
+      case 'constants': {
+        const range = item.subscript ? (model.subscriptRanges || []).find(r => r.id === item.subscript) : null;
         return React.createElement('div', null,
           Field({ label: 'Units' }, React.createElement('input', { type: 'text', value: item.units || '', onChange: e => handleUpdate(key, item.id, { units: e.target.value }), style: inStyle })),
-          React.createElement('div', { style: { display: 'flex', gap: t.space.sm, alignItems: 'center', marginBottom: t.space.md } },
+          React.createElement(SubscriptSelector, { model, value: item.subscript, onChange: v => handleConstantSubscriptChange(item.id, v) }),
+          !item.subscript && React.createElement('div', { style: { display: 'flex', gap: t.space.sm, alignItems: 'center', marginBottom: t.space.md } },
             React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.text, cursor: 'pointer' } },
               React.createElement('input', { type: 'checkbox', checked: !!item.isBoolean, onChange: e => handleUpdate(key, item.id, { isBoolean: e.target.checked, value: e.target.checked ? 0 : (item.value ?? 0) }) }),
               'Boolean (on/off)',
@@ -325,20 +349,36 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
               'Display as %',
             ),
           ),
-          item.isBoolean
-            ? Field({ label: 'Value' },
-                React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: t.space.sm, cursor: 'pointer', fontSize: t.fontSize.sm, color: d.text } },
-                  React.createElement('input', { type: 'checkbox', checked: !!item.value, onChange: e => handleUpdate(key, item.id, { value: e.target.checked ? 1 : 0 }) }),
-                  item.value ? 'ON' : 'OFF',
+          item.subscript
+            ? Field({ label: 'Value per element' },
+                React.createElement('div', null,
+                  ...(range?.elements || []).map(e => React.createElement('div', {
+                    key: e, style: { display: 'flex', alignItems: 'center', gap: t.space.sm, marginBottom: t.space.xs },
+                  },
+                    React.createElement('span', { style: { width: '100px', fontSize: t.fontSize.sm, color: d.textMuted, flexShrink: 0 } }, e),
+                    React.createElement('input', {
+                      type: 'number', step: 'any', value: item.value?.[e] ?? '',
+                      onChange: ev => handleUpdate(key, item.id, { value: { ...(item.value || {}), [e]: Number(ev.target.value) } }),
+                      style: inStyle,
+                    }),
+                  )),
                 ),
               )
-            : Field({ label: 'Value' }, React.createElement('input', { type: 'number', step: '0.01', value: item.value ?? '', onChange: e => handleUpdate(key, item.id, { value: Number(e.target.value) }), style: inStyle })),
-          !item.isBoolean && React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: t.space.md, marginBottom: t.space.md } },
+            : item.isBoolean
+              ? Field({ label: 'Value' },
+                  React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: t.space.sm, cursor: 'pointer', fontSize: t.fontSize.sm, color: d.text } },
+                    React.createElement('input', { type: 'checkbox', checked: !!item.value, onChange: e => handleUpdate(key, item.id, { value: e.target.checked ? 1 : 0 }) }),
+                    item.value ? 'ON' : 'OFF',
+                  ),
+                )
+              : Field({ label: 'Value' }, React.createElement('input', { type: 'number', step: '0.01', value: item.value ?? '', onChange: e => handleUpdate(key, item.id, { value: Number(e.target.value) }), style: inStyle })),
+          !item.subscript && !item.isBoolean && React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: t.space.md, marginBottom: t.space.md } },
             Field({ label: 'Min (optional)' }, React.createElement('input', { type: 'number', step: 'any', value: item.min ?? '', placeholder: 'None', onChange: e => handleUpdate(key, item.id, { min: e.target.value === '' ? null : Number(e.target.value) }), style: inStyle })),
             Field({ label: 'Max (optional)' }, React.createElement('input', { type: 'number', step: 'any', value: item.max ?? '', placeholder: 'None', onChange: e => handleUpdate(key, item.id, { max: e.target.value === '' ? null : Number(e.target.value) }), style: inStyle })),
           ),
           ...commonTrailingFields(key, item, { subscript: false }),
         );
+      }
 
       case 'tableFunctions': {
         const allVars = [...(model.stocks||[]), ...(model.flows||[]), ...(model.auxiliaries||[]), ...(model.constants||[])];
