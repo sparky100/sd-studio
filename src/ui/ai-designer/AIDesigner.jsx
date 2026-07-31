@@ -44,7 +44,7 @@ function normalizeModelVars(model) {
 }
 
 const STATIC_SUGGESTIONS = [
-  'Add a new stock or flow',
+  `Add a new ${NODE_LABELS.stock.singular.toLowerCase()} or ${NODE_LABELS.flow.singular.toLowerCase()}`,
   'Introduce a feedback loop',
   'Add a policy lever to test',
   'Simplify the model',

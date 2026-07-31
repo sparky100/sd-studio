@@ -11,6 +11,7 @@ import ValidationPanel from '../shared/ValidationPanel.jsx';
 import CollaboratorsPanel from '../shared/CollaboratorsPanel.jsx';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
 function relativeTime(dateStr) {
   const diff = Date.now() - new Date(dateStr).getTime();
@@ -123,7 +124,7 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleL
     // Health badge + counts
     React.createElement('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
       React.createElement('span', { style: { fontSize: 10, fontWeight: 600, color: healthColor, background: healthColor + '18', border: `1px solid ${healthColor}33`, borderRadius: 3, padding: '1px 7px' } }, healthLabel),
-      React.createElement('span', { style: { fontSize: 10, color: d.textMuted, background: d.border + '66', borderRadius: 3, padding: '1px 5px' } }, `${stockCount} stock${stockCount !== 1 ? 's' : ''}`),
+      React.createElement('span', { style: { fontSize: 10, color: d.textMuted, background: d.border + '66', borderRadius: 3, padding: '1px 5px' } }, `${stockCount} ${(stockCount !== 1 ? NODE_LABELS.stock.plural : NODE_LABELS.stock.singular).toLowerCase()}`),
       React.createElement('span', { style: { fontSize: 10, color: d.textMuted, background: d.border + '66', borderRadius: 3, padding: '1px 5px' } }, `${flowCount} flow${flowCount !== 1 ? 's' : ''}`),
       React.createElement('span', { style: { fontSize: 10, color: d.textMuted, marginLeft: 'auto' } }, relativeTime(model.updated_at)),
     ),
@@ -139,7 +140,7 @@ function TemplateCard({ template, onUse }) {
     React.createElement('div', { style: { fontSize: 14, fontWeight: 700, color: d.text, lineHeight: 1.3 } }, template.name),
     React.createElement('div', { style: { fontSize: 12, color: d.textMuted, lineHeight: 1.5, display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' } }, template.description),
     React.createElement('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
-      React.createElement('span', { style: { fontSize: 10, color: d.textMuted, background: d.border + '66', borderRadius: 3, padding: '1px 5px' } }, `${template.stocks.length} stocks`),
+      React.createElement('span', { style: { fontSize: 10, color: d.textMuted, background: d.border + '66', borderRadius: 3, padding: '1px 5px' } }, `${template.stocks.length} ${NODE_LABELS.stock.plural.toLowerCase()}`),
       React.createElement('span', { style: { fontSize: 10, color: d.textMuted, background: d.border + '66', borderRadius: 3, padding: '1px 5px' } }, `${template.flows.length} flows`),
     ),
     React.createElement('button', {

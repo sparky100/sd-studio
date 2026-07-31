@@ -59,7 +59,7 @@ export default function GoalsTab({ model, onChange }) {
   }
 
   return React.createElement(SplitPanel, {
-    items: goals.map(g => ({ id: g.id, label: g.label, sublabel: `${g.metric} ${g.operator} ${g.target}` })),
+    items: goals.map(g => ({ id: g.id, label: g.label, sublabel: `${METRIC_TYPES.find(m => m.value === g.metric)?.label || g.metric} ${g.operator} ${g.target}` })),
     selectedId, onSelect: setSelectedId,
     onAdd: handleAdd, addLabel: '+ Add Goal',
     onDelete: handleDelete,

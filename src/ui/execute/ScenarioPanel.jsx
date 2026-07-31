@@ -184,7 +184,7 @@ export default function ScenarioPanel({ model, modelId, userId, onResults }) {
           )}
         </div>
 
-        {overridables.length === 0 && <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>No constants or stocks to override. Add a constant to the model first.</p>}
+        {overridables.length === 0 && <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>{`No ${NODE_LABELS.constant.plural.toLowerCase()} or ${NODE_LABELS.stock.plural.toLowerCase()} to override. Add a constant to the model first.`}</p>}
 
         {showForm && <NewScenarioForm model={model} onCreate={handleCreate} onCancel={() => setShowForm(false)} />}
 
