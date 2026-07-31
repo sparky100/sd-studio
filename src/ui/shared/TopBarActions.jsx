@@ -6,6 +6,7 @@ import { useMediaQuery } from './useMediaQuery.js';
 import FeedbackModal from './FeedbackModal.jsx';
 import AboutModal from './AboutModal.jsx';
 import AdminPanel from './AdminPanel.jsx';
+import { HelpAssistant } from './HelpAssistant.jsx';
 
 function initials(email) {
   if (!email) return '?';
@@ -177,12 +178,13 @@ function MenuButton({ label, buttonContent, buttonStyle, children }) {
 // avatar + name, Feedback/About/Settings icon buttons, an admin-gated Admin
 // button, then a standalone Sign Out button (not tucked into a dropdown).
 // See docs/decisions/ADR-012-platform-roles-and-feedback.md.
-export default function TopBarActions({ userEmail, userId, isAdmin, onSignOut }) {
+export default function TopBarActions({ userEmail, userId, isAdmin, onSignOut, currentTab, currentView }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const menuItemStyle = {
     display: 'flex', alignItems: 'center', gap: '8px', width: '100%', textAlign: 'left',
@@ -217,7 +219,9 @@ export default function TopBarActions({ userEmail, userId, isAdmin, onSignOut })
               React.createElement('button', {
                 onClick: () => { setAboutOpen(true); close(); }, style: menuItemStyle,
               }, React.createElement(InfoIcon), 'About Loop'),
-              React.createElement('div', { style: { fontSize: t.fontSize.xs, color: d.textMuted, padding: '6px 6px 2px' } }, 'Help & documentation — coming soon'),
+              React.createElement('button', {
+                onClick: () => { setHelpOpen(true); close(); }, style: menuItemStyle,
+              }, React.createElement('span', { style: { width: 13, textAlign: 'center', flexShrink: 0 } }, '?'), 'Help'),
               React.createElement('div', { style: { height: '1px', background: d.border, margin: '6px 0' } }),
               React.createElement(SettingsPanel),
               isAdmin && React.createElement('div', { style: { height: '1px', background: d.border, margin: '6px 0' } }),
@@ -238,9 +242,10 @@ export default function TopBarActions({ userEmail, userId, isAdmin, onSignOut })
               style: { width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${d.borderLight}`, borderRadius: t.radius.full, cursor: 'pointer', background: 'none', color: d.textMuted, padding: 0 },
             }, React.createElement(InfoIcon)),
 
-            React.createElement(MenuButton, { label: 'Help', buttonContent: '?' },
-              React.createElement('div', { style: { fontSize: t.fontSize.sm, color: d.textMuted, padding: '4px 6px' } }, 'Help & documentation — coming soon'),
-            ),
+            React.createElement('button', {
+              onClick: () => setHelpOpen(true), title: 'Help', 'aria-label': 'Help',
+              style: { width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${d.borderLight}`, borderRadius: t.radius.full, cursor: 'pointer', background: 'none', color: d.textMuted, padding: 0, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold },
+            }, '?'),
             React.createElement(MenuButton, { label: 'Settings', buttonContent: React.createElement(GearIcon) },
               React.createElement(SettingsPanel),
             ),
@@ -267,6 +272,7 @@ export default function TopBarActions({ userEmail, userId, isAdmin, onSignOut })
 
     React.createElement(FeedbackModal, { isOpen: feedbackOpen, onClose: () => setFeedbackOpen(false), userId, userEmail }),
     React.createElement(AboutModal, { isOpen: aboutOpen, onClose: () => setAboutOpen(false) }),
+    React.createElement(HelpAssistant, { isOpen: helpOpen, onClose: () => setHelpOpen(false), currentTab, currentView }),
     isAdmin && adminOpen && React.createElement(AdminPanel, { onClose: () => setAdminOpen(false), userId }),
   );
 }
