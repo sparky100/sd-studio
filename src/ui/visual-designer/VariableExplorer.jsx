@@ -1,13 +1,14 @@
 import { useState, useMemo } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
 const SECTIONS = [
-  { kind: 'stock',         label: 'Stocks',          icon: '▭',  colorKey: 'sdStock' },
-  { kind: 'flow',          label: 'Flows',           icon: '▶',  colorKey: 'sdFlow' },
-  { kind: 'auxiliary',     label: 'Auxiliaries',     icon: '◯',  colorKey: 'sdAux' },
-  { kind: 'constant',      label: 'Constants',       icon: '⊙',  colorKey: 'sdConstant' },
-  { kind: 'tableFunction', label: 'Table Functions', icon: '📈', colorKey: 'sdTable' },
+  { kind: 'stock',         label: NODE_LABELS.stock.plural,         icon: '▭',  colorKey: 'sdStock' },
+  { kind: 'flow',          label: NODE_LABELS.flow.plural,          icon: '▶',  colorKey: 'sdFlow' },
+  { kind: 'auxiliary',     label: NODE_LABELS.auxiliary.plural,     icon: '◯',  colorKey: 'sdAux' },
+  { kind: 'constant',      label: NODE_LABELS.constant.plural,      icon: '⊙',  colorKey: 'sdConstant' },
+  { kind: 'tableFunction', label: NODE_LABELS.tableFunction.plural, icon: '📈', colorKey: 'sdTable' },
 ];
 
 const LIST_KEY = { stock: 'stocks', flow: 'flows', auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions' };

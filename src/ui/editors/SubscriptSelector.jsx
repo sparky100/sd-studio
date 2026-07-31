@@ -2,7 +2,7 @@ import React from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
-// Shared "Subscript" dropdown for Stocks/Flows/Auxiliaries/Constants tabs.
+// Shared "Subscript" dropdown for Amounts/Rates/Calculations/Constants tabs.
 // Reused rather than duplicated 4x — see docs/decisions/ADR-004-subscripts.md.
 export default function SubscriptSelector({ model, value, onChange }) {
   const { C: d } = useTheme();

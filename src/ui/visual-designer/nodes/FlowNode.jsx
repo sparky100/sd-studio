@@ -2,6 +2,7 @@ import { Handle, Position } from '@xyflow/react';
 import EditableLabel from './EditableLabel.jsx';
 import ReferenceModeBadge from './ReferenceModeBadge.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
+import { NODE_LABELS } from '../../../shared/nodeLabels.js';
 
 export default function FlowNode({ data, selected }) {
   const { C: d } = useTheme();
@@ -25,7 +26,7 @@ export default function FlowNode({ data, selected }) {
       <Handle type="target" position={Position.Left} id="left" style={hs} />
       <Handle type="target" position={Position.Top} id="top" style={hs} />
       <EditableLabel
-        value={data.name || 'Flow'} placeholder="Flow" onCommit={data.onRename}
+        value={data.name || NODE_LABELS.flow.singular} placeholder={NODE_LABELS.flow.singular} onCommit={data.onRename}
         // maxWidth keeps long names wrapping *inside* the circle instead of
         // overflowing past it — the connection handles paint on top of any
         // overflow, silently swallowing the first/last few characters.

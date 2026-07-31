@@ -1,5 +1,6 @@
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
 // Inline stop-time/dt/integration-method/warmup/seed/stochastic-terms/output-
 // variables settings block, shown/hidden by ExecutePanel's "⚙ Settings"
@@ -70,7 +71,7 @@ export default function RunSettingsPanel({ model, isMobile, onChange }) {
                   update({ outputVariables: next });
                 }}
               />
-              {`${v.name} (${(model.stocks || []).includes(v) ? 'Stock' : (model.flows || []).includes(v) ? 'Flow' : 'Aux'})`}
+              {`${v.name} (${(model.stocks || []).includes(v) ? NODE_LABELS.stock.singular : (model.flows || []).includes(v) ? NODE_LABELS.flow.singular : NODE_LABELS.auxiliary.singular})`}
             </label>
           ))}
         </div>

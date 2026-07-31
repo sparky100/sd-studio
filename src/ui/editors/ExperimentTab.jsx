@@ -1,6 +1,7 @@
 import React from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
 function Field({ label, note, d }, children) {
   return React.createElement('div', { style: { marginBottom: t.space.lg } },
@@ -25,9 +26,9 @@ export default function ExperimentTab({ model, onChange, validationErrors = [] }
   const { C: d } = useTheme();
   const ed = model.experimentDefaults || {};
   const allVars = [
-    ...(model.stocks || []).map(v => ({ ...v, kind: 'Stock' })),
-    ...(model.flows || []).map(v => ({ ...v, kind: 'Flow' })),
-    ...(model.auxiliaries || []).map(v => ({ ...v, kind: 'Auxiliary' })),
+    ...(model.stocks || []).map(v => ({ ...v, kind: NODE_LABELS.stock.singular })),
+    ...(model.flows || []).map(v => ({ ...v, kind: NODE_LABELS.flow.singular })),
+    ...(model.auxiliaries || []).map(v => ({ ...v, kind: NODE_LABELS.auxiliary.singular })),
   ];
   const outputVars = ed.outputVariables || [];
 

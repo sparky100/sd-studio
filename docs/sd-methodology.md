@@ -6,13 +6,16 @@ SD Studio implements the Forrester-Sterman approach to System Dynamics modelling
 
 ## Variable Types
 
-| Type | Description | CLAUDE.md |
-|------|-------------|-----------|
-| Stock | Accumulation — integrates net flow rate over time | S(t+DT) = S(t) + DT * NetFlow |
-| Flow | Rate of change — controls how stocks change each step | units: [stock units / time unit] |
-| Auxiliary | Intermediate calculation — function of other variables | evaluated before flows each step |
-| Constant | Fixed parameter — does not change during a run | defined at model build time |
-| Table Function | Non-linear lookup — maps input variable to output | interpolated (linear or discrete) |
+The UI shows these under plain-language names; internal field names and this
+reference table keep the classic SD terms.
+
+| Type (SD term) | Shown in UI as | Description | CLAUDE.md |
+|------|------|-------------|-----------|
+| Stock | Amount | Accumulation — integrates net flow rate over time | S(t+DT) = S(t) + DT * NetFlow |
+| Flow | Rate | Rate of change — controls how stocks change each step | units: [stock units / time unit] |
+| Auxiliary | Calculation | Intermediate calculation — function of other variables | evaluated before flows each step |
+| Constant | Constant | Fixed parameter — does not change during a run | defined at model build time |
+| Table Function | Table Function | Non-linear lookup — maps input variable to output | interpolated (linear or discrete) |
 
 ## Integration Methods
 

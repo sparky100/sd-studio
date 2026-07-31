@@ -7,6 +7,7 @@ import { getVariableNames } from './variableNames.js';
 import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
 let idCounter = 0;
 function uid() { return `f_${Date.now()}_${idCounter++}`; }
@@ -35,7 +36,7 @@ export default function FlowsTab({ model, onChange }) {
     onChange(newModel);
   }
   function handleAdd() {
-    const nf = { id: uid(), name: 'New Flow', units: '', equation: '0', sourceStockId: null, destStockId: null, biflow: false, description: '' };
+    const nf = { id: uid(), name: `New ${NODE_LABELS.flow.singular}`, units: '', equation: '0', sourceStockId: null, destStockId: null, biflow: false, description: '' };
     onChange({ ...model, flows: [...flows, nf] }); setSelectedId(nf.id);
   }
   function handleDelete(id) { onChange({ ...model, flows: flows.filter(f => f.id !== id) }); if (selectedId === id) setSelectedId(null); }
@@ -45,7 +46,7 @@ export default function FlowsTab({ model, onChange }) {
   return React.createElement(SplitPanel, {
     items: flows.map(f => ({ id: f.id, label: f.name, sublabel: f.units || '(no units)' })),
     selectedId, onSelect: setSelectedId,
-    onAdd: handleAdd, addLabel: '+ Add Flow',
+    onAdd: handleAdd, addLabel: `+ Add ${NODE_LABELS.flow.singular}`,
     onDelete: handleDelete,
   },
     selected && React.createElement('div', null,
