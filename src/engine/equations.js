@@ -4,22 +4,9 @@
 //
 // Exports:
 //   parseEquation(expression, variableNames) → { ok: true, ast } | { ok: false, error }
-//   compileEquation(ast) → (scope, rng) => number — compiles once, see below
 //   evaluateEquation(ast, scope, rng) → number
 //   getReferencedVariables(ast) → Set<string>
 //   getDelayTimeConstants(ast) → number[]
-//
-// Evaluation strategy: compileNode(ast) turns the AST into a tree of plain
-// JS closures ONCE — e.g. a BinOp('+') node compiles its left/right children
-// once and returns `(scope, rng) => l(scope, rng) + r(scope, rng)`. This is
-// ordinary closure composition, NOT code generation — no eval()/new Function()
-// anywhere, satisfying the rule above. The win: `switch(node.type)` /
-// `switch(node.op)` / `switch(name)` all resolve ONCE per node at compile
-// time (picking which closure shape to build) instead of on every single
-// evaluation. evaluateEquation() memoizes the compiled closure per `ast`
-// object identity (WeakMap) so repeated evaluation of the same cached AST —
-// exactly what integrator.js does every RK4 sub-step, every timestep — pays
-// the compile cost once. See docs/decisions/ADR-020-compiled-equation-evaluation.md.
 
 import { interpolateTable } from './tableInterpolation.js';
 
@@ -368,189 +355,97 @@ function sampleUniformInline(min, max, rng) {
   return min + rng() * (max - min);
 }
 
-// ── Public: compileEquation ───────────────────────────────────────────────────
-// Compiles an AST into a closure `(scope, rng) => value`, once. Pure/
-// side-effect-free (does not touch evaluateEquation's cache below) — exposed
-// separately for callers that want to compile explicitly rather than rely on
-// evaluateEquation's lazy memoization.
-export function compileEquation(ast) {
-  return compileNode(ast);
+// ── Public: evaluateEquation ──────────────────────────────────────────────────
+export function evaluateEquation(ast, scope = {}, rng = null) {
+  return evalNode(ast, scope, rng);
 }
 
-function compileNode(node) {
+function evalNode(node, scope, rng) {
   switch (node.type) {
-    case 'Num': {
-      const v = node.value;
-      return () => v;
-    }
+    case 'Num':
+      return node.value;
 
     case 'Var': {
-      const name = node.name;
-      return (scope) => {
-        const v = scope[name];
-        if (v === undefined) throw new Error(`Variable '${name}' not found in scope`);
-        return Number(v);
-      };
+      const v = scope[node.name];
+      if (v === undefined) throw new Error(`Variable '${node.name}' not found in scope`);
+      return Number(v);
     }
 
     case 'IndexedVar': {
-      const { name, index } = node;
-      return (scope) => {
-        const arr = scope.__arrays?.[name];
-        if (arr === undefined) throw new Error(`'${name}' is not a subscripted variable`);
-        const v = arr[index];
-        if (v === undefined) throw new Error(`'${name}[${index}]' — no such element '${index}'`);
-        return Number(v);
-      };
+      const arr = scope.__arrays?.[node.name];
+      if (arr === undefined) throw new Error(`'${node.name}' is not a subscripted variable`);
+      const v = arr[node.index];
+      if (v === undefined) throw new Error(`'${node.name}[${node.index}]' — no such element '${node.index}'`);
+      return Number(v);
     }
 
-    case 'Unary': {
-      const operand = compileNode(node.operand);
-      return (scope, rng) => -operand(scope, rng);
-    }
+    case 'Unary':
+      return -evalNode(node.operand, scope, rng);
 
-    case 'Not': {
-      const operand = compileNode(node.operand);
-      return (scope, rng) => (operand(scope, rng) === 0 ? 1 : 0);
-    }
+    case 'Not':
+      return evalNode(node.operand, scope, rng) === 0 ? 1 : 0;
 
     case 'BinOp': {
-      const l = compileNode(node.left);
-      const r = compileNode(node.right);
+      const l = evalNode(node.left, scope, rng);
+      const r = evalNode(node.right, scope, rng);
       switch (node.op) {
-        case '+': return (scope, rng) => l(scope, rng) + r(scope, rng);
-        case '-': return (scope, rng) => l(scope, rng) - r(scope, rng);
-        case '*': return (scope, rng) => l(scope, rng) * r(scope, rng);
-        case '/': return (scope, rng) => {
-          const lv = l(scope, rng), rv = r(scope, rng);
-          if (rv === 0) throw new Error('Division by zero');
-          return lv / rv;
-        };
-        case '^': return (scope, rng) => Math.pow(l(scope, rng), r(scope, rng));
-        case '<': return (scope, rng) => (l(scope, rng) < r(scope, rng) ? 1 : 0);
-        case '>': return (scope, rng) => (l(scope, rng) > r(scope, rng) ? 1 : 0);
-        case '<=': return (scope, rng) => (l(scope, rng) <= r(scope, rng) ? 1 : 0);
-        case '>=': return (scope, rng) => (l(scope, rng) >= r(scope, rng) ? 1 : 0);
-        case '=': return (scope, rng) => (l(scope, rng) === r(scope, rng) ? 1 : 0);
-        case '<>': return (scope, rng) => (l(scope, rng) !== r(scope, rng) ? 1 : 0);
-        case 'AND': return (scope, rng) => (l(scope, rng) !== 0 && r(scope, rng) !== 0 ? 1 : 0);
-        case 'OR': return (scope, rng) => (l(scope, rng) !== 0 || r(scope, rng) !== 0 ? 1 : 0);
+        case '+': return l + r;
+        case '-': return l - r;
+        case '*': return l * r;
+        case '/': if (r === 0) throw new Error('Division by zero'); return l / r;
+        case '^': return Math.pow(l, r);
+        case '<': return l < r ? 1 : 0;
+        case '>': return l > r ? 1 : 0;
+        case '<=': return l <= r ? 1 : 0;
+        case '>=': return l >= r ? 1 : 0;
+        case '=': return l === r ? 1 : 0;
+        case '<>': return l !== r ? 1 : 0;
+        case 'AND': return (l !== 0 && r !== 0) ? 1 : 0;
+        case 'OR': return (l !== 0 || r !== 0) ? 1 : 0;
         default: throw new Error(`Unknown operator '${node.op}'`);
       }
     }
 
-    case 'Call':
-      return compileCall(node);
+    case 'Call': {
+      const { name, args } = node;
+      if (DELAY_FNS.has(name)) {
+        // Return sentinel — integrator routes to delay registry
+        const evArgs = args.map(a => { try { return evalNode(a, scope, rng); } catch (_) { return 0; } });
+        return { __delayRef: true, fnName: name, args: evArgs };
+      }
+      if (name === 'LOOKUP') {
+        // LOOKUP(tableName, x) — first arg is a Var node naming a table
+        // function, NOT a generic expression (evaluating it normally would
+        // read the table function's pre-computed scalar from scope).
+        if (!args[0] || args[0].type !== 'Var') {
+          throw new Error('LOOKUP: first argument must be a table function name (not an expression).');
+        }
+        const tfName = args[0].name;
+        const tableFns = scope.__tableFunctions;
+        const tf = tableFns?.[tfName];
+        if (!tf) throw new Error(`LOOKUP: unknown table function '${tfName}'.`);
+        const x = evalNode(args[1], scope, rng);
+        return interpolateTable(tf, x);
+      }
+      const a = args.map(arg => evalNode(arg, scope, rng));
+      const TIME = scope.TIME ?? 0;
+      switch (name) {
+        case 'MAX': return Math.max(a[0], a[1]);
+        case 'MIN': return Math.min(a[0], a[1]);
+        case 'ABS': return Math.abs(a[0]);
+        case 'IF_THEN_ELSE': return a[0] !== 0 ? a[1] : a[2];
+        case 'STEP': return TIME >= a[1] ? a[0] : 0;
+        case 'RAMP': return TIME >= a[1] ? a[0] * (TIME - a[1]) : 0;
+        case 'PULSE': return (TIME >= a[1] && TIME < a[1] + a[2]) ? a[0] : 0;
+        case 'NORMAL': return rng ? sampleNormalInline(a[0], a[1], rng) : a[0];
+        case 'UNIFORM': return rng ? sampleUniformInline(a[0], a[1], rng) : (a[0] + a[1]) / 2;
+        default: throw new Error(`Unknown function '${name}'`);
+      }
+    }
 
     default:
       throw new Error(`Unknown AST node type '${node.type}'`);
   }
-}
-
-function compileCall(node) {
-  const { name, args } = node;
-
-  if (DELAY_FNS.has(name)) {
-    // Return sentinel — integrator routes to delay registry. Each arg gets
-    // its own try/catch, defaulting to 0 on error, same as before.
-    const compiledArgs = args.map(compileNode);
-    return (scope, rng) => {
-      const evArgs = compiledArgs.map(fn => { try { return fn(scope, rng); } catch (_) { return 0; } });
-      return { __delayRef: true, fnName: name, args: evArgs };
-    };
-  }
-
-  if (name === 'LOOKUP') {
-    // LOOKUP(tableName, x) — first arg is a Var node naming a table
-    // function, NOT a generic expression (evaluating it normally would
-    // read the table function's pre-computed scalar from scope). This check
-    // is structural (AST shape, not scope-dependent) so it throws once here
-    // rather than inside the returned closure — which means a bad LOOKUP
-    // never gets a compiled-closure cache entry in evaluateEquation() below
-    // and re-throws from this same compile step on every call. That's
-    // intentional (it's an error path, not a hot path), not an oversight.
-    if (!args[0] || args[0].type !== 'Var') {
-      throw new Error('LOOKUP: first argument must be a table function name (not an expression).');
-    }
-    const tfName = args[0].name;
-    const xFn = compileNode(args[1]);
-    return (scope, rng) => {
-      const tf = scope.__tableFunctions?.[tfName];
-      if (!tf) throw new Error(`LOOKUP: unknown table function '${tfName}'.`);
-      return interpolateTable(tf, xFn(scope, rng));
-    };
-  }
-
-  // Every other builtin evaluates ALL its arguments, unconditionally, in
-  // left-to-right order, on every call — even the branch it won't use (e.g.
-  // IF_THEN_ELSE evaluates both "then" and "else"). This must not change:
-  // an unevaluated branch could contain a DELAY_FN call (needs to register
-  // with the delay registry every step regardless of which branch "wins")
-  // or a NORMAL/UNIFORM draw (skipping it would desync the RNG call
-  // sequence seeded reproducibility depends on — see BM-9/determinism.test.js).
-  const compiledArgs = args.map(compileNode);
-  switch (name) {
-    case 'MAX': return (scope, rng) => {
-      const a0 = compiledArgs[0](scope, rng), a1 = compiledArgs[1](scope, rng);
-      return Math.max(a0, a1);
-    };
-    case 'MIN': return (scope, rng) => {
-      const a0 = compiledArgs[0](scope, rng), a1 = compiledArgs[1](scope, rng);
-      return Math.min(a0, a1);
-    };
-    case 'ABS': return (scope, rng) => Math.abs(compiledArgs[0](scope, rng));
-    case 'IF_THEN_ELSE': return (scope, rng) => {
-      const a0 = compiledArgs[0](scope, rng), a1 = compiledArgs[1](scope, rng), a2 = compiledArgs[2](scope, rng);
-      return a0 !== 0 ? a1 : a2;
-    };
-    case 'STEP': return (scope, rng) => {
-      const a0 = compiledArgs[0](scope, rng), a1 = compiledArgs[1](scope, rng);
-      const TIME = scope.TIME ?? 0;
-      return TIME >= a1 ? a0 : 0;
-    };
-    case 'RAMP': return (scope, rng) => {
-      const a0 = compiledArgs[0](scope, rng), a1 = compiledArgs[1](scope, rng);
-      const TIME = scope.TIME ?? 0;
-      return TIME >= a1 ? a0 * (TIME - a1) : 0;
-    };
-    case 'PULSE': return (scope, rng) => {
-      const a0 = compiledArgs[0](scope, rng), a1 = compiledArgs[1](scope, rng), a2 = compiledArgs[2](scope, rng);
-      const TIME = scope.TIME ?? 0;
-      return (TIME >= a1 && TIME < a1 + a2) ? a0 : 0;
-    };
-    case 'NORMAL': return (scope, rng) => {
-      const a0 = compiledArgs[0](scope, rng), a1 = compiledArgs[1](scope, rng);
-      return rng ? sampleNormalInline(a0, a1, rng) : a0;
-    };
-    case 'UNIFORM': return (scope, rng) => {
-      const a0 = compiledArgs[0](scope, rng), a1 = compiledArgs[1](scope, rng);
-      return rng ? sampleUniformInline(a0, a1, rng) : (a0 + a1) / 2;
-    };
-    default:
-      throw new Error(`Unknown function '${name}'`);
-  }
-}
-
-// ── Public: evaluateEquation ──────────────────────────────────────────────────
-// Memoizes compileEquation(ast) per ast object identity. integrator.js parses
-// each stock/flow/aux equation into ONE ast before the step loop and reuses
-// that same object every step/sub-step (and, for subscripted apply-to-all
-// variables, once per array element too) — so this compiles once per
-// equation per run, and every subsequent call hits the cached closure. A
-// WeakMap keys on object identity, so entries are garbage-collected
-// automatically once a run's ASTs go out of scope — no manual invalidation.
-// Because runModel() always parses fresh AST objects per run, there is no
-// cross-run cache reuse — a batch/Monte-Carlo sweep recompiles every
-// equation at the start of every run in the sweep, same isolation as
-// re-parsing already provides today.
-const compiledCache = new WeakMap();
-export function evaluateEquation(ast, scope = {}, rng = null) {
-  let fn = compiledCache.get(ast);
-  if (!fn) {
-    fn = compileEquation(ast);
-    compiledCache.set(ast, fn);
-  }
-  return fn(scope, rng);
 }
 
 // ── Helper: variable names referenced in an AST ───────────────────────────────
