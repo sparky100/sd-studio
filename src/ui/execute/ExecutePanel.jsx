@@ -21,7 +21,7 @@ const ENGINE_VERSION = typeof import.meta !== 'undefined' && import.meta.env
   : '0.1.0';
 
 // View options — include Flow when a result exists
-const VIEW_OPTIONS = ['Overlay', 'Per variable', 'Table', 'Flow'];
+const VIEW_OPTIONS = ['Overlay', 'Per variable', 'Table', 'Replay'];
 
 // Composes the run/results view out of RunControls (toolbar), RunSettingsPanel
 // and GoalsPanel (inline collapsible sections), the three results-view
@@ -35,7 +35,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const { run, cancel, status, result, error } = useSimulation();
   const [resolvedSeed, setResolvedSeed] = useState(null);
   const [snapshotRef, setSnapshotRef] = useState(null);
-  const [view, setView] = useState('Overlay'); // 'Overlay' | 'Per variable' | 'Table' | 'Flow'
+  const [view, setView] = useState('Overlay'); // 'Overlay' | 'Per variable' | 'Table' | 'Replay'
   const [showSettings, setShowSettings] = useState(false);
   const [showGoals, setShowGoals] = useState(false);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -214,7 +214,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
 
       {/* Results: chart / per-variable / table / diagram */}
       {showResults && (
-        <div style={{ maxWidth: view === 'Flow' ? '100%' : '900px', margin: '0 auto' }}>
+        <div style={{ maxWidth: view === 'Replay' ? '100%' : '900px', margin: '0 auto' }}>
           {/* result is this session's fresh run (useSimulation()'s local
               state, reset on remount); simulationResult is the parent's
               longer-lived copy, which survives switching away to another
@@ -232,7 +232,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           {showSeriesPanel && hasData && (view === 'Overlay' || view === 'Per variable') && (
             <SeriesSelectList series={seriesList} hiddenKeys={hiddenKeys} onChange={setHiddenKeys} />
           )}
-          {view === 'Flow' ? (
+          {view === 'Replay' ? (
             <ResultsFlowReplay
               model={model} displayResult={displayResult}
               scrubIndex={scrubIndex} onScrubIndexChange={setScrubIndex}
@@ -250,7 +250,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           ) : (
             <ResultsTable result={displayResult} model={model} />
           )}
-          {displayResult && view !== 'Flow' && (
+          {displayResult && view !== 'Replay' && (
             <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm }}>
               {`${displayResult.meta?.integrationMethod?.toUpperCase()} · DT=${displayResult.meta?.dt} · ${displayResult.meta?.stepsRecorded} steps · Seed: ${displayResult.meta?.seed} · ${displayResult.meta?.wallClockMs}ms`}
             </p>

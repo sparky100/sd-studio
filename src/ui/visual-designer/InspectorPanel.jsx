@@ -5,6 +5,7 @@ import { detectLoops } from '../../engine/loops.js';
 import SectorSelector from '../editors/SectorSelector.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
 export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus }) {
   const { C: d } = useTheme();
@@ -273,7 +274,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
     onChange(newModel);
   }
 
-  const typeLabel = { stock: 'STOCK', flow: 'FLOW', auxiliary: 'AUXILIARY', constant: 'CONSTANT', tableFunction: 'TABLE FUNCTION' }[selectedType] || selectedType.toUpperCase();
+  const typeLabel = NODE_LABELS[selectedType]?.badge || selectedType.toUpperCase();
   const typeColor = { stock: d.sdStock.border, flow: d.sdFlow.border, auxiliary: d.sdAux.border, constant: d.sdConstant.border, tableFunction: d.sdTable.border }[selectedType] || d.accent;
 
   return (

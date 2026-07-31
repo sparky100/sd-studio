@@ -4,14 +4,21 @@ import { applyOverrides, listOverridableVariables } from '../../engine/applyOver
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
+
+// listOverridableVariables() returns lowercase semantic kinds ('constant' /
+// 'stock-initial') — format them for display here rather than in the engine.
+function overrideKindLabel(kind) {
+  return kind === 'stock-initial' ? `${NODE_LABELS.stock.singular} (initial)` : NODE_LABELS.constant.singular;
+}
 
 // Subscripted variables are excluded — sensitivity/scenario charting of array
 // outputs isn't supported yet (see docs/decisions/ADR-004-subscripts.md).
 function outputCandidates(model) {
   return [
-    ...(model.stocks || []).filter(v => !v.subscript).map(v => ({ id: v.id, name: v.name, kind: 'Stock', unit: v.units ?? v.outputUnits })),
-    ...(model.flows || []).filter(v => !v.subscript).map(v => ({ id: v.id, name: v.name, kind: 'Flow', unit: v.units ?? v.outputUnits })),
-    ...(model.auxiliaries || []).filter(v => !v.subscript).map(v => ({ id: v.id, name: v.name, kind: 'Auxiliary', unit: v.units ?? v.outputUnits })),
+    ...(model.stocks || []).filter(v => !v.subscript).map(v => ({ id: v.id, name: v.name, kind: NODE_LABELS.stock.singular, unit: v.units ?? v.outputUnits })),
+    ...(model.flows || []).filter(v => !v.subscript).map(v => ({ id: v.id, name: v.name, kind: NODE_LABELS.flow.singular, unit: v.units ?? v.outputUnits })),
+    ...(model.auxiliaries || []).filter(v => !v.subscript).map(v => ({ id: v.id, name: v.name, kind: NODE_LABELS.auxiliary.singular, unit: v.units ?? v.outputUnits })),
   ];
 }
 
@@ -124,7 +131,7 @@ export default function SensitivityPanel({ model, onResults }) {
           <div>
             <span style={{ ...labelStyle, color: d.textMuted }}>Parameter</span>
             <select value={paramId} onChange={e => { setParamId(e.target.value); setMin(''); setMax(''); }} style={selectStyle}>
-              {overridables.map(v => <option key={v.id} value={v.id}>{`${v.name} (${v.kind})`}</option>)}
+              {overridables.map(v => <option key={v.id} value={v.id}>{`${v.name} (${overrideKindLabel(v.kind)})`}</option>)}
             </select>
           </div>
           <div>

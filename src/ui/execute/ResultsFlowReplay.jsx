@@ -3,7 +3,7 @@ import TimeScrubber from './TimeScrubber.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
-// The "Flow" results view — the model diagram in read-only replay mode, with
+// The "Replay" results view — the model diagram in read-only replay mode, with
 // a floating time badge and a scrubber to step through the recorded run. See
 // docs/decisions/ADR-010-canvas-replay.md.
 export default function ResultsFlowReplay({ model, displayResult, scrubIndex, onScrubIndexChange, playing, onPlayingChange, showSparklines, onShowSparklinesChange }) {

@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { detectLoops } from '../../../engine/loops.js';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
+import { NODE_LABELS } from '../../../shared/nodeLabels.js';
 
 const TARGET_TYPE_LABELS = {
-  stock: 'Stocks', flow: 'Flows', variable: 'Variables',
+  stock: NODE_LABELS.stock.plural, flow: NODE_LABELS.flow.plural, variable: 'Variables',
   causal_link: 'Causal links', reference_mode: 'Reference modes', feedback_loop: 'Feedback loops',
 };
 const STATUS_LABELS = { unbacked: 'Unbacked', evidenced: 'Evidenced', assumed: 'Assumption-only' };

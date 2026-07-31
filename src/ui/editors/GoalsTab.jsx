@@ -2,16 +2,19 @@ import React, { useState } from 'react';
 import SplitPanel from './SplitPanel.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
 let idCounter = 0;
 function uid() { return `g_${Date.now()}_${idCounter++}`; }
 
+// `value` strings are persisted in model.goals[].metric — do not rename them.
+// Only the display `label` text uses the new terminology.
 const METRIC_TYPES = [
-  { value: 'stock final value', label: 'Stock — final value' },
-  { value: 'stock mean', label: 'Stock — mean' },
-  { value: 'stock peak', label: 'Stock — peak' },
-  { value: 'flow mean', label: 'Flow — mean' },
-  { value: 'auxiliary final', label: 'Auxiliary — final value' },
+  { value: 'stock final value', label: `${NODE_LABELS.stock.singular} — final value` },
+  { value: 'stock mean', label: `${NODE_LABELS.stock.singular} — mean` },
+  { value: 'stock peak', label: `${NODE_LABELS.stock.singular} — peak` },
+  { value: 'flow mean', label: `${NODE_LABELS.flow.singular} — mean` },
+  { value: 'auxiliary final', label: `${NODE_LABELS.auxiliary.singular} — final value` },
 ];
 
 export default function GoalsTab({ model, onChange }) {

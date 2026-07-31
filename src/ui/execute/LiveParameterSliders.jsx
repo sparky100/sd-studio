@@ -12,7 +12,7 @@ import { useMediaQuery } from '../shared/useMediaQuery.js';
 export default function LiveParameterSliders({ model, onRunWithOverrides }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
-  const params = listOverridableVariables(model).filter(p => p.kind === 'Constant');
+  const params = listOverridableVariables(model).filter(p => p.kind === 'constant');
   const [overrides, setOverrides] = useState(() => Object.fromEntries(params.map(p => [p.id, p.value])));
   const debounceRef = useRef(null);
 

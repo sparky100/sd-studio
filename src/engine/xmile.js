@@ -3,6 +3,7 @@
 // Pure JS — no React, no DOM, no Supabase — runs in browser, Worker, and Node.
 
 import { XMLParser, XMLBuilder } from 'fast-xml-parser';
+import { labelFor, NODE_LABELS } from '../shared/nodeLabels.js';
 
 const XMLNS = 'http://docs.oasis-open.org/xmile/ns/XMILE/v1.0';
 
@@ -252,8 +253,8 @@ export function xmileToModelJson(xmlString) {
 
   for (const s of rawStocks) {
     const stockId = nameToId[s['@_name']];
-    for (const inName of asList(s.inflow)) { const fl = flowByName[inName]; if (fl) fl.destStockId = stockId; else warnings.push(`Stock '${s['@_name']}': inflow '${inName}' not found among flows.`); }
-    for (const outName of asList(s.outflow)) { const fl = flowByName[outName]; if (fl) fl.sourceStockId = stockId; else warnings.push(`Stock '${s['@_name']}': outflow '${outName}' not found among flows.`); }
+    for (const inName of asList(s.inflow)) { const fl = flowByName[inName]; if (fl) fl.destStockId = stockId; else warnings.push(`${labelFor('stock')} '${s['@_name']}': inflow '${inName}' not found among ${NODE_LABELS.flow.plural.toLowerCase()}.`); }
+    for (const outName of asList(s.outflow)) { const fl = flowByName[outName]; if (fl) fl.sourceStockId = stockId; else warnings.push(`${labelFor('stock')} '${s['@_name']}': outflow '${outName}' not found among ${NODE_LABELS.flow.plural.toLowerCase()}.`); }
   }
 
   // Graph layout from <views><view>.

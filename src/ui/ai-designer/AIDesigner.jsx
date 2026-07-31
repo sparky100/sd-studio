@@ -7,6 +7,7 @@ import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
 // Post-processor: if the LLM names a variable "contact_rate" but writes
 // "const_contact_rate" in an equation, strip the prefix automatically.
@@ -289,19 +290,19 @@ export default function AIDesigner({ model, onChange }) {
           candidate.description && React.createElement('p', { style: { fontSize: t.fontSize.sm, color: d.textMuted, marginBottom: t.space.md } }, candidate.description),
 
           React.createElement('div', { style: { marginBottom: t.space.md } },
-            React.createElement('strong', { style: { fontSize: t.fontSize.sm, color: d.text } }, 'Stocks'),
+            React.createElement('strong', { style: { fontSize: t.fontSize.sm, color: d.text } }, NODE_LABELS.stock.plural),
             React.createElement('ul', { style: { margin: '4px 0', paddingLeft: '20px', fontSize: t.fontSize.sm, color: d.text } },
               ...(candidate.stocks || []).map((s, i) => React.createElement('li', { key: i }, `${s.name} (${s.units||'?'}) = ${s.initialEquation}`)),
             ),
           ),
           React.createElement('div', { style: { marginBottom: t.space.md } },
-            React.createElement('strong', { style: { fontSize: t.fontSize.sm, color: d.text } }, 'Flows'),
+            React.createElement('strong', { style: { fontSize: t.fontSize.sm, color: d.text } }, NODE_LABELS.flow.plural),
             React.createElement('ul', { style: { margin: '4px 0', paddingLeft: '20px', fontSize: t.fontSize.sm, color: d.text } },
               ...(candidate.flows || []).map((f, i) => React.createElement('li', { key: i }, `${f.name}: ${f.equation}`)),
             ),
           ),
           React.createElement('div', { style: { marginBottom: t.space.md } },
-            React.createElement('strong', { style: { fontSize: t.fontSize.sm, color: d.text } }, 'Constants'),
+            React.createElement('strong', { style: { fontSize: t.fontSize.sm, color: d.text } }, NODE_LABELS.constant.plural),
             React.createElement('ul', { style: { margin: '4px 0', paddingLeft: '20px', fontSize: t.fontSize.sm, color: d.text } },
               ...(candidate.constants || []).map((c, i) => React.createElement('li', { key: i }, `${c.name} = ${c.value}`)),
             ),

@@ -4,6 +4,7 @@ import SubscriptSelector from './SubscriptSelector.jsx';
 import SectorSelector from './SectorSelector.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
 let idCounter = 0;
 function uid() { return `c_${Date.now()}_${idCounter++}`; }
@@ -25,7 +26,7 @@ export default function ConstantsTab({ model, onChange }) {
 
   function update(id, patch) { onChange({ ...model, constants: constants.map(c => c.id === id ? { ...c, ...patch } : c) }); }
   function handleAdd() {
-    const nc = { id: uid(), name: 'New Constant', units: '', value: 1, min: null, max: null, description: '' };
+    const nc = { id: uid(), name: `New ${NODE_LABELS.constant.singular}`, units: '', value: 1, min: null, max: null, description: '' };
     onChange({ ...model, constants: [...constants, nc] }); setSelectedId(nc.id);
   }
   function handleDelete(id) { onChange({ ...model, constants: constants.filter(c => c.id !== id) }); if (selectedId === id) setSelectedId(null); }
@@ -48,7 +49,7 @@ export default function ConstantsTab({ model, onChange }) {
   return React.createElement(SplitPanel, {
     items: constants.map(c => ({ id: c.id, label: c.name, sublabel: c.subscript ? `[${((model.subscriptRanges || []).find(r => r.id === c.subscript)?.name) || '?'}]` : String(c.value) })),
     selectedId, onSelect: setSelectedId,
-    onAdd: handleAdd, addLabel: '+ Add Constant',
+    onAdd: handleAdd, addLabel: `+ Add ${NODE_LABELS.constant.singular}`,
     onDelete: handleDelete,
   },
     selected && React.createElement('div', null,

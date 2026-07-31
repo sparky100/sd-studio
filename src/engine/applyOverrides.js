@@ -44,7 +44,7 @@ export function applyOverrides(modelJson, overrides = {}) {
 // supported yet (see docs/decisions/ADR-004-subscripts.md).
 export function listOverridableVariables(modelJson) {
   return [
-    ...(modelJson.constants || []).filter(c => !c.subscript).map(c => ({ id: c.id, name: c.name, kind: 'Constant', value: Number(c.value ?? 0) })),
-    ...(modelJson.stocks || []).filter(s => !s.subscript).map(s => ({ id: s.id, name: s.name, kind: 'Stock (initial)', value: Number(s.initialEquation) || 0 })),
+    ...(modelJson.constants || []).filter(c => !c.subscript).map(c => ({ id: c.id, name: c.name, kind: 'constant', value: Number(c.value ?? 0) })),
+    ...(modelJson.stocks || []).filter(s => !s.subscript).map(s => ({ id: s.id, name: s.name, kind: 'stock-initial', value: Number(s.initialEquation) || 0 })),
   ];
 }
