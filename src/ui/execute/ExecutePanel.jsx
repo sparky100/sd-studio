@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import { useSimulation } from './useSimulation.js';
 import ResultsTable from './ResultsTable.jsx';
 import RunControls from './RunControls.jsx';
@@ -157,13 +157,19 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     }
   }, [status]);
 
-  const seriesList = expandSeries(displayResult, model);
-  const chartData = buildChartData(displayResult, seriesList);
-  const baselineSeries = baselineRef.current ? expandSeries(baselineRef.current, model) : [];
-  const baselineChartData = baselineRef.current ? buildChartData(baselineRef.current, baselineSeries) : [];
+  const seriesList = useMemo(() => expandSeries(displayResult, model), [displayResult, model]);
+  const chartData = useMemo(() => buildChartData(displayResult, seriesList), [displayResult, seriesList]);
+  const baselineSeries = useMemo(
+    () => (baselineRef.current ? expandSeries(baselineRef.current, model) : []),
+    [baselineRef.current, model]
+  );
+  const baselineChartData = useMemo(
+    () => (baselineRef.current ? buildChartData(baselineRef.current, baselineSeries) : []),
+    [baselineRef.current, baselineSeries]
+  );
   const hasData = chartData.length > 0 && seriesList.length > 0;
   // Merge baseline values into chart data for overlay comparison
-  const combinedChartData = showBaseline && baselineChartData.length > 0
+  const combinedChartData = useMemo(() => (showBaseline && baselineChartData.length > 0
     ? chartData.map((row, i) => {
         const baseRow = baselineChartData[i] || {};
         const merged = { ...row };
@@ -172,7 +178,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
         }
         return merged;
       })
-    : chartData;
+    : chartData), [showBaseline, baselineChartData, chartData]);
   const showResults = status === 'complete' || (simulationResult && !result);
 
   // Evaluate goals against the latest result

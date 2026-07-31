@@ -91,7 +91,6 @@ In your hosting platform dashboard, add:
 - [ ] Homepage loads
 - [ ] Model editor opens
 - [ ] Simulation runs
-- [ ] Shared URL works (test with run ID)
 - [ ] Download Report generates HTML
 
 ---

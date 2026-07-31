@@ -50,9 +50,9 @@ VITE_ENGINE_VERSION=1.0.0
 ### Optional (`.env`)
 
 ```bash
-# LLM Integration (AI Designer, AI Insights)
-VITE_ANTHROPIC_API_KEY=sk-ant-...  # If using direct API
-VITE_LLM_PROXY_URL=https://your-edge-function.supabase.co/functions/v1/llm-proxy  # If using Supabase Edge Function
+# LLM Integration (AI Designer, AI Insights) — routed through the Supabase
+# Edge Function proxy; the app never reads a client-side LLM API key.
+VITE_LLM_PROXY_URL=https://your-edge-function.supabase.co/functions/v1/llm-proxy
 
 # Analytics (optional)
 VITE_POSTHOG_KEY=phc_...
@@ -187,36 +187,25 @@ serve -s dist -p 3000
 
 ---
 
-## 5. Shared URL Verification
+## 5. Public Run Sharing
 
-After deployment, test shared run URLs:
-
-1. Run a model in SD Studio
-2. Click **Share** (or copy run ID)
-3. Open in incognito window: `https://your-domain.com/shared/run/[runId]`
-4. Verify:
-   - Page loads without authentication
-   - Narrative text displays
-   - Model description displays
-   - Download Report button works
-
-**Troubleshooting:**
-- If 404: Check hosting platform SPA routing configuration
-- If "Run not found": Verify Supabase connection and run exists in database
+Not implemented. The `/shared/run/[runId]` route existed as an
+unauthenticated view in earlier sprints but was removed (see
+`docs/decisions/ADR-019-remove-dead-public-share-route.md`) — no UI ever
+set `is_public` and no RLS policy granted anonymous access, so it never
+rendered anything but an error for a real visitor. Skip this section
+until public sharing is reintroduced as deliberate feature work.
 
 ---
 
 ## 6. LLM Features (Optional)
 
-### Direct Anthropic API (Not Recommended for Production)
+The app only ever calls the LLM through the Supabase Edge Function proxy
+(`src/llm/apiClient.js`) — there is no code path that reads an LLM API
+key client-side, and none should be added; a client-embedded key would
+ship in the browser bundle for anyone to extract.
 
-```env
-VITE_ANTHROPIC_API_KEY=sk-ant-...
-```
-
-⚠️ **Warning:** Exposes API key in client bundle. Only for development/testing.
-
-### Supabase Edge Function (Recommended)
+### Supabase Edge Function (Required for AI features)
 
 1. **Deploy Edge Function:**
    ```bash
@@ -255,7 +244,6 @@ VITE_ANTHROPIC_API_KEY=sk-ant-...
 - [ ] Scenarios can be created
 - [ ] Sensitivity analysis runs
 - [ ] AI Designer generates models (if LLM configured)
-- [ ] Shared URL loads without auth
 - [ ] Download Report generates HTML
 
 ### Configuration
@@ -295,11 +283,6 @@ VITE_ANTHROPIC_API_KEY=sk-ant-...
    SELECT * FROM sd_models ORDER BY created_at DESC LIMIT 1;
    SELECT * FROM sd_runs ORDER BY run_at DESC LIMIT 1;
    ```
-4. **Test Share Link:**
-   - Copy run ID
-   - Open `https://your-domain.com/shared/run/[runId]`
-   - Verify narrative displays
-
 ### Error Tracking
 
 Consider adding:
@@ -357,4 +340,3 @@ If deployment fails:
 | `VITE_APP_NAME` | ❌ | Application name | `SD Studio` |
 | `VITE_ENGINE_VERSION` | ❌ | Engine version string | `1.0.0` |
 | `VITE_LLM_PROXY_URL` | ❌ | LLM proxy endpoint | `https://...supabase.co/functions/v1/llm-proxy` |
-| `VITE_ANTHROPIC_API_KEY` | ❌ | Anthropic API key (dev only) | `sk-ant-...` |

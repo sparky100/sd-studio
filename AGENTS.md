@@ -13,7 +13,11 @@
   - Animated execution streaming (step-by-step progress UI deferred)
   - Arrays/subscripts, real units-consistency checking, model version history, sub-model/sector organization not yet implemented (see Sprint S8)
   - WCAG 2.1 AA accessibility audit deferred
-  - The /shared/run/:id public-link flow is non-functional (no UI sets is_public)
+  - The /shared/run/:id public-link route was removed (ADR-019) — it was
+    non-functional across every sprint since S7 (no UI ever set
+    is_public, and no RLS policy granted anon access), so it was cleaned
+    up rather than left half-wired. Reintroduce as new feature work if
+    public sharing is wanted.
 
 ---
 
