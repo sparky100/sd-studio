@@ -235,6 +235,30 @@ describe('evaluateEquation', () => {
   });
 });
 
+describe('evaluateEquation compiled-closure caching', () => {
+  // evaluateEquation() compiles each ast once and caches the closure by ast
+  // object identity (see equations.js). This must never bake a scope-derived
+  // value into the cached closure — re-evaluating the SAME ast with a
+  // DIFFERENT scope must produce the correct, distinct result each time.
+  // This is exactly the pattern integrator.js relies on for subscripted
+  // (array) apply-to-all equations: one ast, N per-element scopes, every step.
+  test('same ast evaluated with two different scopes gives two correct results', () => {
+    const r = parseEquation('a * b', new Set(['a', 'b']));
+    expect(r.ok).toBe(true);
+    expect(evaluateEquation(r.ast, { a: 3, b: 4 })).toBe(12);
+    expect(evaluateEquation(r.ast, { a: 10, b: 5 })).toBe(50);
+    expect(evaluateEquation(r.ast, { a: 3, b: 4 })).toBe(12);
+  });
+
+  test('same ast with a variable-only equation tracks scope changes across many calls', () => {
+    const r = parseEquation('TIME * 2', new Set());
+    expect(r.ok).toBe(true);
+    for (let t = 0; t < 20; t++) {
+      expect(evaluateEquation(r.ast, { TIME: t })).toBe(t * 2);
+    }
+  });
+});
+
 describe('getReferencedVariables', () => {
   test('returns all variable names in equation', () => {
     const r = parseEquation('a + b * c', new Set(['a','b','c']));
