@@ -4,6 +4,7 @@ import { referenceModels } from '../../data/referenceModels.js';
 import { validateModel } from '../../engine/validator.js';
 import { xmileToModelJson } from '../../engine/xmile.js';
 import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
+import { buildPromptPackText } from '../../llm/prompts.js';
 import t from '../shared/tokens.js';
 import TopBarActions from '../shared/TopBarActions.jsx';
 import ValidationPanel from '../shared/ValidationPanel.jsx';
@@ -292,6 +293,16 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
     } finally { setImportingXmile(false); }
   }
 
+  function handleDownloadPromptPack() {
+    const blob = new Blob([buildPromptPackText()], { type: 'text/markdown' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'loop-ai-prompt-pack.md';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   const inputStyle = { width: '100%', boxSizing: 'border-box', padding: '9px 12px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text };
   const btnStyle = { background: 'none', border: `1px solid ${d.border}`, borderRadius: 6, color: d.text, cursor: 'pointer', padding: '8px 14px', fontSize: 12, fontWeight: 400 };
   const primaryBtn = { background: d.accent, color: d.accentText, border: 'none', borderRadius: 6, padding: '8px 18px', cursor: 'pointer', fontWeight: 700, fontSize: 12 };
@@ -323,6 +334,7 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
         React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
           React.createElement('input', { ref: xmileInputRef, type: 'file', accept: '.xml,.xmile,.stmx,text/xml', style: { display: 'none' }, onChange: handleXmileImport }),
           React.createElement('button', { onClick: () => xmileInputRef.current?.click(), disabled: importingXmile, style: btnStyle }, importingXmile ? 'Importing…' : 'Import XMILE'),
+          React.createElement('button', { onClick: handleDownloadPromptPack, style: btnStyle, title: 'Download the model-generation prompt for use with an external LLM' }, '↓ AI Prompt Pack'),
           React.createElement('button', { onClick: openBlankModal, style: { ...primaryBtn, padding: '8px 18px' } }, '+ New Model'),
         ),
       ),

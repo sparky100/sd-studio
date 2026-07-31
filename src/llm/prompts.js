@@ -183,6 +183,41 @@ RESPONSE FORMAT:
 ${history ? `Conversation so far:\n${history}\n\n` : ''}User: ${userMessage}`;
 }
 
+const PROMPT_PACK_PLACEHOLDER = '{{DESCRIBE THE SYSTEM YOU WANT TO MODEL HERE}}';
+
+// The AI Prompt Pack: the same model-generation prompt the in-app Describe
+// tab sends (buildAIDesignerPrompt with an empty model and no history — the
+// "generate a new model" case), wrapped with instructions for pasting it
+// into an external LLM and importing the result back into Loop. Built from
+// buildAIDesignerPrompt so the schema/grammar it documents can never drift
+// from what the app itself actually sends.
+export function buildPromptPackText() {
+  const generatedPrompt = buildAIDesignerPrompt(PROMPT_PACK_PLACEHOLDER, {}, []);
+  return `# Loop AI Prompt Pack
+
+This is Loop's model-generation prompt, exported for use with an external LLM
+(ChatGPT, Claude, Gemini, etc.) when you'd rather not use the in-app Describe
+tab. It defines the exact JSON schema, equation grammar, and rules Loop's own
+AI Designer uses internally, so a response that follows it can be imported
+straight back into Loop.
+
+## How to use this pack
+
+1. Copy the prompt below.
+2. Replace "${PROMPT_PACK_PLACEHOLDER}" with a plain-language description of
+   the system you want to model.
+3. Paste it into your LLM of choice and send it.
+4. Copy the JSON object it returns (nothing else — no commentary, no markdown
+   fences).
+5. In Loop, open the Model Library, choose New Model > Paste model, paste the
+   JSON, click Validate, then create the model.
+
+---
+
+${generatedPrompt}
+`;
+}
+
 export function buildAIDesignerSuggestionsPrompt(model) {
   return `${SYSTEM_BASE}
 
