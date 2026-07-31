@@ -255,6 +255,18 @@ export function runModel(model, config) {
   for (const a of auxiliaries) idToName[a.id] = a.name;
   for (const c of constants) idToName[c.id] = c.name;
 
+  // id → { kind, ref } lookup for collectSnapshot, so it doesn't linear-scan
+  // stocks/flows/auxiliaries per output variable per recorded step.
+  const outputLookup = {};
+  for (const s of stocks) outputLookup[s.id] = { kind: 'stock', ref: s };
+  for (const f of flows) outputLookup[f.id] = { kind: 'flow', ref: f };
+  for (const a of auxiliaries) outputLookup[a.id] = { kind: 'aux', ref: a };
+
+  // id → variable object for table-function input lookup, built once per run
+  // instead of rebuilding a merged array and .find()-ing it every step.
+  const variableById = {};
+  for (const v of [...stocks, ...auxiliaries, ...constants, ...flows]) variableById[v.id] = v;
+
   // ── Output accumulator ────────────────────────────────────────────────────────
   const timeSeries = {};
   for (const id of outputSet) timeSeries[id] = [];
@@ -300,7 +312,7 @@ export function runModel(model, config) {
     // Table functions (scalar-only in this MVP — see ADR-004)
     for (const tf of tableFunctions) {
       const inputVarId = tf.inputVariableId;
-      const inputVar = [...stocks, ...auxiliaries, ...constants, ...flows].find(v => v.id === inputVarId);
+      const inputVar = variableById[inputVarId];
       if (inputVar) {
         const inputVal = scope[inputVar.name] ?? 0;
         scope[tf.name] = interpolateTable(tf, inputVal);
@@ -411,13 +423,12 @@ export function runModel(model, config) {
     if (t < warmupPeriod - dt * 0.001) return;
     timeAxis.push(t);
     for (const id of outputSet) {
-      const s = stocks.find(x => x.id === id);
-      if (s) { timeSeries[id].push(s.subscript ? { ...stockVals[s.id] } : (stockVals[s.id] ?? 0)); continue; }
-      const f = flows.find(x => x.id === id);
-      if (f) { timeSeries[id].push(f.subscript ? { ...(flowVals[f.id] || {}) } : (flowVals[f.id] ?? 0)); continue; }
-      const a = auxiliaries.find(x => x.id === id);
-      if (a) { timeSeries[id].push(a.subscript ? { ...(arraysSnapshot[a.name] || {}) } : (auxScope[a.name] ?? 0)); continue; }
-      timeSeries[id].push(0);
+      const entry = outputLookup[id];
+      if (!entry) { timeSeries[id].push(0); continue; }
+      const { kind, ref } = entry;
+      if (kind === 'stock') { timeSeries[id].push(ref.subscript ? { ...stockVals[ref.id] } : (stockVals[ref.id] ?? 0)); continue; }
+      if (kind === 'flow') { timeSeries[id].push(ref.subscript ? { ...(flowVals[ref.id] || {}) } : (flowVals[ref.id] ?? 0)); continue; }
+      timeSeries[id].push(ref.subscript ? { ...(arraysSnapshot[ref.name] || {}) } : (auxScope[ref.name] ?? 0));
     }
   }
 
@@ -434,9 +445,9 @@ export function runModel(model, config) {
       if (step === nSteps) break;
 
       // RK4 on stocks
-      // k1
-      const { flowValues: fv1 } = evaluateAuxsAndFlows(stockValues, t);
-      const r1 = computeNetRates(fv1);
+      // k1 — reuse the snapshot evaluation above (same stockValues, same t)
+      // instead of recomputing auxiliaries/flows a second time.
+      const r1 = computeNetRates(fv);
 
       // k2
       const sv2 = {};

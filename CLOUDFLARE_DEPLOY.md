@@ -56,6 +56,18 @@ Create `dist/_redirects` file (or add to public folder):
 
 This ensures all routes redirect to index.html for React Router to handle.
 
+### _headers (Content-Security-Policy)
+
+`public/_headers` is committed and picked up automatically by Cloudflare
+Pages — it ships a CSP with no `unsafe-eval` and no inline `script-src`
+(the one inline `<script>` that used to live in `index.html` was moved to
+`public/theme-init.js` specifically so the CSP wouldn't need a content
+hash that drifts on every edit). `style-src` still allows `'unsafe-inline'`
+because the app renders all styling via inline `style={{}}` attributes
+(see CLAUDE.md's styling rules) rather than a CSS framework. `connect-src`
+is scoped to `'self'` and `https://*.supabase.co` / `wss://*.supabase.co`
+— update this if the Supabase project or LLM proxy host changes.
+
 ### wrangler.toml (Optional)
 
 ```toml
@@ -128,7 +140,6 @@ Or configure in Cloudflare Dashboard → Pages → Your Project → Custom Rules
 - [ ] Can create new model
 - [ ] Visual designer renders nodes
 - [ ] Simulation executes successfully
-- [ ] Shared URL works (test with a run ID)
 - [ ] Download Report generates HTML
 - [ ] No console errors in browser
 

@@ -2,6 +2,18 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
+// Whitelisted comparison operators — never eval()/new Function() user data.
+// `goals` lives inside the freeform model_json blob and is writable directly
+// via the DB layer, so it cannot be trusted just because the UI only offers
+// these five choices in a <select>.
+const COMPARATORS = {
+  '<': (a, b) => a < b,
+  '<=': (a, b) => a <= b,
+  '>': (a, b) => a > b,
+  '>=': (a, b) => a >= b,
+  '=': (a, b) => a === b,
+};
+
 // Pure function: evaluate goal conditions against simulation results.
 // Exported so ExecutePanel can compute `goalsEval` once (from `displayResult`)
 // and pass it down alongside `model`/`onChange`.
@@ -15,8 +27,10 @@ export function evaluateGoals(goals, result, model) {
     else if (g.metric === 'stock mean' || g.metric === 'flow mean') actual = series.reduce((a, b) => a + b, 0) / series.length;
     else if (g.metric === 'stock peak') actual = Math.max(...series);
     else actual = series.at(-1);
-    try { const pass = Function('a', `return a ${g.operator} ${g.target}`)(actual); return { ...g, actual, pass, evaluated: true }; }
-    catch { return { ...g, actual, pass: false, evaluated: true }; }
+    const compare = COMPARATORS[g.operator];
+    const target = Number(g.target);
+    if (!compare || typeof actual !== 'number' || Number.isNaN(target)) return { ...g, actual, pass: false, evaluated: true };
+    return { ...g, actual, pass: compare(actual, target), evaluated: true };
   });
 }
 

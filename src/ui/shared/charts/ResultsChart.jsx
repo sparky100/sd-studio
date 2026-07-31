@@ -11,7 +11,7 @@ function stripBaselinePrefix(dataKey) {
 }
 
 // Shared line-chart primitive for every results view (Overlay, Per-variable
-// grid, Scenario/Sensitivity comparisons, Run history, public share view).
+// grid, Scenario/Sensitivity comparisons, Run history).
 // Deliberately model-unaware — callers resolve `series`/`data` themselves
 // (see resultsSeries.js / buildOverlayChartData) — so it works equally for
 // "one line per output variable" and "one line per run" call sites.
