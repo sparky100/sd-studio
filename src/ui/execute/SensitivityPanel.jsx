@@ -115,7 +115,7 @@ export default function SensitivityPanel({ model, onResults }) {
   if (overridables.length === 0) {
     return (
       <p style={{ color: d.textMuted, fontSize: t.fontSize.sm, padding: t.space.lg }}>
-        No constants or stocks to sweep. Add a constant to the model first.
+        {`No ${NODE_LABELS.constant.plural.toLowerCase()} or ${NODE_LABELS.stock.plural.toLowerCase()} to sweep. Add a constant to the model first.`}
       </p>
     );
   }

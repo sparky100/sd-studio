@@ -123,7 +123,7 @@ describe('validateModel', () => {
     const m = minimal();
     m.stocks.push({ id: 's2', name: 'Isolated', units: 'units', initialEquation: '50', nonNegative: false });
     const { warnings } = validateModel(m);
-    expect(warnings.some(w => w.includes('Isolated') && w.includes('no rates'))).toBe(true);
+    expect(warnings.some(w => w.includes('Isolated') && w.includes('no flows'))).toBe(true);
   });
 
   test('LOOKUP referencing a real table function → no error', () => {

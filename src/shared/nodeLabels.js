@@ -12,12 +12,12 @@ export const NODE_LABELS = {
   stock: {
     singular: 'Amount', plural: 'Amounts', article: 'an', badge: 'AMOUNT',
     hint: 'An accumulation that changes over time',
-    explanation: 'An amount is something that builds up or drains over time — like water in a bathtub, money in a bank account, or people in a population. It only changes because of the rates connected to it.',
+    explanation: 'An amount is a quantity that builds up or drains over time and holds its value in between — like the level of water sitting in a bathtub, the balance in a bank account, or the number of people in a population right now. It only changes when a flow feeds it or drains it.',
   },
   flow: {
-    singular: 'Rate', plural: 'Rates', article: 'a', badge: 'RATE',
-    hint: 'A rate that fills or drains an amount',
-    explanation: 'A rate is what fills or drains an amount — like the tap running into the bathtub, or interest paid into a bank account. Rates are the only things that change an amount\'s value.',
+    singular: 'Flow', plural: 'Flows', article: 'a', badge: 'FLOW',
+    hint: 'A flow that fills or drains an amount',
+    explanation: 'A flow is the rate at which an amount changes — like how fast water pours from the tap into the tub, or how much interest gets paid into an account each period. Flows are the only things that make an amount go up or down.',
   },
   auxiliary: {
     singular: 'Calculation', plural: 'Calculations', article: 'a', badge: 'CALC',

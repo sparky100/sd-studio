@@ -334,13 +334,13 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
 
       {selectedType === 'flow' && (
         <div>
-          {Field({ label: 'Source stock' },
+          {Field({ label: `Source ${NODE_LABELS.stock.singular}` },
             <select value={item.sourceStockId || ''} onChange={e => updateItem({ sourceStockId: e.target.value || null })} style={inStyle}>
               <option value="">Cloud ☁ (exogenous)</option>
               {(model.stocks || []).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>,
           )}
-          {Field({ label: 'Dest stock' },
+          {Field({ label: `Dest ${NODE_LABELS.stock.singular}` },
             <select value={item.destStockId || ''} onChange={e => updateItem({ destStockId: e.target.value || null })} style={inStyle}>
               <option value="">Cloud ☁ (exogenous)</option>
               {(model.stocks || []).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}

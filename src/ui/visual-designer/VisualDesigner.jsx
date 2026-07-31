@@ -30,6 +30,7 @@ import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, gh
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
 const NODE_TYPES = {
   stock: StockNode,
@@ -568,9 +569,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     const pos = posOverride || autoPosition(kind, n);
     const id  = uid(kind[0]);
     let updated = { ...model };
-    if (kind === 'stock')         updated.stocks         = [...(model.stocks        || []), { id, name: `Stock ${n + 1}`,         units: '', initialEquation: '0', nonNegative: false, description: '' }];
-    if (kind === 'flow')          updated.flows          = [...(model.flows         || []), { id, name: `Flow ${n + 1}`,          units: '', equation: '0', sourceStockId: null, destStockId: null, biflow: false, description: '' }];
-    if (kind === 'auxiliary')     updated.auxiliaries    = [...(model.auxiliaries   || []), { id, name: `Auxiliary ${n + 1}`,     units: '', equation: '0', description: '' }];
+    if (kind === 'stock')         updated.stocks         = [...(model.stocks        || []), { id, name: `${NODE_LABELS.stock.singular} ${n + 1}`,     units: '', initialEquation: '0', nonNegative: false, description: '' }];
+    if (kind === 'flow')          updated.flows          = [...(model.flows         || []), { id, name: `${NODE_LABELS.flow.singular} ${n + 1}`,      units: '', equation: '0', sourceStockId: null, destStockId: null, biflow: false, description: '' }];
+    if (kind === 'auxiliary')     updated.auxiliaries    = [...(model.auxiliaries   || []), { id, name: `${NODE_LABELS.auxiliary.singular} ${n + 1}`, units: '', equation: '0', description: '' }];
     if (kind === 'constant')      updated.constants      = [...(model.constants     || []), { id, name: `Constant ${n + 1}`,      units: '', value: 1, min: null, max: null, description: '' }];
     if (kind === 'tableFunction') updated.tableFunctions = [...(model.tableFunctions|| []), { id, name: `Table ${n + 1}`, inputVariableId: null, outputUnits: '', xyData: [{x:0,y:0},{x:1,y:1}], interpolation: 'linear' }];
     if (kind === 'annotation')    updated.annotations    = [...(model.annotations   || []), { id, text: '', color: null }];
@@ -939,7 +940,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         </ReactFlow>
         {nodes.length === 0 && (
           <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', color: d.textMuted, fontSize: t.fontSize.sm, textAlign: 'center', padding: t.space.lg }}>
-            {isMobile ? 'Use the + buttons in Variables to add stocks, flows, and other variables, or use Define' : 'Drag or click a shape in the Node Palette to add variables, or use Define'}
+            {isMobile ? `Use the + buttons in Variables to add ${NODE_LABELS.stock.plural.toLowerCase()}, ${NODE_LABELS.flow.plural.toLowerCase()}, and other variables, or use Define` : 'Drag or click a shape in the Node Palette to add variables, or use Define'}
           </div>
         )}
 
