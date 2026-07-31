@@ -182,7 +182,18 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
       },
         React.createElement('span', { style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.xl, color: d.accent, letterSpacing: '-0.02em' } }, 'Loop'),
       ),
-      React.createElement(TopBarActions, { userEmail, userId, isAdmin, onSignOut }),
+      React.createElement(TopBarActions, {
+        userEmail, userId, isAdmin, onSignOut, currentView: 'model',
+        // Help Assistant's tab vocabulary (draw/define/describe/interview/run)
+        // is coarser than this app's own state: activeView only distinguishes
+        // Design from Run/Results/Access/Versions, and authoringMode only
+        // applies within Design. Sensitivity/Scenarios/AI Insights (their own
+        // local state inside ExecuteShell.jsx) all collapse to 'run' here
+        // rather than lifting that state up just for this.
+        currentTab: activeView === 'model'
+          ? (authoringMode === 'forms' ? 'define' : authoringMode === 'visual' ? 'draw' : authoringMode === 'ai' ? 'describe' : 'interview')
+          : activeView === 'execute' ? 'run' : null,
+      }),
     ),
 
     // ── Row 2: back / title / visibility badge / undo-redo / export / save ─

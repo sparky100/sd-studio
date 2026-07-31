@@ -70,3 +70,90 @@ export async function getLlmProxyStatus() {
   if (!resp.ok) throw new Error(`LLM proxy status returned ${resp.status}`);
   return resp.json();
 }
+
+// True if this deployment has a Supabase project configured at all — the
+// cheapest available signal that the LLM proxy could possibly be reachable
+// (mirrors the sibling Lens app's isAiConfigured(), same shared project).
+export function isAiConfigured() {
+  return Boolean(import.meta.env.VITE_SUPABASE_URL);
+}
+
+// SSE parsing for streamNarrative() below — the proxy passes the provider's
+// stream through untouched, so a chunk may contain a partial event; events
+// are separated by a blank line, each event's `data:` line(s) hold one JSON
+// payload (or the literal "[DONE]" sentinel).
+function extractTokenFromSsePayload(payload) {
+  if (!payload || payload === '[DONE]') return '';
+  try {
+    const data = JSON.parse(payload);
+    return data?.delta?.text || data?.content_block?.text || data?.completion || data?.text || '';
+  } catch {
+    return '';
+  }
+}
+
+function consumeSseChunk(chunk, onToken) {
+  const events = chunk.split(/\n\n+/);
+  for (const event of events) {
+    const dataLines = event.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trim());
+    if (!dataLines.length) continue;
+    const token = extractTokenFromSsePayload(dataLines.join('\n'));
+    if (token) onToken(token);
+  }
+}
+
+// Streaming counterpart to callLLM() — used by the Help Assistant so a
+// response renders token-by-token instead of appearing all at once after a
+// multi-second wait. `prompt` is { kind, messages, maxTokens } (matching
+// buildLlmRequest's shape) rather than a single string, since a chat
+// assistant needs to send a full message history, not one flattened prompt.
+export async function streamNarrative(prompt, { onToken, onComplete, onError, signal } = {}) {
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    const accessToken = session?.access_token;
+
+    const resp = await fetch(getProxyUrl(), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      },
+      body: JSON.stringify(buildLlmRequest({
+        kind: prompt.kind || LLM_TASKS.NARRATIVE,
+        messages: prompt.messages,
+        maxTokens: prompt.maxTokens || 800,
+        stream: true,
+        responseFormat: LLM_RESPONSE_FORMATS.TEXT,
+      })),
+      signal,
+    });
+
+    if (!resp.ok) {
+      let detail = '';
+      try { detail = await resp.text(); } catch { /* ignore */ }
+      throw new Error(`LLM proxy returned ${resp.status}${detail ? `: ${detail}` : ''}`);
+    }
+
+    if (!resp.body?.getReader) {
+      // Fallback for environments without a streaming Response body reader
+      // — deliver the whole answer as a single "token" rather than failing.
+      const text = await resp.text();
+      if (text) onToken?.(text);
+      onComplete?.();
+      return;
+    }
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let done = false;
+    while (!done) {
+      const result = await reader.read();
+      done = result.done;
+      if (result.value) consumeSseChunk(decoder.decode(result.value, { stream: !done }), token => onToken?.(token));
+    }
+    onComplete?.();
+  } catch (error) {
+    if (error?.name === 'AbortError') return;
+    onError?.(error);
+  }
+}
