@@ -277,7 +277,7 @@ test('Performance target: synthetic stress (50 stocks / 100 flows / 200 auxiliar
   const r = m.run();
   expect(r.meta.stepsTotal).toBe(40000);
   expect(r.meta.wallClockMs).toBeLessThan(30000); // regression guard, not the S0 target — see comment above
-});
+}, 35000); // test-level timeout must exceed the 30s assertion bound above
 
 test('Performance target: realistic model (Inventory Oscillation, 320 steps) < 50ms', () => {
   const ref = referenceModels.find(rm => rm.id === 'ref-inventory-oscillation');

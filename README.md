@@ -12,7 +12,7 @@ npm run dev
 
 ## Tech Stack
 
-- React 18 + Vite 5
+- React 18 + Vite 8
 - @xyflow/react for visual canvas
 - Recharts for charts
 - Supabase for persistence

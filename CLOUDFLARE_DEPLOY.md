@@ -39,6 +39,10 @@
    - `VITE_SUPABASE_ANON_KEY` = `your-anon-key-here`
    - `VITE_APP_NAME` = `SD Studio` (optional)
    - `VITE_ENGINE_VERSION` = `1.0.0` (optional)
+   - `NODE_VERSION` = `22` — required; Vite 8/Vitest 4 need Node v20.19+/v22.12+,
+     older than Cloudflare Pages' default build image. A committed `.nvmrc`
+     (pinned to `22`) covers this too, but set the env var as well since not
+     every Cloudflare Pages build path reads `.nvmrc`.
 
 4. **Deploy**
 
@@ -129,7 +133,7 @@ Or configure in Cloudflare Dashboard → Pages → Your Project → Custom Rules
 1. Clear cache: `rm -rf node_modules dist package-lock.json`
 2. Reinstall: `npm install`
 3. Rebuild: `npm run build`
-4. Check Node.js version (v18+ required)
+4. Check Node.js version (v20.19+ or v22.12+ required by Vite 8/Vitest 4)
 
 ---
 

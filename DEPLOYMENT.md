@@ -128,7 +128,7 @@ npm run preview
 
 ### Build Requirements
 
-- **Node.js:** v18+ (v20+ recommended)
+- **Node.js:** v20.19+ or v22.12+ (required by Vite 8/Vitest 4; v22 LTS recommended)
 - **npm:** v9+
 - **Disk Space:** ~200MB for node_modules + dist
 

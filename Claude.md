@@ -35,7 +35,7 @@ R4 (Professional Output), and R5 (Modelling Scope Honesty).
 | Concern | Technology | Version |
 |---------|-----------|---------|
 | Frontend framework | React | 18.3.x |
-| Build tool | Vite | 5.x |
+| Build tool | Vite | 8.x |
 | Canvas library | @xyflow/react | latest stable |
 | Charts | Recharts | latest stable |
 | Persistence | Supabase (PostgreSQL + Auth) | JS client v2 |
