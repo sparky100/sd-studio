@@ -6,6 +6,7 @@ import { detectLoops } from '../engine/loops.js';
 import { callLLM } from '../llm/apiClient.js';
 import { buildReportRecommendationsPrompt, parseReportRecommendations } from '../llm/prompts.js';
 import { getModelImageDataUrl } from '../ui/visual-designer/canvasExport.js';
+import { NODE_LABELS } from '../shared/nodeLabels.js';
 
 export async function generateReport(model, result, experimentConfig, runMeta) {
   const {
@@ -94,14 +95,14 @@ export async function generateReport(model, result, experimentConfig, runMeta) {
 ${modelDescriptionText ? `<p>${modelDescriptionText}</p>` : model.description ? `<p>${model.description}</p>` : '<p><em>No model description available.</em></p>'}
 <h3>Model Structure</h3>
 <table><tr><th>Component</th><th>Count</th><th>Names</th></tr>
-<tr><td>Stocks</td><td>${(model.stocks||[]).length}</td><td>${(model.stocks||[]).map(s=>s.name).join(', ')}</td></tr>
-<tr><td>Flows</td><td>${(model.flows||[]).length}</td><td>${(model.flows||[]).map(f=>f.name).join(', ')}</td></tr>
-<tr><td>Auxiliaries</td><td>${(model.auxiliaries||[]).length}</td><td>${(model.auxiliaries||[]).map(a=>a.name).join(', ')}</td></tr>
-<tr><td>Constants</td><td>${(model.constants||[]).length}</td><td>${(model.constants||[]).map(c=>c.name).join(', ')}</td></tr>
+<tr><td>${NODE_LABELS.stock.plural}</td><td>${(model.stocks||[]).length}</td><td>${(model.stocks||[]).map(s=>s.name).join(', ')}</td></tr>
+<tr><td>${NODE_LABELS.flow.plural}</td><td>${(model.flows||[]).length}</td><td>${(model.flows||[]).map(f=>f.name).join(', ')}</td></tr>
+<tr><td>${NODE_LABELS.auxiliary.plural}</td><td>${(model.auxiliaries||[]).length}</td><td>${(model.auxiliaries||[]).map(a=>a.name).join(', ')}</td></tr>
+<tr><td>${NODE_LABELS.constant.plural}</td><td>${(model.constants||[]).length}</td><td>${(model.constants||[]).map(c=>c.name).join(', ')}</td></tr>
 <tr><td>Integration method</td><td colspan="2">${experimentConfig?.integrationMethod?.toUpperCase()}</td></tr>
 <tr><td>DT</td><td colspan="2">${experimentConfig?.dt}</td></tr>
 </table>
-${imageDataUrl ? `<h3>Model Diagram</h3><img src="${imageDataUrl}" style="max-width:100%;border:1px solid #ddd;" alt="Model diagram"><p style="font-size:12px;color:#888;">Figure 1: Stock-flow diagram</p>` : ''}
+${imageDataUrl ? `<h3>Model Diagram</h3><img src="${imageDataUrl}" style="max-width:100%;border:1px solid #ddd;" alt="Model diagram"><p style="font-size:12px;color:#888;">Figure 1: Model diagram</p>` : ''}
 ${allLoops.length > 0 ? `<h3>Feedback Loops</h3><ul>${allLoops.map(l => `<li class="loop-${l.type.toLowerCase()}">${l.label} (${l.type === 'R' ? 'Reinforcing' : 'Balancing'}): ${l.nodeIds.join(' → ')}</li>`).join('')}</ul>` : ''}
 
 <h2>2. Experiment Configuration</h2>

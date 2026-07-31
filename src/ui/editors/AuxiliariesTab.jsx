@@ -7,6 +7,7 @@ import { getVariableNames } from './variableNames.js';
 import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
 let idCounter = 0;
 function uid() { return `a_${Date.now()}_${idCounter++}`; }
@@ -34,7 +35,7 @@ export default function AuxiliariesTab({ model, onChange }) {
     onChange(newModel);
   }
   function handleAdd() {
-    const na = { id: uid(), name: 'New Auxiliary', units: '', equation: '0', description: '' };
+    const na = { id: uid(), name: `New ${NODE_LABELS.auxiliary.singular}`, units: '', equation: '0', description: '' };
     onChange({ ...model, auxiliaries: [...auxiliaries, na] }); setSelectedId(na.id);
   }
   function handleDelete(id) { onChange({ ...model, auxiliaries: auxiliaries.filter(a => a.id !== id) }); if (selectedId === id) setSelectedId(null); }
@@ -42,7 +43,7 @@ export default function AuxiliariesTab({ model, onChange }) {
   return React.createElement(SplitPanel, {
     items: auxiliaries.map(a => ({ id: a.id, label: a.name, sublabel: a.units || '(no units)' })),
     selectedId, onSelect: setSelectedId,
-    onAdd: handleAdd, addLabel: '+ Add Auxiliary',
+    onAdd: handleAdd, addLabel: `+ Add ${NODE_LABELS.auxiliary.singular}`,
     onDelete: handleDelete,
   },
     selected && React.createElement('div', null,

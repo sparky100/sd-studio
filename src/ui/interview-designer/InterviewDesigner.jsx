@@ -7,6 +7,7 @@ import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
 const EXTRACTED_LIST_KEYS = [
   'stocks', 'flows', 'auxiliaries', 'constants', 'causalLinks',
@@ -22,10 +23,10 @@ function filterUnpromoted(draft, promotedIds) {
 // Pluralized, human-readable label per EXTRACTED_LIST_KEYS entry — used to
 // build the "✓ Promoted 3 stocks, 2 flows, ..." summary.
 const PROMOTE_LABELS = {
-  stocks: n => (n === 1 ? 'stock' : 'stocks'),
-  flows: n => (n === 1 ? 'flow' : 'flows'),
-  auxiliaries: n => (n === 1 ? 'auxiliary' : 'auxiliaries'),
-  constants: n => (n === 1 ? 'constant' : 'constants'),
+  stocks: n => (n === 1 ? NODE_LABELS.stock.singular.toLowerCase() : NODE_LABELS.stock.plural.toLowerCase()),
+  flows: n => (n === 1 ? NODE_LABELS.flow.singular.toLowerCase() : NODE_LABELS.flow.plural.toLowerCase()),
+  auxiliaries: n => (n === 1 ? NODE_LABELS.auxiliary.singular.toLowerCase() : NODE_LABELS.auxiliary.plural.toLowerCase()),
+  constants: n => (n === 1 ? NODE_LABELS.constant.singular.toLowerCase() : NODE_LABELS.constant.plural.toLowerCase()),
   causalLinks: n => (n === 1 ? 'causal link' : 'causal links'),
   referenceModes: n => (n === 1 ? 'reference mode' : 'reference modes'),
   evidence: n => (n === 1 ? 'evidence record' : 'evidence records'),
@@ -316,8 +317,8 @@ export default function InterviewDesigner({ model, onChange, userId, modelId }) 
         style: { marginBottom: t.space.md, padding: t.space.sm, borderRadius: t.radius.md, background: d.surfaceAlt, fontSize: t.fontSize.sm, color: d.textMuted },
       }, `Evidence coverage: ${backedCount}/${causalLinks.length} causal links backed by evidence or an assumption.`),
 
-      section('Stocks', extractedState.stocks || [], s => s.name),
-      section('Flows', extractedState.flows || [], f => f.name),
+      section(NODE_LABELS.stock.plural, extractedState.stocks || [], s => s.name),
+      section(NODE_LABELS.flow.plural, extractedState.flows || [], f => f.name),
       section('Variables', extractedState.variables || [], v => `${v.name} (${v.type})`),
       section('Causal links', causalLinks, l => `${l.fromId} → ${l.toId} (${l.polarity}, ${linkBacking(l, extractedState.backingLinks)})`),
       section('Reference modes', extractedState.referenceModes || [], r => r.description),

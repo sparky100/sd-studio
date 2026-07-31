@@ -2,7 +2,7 @@ import React from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
-// Shared "Sector" dropdown for Stocks/Flows/Auxiliaries/Constants tabs.
+// Shared "Sector" dropdown for Amounts/Rates/Calculations/Constants tabs.
 // Mirrors SubscriptSelector.jsx — see docs/decisions/ADR-007-sectors.md.
 export default function SectorSelector({ model, value, onChange }) {
   const { C: d } = useTheme();

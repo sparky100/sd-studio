@@ -1,16 +1,17 @@
 import { useState } from 'react';
 import t from '../../shared/tokens.js';
 import { PATTERN_CATALOG } from '../patterns.js';
+import { NODE_LABELS } from '../../../shared/nodeLabels.js';
 
 // A function (not a module-scope constant) because sd* node colors are
 // theme-dependent — see docs/decisions and ThemeContext.jsx's sdNodeColors.
 export function paletteItems(d) {
   return [
-    { kind: 'stock',         label: 'Stock',          icon: '▭',  color: d.sdStock.border,    hint: 'An accumulation that changes over time' },
-    { kind: 'flow',          label: 'Flow',           icon: '▶',  color: d.sdFlow.border,     hint: 'A rate that fills or drains a stock' },
-    { kind: 'auxiliary',     label: 'Auxiliary',      icon: '◯',  color: d.sdAux.border,      hint: 'A computed intermediate variable' },
-    { kind: 'constant',      label: 'Constant',       icon: '⊙',  color: d.sdConstant.border, hint: 'A fixed parameter' },
-    { kind: 'tableFunction', label: 'Table Function', icon: '📈', color: d.sdTable.border,    hint: 'A graphical lookup relationship' },
+    { kind: 'stock',         label: NODE_LABELS.stock.singular,         icon: '▭',  color: d.sdStock.border,    hint: NODE_LABELS.stock.hint },
+    { kind: 'flow',          label: NODE_LABELS.flow.singular,          icon: '▶',  color: d.sdFlow.border,     hint: NODE_LABELS.flow.hint },
+    { kind: 'auxiliary',     label: NODE_LABELS.auxiliary.singular,     icon: '◯',  color: d.sdAux.border,      hint: NODE_LABELS.auxiliary.hint },
+    { kind: 'constant',      label: NODE_LABELS.constant.singular,      icon: '⊙',  color: d.sdConstant.border, hint: NODE_LABELS.constant.hint },
+    { kind: 'tableFunction', label: NODE_LABELS.tableFunction.singular, icon: '📈', color: d.sdTable.border,    hint: NODE_LABELS.tableFunction.hint },
     { kind: 'annotation',    label: 'Annotation',     icon: '📝', color: t.warning,           hint: 'A sticky note on the canvas' },
   ];
 }

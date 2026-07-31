@@ -5,14 +5,21 @@ import { getScenarios, createScenario, updateScenario, deleteScenario } from '..
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
 const BASELINE_LABEL = 'Baseline';
 
+// listOverridableVariables() returns lowercase semantic kinds ('constant' /
+// 'stock-initial') — format them for display here rather than in the engine.
+function overrideKindLabel(kind) {
+  return kind === 'stock-initial' ? `${NODE_LABELS.stock.singular} (initial)` : NODE_LABELS.constant.singular;
+}
+
 function outputCandidates(model) {
   return [
-    ...(model.stocks || []).map(v => ({ id: v.id, name: v.name, kind: 'Stock', unit: v.units ?? v.outputUnits })),
-    ...(model.flows || []).map(v => ({ id: v.id, name: v.name, kind: 'Flow', unit: v.units ?? v.outputUnits })),
-    ...(model.auxiliaries || []).map(v => ({ id: v.id, name: v.name, kind: 'Auxiliary', unit: v.units ?? v.outputUnits })),
+    ...(model.stocks || []).map(v => ({ id: v.id, name: v.name, kind: NODE_LABELS.stock.singular, unit: v.units ?? v.outputUnits })),
+    ...(model.flows || []).map(v => ({ id: v.id, name: v.name, kind: NODE_LABELS.flow.singular, unit: v.units ?? v.outputUnits })),
+    ...(model.auxiliaries || []).map(v => ({ id: v.id, name: v.name, kind: NODE_LABELS.auxiliary.singular, unit: v.units ?? v.outputUnits })),
   ];
 }
 
@@ -79,7 +86,7 @@ function NewScenarioForm({ model, onCreate, onCancel }) {
         {overridables.map(v => (
           <div key={v.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, padding: '6px 0' }}>
             <input type="checkbox" checked={!!checked[v.id]} onChange={() => toggle(v.id, v.value)} />
-            <span style={{ fontSize: t.fontSize.sm, flex: '1 1 140px', minWidth: 0, color: d.text }}>{`${v.name} (${v.kind})`}</span>
+            <span style={{ fontSize: t.fontSize.sm, flex: '1 1 140px', minWidth: 0, color: d.text }}>{`${v.name} (${overrideKindLabel(v.kind)})`}</span>
             <input
               type="number" step="any" disabled={!checked[v.id]}
               value={values[v.id] ?? v.value}

@@ -6,8 +6,8 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 let idCounter = 0;
 function uid() { return `sub_${Date.now()}_${idCounter++}`; }
 
-// A subscript range is { id, name, elements: string[] }. Stocks/Flows/
-// Auxiliaries/Constants reference it by id via their own `subscript` field.
+// A subscript range is { id, name, elements: string[] }. Amounts/Rates/
+// Calculations/Constants reference it by id via their own `subscript` field.
 // See docs/decisions/ADR-004-subscripts.md.
 export default function SubscriptsTab({ model, onChange }) {
   const { C: d } = useTheme();

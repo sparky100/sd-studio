@@ -1,5 +1,6 @@
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
 // Pure function: evaluate goal conditions against simulation results.
 // Exported so ExecutePanel can compute `goalsEval` once (from `displayResult`)
@@ -53,11 +54,11 @@ export default function GoalsPanel({ model, onChange, goalsEval }) {
                 {ev?.evaluated && <span style={{ fontSize: '12px', color: ev.pass ? d.success : d.danger, flexShrink: 0 }}>{ev.pass ? '✓' : '✗'}</span>}
                 <input type="text" value={g.label || ''} placeholder="Label" onChange={e => updateGoal(g.id, { label: e.target.value })} style={{ width: '80px', padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }} />
                 <select value={g.metric || 'stock final value'} onChange={e => updateGoal(g.id, { metric: e.target.value, variableId: null })} style={{ padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }}>
-                  <option value="stock final value">Stock final</option>
-                  <option value="stock mean">Stock mean</option>
-                  <option value="stock peak">Stock peak</option>
-                  <option value="flow mean">Flow mean</option>
-                  <option value="auxiliary final">Aux final</option>
+                  <option value="stock final value">{`${NODE_LABELS.stock.singular} final`}</option>
+                  <option value="stock mean">{`${NODE_LABELS.stock.singular} mean`}</option>
+                  <option value="stock peak">{`${NODE_LABELS.stock.singular} peak`}</option>
+                  <option value="flow mean">{`${NODE_LABELS.flow.singular} mean`}</option>
+                  <option value="auxiliary final">{`${NODE_LABELS.auxiliary.singular} final`}</option>
                 </select>
                 <select value={g.variableId || ''} onChange={e => updateGoal(g.id, { variableId: e.target.value || null })} style={{ padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }}>
                   <option value="">Select…</option>

@@ -2,6 +2,7 @@ import { Handle, Position } from '@xyflow/react';
 import EditableLabel from './EditableLabel.jsx';
 import ReferenceModeBadge from './ReferenceModeBadge.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
+import { NODE_LABELS } from '../../../shared/nodeLabels.js';
 
 export default function ConstantNode({ data, selected }) {
   const { C: d } = useTheme();
@@ -36,7 +37,7 @@ export default function ConstantNode({ data, selected }) {
         >👻</div>
       )}
       <EditableLabel
-        value={data.name || 'Constant'} placeholder="Constant" onCommit={data.onRename}
+        value={data.name || NODE_LABELS.constant.singular} placeholder={NODE_LABELS.constant.singular} onCommit={data.onRename}
         style={{ fontSize: '10px', color: d.sdConstant.text, fontWeight: 600, lineHeight: 1.2, cursor: 'text', maxWidth: '58px', wordBreak: 'break-word', overflowWrap: 'break-word' }}
       />
       <div style={{ fontSize: '12px', fontWeight: 'bold', color: d.text, marginTop: '2px' }}>{String(data.value ?? '')}</div>
