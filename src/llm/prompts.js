@@ -113,8 +113,7 @@ export function buildAIDesignerPrompt(userMessage, currentModel, conversationHis
   constants: [{id, name, units, value, min, max, description}],
   tableFunctions: [],
   causalLinks: [{id, fromId, toId, polarity}],
-  referenceModes: [{id, variableId, description, trendSketch}],
-  evidence: [], assumptions: [], backingLinks: [],
+  referenceModes: [], evidence: [], assumptions: [], backingLinks: [],
   goals: [],
   graph: {nodes: {}, edges: []},
   experimentDefaults: {stopTime, dt, integrationMethod, warmupPeriod, seed: null, stochasticTerms: false, outputVariables: []}
@@ -160,7 +159,7 @@ EDITING RULES:
 - Preserve every existing stock, flow, auxiliary, constant, and equation exactly as-is, UNLESS the user's request implies changing, removing, or renaming it.
 - Apply only the change the user is asking for on top of the existing structure.
 - Return the COMPLETE updated model — include unaffected existing elements verbatim, not just the new/changed ones.
-- The model may also carry "referenceModes", "evidence", "assumptions", and "backingLinks" data (behavior-over-time trends and evidence/assumption tracking, captured elsewhere in the app) not shown in "Current model" above — the app preserves that data automatically across your edit, so never fabricate content for these fields or worry about reproducing them yourself.`
+- The model may also carry "referenceModes", "evidence", "assumptions", and "backingLinks" data (behavior-over-time trends and evidence/assumption tracking, captured elsewhere in the app) not shown in "Current model" above — the app preserves that data automatically across your edit, so don't worry about reproducing it yourself (see CRITICAL RULES below).`
     : `You are a Loop model generator. The user will describe a system in natural language. You must respond ONLY with a valid Loop model JSON matching the schema below. No preamble, no explanation, no markdown fences.`;
 
   return `${task}
@@ -175,6 +174,7 @@ CRITICAL RULES:
 - "fromId" and "toId" in causalLinks must reference existing variable "id" values.
 - "outputVariables" in experimentDefaults must list the ids of all stocks.
 - Equations may ONLY use the grammar and functions documented above. Never use a function or operator not in that list (e.g. no "IF(...)", no "==", no "&&"/"||").
+- Always return "referenceModes", "evidence", "assumptions", and "backingLinks" as empty arrays, whether generating a new model or editing an existing one. These are behavior-over-time trends and evidence/assumption tracking, populated by human curation elsewhere in the app (canvas Inspector, Interview tab, Evidence Coverage) — never invent content for them, and any existing content is preserved automatically outside of what you return.
 
 RESPONSE FORMAT:
 - If the request gives you enough to work with — even loosely specified — respond with the model JSON as usual, plus an optional "parameterGuesses" array of short strings (each <=15 words) listing any parameter values, units, or structural choices you had to invent because they weren't specified. Omit or leave "parameterGuesses" empty if nothing had to be guessed. (Note: this is separate from the model's own "assumptions" field, which is structured evidence/assumption-tracking data, not this chat-facing guess list.)
