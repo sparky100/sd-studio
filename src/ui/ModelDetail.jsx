@@ -325,6 +325,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
       activeView === 'model' && authoringMode === 'visual' && React.createElement('div', { style: { flex: 1, minHeight: 0 } },
         React.createElement(VisualDesigner, {
           model, onChange: handleModelChange,
+          historyRestoreToken: historyHook.restoreToken,
           onSwitchToForms: (id) => { setFocusTableFunctionId(id); setAuthoringMode('forms'); },
         }),
       ),

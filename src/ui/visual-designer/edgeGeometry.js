@@ -65,11 +65,24 @@ export function getFloatingEdgeParams(sourceNode, targetNode) {
 // straight chord (at t=0.5) is only half the control point's offset, so
 // the clamp range here is deliberately double the on-screen separation we
 // actually want (e.g. a 40px control offset reads as a ~20px visible gap).
-export function getFloatingCurvedPath(sourceX, sourceY, targetX, targetY) {
+//
+// parallelIndex (0-based) fans out multiple causal links sharing the same
+// unordered node pair (e.g. a +/- pair between the same two variables) into
+// concentric arcs on the same side, rather than every one of them bowing to
+// an identical offset and landing almost on top of each other -- see
+// VisualDesigner.jsx's buildGraphFromModel, which assigns it per pair.
+//
+// Known limitation: the bow is always perpendicular to *this* pair's own
+// chord, with no awareness of any other node that chord might sweep past --
+// a long link between two far-apart nodes can still arc across unrelated
+// nodes in between. Full obstacle-avoidance routing (bundling, routing
+// around other nodes) is a much larger effort and out of scope here.
+export function getFloatingCurvedPath(sourceX, sourceY, targetX, targetY, parallelIndex = 0) {
   const dx = targetX - sourceX;
   const dy = targetY - sourceY;
   const dist = Math.hypot(dx, dy) || 1;
-  const bow = Math.min(100, Math.max(40, dist * 0.35));
+  const PARALLEL_SPACING = 28;
+  const bow = Math.min(100, Math.max(40, dist * 0.35)) + parallelIndex * PARALLEL_SPACING;
   const mx = (sourceX + targetX) / 2;
   const my = (sourceY + targetY) / 2;
   const px = -dy / dist; // unit vector perpendicular to source->target,
@@ -81,4 +94,35 @@ export function getFloatingCurvedPath(sourceX, sourceY, targetX, targetY) {
   const labelX = 0.25 * sourceX + 0.5 * cx + 0.25 * targetX;
   const labelY = 0.25 * sourceY + 0.5 * cy + 0.25 * targetY;
   return { path, labelX, labelY };
+}
+
+// Given two node centers, picks which cardinal side each end of a
+// stock<->flow pipe should exit/enter from -- the dominant axis (whichever
+// of dx/dy is larger in magnitude) decides horizontal (right/left) vs
+// vertical (top/bottom) attachment, so a pipe whose target ends up above/
+// below its source (after a manual drag, or once a hidden node type is
+// revealed) exits vertically instead of always assuming left-to-right flow.
+// Returns Position-compatible string literals ('left'|'right'|'top'|'bottom')
+// -- @xyflow/react's Position enum values are exactly these strings.
+export function pickCardinalSides(sourceCenter, targetCenter) {
+  const dx = targetCenter.x - sourceCenter.x;
+  const dy = targetCenter.y - sourceCenter.y;
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    return dx >= 0 ? { sourceSide: 'right', targetSide: 'left' } : { sourceSide: 'left', targetSide: 'right' };
+  }
+  return dy >= 0 ? { sourceSide: 'bottom', targetSide: 'top' } : { sourceSide: 'top', targetSide: 'bottom' };
+}
+
+// Point on a node's border at a fixed cardinal side -- matches the fixed
+// Handle positions StockNode/FlowNode define (left/right at vertical
+// center, top/bottom at horizontal center), unlike getNodeBorderPoint above
+// (which floats anywhere around the perimeter, for causal links).
+// node: { cx, cy, width, height }
+export function getCardinalHandlePoint(node, side) {
+  switch (side) {
+    case 'left':   return { x: node.cx - node.width / 2, y: node.cy };
+    case 'right':  return { x: node.cx + node.width / 2, y: node.cy };
+    case 'top':    return { x: node.cx, y: node.cy - node.height / 2 };
+    default:       return { x: node.cx, y: node.cy + node.height / 2 }; // 'bottom'
+  }
 }

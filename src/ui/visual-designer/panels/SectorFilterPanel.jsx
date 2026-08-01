@@ -7,7 +7,7 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 //
 // `collapsed`/`onCollapsedChange` mirror LoopsPanel's toggle-button pattern —
 // defaults collapsed on phones (set by the caller).
-export default function SectorFilterPanel({ sectors, activeSectorId, onSelectSector, offsetTop, collapsed, onCollapsedChange }) {
+export default function SectorFilterPanel({ sectors, activeSectorId, onSelectSector, collapsed, onCollapsedChange }) {
   const { C: d } = useTheme();
 
   if (sectors.length === 0) return null;
@@ -17,7 +17,7 @@ export default function SectorFilterPanel({ sectors, activeSectorId, onSelectSec
       <button
         onClick={() => onCollapsedChange(false)} title="Sectors"
         style={{
-          position: 'absolute', top: offsetTop, right: '12px', zIndex: 10,
+          flexShrink: 0,
           width: '44px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center',
           background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
           color: d.textMuted, fontSize: '17px', cursor: 'pointer', boxShadow: t.shadow.sm,
@@ -29,7 +29,7 @@ export default function SectorFilterPanel({ sectors, activeSectorId, onSelectSec
   return (
     <div
       style={{
-        position: 'absolute', top: offsetTop, right: '12px', zIndex: 10, maxWidth: 'min(200px, 82vw)',
+        flexShrink: 0, maxWidth: 'min(200px, 82vw)',
         background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
         padding: t.space.sm, boxShadow: t.shadow.md,
       }}

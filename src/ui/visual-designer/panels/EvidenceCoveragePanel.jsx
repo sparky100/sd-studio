@@ -45,7 +45,7 @@ function buildCoverageItems(model) {
 // Floating evidence/assumption coverage audit — hidden in read-only mode.
 // Two independent, combinable filters (target type, backing status) let you
 // ask e.g. "reference modes that are assumption-only". See ADR-017.
-export default function EvidenceCoveragePanel({ model, onSelect, offsetTop }) {
+export default function EvidenceCoveragePanel({ model, onSelect }) {
   const { C: d } = useTheme();
   const [open, setOpen] = useState(false);
   const [targetTypeFilter, setTargetTypeFilter] = useState('all');
@@ -68,7 +68,7 @@ export default function EvidenceCoveragePanel({ model, onSelect, offsetTop }) {
     // on desktop 280px is always the smaller side of the min(), so it's a
     // no-op there. `open` already defaults to false, so this panel starts
     // collapsed to just the "Coverage" pill on every viewport.
-    <div style={{ position: 'absolute', top: offsetTop, right: '12px', zIndex: 10, maxWidth: open ? 'min(280px, 82vw)' : undefined }}>
+    <div style={{ flexShrink: 0, maxWidth: open ? 'min(280px, 82vw)' : undefined }}>
       <button
         onClick={() => setOpen(o => !o)}
         title="Evidence & assumption coverage"
