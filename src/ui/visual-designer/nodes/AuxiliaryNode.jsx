@@ -2,6 +2,7 @@ import { Handle, Position } from '@xyflow/react';
 import EditableLabel from './EditableLabel.jsx';
 import ReferenceModeBadge from './ReferenceModeBadge.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
+import { NODE_LABELS } from '../../../shared/nodeLabels.js';
 
 export default function AuxiliaryNode({ data, selected }) {
   const { C: d } = useTheme();
@@ -35,9 +36,9 @@ export default function AuxiliaryNode({ data, selected }) {
       )}
       <Handle type="target" position={Position.Left} id="left" style={hs} />
       <Handle type="target" position={Position.Top} id="top" style={hs} />
-      <div style={{ fontSize: '9px', fontWeight: 'bold', letterSpacing: '0.08em', color: d.sdAux.text, textTransform: 'uppercase', marginBottom: '1px', opacity: 0.7 }}>AUX</div>
+      <div style={{ fontSize: '9px', fontWeight: 'bold', letterSpacing: '0.08em', color: d.sdAux.text, textTransform: 'uppercase', marginBottom: '1px', opacity: 0.7 }}>{NODE_LABELS.auxiliary.badge}</div>
       <EditableLabel
-        value={data.name || 'Aux'} placeholder="Aux" onCommit={data.onRename}
+        value={data.name || NODE_LABELS.auxiliary.singular} placeholder={NODE_LABELS.auxiliary.singular} onCommit={data.onRename}
         style={{ fontSize: '11px', fontWeight: 600, color: d.text, lineHeight: 1.2, cursor: 'text', maxWidth: '64px', wordBreak: 'break-word', overflowWrap: 'break-word' }}
       />
       {typeof data.scrubValue === 'number' && (

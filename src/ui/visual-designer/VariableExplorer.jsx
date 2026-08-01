@@ -1,13 +1,14 @@
 import { useState, useMemo } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
 const SECTIONS = [
-  { kind: 'stock',         label: 'Stocks',          icon: '▭',  colorKey: 'sdStock' },
-  { kind: 'flow',          label: 'Flows',           icon: '▶',  colorKey: 'sdFlow' },
-  { kind: 'auxiliary',     label: 'Auxiliaries',     icon: '◯',  colorKey: 'sdAux' },
-  { kind: 'constant',      label: 'Constants',       icon: '⊙',  colorKey: 'sdConstant' },
-  { kind: 'tableFunction', label: 'Table Functions', icon: '📈', colorKey: 'sdTable' },
+  { kind: 'stock',         label: NODE_LABELS.stock.plural,         icon: '▭',  colorKey: 'sdStock' },
+  { kind: 'flow',          label: NODE_LABELS.flow.plural,          icon: '▶',  colorKey: 'sdFlow' },
+  { kind: 'auxiliary',     label: NODE_LABELS.auxiliary.plural,     icon: '◯',  colorKey: 'sdAux' },
+  { kind: 'constant',      label: NODE_LABELS.constant.plural,      icon: '⊙',  colorKey: 'sdConstant' },
+  { kind: 'tableFunction', label: NODE_LABELS.tableFunction.plural, icon: '📈', colorKey: 'sdTable' },
 ];
 
 const LIST_KEY = { stock: 'stocks', flow: 'flows', auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions' };
@@ -21,9 +22,22 @@ function itemValue(item, kind, scrubValues) {
   return '';
 }
 
-export default function VariableExplorer({ model, visibleTypes, onToggleType, onSelect, onAdd, onDragStart, scrubValues, onAutoLayout, onClearFocus, hasAutoLayout, hasFocus, collapsed, onCollapsedChange, isMobile }) {
+export default function VariableExplorer({ model, visibleTypes, onToggleType, onSelect, onAdd, onDragStart, scrubValues, onAutoLayout, onAutoLayoutAmountsFlows, onClearFocus, hasAutoLayout, hasFocus, collapsed, onCollapsedChange, isMobile }) {
   const { C: d } = useTheme();
   const [search, setSearch] = useState('');
+  // Amounts/Flows (stocks/flows) are the model backbone and start expanded;
+  // everything else (auxiliaries/constants/table functions) starts
+  // collapsed to just its header+count — on a model with dozens of
+  // constants, listing every one by default makes this panel unusable.
+  const [expandedKinds, setExpandedKinds] = useState(() => new Set(['stock', 'flow']));
+
+  function toggleExpand(kind) {
+    setExpandedKinds(prev => {
+      const next = new Set(prev);
+      if (next.has(kind)) next.delete(kind); else next.add(kind);
+      return next;
+    });
+  }
 
   const filtered = useMemo(() => {
     if (!search.trim()) return null;
@@ -80,9 +94,15 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
         <div style={{ display: 'flex', gap: t.space.xs, padding: t.space.xs, borderTop: `1px solid ${d.border}` }}>
           {hasAutoLayout && (
             <button
-              onClick={onAutoLayout} title="Auto-layout"
+              onClick={onAutoLayout} title="Auto-layout all node kinds"
               style={{ flex: 1, padding: '4px 0', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' }}
             >⇄ Auto</button>
+          )}
+          {hasAutoLayout && onAutoLayoutAmountsFlows && (
+            <button
+              onClick={onAutoLayoutAmountsFlows} title="Auto-layout only Amounts and Flows"
+              style={{ flex: 1, padding: '4px 0', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' }}
+            >⇄ Amounts+Flows</button>
           )}
           {hasFocus && (
             <button
@@ -100,24 +120,36 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
           const items = (filtered ? filtered[sec.kind] : model[key]) || [];
           const isVisible = visibleTypes.has(sec.kind);
           const color = d[sec.colorKey]?.border || d.textMuted;
+          // While a search is active, force every section with matches open
+          // so results are never hidden behind a collapsed section — same
+          // "filter forces expand" convention as FormsEditor's
+          // effectiveExpanded.
+          const isExpanded = search.trim() ? items.length > 0 : expandedKinds.has(sec.kind);
 
           return (
             <div key={sec.kind}>
-              {/* Section header */}
+              {/* Section header — the icon toggles this kind's canvas
+                  visibility; the rest of the row toggles this section's
+                  expand/collapse, independently. */}
               <div
                 style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, padding: '6px 10px', borderBottom: `1px solid ${d.border}22`, cursor: 'pointer' }}
-                onClick={() => onToggleType(sec.kind)}
+                onClick={() => toggleExpand(sec.kind)}
               >
-                <span style={{ fontSize: '13px', opacity: isVisible ? 1 : 0.3 }}>{sec.icon}</span>
+                <span
+                  onClick={e => { e.stopPropagation(); onToggleType(sec.kind); }}
+                  title={isVisible ? `Hide ${sec.label} on canvas` : `Show ${sec.label} on canvas`}
+                  style={{ fontSize: '13px', opacity: isVisible ? 1 : 0.3, cursor: 'pointer' }}
+                >{sec.icon}</span>
                 <span style={{ flex: 1, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, letterSpacing: '0.03em' }}>{sec.label}</span>
                 <span style={{ fontSize: '10px', color: d.textMuted }}>{items.length}</span>
                 <button
                   onClick={e => { e.stopPropagation(); onAdd(sec.kind); }}
                   style={{ background: 'none', border: 'none', cursor: 'pointer', color: d.accent, fontSize: '14px', padding: 0, lineHeight: 1 }}
                 >+</button>
+                <span style={{ fontSize: '10px', color: d.textMuted, width: '10px', textAlign: 'center' }}>{isExpanded ? '▾' : '▸'}</span>
               </div>
               {/* Items */}
-              {items.map(item => {
+              {isExpanded && items.map(item => {
                 const val = itemValue(item, sec.kind, scrubValues);
                 return (
                   <div

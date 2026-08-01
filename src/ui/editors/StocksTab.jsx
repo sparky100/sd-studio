@@ -7,6 +7,7 @@ import { getVariableNames } from './variableNames.js';
 import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
 let idCounter = 0;
 function uid() { return `s_${Date.now()}_${idCounter++}`; }
@@ -34,7 +35,7 @@ export default function StocksTab({ model, onChange }) {
     onChange(newModel);
   }
   function handleAdd() {
-    const ns = { id: uid(), name: 'New Stock', units: '', initialEquation: '0', nonNegative: false, description: '' };
+    const ns = { id: uid(), name: `New ${NODE_LABELS.stock.singular}`, units: '', initialEquation: '0', nonNegative: false, description: '' };
     onChange({ ...model, stocks: [...stocks, ns] });
     setSelectedId(ns.id);
   }
@@ -46,9 +47,9 @@ export default function StocksTab({ model, onChange }) {
   return React.createElement(SplitPanel, {
     items: stocks.map(s => ({ id: s.id, label: s.name, sublabel: s.units || '(no units)' })),
     selectedId, onSelect: setSelectedId,
-    onAdd: handleAdd, addLabel: '+ Add Stock',
+    onAdd: handleAdd, addLabel: `+ Add ${NODE_LABELS.stock.singular}`,
     onDelete: handleDelete,
-    emptyMessage: 'Select a stock to edit its properties.',
+    emptyMessage: `Select ${NODE_LABELS.stock.article} ${NODE_LABELS.stock.singular.toLowerCase()} to edit its properties.`,
   },
     selected && React.createElement('div', null,
       Field({ label: 'Name' }, React.createElement('input', { type: 'text', value: selected.name, onChange: e => update(selected.id, { name: e.target.value }), style: inStyle })),

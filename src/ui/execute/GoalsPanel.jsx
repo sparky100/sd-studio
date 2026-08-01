@@ -1,5 +1,18 @@
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
+
+// Whitelisted comparison operators — never eval()/new Function() user data.
+// `goals` lives inside the freeform model_json blob and is writable directly
+// via the DB layer, so it cannot be trusted just because the UI only offers
+// these five choices in a <select>.
+const COMPARATORS = {
+  '<': (a, b) => a < b,
+  '<=': (a, b) => a <= b,
+  '>': (a, b) => a > b,
+  '>=': (a, b) => a >= b,
+  '=': (a, b) => a === b,
+};
 
 // Pure function: evaluate goal conditions against simulation results.
 // Exported so ExecutePanel can compute `goalsEval` once (from `displayResult`)
@@ -14,8 +27,10 @@ export function evaluateGoals(goals, result, model) {
     else if (g.metric === 'stock mean' || g.metric === 'flow mean') actual = series.reduce((a, b) => a + b, 0) / series.length;
     else if (g.metric === 'stock peak') actual = Math.max(...series);
     else actual = series.at(-1);
-    try { const pass = Function('a', `return a ${g.operator} ${g.target}`)(actual); return { ...g, actual, pass, evaluated: true }; }
-    catch { return { ...g, actual, pass: false, evaluated: true }; }
+    const compare = COMPARATORS[g.operator];
+    const target = Number(g.target);
+    if (!compare || typeof actual !== 'number' || Number.isNaN(target)) return { ...g, actual, pass: false, evaluated: true };
+    return { ...g, actual, pass: compare(actual, target), evaluated: true };
   });
 }
 
@@ -53,11 +68,11 @@ export default function GoalsPanel({ model, onChange, goalsEval }) {
                 {ev?.evaluated && <span style={{ fontSize: '12px', color: ev.pass ? d.success : d.danger, flexShrink: 0 }}>{ev.pass ? '✓' : '✗'}</span>}
                 <input type="text" value={g.label || ''} placeholder="Label" onChange={e => updateGoal(g.id, { label: e.target.value })} style={{ width: '80px', padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }} />
                 <select value={g.metric || 'stock final value'} onChange={e => updateGoal(g.id, { metric: e.target.value, variableId: null })} style={{ padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }}>
-                  <option value="stock final value">Stock final</option>
-                  <option value="stock mean">Stock mean</option>
-                  <option value="stock peak">Stock peak</option>
-                  <option value="flow mean">Flow mean</option>
-                  <option value="auxiliary final">Aux final</option>
+                  <option value="stock final value">{`${NODE_LABELS.stock.singular} final`}</option>
+                  <option value="stock mean">{`${NODE_LABELS.stock.singular} mean`}</option>
+                  <option value="stock peak">{`${NODE_LABELS.stock.singular} peak`}</option>
+                  <option value="flow mean">{`${NODE_LABELS.flow.singular} mean`}</option>
+                  <option value="auxiliary final">{`${NODE_LABELS.auxiliary.singular} final`}</option>
                 </select>
                 <select value={g.variableId || ''} onChange={e => updateGoal(g.id, { variableId: e.target.value || null })} style={{ padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }}>
                   <option value="">Select…</option>

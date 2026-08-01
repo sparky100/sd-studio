@@ -5,8 +5,9 @@ import { detectLoops } from '../../engine/loops.js';
 import SectorSelector from '../editors/SectorSelector.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
-export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus }) {
+export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, isMobile = false }) {
   const { C: d } = useTheme();
 
   function Field({ label }, children) {
@@ -273,7 +274,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
     onChange(newModel);
   }
 
-  const typeLabel = { stock: 'STOCK', flow: 'FLOW', auxiliary: 'AUXILIARY', constant: 'CONSTANT', tableFunction: 'TABLE FUNCTION' }[selectedType] || selectedType.toUpperCase();
+  const typeLabel = NODE_LABELS[selectedType]?.badge || selectedType.toUpperCase();
   const typeColor = { stock: d.sdStock.border, flow: d.sdFlow.border, auxiliary: d.sdAux.border, constant: d.sdConstant.border, tableFunction: d.sdTable.border }[selectedType] || d.accent;
 
   return (
@@ -333,13 +334,13 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
 
       {selectedType === 'flow' && (
         <div>
-          {Field({ label: 'Source stock' },
+          {Field({ label: `Source ${NODE_LABELS.stock.singular}` },
             <select value={item.sourceStockId || ''} onChange={e => updateItem({ sourceStockId: e.target.value || null })} style={inStyle}>
               <option value="">Cloud ☁ (exogenous)</option>
               {(model.stocks || []).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>,
           )}
-          {Field({ label: 'Dest stock' },
+          {Field({ label: `Dest ${NODE_LABELS.stock.singular}` },
             <select value={item.destStockId || ''} onChange={e => updateItem({ destStockId: e.target.value || null })} style={inStyle}>
               <option value="">Cloud ☁ (exogenous)</option>
               {(model.stocks || []).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -378,8 +379,13 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
           doesn't have a compact form that fits this panel. */}
       {(selectedType === 'stock' || selectedType === 'flow' || selectedType === 'auxiliary' || selectedType === 'constant') &&
         Field({ label: 'Description' },
+          // rows=2 kept the field visible-but-cramped on every screen size,
+          // forcing a manual drag-to-resize on every visit for anything but
+          // the shortest note — taller by default on tablet/desktop, where
+          // the persistent sidebar has the room; kept compact on the mobile
+          // bottom sheet, which is already fighting for vertical space.
           <textarea
-            value={item.description || ''} rows={2} placeholder="Optional notes about this variable"
+            value={item.description || ''} rows={isMobile ? 2 : 6} placeholder="Optional notes about this variable"
             onChange={e => updateItem({ description: e.target.value })}
             style={{ ...inStyle, resize: 'vertical' }}
           />,

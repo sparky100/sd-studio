@@ -4,9 +4,12 @@ import { buildAIDesignerPrompt, buildAIDesignerSuggestionsPrompt, modelSummary }
 import { parseEquation } from '../../engine/equations.js';
 import { validateModel } from '../../engine/validator.js';
 import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
+import { backfillGraphPositions } from '../visual-designer/autoLayout.js';
+import { restorePreservedFields } from './preservedFields.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
 // Post-processor: if the LLM names a variable "contact_rate" but writes
 // "const_contact_rate" in an equation, strip the prefix automatically.
@@ -43,7 +46,7 @@ function normalizeModelVars(model) {
 }
 
 const STATIC_SUGGESTIONS = [
-  'Add a new stock or flow',
+  `Add a new ${NODE_LABELS.stock.singular.toLowerCase()} or ${NODE_LABELS.flow.singular.toLowerCase()}`,
   'Introduce a feedback loop',
   'Add a policy lever to test',
   'Simplify the model',
@@ -52,6 +55,13 @@ const STATIC_SUGGESTIONS = [
 function isEmptyModel(model) {
   return !['stocks', 'flows', 'auxiliaries', 'constants'].some(k => (model?.[k] || []).length > 0);
 }
+
+function parseModelJson(text) {
+  const jsonMatch = text.match(/\{[\s\S]*\}/);
+  const cleaned = jsonMatch ? jsonMatch[0] : text.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+  return JSON.parse(cleaned); // throws SyntaxError on failure — caller handles it
+}
+
 
 export default function AIDesigner({ model, onChange }) {
   const { C: d } = useTheme();
@@ -102,16 +112,29 @@ export default function AIDesigner({ model, onChange }) {
 
     try {
       const prompt = buildAIDesignerPrompt(userMsg, model, messages);
-      let text = await callLLM(prompt, 2000);
-      // Extract JSON from surrounding text (LLM sometimes adds extra commentary)
-      const jsonMatch = text.match(/\{[\s\S]*\}/);
-      text = jsonMatch ? jsonMatch[0] : text.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+      const text = await callLLM(prompt, 8000);
 
       let parsed;
-      try { parsed = JSON.parse(text); } catch (e) {
-        setMessages(m => [...m, { role: 'assistant', content: `Parse error: ${e.message}. Please rephrase your description.` }]);
-        setLoading(false);
-        return;
+      try {
+        parsed = parseModelJson(text);
+      } catch (e) {
+        // Most likely a truncated response for a large/complex request — give
+        // it one more shot before giving up, same as the validation-failure
+        // self-correction retry below.
+        console.error('AIDesigner: initial JSON parse failed, retrying', e, text);
+        try {
+          const retryPrompt = buildAIDesignerPrompt(
+            `Your previous response could not be parsed as JSON (it may have been cut off or contained a syntax error). Return ONLY the complete, valid JSON object for the model — no commentary, no markdown fences.`,
+            model, newMessages
+          );
+          const retryText = await callLLM(retryPrompt, 8000);
+          parsed = parseModelJson(retryText);
+        } catch (retryErr) {
+          console.error('AIDesigner: retry JSON parse also failed', retryErr, text);
+          setMessages(m => [...m, { role: 'assistant', content: `Sorry, I couldn't generate a complete model for that description. Try simplifying it or breaking it into smaller pieces.` }]);
+          setLoading(false);
+          return;
+        }
       }
 
       if (parsed.clarifyingQuestion) {
@@ -142,10 +165,8 @@ export default function AIDesigner({ model, onChange }) {
           model, newMessages
         );
         try {
-          let corrText = await callLLM(corrPrompt, 2000);
-          const corrMatch = corrText.match(/\{[\s\S]*\}/);
-          corrText = corrMatch ? corrMatch[0] : corrText.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
-          const corrParsed = JSON.parse(corrText);
+          const corrText = await callLLM(corrPrompt, 8000);
+          const corrParsed = parseModelJson(corrText);
           const { errors: corrErrors } = validateModel(corrParsed);
           if (corrErrors.length === 0) {
             setCandidate(corrParsed);
@@ -176,14 +197,6 @@ export default function AIDesigner({ model, onChange }) {
     }
   }
 
-  // Fields Describe mode doesn't generate or edit — populated elsewhere
-  // (canvas Inspector, the Interview tab) — that must survive a Describe
-  // edit untouched even though the LLM's response never mentions them.
-  // Deterministic safety net: prompts.js's EDITING RULES ask the LLM not to
-  // fabricate these, but this restores them from the pre-edit model
-  // regardless of what the LLM actually returned.
-  const PRESERVED_FIELDS = ['referenceModes', 'evidence', 'assumptions', 'backingLinks'];
-
   function accept() {
     if (!candidate) return;
     // Strip the LLM's "parameterGuesses" list — it's chat-facing context, not
@@ -191,14 +204,17 @@ export default function AIDesigner({ model, onChange }) {
     // model_json. (Named "parameterGuesses", not "assumptions" — the model's
     // own "assumptions" field is structured evidence/assumption-tracking
     // data, a different thing entirely.)
-    const { parameterGuesses, ...modelOnly } = candidate;
-    for (const key of PRESERVED_FIELDS) {
-      if (modelOnly[key] === undefined) modelOnly[key] = model[key];
-    }
+    const { parameterGuesses, ...candidateModel } = candidate;
+    const modelOnly = restorePreservedFields(candidateModel, model);
     // The LLM is instructed to include causalLinks (see buildAIDesignerPrompt
     // in src/llm/prompts.js), but nothing enforces it actually did — this is
     // a deterministic safety net that catches whatever it missed.
-    onChange({ ...modelOnly, causalLinks: backfillCausalLinks(modelOnly) });
+    // backfillGraphPositions: an AI-generated model has no graph.nodes
+    // positions at all -- without this, every node falls through to
+    // buildGraphFromModel's index-based autoPosition() fallback, which has
+    // no coordination between a flow's index and its stock's, and can
+    // render them overlapping (see autoLayout.js's own comment).
+    onChange(backfillGraphPositions({ ...modelOnly, causalLinks: backfillCausalLinks(modelOnly) }));
     setCandidate(null);
     setMessages(m => [...m, { role: 'assistant', content: 'Model accepted and applied.' }]);
   }
@@ -272,19 +288,19 @@ export default function AIDesigner({ model, onChange }) {
           candidate.description && React.createElement('p', { style: { fontSize: t.fontSize.sm, color: d.textMuted, marginBottom: t.space.md } }, candidate.description),
 
           React.createElement('div', { style: { marginBottom: t.space.md } },
-            React.createElement('strong', { style: { fontSize: t.fontSize.sm, color: d.text } }, 'Stocks'),
+            React.createElement('strong', { style: { fontSize: t.fontSize.sm, color: d.text } }, NODE_LABELS.stock.plural),
             React.createElement('ul', { style: { margin: '4px 0', paddingLeft: '20px', fontSize: t.fontSize.sm, color: d.text } },
               ...(candidate.stocks || []).map((s, i) => React.createElement('li', { key: i }, `${s.name} (${s.units||'?'}) = ${s.initialEquation}`)),
             ),
           ),
           React.createElement('div', { style: { marginBottom: t.space.md } },
-            React.createElement('strong', { style: { fontSize: t.fontSize.sm, color: d.text } }, 'Flows'),
+            React.createElement('strong', { style: { fontSize: t.fontSize.sm, color: d.text } }, NODE_LABELS.flow.plural),
             React.createElement('ul', { style: { margin: '4px 0', paddingLeft: '20px', fontSize: t.fontSize.sm, color: d.text } },
               ...(candidate.flows || []).map((f, i) => React.createElement('li', { key: i }, `${f.name}: ${f.equation}`)),
             ),
           ),
           React.createElement('div', { style: { marginBottom: t.space.md } },
-            React.createElement('strong', { style: { fontSize: t.fontSize.sm, color: d.text } }, 'Constants'),
+            React.createElement('strong', { style: { fontSize: t.fontSize.sm, color: d.text } }, NODE_LABELS.constant.plural),
             React.createElement('ul', { style: { margin: '4px 0', paddingLeft: '20px', fontSize: t.fontSize.sm, color: d.text } },
               ...(candidate.constants || []).map((c, i) => React.createElement('li', { key: i }, `${c.name} = ${c.value}`)),
             ),

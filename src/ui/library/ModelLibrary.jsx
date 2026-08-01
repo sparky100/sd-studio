@@ -4,12 +4,15 @@ import { referenceModels } from '../../data/referenceModels.js';
 import { validateModel } from '../../engine/validator.js';
 import { xmileToModelJson } from '../../engine/xmile.js';
 import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
+import { backfillGraphPositions } from '../visual-designer/autoLayout.js';
+import { buildPromptPackText } from '../../llm/prompts.js';
 import t from '../shared/tokens.js';
 import TopBarActions from '../shared/TopBarActions.jsx';
 import ValidationPanel from '../shared/ValidationPanel.jsx';
 import CollaboratorsPanel from '../shared/CollaboratorsPanel.jsx';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
 function relativeTime(dateStr) {
   const diff = Date.now() - new Date(dateStr).getTime();
@@ -122,7 +125,7 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleL
     // Health badge + counts
     React.createElement('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
       React.createElement('span', { style: { fontSize: 10, fontWeight: 600, color: healthColor, background: healthColor + '18', border: `1px solid ${healthColor}33`, borderRadius: 3, padding: '1px 7px' } }, healthLabel),
-      React.createElement('span', { style: { fontSize: 10, color: d.textMuted, background: d.border + '66', borderRadius: 3, padding: '1px 5px' } }, `${stockCount} stock${stockCount !== 1 ? 's' : ''}`),
+      React.createElement('span', { style: { fontSize: 10, color: d.textMuted, background: d.border + '66', borderRadius: 3, padding: '1px 5px' } }, `${stockCount} ${(stockCount !== 1 ? NODE_LABELS.stock.plural : NODE_LABELS.stock.singular).toLowerCase()}`),
       React.createElement('span', { style: { fontSize: 10, color: d.textMuted, background: d.border + '66', borderRadius: 3, padding: '1px 5px' } }, `${flowCount} flow${flowCount !== 1 ? 's' : ''}`),
       React.createElement('span', { style: { fontSize: 10, color: d.textMuted, marginLeft: 'auto' } }, relativeTime(model.updated_at)),
     ),
@@ -138,7 +141,7 @@ function TemplateCard({ template, onUse }) {
     React.createElement('div', { style: { fontSize: 14, fontWeight: 700, color: d.text, lineHeight: 1.3 } }, template.name),
     React.createElement('div', { style: { fontSize: 12, color: d.textMuted, lineHeight: 1.5, display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' } }, template.description),
     React.createElement('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
-      React.createElement('span', { style: { fontSize: 10, color: d.textMuted, background: d.border + '66', borderRadius: 3, padding: '1px 5px' } }, `${template.stocks.length} stocks`),
+      React.createElement('span', { style: { fontSize: 10, color: d.textMuted, background: d.border + '66', borderRadius: 3, padding: '1px 5px' } }, `${template.stocks.length} ${NODE_LABELS.stock.plural.toLowerCase()}`),
       React.createElement('span', { style: { fontSize: 10, color: d.textMuted, background: d.border + '66', borderRadius: 3, padding: '1px 5px' } }, `${template.flows.length} flows`),
     ),
     React.createElement('button', {
@@ -282,7 +285,11 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
     try {
       const text = await file.text();
       const { model: modelJson, warnings } = xmileToModelJson(text);
-      const withLinks = { ...modelJson, causalLinks: backfillCausalLinks(modelJson) };
+      // backfillGraphPositions: xmileToModelJson already carries over any
+      // <view> x/y coordinates the file provided (see xmile.js) -- this
+      // only fills in positions for whatever's still missing, same as
+      // AIDesigner.jsx/InterviewDesigner.jsx.
+      const withLinks = backfillGraphPositions({ ...modelJson, causalLinks: backfillCausalLinks(modelJson) });
       const { data, error } = await createModelFromJson(userId, modelJson.name, modelJson.description, withLinks);
       if (error) throw new Error(error.message || 'Save failed.');
       if (warnings.length > 0) setImportError(`Imported with ${warnings.length} warning(s).`);
@@ -290,6 +297,16 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
     } catch (err) {
       setImportError(err.message || 'Failed to import XMILE.');
     } finally { setImportingXmile(false); }
+  }
+
+  function handleDownloadPromptPack() {
+    const blob = new Blob([buildPromptPackText()], { type: 'text/markdown' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'loop-ai-prompt-pack.md';
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   const inputStyle = { width: '100%', boxSizing: 'border-box', padding: '9px 12px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text };
@@ -310,7 +327,7 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
       style: { background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, padding: `${t.space.md} ${t.space.xl}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' },
     },
       React.createElement('span', { style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.xl, color: d.accent, letterSpacing: '-0.02em' } }, 'Loop'),
-      React.createElement(TopBarActions, { userEmail, userId, isAdmin, onSignOut }),
+      React.createElement(TopBarActions, { userEmail, userId, isAdmin, onSignOut, currentView: 'library' }),
     ),
 
     React.createElement('main', { style: { maxWidth: '1100px', margin: '0 auto', padding: 'clamp(12px, 4vw, 24px)', boxSizing: 'border-box' } },
@@ -323,6 +340,7 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
         React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
           React.createElement('input', { ref: xmileInputRef, type: 'file', accept: '.xml,.xmile,.stmx,text/xml', style: { display: 'none' }, onChange: handleXmileImport }),
           React.createElement('button', { onClick: () => xmileInputRef.current?.click(), disabled: importingXmile, style: btnStyle }, importingXmile ? 'Importing…' : 'Import XMILE'),
+          React.createElement('button', { onClick: handleDownloadPromptPack, style: btnStyle, title: 'Download the model-generation prompt for use with an external LLM' }, '↓ AI Prompt Pack'),
           React.createElement('button', { onClick: openBlankModal, style: { ...primaryBtn, padding: '8px 18px' } }, '+ New Model'),
         ),
       ),

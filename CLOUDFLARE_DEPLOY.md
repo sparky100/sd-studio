@@ -39,6 +39,10 @@
    - `VITE_SUPABASE_ANON_KEY` = `your-anon-key-here`
    - `VITE_APP_NAME` = `SD Studio` (optional)
    - `VITE_ENGINE_VERSION` = `1.0.0` (optional)
+   - `NODE_VERSION` = `22` — required; Vite 8/Vitest 4 need Node v20.19+/v22.12+,
+     older than Cloudflare Pages' default build image. A committed `.nvmrc`
+     (pinned to `22`) covers this too, but set the env var as well since not
+     every Cloudflare Pages build path reads `.nvmrc`.
 
 4. **Deploy**
 
@@ -55,6 +59,18 @@ Create `dist/_redirects` file (or add to public folder):
 ```
 
 This ensures all routes redirect to index.html for React Router to handle.
+
+### _headers (Content-Security-Policy)
+
+`public/_headers` is committed and picked up automatically by Cloudflare
+Pages — it ships a CSP with no `unsafe-eval` and no inline `script-src`
+(the one inline `<script>` that used to live in `index.html` was moved to
+`public/theme-init.js` specifically so the CSP wouldn't need a content
+hash that drifts on every edit). `style-src` still allows `'unsafe-inline'`
+because the app renders all styling via inline `style={{}}` attributes
+(see CLAUDE.md's styling rules) rather than a CSS framework. `connect-src`
+is scoped to `'self'` and `https://*.supabase.co` / `wss://*.supabase.co`
+— update this if the Supabase project or LLM proxy host changes.
 
 ### wrangler.toml (Optional)
 
@@ -117,7 +133,7 @@ Or configure in Cloudflare Dashboard → Pages → Your Project → Custom Rules
 1. Clear cache: `rm -rf node_modules dist package-lock.json`
 2. Reinstall: `npm install`
 3. Rebuild: `npm run build`
-4. Check Node.js version (v18+ required)
+4. Check Node.js version (v20.19+ or v22.12+ required by Vite 8/Vitest 4)
 
 ---
 
@@ -128,7 +144,6 @@ Or configure in Cloudflare Dashboard → Pages → Your Project → Custom Rules
 - [ ] Can create new model
 - [ ] Visual designer renders nodes
 - [ ] Simulation executes successfully
-- [ ] Shared URL works (test with a run ID)
 - [ ] Download Report generates HTML
 - [ ] No console errors in browser
 

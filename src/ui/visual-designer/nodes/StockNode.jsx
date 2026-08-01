@@ -3,6 +3,7 @@ import EditableLabel from './EditableLabel.jsx';
 import ReferenceModeBadge from './ReferenceModeBadge.jsx';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
+import { NODE_LABELS } from '../../../shared/nodeLabels.js';
 
 export default function StockNode({ data, selected }) {
   const { C: d } = useTheme();
@@ -38,9 +39,9 @@ export default function StockNode({ data, selected }) {
       <ReferenceModeBadge referenceMode={data.referenceMode} onSelect={data.onSelectReferenceMode} />
       <Handle type="target" position={Position.Left} id="left" style={hs} />
       <Handle type="target" position={Position.Top} id="top" style={hs} />
-      <div style={{ fontSize: '9px', fontWeight: 'bold', letterSpacing: '0.08em', color: d.sdStock.text, textTransform: 'uppercase', marginBottom: '2px', opacity: 0.7 }}>STOCK</div>
+      <div style={{ fontSize: '9px', fontWeight: 'bold', letterSpacing: '0.08em', color: d.sdStock.text, textTransform: 'uppercase', marginBottom: '2px', opacity: 0.7 }}>{NODE_LABELS.stock.badge}</div>
       <EditableLabel
-        value={data.name || 'Stock'} placeholder="Stock" onCommit={data.onRename}
+        value={data.name || NODE_LABELS.stock.singular} placeholder={NODE_LABELS.stock.singular} onCommit={data.onRename}
         style={{ fontWeight: 600, fontSize: '13px', textAlign: 'center', color: d.text, lineHeight: 1.2, cursor: 'text' }}
       />
       {data.units && <div style={{ fontSize: '10px', color: d.textMuted, marginTop: '2px' }}>{data.units}</div>}

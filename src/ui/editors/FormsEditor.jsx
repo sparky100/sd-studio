@@ -4,58 +4,46 @@ import TableCurveEditor from './TableCurveEditor.jsx';
 
 import { getVariableNames } from './variableNames.js';
 import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
-import { validateModel } from '../../engine/validator.js';
-import ValidationPanel from '../shared/ValidationPanel.jsx';
+import { renameVariableEverywhere, findVariableReferences } from '../../engine/variableUsage.js';
+import BlockedDeleteDialog from '../shared/BlockedDeleteDialog.jsx';
 import SubscriptSelector from './SubscriptSelector.jsx';
 import SectorSelector from './SectorSelector.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
 let idCounter = 0;
 function uid(prefix) { return `${prefix}_${Date.now()}_${idCounter++}`; }
 
+// Bridges each tab's plural list-key to the internal singular `kind` that
+// NODE_LABELS is indexed by.
+const TAB_KIND = {
+  stocks: 'stock', flows: 'flow', auxiliaries: 'auxiliary', constants: 'constant',
+  tableFunctions: 'tableFunction', subscripts: 'subscript', sectors: 'sector',
+};
+
 const TABS = [
-  { key: 'stocks',         label: 'Stocks',          icon: '▭',  colorKey: 'sdStock' },
-  { key: 'flows',          label: 'Flows',           icon: '▶',  colorKey: 'sdFlow' },
-  { key: 'auxiliaries',    label: 'Auxiliaries',     icon: '◯',  colorKey: 'sdAux' },
-  { key: 'constants',      label: 'Constants',       icon: '⊙',  colorKey: 'sdConstant' },
-  { key: 'tableFunctions', label: 'Table Functions', icon: '📈', colorKey: 'sdTable' },
-  { key: 'subscripts',     label: 'Subscripts',      icon: null, colorKey: null },
-  { key: 'sectors',        label: 'Sectors',         icon: null, colorKey: null },
+  { key: 'stocks',         label: NODE_LABELS.stock.plural,         icon: '▭',  colorKey: 'sdStock' },
+  { key: 'flows',          label: NODE_LABELS.flow.plural,          icon: '▶',  colorKey: 'sdFlow' },
+  { key: 'auxiliaries',    label: NODE_LABELS.auxiliary.plural,     icon: '◯',  colorKey: 'sdAux' },
+  { key: 'constants',      label: NODE_LABELS.constant.plural,      icon: '⊙',  colorKey: 'sdConstant' },
+  { key: 'tableFunctions', label: NODE_LABELS.tableFunction.plural, icon: '📈', colorKey: 'sdTable' },
+  { key: 'subscripts',     label: NODE_LABELS.subscript.plural,     icon: null, colorKey: null },
+  { key: 'sectors',        label: NODE_LABELS.sector.plural,        icon: null, colorKey: null },
 ];
-
-// Correct singular form (+ article) per tab — naive `label.slice(0, -1)`
-// breaks on "Auxiliaries" (produces "Auxiliarie", not "Auxiliary", since
-// its plural isn't a simple "+s"). Every other tab's plural happens to be
-// a simple "+s" so slice(0,-1) coincidentally worked there, but this map
-// is the actually-correct source of truth for all seven.
-const TAB_SINGULAR = {
-  stocks: { article: 'a', label: 'Stock' },
-  flows: { article: 'a', label: 'Flow' },
-  auxiliaries: { article: 'an', label: 'Auxiliary' },
-  constants: { article: 'a', label: 'Constant' },
-  tableFunctions: { article: 'a', label: 'Table Function' },
-  subscripts: { article: 'a', label: 'Subscript' },
-  sectors: { article: 'a', label: 'Sector' },
-};
-
-// Plain-English "what is this?" shown under the section header for whichever
-// tab is active — no jargon, a concrete everyday example wherever possible.
-const TYPE_EXPLANATIONS = {
-  stocks: 'A stock is something that builds up or drains over time — like water in a bathtub, money in a bank account, or people in a population. It only changes because of the flows connected to it.',
-  flows: 'A flow is what fills or drains a stock — like the tap running into the bathtub, or interest paid into a bank account. Flows are the only things that change a stock\'s value.',
-  auxiliaries: 'An auxiliary is a value worked out from other variables — like a percentage, a rate, or a combination of other numbers. It doesn\'t build up over time; it\'s recalculated fresh at every moment.',
-  constants: 'A constant is a fixed number you set once and it stays the same — a price, a percentage, a starting assumption — unless you go in and change it yourself.',
-  tableFunctions: 'A table function lets you describe a relationship with a hand-drawn curve instead of a formula. You give it a few points, and it fills in (and smooths between) the right output for any input in between.',
-  subscripts: 'A subscript range lets one variable stand in for several similar things at once — like one "Region" variable covering North, South, East and West — instead of creating a separate variable for each one.',
-  sectors: 'A sector is a color you assign to group related parts of a large model together, purely to make the diagram easier to read. It has no effect on how the model actually runs.',
-};
 
 const LIST_KEY = {
   stocks: 'stocks', flows: 'flows', auxiliaries: 'auxiliaries',
   constants: 'constants', tableFunctions: 'tableFunctions',
   subscripts: 'subscriptRanges', sectors: 'sectors',
 };
+
+// Tabs whose items are real model variables (as opposed to subscript
+// ranges/sectors, which also have a `.name` field but aren't scanned by
+// variableUsage.js) — renaming one of these needs renameVariableEverywhere
+// below, not a bare patch merge, or every equation referencing the old name
+// silently orphans.
+const VARIABLE_TABS = new Set(['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions']);
 
 const SWATCHES = ['#3498DB', '#1ABC9C', '#E74C3C', '#F39C12', '#9B59B6', '#2ECC71', '#E67E22', '#EC407A'];
 
@@ -71,7 +59,6 @@ function itemSummary(item, key) {
 
 export default function FormsEditor({ model, onChange, focusTableFunctionId, onClearFocus }) {
   const { C: d } = useTheme();
-  const { errors, warnings } = validateModel(model);
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState(focusTableFunctionId ? 'tableFunctions' : 'stocks');
   const [expandedIds, setExpandedIds] = useState(new Set());
@@ -81,6 +68,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
   const [elementsText, setElementsText] = useState('');
   const pendingFocus = useRef(focusTableFunctionId);
   const cardRefs = useRef({});
+  const [blockedDelete, setBlockedDelete] = useState(null); // [{ id, kind, name, refs }] | null
 
   // Sync elementsText when viewing a subscript range (must come after `items` declaration — see line ~140)
   useEffect(() => {
@@ -127,10 +115,10 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
   function handleAdd(key) {
     const list = model[LIST_KEY[key]] || [];
     let item;
-    if (key === 'stocks') item = { id: uid('s'), name: 'New Stock', units: '', initialEquation: '0', nonNegative: false, description: '' };
-    else if (key === 'flows') item = { id: uid('f'), name: 'New Flow', units: '', equation: '0', sourceStockId: null, destStockId: null, biflow: false, description: '' };
-    else if (key === 'auxiliaries') item = { id: uid('a'), name: 'New Auxiliary', units: '', equation: '0', description: '' };
-    else if (key === 'constants') item = { id: uid('c'), name: 'New Constant', units: '', value: 1, min: null, max: null, description: '' };
+    if (key === 'stocks') item = { id: uid('s'), name: `New ${NODE_LABELS.stock.singular}`, units: '', initialEquation: '0', nonNegative: false, description: '' };
+    else if (key === 'flows') item = { id: uid('f'), name: `New ${NODE_LABELS.flow.singular}`, units: '', equation: '0', sourceStockId: null, destStockId: null, biflow: false, description: '' };
+    else if (key === 'auxiliaries') item = { id: uid('a'), name: `New ${NODE_LABELS.auxiliary.singular}`, units: '', equation: '0', description: '' };
+    else if (key === 'constants') item = { id: uid('c'), name: `New ${NODE_LABELS.constant.singular}`, units: '', value: 1, min: null, max: null, description: '' };
     else if (key === 'tableFunctions') item = { id: uid('tf'), name: 'New Table Function', inputVariableId: null, outputUnits: '', xyData: [{x:0,y:0},{x:1,y:1}], interpolation: 'linear' };
     else if (key === 'subscripts') item = { id: uid('s'), name: 'New Range', elements: ['Element1', 'Element2'] };
     else if (key === 'sectors') {
@@ -143,10 +131,40 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
   }
 
   function handleDelete(key, id) {
+    if (VARIABLE_TABS.has(key)) {
+      const refs = findVariableReferences(model, id);
+      if (refs.length > 0) {
+        const item = (model[LIST_KEY[key]] || []).find(v => v.id === id);
+        setBlockedDelete([{ id, kind: TAB_KIND[key], name: item?.name || '', refs }]);
+        return;
+      }
+    }
     onChange({ ...model, [LIST_KEY[key]]: (model[LIST_KEY[key]] || []).filter(v => v.id !== id) });
   }
 
+  // BlockedDeleteDialog's onGoTo(id) — jump to a referencing variable's own
+  // card: switch to its tab, expand it, and scroll it into view. Mirrors
+  // the focusTableFunctionId effect above, just triggered from the dialog
+  // instead of a parent prop. Only equation/table-function-input references
+  // are clickable in the dialog (see BlockedDeleteDialog), so `id` is
+  // always a real variable id here, never a causal link/reference mode/
+  // goal's own id.
+  function goToVariable(id) {
+    for (const tabKey of VARIABLE_TABS) {
+      if ((model[LIST_KEY[tabKey]] || []).some(v => v.id === id)) {
+        setActiveTab(tabKey);
+        setExpandedIds(prev => new Set([...prev, id]));
+        requestAnimationFrame(() => cardRefs.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+        return;
+      }
+    }
+  }
+
   function handleUpdate(key, id, patch) {
+    if (patch.name !== undefined && VARIABLE_TABS.has(key)) {
+      onChange(renameVariableEverywhere(model, id, patch.name));
+      return;
+    }
     let newModel = { ...model, [LIST_KEY[key]]: (model[LIST_KEY[key]] || []).map(v => v.id === id ? { ...v, ...patch } : v) };
     const eqText = patch.equation !== undefined ? patch.equation : patch.initialEquation;
     if (eqText !== undefined) {
@@ -216,12 +234,12 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
       return React.createElement('div', { style: { padding: t.space.lg } },
         React.createElement('div', { style: { background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.lg, padding: '40px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 } },
           React.createElement('div', { style: { fontSize: '32px', lineHeight: 1 } }, '📋'),
-          React.createElement('div', { style: { fontSize: '14px', fontWeight: 600, color: d.text } }, `No ${activeTab} yet`),
-          React.createElement('div', { style: { fontSize: '13px', color: d.textMuted, lineHeight: 1.6, maxWidth: 380 } }, `Add ${TAB_SINGULAR[activeTab]?.article || 'a'} ${(TAB_SINGULAR[activeTab]?.label || activeTab).toLowerCase()} to get started.`),
+          React.createElement('div', { style: { fontSize: '14px', fontWeight: 600, color: d.text } }, `No ${(NODE_LABELS[TAB_KIND[activeTab]]?.plural || activeTab).toLowerCase()} yet`),
+          React.createElement('div', { style: { fontSize: '13px', color: d.textMuted, lineHeight: 1.6, maxWidth: 380 } }, `Add ${NODE_LABELS[TAB_KIND[activeTab]]?.article || 'a'} ${(NODE_LABELS[TAB_KIND[activeTab]]?.singular || activeTab).toLowerCase()} to get started.`),
           React.createElement('button', {
             onClick: () => handleAdd(activeTab),
             style: { padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.sm },
-          }, `+ Add ${TAB_SINGULAR[activeTab]?.label || 'Item'}`),
+          }, `+ Add ${NODE_LABELS[TAB_KIND[activeTab]]?.singular || 'Item'}`),
         ),
       );
     }
@@ -248,7 +266,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
             }, isExpanded ? '▾' : '▸'),
             React.createElement('span', {
               style: { fontSize: '10px', fontWeight: 600, color, background: `${color}18`, border: `1px solid ${color}44`, borderRadius: 3, padding: '2px 7px', letterSpacing: '0.05em', textTransform: 'uppercase' },
-            }, activeTab === 'tableFunctions' ? 'TABLE' : activeTab === 'auxiliaries' ? 'AUX' : activeTab === 'constants' ? 'CONST' : activeTab.slice(0, -1).toUpperCase()),
+            }, NODE_LABELS[TAB_KIND[activeTab]]?.badge || activeTab.slice(0, -1).toUpperCase()),
             React.createElement('input', {
               type: 'text', value: v.name || '', placeholder: 'Name',
               onChange: e => handleUpdate(activeTab, v.id, { name: e.target.value }),
@@ -301,13 +319,13 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
             variableNames: getVariableNames(model, 'flow'),
             placeholder: 'e.g. 0.1 * Population',
           }),
-          Field({ label: 'Source stock' },
+          Field({ label: `Source ${NODE_LABELS.stock.singular}` },
             React.createElement('select', { value: item.sourceStockId || '', onChange: e => handleUpdate(key, item.id, { sourceStockId: e.target.value || null }), style: selectStyle },
               React.createElement('option', { value: '' }, 'Cloud ☁'),
               ...(model.stocks || []).map(s => React.createElement('option', { key: s.id, value: s.id }, s.name)),
             ),
           ),
-          Field({ label: 'Destination stock' },
+          Field({ label: `Destination ${NODE_LABELS.stock.singular}` },
             React.createElement('select', { value: item.destStockId || '', onChange: e => handleUpdate(key, item.id, { destStockId: e.target.value || null }), style: selectStyle },
               React.createElement('option', { value: '' }, 'Cloud ☁'),
               ...(model.stocks || []).map(s => React.createElement('option', { key: s.id, value: s.id }, s.name)),
@@ -523,10 +541,8 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
       }, tab.label)),
     ),
 
-    // Validation banner
-    (errors.length > 0 || warnings.length > 0) && React.createElement('div', { style: { padding: `${t.space.xs} ${t.space.lg}`, flexShrink: 0 } },
-      React.createElement(ValidationPanel, { errors, warnings }),
-    ),
+    // Validation banner now lives at the ModelDetail level, visible on
+    // every tab (not just Define) — see ModelDetail.jsx.
 
     // Content (centred) — includes section header, filter, and cards
     React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } },
@@ -541,11 +557,11 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
             React.createElement('button', {
               onClick: () => handleAdd(activeTab),
               style: { padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.sm },
-            }, `+ Add ${TAB_SINGULAR[activeTab]?.label || 'Item'}`),
+            }, `+ Add ${NODE_LABELS[TAB_KIND[activeTab]]?.singular || 'Item'}`),
           ),
-          TYPE_EXPLANATIONS[activeTab] && React.createElement('p', {
+          NODE_LABELS[TAB_KIND[activeTab]]?.explanation && React.createElement('p', {
             style: { margin: `${t.space.xs} 0 0`, fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.5, maxWidth: '640px' },
-          }, TYPE_EXPLANATIONS[activeTab]),
+          }, NODE_LABELS[TAB_KIND[activeTab]].explanation),
         ),
         // Filter + expand/collapse
         items.length > 1 && React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center', padding: t.space.sm } },
@@ -567,5 +583,8 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
         renderCards(),
       ),
     ),
+    blockedDelete && React.createElement(BlockedDeleteDialog, {
+      items: blockedDelete, onClose: () => setBlockedDelete(null), onGoTo: goToVariable,
+    }),
   );
 }

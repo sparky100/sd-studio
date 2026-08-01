@@ -46,7 +46,7 @@ describe('validateModel', () => {
     const m = minimal();
     m.stocks.push({ id: 's2', name: 'T', units: 'units', initialEquation: 'S', nonNegative: false });
     const { errors } = validateModel(m);
-    expect(errors.some(e => e.includes('must not reference another stock'))).toBe(true);
+    expect(errors.some(e => e.includes('must not reference another amount'))).toBe(true);
   });
 
   test('E6: DT=0 → error', () => {

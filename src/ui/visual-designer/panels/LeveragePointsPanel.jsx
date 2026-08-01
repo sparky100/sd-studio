@@ -17,7 +17,7 @@ const TIER_ROWS = [
 // couple of concrete nudges when the model leans entirely on the weakest
 // tier. Advisory only, same posture as EvidenceCoveragePanel — nothing
 // here blocks anything. See ADR-018.
-export default function LeveragePointsPanel({ model, offsetTop }) {
+export default function LeveragePointsPanel({ model }) {
   const { C: d } = useTheme();
   const [open, setOpen] = useState(false);
 
@@ -26,7 +26,7 @@ export default function LeveragePointsPanel({ model, offsetTop }) {
   if (!hasAnyData) return null;
 
   return (
-    <div style={{ position: 'absolute', top: offsetTop, right: '12px', zIndex: 10, maxWidth: open ? 'min(300px, 82vw)' : undefined }}>
+    <div style={{ flexShrink: 0, maxWidth: open ? 'min(300px, 82vw)' : undefined }}>
       <button
         onClick={() => setOpen(o => !o)}
         title="Leverage-point audit"

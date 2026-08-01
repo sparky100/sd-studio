@@ -1,0 +1,131 @@
+import { describe, test, expect } from 'vitest';
+import { findVariableReferences, renameVariableEverywhere } from '../../src/engine/variableUsage.js';
+
+function baseModel() {
+  return {
+    stocks: [{ id: 's1', name: 'deferred_backlog', initialEquation: '0' }],
+    flows: [
+      { id: 'f1', name: 'disposal', equation: 'disposal_rate * deferred_backlog', sourceStockId: 's1', destStockId: null },
+      { id: 'f2', name: 'unrelated_flow', equation: '5', sourceStockId: null, destStockId: null },
+    ],
+    auxiliaries: [
+      { id: 'a1', name: 'disposal_rate', equation: '0.1' },
+      { id: 'a2', name: 'looked_up', equation: 'LOOKUP(price_curve, disposal_rate)' },
+    ],
+    constants: [{ id: 'c1', name: 'base_budget', value: 100 }],
+    tableFunctions: [{ id: 'tf1', name: 'price_curve', inputVariableId: 'a1', xyData: [{ x: 0, y: 0 }] }],
+    causalLinks: [{ id: 'cl1', fromId: 'a1', toId: 'f1', polarity: '+' }],
+    referenceModes: [{ id: 'rm1', variableId: 's1', description: 'Target trajectory' }],
+    goals: [{ id: 'g1', variableId: 's1', label: 'Backlog goal', metric: 'stock final value', operator: '<', target: 100 }],
+  };
+}
+
+describe('findVariableReferences', () => {
+  test('an unreferenced variable returns an empty list', () => {
+    const model = baseModel();
+    expect(findVariableReferences(model, 'f2')).toEqual([]);
+  });
+
+  test('a nonexistent id returns an empty list', () => {
+    expect(findVariableReferences(baseModel(), 'nope')).toEqual([]);
+  });
+
+  test('finds an equation reference (auxiliary referenced by a flow equation)', () => {
+    const refs = findVariableReferences(baseModel(), 'a1'); // disposal_rate
+    const eqRefs = refs.filter(r => r.via === 'equation');
+    expect(eqRefs.some(r => r.id === 'f1' && r.kind === 'flow')).toBe(true);
+    // also referenced inside LOOKUP(price_curve, disposal_rate)
+    expect(eqRefs.some(r => r.id === 'a2' && r.kind === 'auxiliary')).toBe(true);
+  });
+
+  test('finds a table-function input reference', () => {
+    const refs = findVariableReferences(baseModel(), 'a1');
+    expect(refs.some(r => r.via === 'tableFunctionInput' && r.id === 'tf1')).toBe(true);
+  });
+
+  test('finds a table function referenced by name inside LOOKUP(...)', () => {
+    const refs = findVariableReferences(baseModel(), 'tf1'); // price_curve
+    expect(refs.some(r => r.via === 'equation' && r.id === 'a2')).toBe(true);
+  });
+
+  test('finds a causal link reference, naming the other end', () => {
+    const refs = findVariableReferences(baseModel(), 'a1');
+    const clRef = refs.find(r => r.via === 'causalLink');
+    expect(clRef).toBeTruthy();
+    expect(clRef.name).toBe('disposal'); // f1's name — the other end of cl1
+  });
+
+  test('finds a reference-mode reference', () => {
+    const refs = findVariableReferences(baseModel(), 's1');
+    expect(refs.some(r => r.via === 'referenceMode' && r.id === 'rm1' && r.name === 'Target trajectory')).toBe(true);
+  });
+
+  test('finds a goal reference', () => {
+    const refs = findVariableReferences(baseModel(), 's1');
+    expect(refs.some(r => r.via === 'goal' && r.id === 'g1' && r.name === 'Backlog goal')).toBe(true);
+  });
+
+  test('a variable referencing itself in an equation is not counted (self-reference is excluded)', () => {
+    const model = baseModel();
+    model.auxiliaries[0].equation = 'disposal_rate + 1'; // self-referential, degenerate but shouldn't crash or self-count
+    const refs = findVariableReferences(model, 'a1');
+    expect(refs.some(r => r.id === 'a1')).toBe(false);
+  });
+
+  test('does not false-positive on a substring name match', () => {
+    const model = baseModel();
+    model.auxiliaries.push({ id: 'a3', name: 'other', equation: 'disposal_rateX' }); // not a real reference to disposal_rate
+    const refs = findVariableReferences(model, 'a1');
+    expect(refs.some(r => r.id === 'a3')).toBe(false);
+  });
+});
+
+describe('renameVariableEverywhere', () => {
+  test('renames the variable\'s own record', () => {
+    const updated = renameVariableEverywhere(baseModel(), 'a1', 'disposal_pct');
+    expect(updated.auxiliaries.find(a => a.id === 'a1').name).toBe('disposal_pct');
+  });
+
+  test('propagates into every equation referencing the old name, including inside LOOKUP(...)', () => {
+    const updated = renameVariableEverywhere(baseModel(), 'a1', 'disposal_pct');
+    expect(updated.flows.find(f => f.id === 'f1').equation).toBe('disposal_pct * deferred_backlog');
+    expect(updated.auxiliaries.find(a => a.id === 'a2').equation).toBe('LOOKUP(price_curve, disposal_pct)');
+  });
+
+  test('renaming a table function propagates into LOOKUP(...) references', () => {
+    const updated = renameVariableEverywhere(baseModel(), 'tf1', 'pricing_curve');
+    expect(updated.tableFunctions.find(tf => tf.id === 'tf1').name).toBe('pricing_curve');
+    expect(updated.auxiliaries.find(a => a.id === 'a2').equation).toBe('LOOKUP(pricing_curve, disposal_rate)');
+  });
+
+  test('leaves unrelated equations untouched', () => {
+    const updated = renameVariableEverywhere(baseModel(), 'a1', 'disposal_pct');
+    expect(updated.flows.find(f => f.id === 'f2').equation).toBe('5');
+  });
+
+  test('id-based references (table function input, causal link, reference mode, goal) need no change', () => {
+    const updated = renameVariableEverywhere(baseModel(), 'a1', 'disposal_pct');
+    expect(updated.tableFunctions.find(tf => tf.id === 'tf1').inputVariableId).toBe('a1');
+    expect(updated.causalLinks.find(l => l.id === 'cl1').fromId).toBe('a1');
+  });
+
+  test('renaming to a name needing quoting still parses correctly afterward', () => {
+    const updated = renameVariableEverywhere(baseModel(), 'a1', 'Disposal Rate');
+    expect(updated.flows.find(f => f.id === 'f1').equation).toBe('"Disposal Rate" * deferred_backlog');
+  });
+
+  test('a nonexistent id is a no-op, returning the same model reference', () => {
+    const model = baseModel();
+    expect(renameVariableEverywhere(model, 'nope', 'x')).toBe(model);
+  });
+
+  test('renaming to the same name is a no-op', () => {
+    const model = baseModel();
+    expect(renameVariableEverywhere(model, 'a1', 'disposal_rate')).toBe(model);
+  });
+
+  test('an empty new name is a no-op', () => {
+    const model = baseModel();
+    expect(renameVariableEverywhere(model, 'a1', '')).toBe(model);
+  });
+});

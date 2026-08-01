@@ -5,6 +5,7 @@ import { parseEquation, getReferencedVariables, getDelayTimeConstants } from './
 import { topologicalSort } from './integrator.js';
 import { parseUnitString, formatUnit, inferUnits } from './units.js';
 import { detectLoops } from './loops.js';
+import { labelFor } from '../shared/nodeLabels.js';
 
 export function validateModel(modelJson) {
   const errors = [];
@@ -36,6 +37,10 @@ export function validateModel(modelJson) {
     varsByName[v.name] = { subscript: v.subscript || null };
   }
 
+  function kindOf(v) {
+    return stocks.includes(v) ? 'stock' : flows.includes(v) ? 'flow' : auxiliaries.includes(v) ? 'auxiliary' : 'constant';
+  }
+
   // Build complete variable name sets
   const stockIds   = new Set(stocks.map(s => s.id));
   const stockNames = new Set(stocks.map(s => s.name));
@@ -51,17 +56,17 @@ export function validateModel(modelJson) {
   // ── E1: Missing equation ─────────────────────────────────────────────────────
   for (const s of stocks) {
     if (!s.initialEquation || s.initialEquation.trim() === '') {
-      errors.push(`Stock '${s.name}': missing initial equation.`);
+      errors.push(`${labelFor('stock')} '${s.name}': missing initial equation.`);
     }
   }
   for (const f of flows) {
     if (!f.equation || f.equation.trim() === '') {
-      errors.push(`Flow '${f.name}': missing equation.`);
+      errors.push(`${labelFor('flow')} '${f.name}': missing equation.`);
     }
   }
   for (const a of auxiliaries) {
     if (!a.equation || a.equation.trim() === '') {
-      errors.push(`Auxiliary '${a.name}': missing equation.`);
+      errors.push(`${labelFor('auxiliary')} '${a.name}': missing equation.`);
     }
   }
 
@@ -74,7 +79,7 @@ export function validateModel(modelJson) {
     if (!s.initialEquation) continue;
     const result = parseEquation(s.initialEquation, allNames);
     if (!result.ok) {
-      errors.push(`Stock '${s.name}': equation parse error — ${result.error}`);
+      errors.push(`${labelFor('stock')} '${s.name}': equation parse error — ${result.error}`);
     } else {
       parsedStockInitials[s.id] = result.ast;
       // E5: initial value must not reference another stock
@@ -83,7 +88,7 @@ export function validateModel(modelJson) {
         if (ref === 'TIME') continue;
         const referencedStock = stocks.find(st => st.name === ref && st.id !== s.id);
         if (referencedStock) {
-          errors.push(`Stock '${s.name}': initial value must not reference another stock ('${ref}').`);
+          errors.push(`${labelFor('stock')} '${s.name}': initial value must not reference another ${labelFor('stock').toLowerCase()} ('${ref}').`);
         }
       }
     }
@@ -93,7 +98,7 @@ export function validateModel(modelJson) {
     if (!f.equation) continue;
     const result = parseEquation(f.equation, allNames);
     if (!result.ok) {
-      errors.push(`Flow '${f.name}': equation parse error — ${result.error}`);
+      errors.push(`${labelFor('flow')} '${f.name}': equation parse error — ${result.error}`);
     } else {
       parsedFlows[f.id] = result.ast;
     }
@@ -103,17 +108,17 @@ export function validateModel(modelJson) {
     if (!a.equation) continue;
     const result = parseEquation(a.equation, allNames);
     if (!result.ok) {
-      errors.push(`Auxiliary '${a.name}': equation parse error — ${result.error}`);
+      errors.push(`${labelFor('auxiliary')} '${a.name}': equation parse error — ${result.error}`);
     } else {
       parsedAuxs[a.id] = result.ast;
     }
   }
 
-  // ── E4: Auxiliary cycle ───────────────────────────────────────────────────────
+  // ── E4: Circular dependency among auxiliaries, flows, or table functions ──────
   try {
     topologicalSort(auxiliaries, flows, constants, stocks, tableFunctions);
   } catch (e) {
-    errors.push(`Circular dependency among auxiliaries: ${e.message.replace('Circular dependency detected among auxiliaries: ', '')}`);
+    errors.push(`Circular dependency among auxiliaries, flows, or table functions: ${e.message.replace('Circular dependency detected among auxiliaries, flows, or table functions: ', '')}`);
   }
 
   // ── E6: DT zero or negative ───────────────────────────────────────────────────
@@ -134,8 +139,7 @@ export function validateModel(modelJson) {
   //    it must be indexed explicitly
   for (const v of [...stocks, ...flows, ...auxiliaries, ...constants]) {
     if (v.subscript && !rangeById[v.subscript]) {
-      const kind = stocks.includes(v) ? 'Stock' : flows.includes(v) ? 'Flow' : auxiliaries.includes(v) ? 'Auxiliary' : 'Constant';
-      errors.push(`${kind} '${v.name}': references unknown subscript range '${v.subscript}'.`);
+      errors.push(`${labelFor(kindOf(v))} '${v.name}': references unknown subscript range '${v.subscript}'.`);
     }
   }
 
@@ -145,7 +149,7 @@ export function validateModel(modelJson) {
       if (!stockId) continue;
       const s = stocks.find(x => x.id === stockId);
       if (s && s.subscript !== f.subscript) {
-        errors.push(`Flow '${f.name}' (subscripted by '${rangeById[f.subscript]?.name ?? f.subscript}') connects to stock '${s.name}', which does not share the same subscript range.`);
+        errors.push(`${labelFor('flow')} '${f.name}' (subscripted by '${rangeById[f.subscript]?.name ?? f.subscript}') connects to ${labelFor('stock').toLowerCase()} '${s.name}', which does not share the same subscript range.`);
       }
     }
   }
@@ -238,9 +242,9 @@ export function validateModel(modelJson) {
         warnings.push(`${ownerLabel}: equation combines incompatible units '${formatUnit(m.left)}' and '${formatUnit(m.right)}' via '${m.op}'.`);
       }
     }
-    for (const s of stocks) if (parsedStockInitials[s.id]) reportMismatches(parsedStockInitials[s.id], `Stock '${s.name}'`);
-    for (const f of flows) if (parsedFlows[f.id]) reportMismatches(parsedFlows[f.id], `Flow '${f.name}'`);
-    for (const a of auxiliaries) if (parsedAuxs[a.id]) reportMismatches(parsedAuxs[a.id], `Auxiliary '${a.name}'`);
+    for (const s of stocks) if (parsedStockInitials[s.id]) reportMismatches(parsedStockInitials[s.id], `${labelFor('stock')} '${s.name}'`);
+    for (const f of flows) if (parsedFlows[f.id]) reportMismatches(parsedFlows[f.id], `${labelFor('flow')} '${f.name}'`);
+    for (const a of auxiliaries) if (parsedAuxs[a.id]) reportMismatches(parsedAuxs[a.id], `${labelFor('auxiliary')} '${a.name}'`);
   }
 
   // ── W8: Unknown sector reference (cosmetic only — never blocks) ──────────────
@@ -266,8 +270,7 @@ export function validateModel(modelJson) {
   // ── W1: Missing units ─────────────────────────────────────────────────────────
   for (const v of [...stocks, ...flows, ...auxiliaries, ...constants]) {
     if (!v.units || v.units.trim() === '') {
-      const kind = stocks.includes(v) ? 'Stock' : flows.includes(v) ? 'Flow' : auxiliaries.includes(v) ? 'Auxiliary' : 'Constant';
-      warnings.push(`${kind} '${v.name}': no units defined. Dimensional analysis skipped.`);
+      warnings.push(`${labelFor(kindOf(v))} '${v.name}': no units defined. Dimensional analysis skipped.`);
     }
   }
 
@@ -312,7 +315,7 @@ export function validateModel(modelJson) {
       }
     }
     if (!referenced) {
-      warnings.push(`Auxiliary '${a.name}': not referenced by any other variable and not declared as an output.`);
+      warnings.push(`${labelFor('auxiliary')} '${a.name}': not referenced by any other variable and not declared as an output.`);
     }
   }
 
@@ -320,7 +323,7 @@ export function validateModel(modelJson) {
   for (const s of stocks) {
     const hasFlow = flows.some(f => f.sourceStockId === s.id || f.destStockId === s.id);
     if (!hasFlow) {
-      warnings.push(`Stock '${s.name}': has no flows. Should this be a constant?`);
+      warnings.push(`${labelFor('stock')} '${s.name}': has no ${labelFor('flow').toLowerCase()}s. Should this be a ${labelFor('constant').toLowerCase()}?`);
     }
   }
 
@@ -404,7 +407,7 @@ export function validateModel(modelJson) {
     const allVarIds = new Set([...stocks, ...flows, ...auxiliaries, ...constants].map(v => v.id));
     for (const rm of referenceModes) {
       if (rm.variableId && !allVarIds.has(rm.variableId)) {
-        warnings.push(`Reference mode '${rm.id}': variableId '${rm.variableId}' does not match any stock, flow, auxiliary, or constant.`);
+        warnings.push(`Reference mode '${rm.id}': variableId '${rm.variableId}' does not match any ${labelFor('stock').toLowerCase()}, ${labelFor('flow').toLowerCase()}, ${labelFor('auxiliary').toLowerCase()}, or ${labelFor('constant').toLowerCase()}.`);
       }
     }
   }

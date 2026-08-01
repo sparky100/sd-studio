@@ -19,6 +19,12 @@ const TT = {
 };
 
 // ── Tokeniser ─────────────────────────────────────────────────────────────────
+// Every token also carries start/end source-text offsets (the EOF sentinel
+// excepted) -- unused by the parser/evaluator themselves, but what makes
+// findIdentifierSpans/renameIdentifierInEquation below possible: they need
+// to splice exact character ranges back into the original text rather than
+// reconstructing it from token values (which would normalize away spacing,
+// quoting style, etc. on parts of the equation nobody asked to change).
 function tokenise(src) {
   const tokens = [];
   let i = 0;
@@ -26,12 +32,14 @@ function tokenise(src) {
     const c = src[i];
     if (' \t\r\n'.includes(c)) { i++; continue; }
 
+    const start = i;
+
     if ((c >= '0' && c <= '9') || c === '.') {
       let s = '';
       while (i < src.length && ((src[i] >= '0' && src[i] <= '9') || src[i] === '.')) s += src[i++];
       const v = parseFloat(s);
       if (isNaN(v)) throw new Error(`Invalid number: '${s}'`);
-      tokens.push({ type: TT.NUM, value: v });
+      tokens.push({ type: TT.NUM, value: v, start, end: i });
       continue;
     }
 
@@ -46,7 +54,7 @@ function tokenise(src) {
       while (i < src.length && src[i] !== '"') s += src[i++];
       if (i >= src.length) throw new Error(`Unterminated quoted name: '"${s}'`);
       i++; // consume closing quote
-      tokens.push({ type: TT.IDENT, value: s });
+      tokens.push({ type: TT.IDENT, value: s, start, end: i });
       continue;
     }
 
@@ -56,12 +64,12 @@ function tokenise(src) {
         (src[i] >= 'A' && src[i] <= 'Z') || (src[i] >= 'a' && src[i] <= 'z') ||
         (src[i] >= '0' && src[i] <= '9') || src[i] === '_'
       )) s += src[i++];
-      tokens.push({ type: TT.IDENT, value: s });
+      tokens.push({ type: TT.IDENT, value: s, start, end: i });
       continue;
     }
 
     if ('+-*/^(),[]'.includes(c)) {
-      tokens.push({ type: c, value: c });
+      tokens.push({ type: c, value: c, start, end: i + 1 });
       i++;
       continue;
     }
@@ -72,53 +80,106 @@ function tokenise(src) {
       if (c === '<' && src[i] === '=') { s = '<='; i++; }
       else if (c === '<' && src[i] === '>') { s = '<>'; i++; }
       else if (c === '>' && src[i] === '=') { s = '>='; i++; }
-      tokens.push({ type: TT.COMPARE, value: s });
+      tokens.push({ type: TT.COMPARE, value: s, start, end: i });
       continue;
     }
 
     throw new Error(`Unknown character '${c}' at position ${i}`);
   }
-  tokens.push({ type: TT.EOF, value: '' });
+  tokens.push({ type: TT.EOF, value: '', start: i, end: i });
   return tokens;
 }
 
 // ── Built-in functions ────────────────────────────────────────────────────────
 // Single source of truth for both the parser's function whitelist and the
-// equation editor's insertable function picker — signature/description here
-// are UI-facing text, but the name list itself must stay authoritative for
-// what the grammar actually accepts.
+// equation editor's insertable function picker — signature/description/
+// category/plainName/example/whenToUse/vsRelated here are UI-facing text,
+// but the name list itself must stay authoritative for what the grammar
+// actually accepts.
 export const FUNCTION_CATALOG = [
-  { name: 'MAX', signature: 'MAX(a, b)', description: 'Larger of two values' },
-  { name: 'MIN', signature: 'MIN(a, b)', description: 'Smaller of two values' },
-  { name: 'ABS', signature: 'ABS(x)', description: 'Absolute value' },
-  { name: 'IF_THEN_ELSE', signature: 'IF_THEN_ELSE(cond, a, b)', description: 'a if cond is nonzero, else b' },
-  { name: 'STEP', signature: 'STEP(height, time)', description: 'Step from 0 to height at the given time' },
-  { name: 'RAMP', signature: 'RAMP(slope, start, end)', description: 'Linear ramp between start and end time' },
-  { name: 'PULSE', signature: 'PULSE(height, start, width)', description: 'Pulse of the given height and width' },
-  { name: 'NORMAL', signature: 'NORMAL(mean, stddev)', description: 'Random draw from a normal distribution' },
-  { name: 'UNIFORM', signature: 'UNIFORM(min, max)', description: 'Random draw from a uniform distribution' },
-  { name: 'DELAY1', signature: 'DELAY1(input, delayTime)', description: 'First-order exponential delay' },
-  { name: 'DELAY3', signature: 'DELAY3(input, delayTime)', description: 'Third-order exponential delay' },
-  { name: 'SMOOTH', signature: 'SMOOTH(input, smoothTime)', description: 'Exponential smoothing (first-order)' },
-  { name: 'DELAY_FIXED', signature: 'DELAY_FIXED(input, delayTime, initial)', description: 'Fixed-length (pipeline) delay' },
-  { name: 'LOOKUP', signature: 'LOOKUP(tableName, x)', description: 'Look up x in a table function by name' },
+  { name: 'MAX', signature: 'MAX(a, b)', description: 'Larger of two values',
+    category: 'logic', plainName: 'Maximum',
+    example: 'MAX(Production, Minimum_Output)',
+    whenToUse: 'Use to enforce a floor — the result never drops below the second value.' },
+  { name: 'MIN', signature: 'MIN(a, b)', description: 'Smaller of two values',
+    category: 'logic', plainName: 'Minimum',
+    example: 'MIN(Inventory, Capacity)',
+    whenToUse: 'Use to enforce a ceiling — the result never exceeds the second value.' },
+  { name: 'ABS', signature: 'ABS(x)', description: 'Absolute value',
+    category: 'logic', plainName: 'Absolute value',
+    example: 'ABS(Desired_Inventory - Inventory)',
+    whenToUse: 'Use when you only care about the size of a gap, not its direction.' },
+  { name: 'IF_THEN_ELSE', signature: 'IF_THEN_ELSE(cond, a, b)', description: 'a if cond is nonzero, else b',
+    category: 'logic', plainName: 'Conditional (if/then/else)',
+    example: 'IF_THEN_ELSE(Temperature > Setpoint, 0, Heater_Power)',
+    whenToUse: 'Use for a hard switch between two formulas based on a condition.' },
+  { name: 'STEP', signature: 'STEP(height, time)', description: 'Step from 0 to height at the given time',
+    category: 'test-inputs', plainName: 'Step input',
+    example: 'STEP(100, 10)',
+    whenToUse: 'Use to simulate a sudden, permanent change at a known moment — e.g. a policy taking effect.' },
+  { name: 'RAMP', signature: 'RAMP(slope, start, end)', description: 'Linear ramp between start and end time',
+    category: 'test-inputs', plainName: 'Ramp input',
+    example: 'RAMP(5, 0, 20)',
+    whenToUse: 'Use to simulate a gradual, linear change over a known window — e.g. a phased rollout.' },
+  { name: 'PULSE', signature: 'PULSE(height, start, width)', description: 'Pulse of the given height and width',
+    category: 'test-inputs', plainName: 'Pulse input',
+    example: 'PULSE(50, 5, 1)',
+    whenToUse: 'Use to simulate a brief, temporary shock — e.g. a one-time promotion or shortage.' },
+  { name: 'NORMAL', signature: 'NORMAL(mean, stddev)', description: 'Random draw from a normal distribution',
+    category: 'randomness', plainName: 'Normal (bell-curve) random draw',
+    example: 'NORMAL(100, 15)',
+    whenToUse: 'Use when noise clusters around a typical value — most real-world variation.' },
+  { name: 'UNIFORM', signature: 'UNIFORM(min, max)', description: 'Random draw from a uniform distribution',
+    category: 'randomness', plainName: 'Uniform random draw',
+    example: 'UNIFORM(0, 10)',
+    whenToUse: 'Use when any value in a range is equally likely, with no typical/central value.' },
+  { name: 'DELAY1', signature: 'DELAY1(input, delayTime)', description: 'First-order exponential delay',
+    category: 'delays', plainName: 'Simple exponential delay',
+    example: 'DELAY1(Orders, 4)',
+    vsRelated: 'vs DELAY3: DELAY1 responds faster to changes but has a less realistic "S-shaped" ramp-up. vs SMOOTH: identical math — use DELAY1 to describe a lag in material/information flow, SMOOTH to describe averaging out noise (same formula, different intent).' },
+  { name: 'DELAY3', signature: 'DELAY3(input, delayTime)', description: 'Third-order exponential delay',
+    category: 'delays', plainName: 'Smoothed (3-stage) exponential delay',
+    example: 'DELAY3(Orders, 4)',
+    vsRelated: 'vs DELAY1: more realistic S-shaped response for something that takes multiple stages (e.g. hiring → training → productive) — same total delay time, smoother ramp-up.' },
+  { name: 'SMOOTH', signature: 'SMOOTH(input, smoothTime)', description: 'Exponential smoothing (first-order)',
+    category: 'delays', plainName: 'Exponential smoothing',
+    example: 'SMOOTH(Perceived_Demand, 3)',
+    vsRelated: 'Mathematically identical to DELAY1 — use SMOOTH when modeling perception/averaging (e.g. "perceived demand"), DELAY1 when modeling a physical/informational lag.' },
+  { name: 'DELAY_FIXED', signature: 'DELAY_FIXED(input, delayTime, initial)', description: 'Fixed-length (pipeline) delay',
+    category: 'delays', plainName: 'Fixed (pipeline) delay',
+    example: 'DELAY_FIXED(Shipments_Sent, 2, 0)',
+    vsRelated: 'vs DELAY1/DELAY3: those spread input over a range of past times (exponential); DELAY_FIXED reproduces the input exactly N time units later with no spreading — use for things that always take exactly that long, like a fixed shipping time.' },
+  { name: 'LOOKUP', signature: 'LOOKUP(tableName, x)', description: 'Look up x in a table function by name',
+    category: 'lookup', plainName: 'Table lookup',
+    example: 'LOOKUP(Price_Sensitivity_Table, Price)',
+    whenToUse: 'Use when a relationship is easier to sketch as a curve than write as a formula — pairs with a Table Function you\'ve defined.' },
 ];
 const DELAY_FNS = new Set(['DELAY1', 'DELAY3', 'SMOOTH', 'DELAY_FIXED']);
 const BUILTIN_FNS = new Set(FUNCTION_CATALOG.map(f => f.name));
+
+// UI-facing display names for FUNCTION_CATALOG's `category` field — keeps
+// the picker UI from hardcoding these strings a second time.
+export const FUNCTION_CATEGORY_LABELS = {
+  delays: 'Delays & Smoothing',
+  'test-inputs': 'Test Inputs',
+  logic: 'Logic & Comparison',
+  randomness: 'Randomness',
+  lookup: 'Lookup',
+};
 
 // UI-facing only (unlike FUNCTION_CATALOG, this does NOT drive the parser —
 // comparison/logical operators are baked into the tokenizer/parser above;
 // keep this list in sync with them by hand).
 export const OPERATOR_CATALOG = [
-  { symbol: '<',  label: '<',  description: 'Less than' },
-  { symbol: '>',  label: '>',  description: 'Greater than' },
-  { symbol: '<=', label: '<=', description: 'Less than or equal to' },
-  { symbol: '>=', label: '>=', description: 'Greater than or equal to' },
-  { symbol: '=',  label: '=',  description: 'Equal to' },
-  { symbol: '<>', label: '<>', description: 'Not equal to' },
-  { symbol: 'AND', label: 'AND', description: 'Logical AND — true if both sides are nonzero' },
-  { symbol: 'OR',  label: 'OR',  description: 'Logical OR — true if either side is nonzero' },
-  { symbol: 'NOT', label: 'NOT', description: 'Logical NOT — negate a condition' },
+  { symbol: '<',  label: '<',  description: 'Less than', category: 'comparison' },
+  { symbol: '>',  label: '>',  description: 'Greater than', category: 'comparison' },
+  { symbol: '<=', label: '<=', description: 'Less than or equal to', category: 'comparison' },
+  { symbol: '>=', label: '>=', description: 'Greater than or equal to', category: 'comparison' },
+  { symbol: '=',  label: '=',  description: 'Equal to', category: 'comparison' },
+  { symbol: '<>', label: '<>', description: 'Not equal to', category: 'comparison' },
+  { symbol: 'AND', label: 'AND', description: 'Logical AND — true if both sides are nonzero', category: 'logic' },
+  { symbol: 'OR',  label: 'OR',  description: 'Logical OR — true if either side is nonzero', category: 'logic' },
+  { symbol: 'NOT', label: 'NOT', description: 'Logical NOT — negate a condition', category: 'logic' },
 ];
 
 // ── Parser ────────────────────────────────────────────────────────────────────
@@ -285,6 +346,51 @@ export function parseEquation(expression, variableNames = new Set()) {
   } catch (e) {
     return { ok: false, error: e.message };
   }
+}
+
+// Only a plain [A-Za-z_][A-Za-z0-9_]* token tokenises as a bare identifier
+// (see the tokeniser above) -- anything else (spaces, punctuation, a
+// leading digit) needs the quoted-name syntax ("Growth Rate") to round-trip
+// through the parser. Single source of truth for both the equation editor
+// (which name-insert affordance to use) and renameIdentifierInEquation
+// below (whether a renamed reference needs re-quoting).
+export const BARE_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+// Every span in `expression` where a bare or quoted identifier token
+// exactly equals `name` -- {start, end} character offsets into the
+// ORIGINAL (untrimmed) string. Used to detect "is `name` referenced here"
+// without a false hit on a substring match (a naive text search for
+// 'disposal' would also match 'disposal_rate'; the tokeniser's own
+// maximal-munch identifier scanning can't), and as the splice points for
+// renameIdentifierInEquation. Unparseable text (e.g. mid-edit) has no
+// reliable token boundaries, so it's treated as having no references
+// rather than throwing.
+export function findIdentifierSpans(expression, name) {
+  if (typeof expression !== 'string' || !expression || !name) return [];
+  let tokens;
+  try { tokens = tokenise(expression); } catch { return []; }
+  return tokens.filter(tok => tok.type === TT.IDENT && tok.value === name).map(({ start, end }) => ({ start, end }));
+}
+
+// Rewrites every reference to `oldName` in `expression` to `newName`,
+// splicing only the exact identifier spans found above -- every other
+// character (spacing, other identifiers, numbers, the quoting style of
+// unrelated names) is left byte-for-byte untouched. The replacement is
+// quoted only if `newName` itself needs it (BARE_IDENT_RE), independent of
+// how the old reference happened to be written, so the result always stays
+// idiomatic. This is what makes variableUsage.js's renameVariableEverywhere
+// safe to run across every equation in a model on every rename: a name
+// that appears nowhere in a given equation is a no-op (returns `expression`
+// unchanged, same reference), not a rewrite attempt.
+export function renameIdentifierInEquation(expression, oldName, newName) {
+  const spans = findIdentifierSpans(expression, oldName);
+  if (spans.length === 0) return expression;
+  const replacement = BARE_IDENT_RE.test(newName) ? newName : `"${newName}"`;
+  let out = expression;
+  for (let i = spans.length - 1; i >= 0; i--) {
+    out = out.slice(0, spans[i].start) + replacement + out.slice(spans[i].end);
+  }
+  return out;
 }
 
 // ── stochastic samplers (inlined to avoid circular deps) ──────────────────────

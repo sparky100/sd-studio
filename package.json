@@ -11,13 +11,13 @@
     "test": "vitest run",
     "test:engine": "vitest run tests/engine --environment node",
     "test:ui": "vitest run tests/ui --environment jsdom",
-    "bench": "vitest run tests/engine/benchmarks --environment node"
+    "bench": "vitest run tests/engine/benchmarks --environment node",
+    "prompt-pack": "node scripts/generate-prompt-pack.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.0.0",
     "@xyflow/react": "^12.0.0",
     "dagre": "^0.8.5",
-    "docx": "^8.5.0",
     "fast-xml-parser": "^5.10.1",
     "html2canvas": "^1.4.1",
     "react": "^18.3.1",
@@ -26,10 +26,10 @@
   },
   "devDependencies": {
     "@testing-library/react": "^16.0.0",
-    "@vitejs/plugin-react": "^4.3.0",
-    "@vitest/ui": "^2.0.0",
+    "@vitejs/plugin-react": "^6.0.5",
+    "@vitest/ui": "^4.1.10",
     "jsdom": "^24.0.0",
-    "vite": "^5.0.0",
-    "vitest": "^2.0.0"
+    "vite": "^8.2.0",
+    "vitest": "^4.1.10"
   }
 }

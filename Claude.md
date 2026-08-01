@@ -35,13 +35,13 @@ R4 (Professional Output), and R5 (Modelling Scope Honesty).
 | Concern | Technology | Version |
 |---------|-----------|---------|
 | Frontend framework | React | 18.3.x |
-| Build tool | Vite | 5.x |
+| Build tool | Vite | 8.x |
 | Canvas library | @xyflow/react | latest stable |
 | Charts | Recharts | latest stable |
 | Persistence | Supabase (PostgreSQL + Auth) | JS client v2 |
 | Styling | Inline styles via tokens.js | — |
 | Testing | Vitest | latest stable |
-| Report generation | docx (npm) | latest stable |
+| Report generation | HTML + browser print (`src/reports/reportGenerator.js`) | — |
 | Deployment | Cloudflare Pages | — |
 
 **No CSS framework. No Tailwind. No class components. No external state

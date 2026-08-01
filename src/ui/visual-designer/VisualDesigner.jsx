@@ -11,6 +11,7 @@ import CausalLinkEdge from './edges/CausalLinkEdge.jsx';
 import PipeFlowEdge from './edges/PipeFlowEdge.jsx';
 import { PIPE_STROKE_COLOR } from './edges/pipeStyle.js';
 import CausalLinkEditPopover from './edges/CausalLinkEditPopover.jsx';
+import BlockedDeleteDialog from '../shared/BlockedDeleteDialog.jsx';
 import InspectorPanel from './InspectorPanel.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import VariableExplorer from './VariableExplorer.jsx';
@@ -26,10 +27,12 @@ import { computeAlignmentGuides } from './alignmentGuides.js';
 import { detectLoops } from '../../engine/loops.js';
 import { detectArchetypeHints } from '../../engine/archetypes.js';
 import { computeAutoLayout } from './autoLayout.js';
+import { findVariableReferences, renameVariableEverywhere } from '../../engine/variableUsage.js';
 import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable, buildInstancesByVariableId, resolveNearestInstancePair } from './ghosts.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
 const NODE_TYPES = {
   stock: StockNode,
@@ -41,9 +44,9 @@ const NODE_TYPES = {
 };
 const EDGE_TYPES = { causalLink: CausalLinkEdge, pipeFlow: PipeFlowEdge };
 
-// Design and Flow/Replay now start on the identical full set -- Flow view
-// has no UI to widen it back (LoopsPanel/SectorFilterPanel are both hidden
-// when readOnly), so there is no reduced default to fall back to.
+// Both Design and Flow/Replay (readOnly) start on a reduced default rather
+// than this full set (see visibleTypes below) -- ALL_VISIBLE_TYPES remains
+// the full-set constant for anywhere that still needs it (e.g. tests).
 export const ALL_VISIBLE_TYPES = ['stock', 'flow', 'auxiliary', 'constant', 'tableFunction'];
 
 // markerUnits: 'userSpaceOnUse' keeps this a fixed 16x16 arrowhead no matter
@@ -87,7 +90,17 @@ export function buildGraphFromModel(model) {
   (model.annotations    || []).forEach((an, i) => nodes.push({ id: an.id, type: 'annotation',    position: gn[an.id] || autoPosition('annotation',   i), data: { ...an } }));
 
   const backedCausalLinkIds = new Set((model.backingLinks || []).filter(bl => bl.targetType === 'causal_link').map(bl => bl.targetId));
-  (model.causalLinks || []).forEach(l => edges.push({ id: l.id, source: l.fromId, target: l.toId, type: 'causalLink', reconnectable: true, data: { polarity: l.polarity, onTogglePolarity: null, unbacked: !backedCausalLinkIds.has(l.id) } }));
+  // Parallel-link index (0, 1, 2…) per unordered {fromId, toId} pair —
+  // multiple causal links between the same two nodes (e.g. a +/- pair) fan
+  // into visually distinct concentric arcs instead of stacking on top of
+  // each other. See edgeGeometry.js's getFloatingCurvedPath.
+  const parallelIndexByPairKey = {};
+  (model.causalLinks || []).forEach(l => {
+    const pairKey = [l.fromId, l.toId].sort().join('|');
+    const parallelIndex = parallelIndexByPairKey[pairKey] || 0;
+    parallelIndexByPairKey[pairKey] = parallelIndex + 1;
+    edges.push({ id: l.id, source: l.fromId, target: l.toId, type: 'causalLink', reconnectable: true, data: { polarity: l.polarity, onTogglePolarity: null, unbacked: !backedCausalLinkIds.has(l.id), parallelIndex } });
+  });
 
   // Ghost/shadow variables — extra placements of an already-built
   // auxiliary/constant/table-function node, additive over the loops above.
@@ -275,7 +288,7 @@ function CollapseToggle({ open, onClick, label, icon }) {
   );
 }
 
-export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false }) {
+export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
   const patterns = patternItems(d);
@@ -293,6 +306,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const [paneMenu, setPaneMenu] = useState(null); // { x, y, flowPos }
   const [nodeMenu, setNodeMenu] = useState(null); // { x, y, nodeId, nodeType }
   const [edgeMenu, setEdgeMenu] = useState(null); // { x, y, edgeId } — causal-link edit popover
+  const [blockedDelete, setBlockedDelete] = useState(null); // [{ id, kind, name, refs }] | null — see onNodesDelete/onBeforeDelete
   // Multi-selection (Shift-drag box or Ctrl/Cmd-click, both built into React
   // Flow) — only ids are kept here; the live node objects (position,
   // measured size) are re-derived from `nodes` every render below, so the
@@ -309,12 +323,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // phones (evaluated once at mount, not re-run on resize) so the canvas is
   // visible-first instead of a 220px panel eating most of the width.
   const [explorerCollapsed, setExplorerCollapsed] = useState(isMobile);
-  // Same "start collapsed on phones" treatment for the top-right floating
-  // loops/sector-filter overlays — on a 360-412px canvas both expanded at
-  // once left almost no diagram visible. EvidenceCoveragePanel needs no
-  // equivalent here — it already manages its own collapsed-by-default
-  // "Coverage" pill internally.
-  const [loopsPanelCollapsed, setLoopsPanelCollapsed] = useState(isMobile);
+  // Causal links auto-sync from every equation reference and can pile up
+  // fast, so this panel starts collapsed to just its 🔗 toggle button on
+  // every viewport, not just phones — same rationale as visibleTypes above.
+  const [loopsPanelCollapsed, setLoopsPanelCollapsed] = useState(true);
+  // Sector filter still starts collapsed only on phones — on a 360-412px
+  // canvas both expanded at once left almost no diagram visible.
+  // EvidenceCoveragePanel needs no equivalent here — it already manages its
+  // own collapsed-by-default "Coverage" pill internally.
   const [sectorPanelCollapsed, setSectorPanelCollapsed] = useState(isMobile);
   // Inspector: a persistent collapsible sidebar on tablet/desktop, but a
   // fixed bottom sheet on phones (a 280px sidebar would eat most of a
@@ -368,16 +384,35 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // are hidden when readOnly), so there is no safe reduced default here.
   const [showCausalLinks, setShowCausalLinks] = useState(true);
   const [focusNodeId, setFocusNodeId] = useState(null);
-  const [visibleTypes, setVisibleTypes] = useState(() => new Set(ALL_VISIBLE_TYPES));
+  // Design view defaults to just the stock-flow backbone -- on a model with
+  // dozens of auxiliaries/constants/table functions, rendering all of them
+  // at once makes the canvas unreadable. VariableExplorer's per-icon toggle
+  // (or "Show all" below) widens this back out.
+  //
+  // Flow/Replay (readOnly) has no such UI, so its reduced default includes
+  // auxiliaries too: unlike Design's purely structural declutter, Replay's
+  // whole purpose is watching values evolve over time, and auxiliaries are
+  // recomputed every timestep from their equations (see
+  // src/engine/integrator.js) -- routinely exactly what someone scrubbing
+  // through a run wants to watch. Constants and table functions stay
+  // hidden there since they're static within a single run.
+  const [visibleTypes, setVisibleTypes] = useState(() => new Set(readOnly ? ['stock', 'flow', 'auxiliary'] : ['stock', 'flow']));
 
   function deselect() { setSelectedId(null); setSelectedType(null); }
 
-  // Sync with Forms Editor changes
+  // Sync with Forms Editor changes. structureKey deliberately excludes node
+  // x/y (see its own comment) so ordinary dragging isn't fought by this
+  // effect — but that means a position-only change (auto-layout, or undoing/
+  // redoing one) leaves sk unchanged and would never re-fire this rebuild on
+  // its own. historyRestoreToken (bumped only inside undo/redo, see
+  // useModelHistory.js) forces the rebuild specifically when the user
+  // navigates history, so a reverted node position is actually reflected on
+  // the canvas instead of only in model.graph.nodes.
   const sk = structureKey(model);
   useEffect(() => {
     const { nodes: n, edges: e } = buildGraphFromModel(model);
     setNodes(n); setEdges(e);
-  }, [sk]); // eslint-disable-line
+  }, [sk, historyRestoreToken]); // eslint-disable-line
 
   const loops    = useMemo(() => detectLoops(model), [model]);
   const allLoops = [...loops.reinforcing, ...loops.balancing];
@@ -477,6 +512,25 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     return null;
   }
 
+  // Jump-to-variable from outside this component -- currently only
+  // ExecutePanel's error-banner "Go to <kind> ..." link (see
+  // ModelDetail.jsx's handleFocusVariable), which passes a real variable id
+  // (never a ghost). Selects it (opens the Inspector) and reuses the
+  // existing node-context-menu "Focus" mode (focusNodeId, above) to dim
+  // everything except it and its direct neighbors, so the impacted item is
+  // easy to spot on a busy canvas. Same one-shot "prop + immediate clear"
+  // shape as FormsEditor's focusTableFunctionId.
+  useEffect(() => {
+    if (!focusVariableId) return;
+    const kind = getNodeType(focusVariableId);
+    if (kind) {
+      setSelectedId(focusVariableId);
+      setSelectedType(kind);
+      setFocusNodeId(focusVariableId);
+    }
+    onClearFocusVariable?.();
+  }, [focusVariableId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const onNodeClick    = useCallback((_, node) => { setSelectedId(resolveVariableId(node.id, model)); setSelectedType(getNodeType(node.id)); }, [model]);
   const onPaneClick    = useCallback(() => { deselect(); setPaneMenu(null); setNodeMenu(null); setEdgeMenu(null); setSelectedNodeIds(new Set()); }, []);
   const onSelectionChange = useCallback(({ nodes: selNodes }) => {
@@ -516,9 +570,48 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     }
   }, [nodes, rfInstance, setNodes]);
 
+  // Every delete entry point in this file (Inspector's Delete button, the
+  // node context-menu's Delete item, SelectionToolbar's bulk delete, and
+  // React Flow's own keyboard-delete pipeline via onBeforeDelete below) ends
+  // up calling onNodesDelete -- this is the single choke point where "is
+  // this variable still referenced elsewhere" gets checked, so it only
+  // needs to live once. A ghost placement never blocks: deleting one only
+  // removes that placement, never the underlying variable or anything that
+  // references it (see resolveNodesDelete).
+  function blockedReferencesFor(ids) {
+    const blocked = [];
+    for (const id of ids) {
+      if (isGhostNodeId(id)) continue;
+      const kind = getNodeType(id);
+      if (!kind || kind === 'annotation') continue;
+      const item = (model[LIST_KEY[kind]] || []).find(v => v.id === id);
+      if (!item) continue;
+      const refs = findVariableReferences(model, id);
+      if (refs.length > 0) blocked.push({ id, kind, name: item.name, refs });
+    }
+    return blocked;
+  }
+
   const onNodesDelete = useCallback((del) => {
-    onChange(resolveNodesDelete(model, del.map(n => n.id)));
+    const ids = del.map(n => n.id);
+    const blocked = blockedReferencesFor(ids);
+    if (blocked.length > 0) { setBlockedDelete(blocked); return; }
+    onChange(resolveNodesDelete(model, ids));
   }, [model, onChange]);
+
+  // Prevents React Flow's own keyboard-delete pipeline (Backspace/Delete on
+  // a selected node) from removing it from local canvas state before
+  // onNodesDelete above even runs -- without this, a blocked node would
+  // visually vanish (React Flow's default onNodesChange reducer already
+  // removed it) even though onNodesDelete refused to touch the model, until
+  // some unrelated change happened to resync the canvas. The other three
+  // delete entry points call onNodesDelete directly, never through this
+  // pipeline, so they're already fully covered by the check above alone.
+  const onBeforeDelete = useCallback(async ({ nodes: delNodes }) => {
+    const blocked = blockedReferencesFor(delNodes.map(n => n.id));
+    if (blocked.length > 0) { setBlockedDelete(blocked); return false; }
+    return true;
+  }, [model]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onConnect = useCallback(({ source, target }) => {
     // A ghost's handle represents its underlying variable — resolve BEFORE
@@ -568,9 +661,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     const pos = posOverride || autoPosition(kind, n);
     const id  = uid(kind[0]);
     let updated = { ...model };
-    if (kind === 'stock')         updated.stocks         = [...(model.stocks        || []), { id, name: `Stock ${n + 1}`,         units: '', initialEquation: '0', nonNegative: false, description: '' }];
-    if (kind === 'flow')          updated.flows          = [...(model.flows         || []), { id, name: `Flow ${n + 1}`,          units: '', equation: '0', sourceStockId: null, destStockId: null, biflow: false, description: '' }];
-    if (kind === 'auxiliary')     updated.auxiliaries    = [...(model.auxiliaries   || []), { id, name: `Auxiliary ${n + 1}`,     units: '', equation: '0', description: '' }];
+    if (kind === 'stock')         updated.stocks         = [...(model.stocks        || []), { id, name: `${NODE_LABELS.stock.singular} ${n + 1}`,     units: '', initialEquation: '0', nonNegative: false, description: '' }];
+    if (kind === 'flow')          updated.flows          = [...(model.flows         || []), { id, name: `${NODE_LABELS.flow.singular} ${n + 1}`,      units: '', equation: '0', sourceStockId: null, destStockId: null, biflow: false, description: '' }];
+    if (kind === 'auxiliary')     updated.auxiliaries    = [...(model.auxiliaries   || []), { id, name: `${NODE_LABELS.auxiliary.singular} ${n + 1}`, units: '', equation: '0', description: '' }];
     if (kind === 'constant')      updated.constants      = [...(model.constants     || []), { id, name: `Constant ${n + 1}`,      units: '', value: 1, min: null, max: null, description: '' }];
     if (kind === 'tableFunction') updated.tableFunctions = [...(model.tableFunctions|| []), { id, name: `Table ${n + 1}`, inputVariableId: null, outputUnits: '', xyData: [{x:0,y:0},{x:1,y:1}], interpolation: 'linear' }];
     if (kind === 'annotation')    updated.annotations    = [...(model.annotations   || []), { id, text: '', color: null }];
@@ -645,10 +738,15 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     setTimeout(() => { setSelectedId(newId); setSelectedType(kind); }, 50);
   }
 
+  // Equations reference other variables by NAME, not id (see equations.js),
+  // so a bare `{ ...x, name: newName }` patch here would silently orphan
+  // every equation that referenced the old name. renameVariableEverywhere
+  // (engine/variableUsage.js) rewrites those too -- annotations have no
+  // `kind`/listKey (they're not variables at all) and fall through as a
+  // no-op here, same as before.
   function renameNode(id, kind, newName) {
-    const listKey = LIST_KEY[kind];
-    if (!listKey) return;
-    onChange({ ...model, [listKey]: (model[listKey] || []).map(x => x.id === id ? { ...x, name: newName } : x) });
+    if (kind === 'annotation' || !LIST_KEY[kind]) return;
+    onChange(renameVariableEverywhere(model, id, newName));
   }
 
   // ── Multi-selection bulk actions ────────────────────────────────────────
@@ -722,7 +820,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     onChange({ ...model, annotations: (model.annotations || []).map(an => an.id === id ? { ...an, ...patch } : an) });
   }
 
-  function handleAutoLayout() {
+  // onlyKinds: optional array of node types (e.g. ['stock', 'flow']) to
+  // restrict layout to — every other node keeps its current position
+  // untouched. computeAutoLayout only ever writes positions for the node
+  // ids it's given, and its edge loop already no-ops on edges touching an
+  // excluded node (autoLayout.js's g.hasNode guard), so filtering the node
+  // list here is the only change needed.
+  function handleAutoLayout(onlyKinds) {
     // Ghost nodes have no pipe edges of their own (they're extra placements
     // of a variable, not physically connected), so feeding them into dagre
     // would place them arbitrarily, likely stacked at the origin — exclude
@@ -739,12 +843,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // the base, non-ghost-aware list, so causal links always carry real
     // variable ids (fromId/toId), never a ghost id.
     const positions = computeAutoLayout(
-      nodes.filter(n => !isGhostNodeId(n.id)).map(n => ({ id: n.id })),
+      nodes.filter(n => !isGhostNodeId(n.id) && (!onlyKinds || onlyKinds.includes(n.type))).map(n => ({ id: n.id })),
       edges.map(e => ({ source: e.source, target: e.target, weight: e.type === 'causalLink' ? 1 : 3 })),
     );
     onChange({ ...model, graph: { ...(model.graph || {}), nodes: { ...(model.graph?.nodes || {}), ...positions } } });
     setNodes(ns => ns.map(n => (positions[n.id] ? { ...n, position: positions[n.id] } : n)));
   }
+
+  const handleAutoLayoutAmountsFlows = () => handleAutoLayout(['stock', 'flow']);
 
   const visibleNodeIds = new Set([
     ...nodes.filter(n => visibleTypes.has(n.type) || n.type === 'annotation').map(n => n.id),
@@ -800,28 +906,6 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // edge either way instead of assuming it's always expanded.
   const paletteLeft = explorerCollapsed ? '68px' : '244px';
 
-  // Manual stacking math for the top-right floating overlays (loops panel,
-  // sector filter) — each reserves either a collapsed toggle button's height
-  // or its full expanded height (a rough estimate, not a measured one) plus
-  // the 12px gap to whatever comes next. EvidenceCoveragePanel is always the
-  // last one stacked (via offsetTop below) and doesn't need its own entry
-  // here — it renders as a small "Coverage" pill by default regardless of
-  // viewport. Expanded headers now include a 32px-min-height collapse button
-  // (see LoopsPanel/SectorFilterPanel's own "✕" button), so the base
-  // estimates below are ~16px taller than they'd be for a plain text-only
-  // header row.
-  const loopsPanelPresent = allLoops.length > 0 || causalLinkCount > 0;
-  const loopsPanelReserved = !loopsPanelPresent ? 0 : loopsPanelCollapsed ? 56 : 168;
-  const sectorPanelPresent = sectors.length > 0;
-  const sectorPanelReserved = !sectorPanelPresent ? 0
-    : sectorPanelCollapsed ? 56 : 56 + sectors.length * 26 + (activeSectorId ? 34 : 0);
-  // EvidenceCoveragePanel/LeveragePointsPanel both manage their own open/
-  // collapsed state internally (not lifted here) and always render
-  // collapsed-pill-only by default — same rough-estimate tolerance as the
-  // other two reserves above, just for a fixed pill height + gap rather
-  // than a measured one.
-  const evidencePanelReserved = 44;
-
   return (
     <div style={{ display: 'flex', height: '100%', minHeight: '500px', background: d.bg }}>
 
@@ -835,7 +919,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             onSelect={(id, kind) => { setSelectedId(id); setSelectedType(kind); }}
             onAdd={addNode}
             scrubValues={scrubValues}
-            onAutoLayout={nodes.length > 1 ? handleAutoLayout : null}
+            onAutoLayout={nodes.length > 1 ? () => handleAutoLayout() : null}
+            onAutoLayoutAmountsFlows={nodes.length > 1 ? handleAutoLayoutAmountsFlows : null}
             onClearFocus={focusNodeId ? () => setFocusNodeId(null) : null}
             hasAutoLayout={nodes.length > 1}
             hasFocus={!!focusNodeId}
@@ -852,50 +937,57 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           <NodePalette items={items} patterns={patterns} left={paletteLeft} onAdd={addNode} onAddPattern={addPattern} />
         )}
 
-        {/* Floating loop/causal-link overlay — hidden in read-only mode (Run
-            Diagram view). Auto-synced causal links can pile up fast on a model
-            with more than a few cross-referencing equations, so this checkbox
-            is the escape hatch: switch the whole overlay off to read the
-            physical stock-flow structure clearly. */}
+        {/* Top-right floating overlay stack (Inspector collapse toggle,
+            loops/causal-links, sector filter, evidence coverage, leverage
+            points) — a flex column so each panel's actual rendered height
+            (never hand-estimated) pushes the next one down, instead of
+            every panel independently positioning itself off a guessed
+            pixel offset. The Inspector toggle used to be a second,
+            separately-absolutely-positioned element pinned to this exact
+            same top-right corner — same coordinates as this stack's first
+            child, so it painted on top of (and hid/ate clicks on) the
+            causal-links 🔗 button underneath it; folding it into the same
+            flex column fixes that the same way item 4 fixed the original
+            panel-overlap bug. Hidden in read-only mode (Run Diagram view). */}
         {!readOnly && (
-          <LoopsPanel
-            allLoops={allLoops} causalLinkCount={causalLinkCount}
-            showCausalLinks={showCausalLinks} onToggleShowCausalLinks={setShowCausalLinks}
-            onHoverLoop={setHoveredLoopId}
-            onSelectLoop={stableId => { setSelectedId(stableId); setSelectedType('feedbackLoop'); }}
-            selectedLoopId={selectedType === 'feedbackLoop' ? selectedId : null}
-            collapsed={loopsPanelCollapsed} onCollapsedChange={setLoopsPanelCollapsed}
-            archetypeHints={archetypeHints} onHoverPattern={setHoveredPatternLoopIds}
-          />
-        )}
-
-        {/* Floating sector filter — hidden in read-only mode */}
-        {!readOnly && (
-          <SectorFilterPanel
-            sectors={sectors} activeSectorId={activeSectorId} onSelectSector={setActiveSectorId}
-            offsetTop={`${12 + loopsPanelReserved}px`}
-            collapsed={sectorPanelCollapsed} onCollapsedChange={setSectorPanelCollapsed}
-          />
-        )}
-
-        {/* Floating evidence/assumption coverage audit — hidden in read-only
-            mode. Stacks below LoopsPanel/SectorFilterPanel (same fixed-offset
-            approximation those two already use). */}
-        {!readOnly && (
-          <EvidenceCoveragePanel
-            model={model}
-            onSelect={(id, kind) => { setSelectedId(id); setSelectedType(kind); }}
-            offsetTop={`${12 + loopsPanelReserved + sectorPanelReserved}px`}
-          />
-        )}
-
-        {/* Floating leverage-point audit (Meadows-inspired, see ADR-018) —
-            hidden in read-only mode. Always last in the stack. */}
-        {!readOnly && (
-          <LeveragePointsPanel
-            model={model}
-            offsetTop={`${12 + loopsPanelReserved + sectorPanelReserved + evidencePanelReserved}px`}
-          />
+          <div
+            style={{
+              position: 'absolute', top: '12px', right: '12px', zIndex: 10,
+              display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: t.space.sm,
+              maxHeight: 'calc(100% - 24px)',
+            }}
+          >
+            {!isMobile && (
+              <CollapseToggle
+                open={inspectorOpen} onClick={() => setInspectorOpen(o => !o)}
+                label={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'}
+                icon={inspectorOpen ? '›' : '‹'}
+              />
+            )}
+            {/* Auto-synced causal links can pile up fast on a model with more
+                than a few cross-referencing equations, so this checkbox is
+                the escape hatch: switch the whole overlay off to read the
+                physical stock-flow structure clearly. */}
+            <LoopsPanel
+              allLoops={allLoops} causalLinkCount={causalLinkCount}
+              showCausalLinks={showCausalLinks} onToggleShowCausalLinks={setShowCausalLinks}
+              onHoverLoop={setHoveredLoopId}
+              onSelectLoop={stableId => { setSelectedId(stableId); setSelectedType('feedbackLoop'); }}
+              selectedLoopId={selectedType === 'feedbackLoop' ? selectedId : null}
+              collapsed={loopsPanelCollapsed} onCollapsedChange={setLoopsPanelCollapsed}
+              archetypeHints={archetypeHints} onHoverPattern={setHoveredPatternLoopIds}
+            />
+            <SectorFilterPanel
+              sectors={sectors} activeSectorId={activeSectorId} onSelectSector={setActiveSectorId}
+              collapsed={sectorPanelCollapsed} onCollapsedChange={setSectorPanelCollapsed}
+            />
+            <EvidenceCoveragePanel
+              model={model}
+              onSelect={(id, kind) => { setSelectedId(id); setSelectedType(kind); }}
+            />
+            {/* Leverage-point audit (Meadows-inspired, see ADR-018). */}
+            <LeveragePointsPanel model={model} />
+          </div>
         )}
 
         <ReactFlow
@@ -903,6 +995,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           nodeTypes={NODE_TYPES} edgeTypes={EDGE_TYPES}
           onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect}
           onNodeClick={onNodeClick} onPaneClick={onPaneClick} onNodeDrag={onNodeDrag} onNodeDragStop={onNodeDragStop} onNodesDelete={onNodesDelete}
+          onBeforeDelete={onBeforeDelete}
           onSelectionChange={onSelectionChange}
           onInit={setRfInstance}
           onPaneContextMenu={onPaneContextMenu} onNodeContextMenu={onNodeContextMenu}
@@ -939,7 +1032,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         </ReactFlow>
         {nodes.length === 0 && (
           <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', color: d.textMuted, fontSize: t.fontSize.sm, textAlign: 'center', padding: t.space.lg }}>
-            {isMobile ? 'Use the + buttons in Variables to add stocks, flows, and other variables, or use Define' : 'Drag or click a shape in the Node Palette to add variables, or use Define'}
+            {isMobile ? `Use the + buttons in Variables to add ${NODE_LABELS.stock.plural.toLowerCase()}, ${NODE_LABELS.flow.plural.toLowerCase()}, and other variables, or use Define` : 'Drag or click a shape in the Node Palette to add variables, or use Define'}
           </div>
         )}
 
@@ -1005,16 +1098,17 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           );
         })()}
 
-        {/* Inspector collapse/expand tab — hidden in read-only mode, aligned to top-right */}
-        {!readOnly && !isMobile && (
-          <div style={{ position: 'absolute', top: '12px', right: '12px', zIndex: 10 }}>
-            <CollapseToggle
-              open={inspectorOpen} onClick={() => setInspectorOpen(o => !o)}
-              label={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'}
-              icon={inspectorOpen ? '›' : '‹'}
-            />
-          </div>
+        {!readOnly && blockedDelete && (
+          <BlockedDeleteDialog
+            items={blockedDelete}
+            onClose={() => setBlockedDelete(null)}
+            onGoTo={id => {
+              const kind = getNodeType(id);
+              if (kind) { setSelectedId(id); setSelectedType(kind); setFocusNodeId(id); }
+            }}
+          />
         )}
+
       </div>
 
       {/* ── Inspector (hidden in read-only mode) ───────────────────────────── */}
@@ -1038,6 +1132,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
                 onDelete={(id) => { onNodesDelete([{ id }]); deselect(); }}
                 onSwitchToForms={onSwitchToForms}
                 onFocus={setFocusNodeId}
+                isMobile
               />
             </div>
           ))

@@ -7,6 +7,7 @@ import { getVariableNames } from './variableNames.js';
 import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
 let idCounter = 0;
 function uid() { return `f_${Date.now()}_${idCounter++}`; }
@@ -35,7 +36,7 @@ export default function FlowsTab({ model, onChange }) {
     onChange(newModel);
   }
   function handleAdd() {
-    const nf = { id: uid(), name: 'New Flow', units: '', equation: '0', sourceStockId: null, destStockId: null, biflow: false, description: '' };
+    const nf = { id: uid(), name: `New ${NODE_LABELS.flow.singular}`, units: '', equation: '0', sourceStockId: null, destStockId: null, biflow: false, description: '' };
     onChange({ ...model, flows: [...flows, nf] }); setSelectedId(nf.id);
   }
   function handleDelete(id) { onChange({ ...model, flows: flows.filter(f => f.id !== id) }); if (selectedId === id) setSelectedId(null); }
@@ -45,7 +46,7 @@ export default function FlowsTab({ model, onChange }) {
   return React.createElement(SplitPanel, {
     items: flows.map(f => ({ id: f.id, label: f.name, sublabel: f.units || '(no units)' })),
     selectedId, onSelect: setSelectedId,
-    onAdd: handleAdd, addLabel: '+ Add Flow',
+    onAdd: handleAdd, addLabel: `+ Add ${NODE_LABELS.flow.singular}`,
     onDelete: handleDelete,
   },
     selected && React.createElement('div', null,
@@ -54,7 +55,7 @@ export default function FlowsTab({ model, onChange }) {
         React.createElement('div', null,
           React.createElement('input', { type: 'text', value: selected.units || '', onChange: e => update(selected.id, { units: e.target.value }), style: inStyle }),
           !selected.units && React.createElement('p', { style: { margin: '4px 0 0', fontSize: t.fontSize.xs, color: d.warning } }, 'Units are required for dimensional analysis.'),
-          React.createElement('p', { style: { margin: '4px 0 0', fontSize: t.fontSize.xs, color: d.textMuted } }, 'e.g. "people/year" — stock units per time unit'),
+          React.createElement('p', { style: { margin: '4px 0 0', fontSize: t.fontSize.xs, color: d.textMuted } }, `e.g. "people/year" — ${NODE_LABELS.stock.singular.toLowerCase()} units per time unit`),
         ),
       ),
       React.createElement(EquationEditor, {
@@ -63,13 +64,13 @@ export default function FlowsTab({ model, onChange }) {
         variableNames: getVariableNames(model, 'flow'),
         placeholder: 'e.g. 0.1 * Population',
       }),
-      Field({ label: 'Source stock' },
+      Field({ label: `Source ${NODE_LABELS.stock.singular}` },
         React.createElement('select', { value: selected.sourceStockId || '', onChange: e => update(selected.id, { sourceStockId: e.target.value || null }), style: selectStyle },
           React.createElement('option', { value: '' }, 'Cloud ☁ (exogenous inflow)'),
           ...stocks.map(s => React.createElement('option', { key: s.id, value: s.id }, s.name)),
         ),
       ),
-      Field({ label: 'Destination stock' },
+      Field({ label: `Destination ${NODE_LABELS.stock.singular}` },
         React.createElement('select', { value: selected.destStockId || '', onChange: e => update(selected.id, { destStockId: e.target.value || null }), style: selectStyle },
           React.createElement('option', { value: '' }, 'Cloud ☁ (exogenous outflow)'),
           ...stocks.map(s => React.createElement('option', { key: s.id, value: s.id }, s.name)),
