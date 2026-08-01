@@ -16,59 +16,63 @@ import { evaluateEquation, getReferencedVariables, parseEquation, getDelayTimeCo
 import { createDelay } from './delays.js';
 import { interpolateTable } from './tableInterpolation.js';
 
-// ── Topological sort of auxiliaries ──────────────────────────────────────────
+// ── Topological sort of auxiliaries, flows, and table functions ─────────────
+// These three are the "computed fresh every step" variables — unlike
+// stocks (integrated state, already known before this pool runs) and
+// constants (fixed). Any of the three can reference either of the other
+// two (e.g. a flow referencing another flow's current value, or a bare
+// reference to a table function's auto-computed value — see
+// evaluateAuxsAndFlows below), so all three must be ordered together, not
+// auxiliaries alone.
 export function topologicalSort(auxiliaries, flows, constants, stocks = [], tableFunctions = []) {
-  // Build name→id map for all variables (stocks and table functions too —
-  // an auxiliary can reference them in its equation and still need correct
-  // dependency ordering relative to other auxiliaries)
+  // Build name→id map for all variables (stocks and constants too — any of
+  // the three pool members can reference them and still need correct
+  // dependency ordering relative to each other).
   const nameToId = {};
   for (const a of auxiliaries) nameToId[a.name] = a.id;
   for (const c of constants) nameToId[c.name] = c.id;
   for (const f of flows) nameToId[f.name] = f.id;
   for (const s of stocks) nameToId[s.name] = s.id;
   for (const t of tableFunctions) nameToId[t.name] = t.id;
+  const allNames = new Set(Object.keys(nameToId));
 
-  // Build dependency graph for auxiliaries only
-  const deps = {}; // auxId → Set of auxIds it depends on
-  const auxIds = new Set(auxiliaries.map(a => a.id));
+  const pool = [...auxiliaries, ...flows, ...tableFunctions];
+  const computeIds = new Set(pool.map(v => v.id));
+  const byId = {};
+  for (const v of pool) byId[v.id] = v;
 
-  for (const aux of auxiliaries) {
-    deps[aux.id] = new Set();
-    if (!aux.equation) continue;
-    const result = parseEquation(aux.equation, new Set(Object.keys(nameToId)));
+  // Build the dependency graph: auxiliaries/flows depend on whatever their
+  // equation references (within the pool); a table function depends on
+  // just its own input variable, if that's itself pool member (a stock or
+  // constant input needs no ordering — already available beforehand).
+  const deps = {}; // id → Set of ids it depends on
+  for (const id of computeIds) deps[id] = new Set();
+
+  for (const v of [...auxiliaries, ...flows]) {
+    if (!v.equation) continue;
+    const result = parseEquation(v.equation, allNames);
     if (!result.ok) continue;
     const refs = getReferencedVariables(result.ast);
     for (const ref of refs) {
       if (ref === 'TIME') continue;
       const refId = nameToId[ref];
-      if (refId && auxIds.has(refId) && refId !== aux.id) {
-        deps[aux.id].add(refId);
+      if (refId && computeIds.has(refId) && refId !== v.id) {
+        deps[v.id].add(refId);
       }
+    }
+  }
+  for (const tf of tableFunctions) {
+    if (tf.inputVariableId && computeIds.has(tf.inputVariableId)) {
+      deps[tf.id].add(tf.inputVariableId);
     }
   }
 
   // Kahn's algorithm
   const sorted = [];
-  const inDegree = {};
-  for (const id of auxIds) inDegree[id] = 0;
-  for (const [, depSet] of Object.entries(deps)) {
-    for (const dep of depSet) {
-      inDegree[dep] = (inDegree[dep] ?? 0); // dep is a prereq, not counted here
-    }
-  }
-  // Count how many others depend on each node
-  const reverseCount = {};
-  for (const id of auxIds) reverseCount[id] = 0;
-  for (const [id, depSet] of Object.entries(deps)) {
-    for (const dep of depSet) reverseCount[dep] = (reverseCount[dep] ?? 0) + 1;
-  }
-
-  // Simple Kahn's: inDegree = number of deps this node has
   const degree = {};
-  for (const id of auxIds) degree[id] = deps[id].size;
-
+  for (const id of computeIds) degree[id] = deps[id].size;
   const queue = [];
-  for (const id of auxIds) { if (degree[id] === 0) queue.push(id); }
+  for (const id of computeIds) { if (degree[id] === 0) queue.push(id); }
 
   while (queue.length > 0) {
     const id = queue.shift();
@@ -82,14 +86,14 @@ export function topologicalSort(auxiliaries, flows, constants, stocks = [], tabl
     }
   }
 
-  if (sorted.length !== auxIds.size) {
+  if (sorted.length !== computeIds.size) {
     // Cycle detected — find the members
-    const remaining = [...auxIds].filter(id => !sorted.includes(id));
-    const names = remaining.map(id => auxiliaries.find(a => a.id === id)?.name ?? id);
-    throw new Error(`Circular dependency detected among auxiliaries: ${names.join(', ')}`);
+    const remaining = [...computeIds].filter(id => !sorted.includes(id));
+    const names = remaining.map(id => byId[id]?.name ?? id);
+    throw new Error(`Circular dependency detected among auxiliaries, flows, or table functions: ${names.join(', ')}`);
   }
 
-  return sorted; // ordered list of auxiliary IDs
+  return sorted; // ordered list of auxiliary/flow/table-function IDs
 }
 
 // ── Main integration entry point ──────────────────────────────────────────────
@@ -169,15 +173,19 @@ export function runModel(model, config) {
   const tableByName = {};
   for (const tf of tableFunctions) { tableMap[tf.id] = tf; tableByName[tf.name] = tf; }
 
-  // ── Topological sort of auxiliaries ─────────────────────────────────────────
-  let auxOrder = [];
+  // ── Topological order for auxiliaries, flows, and table functions ──────────
+  // Computed once (the model's structure is fixed for the whole run), then
+  // reused for every step/RK4 sub-step in evaluateAuxsAndFlows below.
+  let computeOrder = [];
   try {
-    auxOrder = topologicalSort(auxiliaries, flows, constants, stocks, tableFunctions);
+    computeOrder = topologicalSort(auxiliaries, flows, constants, stocks, tableFunctions);
   } catch (e) {
     throw e; // cycle detected — propagate
   }
-  const auxById = {};
-  for (const a of auxiliaries) auxById[a.id] = a;
+  const computeById = {};
+  for (const a of auxiliaries) computeById[a.id] = { kind: 'aux', ref: a, ast: auxASTs[a.id] };
+  for (const f of flows) computeById[f.id] = { kind: 'flow', ref: f, ast: flowASTs[f.id] };
+  for (const tf of tableFunctions) computeById[tf.id] = { kind: 'tableFunction', ref: tf };
 
   // ── PRNG ─────────────────────────────────────────────────────────────────────
   let rng = null;
@@ -273,78 +281,65 @@ export function runModel(model, config) {
   const timeAxis = [];
   const warnings = [];
 
-  // ── Helper: evaluate auxiliaries and flows, return all values ─────────────────
+  // ── Helper: evaluate auxiliaries, flows, and table functions, return all
+  // values ────────────────────────────────────────────────────────────────────
+  // One unified pass over computeOrder (auxiliaries/flows/table functions,
+  // dependency-ordered — see topologicalSort) rather than three separate
+  // passes in a fixed aux→tableFunctions→flows order. That fixed order used
+  // to mean a flow could never reference another flow (flows were evaluated
+  // in raw declaration order, not by dependency) and an auxiliary could
+  // never bare-reference a table function (table functions ran after all
+  // auxiliaries) — both now just work, regardless of declaration order,
+  // because computeOrder reflects the real dependency graph.
   function evaluateAuxsAndFlows(stockVals, t) {
     const scope = buildScope(stockVals, t);
     const arraysSnapshot = { ...constArrayValues };
     for (const s of stocks) if (s.subscript) arraysSnapshot[s.name] = stockVals[s.id] || {};
     scope.__arrays = arraysSnapshot;
     let delayIdx = 0;
-
-    // Evaluate auxiliaries in topological order
-    for (const auxId of auxOrder) {
-      const aux = auxById[auxId];
-      if (!aux) continue;
-      if (!aux.subscript) {
-        const result = evaluateEquation(auxASTs[auxId], scope, rng);
-        if (result && typeof result === 'object' && result.__delayRef) {
-          const key = `aux_${auxId}_${delayIdx++}`;
-          scope[aux.name] = getOrCreateDelay(key, result.fnName, result.args[0] ?? 0, result.args[1] ?? 1);
-        } else {
-          scope[aux.name] = typeof result === 'number' ? result : 0;
-        }
-      } else {
-        const values = {};
-        for (const element of elementsOf(aux.subscript)) {
-          const elementScope = buildElementScope(scope, arraysSnapshot, aux.subscript, element);
-          const result = evaluateEquation(auxASTs[auxId], elementScope, rng);
-          if (result && typeof result === 'object' && result.__delayRef) {
-            const key = `aux_${auxId}_${element}_${delayIdx++}`;
-            values[element] = getOrCreateDelay(key, result.fnName, result.args[0] ?? 0, result.args[1] ?? 1);
-          } else {
-            values[element] = typeof result === 'number' ? result : 0;
-          }
-        }
-        arraysSnapshot[aux.name] = values;
-      }
-    }
-
-    // Table functions (scalar-only in this MVP — see ADR-004)
-    for (const tf of tableFunctions) {
-      const inputVarId = tf.inputVariableId;
-      const inputVar = variableById[inputVarId];
-      if (inputVar) {
-        const inputVal = scope[inputVar.name] ?? 0;
-        scope[tf.name] = interpolateTable(tf, inputVal);
-      }
-    }
-
-    // Evaluate flows
     const flowValues = {};
-    for (const f of flows) {
-      if (!f.subscript) {
-        const result = evaluateEquation(flowASTs[f.id], scope, rng);
+
+    for (const id of computeOrder) {
+      const entry = computeById[id];
+      if (!entry) continue;
+      const { kind, ref, ast } = entry;
+
+      if (kind === 'tableFunction') {
+        // Table functions (scalar-only in this MVP — see ADR-004): no
+        // equation of their own, just an interpolation of their configured
+        // input variable's current value.
+        const inputVar = variableById[ref.inputVariableId];
+        scope[ref.name] = inputVar ? interpolateTable(ref, scope[inputVar.name] ?? 0) : 0;
+        continue;
+      }
+
+      // aux or flow — same evaluation shape either way; flows additionally
+      // record their value into flowValues (computeNetRates needs it).
+      if (!ref.subscript) {
+        const result = evaluateEquation(ast, scope, rng);
+        let value;
         if (result && typeof result === 'object' && result.__delayRef) {
-          const key = `flow_${f.id}_${delayIdx++}`;
-          flowValues[f.id] = getOrCreateDelay(key, result.fnName, result.args[0] ?? 0, result.args[1] ?? 1);
+          const key = `${kind}_${id}_${delayIdx++}`;
+          value = getOrCreateDelay(key, result.fnName, result.args[0] ?? 0, result.args[1] ?? 1);
         } else {
-          flowValues[f.id] = typeof result === 'number' ? result : 0;
+          value = typeof result === 'number' ? result : 0;
         }
-        scope[f.name] = flowValues[f.id];
+        scope[ref.name] = value;
+        if (kind === 'flow') flowValues[id] = value;
       } else {
         const values = {};
-        for (const element of elementsOf(f.subscript)) {
-          const elementScope = buildElementScope(scope, arraysSnapshot, f.subscript, element);
-          const result = evaluateEquation(flowASTs[f.id], elementScope, rng);
+        for (const element of elementsOf(ref.subscript)) {
+          const elementScope = buildElementScope(scope, arraysSnapshot, ref.subscript, element);
+          const result = evaluateEquation(ast, elementScope, rng);
           if (result && typeof result === 'object' && result.__delayRef) {
-            const key = `flow_${f.id}_${element}_${delayIdx++}`;
+            const key = `${kind}_${id}_${element}_${delayIdx++}`;
             values[element] = getOrCreateDelay(key, result.fnName, result.args[0] ?? 0, result.args[1] ?? 1);
           } else {
             values[element] = typeof result === 'number' ? result : 0;
           }
         }
-        flowValues[f.id] = values;
-        arraysSnapshot[f.name] = values;
+        arraysSnapshot[ref.name] = values;
+        if (kind === 'flow') flowValues[id] = values;
       }
     }
 

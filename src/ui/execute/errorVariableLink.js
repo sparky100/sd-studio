@@ -30,9 +30,10 @@ const PATTERNS = [
 // element of subscript range...". Grabbing the first quoted substring
 // covers every message shape in validator.js that names one; messages that
 // don't name a single variable at all (e.g. "Circular dependency among
-// auxiliaries: a, b, c", "Experiment: DT must be positive.") simply have no
-// quoted substring, so no candidate name is produced -- same real-variable
-// cross-check below then makes this safe either way.
+// auxiliaries, flows, or table functions: a, b, c", "Experiment: DT must be
+// positive.") simply have no quoted substring, so no candidate name is
+// produced -- same real-variable cross-check below then makes this safe
+// either way.
 const VALIDATION_MESSAGE_RE = /'([^']+)'/;
 
 const LIST_KEY = { stock: 'stocks', flow: 'flows', auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions' };
