@@ -3,6 +3,7 @@ import { useMediaQuery } from './shared/useMediaQuery.js';
 import { getModel, updateModel } from '../db/models.js';
 import { validateModel } from '../engine/validator.js';
 import { modelJsonToXmile } from '../engine/xmile.js';
+import { findValidationMessageVariable } from './execute/errorVariableLink.js';
 import FormsEditor from './editors/FormsEditor.jsx';
 import VisualDesigner from './visual-designer/VisualDesigner.jsx';
 import AIDesigner from './ai-designer/AIDesigner.jsx';
@@ -11,6 +12,7 @@ import ExecuteShell from './execute/ExecuteShell.jsx';
 import HistoryPanel from './execute/HistoryPanel.jsx';
 import VersionHistoryPanel from './shared/VersionHistoryPanel.jsx';
 import CollaboratorsPanel from './shared/CollaboratorsPanel.jsx';
+import ValidationPanel from './shared/ValidationPanel.jsx';
 import { useModelHistory } from './shared/useModelHistory.js';
 import TopBarActions from './shared/TopBarActions.jsx';
 import t from './shared/tokens.js';
@@ -156,7 +158,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
     }
   }
 
-  const { errors: validationErrors } = model ? validateModel(model) : { errors: [] };
+  const { errors: validationErrors, warnings: validationWarnings } = model ? validateModel(model) : { errors: [], warnings: [] };
 
   if (loading) return React.createElement('div', {
     style: { display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100dvh', color: d.textMuted, fontFamily: t.fontFamily, background: d.bg },
@@ -305,6 +307,21 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
               style: { padding: '7px 14px', minHeight: '36px', background: isDirty ? d.accent : 'transparent', color: isDirty ? d.accentText : d.textMuted, border: `1px solid ${isDirty ? d.accent : d.border}`, borderRadius: t.radius.md, cursor: isDirty ? 'pointer' : 'default', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, whiteSpace: 'nowrap' },
             }, saving ? 'Saving…' : 'Save'),
           ),
+    ),
+
+    // ── Validation banner — visible on every tab, not just Define, so a
+    // model with broken equations/references is never silently opened
+    // without the user seeing why it can't run. Superseded FormsEditor's
+    // own copy of this same banner (removed there to avoid showing it
+    // twice on the Define sub-tab). ─────────────────────────────────────
+    (validationErrors.length > 0 || validationWarnings.length > 0) && React.createElement('div', {
+      style: { padding: `${t.space.xs} ${t.space.lg}`, flexShrink: 0 },
+    },
+      React.createElement(ValidationPanel, {
+        errors: validationErrors, warnings: validationWarnings,
+        getItemLink: msg => findValidationMessageVariable(model, msg)?.id ?? null,
+        onGoTo: handleFocusVariable,
+      }),
     ),
 
     // ── Row 3: pill-style view tabs ──────────────────────────────────────

@@ -5,8 +5,6 @@ import TableCurveEditor from './TableCurveEditor.jsx';
 import { getVariableNames } from './variableNames.js';
 import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
 import { renameVariableEverywhere, findVariableReferences } from '../../engine/variableUsage.js';
-import { validateModel } from '../../engine/validator.js';
-import ValidationPanel from '../shared/ValidationPanel.jsx';
 import BlockedDeleteDialog from '../shared/BlockedDeleteDialog.jsx';
 import SubscriptSelector from './SubscriptSelector.jsx';
 import SectorSelector from './SectorSelector.jsx';
@@ -61,7 +59,6 @@ function itemSummary(item, key) {
 
 export default function FormsEditor({ model, onChange, focusTableFunctionId, onClearFocus }) {
   const { C: d } = useTheme();
-  const { errors, warnings } = validateModel(model);
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState(focusTableFunctionId ? 'tableFunctions' : 'stocks');
   const [expandedIds, setExpandedIds] = useState(new Set());
@@ -544,10 +541,8 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
       }, tab.label)),
     ),
 
-    // Validation banner
-    (errors.length > 0 || warnings.length > 0) && React.createElement('div', { style: { padding: `${t.space.xs} ${t.space.lg}`, flexShrink: 0 } },
-      React.createElement(ValidationPanel, { errors, warnings }),
-    ),
+    // Validation banner now lives at the ModelDetail level, visible on
+    // every tab (not just Define) — see ModelDetail.jsx.
 
     // Content (centred) — includes section header, filter, and cards
     React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } },

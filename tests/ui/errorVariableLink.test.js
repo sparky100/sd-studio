@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { findErrorVariable } from '../../src/ui/execute/errorVariableLink.js';
+import { findErrorVariable, findValidationMessageVariable } from '../../src/ui/execute/errorVariableLink.js';
 
 const model = {
   stocks: [{ id: 's1', name: 'deferred_backlog' }],
@@ -49,5 +49,42 @@ describe('findErrorVariable', () => {
     expect(findErrorVariable(null, "Variable 'disposal' not found in scope")).toBeNull();
     expect(findErrorVariable(model, null)).toBeNull();
     expect(findErrorVariable(model, undefined)).toBeNull();
+  });
+});
+
+describe('findValidationMessageVariable', () => {
+  test('links a "<Label> \'name\': ..." message to the named variable', () => {
+    expect(findValidationMessageVariable(model, "Flow 'disposal': equation parse error — Unknown variable 'x'"))
+      .toEqual({ id: 'f1', kind: 'flow', name: 'disposal' });
+  });
+
+  test('links a missing-equation message', () => {
+    expect(findValidationMessageVariable(model, "Amount 'deferred_backlog': missing initial equation."))
+      .toEqual({ id: 's1', kind: 'stock', name: 'deferred_backlog' });
+  });
+
+  test('links a leading-quote-only message (no label prefix)', () => {
+    expect(findValidationMessageVariable(model, "'disposal': 'x[Bad]' — 'Bad' is not an element of subscript range 'Region'."))
+      .toEqual({ id: 'f1', kind: 'flow', name: 'disposal' });
+  });
+
+  test('a table-function message links to the table function', () => {
+    expect(findValidationMessageVariable(model, "Table function 'lookup_curve': input variable 'x' is subscripted — table functions do not yet support subscripted inputs."))
+      .toEqual({ id: 'tf1', kind: 'tableFunction', name: 'lookup_curve' });
+  });
+
+  test('a message naming no real variable does not link', () => {
+    expect(findValidationMessageVariable(model, "Unexpected operator 'xyz'")).toBeNull();
+  });
+
+  test('a message with no quoted name at all does not link', () => {
+    expect(findValidationMessageVariable(model, 'Experiment: DT must be positive.')).toBeNull();
+    expect(findValidationMessageVariable(model, 'Circular dependency among auxiliaries: a, b, c')).toBeNull();
+  });
+
+  test('null/undefined model or message does not throw', () => {
+    expect(findValidationMessageVariable(null, "Flow 'disposal': missing equation.")).toBeNull();
+    expect(findValidationMessageVariable(model, null)).toBeNull();
+    expect(findValidationMessageVariable(model, undefined)).toBeNull();
   });
 });
