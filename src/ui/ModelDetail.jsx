@@ -3,6 +3,7 @@ import { useMediaQuery } from './shared/useMediaQuery.js';
 import { getModel, updateModel } from '../db/models.js';
 import { validateModel } from '../engine/validator.js';
 import { modelJsonToXmile } from '../engine/xmile.js';
+import { findValidationMessageVariable } from './execute/errorVariableLink.js';
 import FormsEditor from './editors/FormsEditor.jsx';
 import VisualDesigner from './visual-designer/VisualDesigner.jsx';
 import AIDesigner from './ai-designer/AIDesigner.jsx';
@@ -11,6 +12,7 @@ import ExecuteShell from './execute/ExecuteShell.jsx';
 import HistoryPanel from './execute/HistoryPanel.jsx';
 import VersionHistoryPanel from './shared/VersionHistoryPanel.jsx';
 import CollaboratorsPanel from './shared/CollaboratorsPanel.jsx';
+import ValidationPanel from './shared/ValidationPanel.jsx';
 import { useModelHistory } from './shared/useModelHistory.js';
 import TopBarActions from './shared/TopBarActions.jsx';
 import t from './shared/tokens.js';
@@ -52,6 +54,12 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
   const [activeView, setActiveView] = useState('model');
   const [authoringMode, setAuthoringMode] = useState(initialAuthoringMode || 'visual');
   const [focusTableFunctionId, setFocusTableFunctionId] = useState(null);
+  // Set when a simulation error names a variable (ExecutePanel's error
+  // banner "Go to <kind> ..." link) -- switches to Draw and tells
+  // VisualDesigner which node to select/focus. Same one-shot "focus prop +
+  // onClear" shape as focusTableFunctionId above, just jumping to Draw
+  // instead of Define.
+  const [focusVariableId, setFocusVariableId] = useState(null);
   const [loading, setLoading]       = useState(true);
   const [loadError, setLoadError]   = useState(null);
   const [saving, setSaving]         = useState(false);
@@ -111,6 +119,14 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
     historyHook.pushChange(updated);
   }
 
+  // "Go to <kind> ..." link in ExecutePanel's error banner — jump to Draw
+  // and tell VisualDesigner which node to select/focus.
+  function handleFocusVariable(variableId) {
+    setFocusVariableId(variableId);
+    setAuthoringMode('visual');
+    setActiveView('model');
+  }
+
   async function handleSave() {
     if (!isDirty || !model || model.is_locked) return;
     setSaving(true);
@@ -142,7 +158,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
     }
   }
 
-  const { errors: validationErrors } = model ? validateModel(model) : { errors: [] };
+  const { errors: validationErrors, warnings: validationWarnings } = model ? validateModel(model) : { errors: [], warnings: [] };
 
   if (loading) return React.createElement('div', {
     style: { display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100dvh', color: d.textMuted, fontFamily: t.fontFamily, background: d.bg },
@@ -236,32 +252,38 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
 
       isDirty && React.createElement('span', { title: 'Unsaved changes', style: { width: '7px', height: '7px', borderRadius: '50%', background: d.warning, flexShrink: 0 } }),
 
+      // Mobile: Save is the one action people reach for constantly (every
+      // edit dirties the model) and used to be buried a tap deep inside the
+      // ⋮ menu alongside Undo/Redo/Export XMILE — pull it out as its own
+      // always-visible button, matching desktop's layout below, and leave
+      // only the less-frequent actions in the overflow menu.
       isMobile
-        ? React.createElement('div', { style: { position: 'relative', flexShrink: 0 } },
+        ? React.createElement(React.Fragment, null,
             React.createElement('button', {
-              onClick: () => setActionMenu(m => !m),
-              style: { padding: '7px 10px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer', color: d.textMuted, fontSize: '16px' },
-            }, '⋮'),
-            actionMenu && React.createElement('div', { style: { position: 'absolute', top: '100%', right: 0, zIndex: 20, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, boxShadow: t.shadow.lg, padding: t.space.xs, minWidth: '150px' } },
-              activeView === 'model' && React.createElement('div', { style: { display: 'flex', gap: '2px', marginBottom: t.space.xs, justifyContent: 'center' } },
+              onClick: handleSave, disabled: !isDirty || saving,
+              style: { padding: '7px 12px', minHeight: '36px', background: isDirty ? d.accent : 'transparent', color: isDirty ? d.accentText : d.textMuted, border: `1px solid ${isDirty ? d.accent : d.border}`, borderRadius: t.radius.md, cursor: isDirty ? 'pointer' : 'default', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, whiteSpace: 'nowrap', flexShrink: 0 },
+            }, saving ? 'Saving…' : 'Save'),
+            React.createElement('div', { style: { position: 'relative', flexShrink: 0 } },
+              React.createElement('button', {
+                onClick: () => setActionMenu(m => !m),
+                style: { padding: '7px 10px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer', color: d.textMuted, fontSize: '16px' },
+              }, '⋮'),
+              actionMenu && React.createElement('div', { style: { position: 'absolute', top: '100%', right: 0, zIndex: 20, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, boxShadow: t.shadow.lg, padding: t.space.xs, minWidth: '150px' } },
+                activeView === 'model' && React.createElement('div', { style: { display: 'flex', gap: '2px', marginBottom: t.space.xs, justifyContent: 'center' } },
+                  React.createElement('button', {
+                    onClick: () => { historyHook.undo(); setActionMenu(false); }, disabled: !historyHook.canUndo,
+                    style: { padding: '6px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, cursor: historyHook.canUndo ? 'pointer' : 'default', opacity: historyHook.canUndo ? 1 : 0.3, fontSize: '13px', color: d.textMuted, background: 'none' },
+                  }, '↩ Undo'),
+                  React.createElement('button', {
+                    onClick: () => { historyHook.redo(); setActionMenu(false); }, disabled: !historyHook.canRedo,
+                    style: { padding: '6px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, cursor: historyHook.canRedo ? 'pointer' : 'default', opacity: historyHook.canRedo ? 1 : 0.3, fontSize: '13px', color: d.textMuted, background: 'none' },
+                  }, '↪ Redo'),
+                ),
                 React.createElement('button', {
-                  onClick: () => { historyHook.undo(); setActionMenu(false); }, disabled: !historyHook.canUndo,
-                  style: { padding: '6px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, cursor: historyHook.canUndo ? 'pointer' : 'default', opacity: historyHook.canUndo ? 1 : 0.3, fontSize: '13px', color: d.textMuted, background: 'none' },
-                }, '↩ Undo'),
-                React.createElement('button', {
-                  onClick: () => { historyHook.redo(); setActionMenu(false); }, disabled: !historyHook.canRedo,
-                  style: { padding: '6px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, cursor: historyHook.canRedo ? 'pointer' : 'default', opacity: historyHook.canRedo ? 1 : 0.3, fontSize: '13px', color: d.textMuted, background: 'none' },
-                }, '↪ Redo'),
+                  onClick: () => { handleExportXmile(); setActionMenu(false); },
+                  style: { display: 'block', width: '100%', padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text, textAlign: 'left' },
+                }, 'Export XMILE'),
               ),
-              React.createElement('button', {
-                onClick: () => { handleExportXmile(); setActionMenu(false); },
-                style: { display: 'block', width: '100%', padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text, textAlign: 'left' },
-              }, 'Export XMILE'),
-              React.createElement('button', {
-                onClick: () => { handleSave(); setActionMenu(false); },
-                disabled: !isDirty || saving,
-                style: { display: 'block', width: '100%', padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: isDirty ? d.accent + '18' : 'none', cursor: isDirty ? 'pointer' : 'default', fontSize: t.fontSize.xs, color: isDirty ? d.accent : d.textMuted, textAlign: 'left' },
-              }, saving ? 'Saving…' : 'Save'),
             ),
           )
         : React.createElement('div', { style: { display: 'flex', gap: t.space.sm, alignItems: 'center', marginLeft: 'auto', flexShrink: 0 } },
@@ -285,6 +307,21 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
               style: { padding: '7px 14px', minHeight: '36px', background: isDirty ? d.accent : 'transparent', color: isDirty ? d.accentText : d.textMuted, border: `1px solid ${isDirty ? d.accent : d.border}`, borderRadius: t.radius.md, cursor: isDirty ? 'pointer' : 'default', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, whiteSpace: 'nowrap' },
             }, saving ? 'Saving…' : 'Save'),
           ),
+    ),
+
+    // ── Validation banner — visible on every tab, not just Define, so a
+    // model with broken equations/references is never silently opened
+    // without the user seeing why it can't run. Superseded FormsEditor's
+    // own copy of this same banner (removed there to avoid showing it
+    // twice on the Define sub-tab). ─────────────────────────────────────
+    (validationErrors.length > 0 || validationWarnings.length > 0) && React.createElement('div', {
+      style: { padding: `${t.space.xs} ${t.space.lg}`, flexShrink: 0 },
+    },
+      React.createElement(ValidationPanel, {
+        errors: validationErrors, warnings: validationWarnings,
+        getItemLink: msg => findValidationMessageVariable(model, msg)?.id ?? null,
+        onGoTo: handleFocusVariable,
+      }),
     ),
 
     // ── Row 3: pill-style view tabs ──────────────────────────────────────
@@ -327,6 +364,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
           model, onChange: handleModelChange,
           historyRestoreToken: historyHook.restoreToken,
           onSwitchToForms: (id) => { setFocusTableFunctionId(id); setAuthoringMode('forms'); },
+          focusVariableId, onClearFocusVariable: () => setFocusVariableId(null),
         }),
       ),
       activeView === 'model' && authoringMode === 'ai'     && React.createElement(AIDesigner, { model, onChange: handleModelChange, userId }),
@@ -334,6 +372,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
       activeView === 'execute' && React.createElement(ExecuteShell, {
         model, modelId, validationErrors, userId, onChange: handleModelChange,
         simulationResult, onResult: setSimulationResult,
+        onFocusVariable: handleFocusVariable,
       }),
       activeView === 'history' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '900px' } }, React.createElement(HistoryPanel, { modelId, model }))),
       activeView === 'access' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(CollaboratorsPanel, { modelId, userId, inline: true }))),

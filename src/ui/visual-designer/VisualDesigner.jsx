@@ -11,6 +11,7 @@ import CausalLinkEdge from './edges/CausalLinkEdge.jsx';
 import PipeFlowEdge from './edges/PipeFlowEdge.jsx';
 import { PIPE_STROKE_COLOR } from './edges/pipeStyle.js';
 import CausalLinkEditPopover from './edges/CausalLinkEditPopover.jsx';
+import BlockedDeleteDialog from '../shared/BlockedDeleteDialog.jsx';
 import InspectorPanel from './InspectorPanel.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import VariableExplorer from './VariableExplorer.jsx';
@@ -26,6 +27,7 @@ import { computeAlignmentGuides } from './alignmentGuides.js';
 import { detectLoops } from '../../engine/loops.js';
 import { detectArchetypeHints } from '../../engine/archetypes.js';
 import { computeAutoLayout } from './autoLayout.js';
+import { findVariableReferences, renameVariableEverywhere } from '../../engine/variableUsage.js';
 import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable, buildInstancesByVariableId, resolveNearestInstancePair } from './ghosts.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -286,7 +288,7 @@ function CollapseToggle({ open, onClick, label, icon }) {
   );
 }
 
-export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null }) {
+export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
   const patterns = patternItems(d);
@@ -304,6 +306,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const [paneMenu, setPaneMenu] = useState(null); // { x, y, flowPos }
   const [nodeMenu, setNodeMenu] = useState(null); // { x, y, nodeId, nodeType }
   const [edgeMenu, setEdgeMenu] = useState(null); // { x, y, edgeId } — causal-link edit popover
+  const [blockedDelete, setBlockedDelete] = useState(null); // [{ id, kind, name, refs }] | null — see onNodesDelete/onBeforeDelete
   // Multi-selection (Shift-drag box or Ctrl/Cmd-click, both built into React
   // Flow) — only ids are kept here; the live node objects (position,
   // measured size) are re-derived from `nodes` every render below, so the
@@ -509,6 +512,25 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     return null;
   }
 
+  // Jump-to-variable from outside this component -- currently only
+  // ExecutePanel's error-banner "Go to <kind> ..." link (see
+  // ModelDetail.jsx's handleFocusVariable), which passes a real variable id
+  // (never a ghost). Selects it (opens the Inspector) and reuses the
+  // existing node-context-menu "Focus" mode (focusNodeId, above) to dim
+  // everything except it and its direct neighbors, so the impacted item is
+  // easy to spot on a busy canvas. Same one-shot "prop + immediate clear"
+  // shape as FormsEditor's focusTableFunctionId.
+  useEffect(() => {
+    if (!focusVariableId) return;
+    const kind = getNodeType(focusVariableId);
+    if (kind) {
+      setSelectedId(focusVariableId);
+      setSelectedType(kind);
+      setFocusNodeId(focusVariableId);
+    }
+    onClearFocusVariable?.();
+  }, [focusVariableId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const onNodeClick    = useCallback((_, node) => { setSelectedId(resolveVariableId(node.id, model)); setSelectedType(getNodeType(node.id)); }, [model]);
   const onPaneClick    = useCallback(() => { deselect(); setPaneMenu(null); setNodeMenu(null); setEdgeMenu(null); setSelectedNodeIds(new Set()); }, []);
   const onSelectionChange = useCallback(({ nodes: selNodes }) => {
@@ -548,9 +570,48 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     }
   }, [nodes, rfInstance, setNodes]);
 
+  // Every delete entry point in this file (Inspector's Delete button, the
+  // node context-menu's Delete item, SelectionToolbar's bulk delete, and
+  // React Flow's own keyboard-delete pipeline via onBeforeDelete below) ends
+  // up calling onNodesDelete -- this is the single choke point where "is
+  // this variable still referenced elsewhere" gets checked, so it only
+  // needs to live once. A ghost placement never blocks: deleting one only
+  // removes that placement, never the underlying variable or anything that
+  // references it (see resolveNodesDelete).
+  function blockedReferencesFor(ids) {
+    const blocked = [];
+    for (const id of ids) {
+      if (isGhostNodeId(id)) continue;
+      const kind = getNodeType(id);
+      if (!kind || kind === 'annotation') continue;
+      const item = (model[LIST_KEY[kind]] || []).find(v => v.id === id);
+      if (!item) continue;
+      const refs = findVariableReferences(model, id);
+      if (refs.length > 0) blocked.push({ id, kind, name: item.name, refs });
+    }
+    return blocked;
+  }
+
   const onNodesDelete = useCallback((del) => {
-    onChange(resolveNodesDelete(model, del.map(n => n.id)));
+    const ids = del.map(n => n.id);
+    const blocked = blockedReferencesFor(ids);
+    if (blocked.length > 0) { setBlockedDelete(blocked); return; }
+    onChange(resolveNodesDelete(model, ids));
   }, [model, onChange]);
+
+  // Prevents React Flow's own keyboard-delete pipeline (Backspace/Delete on
+  // a selected node) from removing it from local canvas state before
+  // onNodesDelete above even runs -- without this, a blocked node would
+  // visually vanish (React Flow's default onNodesChange reducer already
+  // removed it) even though onNodesDelete refused to touch the model, until
+  // some unrelated change happened to resync the canvas. The other three
+  // delete entry points call onNodesDelete directly, never through this
+  // pipeline, so they're already fully covered by the check above alone.
+  const onBeforeDelete = useCallback(async ({ nodes: delNodes }) => {
+    const blocked = blockedReferencesFor(delNodes.map(n => n.id));
+    if (blocked.length > 0) { setBlockedDelete(blocked); return false; }
+    return true;
+  }, [model]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onConnect = useCallback(({ source, target }) => {
     // A ghost's handle represents its underlying variable — resolve BEFORE
@@ -677,10 +738,15 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     setTimeout(() => { setSelectedId(newId); setSelectedType(kind); }, 50);
   }
 
+  // Equations reference other variables by NAME, not id (see equations.js),
+  // so a bare `{ ...x, name: newName }` patch here would silently orphan
+  // every equation that referenced the old name. renameVariableEverywhere
+  // (engine/variableUsage.js) rewrites those too -- annotations have no
+  // `kind`/listKey (they're not variables at all) and fall through as a
+  // no-op here, same as before.
   function renameNode(id, kind, newName) {
-    const listKey = LIST_KEY[kind];
-    if (!listKey) return;
-    onChange({ ...model, [listKey]: (model[listKey] || []).map(x => x.id === id ? { ...x, name: newName } : x) });
+    if (kind === 'annotation' || !LIST_KEY[kind]) return;
+    onChange(renameVariableEverywhere(model, id, newName));
   }
 
   // ── Multi-selection bulk actions ────────────────────────────────────────
@@ -916,6 +982,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           nodeTypes={NODE_TYPES} edgeTypes={EDGE_TYPES}
           onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect}
           onNodeClick={onNodeClick} onPaneClick={onPaneClick} onNodeDrag={onNodeDrag} onNodeDragStop={onNodeDragStop} onNodesDelete={onNodesDelete}
+          onBeforeDelete={onBeforeDelete}
           onSelectionChange={onSelectionChange}
           onInit={setRfInstance}
           onPaneContextMenu={onPaneContextMenu} onNodeContextMenu={onNodeContextMenu}
@@ -1017,6 +1084,17 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             />
           );
         })()}
+
+        {!readOnly && blockedDelete && (
+          <BlockedDeleteDialog
+            items={blockedDelete}
+            onClose={() => setBlockedDelete(null)}
+            onGoTo={id => {
+              const kind = getNodeType(id);
+              if (kind) { setSelectedId(id); setSelectedType(kind); setFocusNodeId(id); }
+            }}
+          />
+        )}
 
         {/* Inspector collapse/expand tab — hidden in read-only mode, aligned to top-right */}
         {!readOnly && !isMobile && (

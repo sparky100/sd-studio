@@ -4,8 +4,8 @@ import TableCurveEditor from './TableCurveEditor.jsx';
 
 import { getVariableNames } from './variableNames.js';
 import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
-import { validateModel } from '../../engine/validator.js';
-import ValidationPanel from '../shared/ValidationPanel.jsx';
+import { renameVariableEverywhere, findVariableReferences } from '../../engine/variableUsage.js';
+import BlockedDeleteDialog from '../shared/BlockedDeleteDialog.jsx';
 import SubscriptSelector from './SubscriptSelector.jsx';
 import SectorSelector from './SectorSelector.jsx';
 import t from '../shared/tokens.js';
@@ -38,6 +38,13 @@ const LIST_KEY = {
   subscripts: 'subscriptRanges', sectors: 'sectors',
 };
 
+// Tabs whose items are real model variables (as opposed to subscript
+// ranges/sectors, which also have a `.name` field but aren't scanned by
+// variableUsage.js) — renaming one of these needs renameVariableEverywhere
+// below, not a bare patch merge, or every equation referencing the old name
+// silently orphans.
+const VARIABLE_TABS = new Set(['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions']);
+
 const SWATCHES = ['#3498DB', '#1ABC9C', '#E74C3C', '#F39C12', '#9B59B6', '#2ECC71', '#E67E22', '#EC407A'];
 
 function itemSummary(item, key) {
@@ -52,7 +59,6 @@ function itemSummary(item, key) {
 
 export default function FormsEditor({ model, onChange, focusTableFunctionId, onClearFocus }) {
   const { C: d } = useTheme();
-  const { errors, warnings } = validateModel(model);
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState(focusTableFunctionId ? 'tableFunctions' : 'stocks');
   const [expandedIds, setExpandedIds] = useState(new Set());
@@ -62,6 +68,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
   const [elementsText, setElementsText] = useState('');
   const pendingFocus = useRef(focusTableFunctionId);
   const cardRefs = useRef({});
+  const [blockedDelete, setBlockedDelete] = useState(null); // [{ id, kind, name, refs }] | null
 
   // Sync elementsText when viewing a subscript range (must come after `items` declaration — see line ~140)
   useEffect(() => {
@@ -124,10 +131,40 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
   }
 
   function handleDelete(key, id) {
+    if (VARIABLE_TABS.has(key)) {
+      const refs = findVariableReferences(model, id);
+      if (refs.length > 0) {
+        const item = (model[LIST_KEY[key]] || []).find(v => v.id === id);
+        setBlockedDelete([{ id, kind: TAB_KIND[key], name: item?.name || '', refs }]);
+        return;
+      }
+    }
     onChange({ ...model, [LIST_KEY[key]]: (model[LIST_KEY[key]] || []).filter(v => v.id !== id) });
   }
 
+  // BlockedDeleteDialog's onGoTo(id) — jump to a referencing variable's own
+  // card: switch to its tab, expand it, and scroll it into view. Mirrors
+  // the focusTableFunctionId effect above, just triggered from the dialog
+  // instead of a parent prop. Only equation/table-function-input references
+  // are clickable in the dialog (see BlockedDeleteDialog), so `id` is
+  // always a real variable id here, never a causal link/reference mode/
+  // goal's own id.
+  function goToVariable(id) {
+    for (const tabKey of VARIABLE_TABS) {
+      if ((model[LIST_KEY[tabKey]] || []).some(v => v.id === id)) {
+        setActiveTab(tabKey);
+        setExpandedIds(prev => new Set([...prev, id]));
+        requestAnimationFrame(() => cardRefs.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+        return;
+      }
+    }
+  }
+
   function handleUpdate(key, id, patch) {
+    if (patch.name !== undefined && VARIABLE_TABS.has(key)) {
+      onChange(renameVariableEverywhere(model, id, patch.name));
+      return;
+    }
     let newModel = { ...model, [LIST_KEY[key]]: (model[LIST_KEY[key]] || []).map(v => v.id === id ? { ...v, ...patch } : v) };
     const eqText = patch.equation !== undefined ? patch.equation : patch.initialEquation;
     if (eqText !== undefined) {
@@ -504,10 +541,8 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
       }, tab.label)),
     ),
 
-    // Validation banner
-    (errors.length > 0 || warnings.length > 0) && React.createElement('div', { style: { padding: `${t.space.xs} ${t.space.lg}`, flexShrink: 0 } },
-      React.createElement(ValidationPanel, { errors, warnings }),
-    ),
+    // Validation banner now lives at the ModelDetail level, visible on
+    // every tab (not just Define) — see ModelDetail.jsx.
 
     // Content (centred) — includes section header, filter, and cards
     React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } },
@@ -548,5 +583,8 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
         renderCards(),
       ),
     ),
+    blockedDelete && React.createElement(BlockedDeleteDialog, {
+      items: blockedDelete, onClose: () => setBlockedDelete(null), onGoTo: goToVariable,
+    }),
   );
 }

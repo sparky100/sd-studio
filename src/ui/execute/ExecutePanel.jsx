@@ -12,9 +12,11 @@ import SeriesSelectList from '../shared/charts/SeriesSelectList.jsx';
 import { expandSeries, buildChartData } from './resultsSeries.js';
 import { createRun, createScenario } from '../../db/models.js';
 import { applyOverrides } from '../../engine/applyOverrides.js';
+import { findErrorVariable } from './errorVariableLink.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
+import { labelFor } from '../../shared/nodeLabels.js';
 
 const ENGINE_VERSION = typeof import.meta !== 'undefined' && import.meta.env
   ? (import.meta.env.VITE_ENGINE_VERSION || '0.1.0')
@@ -30,7 +32,7 @@ const VIEW_OPTIONS = ['Overlay', 'Per variable', 'Table', 'Flow'];
 // data (displayResult, seriesList, chartData, goalsEval, …) that these pieces
 // need, since most of it depends on `result` from useSimulation() plus
 // `simulationResult` from the parent.
-export default function ExecutePanel({ model, validationErrors = [], userId, onResult, simulationResult, onChange }) {
+export default function ExecutePanel({ model, validationErrors = [], userId, onResult, simulationResult, onChange, onFocusVariable }) {
   const { C: d } = useTheme();
   const { run, cancel, status, result, error } = useSimulation();
   const [resolvedSeed, setResolvedSeed] = useState(null);
@@ -200,13 +202,29 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
         showViewToggle={showResults && hasData} view={view} onViewChange={setView} viewOptions={VIEW_OPTIONS}
       />
 
-      {/* Error banner */}
-      {status === 'error' && (
-        <div
-          role="alert"
-          style={{ background: d.danger + '18', border: `1px solid ${d.danger}`, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.lg, fontSize: t.fontSize.sm, color: d.danger }}
-        >{`Simulation error: ${error}`}</div>
-      )}
+      {/* Error banner — links straight to the impacted variable when the
+          message names one findErrorVariable can actually resolve in this
+          model, rather than leaving the user to search for it by name. */}
+      {status === 'error' && (() => {
+        const errorVariable = findErrorVariable(model, error);
+        return (
+          <div
+            role="alert"
+            style={{ background: d.danger + '18', border: `1px solid ${d.danger}`, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.lg, fontSize: t.fontSize.sm, color: d.danger }}
+          >
+            {`Simulation error: ${error}`}
+            {errorVariable && onFocusVariable && (
+              <>
+                {' — '}
+                <button
+                  onClick={() => onFocusVariable(errorVariable.id)}
+                  style={{ background: 'none', border: 'none', padding: 0, color: d.danger, textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }}
+                >{`Go to ${labelFor(errorVariable.kind)} "${errorVariable.name}"`}</button>
+              </>
+            )}
+          </div>
+        );
+      })()}
 
       {showSettings && <RunSettingsPanel model={model} isMobile={isMobile} onChange={onChange} />}
 
