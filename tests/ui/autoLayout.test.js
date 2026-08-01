@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { computeAutoLayout } from '../../src/ui/visual-designer/autoLayout.js';
+import { computeAutoLayout, backfillGraphPositions } from '../../src/ui/visual-designer/autoLayout.js';
 
 describe('computeAutoLayout', () => {
   test('returns a position for every node', () => {
@@ -92,5 +92,79 @@ describe('computeAutoLayout', () => {
     expect(Number.isFinite(positions.y.x)).toBe(true);
     expect(Number.isFinite(positions.y.y)).toBe(true);
     expect(positions.x).not.toEqual(positions.y);
+  });
+});
+
+describe('backfillGraphPositions', () => {
+  function sourcelessFlowModel() {
+    return {
+      stocks: [{ id: 's1', name: 'deferred_backlog' }],
+      flows: [{ id: 'f1', name: 'backlog_growth', sourceStockId: null, destStockId: 's1' }],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [],
+      graph: { nodes: {} },
+    };
+  }
+
+  test('a fully positionless model gets every node placed, none overlapping exactly', () => {
+    const updated = backfillGraphPositions(sourcelessFlowModel());
+    expect(updated.graph.nodes.s1).toBeTruthy();
+    expect(updated.graph.nodes.f1).toBeTruthy();
+    // Regression guard for the reported bug: a source-less flow and its
+    // destination stock must not land at the exact same position.
+    expect(updated.graph.nodes.s1).not.toEqual(updated.graph.nodes.f1);
+  });
+
+  test('a model with some existing positions keeps those untouched and only fills the gaps', () => {
+    const model = sourcelessFlowModel();
+    model.graph.nodes.s1 = { x: 999, y: 999 };
+    const updated = backfillGraphPositions(model);
+    expect(updated.graph.nodes.s1).toEqual({ x: 999, y: 999 }); // untouched
+    expect(updated.graph.nodes.f1).toBeTruthy(); // filled in
+    expect(updated.graph.nodes.f1).not.toEqual({ x: 999, y: 999 });
+  });
+
+  test('a model missing no positions returns unchanged (same reference)', () => {
+    const model = sourcelessFlowModel();
+    model.graph.nodes.s1 = { x: 1, y: 1 };
+    model.graph.nodes.f1 = { x: 2, y: 2 };
+    expect(backfillGraphPositions(model)).toBe(model);
+  });
+
+  test('handles a model with no graph field at all', () => {
+    const model = sourcelessFlowModel();
+    delete model.graph;
+    const updated = backfillGraphPositions(model);
+    expect(updated.graph.nodes.s1).toBeTruthy();
+    expect(updated.graph.nodes.f1).toBeTruthy();
+  });
+
+  test('covers constants and table functions too, not just stocks/flows', () => {
+    const model = {
+      stocks: [], flows: [], auxiliaries: [],
+      constants: [{ id: 'c1', name: 'base_budget' }],
+      tableFunctions: [{ id: 'tf1', name: 'price_curve' }],
+      causalLinks: [], graph: { nodes: {} },
+    };
+    const updated = backfillGraphPositions(model);
+    expect(updated.graph.nodes.c1).toBeTruthy();
+    expect(updated.graph.nodes.tf1).toBeTruthy();
+  });
+
+  test('uses causal link topology too, when present', () => {
+    const model = {
+      stocks: [], flows: [],
+      auxiliaries: [{ id: 'a1', name: 'x' }, { id: 'a2', name: 'y' }],
+      constants: [], tableFunctions: [],
+      causalLinks: [{ id: 'cl1', fromId: 'a1', toId: 'a2', polarity: '+' }],
+      graph: { nodes: {} },
+    };
+    const updated = backfillGraphPositions(model);
+    expect(updated.graph.nodes.a1.x).not.toEqual(updated.graph.nodes.a2.x); // laid out along rank axis
+  });
+
+  test('an empty model does not throw and is a no-op', () => {
+    const model = { stocks: [], flows: [], auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [], graph: { nodes: {} } };
+    expect(() => backfillGraphPositions(model)).not.toThrow();
+    expect(backfillGraphPositions(model)).toBe(model);
   });
 });
