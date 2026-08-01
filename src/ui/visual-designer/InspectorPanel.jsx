@@ -351,7 +351,20 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
       {selectedType === 'constant' && (
         <div>
           {Field({ label: 'Units' }, <input type="text" value={item.units || ''} onChange={e => updateItem({ units: e.target.value })} style={inStyle} />)}
-          {Field({ label: 'Value' }, <input type="number" step="any" value={item.value ?? ''} onChange={e => updateItem({ value: Number(e.target.value) })} style={inStyle} />)}
+          {!item.subscript && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.text, cursor: 'pointer', marginBottom: t.space.sm }}>
+              <input type="checkbox" checked={!!item.isBoolean} onChange={e => updateItem({ isBoolean: e.target.checked, value: e.target.checked ? 0 : (item.value ?? 0) })} />
+              Boolean (on/off)
+            </label>
+          )}
+          {item.isBoolean
+            ? Field({ label: 'Value' },
+                <label style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, cursor: 'pointer', fontSize: t.fontSize.sm, color: d.text }}>
+                  <input type="checkbox" checked={!!item.value} onChange={e => updateItem({ value: e.target.checked ? 1 : 0 })} />
+                  {item.value ? 'ON' : 'OFF'}
+                </label>,
+              )
+            : Field({ label: 'Value' }, <input type="number" step="any" value={item.value ?? ''} onChange={e => updateItem({ value: Number(e.target.value) })} style={inStyle} />)}
         </div>
       )}
 
