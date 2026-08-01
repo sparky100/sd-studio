@@ -28,7 +28,7 @@ export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks,
       <button
         onClick={() => onCollapsedChange(false)} title={`Causal links (${causalLinkCount})`}
         style={{
-          position: 'absolute', top: '12px', right: '12px', zIndex: 10,
+          flexShrink: 0,
           width: '44px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center',
           background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
           color: d.textMuted, fontSize: '17px', cursor: 'pointer', boxShadow: t.shadow.sm,
@@ -40,7 +40,7 @@ export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks,
   return (
     <div
       style={{
-        position: 'absolute', top: '12px', right: '12px', zIndex: 10, maxWidth: 'min(200px, 82vw)',
+        flexShrink: 0, maxWidth: 'min(200px, 82vw)',
         background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
         padding: t.space.sm, boxShadow: t.shadow.md,
       }}

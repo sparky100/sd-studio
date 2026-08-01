@@ -33,7 +33,7 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
   // stock-flow pipe (e.g. a flow's rate depending on its own destination
   // stock) -- the consistent perpendicular bow keeps this curve visually
   // distinct from that straight pipe instead of running parallel to it.
-  const { path: edgePath, labelX, labelY } = getFloatingCurvedPath(sourceX, sourceY, targetX, targetY);
+  const { path: edgePath, labelX, labelY } = getFloatingCurvedPath(sourceX, sourceY, targetX, targetY, data?.parallelIndex || 0);
   const polarity = data?.polarity || '+';
   const unbacked = !!data?.unbacked;
 
