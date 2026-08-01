@@ -7,7 +7,7 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
-export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus }) {
+export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, isMobile = false }) {
   const { C: d } = useTheme();
 
   function Field({ label }, children) {
@@ -366,8 +366,13 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
           doesn't have a compact form that fits this panel. */}
       {(selectedType === 'stock' || selectedType === 'flow' || selectedType === 'auxiliary' || selectedType === 'constant') &&
         Field({ label: 'Description' },
+          // rows=2 kept the field visible-but-cramped on every screen size,
+          // forcing a manual drag-to-resize on every visit for anything but
+          // the shortest note — taller by default on tablet/desktop, where
+          // the persistent sidebar has the room; kept compact on the mobile
+          // bottom sheet, which is already fighting for vertical space.
           <textarea
-            value={item.description || ''} rows={2} placeholder="Optional notes about this variable"
+            value={item.description || ''} rows={isMobile ? 2 : 6} placeholder="Optional notes about this variable"
             onChange={e => updateItem({ description: e.target.value })}
             style={{ ...inStyle, resize: 'vertical' }}
           />,
