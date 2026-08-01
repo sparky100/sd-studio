@@ -5,6 +5,7 @@ import { parseEquation } from '../../engine/equations.js';
 import { validateModel } from '../../engine/validator.js';
 import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
 import { backfillGraphPositions } from '../visual-designer/autoLayout.js';
+import { restorePreservedFields } from './preservedFields.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
@@ -60,6 +61,7 @@ function parseModelJson(text) {
   const cleaned = jsonMatch ? jsonMatch[0] : text.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
   return JSON.parse(cleaned); // throws SyntaxError on failure — caller handles it
 }
+
 
 export default function AIDesigner({ model, onChange }) {
   const { C: d } = useTheme();
@@ -195,14 +197,6 @@ export default function AIDesigner({ model, onChange }) {
     }
   }
 
-  // Fields Describe mode doesn't generate or edit — populated elsewhere
-  // (canvas Inspector, the Interview tab) — that must survive a Describe
-  // edit untouched even though the LLM's response never mentions them.
-  // Deterministic safety net: prompts.js's EDITING RULES ask the LLM not to
-  // fabricate these, but this restores them from the pre-edit model
-  // regardless of what the LLM actually returned.
-  const PRESERVED_FIELDS = ['referenceModes', 'evidence', 'assumptions', 'backingLinks'];
-
   function accept() {
     if (!candidate) return;
     // Strip the LLM's "parameterGuesses" list — it's chat-facing context, not
@@ -210,10 +204,8 @@ export default function AIDesigner({ model, onChange }) {
     // model_json. (Named "parameterGuesses", not "assumptions" — the model's
     // own "assumptions" field is structured evidence/assumption-tracking
     // data, a different thing entirely.)
-    const { parameterGuesses, ...modelOnly } = candidate;
-    for (const key of PRESERVED_FIELDS) {
-      if (modelOnly[key] === undefined) modelOnly[key] = model[key];
-    }
+    const { parameterGuesses, ...candidateModel } = candidate;
+    const modelOnly = restorePreservedFields(candidateModel, model);
     // The LLM is instructed to include causalLinks (see buildAIDesignerPrompt
     // in src/llm/prompts.js), but nothing enforces it actually did — this is
     // a deterministic safety net that catches whatever it missed.

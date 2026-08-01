@@ -114,11 +114,11 @@ export function validateModel(modelJson) {
     }
   }
 
-  // ── E4: Auxiliary cycle ───────────────────────────────────────────────────────
+  // ── E4: Circular dependency among auxiliaries, flows, or table functions ──────
   try {
     topologicalSort(auxiliaries, flows, constants, stocks, tableFunctions);
   } catch (e) {
-    errors.push(`Circular dependency among auxiliaries: ${e.message.replace('Circular dependency detected among auxiliaries: ', '')}`);
+    errors.push(`Circular dependency among auxiliaries, flows, or table functions: ${e.message.replace('Circular dependency detected among auxiliaries, flows, or table functions: ', '')}`);
   }
 
   // ── E6: DT zero or negative ───────────────────────────────────────────────────

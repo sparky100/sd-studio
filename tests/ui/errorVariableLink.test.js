@@ -79,7 +79,7 @@ describe('findValidationMessageVariable', () => {
 
   test('a message with no quoted name at all does not link', () => {
     expect(findValidationMessageVariable(model, 'Experiment: DT must be positive.')).toBeNull();
-    expect(findValidationMessageVariable(model, 'Circular dependency among auxiliaries: a, b, c')).toBeNull();
+    expect(findValidationMessageVariable(model, 'Circular dependency among auxiliaries, flows, or table functions: a, b, c')).toBeNull();
   });
 
   test('null/undefined model or message does not throw', () => {
