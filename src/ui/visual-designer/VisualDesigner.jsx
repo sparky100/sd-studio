@@ -42,12 +42,9 @@ const NODE_TYPES = {
 };
 const EDGE_TYPES = { causalLink: CausalLinkEdge, pipeFlow: PipeFlowEdge };
 
-// Flow/Replay (readOnly) has no UI to widen a reduced default back out
-// (LoopsPanel/SectorFilterPanel, and VariableExplorer's per-icon toggle
-// that lives inside it, are all hidden when readOnly) -- it always shows
-// the full set. Design view defaults to just the stock-flow backbone
-// (see visibleTypes below); VariableExplorer's per-icon toggle is the way
-// back to full visibility there.
+// Both Design and Flow/Replay (readOnly) start on a reduced default rather
+// than this full set (see visibleTypes below) -- ALL_VISIBLE_TYPES remains
+// the full-set constant for anywhere that still needs it (e.g. tests).
 export const ALL_VISIBLE_TYPES = ['stock', 'flow', 'auxiliary', 'constant', 'tableFunction'];
 
 // markerUnits: 'userSpaceOnUse' keeps this a fixed 16x16 arrowhead no matter
@@ -387,9 +384,16 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // Design view defaults to just the stock-flow backbone -- on a model with
   // dozens of auxiliaries/constants/table functions, rendering all of them
   // at once makes the canvas unreadable. VariableExplorer's per-icon toggle
-  // (or "Show all" below) widens this back out. Flow/Replay (readOnly) has
-  // no such UI, so it always starts on the full set instead.
-  const [visibleTypes, setVisibleTypes] = useState(() => new Set(readOnly ? ALL_VISIBLE_TYPES : ['stock', 'flow']));
+  // (or "Show all" below) widens this back out.
+  //
+  // Flow/Replay (readOnly) has no such UI, so its reduced default includes
+  // auxiliaries too: unlike Design's purely structural declutter, Replay's
+  // whole purpose is watching values evolve over time, and auxiliaries are
+  // recomputed every timestep from their equations (see
+  // src/engine/integrator.js) -- routinely exactly what someone scrubbing
+  // through a run wants to watch. Constants and table functions stay
+  // hidden there since they're static within a single run.
+  const [visibleTypes, setVisibleTypes] = useState(() => new Set(readOnly ? ['stock', 'flow', 'auxiliary'] : ['stock', 'flow']));
 
   function deselect() { setSelectedId(null); setSelectedType(null); }
 
