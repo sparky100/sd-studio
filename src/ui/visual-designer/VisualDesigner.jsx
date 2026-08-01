@@ -286,7 +286,7 @@ function CollapseToggle({ open, onClick, label, icon }) {
   );
 }
 
-export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null }) {
+export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
   const patterns = patternItems(d);
@@ -508,6 +508,25 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     if ((model.annotations   || []).find(x => x.id === id)) return 'annotation';
     return null;
   }
+
+  // Jump-to-variable from outside this component -- currently only
+  // ExecutePanel's error-banner "Go to <kind> ..." link (see
+  // ModelDetail.jsx's handleFocusVariable), which passes a real variable id
+  // (never a ghost). Selects it (opens the Inspector) and reuses the
+  // existing node-context-menu "Focus" mode (focusNodeId, above) to dim
+  // everything except it and its direct neighbors, so the impacted item is
+  // easy to spot on a busy canvas. Same one-shot "prop + immediate clear"
+  // shape as FormsEditor's focusTableFunctionId.
+  useEffect(() => {
+    if (!focusVariableId) return;
+    const kind = getNodeType(focusVariableId);
+    if (kind) {
+      setSelectedId(focusVariableId);
+      setSelectedType(kind);
+      setFocusNodeId(focusVariableId);
+    }
+    onClearFocusVariable?.();
+  }, [focusVariableId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onNodeClick    = useCallback((_, node) => { setSelectedId(resolveVariableId(node.id, model)); setSelectedType(getNodeType(node.id)); }, [model]);
   const onPaneClick    = useCallback(() => { deselect(); setPaneMenu(null); setNodeMenu(null); setEdgeMenu(null); setSelectedNodeIds(new Set()); }, []);

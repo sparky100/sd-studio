@@ -52,6 +52,12 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
   const [activeView, setActiveView] = useState('model');
   const [authoringMode, setAuthoringMode] = useState(initialAuthoringMode || 'visual');
   const [focusTableFunctionId, setFocusTableFunctionId] = useState(null);
+  // Set when a simulation error names a variable (ExecutePanel's error
+  // banner "Go to <kind> ..." link) -- switches to Draw and tells
+  // VisualDesigner which node to select/focus. Same one-shot "focus prop +
+  // onClear" shape as focusTableFunctionId above, just jumping to Draw
+  // instead of Define.
+  const [focusVariableId, setFocusVariableId] = useState(null);
   const [loading, setLoading]       = useState(true);
   const [loadError, setLoadError]   = useState(null);
   const [saving, setSaving]         = useState(false);
@@ -109,6 +115,14 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
   function handleModelChange(updated) {
     if (model?.is_locked) return;
     historyHook.pushChange(updated);
+  }
+
+  // "Go to <kind> ..." link in ExecutePanel's error banner — jump to Draw
+  // and tell VisualDesigner which node to select/focus.
+  function handleFocusVariable(variableId) {
+    setFocusVariableId(variableId);
+    setAuthoringMode('visual');
+    setActiveView('model');
   }
 
   async function handleSave() {
@@ -327,6 +341,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
           model, onChange: handleModelChange,
           historyRestoreToken: historyHook.restoreToken,
           onSwitchToForms: (id) => { setFocusTableFunctionId(id); setAuthoringMode('forms'); },
+          focusVariableId, onClearFocusVariable: () => setFocusVariableId(null),
         }),
       ),
       activeView === 'model' && authoringMode === 'ai'     && React.createElement(AIDesigner, { model, onChange: handleModelChange, userId }),
@@ -334,6 +349,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
       activeView === 'execute' && React.createElement(ExecuteShell, {
         model, modelId, validationErrors, userId, onChange: handleModelChange,
         simulationResult, onResult: setSimulationResult,
+        onFocusVariable: handleFocusVariable,
       }),
       activeView === 'history' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '900px' } }, React.createElement(HistoryPanel, { modelId, model }))),
       activeView === 'access' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(CollaboratorsPanel, { modelId, userId, inline: true }))),
