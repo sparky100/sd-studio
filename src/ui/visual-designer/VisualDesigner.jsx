@@ -937,12 +937,18 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           <NodePalette items={items} patterns={patterns} left={paletteLeft} onAdd={addNode} onAddPattern={addPattern} />
         )}
 
-        {/* Top-right floating overlay stack (loops/causal-links, sector
-            filter, evidence coverage, leverage points) — a flex column so
-            each panel's actual rendered height (never hand-estimated) pushes
-            the next one down, instead of every panel independently
-            positioning itself off a guessed pixel offset. Hidden in
-            read-only mode (Run Diagram view). */}
+        {/* Top-right floating overlay stack (Inspector collapse toggle,
+            loops/causal-links, sector filter, evidence coverage, leverage
+            points) — a flex column so each panel's actual rendered height
+            (never hand-estimated) pushes the next one down, instead of
+            every panel independently positioning itself off a guessed
+            pixel offset. The Inspector toggle used to be a second,
+            separately-absolutely-positioned element pinned to this exact
+            same top-right corner — same coordinates as this stack's first
+            child, so it painted on top of (and hid/ate clicks on) the
+            causal-links 🔗 button underneath it; folding it into the same
+            flex column fixes that the same way item 4 fixed the original
+            panel-overlap bug. Hidden in read-only mode (Run Diagram view). */}
         {!readOnly && (
           <div
             style={{
@@ -951,6 +957,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               maxHeight: 'calc(100% - 24px)',
             }}
           >
+            {!isMobile && (
+              <CollapseToggle
+                open={inspectorOpen} onClick={() => setInspectorOpen(o => !o)}
+                label={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'}
+                icon={inspectorOpen ? '›' : '‹'}
+              />
+            )}
             {/* Auto-synced causal links can pile up fast on a model with more
                 than a few cross-referencing equations, so this checkbox is
                 the escape hatch: switch the whole overlay off to read the
@@ -1096,16 +1109,6 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           />
         )}
 
-        {/* Inspector collapse/expand tab — hidden in read-only mode, aligned to top-right */}
-        {!readOnly && !isMobile && (
-          <div style={{ position: 'absolute', top: '12px', right: '12px', zIndex: 10 }}>
-            <CollapseToggle
-              open={inspectorOpen} onClick={() => setInspectorOpen(o => !o)}
-              label={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'}
-              icon={inspectorOpen ? '›' : '‹'}
-            />
-          </div>
-        )}
       </div>
 
       {/* ── Inspector (hidden in read-only mode) ───────────────────────────── */}
@@ -1129,6 +1132,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
                 onDelete={(id) => { onNodesDelete([{ id }]); deselect(); }}
                 onSwitchToForms={onSwitchToForms}
                 onFocus={setFocusNodeId}
+                isMobile
               />
             </div>
           ))
