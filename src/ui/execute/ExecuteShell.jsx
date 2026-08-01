@@ -35,7 +35,7 @@ function SubTab({ label, active, onClick, d }) {
 // (scrubbing, sparklines) now renders directly on the Draw canvas instead of
 // a separate tab, so the result needs to be visible there too, not just in
 // this shell. See docs/decisions/ADR-010-canvas-replay.md.
-export default function ExecuteShell({ model, modelId, validationErrors, userId, onChange, simulationResult, onResult }) {
+export default function ExecuteShell({ model, modelId, validationErrors, userId, onChange, simulationResult, onResult, onFocusVariable }) {
   const { C: d } = useTheme();
   const [tab, setTab] = useState('run');
   const [sensitivityResults, setSensitivityResults] = useState(null);
@@ -49,7 +49,7 @@ export default function ExecuteShell({ model, modelId, validationErrors, userId,
         ))}
       </div>
       <div style={{ flex: 1, overflowY: 'auto', minHeight: 0, background: d.bg }}>
-        {tab === 'run' && <ExecutePanel model={model} validationErrors={validationErrors} userId={userId} onResult={onResult} simulationResult={simulationResult} onChange={onChange} />}
+        {tab === 'run' && <ExecutePanel model={model} validationErrors={validationErrors} userId={userId} onResult={onResult} simulationResult={simulationResult} onChange={onChange} onFocusVariable={onFocusVariable} />}
         {tab === 'sensitivity' && <SensitivityPanel model={model} onResults={setSensitivityResults} />}
         {tab === 'scenarios' && <ScenarioPanel model={model} modelId={modelId} userId={userId} onResults={setAllRunResults} />}
         {tab === 'ai' && <AIInsightsPanel model={model} result={simulationResult} sensitivityResults={sensitivityResults} allRunResults={allRunResults} />}
