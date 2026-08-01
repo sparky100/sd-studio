@@ -4,6 +4,7 @@ import { buildAIDesignerPrompt, buildAIDesignerSuggestionsPrompt, modelSummary }
 import { parseEquation } from '../../engine/equations.js';
 import { validateModel } from '../../engine/validator.js';
 import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
+import { backfillGraphPositions } from '../visual-designer/autoLayout.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
@@ -216,7 +217,12 @@ export default function AIDesigner({ model, onChange }) {
     // The LLM is instructed to include causalLinks (see buildAIDesignerPrompt
     // in src/llm/prompts.js), but nothing enforces it actually did — this is
     // a deterministic safety net that catches whatever it missed.
-    onChange({ ...modelOnly, causalLinks: backfillCausalLinks(modelOnly) });
+    // backfillGraphPositions: an AI-generated model has no graph.nodes
+    // positions at all -- without this, every node falls through to
+    // buildGraphFromModel's index-based autoPosition() fallback, which has
+    // no coordination between a flow's index and its stock's, and can
+    // render them overlapping (see autoLayout.js's own comment).
+    onChange(backfillGraphPositions({ ...modelOnly, causalLinks: backfillCausalLinks(modelOnly) }));
     setCandidate(null);
     setMessages(m => [...m, { role: 'assistant', content: 'Model accepted and applied.' }]);
   }

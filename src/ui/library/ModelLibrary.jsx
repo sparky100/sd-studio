@@ -4,6 +4,7 @@ import { referenceModels } from '../../data/referenceModels.js';
 import { validateModel } from '../../engine/validator.js';
 import { xmileToModelJson } from '../../engine/xmile.js';
 import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
+import { backfillGraphPositions } from '../visual-designer/autoLayout.js';
 import { buildPromptPackText } from '../../llm/prompts.js';
 import t from '../shared/tokens.js';
 import TopBarActions from '../shared/TopBarActions.jsx';
@@ -284,7 +285,11 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
     try {
       const text = await file.text();
       const { model: modelJson, warnings } = xmileToModelJson(text);
-      const withLinks = { ...modelJson, causalLinks: backfillCausalLinks(modelJson) };
+      // backfillGraphPositions: xmileToModelJson already carries over any
+      // <view> x/y coordinates the file provided (see xmile.js) -- this
+      // only fills in positions for whatever's still missing, same as
+      // AIDesigner.jsx/InterviewDesigner.jsx.
+      const withLinks = backfillGraphPositions({ ...modelJson, causalLinks: backfillCausalLinks(modelJson) });
       const { data, error } = await createModelFromJson(userId, modelJson.name, modelJson.description, withLinks);
       if (error) throw new Error(error.message || 'Save failed.');
       if (warnings.length > 0) setImportError(`Imported with ${warnings.length} warning(s).`);
