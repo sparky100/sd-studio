@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { parseEquation, FUNCTION_CATALOG, FUNCTION_CATEGORY_LABELS, OPERATOR_CATALOG } from '../../engine/equations.js';
+import { parseEquation, FUNCTION_CATALOG, FUNCTION_CATEGORY_LABELS, OPERATOR_CATALOG, BARE_IDENT_RE } from '../../engine/equations.js';
 import t from './tokens.js';
 import { useTheme } from './ThemeContext.jsx';
 
@@ -333,10 +333,6 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
     onFocus: handleFocus,
   };
 
-  // Only a plain [A-Za-z_][A-Za-z0-9_]* token tokenises as a bare
-  // identifier — anything else (spaces, punctuation, a leading digit) needs
-  // the quoted-name syntax ("Growth Rate") to round-trip through the parser.
-  const BARE_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
   const forEquation = name => BARE_IDENT_RE.test(name) ? name : `"${name}"`;
 
   return React.createElement('div', { style: { marginBottom: t.space.sm } },

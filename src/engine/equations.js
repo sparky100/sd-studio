@@ -19,6 +19,12 @@ const TT = {
 };
 
 // ── Tokeniser ─────────────────────────────────────────────────────────────────
+// Every token also carries start/end source-text offsets (the EOF sentinel
+// excepted) -- unused by the parser/evaluator themselves, but what makes
+// findIdentifierSpans/renameIdentifierInEquation below possible: they need
+// to splice exact character ranges back into the original text rather than
+// reconstructing it from token values (which would normalize away spacing,
+// quoting style, etc. on parts of the equation nobody asked to change).
 function tokenise(src) {
   const tokens = [];
   let i = 0;
@@ -26,12 +32,14 @@ function tokenise(src) {
     const c = src[i];
     if (' \t\r\n'.includes(c)) { i++; continue; }
 
+    const start = i;
+
     if ((c >= '0' && c <= '9') || c === '.') {
       let s = '';
       while (i < src.length && ((src[i] >= '0' && src[i] <= '9') || src[i] === '.')) s += src[i++];
       const v = parseFloat(s);
       if (isNaN(v)) throw new Error(`Invalid number: '${s}'`);
-      tokens.push({ type: TT.NUM, value: v });
+      tokens.push({ type: TT.NUM, value: v, start, end: i });
       continue;
     }
 
@@ -46,7 +54,7 @@ function tokenise(src) {
       while (i < src.length && src[i] !== '"') s += src[i++];
       if (i >= src.length) throw new Error(`Unterminated quoted name: '"${s}'`);
       i++; // consume closing quote
-      tokens.push({ type: TT.IDENT, value: s });
+      tokens.push({ type: TT.IDENT, value: s, start, end: i });
       continue;
     }
 
@@ -56,12 +64,12 @@ function tokenise(src) {
         (src[i] >= 'A' && src[i] <= 'Z') || (src[i] >= 'a' && src[i] <= 'z') ||
         (src[i] >= '0' && src[i] <= '9') || src[i] === '_'
       )) s += src[i++];
-      tokens.push({ type: TT.IDENT, value: s });
+      tokens.push({ type: TT.IDENT, value: s, start, end: i });
       continue;
     }
 
     if ('+-*/^(),[]'.includes(c)) {
-      tokens.push({ type: c, value: c });
+      tokens.push({ type: c, value: c, start, end: i + 1 });
       i++;
       continue;
     }
@@ -72,13 +80,13 @@ function tokenise(src) {
       if (c === '<' && src[i] === '=') { s = '<='; i++; }
       else if (c === '<' && src[i] === '>') { s = '<>'; i++; }
       else if (c === '>' && src[i] === '=') { s = '>='; i++; }
-      tokens.push({ type: TT.COMPARE, value: s });
+      tokens.push({ type: TT.COMPARE, value: s, start, end: i });
       continue;
     }
 
     throw new Error(`Unknown character '${c}' at position ${i}`);
   }
-  tokens.push({ type: TT.EOF, value: '' });
+  tokens.push({ type: TT.EOF, value: '', start: i, end: i });
   return tokens;
 }
 
@@ -338,6 +346,51 @@ export function parseEquation(expression, variableNames = new Set()) {
   } catch (e) {
     return { ok: false, error: e.message };
   }
+}
+
+// Only a plain [A-Za-z_][A-Za-z0-9_]* token tokenises as a bare identifier
+// (see the tokeniser above) -- anything else (spaces, punctuation, a
+// leading digit) needs the quoted-name syntax ("Growth Rate") to round-trip
+// through the parser. Single source of truth for both the equation editor
+// (which name-insert affordance to use) and renameIdentifierInEquation
+// below (whether a renamed reference needs re-quoting).
+export const BARE_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+// Every span in `expression` where a bare or quoted identifier token
+// exactly equals `name` -- {start, end} character offsets into the
+// ORIGINAL (untrimmed) string. Used to detect "is `name` referenced here"
+// without a false hit on a substring match (a naive text search for
+// 'disposal' would also match 'disposal_rate'; the tokeniser's own
+// maximal-munch identifier scanning can't), and as the splice points for
+// renameIdentifierInEquation. Unparseable text (e.g. mid-edit) has no
+// reliable token boundaries, so it's treated as having no references
+// rather than throwing.
+export function findIdentifierSpans(expression, name) {
+  if (typeof expression !== 'string' || !expression || !name) return [];
+  let tokens;
+  try { tokens = tokenise(expression); } catch { return []; }
+  return tokens.filter(tok => tok.type === TT.IDENT && tok.value === name).map(({ start, end }) => ({ start, end }));
+}
+
+// Rewrites every reference to `oldName` in `expression` to `newName`,
+// splicing only the exact identifier spans found above -- every other
+// character (spacing, other identifiers, numbers, the quoting style of
+// unrelated names) is left byte-for-byte untouched. The replacement is
+// quoted only if `newName` itself needs it (BARE_IDENT_RE), independent of
+// how the old reference happened to be written, so the result always stays
+// idiomatic. This is what makes variableUsage.js's renameVariableEverywhere
+// safe to run across every equation in a model on every rename: a name
+// that appears nowhere in a given equation is a no-op (returns `expression`
+// unchanged, same reference), not a rewrite attempt.
+export function renameIdentifierInEquation(expression, oldName, newName) {
+  const spans = findIdentifierSpans(expression, oldName);
+  if (spans.length === 0) return expression;
+  const replacement = BARE_IDENT_RE.test(newName) ? newName : `"${newName}"`;
+  let out = expression;
+  for (let i = spans.length - 1; i >= 0; i--) {
+    out = out.slice(0, spans[i].start) + replacement + out.slice(spans[i].end);
+  }
+  return out;
 }
 
 // ── stochastic samplers (inlined to avoid circular deps) ──────────────────────

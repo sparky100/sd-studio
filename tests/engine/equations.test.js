@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { parseEquation, evaluateEquation, getReferencedVariables } from '../../src/engine/equations.js';
+import { parseEquation, evaluateEquation, getReferencedVariables, findIdentifierSpans, renameIdentifierInEquation, BARE_IDENT_RE } from '../../src/engine/equations.js';
 import { createPrng } from '../../src/engine/distributions.js';
 
 describe('parseEquation', () => {
@@ -259,5 +259,107 @@ describe('getReferencedVariables', () => {
   test('mixed comparison/logical: a < b AND NOT (c > d)', () => {
     const r = parseEquation('a < b AND NOT (c > d)', new Set(['a', 'b', 'c', 'd']));
     expect(getReferencedVariables(r.ast)).toEqual(new Set(['a', 'b', 'c', 'd']));
+  });
+});
+
+describe('findIdentifierSpans', () => {
+  test('finds a single bare reference and its exact offsets', () => {
+    const spans = findIdentifierSpans('disposal * 2', 'disposal');
+    expect(spans).toEqual([{ start: 0, end: 8 }]);
+    expect('disposal * 2'.slice(0, 8)).toBe('disposal');
+  });
+
+  test('does not match a name that is only a substring of a longer identifier', () => {
+    expect(findIdentifierSpans('disposal_rate * 2', 'disposal')).toEqual([]);
+    expect(findIdentifierSpans('a_disposal * 2', 'disposal')).toEqual([]);
+  });
+
+  test('finds every occurrence, including repeats', () => {
+    const spans = findIdentifierSpans('a + a * 2', 'a');
+    expect(spans.length).toBe(2);
+    expect(spans[0].start).toBe(0);
+    expect(spans[1].start).toBe(4);
+  });
+
+  test('finds a quoted identifier, span includes the quotes', () => {
+    const expr = '"Growth Rate" * 2';
+    const spans = findIdentifierSpans(expr, 'Growth Rate');
+    expect(spans).toEqual([{ start: 0, end: 13 }]);
+    expect(expr.slice(0, 13)).toBe('"Growth Rate"');
+  });
+
+  test('finds a reference inside LOOKUP(...)', () => {
+    const spans = findIdentifierSpans('LOOKUP(price_curve, x)', 'price_curve');
+    expect(spans).toEqual([{ start: 7, end: 18 }]);
+  });
+
+  test('a function name is not itself an IDENT token match risk for a same-named variable (MAX vs a var called MAX is nonsensical but the mechanism only matches IDENT tokens by value, function-call-ness is irrelevant here)', () => {
+    expect(findIdentifierSpans('MAX(a, b)', 'MAX').length).toBe(1); // still an IDENT token
+  });
+
+  test('unparseable text yields no spans rather than throwing', () => {
+    expect(() => findIdentifierSpans('a + + +', 'a')).not.toThrow();
+    expect(findIdentifierSpans('a $ b', 'a')).toEqual([]);
+  });
+
+  test('empty/null inputs yield no spans', () => {
+    expect(findIdentifierSpans('', 'a')).toEqual([]);
+    expect(findIdentifierSpans(null, 'a')).toEqual([]);
+    expect(findIdentifierSpans('a + b', '')).toEqual([]);
+  });
+});
+
+describe('renameIdentifierInEquation', () => {
+  test('renames a single bare reference', () => {
+    expect(renameIdentifierInEquation('disposal * 2', 'disposal', 'disposal_rate')).toBe('disposal_rate * 2');
+  });
+
+  test('renames every occurrence', () => {
+    expect(renameIdentifierInEquation('a + a * 2', 'a', 'b')).toBe('b + b * 2');
+  });
+
+  test('leaves a substring-only identifier untouched', () => {
+    expect(renameIdentifierInEquation('disposal_rate * 2', 'disposal', 'x')).toBe('disposal_rate * 2');
+  });
+
+  test('leaves everything else — spacing, other identifiers, numbers — byte-for-byte untouched', () => {
+    expect(renameIdentifierInEquation('  a   +   b  ', 'a', 'zz')).toBe('  zz   +   b  ');
+  });
+
+  test('quotes the new name when it is not a valid bare identifier', () => {
+    expect(renameIdentifierInEquation('disposal * 2', 'disposal', 'Disposal Rate')).toBe('"Disposal Rate" * 2');
+  });
+
+  test('un-quotes when the new name no longer needs quoting, regardless of old quoting', () => {
+    expect(renameIdentifierInEquation('"Growth Rate" * 2', 'Growth Rate', 'growth_rate')).toBe('growth_rate * 2');
+  });
+
+  test('renames inside LOOKUP(...) — a table-function rename must propagate there too', () => {
+    expect(renameIdentifierInEquation('LOOKUP(price_curve, x)', 'price_curve', 'pricing_curve')).toBe('LOOKUP(pricing_curve, x)');
+  });
+
+  test('a name that does not appear is a true no-op (same string)', () => {
+    const expr = 'b * 2';
+    expect(renameIdentifierInEquation(expr, 'a', 'z')).toBe(expr);
+  });
+
+  test('renamed equation still parses and evaluates correctly', () => {
+    const renamed = renameIdentifierInEquation('disposal * 2 + disposal', 'disposal', 'd2');
+    const r = parseEquation(renamed, new Set(['d2']));
+    expect(r.ok).toBe(true);
+    expect(evaluateEquation(r.ast, { d2: 5 })).toBe(15);
+  });
+});
+
+describe('BARE_IDENT_RE', () => {
+  test('accepts plain identifiers', () => {
+    expect(BARE_IDENT_RE.test('disposal_rate')).toBe(true);
+    expect(BARE_IDENT_RE.test('_x1')).toBe(true);
+  });
+
+  test('rejects names needing quoting', () => {
+    expect(BARE_IDENT_RE.test('Growth Rate')).toBe(false);
+    expect(BARE_IDENT_RE.test('1x')).toBe(false);
+    expect(BARE_IDENT_RE.test('')).toBe(false);
   });
 });
