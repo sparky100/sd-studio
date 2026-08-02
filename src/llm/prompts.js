@@ -55,7 +55,9 @@ Results summary: ${summariseResults(results)}`;
 
 export function buildSensitivityPrompt(model, results, sensitivityResults) {
   const summary = sensitivityResults
-    ? `Parameter: ${sensitivityResults.parameterName}, range: ${sensitivityResults.min}–${sensitivityResults.max}, output: ${sensitivityResults.outputName}`
+    ? `Parameter: ${sensitivityResults.parameterName}, range: ${sensitivityResults.min}–${sensitivityResults.max}`
+      + (sensitivityResults.parameterBName ? `, Parameter B: ${sensitivityResults.parameterBName}, range B: ${sensitivityResults.minB}–${sensitivityResults.maxB}` : '')
+      + `, output: ${sensitivityResults.outputName}`
     : 'No sensitivity results available.';
   return `${SYSTEM_BASE}
 

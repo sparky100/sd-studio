@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useBatchSimulation } from './useBatchSimulation.js';
 import { applyOverrides, listOverridableVariables } from '../../engine/applyOverrides.js';
-import t from '../shared/tokens.js';
+import t, { lerpColor } from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
@@ -31,6 +31,64 @@ export function linspace(min, max, steps) {
   return out;
 }
 
+// Each axis of a 2-parameter grid is capped tighter than a single-parameter
+// sweep's 10 steps — runBatch executes strictly sequentially in the worker,
+// so total runs (stepsA * stepsB) must stay bounded (max 36 at 6x6).
+export const MAX_STEPS_2D = 6;
+
+// Cartesian product of two linspace axes, A outer / B inner. This fixes the
+// flat-array index convention buildHeatmapGrid relies on to reshape results.
+export function build2DRuns(paramA, valuesA, paramB, valuesB, model, config) {
+  const runs = [];
+  for (const a of valuesA) {
+    for (const b of valuesB) {
+      runs.push({
+        label: `${paramA.name}=${Math.round(a * 1000) / 1000}, ${paramB.name}=${Math.round(b * 1000) / 1000}`,
+        modelJson: applyOverrides(model, { [paramA.id]: a, [paramB.id]: b }).model,
+        config,
+      });
+    }
+  }
+  return runs;
+}
+
+export const HEATMAP_STATS = {
+  final: vals => vals.at(-1),
+  min: vals => Math.min(...vals),
+  max: vals => Math.max(...vals),
+};
+
+// Reshapes runBatch's order-preserving flat `results` (built by build2DRuns,
+// A outer / B inner) into a stepsB x stepsA grid: grid[ib][ia] = { value, label, error }.
+export function buildHeatmapGrid(results, outputId, stepsA, stepsB, statFn) {
+  const grid = [];
+  for (let ib = 0; ib < stepsB; ib++) {
+    const row = [];
+    for (let ia = 0; ia < stepsA; ia++) {
+      const r = results[ia * stepsB + ib];
+      if (!r || r.error) { row.push({ value: null, label: r?.label, error: r?.error }); continue; }
+      const vals = r.result.timeSeries[outputId] || [];
+      row.push({ value: vals.length ? statFn(vals) : null, label: r.label });
+    }
+    grid.push(row);
+  }
+  return grid;
+}
+
+// Ignores null cells (failed runs) when computing the shading domain.
+export function gridValueRange(grid) {
+  const vals = grid.flat().map(c => c.value).filter(v => typeof v === 'number');
+  if (vals.length === 0) return { min: 0, max: 0 };
+  return { min: Math.min(...vals), max: Math.max(...vals) };
+}
+
+// theme = the `d` object from useTheme(). Sequential ramp (not diverging) —
+// these are absolute output values with no inherent zero/baseline to diverge around.
+export function heatmapCellColor(value, gridMin, gridMax, theme) {
+  if (typeof value !== 'number' || gridMin === gridMax) return theme.surfaceAlt;
+  return lerpColor(theme.surfaceAlt, theme.accent, (value - gridMin) / (gridMax - gridMin));
+}
+
 export function buildOverlayChartData(runResults, outputId, experimentDefaults) {
   const ok = runResults.filter(r => r.result);
   if (ok.length === 0) return [];
@@ -55,15 +113,25 @@ export default function SensitivityPanel({ model, onResults }) {
 
   const overridables = listOverridableVariables(model);
   const outputs = outputCandidates(model);
+  const canSweep2D = overridables.length >= 2;
   const [paramId, setParamId] = useState(overridables[0]?.id || '');
   const [outputId, setOutputId] = useState((model.experimentDefaults?.outputVariables || [])[0] || outputs[0]?.id || '');
   const [min, setMin] = useState('');
   const [max, setMax] = useState('');
   const [steps, setSteps] = useState(5);
+  const [twoParamMode, setTwoParamMode] = useState(false);
+  const [paramBId, setParamBId] = useState(overridables.find(v => v.id !== overridables[0]?.id)?.id || '');
+  const [minB, setMinB] = useState('');
+  const [maxB, setMaxB] = useState('');
+  const [stepsB, setStepsB] = useState(5);
+  const [statKey, setStatKey] = useState('final');
+  const [gridDims, setGridDims] = useState(null);
   const [hiddenKeys, setHiddenKeys] = useState(new Set());
   const { run, status, results, progress, error } = useBatchSimulation();
 
   const param = overridables.find(v => v.id === paramId);
+  const paramB = overridables.find(v => v.id === paramBId);
+  const paramBCandidates = overridables.filter(v => v.id !== paramId);
 
   function toggleKey(key) {
     setHiddenKeys(prev => {
@@ -82,11 +150,33 @@ export default function SensitivityPanel({ model, onResults }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paramId]);
 
+  useEffect(() => {
+    if (twoParamMode && paramB && minB === '' && maxB === '') {
+      const base = paramB.value || 1;
+      setMinB(String(Math.round((base * 0.5) * 1000) / 1000));
+      setMaxB(String(Math.round((base * 1.5) * 1000) / 1000));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paramBId, twoParamMode]);
+
+  // Parameter A changed to whatever Parameter B was pointing at — reassign B.
+  useEffect(() => {
+    if (paramBId === paramId) {
+      const alt = overridables.find(v => v.id !== paramId);
+      if (alt) { setParamBId(alt.id); setMinB(''); setMaxB(''); }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paramId]);
+
+  // Model shrank to <2 sweepable variables while 2-param mode was on.
+  useEffect(() => {
+    if (!canSweep2D && twoParamMode) setTwoParamMode(false);
+  }, [canSweep2D, twoParamMode]);
+
   function handleRun() {
     if (!param || min === '' || max === '' || !outputId) return;
+    if (twoParamMode && (!paramB || minB === '' || maxB === '')) return;
     setHiddenKeys(new Set());
-    const minV = Number(min), maxV = Number(max);
-    const values = linspace(minV, maxV, Math.max(2, Math.min(10, Number(steps) || 5)));
     const ed = model.experimentDefaults || {};
     const config = {
       stopTime: ed.stopTime || 100, dt: ed.dt || 0.25,
@@ -95,20 +185,38 @@ export default function SensitivityPanel({ model, onResults }) {
       stochasticTerms: !!ed.stochasticTerms,
       outputVariables: Array.from(new Set([...(ed.outputVariables || []), outputId])),
     };
-    const runs = values.map(v => ({
-      label: `${param.name} = ${Math.round(v * 1000) / 1000}`,
-      modelJson: applyOverrides(model, { [paramId]: v }).model,
-      config,
-    }));
-    run(runs);
+
+    if (twoParamMode) {
+      const stepsA = Math.max(2, Math.min(MAX_STEPS_2D, Number(steps) || 5));
+      const stepsBClamped = Math.max(2, Math.min(MAX_STEPS_2D, Number(stepsB) || 5));
+      const valuesA = linspace(Number(min), Number(max), stepsA);
+      const valuesB = linspace(Number(minB), Number(maxB), stepsBClamped);
+      setGridDims({ stepsA, stepsB: stepsBClamped, valuesA, valuesB, paramAName: param.name, paramBName: paramB.name });
+      run(build2DRuns(param, valuesA, paramB, valuesB, model, config));
+    } else {
+      setGridDims(null);
+      const values = linspace(Number(min), Number(max), Math.max(2, Math.min(10, Number(steps) || 5)));
+      run(values.map(v => ({
+        label: `${param.name} = ${Math.round(v * 1000) / 1000}`,
+        modelJson: applyOverrides(model, { [paramId]: v }).model,
+        config,
+      })));
+    }
   }
 
   useEffect(() => {
     if (status === 'complete' && results && param) {
       const outputName = outputs.find(o => o.id === outputId)?.name || outputId;
+      const minUsed = gridDims ? gridDims.valuesA[0] : Number(min);
+      const maxUsed = gridDims ? gridDims.valuesA[gridDims.valuesA.length - 1] : Number(max);
       onResults?.({
-        parameterName: param.name, min: Number(min), max: Number(max),
+        parameterName: param.name, min: minUsed, max: maxUsed,
         outputName, results,
+        ...(gridDims ? {
+          parameterBName: gridDims.paramBName,
+          minB: gridDims.valuesB[0],
+          maxB: gridDims.valuesB[gridDims.valuesB.length - 1],
+        } : {}),
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -125,6 +233,14 @@ export default function SensitivityPanel({ model, onResults }) {
   const chartData = status === 'complete' && results ? buildOverlayChartData(results, outputId, model.experimentDefaults) : [];
   const okResults = results ? results.filter(r => r.result) : [];
   const failedResults = results ? results.filter(r => r.error) : [];
+  const heatmapGrid = status === 'complete' && results && gridDims
+    ? buildHeatmapGrid(results, outputId, gridDims.stepsA, gridDims.stepsB, HEATMAP_STATS[statKey])
+    : null;
+  const heatmapRange = heatmapGrid ? gridValueRange(heatmapGrid) : { min: 0, max: 0 };
+
+  const previewRunCount = twoParamMode
+    ? Math.max(2, Math.min(MAX_STEPS_2D, Number(steps) || 5)) * Math.max(2, Math.min(MAX_STEPS_2D, Number(stepsB) || 5))
+    : Math.max(2, Math.min(10, Number(steps) || 5));
 
   return (
     <div style={{ padding: t.space.lg, display: 'flex', justifyContent: 'center' }}>
@@ -151,26 +267,98 @@ export default function SensitivityPanel({ model, onResults }) {
             <input type="number" step="any" value={max} onChange={e => setMax(e.target.value)} style={selectStyle} />
           </div>
           <div>
-            <span style={{ ...labelStyle, color: d.textMuted }}>Steps</span>
-            <input type="number" min={2} max={10} value={steps} onChange={e => setSteps(e.target.value)} style={selectStyle} />
+            <span style={{ ...labelStyle, color: d.textMuted }}>Steps{twoParamMode ? ' (A)' : ''}</span>
+            <input type="number" min={2} max={twoParamMode ? MAX_STEPS_2D : 10} value={steps} onChange={e => setSteps(e.target.value)} style={selectStyle} />
           </div>
         </div>
 
-        <button
-          onClick={handleRun}
-          disabled={status === 'running' || !outputId || min === '' || max === ''}
-          style={{
-            padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md,
-            cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.base,
-            opacity: status === 'running' ? 0.6 : 1, marginBottom: t.space.lg,
-          }}
-        >{status === 'running' ? `Running ${progress.done}/${progress.total}…` : '▶ Run Sensitivity Sweep'}</button>
+        {canSweep2D && (
+          <label style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, fontSize: t.fontSize.sm, color: d.text, marginBottom: t.space.md, cursor: 'pointer' }}>
+            <input type="checkbox" checked={twoParamMode} onChange={e => setTwoParamMode(e.target.checked)} />
+            Sweep a second parameter
+          </label>
+        )}
+
+        {twoParamMode && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: t.space.md, maxWidth: '760px', marginBottom: t.space.lg }}>
+            <div>
+              <span style={{ ...labelStyle, color: d.textMuted }}>Parameter B</span>
+              <select value={paramBId} onChange={e => { setParamBId(e.target.value); setMinB(''); setMaxB(''); }} style={selectStyle}>
+                {paramBCandidates.map(v => <option key={v.id} value={v.id}>{`${v.name} (${overrideKindLabel(v.kind)})`}</option>)}
+              </select>
+            </div>
+            <div>
+              <span style={{ ...labelStyle, color: d.textMuted }}>Min (B)</span>
+              <input type="number" step="any" value={minB} onChange={e => setMinB(e.target.value)} style={selectStyle} />
+            </div>
+            <div>
+              <span style={{ ...labelStyle, color: d.textMuted }}>Max (B)</span>
+              <input type="number" step="any" value={maxB} onChange={e => setMaxB(e.target.value)} style={selectStyle} />
+            </div>
+            <div>
+              <span style={{ ...labelStyle, color: d.textMuted }}>Steps (B)</span>
+              <input type="number" min={2} max={MAX_STEPS_2D} value={stepsB} onChange={e => setStepsB(e.target.value)} style={selectStyle} />
+            </div>
+          </div>
+        )}
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: t.space.md, marginBottom: t.space.lg, flexWrap: 'wrap' }}>
+          <button
+            onClick={handleRun}
+            disabled={status === 'running' || !outputId || min === '' || max === '' || (twoParamMode && (minB === '' || maxB === ''))}
+            style={{
+              padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md,
+              cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.base,
+              opacity: status === 'running' ? 0.6 : 1,
+            }}
+          >{status === 'running' ? `Running ${progress.done}/${progress.total}…` : '▶ Run Sensitivity Sweep'}</button>
+          <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>{`${previewRunCount} run(s)`}</span>
+        </div>
 
         {status === 'error' && (
           <div
             role="alert"
             style={{ background: d.danger + '18', border: `1px solid ${d.danger}`, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.lg, fontSize: t.fontSize.sm, color: d.danger }}
           >{`Sensitivity run failed: ${error}`}</div>
+        )}
+
+        {status === 'complete' && heatmapGrid && (
+          <div style={{ marginBottom: t.space.lg }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, marginBottom: t.space.sm, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, color: d.textMuted }}>Heatmap value</span>
+              <select value={statKey} onChange={e => setStatKey(e.target.value)} style={{ ...selectStyle, width: 'auto' }}>
+                <option value="final">Final value</option>
+                <option value="min">Min</option>
+                <option value="max">Max</option>
+              </select>
+            </div>
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ borderCollapse: 'collapse', fontSize: t.fontSize.xs }}>
+                <thead>
+                  <tr>
+                    <th style={{ ...sensTh, minWidth: '90px' }}>{`${gridDims.paramBName} \\ ${gridDims.paramAName}`}</th>
+                    {gridDims.valuesA.map((a, ia) => (
+                      <th key={ia} style={{ ...sensTh, minWidth: '64px', textAlign: 'center' }}>{Math.round(a * 1000) / 1000}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {heatmapGrid.map((row, ib) => (
+                    <tr key={ib}>
+                      <td style={{ ...sensTd, fontWeight: t.fontWeight.semibold, whiteSpace: 'nowrap' }}>{Math.round(gridDims.valuesB[ib] * 1000) / 1000}</td>
+                      {row.map((cell, ia) => (
+                        <td
+                          key={ia}
+                          title={cell.error ? `${cell.label}: ${cell.error}` : cell.label}
+                          style={{ ...sensTd, minWidth: '64px', textAlign: 'center', background: heatmapCellColor(cell.value, heatmapRange.min, heatmapRange.max, d) }}
+                        >{typeof cell.value === 'number' ? cell.value.toFixed(2) : '—'}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
         )}
 
         {status === 'complete' && chartData.length > 0 && (
