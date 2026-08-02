@@ -5,11 +5,18 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 // (off-canvas) auxiliary/constant inputs — the passive "something feeds
 // this" indicator that replaces permanently drawing causal-link arrows once
 // those are hidden by default (see VisualDesigner's hiddenDepsByNodeId).
-// Same 16px circle-badge visual language as ReferenceModeBadge (top-left)
-// and the ghost badge (top-right); sits bottom-right so it never collides
-// with either. Clicking focuses this node (VisualDesigner's existing focus
-// mode) and narrows VariableExplorer down to just these inputs, rather than
-// drawing a second permanent overlay.
+// Sits bottom-right so it never collides with ReferenceModeBadge (top-left)
+// or the ghost badge (top-right). Clicking focuses this node (VisualDesigner's
+// existing focus mode) and narrows VariableExplorer down to just these
+// inputs, rather than drawing a second permanent overlay.
+//
+// The visible circle stays a compact 16px (a 44px badge on every stock/flow
+// node would be its own clutter), but the clickable area is a larger
+// ~36px transparent wrapper around it — on a phone the visible size alone
+// was too small a target to reliably hit, and reports confirmed users
+// weren't sure it was tappable at all (hence also the accent-colored
+// ring, matching ReferenceModeBadge's own accent border, instead of a
+// neutral textMuted one that reads as a plain static count).
 export default function HiddenDepsBadge({ hiddenDeps, onFocus }) {
   const { C: d } = useTheme();
   if (!hiddenDeps || hiddenDeps.length === 0) return null;
@@ -20,11 +27,18 @@ export default function HiddenDepsBadge({ hiddenDeps, onFocus }) {
       title={`Fed by ${hiddenDeps.length} hidden variable${hiddenDeps.length === 1 ? '' : 's'}: ${hiddenDeps.map(dep => dep.name).join(', ')} — tap to see`}
       onClick={e => { e.stopPropagation(); onFocus(); }}
       style={{
-        position: 'absolute', bottom: '-6px', right: '-6px', minWidth: '16px', height: '16px',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '9px', lineHeight: 1,
-        padding: '0 3px', background: d.surfaceAlt, border: `1px solid ${d.textMuted}`, borderRadius: t.radius.full,
-        color: d.textMuted, cursor: 'pointer',
+        position: 'absolute', bottom: '-16px', right: '-16px', width: '36px', height: '36px',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
       }}
-    >{hiddenDeps.length}</div>
+    >
+      <div
+        style={{
+          minWidth: '16px', height: '16px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+          fontSize: '9px', lineHeight: 1, padding: '0 3px',
+          background: d.surfaceAlt, border: `1px solid ${d.accent}`, borderRadius: t.radius.full,
+          color: d.accent,
+        }}
+      >{hiddenDeps.length}</div>
+    </div>
   );
 }

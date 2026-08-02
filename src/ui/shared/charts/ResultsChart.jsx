@@ -109,8 +109,19 @@ export default function ResultsChart({
                 />
               )}
               {showLegend && (
+                // Recharts allocates the legend's height out of the SAME
+                // fixed `resolvedHeight` given to the whole chart — with
+                // few series that's invisible, but with many the legend
+                // wraps to several rows and squeezes the actual plot area
+                // down with it (the "compressed graph" reported with many
+                // parameters visible). A fixed `height` + matching
+                // scrollable wrapperStyle caps the legend's footprint
+                // regardless of series count, so the plot's share of
+                // resolvedHeight stays constant instead of shrinking
+                // further every time another series is shown.
                 <Legend
-                  wrapperStyle={{ fontSize: '12px', color: d.textMuted }}
+                  height={64}
+                  wrapperStyle={{ fontSize: '12px', color: d.textMuted, maxHeight: '64px', overflowY: 'auto', paddingTop: '4px' }}
                   onClick={onToggleKey ? handleLegendClick : undefined}
                   formatter={legendFormatter}
                 />

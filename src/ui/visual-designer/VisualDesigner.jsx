@@ -567,7 +567,11 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   }, [focusVariableId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onNodeClick    = useCallback((_, node) => { setSelectedId(resolveVariableId(node.id, model)); setSelectedType(getNodeType(node.id)); }, [model]);
-  const onPaneClick    = useCallback(() => { deselect(); setPaneMenu(null); setNodeMenu(null); setEdgeMenu(null); setSelectedNodeIds(new Set()); }, []);
+  // Also clears focus mode, same as the Escape-key handler above — tapping
+  // empty canvas is the natural "back out" gesture on a touchscreen, where
+  // there's no keyboard to press Escape on and the Auxiliaries panel's own
+  // "Clear focus" button may be sitting collapsed off-screen.
+  const onPaneClick    = useCallback(() => { deselect(); setFocusNodeId(null); setPaneMenu(null); setNodeMenu(null); setEdgeMenu(null); setSelectedNodeIds(new Set()); }, []);
   const onSelectionChange = useCallback(({ nodes: selNodes }) => {
     setSelectedNodeIds(new Set(selNodes.map(n => n.id)));
   }, []);

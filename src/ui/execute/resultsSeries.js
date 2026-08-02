@@ -34,6 +34,21 @@ export function expandSeries(result, model) {
   return series;
 }
 
+// Which series keys should start hidden on a fresh run — the engine records
+// a time series for every stock/flow/auxiliary unconditionally (see
+// src/engine/integrator.js), but experimentDefaults.outputVariables is the
+// model author's curated shortlist of what actually matters to look at by
+// default. Falls back to "nothing hidden" when outputVariables is absent/
+// empty, so models without a curated list keep today's show-everything
+// behavior. Matches by each series' underlying variable id (s.id), not its
+// key, so a subscripted element key like "id::element" is kept/hidden as a
+// whole alongside its sibling elements.
+export function computeDefaultHiddenKeys(seriesList, outputVariables) {
+  if (!outputVariables || outputVariables.length === 0) return new Set();
+  const keep = new Set(outputVariables);
+  return new Set(seriesList.filter(s => !keep.has(s.id)).map(s => s.key));
+}
+
 export function buildChartData(result, seriesList, experimentDefaults) {
   if (!result || !result.timeAxis) return [];
   return result.timeAxis.map((time, i) => {

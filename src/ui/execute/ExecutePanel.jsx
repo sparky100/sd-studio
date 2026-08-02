@@ -9,7 +9,7 @@ import ResultsOverlayChart from './ResultsOverlayChart.jsx';
 import ResultsPerVariableGrid from './ResultsPerVariableGrid.jsx';
 import ResultsFlowReplay from './ResultsFlowReplay.jsx';
 import SeriesSelectList from '../shared/charts/SeriesSelectList.jsx';
-import { expandSeries, buildChartData } from './resultsSeries.js';
+import { expandSeries, buildChartData, computeDefaultHiddenKeys } from './resultsSeries.js';
 import { createRun, createScenario } from '../../db/models.js';
 import { applyOverrides } from '../../engine/applyOverrides.js';
 import { findErrorVariable } from './errorVariableLink.js';
@@ -53,9 +53,6 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const [hiddenKeys, setHiddenKeys] = useState(new Set());
 
   const displayResult = result || simulationResult;
-
-  // Reset scrub/series-visibility when a new result arrives
-  useEffect(() => { if (displayResult) { setScrubIndex(0); setHiddenKeys(new Set()); } }, [displayResult]);
 
   function toggleSeriesKey(key) {
     setHiddenKeys(prev => {
@@ -160,6 +157,18 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   }, [status]);
 
   const seriesList = useMemo(() => expandSeries(displayResult, model), [displayResult, model]);
+
+  // Reset scrub position and series-visibility when a new result arrives —
+  // see computeDefaultHiddenKeys for why a fresh run doesn't start with
+  // every series visible. The rest are one click away via the existing
+  // "📊 Series" panel (SeriesSelectList), which always lists everything
+  // regardless of this.
+  useEffect(() => {
+    if (!displayResult) return;
+    setScrubIndex(0);
+    setHiddenKeys(computeDefaultHiddenKeys(seriesList, model.experimentDefaults?.outputVariables));
+  }, [displayResult]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const chartData = useMemo(() => buildChartData(displayResult, seriesList, model.experimentDefaults), [displayResult, seriesList, model.experimentDefaults]);
   const baselineSeries = useMemo(
     () => (baselineRef.current ? expandSeries(baselineRef.current, model) : []),
@@ -253,7 +262,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
               Showing your last run this session — click ▶ Run &amp; Save above to run again with the current settings.
             </p>
           )}
-          {showSeriesPanel && hasData && (view === 'Overlay' || view === 'Per variable') && (
+          {showSeriesPanel && hasData && (view === 'Overlay' || view === 'Per variable' || view === 'Table') && (
             <SeriesSelectList series={seriesList} hiddenKeys={hiddenKeys} onChange={setHiddenKeys} />
           )}
           {view === 'Flow' ? (
@@ -272,7 +281,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           ) : view === 'Per variable' ? (
             <ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={hiddenKeys} />
           ) : (
-            <ResultsTable result={displayResult} model={model} />
+            <ResultsTable result={displayResult} model={model} hiddenKeys={hiddenKeys} />
           )}
           {displayResult && view !== 'Flow' && (
             <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm }}>

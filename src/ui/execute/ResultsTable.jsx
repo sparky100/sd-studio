@@ -12,10 +12,20 @@ function downloadText(text, filename, mimeType) {
   URL.revokeObjectURL(url);
 }
 
-export default function ResultsTable({ result, model }) {
+export default function ResultsTable({ result, model, hiddenKeys }) {
   const { C: d } = useTheme();
   if (!result || !result.timeAxis || result.timeAxis.length === 0) return null;
-  const columns = expandOutputColumns(result, model);
+  const allColumns = expandOutputColumns(result, model);
+  // Same curation as Overlay/Per variable (see resultsSeries.js's
+  // computeDefaultHiddenKeys) — a model can record dozens of columns, so
+  // the table starts on the curated outputVariables set too, not every one.
+  // The CSV export intentionally stays a full dump regardless (see
+  // handleDownload below, which calls expandOutputColumns itself again) —
+  // download is a "give me all the data" action, distinct from the
+  // on-screen curated default.
+  const columns = hiddenKeys
+    ? allColumns.filter(c => !hiddenKeys.has(c.element !== null ? `${c.id}::${c.element}` : c.id))
+    : allColumns;
 
   const thStyle = {
     textAlign: 'right', padding: '6px 10px', borderBottom: `1px solid ${d.border}`,
