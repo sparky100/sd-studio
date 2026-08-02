@@ -9,10 +9,10 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
 // Plain-English type labels for the table's Type column — deliberately not
-// NODE_LABELS.*.singular (which says "Flow"/"Constant"): this column reads
-// as a spreadsheet, so it favors "Rate"/"Fixed value" wording that pairs
-// with "Amount"/"Calculation" as a matched set of four.
-const TYPE_LABEL = { stocks: 'Amount', flows: 'Rate', auxiliaries: 'Calculation', constants: 'Fixed value' };
+// NODE_LABELS.*.singular (which says "Constant" instead of "Fixed value"):
+// this column reads as a spreadsheet, so it favors wording that pairs with
+// "Amount"/"Calculation" as a matched set of four.
+const TYPE_LABEL = { stocks: 'Amount', flows: 'Flow', auxiliaries: 'Calculation', constants: 'Fixed value' };
 
 // One config entry per variable kind this view lists — everything the row
 // builder needs to read/write that kind without a switch per field. Order
@@ -206,7 +206,7 @@ export default function TableTab({ model, onChange }) {
     return copy;
   }, [filtered, sortKey, sortDir]);
 
-  // Fixed KIND_CONFIG order (Amounts, Rates, Calculations, Fixed values) —
+  // Fixed KIND_CONFIG order (Amounts, Flows, Calculations, Fixed values) —
   // reversible by clicking the Type column header, same sort affordance as
   // every other column. Groups with nothing left after filtering are
   // dropped entirely rather than shown empty.

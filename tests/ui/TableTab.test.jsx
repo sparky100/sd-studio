@@ -46,7 +46,7 @@ describe('TableTab', () => {
   test('groups rows into collapsible sections by type, Amounts first', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     const groupHeaders = within(tbody()).getAllByText(/item/);
-    expect(groupHeaders).toHaveLength(4); // Amounts, Rates, Calculations, Fixed values
+    expect(groupHeaders).toHaveLength(4); // Amounts, Flows, Calculations, Fixed values
     expect(screen.getByText('reservoir')).toBeTruthy();
     expect(screen.getByText('outflow')).toBeTruthy();
   });
