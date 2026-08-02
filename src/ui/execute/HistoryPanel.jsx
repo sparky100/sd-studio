@@ -4,6 +4,8 @@ import { useSimulation } from './useSimulation.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
+import SeriesSelectList from '../shared/charts/SeriesSelectList.jsx';
+import { computeDefaultHiddenKeys } from './resultsSeries.js';
 import { buildRow } from './chartRow.js';
 import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
 
@@ -50,6 +52,7 @@ export default function HistoryPanel({ modelId, model }) {
   const [filter, setFilter] = useState('');
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [hiddenKeys, setHiddenKeys] = useState(new Set());
+  const [showSeriesPanel, setShowSeriesPanel] = useState(false);
 
   function toggleSeriesKey(key) {
     setHiddenKeys(prev => {
@@ -79,7 +82,15 @@ export default function HistoryPanel({ modelId, model }) {
     setSelectedRun(data);
     setReproduceResult(null);
     setReproduceTarget(null);
-    setHiddenKeys(new Set());
+    setShowSeriesPanel(false);
+    // Same curation as the Run tab's Overlay chart (ResultsOverlayChart.jsx)
+    // — a saved run records every stock/flow/auxiliary unconditionally, but
+    // the snapshot's own experimentDefaults.outputVariables is what the
+    // model author considered worth looking at by default. Falls back to
+    // "everything visible" for older runs whose snapshot predates this list.
+    const outputIds = data?.results ? Object.keys(data.results.timeSeries || {}) : [];
+    const outputVariables = data?.model_snapshot?.experimentDefaults?.outputVariables;
+    setHiddenKeys(computeDefaultHiddenKeys(outputIds.map(id => ({ key: id, id })), outputVariables));
   }
 
   function reproduceRun(run) {
@@ -142,6 +153,7 @@ export default function HistoryPanel({ modelId, model }) {
     ];
     const getName = id => allVars.find(v => v.id === id)?.name || id;
     const getUnit = id => { const v = allVars.find(v => v.id === id); return v?.units ?? v?.outputUnits; };
+    const seriesForChart = outputIds.map(id => ({ key: id, id, label: getName(id), unit: getUnit(id) }));
 
     let modelDiff = null;
     if (showModelDiff) {
@@ -225,11 +237,23 @@ export default function HistoryPanel({ modelId, model }) {
         </div>
         <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginBottom: t.space.md }}>{`Run at: ${new Date(selectedRun.run_at).toLocaleString()}`}</p>
 
+        {outputIds.length > 0 && (
+          <button
+            onClick={() => setShowSeriesPanel(s => !s)}
+            style={{ marginBottom: t.space.sm, padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
+          >{`📊 Series${showSeriesPanel ? ' ▴' : ' ▾'}`}</button>
+        )}
+        {showSeriesPanel && <SeriesSelectList series={seriesForChart} hiddenKeys={hiddenKeys} onChange={setHiddenKeys} />}
+
         {chartData.length > 0 && (
           <ResultsChart
             mode="overlay"
             data={chartData}
-            series={outputIds.map(id => ({ key: id, label: getName(id), unit: getUnit(id) }))}
+            // Recharts builds its legend from this array itself, not from
+            // hiddenKeys (see ResultsOverlayChart.jsx's own comment) — so
+            // filtering here, not just passing hiddenKeys through, is what
+            // actually keeps the legend down to the curated default set.
+            series={seriesForChart.filter(s => !hiddenKeys.has(s.key))}
             height={280}
             hiddenKeys={hiddenKeys}
             onToggleKey={toggleSeriesKey}
@@ -240,7 +264,7 @@ export default function HistoryPanel({ modelId, model }) {
         )}
 
         <div style={{ marginTop: t.space.md, fontSize: t.fontSize.xs, color: d.textMuted }}>
-          Output: {outputIds.map(id => getName(id)).join(', ')}
+          {`${outputIds.length} variable${outputIds.length === 1 ? '' : 's'} recorded — see 📊 Series above for the full list.`}
         </div>
         <div style={{ marginTop: t.space.xs, fontSize: t.fontSize.xs, color: d.textMuted }}>
           {`${selectedRun.results?.timeAxis?.length || 0} steps recorded`}
