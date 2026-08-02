@@ -5,6 +5,7 @@ import { validateModel } from '../engine/validator.js';
 import { modelJsonToXmile } from '../engine/xmile.js';
 import { findValidationMessageVariable } from './execute/errorVariableLink.js';
 import FormsEditor from './editors/FormsEditor.jsx';
+import TableTab from './editors/TableTab.jsx';
 import VisualDesigner from './visual-designer/VisualDesigner.jsx';
 import AIDesigner from './ai-designer/AIDesigner.jsx';
 import InterviewDesigner from './interview-designer/InterviewDesigner.jsx';
@@ -19,8 +20,8 @@ import t from './shared/tokens.js';
 import { useTheme } from './shared/ThemeContext.jsx';
 
 // Bordered pill-style tab, matching DES Studio's tab treatment (as opposed
-// to this app's older underline-tab style, still used for the Define/Draw/
-// Describe authoring sub-tabs one level down).
+// to this app's older underline-tab style, still used for the Table/Define/
+// Draw/Describe authoring sub-tabs one level down).
 function PillTab({ label, active, onClick, badge, isMobile }) {
   const { C: d } = useTheme();
   return React.createElement('button', {
@@ -52,7 +53,11 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
   const [rawModel, setRawModel]     = useState(null);
   const [savedModel, setSavedModel] = useState(null);
   const [activeView, setActiveView] = useState('model');
-  const [authoringMode, setAuthoringMode] = useState(initialAuthoringMode || 'visual');
+  // 'table' is Design's default landing view (a spreadsheet of every
+  // variable) — Draw (the canvas, authoringMode 'visual') stays a click
+  // away for structural/loop work. initialAuthoringMode overrides this,
+  // e.g. ModelLibrary sending a freshly-imported model straight to Draw.
+  const [authoringMode, setAuthoringMode] = useState(initialAuthoringMode || 'table');
   const [focusTableFunctionId, setFocusTableFunctionId] = useState(null);
   // Set when a simulation error names a variable (ExecutePanel's error
   // banner "Go to <kind> ..." link) -- switches to Draw and tells
@@ -207,7 +212,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
         // local state inside ExecuteShell.jsx) all collapse to 'run' here
         // rather than lifting that state up just for this.
         currentTab: activeView === 'model'
-          ? (authoringMode === 'forms' ? 'define' : authoringMode === 'visual' ? 'draw' : authoringMode === 'ai' ? 'describe' : 'interview')
+          ? (authoringMode === 'forms' ? 'define' : authoringMode === 'visual' ? 'draw' : authoringMode === 'ai' ? 'describe' : authoringMode === 'table' ? 'table' : 'interview')
           : activeView === 'execute' ? 'run' : null,
       }),
     ),
@@ -338,7 +343,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
     activeView === 'model' && React.createElement('div', {
       style: { display: 'flex', background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, paddingLeft: t.space.lg, flexShrink: 0, overflowX: 'auto', WebkitOverflowScrolling: 'touch' },
     },
-      ...['visual', 'forms', 'ai', 'interview'].map(mode =>
+      ...['table', 'visual', 'forms', 'ai', 'interview'].map(mode =>
         React.createElement('button', {
           key: mode, onClick: () => setAuthoringMode(mode),
           style: {
@@ -349,12 +354,13 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
             borderBottom: authoringMode === mode ? `2px solid ${d.accent}` : '2px solid transparent',
             marginBottom: '-1px',
           },
-        }, mode === 'forms' ? 'Define' : mode === 'visual' ? 'Draw' : mode === 'ai' ? 'Describe' : 'Interview'),
+        }, mode === 'table' ? 'Table' : mode === 'forms' ? 'Define' : mode === 'visual' ? 'Draw' : mode === 'ai' ? 'Describe' : 'Interview'),
       ),
     ),
 
     // ── Content area ───────────────────────────────────────────────────────
     React.createElement('div', { style: { flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 } },
+      activeView === 'model' && authoringMode === 'table'  && React.createElement(TableTab, { model, onChange: handleModelChange }),
       activeView === 'model' && authoringMode === 'forms'  && React.createElement(FormsEditor, {
         model, onChange: handleModelChange,
         focusTableFunctionId, onClearFocus: () => setFocusTableFunctionId(null),

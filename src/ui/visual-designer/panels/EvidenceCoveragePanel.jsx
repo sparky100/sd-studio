@@ -8,12 +8,14 @@ const TARGET_TYPE_LABELS = {
   stock: NODE_LABELS.stock.plural, flow: NODE_LABELS.flow.plural, variable: 'Variables',
   causal_link: 'Causal links', reference_mode: 'Reference modes', feedback_loop: 'Feedback loops',
 };
-const STATUS_LABELS = { unbacked: 'Unbacked', evidenced: 'Evidenced', assumed: 'Assumption-only' };
+export const STATUS_LABELS = { unbacked: 'Unbacked', evidenced: 'Evidenced', assumed: 'Assumption-only' };
 
 // Backing status for one (targetType, targetId) pair, derived from
 // model.backingLinks — the single generic connector between evidence/
-// assumption records and any target element. See ADR-017.
-function backingStatus(backingLinks, targetType, targetId) {
+// assumption records and any target element. See ADR-017. Exported so the
+// Table view (Design's spreadsheet tab) can reuse the exact same coverage
+// logic for its "Documented" column instead of re-deriving it.
+export function backingStatus(backingLinks, targetType, targetId) {
   const links = backingLinks.filter(a => a.targetType === targetType && a.targetId === targetId);
   if (links.length === 0) return 'unbacked';
   return links.some(a => a.recordType === 'evidence') ? 'evidenced' : 'assumed';

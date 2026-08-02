@@ -37,10 +37,11 @@ Once a model is open, five top-level tabs run across the top:
 | **Access** | Who else can view or edit this model |
 | **Versions** | A history of saved versions you can roll back to |
 
-**Design** has four sub-tabs, switchable at any time — none is "locked in" by which one you picked when creating the model:
+**Design** has five sub-tabs, switchable at any time — none is "locked in" by which one you picked when creating the model. **Table** is where you land by default when you open Design:
 
 | Design sub-tab | What it's for |
 |---|---|
+| **Table** | Every Amount, Flow, Calculation, and Constant in one sortable, filterable spreadsheet — click a Formula/Value cell to edit it inline |
 | **Draw** | The visual canvas — drag shapes from the palette, connect them, see the diagram |
 | **Define** | Spreadsheet-style forms — one form per item, precise control over every field |
 | **Describe** | Chat with AI to draft or edit the model in plain language |
