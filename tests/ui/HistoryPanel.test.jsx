@@ -88,4 +88,15 @@ describe('HistoryPanel view switcher', () => {
     expect(reservoirRow.checked).toBe(true); // in experimentDefaults.outputVariables — visible
     expect(outflowRow.checked).toBe(false); // not curated — starts hidden, still reachable here
   });
+
+  test('Table view is curated the same way — only the curated column renders, on real DOM (no ResponsiveContainer sizing issue here)', async () => {
+    await openRun(makeRun());
+    fireEvent.click(screen.getByText('Table'));
+    expect(screen.getAllByRole('columnheader').map(th => th.textContent)).toEqual(['Time', 'reservoir']);
+    // Bringing a hidden column back via the Series panel makes it show up here too.
+    fireEvent.click(screen.getByRole('button', { name: /📊 Series/ }));
+    const outflowCheckbox = screen.getAllByRole('checkbox').find(cb => cb.closest('label')?.textContent?.includes('outflow'));
+    fireEvent.click(outflowCheckbox);
+    expect(screen.getAllByRole('columnheader').map(th => th.textContent)).toContain('outflow');
+  });
 });

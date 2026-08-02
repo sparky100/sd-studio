@@ -273,13 +273,13 @@ export default function HistoryPanel({ modelId, model }) {
           ))}
         </div>
 
-        {(view === 'Overlay' || view === 'Per variable') && outputIds.length > 0 && (
+        {(view === 'Overlay' || view === 'Per variable' || view === 'Table') && outputIds.length > 0 && (
           <button
             onClick={() => setShowSeriesPanel(s => !s)}
             style={{ marginBottom: t.space.sm, padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
           >{`📊 Series${showSeriesPanel ? ' ▴' : ' ▾'}`}</button>
         )}
-        {(view === 'Overlay' || view === 'Per variable') && showSeriesPanel && (
+        {(view === 'Overlay' || view === 'Per variable' || view === 'Table') && showSeriesPanel && (
           <SeriesSelectList series={seriesForChart} hiddenKeys={hiddenKeys} onChange={setHiddenKeys} />
         )}
 
@@ -291,7 +291,7 @@ export default function HistoryPanel({ modelId, model }) {
             showSparklines={showSparklines} onShowSparklinesChange={setShowSparklines}
           />
         ) : view === 'Table' ? (
-          <ResultsTable result={selectedRun.results} model={selectedRun.model_snapshot || model} />
+          <ResultsTable result={selectedRun.results} model={selectedRun.model_snapshot || model} hiddenKeys={hiddenKeys} />
         ) : view === 'Per variable' ? (
           <ResultsPerVariableGrid model={selectedRun.model_snapshot} seriesList={seriesForChart} chartData={chartData} hiddenKeys={hiddenKeys} />
         ) : (
@@ -318,7 +318,7 @@ export default function HistoryPanel({ modelId, model }) {
           <>
             <div style={{ marginTop: t.space.md, fontSize: t.fontSize.xs, color: d.textMuted }}>
               {`${outputIds.length} variable${outputIds.length === 1 ? '' : 's'} recorded`}
-              {(view === 'Overlay' || view === 'Per variable') && outputIds.length > 0 ? ' — see 📊 Series above for the full list.' : ''}
+              {(view === 'Overlay' || view === 'Per variable' || view === 'Table') && outputIds.length > 0 ? ' — see 📊 Series above for the full list.' : ''}
             </div>
             <div style={{ marginTop: t.space.xs, fontSize: t.fontSize.xs, color: d.textMuted }}>
               {`${selectedRun.results?.timeAxis?.length || 0} steps recorded`}

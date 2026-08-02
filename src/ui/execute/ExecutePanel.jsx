@@ -262,7 +262,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
               Showing your last run this session — click ▶ Run &amp; Save above to run again with the current settings.
             </p>
           )}
-          {showSeriesPanel && hasData && (view === 'Overlay' || view === 'Per variable') && (
+          {showSeriesPanel && hasData && (view === 'Overlay' || view === 'Per variable' || view === 'Table') && (
             <SeriesSelectList series={seriesList} hiddenKeys={hiddenKeys} onChange={setHiddenKeys} />
           )}
           {view === 'Flow' ? (
@@ -281,7 +281,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           ) : view === 'Per variable' ? (
             <ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={hiddenKeys} />
           ) : (
-            <ResultsTable result={displayResult} model={model} />
+            <ResultsTable result={displayResult} model={model} hiddenKeys={hiddenKeys} />
           )}
           {displayResult && view !== 'Flow' && (
             <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm }}>
