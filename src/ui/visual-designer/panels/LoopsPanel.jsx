@@ -2,11 +2,15 @@ import { useState } from 'react';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 
-// Floating loop/causal-link overlay — hidden in read-only mode (Run Diagram
-// view). Auto-synced causal links can pile up fast on a model with more than
-// a few cross-referencing equations, so the checkbox here is the escape
-// hatch: switch the whole overlay off to read the physical stock-flow
-// structure clearly.
+// Floating loop/causal-link overlay — renders in both Design and Flow/Replay
+// (readOnly) so there's always a way to see the causal-link count and
+// toggle them back on, even when showCausalLinks defaults off. Auto-synced
+// causal links can pile up fast on a model with more than a few
+// cross-referencing equations, so the checkbox here is the escape hatch:
+// switch the whole overlay off to read the physical stock-flow structure
+// clearly. onSelectLoop/onHoverLoop/onHoverPattern come in as null from
+// VisualDesigner in readOnly mode (they'd otherwise drive the Inspector,
+// which is hidden there) — every callback here is guarded accordingly.
 //
 // `collapsed`/`onCollapsedChange` let this shrink to a small toggle button —
 // defaults collapsed on phones (set by the caller) so it doesn't bury the
@@ -71,8 +75,8 @@ export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks,
         {(showCausalLinks ? allLoops : []).map(loop => (
           <div
             key={loop.id}
-            onMouseEnter={() => onHoverLoop(loop.id)}
-            onMouseLeave={() => onHoverLoop(null)}
+            onMouseEnter={() => onHoverLoop && onHoverLoop(loop.id)}
+            onMouseLeave={() => onHoverLoop && onHoverLoop(null)}
             onClick={() => onSelectLoop && onSelectLoop(loop.stableId)}
             style={{
               padding: '3px 8px', borderRadius: t.radius.sm, cursor: onSelectLoop ? 'pointer' : 'default', marginBottom: '2px',

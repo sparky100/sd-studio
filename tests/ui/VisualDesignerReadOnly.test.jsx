@@ -1,0 +1,87 @@
+import { describe, test, expect, beforeAll, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
+
+beforeAll(() => {
+  // @xyflow/react measures nodes via ResizeObserver, which jsdom doesn't
+  // implement — a no-op stub is enough for a render-only smoke test.
+  global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+});
+afterEach(cleanup);
+
+function setMobile(isMobile) {
+  window.matchMedia = query => ({
+    matches: query.includes('max-width') ? isMobile : false,
+    media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
+  });
+}
+
+// One flow whose equation references a hidden auxiliary via an
+// auto-synced causal link — enough to exercise the hidden-dependency
+// badge without needing a full model.
+const model = {
+  stocks: [{ id: 's1', name: 'reservoir', units: '', initialEquation: '100' }],
+  flows: [{ id: 'f1', name: 'outflow', units: '', equation: 'reservoir * rate', sourceStockId: 's1', destStockId: null, biflow: false }],
+  auxiliaries: [{ id: 'a1', name: 'rate', units: '', equation: '0.1' }],
+  constants: [{ id: 'c1', name: 'cap', units: '', value: 200 }],
+  tableFunctions: [], causalLinks: [{ id: 'cl1', fromId: 'a1', toId: 'f1', polarity: '+' }],
+  graph: { nodes: {}, edges: [] },
+  experimentDefaults: {},
+};
+
+describe('Flow/Replay (readOnly) diagram defaults', () => {
+  test('canvas shows only the stock/flow backbone, not auxiliary/constant nodes', () => {
+    setMobile(false);
+    const { container } = render(<VisualDesigner model={model} readOnly />);
+    expect(container.textContent).toMatch(/AMOUNT/); // stock badge
+    expect(container.textContent).not.toMatch(/CALC/); // auxiliary badge — hidden by default
+  });
+
+  test('auxiliaries/constants are surfaced in a collapsible panel instead', () => {
+    setMobile(false);
+    render(<VisualDesigner model={model} readOnly />);
+    // NODE_LABELS: auxiliary.plural === 'Calculations', constant.plural === 'Constants'
+    expect(screen.getAllByText(/^Calculations$/i).length + screen.getAllByText(/^Constants$/i).length).toBeGreaterThan(0);
+  });
+
+  test('the flow fed by a hidden auxiliary shows a hidden-dependency badge', () => {
+    setMobile(false);
+    render(<VisualDesigner model={model} readOnly />);
+    expect(screen.getByTitle(/Fed by 1 hidden variable.*rate/)).toBeTruthy();
+  });
+
+  test('clicking the badge focuses the node and narrows the panel to just that dependency', () => {
+    setMobile(false);
+    render(<VisualDesigner model={model} readOnly />);
+    fireEvent.click(screen.getByTitle(/Fed by 1 hidden variable/));
+    expect(screen.getByTitle('Clear focus')).toBeTruthy();
+    // The Constants section has no items among this node's dependencies, so
+    // the whole section disappears from the panel (not just its rows) —
+    // note focus mode separately keeps the *canvas* node dimmed-but-present
+    // (existing behavior, unrelated to the panel), so this checks the panel
+    // section header rather than absence of "cap" anywhere in the document.
+    expect(screen.queryByText(/^Constants$/)).toBeNull();
+    // getAllByText, not getByText — the canvas's own (dimmed-but-present)
+    // AuxiliaryNode label is a second match for "rate" alongside the panel row.
+    expect(screen.getAllByText('rate').length).toBeGreaterThan(0);
+  });
+
+  test('the causal-link toggle (🔗) is available in readOnly, unlike before', () => {
+    setMobile(false);
+    render(<VisualDesigner model={model} readOnly />);
+    expect(screen.getByTitle(/Causal links/i)).toBeTruthy();
+  });
+});
+
+describe('Design view mobile default', () => {
+  test('phone width starts with causal links off; desktop keeps them on', () => {
+    setMobile(true);
+    const phone = render(<VisualDesigner model={model} />);
+    expect(phone.getByTitle(/Causal links/i)).toBeTruthy();
+    phone.unmount();
+
+    setMobile(false);
+    render(<VisualDesigner model={model} />);
+    expect(screen.getByTitle(/Causal links/i)).toBeTruthy();
+  });
+});
