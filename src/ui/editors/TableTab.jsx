@@ -61,6 +61,27 @@ function computeStockInputs(model, stockId) {
   return names.sort((a, b) => a.localeCompare(b));
 }
 
+// Outputs are the mirror of Inputs — "what depends on this" rather than
+// "what this depends on" (the same precedents/dependents split spreadsheet
+// tools like Excel draw). Rather than a second bespoke computation, this
+// just inverts the Inputs graph every row already has: if B lists A as an
+// Input, A lists B as an Output. That means it automatically inherits
+// whatever each kind's Inputs already captures — a stock's piped flows
+// (via computeStockInputs, since a fed/drained stock lists that flow as an
+// Input regardless of whether the flow's own equation names it) as well as
+// every equation-based reference — with no per-kind special-casing needed
+// here.
+function invertInputsToOutputs(rows) {
+  const outputsByName = new Map(rows.map(r => [r.name, new Set()]));
+  for (const row of rows) {
+    for (const inputName of row.inputs) {
+      if (!outputsByName.has(inputName)) outputsByName.set(inputName, new Set());
+      outputsByName.get(inputName).add(row.name);
+    }
+  }
+  return outputsByName;
+}
+
 function buildRows(model) {
   const index = buildVariableIndex(model);
   const backingLinks = model.backingLinks || [];
@@ -84,11 +105,16 @@ function buildRows(model) {
       });
     }
   }
+  const outputsByName = invertInputsToOutputs(rows);
+  for (const row of rows) {
+    row.outputs = [...(outputsByName.get(row.name) || [])].sort((a, b) => a.localeCompare(b));
+  }
   return rows;
 }
 
 function sortValue(row, key) {
   if (key === 'inputs') return row.inputs.join(', ');
+  if (key === 'outputs') return row.outputs.join(', ');
   if (key === 'formula') return row.formulaText;
   if (key === 'documented') return STATUS_LABELS[row.status];
   return row.name;
@@ -101,7 +127,8 @@ function statusColor(d, status) {
 const COLUMNS = [
   { key: 'type', label: 'Type' },
   { key: 'name', label: 'Name' },
-  { key: 'inputs', label: 'Inputs' },
+  { key: 'inputs', label: 'Inputs', title: 'What this depends on' },
+  { key: 'outputs', label: 'Outputs', title: 'What depends on this' },
   { key: 'formula', label: 'Formula / Value' },
   { key: 'documented', label: 'Documented' },
 ];
@@ -285,7 +312,7 @@ export default function TableTab({ model, onChange }) {
                   <thead>
                     <tr>
                       {COLUMNS.map(col => (
-                        <th key={col.key} style={thStyle} onClick={() => handleSort(col.key)}>
+                        <th key={col.key} style={thStyle} onClick={() => handleSort(col.key)} title={col.title}>
                           {col.label}{sortKey === col.key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : ''}
                         </th>
                       ))}
@@ -323,6 +350,9 @@ export default function TableTab({ model, onChange }) {
                                 <td style={{ ...tdStyle, fontWeight: t.fontWeight.medium }}>{row.name}</td>
                                 <td style={{ ...tdStyle, color: d.textMuted, fontFamily: t.fontMono, fontSize: t.fontSize.xs }}>
                                   {row.inputs.length > 0 ? row.inputs.join(', ') : '—'}
+                                </td>
+                                <td style={{ ...tdStyle, color: d.textMuted, fontFamily: t.fontMono, fontSize: t.fontSize.xs }}>
+                                  {row.outputs.length > 0 ? row.outputs.join(', ') : '—'}
                                 </td>
                                 <td style={{ ...tdStyle, fontFamily: t.fontMono, fontSize: t.fontSize.xs, minWidth: 180 }}>
                                   <FormulaCell

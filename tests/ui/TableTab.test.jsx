@@ -19,23 +19,20 @@ function baseModel() {
   };
 }
 
-// Scopes queries to the table body — the type filter <select>'s <option>
-// text (e.g. "Fixed value") duplicates the group-header and per-row Type
-// badge text, so a page-wide getByText would be ambiguous for those labels.
 function tbody() {
   return screen.getByRole('table').querySelector('tbody');
 }
 
-function rowFor(name) {
-  return screen.getByText(name).closest('tr');
-}
-
 // A group header row has a single colSpan cell; a data row has one <td>
-// per column. Both repeat the same Type-badge text, so picking either
-// means filtering by cell count.
-function dataRowByType(typeLabel) {
-  const matches = within(tbody()).getAllByText(typeLabel);
-  return matches.map(el => el.closest('tr')).find(tr => tr.querySelectorAll('td').length > 1);
+// per column. Every variable name can legitimately appear more than once
+// (its own Name cell, plus anywhere it's listed as another row's Input or
+// Output), so rows are located by the Name column's exact value rather
+// than by a page-wide text search.
+function dataRows() {
+  return within(tbody()).getAllByRole('row').filter(tr => tr.querySelectorAll('td').length > 1);
+}
+function rowFor(name) {
+  return dataRows().find(tr => within(tr).getAllByRole('cell')[1].textContent === name);
 }
 function groupHeaderByType(typeLabel) {
   const matches = within(tbody()).getAllByText(typeLabel);
@@ -47,8 +44,8 @@ describe('TableTab', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     const groupHeaders = within(tbody()).getAllByText(/item/);
     expect(groupHeaders).toHaveLength(4); // Amounts, Flows, Calculations, Fixed values
-    expect(screen.getByText('reservoir')).toBeTruthy();
-    expect(screen.getByText('outflow')).toBeTruthy();
+    expect(rowFor('reservoir')).toBeTruthy();
+    expect(rowFor('outflow')).toBeTruthy();
   });
 
   test('Type is the first column in each row', () => {
@@ -72,21 +69,20 @@ describe('TableTab', () => {
   test('clicking a group header collapses and re-expands its rows', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     const amountsHeader = groupHeaderByType('Amount');
-    expect(screen.queryByText('reservoir')).toBeTruthy();
+    expect(rowFor('reservoir')).toBeTruthy();
     fireEvent.click(amountsHeader);
-    expect(screen.queryByText('reservoir')).toBeNull();
+    expect(rowFor('reservoir')).toBeUndefined();
     fireEvent.click(amountsHeader);
-    expect(screen.queryByText('reservoir')).toBeTruthy();
+    expect(rowFor('reservoir')).toBeTruthy();
   });
 
   test('Collapse all / Expand all buttons toggle every section', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     fireEvent.click(screen.getByText('Collapse all'));
-    expect(screen.queryByText('reservoir')).toBeNull();
-    expect(screen.queryByText('outflow')).toBeNull();
+    expect(dataRows()).toHaveLength(0);
     fireEvent.click(screen.getByText('Expand all'));
-    expect(screen.getByText('reservoir')).toBeTruthy();
-    expect(screen.getByText('outflow')).toBeTruthy();
+    expect(rowFor('reservoir')).toBeTruthy();
+    expect(rowFor('outflow')).toBeTruthy();
   });
 
   test("an Amount's Inputs are the Flows piped into/out of it, not whatever its initial equation happens to reference", () => {
@@ -103,6 +99,23 @@ describe('TableTab', () => {
     expect(outflowCells[2].textContent).toBe('rate, reservoir');
   });
 
+  test('Outputs is the mirror of Inputs — what reads this variable\'s value, not what it reads', () => {
+    render(<TableTab model={baseModel()} onChange={() => {}} />);
+    // outflow's equation ("reservoir * rate") reads reservoir, so reservoir's
+    // Outputs is outflow — even though outflow is ALSO listed as one of
+    // reservoir's Inputs (it's a piped flow), Inputs and Outputs answer
+    // different questions and aren't required to be disjoint.
+    expect(within(rowFor('reservoir')).getAllByRole('cell')[3].textContent).toBe('outflow');
+    // reservoir itself is read by outflow, so it shows up in outflow's Outputs.
+    expect(within(rowFor('outflow')).getAllByRole('cell')[3].textContent).toBe('reservoir');
+    // rate is read by outflow's equation.
+    expect(within(rowFor('rate')).getAllByRole('cell')[3].textContent).toBe('outflow');
+    // kappa (a constant) is read by inflow's equation, and by reservoir's
+    // initial equation — but reservoir's Inputs/Outputs are structural
+    // (piped flows), not equation-derived, so only inflow shows up here.
+    expect(within(rowFor('kappa')).getAllByRole('cell')[3].textContent).toBe('inflow');
+  });
+
   test('Documented reuses the coverage feature\'s backing-status logic', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     expect(within(rowFor('rate')).getByText('Evidenced')).toBeTruthy();
@@ -112,16 +125,16 @@ describe('TableTab', () => {
   test('filters by name', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     fireEvent.change(screen.getByPlaceholderText('Filter by name…'), { target: { value: 'out' } });
-    expect(screen.getByText('outflow')).toBeTruthy();
-    expect(screen.queryByText('reservoir')).toBeNull();
+    expect(rowFor('outflow')).toBeTruthy();
+    expect(rowFor('reservoir')).toBeUndefined();
   });
 
   test('filters by type', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     fireEvent.change(screen.getByDisplayValue('All types'), { target: { value: 'constants' } });
-    expect(screen.queryByText('reservoir')).toBeNull();
-    expect(screen.queryByText('outflow')).toBeNull();
-    expect(dataRowByType('Fixed value')).toBeTruthy();
+    expect(rowFor('reservoir')).toBeUndefined();
+    expect(rowFor('outflow')).toBeUndefined();
+    expect(rowFor('kappa')).toBeTruthy();
   });
 
   test('clicking a Flow/Calculation Formula/Value cell opens the same EquationEditor Define uses, and every keystroke commits live', () => {
@@ -147,13 +160,13 @@ describe('TableTab', () => {
     rerender(<TableTab model={updatedModel} onChange={onChange} />);
     fireEvent.mouseDown(document.body);
     expect(screen.queryByPlaceholderText('Enter equation…')).toBeNull();
-    expect(within(rowFor('rate')).getAllByRole('cell')[3].textContent).toBe('kappa');
+    expect(within(rowFor('rate')).getAllByRole('cell')[4].textContent).toBe('kappa');
   });
 
   test('a constant\'s Formula/Value cell is a live-committing number input, same as Define', () => {
     const onChange = vi.fn();
     render(<TableTab model={baseModel()} onChange={onChange} />);
-    const kRow = dataRowByType('Fixed value');
+    const kRow = rowFor('kappa');
     fireEvent.click(within(kRow).getByText('5'));
     const input = within(kRow).getByRole('spinbutton');
     fireEvent.change(input, { target: { value: '9' } });
@@ -168,7 +181,7 @@ describe('TableTab', () => {
       constants: [{ id: 'c1', name: 'kappa', value: { North: 1, South: 2 }, subscript: 'sr1' }],
     };
     render(<TableTab model={model} onChange={() => {}} />);
-    const kRow = dataRowByType('Fixed value');
+    const kRow = rowFor('kappa');
     fireEvent.click(within(kRow).getByText('2 element(s)'));
     expect(within(kRow).queryByRole('textbox')).toBeNull();
     expect(within(kRow).queryByRole('spinbutton')).toBeNull();
