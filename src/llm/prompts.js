@@ -103,7 +103,13 @@ function isEmptyModel(model) {
   return !['stocks', 'flows', 'auxiliaries', 'constants'].some(k => (model?.[k] || []).length > 0);
 }
 
-export function buildAIDesignerPrompt(userMessage, currentModel, conversationHistory = []) {
+export function buildAIDesignerPrompt(userMessage, currentModel, conversationHistory = [], { allowBackingData = false } = {}) {
+  const backingDataSchema = allowBackingData
+    ? `referenceModes: [],
+  evidence: [{id, type: 'data'|'literature'|'expert_judgment'|'anecdote', description, source, strength, dateCaptured}],
+  assumptions: [{id, text, contested, confidence}],
+  backingLinks: [{id, recordType: 'evidence'|'assumption', recordId, targetType: 'stock'|'flow'|'variable'|'causal_link', targetId}],`
+    : `referenceModes: [], evidence: [], assumptions: [], backingLinks: [],`;
   const schema = `{
   name: string,
   description: string,
@@ -113,7 +119,7 @@ export function buildAIDesignerPrompt(userMessage, currentModel, conversationHis
   constants: [{id, name, units, value, min, max, description}],
   tableFunctions: [],
   causalLinks: [{id, fromId, toId, polarity}],
-  referenceModes: [], evidence: [], assumptions: [], backingLinks: [],
+  ${backingDataSchema}
   goals: [],
   graph: {nodes: {}, edges: []},
   experimentDefaults: {stopTime, dt, integrationMethod, warmupPeriod, seed: null, stochasticTerms: false, outputVariables: []}
@@ -174,7 +180,11 @@ CRITICAL RULES:
 - "fromId" and "toId" in causalLinks must reference existing variable "id" values.
 - "outputVariables" in experimentDefaults must list the ids of all stocks.
 - Equations may ONLY use the grammar and functions documented above. Never use a function or operator not in that list (e.g. no "IF(...)", no "==", no "&&"/"||").
-- Always return "referenceModes", "evidence", "assumptions", and "backingLinks" as empty arrays, whether generating a new model or editing an existing one. These are behavior-over-time trends and evidence/assumption tracking, populated by human curation elsewhere in the app (canvas Inspector, Interview tab, Evidence Coverage) — never invent content for them, and any existing content is preserved automatically outside of what you return.
+${allowBackingData ? `- Always return "referenceModes" as an empty array — these are behavior-over-time trend sketches, populated by human curation inside the app, not by this prompt.
+- You MAY populate "evidence" and "assumptions" to back your model's structure, subject to a hard distinction between the two:
+  - "evidence" entries are for claims you can ground in a genuine, identifiable source — a real dataset, publication, or named expert judgment. Put that source in the "source" field (e.g. "WHO obesity prevalence report 2023", "domain expert judgment"). NEVER fabricate a citation or invent a source that doesn't exist. If you cannot name a real source for a claim, do not create an evidence record for it — model it as an assumption instead.
+  - "assumptions" entries are for any unverified premise, structural choice, or parameter guess you're relying on — these need no source, just clear "text" describing what's being assumed. Set "contested": true if it's a genuinely debatable/uncertain call. Include as many assumptions as are useful.
+  - Every evidence/assumption record must have at least one corresponding entry in "backingLinks" ({id, recordType: 'evidence'|'assumption', recordId, targetType, targetId}) connecting it to a real element you defined in this same response (targetType one of stock/flow/variable/causal_link; recordId/targetId matching ids you assigned above).` : `- Always return "referenceModes", "evidence", "assumptions", and "backingLinks" as empty arrays, whether generating a new model or editing an existing one. These are behavior-over-time trends and evidence/assumption tracking, populated by human curation elsewhere in the app (canvas Inspector, Interview tab, Evidence Coverage) — never invent content for them, and any existing content is preserved automatically outside of what you return.`}
 
 RESPONSE FORMAT:
 - If the request gives you enough to work with — even loosely specified — respond with the model JSON as usual, plus an optional "parameterGuesses" array of short strings (each <=15 words) listing any parameter values, units, or structural choices you had to invent because they weren't specified. Omit or leave "parameterGuesses" empty if nothing had to be guessed. (Note: this is separate from the model's own "assumptions" field, which is structured evidence/assumption-tracking data, not this chat-facing guess list.)
@@ -191,8 +201,17 @@ const PROMPT_PACK_PLACEHOLDER = '{{DESCRIBE THE SYSTEM YOU WANT TO MODEL HERE}}'
 // into an external LLM and importing the result back into Loop. Built from
 // buildAIDesignerPrompt so the schema/grammar it documents can never drift
 // from what the app itself actually sends.
+//
+// Unlike the in-app Describe tab, this pack passes allowBackingData: true —
+// the external LLM may populate evidence/assumptions/backingLinks (subject
+// to evidence needing a genuine, non-fabricated source). The in-app Describe
+// tab stays restricted: AIDesigner.jsx's restorePreservedFields() backstop
+// discards those fields regardless of what the LLM returns, so it never
+// calls buildAIDesignerPrompt with this option. The Prompt Pack has no such
+// backstop — its output is human-reviewed via the Model Library's paste
+// > Validate > create flow instead (see docs/decisions/ADR-017).
 export function buildPromptPackText() {
-  const generatedPrompt = buildAIDesignerPrompt(PROMPT_PACK_PLACEHOLDER, {}, []);
+  const generatedPrompt = buildAIDesignerPrompt(PROMPT_PACK_PLACEHOLDER, {}, [], { allowBackingData: true });
   return `# Loop AI Prompt Pack
 
 This is Loop's model-generation prompt, exported for use with an external LLM
@@ -200,6 +219,11 @@ This is Loop's model-generation prompt, exported for use with an external LLM
 tab. It defines the exact JSON schema, equation grammar, and rules Loop's own
 AI Designer uses internally, so a response that follows it can be imported
 straight back into Loop.
+
+Unlike the in-app Describe tab, this pack lets the LLM populate the model's
+"evidence" and "assumptions" — evidence only where it can cite a genuine
+source, assumptions freely for anything unverified — so review those fields
+for fabricated sources before you trust them.
 
 ## How to use this pack
 
@@ -210,7 +234,8 @@ straight back into Loop.
 4. Copy the JSON object it returns (nothing else — no commentary, no markdown
    fences).
 5. In Loop, open the Model Library, choose New Model > Paste model, paste the
-   JSON, click Validate, then create the model.
+   JSON, click Validate, then create the model. Check any "evidence" entries
+   for a real "source" before relying on them.
 
 ---
 

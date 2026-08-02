@@ -163,3 +163,15 @@ defensively rather than assumed impossible.
   create evidence/assumption content or reference modes; that remains an
   Interview/Inspector-only capability, which matches how those features
   were scoped from the start.
+- The AI Prompt Pack (`buildPromptPackText()`, also in `src/llm/prompts.js`)
+  is a third, deliberate exception to that restriction: it calls
+  `buildAIDesignerPrompt` with `allowBackingData: true`, which swaps in
+  instructions letting the external LLM populate `evidence` (only where it
+  can name a genuine, non-fabricated source) and `assumptions` (freely, no
+  source needed) alongside matching `backingLinks`. This is safe precisely
+  because the Prompt Pack has no `restorePreservedFields`-style backstop to
+  begin with — its output already goes through a human paste-review step
+  (Model Library's "Paste model" > Validate > create) rather than being
+  silently trusted, so the risk this ADR's Describe-mode restriction guards
+  against (unreviewed LLM output landing directly in a live model) doesn't
+  apply the same way. In-app Describe mode's restriction is unchanged.
