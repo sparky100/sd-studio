@@ -1,5 +1,8 @@
 import { describe, test, expect } from 'vitest';
-import { linspace, buildOverlayChartData } from '../../src/ui/execute/SensitivityPanel.jsx';
+import {
+  linspace, buildOverlayChartData, build2DRuns, buildHeatmapGrid, gridValueRange,
+  heatmapCellColor, HEATMAP_STATS, MAX_STEPS_2D,
+} from '../../src/ui/execute/SensitivityPanel.jsx';
 
 describe('linspace', () => {
   test('evenly spaces N values between min and max, inclusive', () => {
@@ -38,5 +41,83 @@ describe('buildOverlayChartData', () => {
   test('returns an empty array when every run failed', () => {
     const data = buildOverlayChartData([{ label: 'x', error: 'nope' }], 'out');
     expect(data).toEqual([]);
+  });
+});
+
+describe('build2DRuns', () => {
+  const model = { constants: [{ id: 'a', name: 'A', value: 1 }, { id: 'b', name: 'B', value: 10 }], stocks: [] };
+  const paramA = { id: 'a', name: 'A' };
+  const paramB = { id: 'b', name: 'B' };
+
+  test('builds stepsA * stepsB runs, A outer / B inner (row-major)', () => {
+    const runs = build2DRuns(paramA, [1, 2], paramB, [10, 20], model, { dt: 0.25 });
+    expect(runs.map(r => r.label)).toEqual([
+      'A=1, B=10', 'A=1, B=20',
+      'A=2, B=10', 'A=2, B=20',
+    ]);
+  });
+
+  test('applies both overrides to each run\'s modelJson', () => {
+    const runs = build2DRuns(paramA, [1, 2], paramB, [10, 20], model, { dt: 0.25 });
+    expect(runs[1].modelJson.constants).toEqual([{ id: 'a', name: 'A', value: 1 }, { id: 'b', name: 'B', value: 20 }]);
+    expect(runs[1].config).toEqual({ dt: 0.25 });
+  });
+
+  test('caps each axis at MAX_STEPS_2D by convention (documented, not enforced by this pure fn)', () => {
+    expect(MAX_STEPS_2D).toBe(6);
+  });
+});
+
+describe('buildHeatmapGrid', () => {
+  // Flat results in build2DRuns order for stepsA=2, stepsB=2: index = ia*stepsB + ib.
+  const results = [
+    { label: 'r00', result: { timeSeries: { out: [1, 2, 3] } } }, // ia=0, ib=0 -> final 3
+    { label: 'r01', result: { timeSeries: { out: [4, 5, 6] } } }, // ia=0, ib=1 -> final 6
+    { label: 'r10', error: 'validation error' },                  // ia=1, ib=0
+    { label: 'r11', result: { timeSeries: { out: [7, 8, 9] } } }, // ia=1, ib=1 -> final 9
+  ];
+
+  test('reshapes the flat results into a stepsB x stepsA grid using the chosen stat', () => {
+    const grid = buildHeatmapGrid(results, 'out', 2, 2, HEATMAP_STATS.final);
+    expect(grid).toEqual([
+      [{ value: 3, label: 'r00' }, { value: null, label: 'r10', error: 'validation error' }],
+      [{ value: 6, label: 'r01' }, { value: 9, label: 'r11' }],
+    ]);
+  });
+
+  test('supports min/max stats', () => {
+    const grid = buildHeatmapGrid(results, 'out', 2, 2, HEATMAP_STATS.min);
+    expect(grid[0][0].value).toBe(1);
+    expect(grid[1][1].value).toBe(7);
+  });
+});
+
+describe('gridValueRange', () => {
+  test('ignores null (failed-run) cells when computing min/max', () => {
+    const grid = [
+      [{ value: 3 }, { value: null, error: 'x' }],
+      [{ value: 6 }, { value: 9 }],
+    ];
+    expect(gridValueRange(grid)).toEqual({ min: 3, max: 9 });
+  });
+
+  test('returns {min: 0, max: 0} when every cell is null', () => {
+    expect(gridValueRange([[{ value: null }]])).toEqual({ min: 0, max: 0 });
+  });
+});
+
+describe('heatmapCellColor', () => {
+  const theme = { surfaceAlt: '#000000', accent: '#ffffff' };
+
+  test('interpolates between surfaceAlt (low) and accent (high)', () => {
+    expect(heatmapCellColor(5, 0, 10, theme)).toBe('rgb(128, 128, 128)');
+  });
+
+  test('falls back to surfaceAlt for a null value', () => {
+    expect(heatmapCellColor(null, 0, 10, theme)).toBe(theme.surfaceAlt);
+  });
+
+  test('falls back to surfaceAlt when the grid has no range (gridMin === gridMax)', () => {
+    expect(heatmapCellColor(5, 5, 5, theme)).toBe(theme.surfaceAlt);
   });
 });

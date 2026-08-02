@@ -51,7 +51,7 @@ Once a model is open, five top-level tabs run across the top:
 | Run sub-tab | What it's for |
 |---|---|
 | **Run** | Run a single simulation and see the chart |
-| **Sensitivity** | Sweep one input across a range and see how the output responds |
+| **Sensitivity** | Sweep one input (or two, as a grid) across a range and see how the output responds |
 | **Scenarios** | Save and compare named sets of input overrides side by side |
 | **AI Insights** | AI-generated commentary on your simulation results |
 
@@ -109,6 +109,8 @@ Once a run completes, a view switcher lets you pick how to look at it:
 ## 9. Sensitivity & Scenarios
 
 **Sensitivity** answers "what if this one number were different?" — pick a Constant or an Amount's initial value, a range to sweep it across, and an output to watch; SD Studio runs the model repeatedly across that range and charts how the output responds. Use this to find out which inputs actually matter.
+
+Tick **"Sweep a second parameter"** to vary two inputs at once. SD Studio runs every combination (each axis capped at 6 steps, so up to 36 runs) and shows the result as a colour-shaded heatmap — rows and columns are the two parameters' values, and cell shading follows the output's final (or min/max) value — alongside the usual overlay chart and table.
 
 **Scenarios** let you save a named set of overrides (e.g. "Aggressive growth": `growth_rate = 0.15`) and compare several side by side against your baseline run, without editing the model itself each time.
 

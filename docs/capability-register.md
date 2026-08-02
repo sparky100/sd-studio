@@ -13,7 +13,7 @@ Updated to accurate statuses before Sprint S7 exit gate.
 | Multi-stock feedback — reinforcing loops | ✓ Supported — benchmarked | BM-7 (Bass), BM-6 (prey growth) |
 | Multi-stock feedback — balancing loops | ✓ Supported — benchmarked | BM-6 (predation) |
 | Scenario / parameter comparison | ✓ Supported | ScenarioPanel — named overrides run against baseline, compared on one chart |
-| Sensitivity analysis (parameter sweep) | ✓ Supported | SensitivityPanel — linear sweep of a constant/stock initial condition |
+| Sensitivity analysis (parameter sweep) | ✓ Supported | SensitivityPanel — linear sweep of a constant/stock initial condition; optional second parameter runs a 2D grid rendered as a heatmap (see ADR-020) |
 | Results export (table + CSV) | ✓ Supported | ResultsTable — any completed run, chart-only previously |
 | XMILE model interchange (scalar models) | ✓ Supported | src/engine/xmile.js — import/export; arrays/macros/conveyors/multi-module rejected with a specific error (see ADR-003) |
 | Stochastic SD (noise terms) | ~ Partial | NORMAL/UNIFORM functions implemented. No analytical benchmark in v1.0. |
