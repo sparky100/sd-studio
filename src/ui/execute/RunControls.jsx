@@ -40,30 +40,37 @@ export default function RunControls({
       >{status === 'running' ? '⏹ Running…' : '▶ Run & Save'}</button>
       <ValidationPanel errors={validationErrors} warnings={[]} compact />
       {isMobile ? (
-        <div style={{ position: 'relative', flexShrink: 0 }}>
-          <button
-            onClick={() => setShowMenu(m => !m)}
-            style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', color: d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs }}
-          >☰</button>
-          {showMenu && (
-            <div style={{ position: 'absolute', top: '100%', left: 0, zIndex: 20, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, boxShadow: t.shadow.lg, padding: t.space.xs, display: 'flex', flexDirection: 'column', gap: '2px' }}>
-              <button
-                onClick={() => { onToggleSettings(); setShowMenu(false); }}
-                style={{ padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: showSettings ? d.accent + '18' : 'none', color: showSettings ? d.accent : d.text, cursor: 'pointer', fontSize: t.fontSize.xs, textAlign: 'left' }}
-              >⚙ Settings</button>
-              <button
-                onClick={() => { onToggleGoals(); setShowMenu(false); }}
-                style={{ padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: showGoals ? d.accent + '18' : 'none', color: showGoals ? d.accent : d.text, cursor: 'pointer', fontSize: t.fontSize.xs, textAlign: 'left' }}
-              >🎯 Goals</button>
-              {onToggleSeriesPanel && (
+        <Fragment>
+          <div style={{ position: 'relative', flexShrink: 0 }}>
+            <button
+              onClick={() => setShowMenu(m => !m)}
+              style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', color: d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs }}
+            >☰</button>
+            {showMenu && (
+              <div style={{ position: 'absolute', top: '100%', left: 0, zIndex: 20, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, boxShadow: t.shadow.lg, padding: t.space.xs, display: 'flex', flexDirection: 'column', gap: '2px' }}>
                 <button
-                  onClick={() => { onToggleSeriesPanel(); setShowMenu(false); }}
-                  style={{ padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: showSeriesPanel ? d.accent + '18' : 'none', color: showSeriesPanel ? d.accent : d.text, cursor: 'pointer', fontSize: t.fontSize.xs, textAlign: 'left' }}
-                >📊 Series</button>
-              )}
-            </div>
+                  onClick={() => { onToggleSettings(); setShowMenu(false); }}
+                  style={{ padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: showSettings ? d.accent + '18' : 'none', color: showSettings ? d.accent : d.text, cursor: 'pointer', fontSize: t.fontSize.xs, textAlign: 'left' }}
+                >⚙ Settings</button>
+                <button
+                  onClick={() => { onToggleGoals(); setShowMenu(false); }}
+                  style={{ padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: showGoals ? d.accent + '18' : 'none', color: showGoals ? d.accent : d.text, cursor: 'pointer', fontSize: t.fontSize.xs, textAlign: 'left' }}
+                >🎯 Goals</button>
+              </div>
+            )}
+          </div>
+          {/* Unlike Settings/Goals (occasional, setup-oriented), Series
+              controls what's actually plotted — a high-frequency action
+              while reading a chart, so it gets its own always-visible
+              button here too, same as desktop, rather than being buried
+              two taps deep in the "☰" menu alongside the setup toggles. */}
+          {onToggleSeriesPanel && (
+            <button
+              onClick={onToggleSeriesPanel}
+              style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: showSeriesPanel ? d.accent : 'none', color: showSeriesPanel ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs }}
+            >📊 Series</button>
           )}
-        </div>
+        </Fragment>
       ) : (
         <Fragment>
           <button
