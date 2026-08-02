@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import { getRuns, getRun, deleteRun } from '../../db/models.js';
-import { useSimulation } from './useSimulation.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
@@ -25,16 +24,6 @@ function relativeTime(dateStr) {
   return new Date(dateStr).toLocaleDateString();
 }
 
-function compareTimeSeries(a, b) {
-  for (const id of Object.keys(a.timeSeries || {})) {
-    const va = a.timeSeries[id] || [];
-    const vb = (b.timeSeries || {})[id] || [];
-    if (va.length !== vb.length) return false;
-    for (let i = 0; i < va.length; i++) { if (Math.round(va[i] * 10) !== Math.round(vb[i] * 10)) return false; }
-  }
-  return true;
-}
-
 function buildChartData(result, experimentDefaults) {
   if (!result?.timeAxis) return [];
   return result.timeAxis.map((time, i) => {
@@ -53,10 +42,6 @@ export default function HistoryPanel({ modelId, model }) {
   const [runs, setRuns] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedRun, setSelectedRun] = useState(null);
-  const [reproduceResult, setReproduceResult] = useState(null);
-  const [reproduceTarget, setReproduceTarget] = useState(null);
-  const { run: runReproduce, cancel: cancelReproduce, status: reproStatus, result: reproEngineResult, error: reproEngineError } = useSimulation();
-  const reproducing = reproStatus === 'running';
   const [showModelDiff, setShowModelDiff] = useState(false);
   const [filter, setFilter] = useState('');
   const [selectedIds, setSelectedIds] = useState(new Set());
@@ -90,11 +75,8 @@ export default function HistoryPanel({ modelId, model }) {
     : runs;
 
   async function viewRun(runId) {
-    cancelReproduce();
     const { data } = await getRun(runId);
     setSelectedRun(data);
-    setReproduceResult(null);
-    setReproduceTarget(null);
     setShowSeriesPanel(false);
     setView('Overlay');
     setScrubIndex(0);
@@ -108,29 +90,6 @@ export default function HistoryPanel({ modelId, model }) {
     const outputVariables = data?.model_snapshot?.experimentDefaults?.outputVariables;
     setHiddenKeys(computeDefaultHiddenKeys(outputIds.map(id => ({ key: id, id })), outputVariables));
   }
-
-  function reproduceRun(run) {
-    setReproduceResult(null);
-    setReproduceTarget(run);
-    runReproduce(run.model_snapshot, { ...run.experiment_config, seed: run.base_seed });
-  }
-
-  // Reproduction runs off the main thread via the shared simulation worker
-  // (useSimulation) instead of calling buildModel().run() synchronously here,
-  // which would block the UI thread on large models.
-  useEffect(() => {
-    if (!reproduceTarget) return;
-    if (reproStatus === 'complete' && reproEngineResult) {
-      const identical = compareTimeSeries(reproEngineResult, reproduceTarget.results);
-      setReproduceResult({
-        ok: identical,
-        storedVersion: reproduceTarget.engine_version,
-        currentVersion: import.meta.env?.VITE_ENGINE_VERSION || '0.1.0',
-      });
-    } else if (reproStatus === 'error') {
-      setReproduceResult({ ok: false, error: reproEngineError });
-    }
-  }, [reproStatus, reproEngineResult, reproEngineError, reproduceTarget]);
 
   function toggleSelect(id) {
     setSelectedIds(prev => {
@@ -240,7 +199,7 @@ export default function HistoryPanel({ modelId, model }) {
 
     return (
       <div style={{ padding: t.space.lg, maxWidth: '900px', margin: '0 auto' }}>
-        <button onClick={() => { cancelReproduce(); setSelectedRun(null); setReproduceResult(null); setReproduceTarget(null); }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: d.accent, fontSize: t.fontSize.sm, marginBottom: t.space.lg }}>← Back to history</button>
+        <button onClick={() => setSelectedRun(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: d.accent, fontSize: t.fontSize.sm, marginBottom: t.space.lg }}>← Back to history</button>
         <h3 style={{ margin: '0 0 8px', color: d.text }}>{selectedRun.run_label || 'Run'}</h3>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: t.space.sm, marginBottom: t.space.md, fontSize: t.fontSize.xs }}>
           <span><strong style={{ color: d.textMuted }}>Method: </strong>{`${(cfg.integrationMethod || 'rk4').toUpperCase()}`}</span>
@@ -331,28 +290,6 @@ export default function HistoryPanel({ modelId, model }) {
           style={{ marginTop: t.space.md, padding: '7px 14px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.accent }}
         >{showModelDiff ? 'Hide model changes' : 'Show model changes'}</button>
         {modelDiff}
-
-        <button
-          onClick={() => reproduceRun(selectedRun)} disabled={reproducing}
-          style={{ marginTop: t.space.lg, padding: '7px 16px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.sm, color: d.text }}
-        >{reproducing ? 'Reproducing…' : 'Reproduce Run'}</button>
-
-        {reproduceResult && (
-          <div
-            style={{
-              marginTop: t.space.md, padding: t.space.md, borderRadius: t.radius.md,
-              background: reproduceResult.ok ? d.success + '18' : d.danger + '18',
-              border: `1px solid ${reproduceResult.ok ? d.success : d.danger}`,
-              fontSize: t.fontSize.sm, color: reproduceResult.ok ? d.success : d.danger,
-            }}
-          >
-            {reproduceResult.ok
-              ? '✓ Reproduce confirmed — results are bit-identical.'
-              : reproduceResult.error
-                ? `✗ Error during reproduction: ${reproduceResult.error}`
-                : `✗ Reproduce failed — results differ. Stored: v${reproduceResult.storedVersion}, Current: v${reproduceResult.currentVersion}`}
-          </div>
-        )}
       </div>
     );
   }

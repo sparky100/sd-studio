@@ -156,7 +156,7 @@ ${recommendations.length > 0
 <tr><td>PRNG algorithm</td><td>${esc(prnAlgorithm)}</td></tr>
 <tr><td>Seed</td><td>${esc(seed)}</td></tr>
 </table>
-<p style="font-style:italic;font-size:13px;">This report was generated from a run record stored in Loop. The model definition, experiment configuration, and results used to produce this report are preserved in the run record identified above and can be reproduced exactly using the Reproduce Run function.</p>
+<p style="font-style:italic;font-size:13px;">This report was generated from a run record stored in Loop. The model definition, experiment configuration, and results used to produce this report are preserved in the run record identified above.</p>
 </div>
 
 </div>
