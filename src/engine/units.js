@@ -135,7 +135,7 @@ export function inferUnits(ast, unitScope) {
         return {};
       case 'Var':
       case 'IndexedVar':
-        return node.name === 'TIME' ? UNKNOWN : (unitScope[node.name] ?? UNKNOWN);
+        return (node.name === 'TIME' || node.name === 'DATE') ? UNKNOWN : (unitScope[node.name] ?? UNKNOWN);
       case 'Unary':
         return walk(node.operand);
       case 'BinOp': {

@@ -50,7 +50,7 @@ export function validateModel(modelJson) {
     ...auxiliaries.map(a => a.name),
     ...constants.map(c => c.name),
     ...tableFunctions.map(t => t.name),
-    'TIME',
+    'TIME', 'DATE',
   ]);
 
   // ── E1: Missing equation ─────────────────────────────────────────────────────
@@ -85,7 +85,7 @@ export function validateModel(modelJson) {
       // E5: initial value must not reference another stock
       const refs = getReferencedVariables(result.ast);
       for (const ref of refs) {
-        if (ref === 'TIME') continue;
+        if (ref === 'TIME' || ref === 'DATE') continue;
         const referencedStock = stocks.find(st => st.name === ref && st.id !== s.id);
         if (referencedStock) {
           errors.push(`${labelFor('stock')} '${s.name}': initial value must not reference another ${labelFor('stock').toLowerCase()} ('${ref}').`);
@@ -210,6 +210,23 @@ export function validateModel(modelJson) {
       if (node.args) node.args.forEach(walk);
     }
     walk(ast);
+  }
+
+  // E12: DATE referenced without a Start Date configured
+  if (!experimentDefaults.startDate) {
+    const dateRefGroups = [
+      [stocks, parsedStockInitials, 'stock'],
+      [flows, parsedFlows, 'flow'],
+      [auxiliaries, parsedAuxs, 'auxiliary'],
+    ];
+    for (const [vars, parsed, kind] of dateRefGroups) {
+      for (const v of vars) {
+        const ast = parsed[v.id];
+        if (ast && getReferencedVariables(ast).has('DATE')) {
+          errors.push(`${labelFor(kind)} '${v.name}': equation references DATE, but no Start Date is set for this model. Set one in Run Settings, or remove the DATE reference.`);
+        }
+      }
+    }
   }
 
   // W5: duplicate elements within a subscript range

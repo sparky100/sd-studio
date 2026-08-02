@@ -160,14 +160,14 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   }, [status]);
 
   const seriesList = useMemo(() => expandSeries(displayResult, model), [displayResult, model]);
-  const chartData = useMemo(() => buildChartData(displayResult, seriesList), [displayResult, seriesList]);
+  const chartData = useMemo(() => buildChartData(displayResult, seriesList, model.experimentDefaults), [displayResult, seriesList, model.experimentDefaults]);
   const baselineSeries = useMemo(
     () => (baselineRef.current ? expandSeries(baselineRef.current, model) : []),
     [baselineRef.current, model]
   );
   const baselineChartData = useMemo(
-    () => (baselineRef.current ? buildChartData(baselineRef.current, baselineSeries) : []),
-    [baselineRef.current, baselineSeries]
+    () => (baselineRef.current ? buildChartData(baselineRef.current, baselineSeries, model.experimentDefaults) : []),
+    [baselineRef.current, baselineSeries, model.experimentDefaults]
   );
   const hasData = chartData.length > 0 && seriesList.length > 0;
   // Merge baseline values into chart data for overlay comparison

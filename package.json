@@ -18,6 +18,7 @@
     "@supabase/supabase-js": "^2.0.0",
     "@xyflow/react": "^12.0.0",
     "dagre": "^0.8.5",
+    "dayjs": "^1.11.21",
     "fast-xml-parser": "^5.10.1",
     "html2canvas": "^1.4.1",
     "react": "^18.3.1",

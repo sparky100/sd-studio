@@ -38,8 +38,13 @@ export default function RunSettingsPanel({ model, isMobile, onChange }) {
             <option value="days">Days</option>
             <option value="weeks">Weeks</option>
             <option value="months">Months</option>
+            <option value="quarters">Quarters</option>
             <option value="years">Years</option>
           </select>
+        </label>
+        <label style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
+          Start date <span style={{ opacity: 0.7 }}>(optional)</span>
+          <input type="date" value={ed.startDate || ''} onChange={e => update({ startDate: e.target.value || null })} style={{ display: 'block', width: '100%', marginTop: '2px', padding: '5px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm }} />
         </label>
         <label style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
           Warmup

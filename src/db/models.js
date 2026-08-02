@@ -11,7 +11,7 @@ const EMPTY_MODEL_JSON = {
   experimentDefaults: {
     stopTime: 100, dt: 0.25, integrationMethod: 'rk4',
     warmupPeriod: 0, seed: null, stochasticTerms: false,
-    outputVariables: [], timeUnit: 'unitless',
+    outputVariables: [], timeUnit: 'unitless', startDate: null,
   },
 };
 

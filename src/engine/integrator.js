@@ -15,6 +15,7 @@
 import { evaluateEquation, getReferencedVariables, parseEquation, getDelayTimeConstants } from './equations.js';
 import { createDelay } from './delays.js';
 import { interpolateTable } from './tableInterpolation.js';
+import { wholeDayCountForTime } from './calendarTime.js';
 
 // ── Topological sort of auxiliaries, flows, and table functions ─────────────
 // These three are the "computed fresh every step" variables — unlike
@@ -54,7 +55,7 @@ export function topologicalSort(auxiliaries, flows, constants, stocks = [], tabl
     if (!result.ok) continue;
     const refs = getReferencedVariables(result.ast);
     for (const ref of refs) {
-      if (ref === 'TIME') continue;
+      if (ref === 'TIME' || ref === 'DATE') continue;
       const refId = nameToId[ref];
       if (refId && computeIds.has(refId) && refId !== v.id) {
         deps[v.id].add(refId);
@@ -106,6 +107,8 @@ export function runModel(model, config) {
     seed = 42,
     stochasticTerms = false,
     outputVariables = [],
+    startDate = null,
+    timeUnit = 'unitless',
   } = config;
 
   const {
@@ -145,7 +148,7 @@ export function runModel(model, config) {
     ...auxiliaries.map(a => a.name),
     ...constants.map(c => c.name),
     ...tableFunctions.map(t => t.name),
-    'TIME',
+    'TIME', 'DATE',
   ]);
 
   // ── Parse all equations once ─────────────────────────────────────────────────
@@ -216,6 +219,7 @@ export function runModel(model, config) {
   // or via scope.__arrays (Var[Element] bracket syntax, any range).
   function buildScope(stockVals, t) {
     const scope = { TIME: t, ...constValues, __tableFunctions: tableByName };
+    if (startDate) scope.DATE = wholeDayCountForTime(t, timeUnit);
     for (const s of stocks) {
       if (!s.subscript) scope[s.name] = stockVals[s.id] ?? 0;
     }
@@ -237,6 +241,7 @@ export function runModel(model, config) {
   const stockValues = {};
   {
     const initialScope = { TIME: 0, ...constValues, __tableFunctions: tableByName };
+    if (startDate) initialScope.DATE = wholeDayCountForTime(0, timeUnit);
     const initialArrays = { ...constArrayValues };
     initialScope.__arrays = initialArrays;
     for (const s of stocks) {

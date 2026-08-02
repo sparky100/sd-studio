@@ -56,6 +56,29 @@ describe('validateModel', () => {
     expect(errors.some(e => e.includes('DT'))).toBe(true);
   });
 
+  test('E12: flow equation references DATE without a Start Date set → error', () => {
+    const m = minimal();
+    m.flows[0].equation = '0.1 * S + DATE';
+    const { errors } = validateModel(m);
+    expect(errors.some(e => e.includes('references DATE') && e.includes('no Start Date is set'))).toBe(true);
+  });
+
+  test('E12: DATE reference is allowed once experimentDefaults.startDate is set', () => {
+    const m = minimal();
+    m.flows[0].equation = '0.1 * S + DATE';
+    m.experimentDefaults.startDate = '2026-01-01';
+    const { errors } = validateModel(m);
+    expect(errors.some(e => e.includes('references DATE'))).toBe(false);
+  });
+
+  test('TIME/DATE are exempt from E5 (stock initial cross-reference check)', () => {
+    const m = minimal();
+    m.experimentDefaults.startDate = '2026-01-01';
+    m.stocks[0].initialEquation = 'TIME + DATE';
+    const { errors } = validateModel(m);
+    expect(errors.some(e => e.includes('must not reference another'))).toBe(false);
+  });
+
   test('W1: variable with empty units → warning', () => {
     const m = minimal();
     m.stocks[0].units = '';

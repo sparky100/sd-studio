@@ -5,6 +5,11 @@ export function getVariableNames(model, context, excludeId = null) {
   const { stocks = [], flows = [], auxiliaries = [], constants = [], tableFunctions = [] } = model;
 
   const names = new Set();
+  // DATE mirrors TIME everywhere below, but only when a Start Date is
+  // configured — validateModel (E12) blocks any equation referencing DATE
+  // without one, so keeping it out of autocomplete until then avoids
+  // suggesting a name that would fail validation.
+  const dateAvailable = !!model.experimentDefaults?.startDate;
 
   const addNames = (arr, excludeId) => {
     for (const item of arr) {
@@ -14,7 +19,7 @@ export function getVariableNames(model, context, excludeId = null) {
 
   switch (context) {
     case 'stock-initial':
-      // Only constants are valid — no stocks, no TIME
+      // Only constants are valid — no stocks, no TIME (and so no DATE either)
       addNames(constants, null);
       break;
 
@@ -24,6 +29,7 @@ export function getVariableNames(model, context, excludeId = null) {
       addNames(constants, null);
       addNames(tableFunctions, null);
       names.add('TIME');
+      if (dateAvailable) names.add('DATE');
       break;
 
     case 'auxiliary':
@@ -32,6 +38,7 @@ export function getVariableNames(model, context, excludeId = null) {
       addNames(constants, null);
       addNames(tableFunctions, null);
       names.add('TIME');
+      if (dateAvailable) names.add('DATE');
       break;
 
     case 'table-input':
@@ -39,6 +46,7 @@ export function getVariableNames(model, context, excludeId = null) {
       addNames(auxiliaries, null);
       addNames(constants, null);
       names.add('TIME');
+      if (dateAvailable) names.add('DATE');
       break;
 
     default:
@@ -48,6 +56,7 @@ export function getVariableNames(model, context, excludeId = null) {
       addNames(constants, null);
       addNames(tableFunctions, null);
       names.add('TIME');
+      if (dateAvailable) names.add('DATE');
   }
 
   return names;

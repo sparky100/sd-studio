@@ -21,6 +21,18 @@ describe('parseEquation', () => {
     expect(evaluateEquation(r.ast, { TIME: 10 })).toBeCloseTo(1.0);
   });
 
+  test("'DATE * 0.1' with empty variableNames → ok:true (DATE always valid)", () => {
+    const r = parseEquation('DATE * 0.1', new Set());
+    expect(r.ok).toBe(true);
+    expect(evaluateEquation(r.ast, { DATE: 10 })).toBeCloseTo(1.0);
+  });
+
+  test("'DATE' with scope.DATE undefined throws 'not found in scope'", () => {
+    const r = parseEquation('DATE', new Set());
+    expect(r.ok).toBe(true);
+    expect(() => evaluateEquation(r.ast, {})).toThrow(/DATE.*not found in scope/);
+  });
+
   test("'MAX(a, b)' → ok:true", () => {
     const r = parseEquation('MAX(a, b)', new Set(['a', 'b']));
     expect(r.ok).toBe(true);
@@ -187,6 +199,17 @@ describe('evaluateEquation', () => {
     expect(r2.ok).toBe(true);
     expect(() => evaluateEquation(r2.ast, { __tableFunctions: {} }))
       .toThrow(/unknown table function/);
+  });
+
+  test('LOOKUP(table, DATE) interpolates using the DATE scope variable — no engine special-casing needed', () => {
+    const r = parseEquation('LOOKUP(seasonality, DATE)', new Set(['seasonality']));
+    const scope = {
+      DATE: 50,
+      __tableFunctions: {
+        seasonality: { xyData: [{ x: 0, y: 0 }, { x: 100, y: 1000 }], interpolation: 'linear' },
+      },
+    };
+    expect(evaluateEquation(r.ast, scope)).toBe(500);
   });
 
   test('LOOKUP with discrete interpolation returns left step value', () => {
