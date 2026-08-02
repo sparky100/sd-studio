@@ -22,7 +22,12 @@ function itemValue(item, kind, scrubValues) {
   return '';
 }
 
-export default function VariableExplorer({ model, visibleTypes, onToggleType, onSelect, onAdd, onDragStart, scrubValues, onAutoLayout, onAutoLayoutAmountsFlows, onClearFocus, hasAutoLayout, hasFocus, collapsed, onCollapsedChange, isMobile }) {
+// Run/Flow replay (readOnly) only ever shows auxiliaries + constants here —
+// stocks/flows are already fully visible as canvas nodes with live tank-fill
+// values, so listing them again would just duplicate the canvas.
+const READONLY_SECTIONS = SECTIONS.filter(sec => sec.kind === 'auxiliary' || sec.kind === 'constant');
+
+export default function VariableExplorer({ model, visibleTypes, onToggleType, onSelect, onAdd, onDragStart, scrubValues, onAutoLayout, onAutoLayoutAmountsFlows, onClearFocus, hasAutoLayout, hasFocus, collapsed, onCollapsedChange, isMobile, readOnly, filterIds }) {
   const { C: d } = useTheme();
   const [search, setSearch] = useState('');
   // Amounts/Flows (stocks/flows) are the model backbone and start expanded;
@@ -39,24 +44,26 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
     });
   }
 
+  const sections = readOnly ? READONLY_SECTIONS : SECTIONS;
+
   const filtered = useMemo(() => {
     if (!search.trim()) return null;
     const q = search.toLowerCase();
     const result = {};
-    for (const sec of SECTIONS) {
+    for (const sec of sections) {
       const list = model[LIST_KEY[sec.kind]] || [];
       result[sec.kind] = list.filter(v => v.name?.toLowerCase().includes(q));
     }
     return result;
-  }, [model, search]);
+  }, [model, search, sections]);
 
   if (collapsed) {
     return (
       <div style={{ position: 'absolute', left: '12px', top: '12px', zIndex: 10, display: 'flex', flexDirection: 'column', gap: t.space.xs, pointerEvents: 'none' }}>
         <button
-          onClick={() => onCollapsedChange(false)} title="Expand Variable Explorer"
+          onClick={() => onCollapsedChange(false)} title={readOnly ? 'Show auxiliaries & constants' : 'Expand Variable Explorer'}
           style={{ width: '44px', height: '44px', background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, color: d.textMuted, fontSize: '15px', cursor: 'pointer', boxShadow: t.shadow.sm, pointerEvents: 'auto' }}
-        >+</button>
+        >{readOnly ? '⊙' : '+'}</button>
       </div>
     );
   }
@@ -89,7 +96,9 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
         >✕</button>
       </div>
 
-      {/* Footer actions */}
+      {/* Footer actions — auto-layout is author-only (never passed in
+          readOnly); Clear focus still applies since the hidden-dependency
+          badge (StockNode/FlowNode) can set focus in readOnly mode too. */}
       {(hasAutoLayout || hasFocus) && (
         <div style={{ display: 'flex', gap: t.space.xs, padding: t.space.xs, borderTop: `1px solid ${d.border}` }}>
           {hasAutoLayout && (
@@ -115,16 +124,21 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
 
       {/* Sections */}
       <div style={{ flex: 1, overflowY: 'auto' }}>
-        {SECTIONS.map(sec => {
+        {sections.map(sec => {
           const key = LIST_KEY[sec.kind];
-          const items = (filtered ? filtered[sec.kind] : model[key]) || [];
+          let items = (filtered ? filtered[sec.kind] : model[key]) || [];
+          // A focused node (hidden-dependency badge click) narrows the list
+          // down to just its own inputs instead of the full kind — the
+          // panel auto-expands those sections below so the narrowed result
+          // is never hidden behind a collapsed header.
+          if (filterIds) items = items.filter(item => filterIds.has(item.id));
           const isVisible = visibleTypes.has(sec.kind);
-          const color = d[sec.colorKey]?.border || d.textMuted;
-          // While a search is active, force every section with matches open
-          // so results are never hidden behind a collapsed section — same
-          // "filter forces expand" convention as FormsEditor's
-          // effectiveExpanded.
-          const isExpanded = search.trim() ? items.length > 0 : expandedKinds.has(sec.kind);
+          // While a search or a focus-filter is active, force every section
+          // with matches open so results are never hidden behind a
+          // collapsed section — same "filter forces expand" convention as
+          // FormsEditor's effectiveExpanded.
+          const isExpanded = (search.trim() || filterIds) ? items.length > 0 : expandedKinds.has(sec.kind);
+          if (filterIds && items.length === 0) return null;
 
           return (
             <div key={sec.kind}>
@@ -142,10 +156,12 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
                 >{sec.icon}</span>
                 <span style={{ flex: 1, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, letterSpacing: '0.03em' }}>{sec.label}</span>
                 <span style={{ fontSize: '10px', color: d.textMuted }}>{items.length}</span>
-                <button
-                  onClick={e => { e.stopPropagation(); onAdd(sec.kind); }}
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: d.accent, fontSize: '14px', padding: 0, lineHeight: 1 }}
-                >+</button>
+                {onAdd && (
+                  <button
+                    onClick={e => { e.stopPropagation(); onAdd(sec.kind); }}
+                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: d.accent, fontSize: '14px', padding: 0, lineHeight: 1 }}
+                  >+</button>
+                )}
                 <span style={{ fontSize: '10px', color: d.textMuted, width: '10px', textAlign: 'center' }}>{isExpanded ? '▾' : '▸'}</span>
               </div>
               {/* Items */}
@@ -153,12 +169,12 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
                 const val = itemValue(item, sec.kind, scrubValues);
                 return (
                   <div
-                    key={item.id} draggable
-                    onClick={() => onSelect(item.id, sec.kind)}
-                    onDragStart={e => { e.dataTransfer.setData('text/plain', sec.kind); e.dataTransfer.effectAllowed = 'copy'; }}
+                    key={item.id} draggable={!readOnly}
+                    onClick={() => onSelect && onSelect(item.id, sec.kind)}
+                    onDragStart={readOnly ? undefined : e => { e.dataTransfer.setData('text/plain', sec.kind); e.dataTransfer.effectAllowed = 'copy'; }}
                     style={{
                       display: 'flex', alignItems: 'center', gap: t.space.xs, padding: '4px 10px 4px 28px',
-                      borderBottom: `1px solid ${d.border}11`, cursor: 'pointer',
+                      borderBottom: `1px solid ${d.border}11`, cursor: onSelect ? 'pointer' : 'default',
                       opacity: isVisible ? 1 : 0.4,
                     }}
                   >

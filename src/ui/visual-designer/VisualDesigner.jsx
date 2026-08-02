@@ -379,24 +379,22 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // and none of the layout code knows about them, so they're a purely
   // visual overlay you can switch off to read the stock-flow structure
   // clean, same as Vensim's causal-arrow visibility toggle.
-  // Design and Flow/Replay both start on the full diagram — Flow/Replay has
-  // no UI to widen a reduced default back out (LoopsPanel/SectorFilterPanel
-  // are hidden when readOnly), so there is no safe reduced default here.
-  const [showCausalLinks, setShowCausalLinks] = useState(true);
+  // Off by default on phones (both Design and Flow/Replay) and always off in
+  // Flow/Replay regardless of viewport, since that view's whole point is
+  // watching amounts/flows evolve, not causal analysis — desktop Design
+  // keeps the original always-on default so existing authoring workflows
+  // don't change under existing users. LoopsPanel (the 🔗 toggle for this)
+  // now renders in both modes, so there's always a way to widen back out.
+  const [showCausalLinks, setShowCausalLinks] = useState(() => !(isMobile || readOnly));
   const [focusNodeId, setFocusNodeId] = useState(null);
-  // Design view defaults to just the stock-flow backbone -- on a model with
-  // dozens of auxiliaries/constants/table functions, rendering all of them
-  // at once makes the canvas unreadable. VariableExplorer's per-icon toggle
-  // (or "Show all" below) widens this back out.
-  //
-  // Flow/Replay (readOnly) has no such UI, so its reduced default includes
-  // auxiliaries too: unlike Design's purely structural declutter, Replay's
-  // whole purpose is watching values evolve over time, and auxiliaries are
-  // recomputed every timestep from their equations (see
-  // src/engine/integrator.js) -- routinely exactly what someone scrubbing
-  // through a run wants to watch. Constants and table functions stay
-  // hidden there since they're static within a single run.
-  const [visibleTypes, setVisibleTypes] = useState(() => new Set(readOnly ? ['stock', 'flow', 'auxiliary'] : ['stock', 'flow']));
+  // Both Design and Flow/Replay default to just the stock-flow backbone --
+  // on a model with dozens of auxiliaries/constants/table functions,
+  // rendering all of them at once makes the canvas unreadable. Auxiliaries/
+  // constants are instead surfaced in VariableExplorer's collapsible panel
+  // (readOnly mode included, see below), which already shows each one's
+  // live value via scrubValues -- no need to also draw them as canvas nodes
+  // for that. VariableExplorer's per-icon toggle widens this back out.
+  const [visibleTypes, setVisibleTypes] = useState(() => new Set(['stock', 'flow']));
 
   function deselect() { setSelectedId(null); setSelectedType(null); }
 
@@ -483,6 +481,44 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       return sourceNodeId === e.source && targetNodeId === e.target ? e : { ...e, source: sourceNodeId, target: targetNodeId };
     });
   }, [edges, ghostInstancesByVariableId, model.graph?.ghosts]);
+
+  // Hidden-dependency badge data: for each on-canvas node, the causal-link
+  // sources whose kind is currently off-canvas (auxiliary/constant hidden by
+  // visibleTypes, the default in both Design and Flow/Replay — see
+  // visibleTypes above). This is the passive "something feeds this, tap to
+  // see what" indicator that stands in for permanently drawing those links
+  // once causal links/auxiliary nodes are hidden by default. Built off
+  // ghostAwareEdges (not raw edges) so a ghost instance's badge reflects its
+  // own nearest-instance dependency, same as the edges it's standing in for.
+  const nodeTypeById = useMemo(() => {
+    const map = new Map();
+    for (const n of nodes) map.set(n.id, n.type);
+    return map;
+  }, [nodes]);
+  const hiddenDepsByNodeId = useMemo(() => {
+    const map = new Map();
+    for (const e of ghostAwareEdges) {
+      if (e.type !== 'causalLink') continue;
+      const sourceType = nodeTypeById.get(e.source);
+      if (sourceType !== 'auxiliary' && sourceType !== 'constant') continue;
+      if (visibleTypes.has(sourceType)) continue; // already shown on canvas — no need to flag it as hidden
+      const realId = resolveVariableId(e.source, model);
+      const item = (model.auxiliaries || []).find(v => v.id === realId) || (model.constants || []).find(v => v.id === realId);
+      if (!item) continue;
+      const list = map.get(e.target) || [];
+      if (!list.some(dep => dep.id === realId)) list.push({ id: realId, name: item.name });
+      map.set(e.target, list);
+    }
+    return map;
+  }, [ghostAwareEdges, nodeTypeById, visibleTypes, model]);
+  // While a node is focused (via its hidden-deps badge, the right-click
+  // "Focus" menu item, or InspectorPanel's onFocus), narrow
+  // VariableExplorer down to just that node's hidden inputs instead of the
+  // full auxiliary/constant list — see VariableExplorer's filterIds prop.
+  const focusedHiddenDepIds = useMemo(() => {
+    if (!focusNodeId) return null;
+    return new Set((hiddenDepsByNodeId.get(focusNodeId) || []).map(dep => dep.id));
+  }, [focusNodeId, hiddenDepsByNodeId]);
 
   // Escape exits focus mode
   useEffect(() => {
@@ -892,6 +928,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               ...n.data, onRename: name => renameNode(realId, n.type, name), scrubValue: scrubValues[realId], scrubHistory: scrubHistory[realId] || [], scrubMin: globalRange[realId]?.min, scrubMax: globalRange[realId]?.max, readOnly,
               referenceMode: (model.referenceModes || []).find(rm => rm.variableId === realId) || null,
               onSelectReferenceMode: rmId => { setSelectedId(rmId); setSelectedType('referenceMode'); },
+              hiddenDeps: hiddenDepsByNodeId.get(n.id) || null,
+              onFocusHiddenDeps: () => setFocusNodeId(n.id),
             },
         style: {
           ...(focusNodeId && !focusNeighbors?.has(n.id) ? { opacity: 0.08, pointerEvents: 'none' } : {}),
@@ -912,22 +950,26 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       {/* ── Canvas (with floating palette + loops panel) ──────────────────── */}
       <div ref={wrapperRef} style={{ flex: 1, position: 'relative' }}>
 
-        {/* Variable Explorer — hidden in read-only mode (Run Diagram view) */}
-        {!readOnly && (
-          <VariableExplorer
-            model={model} visibleTypes={visibleTypes} onToggleType={toggleType}
-            onSelect={(id, kind) => { setSelectedId(id); setSelectedType(kind); }}
-            onAdd={addNode}
-            scrubValues={scrubValues}
-            onAutoLayout={nodes.length > 1 ? () => handleAutoLayout() : null}
-            onAutoLayoutAmountsFlows={nodes.length > 1 ? handleAutoLayoutAmountsFlows : null}
-            onClearFocus={focusNodeId ? () => setFocusNodeId(null) : null}
-            hasAutoLayout={nodes.length > 1}
-            hasFocus={!!focusNodeId}
-            collapsed={explorerCollapsed} onCollapsedChange={setExplorerCollapsed}
-            isMobile={isMobile}
-          />
-        )}
+        {/* Variable Explorer — full authoring panel in Design, a read-only
+            auxiliaries/constants list (restricted SECTIONS, no add/layout
+            affordances, see VariableExplorer's readOnly prop) in Flow/Replay.
+            filterIds narrows it to just the focused node's hidden inputs
+            while a focus is active (see focusedHiddenDepIds above). */}
+        <VariableExplorer
+          model={model} visibleTypes={visibleTypes} onToggleType={toggleType}
+          onSelect={readOnly ? null : (id, kind) => { setSelectedId(id); setSelectedType(kind); }}
+          onAdd={readOnly ? null : addNode}
+          scrubValues={scrubValues}
+          onAutoLayout={readOnly ? null : (nodes.length > 1 ? () => handleAutoLayout() : null)}
+          onAutoLayoutAmountsFlows={readOnly ? null : (nodes.length > 1 ? handleAutoLayoutAmountsFlows : null)}
+          onClearFocus={focusNodeId ? () => setFocusNodeId(null) : null}
+          hasAutoLayout={!readOnly && nodes.length > 1}
+          hasFocus={!!focusNodeId}
+          collapsed={explorerCollapsed} onCollapsedChange={setExplorerCollapsed}
+          isMobile={isMobile}
+          readOnly={readOnly}
+          filterIds={focusedHiddenDepIds}
+        />
 
         {/* Floating node-add palette — hidden in read-only mode / on phones
             (VariableExplorer's own per-section "+" buttons cover mobile).
@@ -948,47 +990,53 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             child, so it painted on top of (and hid/ate clicks on) the
             causal-links 🔗 button underneath it; folding it into the same
             flex column fixes that the same way item 4 fixed the original
-            panel-overlap bug. Hidden in read-only mode (Run Diagram view). */}
-        {!readOnly && (
-          <div
-            style={{
-              position: 'absolute', top: '12px', right: '12px', zIndex: 10,
-              display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: t.space.sm,
-              maxHeight: 'calc(100% - 24px)',
-            }}
-          >
-            {!isMobile && (
-              <CollapseToggle
-                open={inspectorOpen} onClick={() => setInspectorOpen(o => !o)}
-                label={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'}
-                icon={inspectorOpen ? '›' : '‹'}
-              />
-            )}
-            {/* Auto-synced causal links can pile up fast on a model with more
-                than a few cross-referencing equations, so this checkbox is
-                the escape hatch: switch the whole overlay off to read the
-                physical stock-flow structure clearly. */}
-            <LoopsPanel
-              allLoops={allLoops} causalLinkCount={causalLinkCount}
-              showCausalLinks={showCausalLinks} onToggleShowCausalLinks={setShowCausalLinks}
-              onHoverLoop={setHoveredLoopId}
-              onSelectLoop={stableId => { setSelectedId(stableId); setSelectedType('feedbackLoop'); }}
-              selectedLoopId={selectedType === 'feedbackLoop' ? selectedId : null}
-              collapsed={loopsPanelCollapsed} onCollapsedChange={setLoopsPanelCollapsed}
-              archetypeHints={archetypeHints} onHoverPattern={setHoveredPatternLoopIds}
+            panel-overlap bug. LoopsPanel now always renders (Flow/Replay
+            needs its 🔗 toggle too, now that showCausalLinks can default
+            off there) — the rest stay Design-only authoring/analysis tools. */}
+        <div
+          style={{
+            position: 'absolute', top: '12px', right: '12px', zIndex: 10,
+            display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: t.space.sm,
+            maxHeight: 'calc(100% - 24px)',
+          }}
+        >
+          {!readOnly && !isMobile && (
+            <CollapseToggle
+              open={inspectorOpen} onClick={() => setInspectorOpen(o => !o)}
+              label={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'}
+              icon={inspectorOpen ? '›' : '‹'}
             />
+          )}
+          {/* Auto-synced causal links can pile up fast on a model with more
+              than a few cross-referencing equations, so this checkbox is
+              the escape hatch: switch the whole overlay off to read the
+              physical stock-flow structure clearly. onSelectLoop/onHoverLoop
+              are no-ops in readOnly since they'd otherwise drive the
+              Inspector, which is hidden there. */}
+          <LoopsPanel
+            allLoops={allLoops} causalLinkCount={causalLinkCount}
+            showCausalLinks={showCausalLinks} onToggleShowCausalLinks={setShowCausalLinks}
+            onHoverLoop={readOnly ? null : setHoveredLoopId}
+            onSelectLoop={readOnly ? null : (stableId => { setSelectedId(stableId); setSelectedType('feedbackLoop'); })}
+            selectedLoopId={selectedType === 'feedbackLoop' ? selectedId : null}
+            collapsed={loopsPanelCollapsed} onCollapsedChange={setLoopsPanelCollapsed}
+            archetypeHints={archetypeHints} onHoverPattern={readOnly ? null : setHoveredPatternLoopIds}
+          />
+          {!readOnly && (
             <SectorFilterPanel
               sectors={sectors} activeSectorId={activeSectorId} onSelectSector={setActiveSectorId}
               collapsed={sectorPanelCollapsed} onCollapsedChange={setSectorPanelCollapsed}
             />
+          )}
+          {!readOnly && (
             <EvidenceCoveragePanel
               model={model}
               onSelect={(id, kind) => { setSelectedId(id); setSelectedType(kind); }}
             />
-            {/* Leverage-point audit (Meadows-inspired, see ADR-018). */}
-            <LeveragePointsPanel model={model} />
-          </div>
-        )}
+          )}
+          {/* Leverage-point audit (Meadows-inspired, see ADR-018). */}
+          {!readOnly && <LeveragePointsPanel model={model} />}
+        </div>
 
         <ReactFlow
           nodes={styledNodes} edges={styledEdges}
@@ -1022,7 +1070,15 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         >
           <Background color={d.border} gap={20} variant="dots" />
           {/* Controls and minimap hidden in read-only mode */}
-          {!readOnly && <Controls style={{ background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md }} />}
+          {/* bottom-right on phones (default bottom-left sits on top of
+              auto-laid-out nodes on a narrow canvas) — MiniMap is already
+              hidden on mobile so that corner is otherwise empty there. */}
+          {!readOnly && (
+            <Controls
+              position={isMobile ? 'bottom-right' : 'bottom-left'}
+              style={{ background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md }}
+            />
+          )}
           {!isMobile && !readOnly && (
             <MiniMap
               style={{ background: d.surface, border: `1px solid ${d.border}` }}
