@@ -1,4 +1,6 @@
-import { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import EquationEditor from '../shared/EquationEditor.jsx';
+import { getVariableNames } from './variableNames.js';
 import { parseEquation, getReferencedVariables } from '../../engine/equations.js';
 import { buildVariableIndex } from '../shared/equationCausalLinks.js';
 import { backingStatus, STATUS_LABELS } from '../visual-designer/panels/EvidenceCoveragePanel.jsx';
@@ -7,13 +9,14 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
 // Plain-English type labels for the table's Type column — deliberately not
-// NODE_LABELS.*.singular (which says "Flow"/"Constant"): this column reads
-// as a spreadsheet, so it favors "Rate"/"Fixed value" wording that pairs
-// with "Amount"/"Calculation" as a matched set of four.
-const TYPE_LABEL = { stocks: 'Amount', flows: 'Rate', auxiliaries: 'Calculation', constants: 'Fixed value' };
+// NODE_LABELS.*.singular (which says "Constant" instead of "Fixed value"):
+// this column reads as a spreadsheet, so it favors wording that pairs with
+// "Amount"/"Calculation" as a matched set of four.
+const TYPE_LABEL = { stocks: 'Amount', flows: 'Flow', auxiliaries: 'Calculation', constants: 'Fixed value' };
 
 // One config entry per variable kind this view lists — everything the row
-// builder needs to read/write that kind without a switch per field.
+// builder needs to read/write that kind without a switch per field. Order
+// here is also the fixed group order the table renders sections in.
 const KIND_CONFIG = [
   { key: 'stocks', colorKey: 'sdStock', eqField: 'initialEquation', backingTargetType: 'stock' },
   { key: 'flows', colorKey: 'sdFlow', eqField: 'equation', backingTargetType: 'flow' },
@@ -28,12 +31,15 @@ function formulaText(item, cfg) {
   return item[cfg.eqField] || '';
 }
 
-// Inputs are derived, never hand-entered: parse the same equation shown in
-// the Formula/Value cell with the engine's own parser and walk the AST for
-// variable references, same primitives syncCausalLinksForEquation uses to
-// keep the canvas's causal links in sync. An unparseable equation (mid-edit
-// elsewhere, corrupt import) contributes no inputs rather than guessing.
-function computeInputs(index, ownerId, equationText) {
+// Inputs are derived, never hand-entered — but what "depends on" means is
+// different for a stock than for everything else. A flow/auxiliary's
+// equation IS its dependency list, so parsing it with the engine's own
+// parser (same primitives syncCausalLinksForEquation uses) is exactly
+// right. A stock's initialEquation is only its value at t=0, though — the
+// thing that actually drives an Amount over time is the Flows piped into
+// or out of it (sourceStockId/destStockId), so those are its Inputs
+// instead of whatever the initial-value formula happens to reference.
+function computeFormulaInputs(index, ownerId, equationText) {
   if (!equationText || !equationText.trim()) return [];
   const allNames = new Set([...index.keys(), 'TIME', 'DATE']);
   const result = parseEquation(equationText, allNames);
@@ -48,6 +54,34 @@ function computeInputs(index, ownerId, equationText) {
   return names.sort((a, b) => a.localeCompare(b));
 }
 
+function computeStockInputs(model, stockId) {
+  const names = (model.flows || [])
+    .filter(f => f.sourceStockId === stockId || f.destStockId === stockId)
+    .map(f => f.name);
+  return names.sort((a, b) => a.localeCompare(b));
+}
+
+// Outputs are the mirror of Inputs — "what depends on this" rather than
+// "what this depends on" (the same precedents/dependents split spreadsheet
+// tools like Excel draw). Rather than a second bespoke computation, this
+// just inverts the Inputs graph every row already has: if B lists A as an
+// Input, A lists B as an Output. That means it automatically inherits
+// whatever each kind's Inputs already captures — a stock's piped flows
+// (via computeStockInputs, since a fed/drained stock lists that flow as an
+// Input regardless of whether the flow's own equation names it) as well as
+// every equation-based reference — with no per-kind special-casing needed
+// here.
+function invertInputsToOutputs(rows) {
+  const outputsByName = new Map(rows.map(r => [r.name, new Set()]));
+  for (const row of rows) {
+    for (const inputName of row.inputs) {
+      if (!outputsByName.has(inputName)) outputsByName.set(inputName, new Set());
+      outputsByName.get(inputName).add(row.name);
+    }
+  }
+  return outputsByName;
+}
+
 function buildRows(model) {
   const index = buildVariableIndex(model);
   const backingLinks = model.backingLinks || [];
@@ -55,25 +89,32 @@ function buildRows(model) {
   for (const cfg of KIND_CONFIG) {
     for (const item of model[cfg.key] || []) {
       const text = formulaText(item, cfg);
+      const inputs = cfg.key === 'stocks'
+        ? computeStockInputs(model, item.id)
+        : cfg.eqField ? computeFormulaInputs(index, item.id, text) : [];
       rows.push({
         id: item.id,
         key: cfg.key,
         colorKey: cfg.colorKey,
         name: item.name || '',
         typeLabel: TYPE_LABEL[cfg.key],
-        inputs: cfg.eqField ? computeInputs(index, item.id, text) : [],
+        inputs,
         formulaText: text,
         editable: cfg.eqField ? true : !item.subscript,
         status: backingStatus(backingLinks, cfg.backingTargetType, item.id),
       });
     }
   }
+  const outputsByName = invertInputsToOutputs(rows);
+  for (const row of rows) {
+    row.outputs = [...(outputsByName.get(row.name) || [])].sort((a, b) => a.localeCompare(b));
+  }
   return rows;
 }
 
 function sortValue(row, key) {
-  if (key === 'type') return row.typeLabel;
   if (key === 'inputs') return row.inputs.join(', ');
+  if (key === 'outputs') return row.outputs.join(', ');
   if (key === 'formula') return row.formulaText;
   if (key === 'documented') return STATUS_LABELS[row.status];
   return row.name;
@@ -84,28 +125,93 @@ function statusColor(d, status) {
 }
 
 const COLUMNS = [
-  { key: 'name', label: 'Name' },
   { key: 'type', label: 'Type' },
-  { key: 'inputs', label: 'Inputs' },
+  { key: 'name', label: 'Name' },
+  { key: 'inputs', label: 'Inputs', title: 'What this depends on' },
+  { key: 'outputs', label: 'Outputs', title: 'What depends on this' },
   { key: 'formula', label: 'Formula / Value' },
   { key: 'documented', label: 'Documented' },
 ];
 
-// Spreadsheet-style variable list — every stock/flow/auxiliary/constant in
-// one sortable, filterable table, with the Formula/Value cell editable
-// inline like a formula bar. This is Design's new default landing view;
-// Draw (the canvas) stays a separate tab for structural/loop work. Commits
-// go through updateVariableField, the exact same patch path Define's
-// handleUpdate uses, so an edit here behaves identically (causal link sync
-// included) to typing it into a Define card.
+// The Formula/Value cell — plain text until clicked, then swaps in the
+// exact same editing surface Define uses for that field: EquationEditor
+// (with its live parse validation, autocomplete, insert menus) for
+// stocks/flows/auxiliaries, a plain number input for constants. Every
+// keystroke commits straight through updateVariableField, same as
+// FormsEditor's handleUpdate — there's no separate "save" step, matching
+// how Define itself behaves (no revert-on-Escape, because there's nothing
+// staged to revert).
+function FormulaCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit }) {
+  const { C: d } = useTheme();
+  const wrapRef = useRef(null);
+
+  useEffect(() => {
+    if (!isEditing) return;
+    function onDocClick(e) { if (wrapRef.current && !wrapRef.current.contains(e.target)) onStopEdit(); }
+    function onKeyDown(e) { if (e.key === 'Escape') onStopEdit(); }
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isEditing, onStopEdit]);
+
+  if (!row.editable) {
+    return <span title="Edit per-element values in Define" style={{ color: d.textMuted }}>{row.formulaText || '—'}</span>;
+  }
+
+  if (!isEditing) {
+    return (
+      <span
+        onClick={onStartEdit} title="Click to edit"
+        style={{ cursor: 'text', display: 'block', color: row.formulaText ? d.text : d.textMuted }}
+      >
+        {row.formulaText || '—'}
+      </span>
+    );
+  }
+
+  if (row.key === 'constants') {
+    return (
+      <input
+        ref={wrapRef} type="number" step="0.01" autoFocus value={row.formulaText}
+        onChange={e => onChange(updateVariableField(model, row.key, row.id, { value: Number(e.target.value) }))}
+        onKeyDown={e => { if (e.key === 'Enter') onStopEdit(); }}
+        style={{ width: '100%', boxSizing: 'border-box', padding: '6px 8px', border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.base, outline: 'none' }}
+      />
+    );
+  }
+
+  const field = row.key === 'stocks' ? 'initialEquation' : 'equation';
+  const context = row.key === 'stocks' ? 'stock-initial' : row.key === 'flows' ? 'flow' : 'auxiliary';
+  return (
+    <div ref={wrapRef} style={{ minWidth: 280 }}>
+      <EquationEditor
+        value={row.formulaText}
+        onChange={v => onChange(updateVariableField(model, row.key, row.id, { [field]: v }))}
+        variableNames={getVariableNames(model, context, row.key === 'auxiliaries' ? row.id : null)}
+        placeholder="Enter equation…"
+      />
+    </div>
+  );
+}
+
+// Spreadsheet-style variable list — every stock/flow/auxiliary/constant,
+// grouped into collapsible sections by Type, with the Formula/Value cell
+// editable inline exactly like Define. This is Design's new default
+// landing view; Draw (the canvas) stays a separate tab for structural/loop
+// work. Commits go through updateVariableField, the exact same patch path
+// Define's handleUpdate uses, so an edit here behaves identically (causal
+// link sync included) to typing it into a Define card.
 export default function TableTab({ model, onChange }) {
   const { C: d } = useTheme();
   const [nameFilter, setNameFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
   const [sortKey, setSortKey] = useState('name');
   const [sortDir, setSortDir] = useState('asc');
+  const [collapsed, setCollapsed] = useState(() => new Set());
   const [editingId, setEditingId] = useState(null);
-  const [editValue, setEditValue] = useState('');
 
   const rows = useMemo(() => buildRows(model), [model]);
 
@@ -118,6 +224,7 @@ export default function TableTab({ model, onChange }) {
   }, [rows, nameFilter, typeFilter]);
 
   const sorted = useMemo(() => {
+    if (sortKey === 'type') return filtered; // type is the grouping axis itself — see groupOrder below
     const copy = [...filtered];
     copy.sort((a, b) => {
       const cmp = String(sortValue(a, sortKey)).localeCompare(String(sortValue(b, sortKey)));
@@ -126,29 +233,30 @@ export default function TableTab({ model, onChange }) {
     return copy;
   }, [filtered, sortKey, sortDir]);
 
+  // Fixed KIND_CONFIG order (Amounts, Flows, Calculations, Fixed values) —
+  // reversible by clicking the Type column header, same sort affordance as
+  // every other column. Groups with nothing left after filtering are
+  // dropped entirely rather than shown empty.
+  const groups = useMemo(() => {
+    const byKey = new Map(KIND_CONFIG.map(cfg => [cfg.key, []]));
+    for (const row of sorted) byKey.get(row.key).push(row);
+    let order = KIND_CONFIG.map(cfg => cfg.key);
+    if (sortKey === 'type' && sortDir === 'desc') order = [...order].reverse();
+    return order.map(key => ({ key, rows: byKey.get(key) })).filter(g => g.rows.length > 0);
+  }, [sorted, sortKey, sortDir]);
+
   function handleSort(key) {
     if (key === sortKey) setSortDir(dir => (dir === 'asc' ? 'desc' : 'asc'));
     else { setSortKey(key); setSortDir('asc'); }
   }
 
-  function startEdit(row) {
-    if (!row.editable) return;
-    setEditingId(row.id);
-    setEditValue(row.formulaText);
+  function toggleGroup(key) {
+    setCollapsed(prev => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
   }
-
-  function commitEdit(row) {
-    if (row.key === 'constants') {
-      const num = Number(editValue);
-      onChange(updateVariableField(model, row.key, row.id, { value: isNaN(num) ? 0 : num }));
-    } else {
-      const field = row.key === 'stocks' ? 'initialEquation' : 'equation';
-      onChange(updateVariableField(model, row.key, row.id, { [field]: editValue }));
-    }
-    setEditingId(null);
-  }
-
-  function cancelEdit() { setEditingId(null); }
 
   const thStyle = {
     textAlign: 'left', padding: '8px 10px', borderBottom: `1px solid ${d.border}`,
@@ -165,7 +273,7 @@ export default function TableTab({ model, onChange }) {
             <div style={{ fontSize: '18px', fontWeight: 700, color: d.text }}>Table</div>
             <div style={{ fontSize: '12px', color: d.textMuted, marginTop: '2px' }}>{sorted.length} of {rows.length} variable{rows.length !== 1 ? 's' : ''}</div>
             <p style={{ margin: `${t.space.xs} 0 0`, fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.5, maxWidth: '640px' }}>
-              Every Amount, Flow, Calculation, and Constant in one spreadsheet. Click a Formula/Value cell to edit it — the same change as editing it in Define.
+              Every Amount, Flow, Calculation, and Constant, grouped by type. Click a Formula/Value cell to edit it — the same change as editing it in Define.
             </p>
           </div>
 
@@ -183,6 +291,14 @@ export default function TableTab({ model, onChange }) {
               <option value="all">All types</option>
               {KIND_CONFIG.map(cfg => <option key={cfg.key} value={cfg.key}>{TYPE_LABEL[cfg.key]}</option>)}
             </select>
+            <button
+              onClick={() => setCollapsed(new Set(KIND_CONFIG.map(cfg => cfg.key)))}
+              style={{ padding: '4px 8px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' }}
+            >Collapse all</button>
+            <button
+              onClick={() => setCollapsed(new Set())}
+              style={{ padding: '4px 8px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' }}
+            >Expand all</button>
           </div>
 
           <div style={{ padding: `0 ${t.space.md} ${t.space.md}` }}>
@@ -196,54 +312,63 @@ export default function TableTab({ model, onChange }) {
                   <thead>
                     <tr>
                       {COLUMNS.map(col => (
-                        <th key={col.key} style={thStyle} onClick={() => handleSort(col.key)}>
+                        <th key={col.key} style={thStyle} onClick={() => handleSort(col.key)} title={col.title}>
                           {col.label}{sortKey === col.key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : ''}
                         </th>
                       ))}
                     </tr>
                   </thead>
                   <tbody>
-                    {sorted.length === 0 && (
+                    {groups.length === 0 && (
                       <tr><td colSpan={COLUMNS.length} style={{ ...tdStyle, textAlign: 'center', color: d.textMuted }}>Nothing matches these filters.</td></tr>
                     )}
-                    {sorted.map(row => {
-                      const color = d[row.colorKey]?.border || d.textMuted;
-                      const isEditing = editingId === row.id;
+                    {groups.map(group => {
+                      const color = d[KIND_CONFIG.find(cfg => cfg.key === group.key).colorKey]?.border || d.textMuted;
+                      const isCollapsed = collapsed.has(group.key);
                       return (
-                        <tr key={`${row.key}:${row.id}`}>
-                          <td style={{ ...tdStyle, borderLeft: `3px solid ${color}`, fontWeight: t.fontWeight.medium }}>{row.name}</td>
-                          <td style={tdStyle}>
-                            <span style={{ fontSize: '10px', fontWeight: 600, color, background: `${color}18`, border: `1px solid ${color}44`, borderRadius: 3, padding: '2px 7px', letterSpacing: '0.05em', textTransform: 'uppercase' }}>
-                              {row.typeLabel}
-                            </span>
-                          </td>
-                          <td style={{ ...tdStyle, color: d.textMuted, fontFamily: t.fontMono, fontSize: t.fontSize.xs }}>
-                            {row.inputs.length > 0 ? row.inputs.join(', ') : '—'}
-                          </td>
-                          <td style={{ ...tdStyle, fontFamily: t.fontMono, fontSize: t.fontSize.xs, cursor: row.editable ? 'text' : 'default', minWidth: 180 }}
-                            onClick={() => !isEditing && startEdit(row)}
-                          >
-                            {isEditing ? (
-                              <input
-                                type="text" autoFocus value={editValue}
-                                onChange={e => setEditValue(e.target.value)}
-                                onBlur={() => commitEdit(row)}
-                                onKeyDown={e => {
-                                  if (e.key === 'Enter') { e.preventDefault(); commitEdit(row); }
-                                  else if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); }
-                                }}
-                                style={{ width: '100%', boxSizing: 'border-box', padding: '4px 6px', border: `1px solid ${d.accent}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontFamily: t.fontMono, fontSize: t.fontSize.xs, outline: 'none' }}
-                              />
-                            ) : (
-                              <span title={row.editable ? 'Click to edit' : 'Edit per-element values in Define'} style={{ color: row.formulaText ? d.text : d.textMuted }}>
-                                {row.formulaText || '—'}
+                        <React.Fragment key={group.key}>
+                          <tr onClick={() => toggleGroup(group.key)} style={{ cursor: 'pointer' }}>
+                            <td colSpan={COLUMNS.length} style={{ padding: '7px 10px', background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, borderLeft: `3px solid ${color}` }}>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                                <span style={{ fontSize: '11px', color: d.textMuted, width: 10, display: 'inline-block' }}>{isCollapsed ? '▸' : '▾'}</span>
+                                <span style={{ fontSize: '10px', fontWeight: 600, color, background: `${color}18`, border: `1px solid ${color}44`, borderRadius: 3, padding: '2px 7px', letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+                                  {TYPE_LABEL[group.key]}
+                                </span>
+                                <span style={{ fontSize: '11px', color: d.textMuted }}>{group.rows.length} item{group.rows.length !== 1 ? 's' : ''}</span>
                               </span>
-                            )}
-                          </td>
-                          <td style={tdStyle}>
-                            <span style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, color: statusColor(d, row.status) }}>{STATUS_LABELS[row.status]}</span>
-                          </td>
-                        </tr>
+                            </td>
+                          </tr>
+                          {!isCollapsed && group.rows.map(row => {
+                            const rowColor = d[row.colorKey]?.border || d.textMuted;
+                            return (
+                              <tr key={`${row.key}:${row.id}`}>
+                                <td style={{ ...tdStyle, borderLeft: `3px solid ${rowColor}` }}>
+                                  <span style={{ fontSize: '10px', fontWeight: 600, color: rowColor, background: `${rowColor}18`, border: `1px solid ${rowColor}44`, borderRadius: 3, padding: '2px 7px', letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+                                    {row.typeLabel}
+                                  </span>
+                                </td>
+                                <td style={{ ...tdStyle, fontWeight: t.fontWeight.medium }}>{row.name}</td>
+                                <td style={{ ...tdStyle, color: d.textMuted, fontFamily: t.fontMono, fontSize: t.fontSize.xs }}>
+                                  {row.inputs.length > 0 ? row.inputs.join(', ') : '—'}
+                                </td>
+                                <td style={{ ...tdStyle, color: d.textMuted, fontFamily: t.fontMono, fontSize: t.fontSize.xs }}>
+                                  {row.outputs.length > 0 ? row.outputs.join(', ') : '—'}
+                                </td>
+                                <td style={{ ...tdStyle, fontFamily: t.fontMono, fontSize: t.fontSize.xs, minWidth: 180 }}>
+                                  <FormulaCell
+                                    row={row} model={model} onChange={onChange}
+                                    isEditing={editingId === row.id}
+                                    onStartEdit={() => setEditingId(row.id)}
+                                    onStopEdit={() => setEditingId(null)}
+                                  />
+                                </td>
+                                <td style={tdStyle}>
+                                  <span style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, color: statusColor(d, row.status) }}>{STATUS_LABELS[row.status]}</span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </React.Fragment>
                       );
                     })}
                   </tbody>
