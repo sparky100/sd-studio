@@ -73,15 +73,15 @@ describe('Flow/Replay (readOnly) diagram defaults', () => {
   });
 });
 
-describe('Design view mobile default', () => {
-  test('phone width starts with causal links off; desktop keeps them on', () => {
-    setMobile(true);
-    const phone = render(<VisualDesigner model={model} />);
-    expect(phone.getByTitle(/Causal links/i)).toBeTruthy();
-    phone.unmount();
-
-    setMobile(false);
-    render(<VisualDesigner model={model} />);
-    expect(screen.getByTitle(/Causal links/i)).toBeTruthy();
+describe('Design view causal-links default', () => {
+  test('off by default on both phone and desktop widths (opt-in via the 🔗 toggle)', () => {
+    for (const isMobile of [true, false]) {
+      setMobile(isMobile);
+      const { getByTitle, container, unmount } = render(<VisualDesigner model={model} />);
+      // LoopsPanel starts collapsed to just its 🔗 icon — expand it to read the checkbox.
+      fireEvent.click(getByTitle(/Causal links/i));
+      expect(container.querySelector('input[type="checkbox"]').checked).toBe(false);
+      unmount();
+    }
   });
 });

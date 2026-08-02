@@ -379,13 +379,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // and none of the layout code knows about them, so they're a purely
   // visual overlay you can switch off to read the stock-flow structure
   // clean, same as Vensim's causal-arrow visibility toggle.
-  // Off by default on phones (both Design and Flow/Replay) and always off in
-  // Flow/Replay regardless of viewport, since that view's whole point is
-  // watching amounts/flows evolve, not causal analysis — desktop Design
-  // keeps the original always-on default so existing authoring workflows
-  // don't change under existing users. LoopsPanel (the 🔗 toggle for this)
-  // now renders in both modes, so there's always a way to widen back out.
-  const [showCausalLinks, setShowCausalLinks] = useState(() => !(isMobile || readOnly));
+  // Off by default everywhere — Design and Flow/Replay, phone and desktop —
+  // matching the SD-tool convention this is based on (Vensim/Stella/Insight
+  // Maker: causal/polarity overlays are opt-in, never the default view).
+  // LoopsPanel (the 🔗 toggle for this) renders in both modes, so there's
+  // always a way to widen back out.
+  const [showCausalLinks, setShowCausalLinks] = useState(false);
   const [focusNodeId, setFocusNodeId] = useState(null);
   // Both Design and Flow/Replay default to just the stock-flow backbone --
   // on a model with dozens of auxiliaries/constants/table functions,
