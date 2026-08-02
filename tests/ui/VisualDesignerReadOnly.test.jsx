@@ -71,6 +71,15 @@ describe('Flow/Replay (readOnly) diagram defaults', () => {
     render(<VisualDesigner model={model} readOnly />);
     expect(screen.getByTitle(/Causal links/i)).toBeTruthy();
   });
+
+  test('tapping empty canvas clears focus — no need to hunt for the panel button on mobile', () => {
+    setMobile(false);
+    const { container } = render(<VisualDesigner model={model} readOnly />);
+    fireEvent.click(screen.getByTitle(/Fed by 1 hidden variable/));
+    expect(screen.getByTitle('Clear focus')).toBeTruthy();
+    fireEvent.click(container.querySelector('.react-flow__pane'));
+    expect(screen.queryByTitle('Clear focus')).toBeNull();
+  });
 });
 
 describe('Design view causal-links default', () => {

@@ -17,14 +17,26 @@ export default function ResultsOverlayChart({
       ? `Time (${model.experimentDefaults.timeUnit})`
       : 'Time';
 
-  const series = seriesList.map(s => ({ key: s.key, label: s.label, unit: s.unit, ...lineStyle(s.id, model) }));
+  // ResultsChart renders one <Line> (and, via Recharts' auto-legend, one
+  // legend entry) per entry in `series` — hiddenKeys alone only strikes
+  // through/hides the *line*, it doesn't shrink the legend (Recharts builds
+  // its legend from series.map, not from hiddenKeys). So filtering the
+  // series/baselineSeries arrays themselves, not just relying on the `hide`
+  // prop, is what actually keeps the legend down to the visible set —
+  // toggling a series in SeriesSelectList or by clicking the legend still
+  // works exactly as before, it just now makes the entry disappear/reappear
+  // instead of only striking it through.
+  const series = seriesList
+    .filter(s => !hiddenKeys?.has(s.key))
+    .map(s => ({ key: s.key, label: s.label, unit: s.unit, ...lineStyle(s.id, model) }));
+  const visibleBaselineSeries = showBaseline ? baselineSeries.filter(s => !hiddenKeys?.has(s.key)) : undefined;
 
   return (
     <ResultsChart
       mode="overlay"
       data={combinedChartData}
       series={series}
-      baselineSeries={showBaseline ? baselineSeries : undefined}
+      baselineSeries={visibleBaselineSeries}
       hiddenKeys={hiddenKeys}
       onToggleKey={onToggleKey}
       xLabel={xLabel}
