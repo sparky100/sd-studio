@@ -3,8 +3,8 @@ import EquationEditor from '../shared/EquationEditor.jsx';
 import TableCurveEditor from './TableCurveEditor.jsx';
 
 import { getVariableNames } from './variableNames.js';
-import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
-import { renameVariableEverywhere, findVariableReferences } from '../../engine/variableUsage.js';
+import { findVariableReferences } from '../../engine/variableUsage.js';
+import { LIST_KEY, VARIABLE_TABS, updateVariableField } from './variableFieldUpdate.js';
 import BlockedDeleteDialog from '../shared/BlockedDeleteDialog.jsx';
 import SubscriptSelector from './SubscriptSelector.jsx';
 import SectorSelector from './SectorSelector.jsx';
@@ -31,19 +31,6 @@ const TABS = [
   { key: 'subscripts',     label: NODE_LABELS.subscript.plural,     icon: null, colorKey: null },
   { key: 'sectors',        label: NODE_LABELS.sector.plural,        icon: null, colorKey: null },
 ];
-
-const LIST_KEY = {
-  stocks: 'stocks', flows: 'flows', auxiliaries: 'auxiliaries',
-  constants: 'constants', tableFunctions: 'tableFunctions',
-  subscripts: 'subscriptRanges', sectors: 'sectors',
-};
-
-// Tabs whose items are real model variables (as opposed to subscript
-// ranges/sectors, which also have a `.name` field but aren't scanned by
-// variableUsage.js) — renaming one of these needs renameVariableEverywhere
-// below, not a bare patch merge, or every equation referencing the old name
-// silently orphans.
-const VARIABLE_TABS = new Set(['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions']);
 
 const SWATCHES = ['#3498DB', '#1ABC9C', '#E74C3C', '#F39C12', '#9B59B6', '#2ECC71', '#E67E22', '#EC407A'];
 
@@ -161,16 +148,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
   }
 
   function handleUpdate(key, id, patch) {
-    if (patch.name !== undefined && VARIABLE_TABS.has(key)) {
-      onChange(renameVariableEverywhere(model, id, patch.name));
-      return;
-    }
-    let newModel = { ...model, [LIST_KEY[key]]: (model[LIST_KEY[key]] || []).map(v => v.id === id ? { ...v, ...patch } : v) };
-    const eqText = patch.equation !== undefined ? patch.equation : patch.initialEquation;
-    if (eqText !== undefined) {
-      newModel = { ...newModel, causalLinks: syncCausalLinksForEquation(newModel, id, eqText) };
-    }
-    onChange(newModel);
+    onChange(updateVariableField(model, key, id, patch));
   }
 
   // Description/Subscript/Sector are shared across stocks/flows/auxiliaries/

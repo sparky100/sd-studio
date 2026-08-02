@@ -19,6 +19,11 @@ const SUGGESTED_QUESTIONS = {
     'What\'s the difference between Draw, Describe, and Interview when starting a model?',
     'What\'s the difference between a Model and a Template?',
   ],
+  table: [
+    'How is the Inputs column figured out?',
+    'Why can\'t I edit some Formula/Value cells?',
+    'What does Documented mean here?',
+  ],
   draw: [
     'What\'s the difference between an Amount and a Calculation?',
     'Why can\'t I connect these two shapes?',
@@ -67,7 +72,7 @@ function getSuggestedQuestions(currentTab, currentView) {
 function getWorkflowMode(currentTab, currentView) {
   if (currentView === 'library') return 'Library';
   const modes = {
-    draw: 'Draw', define: 'Define', describe: 'Describe', interview: 'Interview',
+    table: 'Table', draw: 'Draw', define: 'Define', describe: 'Describe', interview: 'Interview',
     run: 'Run', sensitivity: 'Sensitivity', scenarios: 'Scenarios', aiInsights: 'AIInsights',
   };
   return modes[currentTab] || 'Draw';
