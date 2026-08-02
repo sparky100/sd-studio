@@ -5,9 +5,18 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
 import SeriesSelectList from '../shared/charts/SeriesSelectList.jsx';
+import ResultsPerVariableGrid from './ResultsPerVariableGrid.jsx';
+import ResultsTable from './ResultsTable.jsx';
+import ResultsFlowReplay from './ResultsFlowReplay.jsx';
 import { computeDefaultHiddenKeys } from './resultsSeries.js';
 import { buildRow } from './chartRow.js';
 import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
+
+// Same four views the live Run tab offers (ExecutePanel's VIEW_OPTIONS) — a
+// saved run has everything those views need (a full model_snapshot plus the
+// recorded result), so there's no reason browsing history should be stuck
+// on the overlay chart alone.
+const VIEW_OPTIONS = ['Overlay', 'Per variable', 'Table', 'Flow'];
 
 function relativeTime(dateStr) {
   const diff = Date.now() - new Date(dateStr).getTime();
@@ -53,6 +62,10 @@ export default function HistoryPanel({ modelId, model }) {
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [hiddenKeys, setHiddenKeys] = useState(new Set());
   const [showSeriesPanel, setShowSeriesPanel] = useState(false);
+  const [view, setView] = useState('Overlay');
+  const [scrubIndex, setScrubIndex] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [showSparklines, setShowSparklines] = useState(false);
 
   function toggleSeriesKey(key) {
     setHiddenKeys(prev => {
@@ -83,6 +96,9 @@ export default function HistoryPanel({ modelId, model }) {
     setReproduceResult(null);
     setReproduceTarget(null);
     setShowSeriesPanel(false);
+    setView('Overlay');
+    setScrubIndex(0);
+    setPlaying(false);
     // Same curation as the Run tab's Overlay chart (ResultsOverlayChart.jsx)
     // — a saved run records every stock/flow/auxiliary unconditionally, but
     // the snapshot's own experimentDefaults.outputVariables is what the
@@ -146,6 +162,7 @@ export default function HistoryPanel({ modelId, model }) {
     const cfg = selectedRun.experiment_config || {};
     const chartData = buildChartData(selectedRun.results, cfg);
     const outputIds = selectedRun.results ? Object.keys(selectedRun.results.timeSeries || {}) : [];
+    const hasSnapshot = !!selectedRun.model_snapshot;
     const allVars = [
       ...((selectedRun.model_snapshot?.stocks) || []),
       ...((selectedRun.model_snapshot?.flows) || []),
@@ -237,38 +254,77 @@ export default function HistoryPanel({ modelId, model }) {
         </div>
         <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginBottom: t.space.md }}>{`Run at: ${new Date(selectedRun.run_at).toLocaleString()}`}</p>
 
-        {outputIds.length > 0 && (
+        {/* Same four views the live Run tab offers — Per variable and Flow
+            need the run's full model_snapshot (to lay out the diagram /
+            know each series' kind), so they're only offered when one was
+            saved with this run; older runs predating snapshots still get
+            Overlay + Table. */}
+        <div style={{ display: 'flex', gap: t.space.md, marginBottom: t.space.md, borderBottom: `1px solid ${d.border}` }}>
+          {(hasSnapshot ? VIEW_OPTIONS : ['Overlay', 'Table']).map(v => (
+            <button
+              key={v}
+              onClick={() => setView(v)}
+              style={{
+                padding: '6px 2px', background: 'none', border: 'none', borderBottom: `2px solid ${view === v ? d.accent : 'transparent'}`,
+                color: view === v ? d.accent : d.textMuted, fontSize: t.fontSize.sm,
+                fontWeight: view === v ? t.fontWeight.semibold : t.fontWeight.normal, cursor: 'pointer',
+              }}
+            >{v}</button>
+          ))}
+        </div>
+
+        {(view === 'Overlay' || view === 'Per variable') && outputIds.length > 0 && (
           <button
             onClick={() => setShowSeriesPanel(s => !s)}
             style={{ marginBottom: t.space.sm, padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
           >{`📊 Series${showSeriesPanel ? ' ▴' : ' ▾'}`}</button>
         )}
-        {showSeriesPanel && <SeriesSelectList series={seriesForChart} hiddenKeys={hiddenKeys} onChange={setHiddenKeys} />}
-
-        {chartData.length > 0 && (
-          <ResultsChart
-            mode="overlay"
-            data={chartData}
-            // Recharts builds its legend from this array itself, not from
-            // hiddenKeys (see ResultsOverlayChart.jsx's own comment) — so
-            // filtering here, not just passing hiddenKeys through, is what
-            // actually keeps the legend down to the curated default set.
-            series={seriesForChart.filter(s => !hiddenKeys.has(s.key))}
-            height={280}
-            hiddenKeys={hiddenKeys}
-            onToggleKey={toggleSeriesKey}
-            xLabel={isCalendarModeEnabled(cfg) ? 'Date' : (cfg?.timeUnit && cfg.timeUnit !== 'unitless' ? `Time (${cfg.timeUnit})` : undefined)}
-            dateMode={isCalendarModeEnabled(cfg)}
-            exportFilename={`${(selectedRun.run_label || 'run').replace(/[^a-z0-9]+/gi, '_').toLowerCase()}.png`}
-          />
+        {(view === 'Overlay' || view === 'Per variable') && showSeriesPanel && (
+          <SeriesSelectList series={seriesForChart} hiddenKeys={hiddenKeys} onChange={setHiddenKeys} />
         )}
 
-        <div style={{ marginTop: t.space.md, fontSize: t.fontSize.xs, color: d.textMuted }}>
-          {`${outputIds.length} variable${outputIds.length === 1 ? '' : 's'} recorded — see 📊 Series above for the full list.`}
-        </div>
-        <div style={{ marginTop: t.space.xs, fontSize: t.fontSize.xs, color: d.textMuted }}>
-          {`${selectedRun.results?.timeAxis?.length || 0} steps recorded`}
-        </div>
+        {view === 'Flow' ? (
+          <ResultsFlowReplay
+            model={selectedRun.model_snapshot} displayResult={selectedRun.results}
+            scrubIndex={scrubIndex} onScrubIndexChange={setScrubIndex}
+            playing={playing} onPlayingChange={setPlaying}
+            showSparklines={showSparklines} onShowSparklinesChange={setShowSparklines}
+          />
+        ) : view === 'Table' ? (
+          <ResultsTable result={selectedRun.results} model={selectedRun.model_snapshot || model} />
+        ) : view === 'Per variable' ? (
+          <ResultsPerVariableGrid model={selectedRun.model_snapshot} seriesList={seriesForChart} chartData={chartData} hiddenKeys={hiddenKeys} />
+        ) : (
+          chartData.length > 0 && (
+            <ResultsChart
+              mode="overlay"
+              data={chartData}
+              // Recharts builds its legend from this array itself, not from
+              // hiddenKeys (see ResultsOverlayChart.jsx's own comment) — so
+              // filtering here, not just passing hiddenKeys through, is what
+              // actually keeps the legend down to the curated default set.
+              series={seriesForChart.filter(s => !hiddenKeys.has(s.key))}
+              height={280}
+              hiddenKeys={hiddenKeys}
+              onToggleKey={toggleSeriesKey}
+              xLabel={isCalendarModeEnabled(cfg) ? 'Date' : (cfg?.timeUnit && cfg.timeUnit !== 'unitless' ? `Time (${cfg.timeUnit})` : undefined)}
+              dateMode={isCalendarModeEnabled(cfg)}
+              exportFilename={`${(selectedRun.run_label || 'run').replace(/[^a-z0-9]+/gi, '_').toLowerCase()}.png`}
+            />
+          )
+        )}
+
+        {view !== 'Flow' && (
+          <>
+            <div style={{ marginTop: t.space.md, fontSize: t.fontSize.xs, color: d.textMuted }}>
+              {`${outputIds.length} variable${outputIds.length === 1 ? '' : 's'} recorded`}
+              {(view === 'Overlay' || view === 'Per variable') && outputIds.length > 0 ? ' — see 📊 Series above for the full list.' : ''}
+            </div>
+            <div style={{ marginTop: t.space.xs, fontSize: t.fontSize.xs, color: d.textMuted }}>
+              {`${selectedRun.results?.timeAxis?.length || 0} steps recorded`}
+            </div>
+          </>
+        )}
 
         <button
           onClick={() => setShowModelDiff(s => !s)}
