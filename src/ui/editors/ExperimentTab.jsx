@@ -56,7 +56,7 @@ export default function ExperimentTab({ model, onChange, validationErrors = [] }
         },
       }),
     ),
-    Field({ label: 'Time unit', note: 'Used for chart axis labels and CSV export. No impact on simulation math.', d },
+    Field({ label: 'Time unit', note: 'Used for chart axis labels, CSV export, and (if a start date is set below) converting simulation time to calendar dates.', d },
       React.createElement('select', {
         value: ed.timeUnit || 'unitless',
         onChange: e => update({ timeUnit: e.target.value }),
@@ -70,6 +70,13 @@ export default function ExperimentTab({ model, onChange, validationErrors = [] }
         React.createElement('option', { value: 'quarters' }, 'Quarters'),
         React.createElement('option', { value: 'years' }, 'Years'),
       ),
+    ),
+    Field({ label: 'Start date (optional)', note: 'When set, charts and CSV export show real calendar dates instead of raw time offsets, and equations can reference DATE.', d },
+      React.createElement('input', {
+        type: 'date', value: ed.startDate || '',
+        onChange: e => update({ startDate: e.target.value || null }),
+        style: { width: '100%', boxSizing: 'border-box', padding: '7px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, background: d.inputBg, color: d.text },
+      }),
     ),
     Field({ label: 'Integration method', d },
       React.createElement('select', {

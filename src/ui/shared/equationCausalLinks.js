@@ -30,7 +30,7 @@ export function syncCausalLinksForEquation(model, ownerId, equationText) {
   if (!equationText || !equationText.trim()) return existing;
 
   const index = buildVariableIndex(model);
-  const allNames = new Set([...index.keys(), 'TIME']);
+  const allNames = new Set([...index.keys(), 'TIME', 'DATE']);
   const result = parseEquation(equationText, allNames);
   if (!result.ok) return existing;
 
@@ -50,7 +50,7 @@ export function syncCausalLinksForEquation(model, ownerId, equationText) {
   const existingPairs = new Set(existing.map(l => `${l.fromId}->${l.toId}`));
   const newLinks = [];
   for (const name of referenced) {
-    if (name === 'TIME') continue;
+    if (name === 'TIME' || name === 'DATE') continue;
     const entry = index.get(name);
     if (!entry || entry.id === ownerId || entry.id === pipedSourceId) continue;
     const key = `${entry.id}->${ownerId}`;

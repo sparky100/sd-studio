@@ -3,7 +3,7 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Brush, R
 import t from '../tokens.js';
 import { useTheme } from '../ThemeContext.jsx';
 import { colorForId } from './seriesColor.js';
-import { formatAxisTick, formatTooltipValue } from './formatValue.js';
+import { formatAxisTick, formatTooltipValue, formatDateTick } from './formatValue.js';
 import { exportChartAsPng } from './chartExport.js';
 
 function stripBaselinePrefix(dataKey) {
@@ -31,6 +31,7 @@ export default function ResultsChart({
   exportFilename,
   emptyMessage = 'No data to display.',
   loading = false,
+  dateMode = false,
 }) {
   const { C: d } = useTheme();
   const containerRef = useRef(null);
@@ -70,6 +71,7 @@ export default function ResultsChart({
   };
 
   const isEmpty = !loading && (!data || data.length === 0 || !series || series.length === 0);
+  const xKey = dateMode ? 'date' : 'time';
 
   return (
     <div>
@@ -91,7 +93,8 @@ export default function ResultsChart({
             <LineChart data={data} syncId={syncId} margin={{ top: 5, right: mode === 'overlay' ? 20 : 5, bottom: 5, left: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke={d.chartGrid} vertical={false} />
               <XAxis
-                dataKey="time" stroke={d.textMuted} tick={{ fontSize: tickFontSize, fill: d.textMuted }}
+                dataKey={xKey} stroke={d.textMuted} tick={{ fontSize: tickFontSize, fill: d.textMuted }}
+                tickFormatter={dateMode ? formatDateTick : undefined}
                 label={xLabel ? { value: xLabel, position: 'insideBottomRight', offset: mode === 'overlay' ? -5 : -3, fontSize: tickFontSize, fill: d.textMuted } : undefined}
               />
               <YAxis
@@ -101,6 +104,7 @@ export default function ResultsChart({
               {showTooltip && (
                 <Tooltip
                   contentStyle={{ fontSize: '12px', background: d.surfaceAlt, border: `1px solid ${d.border}`, color: d.text }}
+                  labelFormatter={dateMode ? formatDateTick : undefined}
                   formatter={(value, name, props) => [formatTooltipValue(value, unitByKey[stripBaselinePrefix(props.dataKey)]), name]}
                 />
               )}
@@ -127,7 +131,7 @@ export default function ResultsChart({
                   dot={false} hide={hiddenKeys?.has(s.key)}
                 />
               ))}
-              {brush && <Brush dataKey="time" height={20} stroke={d.accent} fill={d.surfaceAlt} travellerWidth={8} />}
+              {brush && <Brush dataKey={xKey} tickFormatter={dateMode ? formatDateTick : undefined} height={20} stroke={d.accent} fill={d.surfaceAlt} travellerWidth={8} />}
             </LineChart>
           </ResponsiveContainer>
         )}

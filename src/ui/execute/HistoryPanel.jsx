@@ -4,6 +4,8 @@ import { useSimulation } from './useSimulation.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
+import { buildRow } from './chartRow.js';
+import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
 
 function relativeTime(dateStr) {
   const diff = Date.now() - new Date(dateStr).getTime();
@@ -22,10 +24,10 @@ function compareTimeSeries(a, b) {
   return true;
 }
 
-function buildChartData(result) {
+function buildChartData(result, experimentDefaults) {
   if (!result?.timeAxis) return [];
-  return result.timeAxis.map((t, i) => {
-    const row = { time: Math.round(t * 1000) / 1000 };
+  return result.timeAxis.map((time, i) => {
+    const row = buildRow(time, experimentDefaults);
     for (const [id, vals] of Object.entries(result.timeSeries)) row[id] = vals[i] ?? null;
     return row;
   });
@@ -130,7 +132,8 @@ export default function HistoryPanel({ modelId, model }) {
   if (loading) return <div style={{ padding: t.space.lg, color: d.textMuted }}>Loading run history…</div>;
 
   if (selectedRun) {
-    const chartData = buildChartData(selectedRun.results);
+    const cfg = selectedRun.experiment_config || {};
+    const chartData = buildChartData(selectedRun.results, cfg);
     const outputIds = selectedRun.results ? Object.keys(selectedRun.results.timeSeries || {}) : [];
     const allVars = [
       ...((selectedRun.model_snapshot?.stocks) || []),
@@ -139,7 +142,6 @@ export default function HistoryPanel({ modelId, model }) {
     ];
     const getName = id => allVars.find(v => v.id === id)?.name || id;
     const getUnit = id => { const v = allVars.find(v => v.id === id); return v?.units ?? v?.outputUnits; };
-    const cfg = selectedRun.experiment_config || {};
 
     let modelDiff = null;
     if (showModelDiff) {
@@ -231,7 +233,8 @@ export default function HistoryPanel({ modelId, model }) {
             height={280}
             hiddenKeys={hiddenKeys}
             onToggleKey={toggleSeriesKey}
-            xLabel={model?.experimentDefaults?.timeUnit && model.experimentDefaults.timeUnit !== 'unitless' ? `Time (${model.experimentDefaults.timeUnit})` : undefined}
+            xLabel={isCalendarModeEnabled(cfg) ? 'Date' : (cfg?.timeUnit && cfg.timeUnit !== 'unitless' ? `Time (${cfg.timeUnit})` : undefined)}
+            dateMode={isCalendarModeEnabled(cfg)}
             exportFilename={`${(selectedRun.run_label || 'run').replace(/[^a-z0-9]+/gi, '_').toLowerCase()}.png`}
           />
         )}

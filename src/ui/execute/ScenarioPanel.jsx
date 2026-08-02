@@ -6,6 +6,8 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
+import { buildRow } from './chartRow.js';
+import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
 
 const BASELINE_LABEL = 'Baseline';
 
@@ -38,12 +40,12 @@ export function buildScenarioRuns(model, baseConfig, scenarios) {
   return runs;
 }
 
-export function buildOverlayChartData(runResults, outputId) {
+export function buildOverlayChartData(runResults, outputId, experimentDefaults) {
   const ok = runResults.filter(r => r.result);
   if (ok.length === 0) return [];
   const timeAxis = ok[0].result.timeAxis;
   return timeAxis.map((time, i) => {
-    const row = { time: Math.round(time * 1000) / 1000 };
+    const row = buildRow(time, experimentDefaults);
     for (const r of ok) {
       const v = r.result.timeSeries[outputId]?.[i];
       row[r.label] = typeof v === 'number' ? Math.round(v * 10000) / 10000 : null;
@@ -170,7 +172,7 @@ export default function ScenarioPanel({ model, modelId, userId, onResults }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status]);
 
-  const chartData = status === 'complete' && results ? buildOverlayChartData(results, outputId) : [];
+  const chartData = status === 'complete' && results ? buildOverlayChartData(results, outputId, model.experimentDefaults) : [];
   const okResults = results ? results.filter(r => r.result) : [];
   const failedResults = results ? results.filter(r => r.error) : [];
 
@@ -250,7 +252,8 @@ export default function ScenarioPanel({ model, modelId, userId, onResults }) {
               }))}
               hiddenKeys={hiddenKeys}
               onToggleKey={toggleKey}
-              xLabel={model?.experimentDefaults?.timeUnit && model.experimentDefaults.timeUnit !== 'unitless' ? `Time (${model.experimentDefaults.timeUnit})` : undefined}
+              xLabel={isCalendarModeEnabled(model?.experimentDefaults) ? 'Date' : (model?.experimentDefaults?.timeUnit && model.experimentDefaults.timeUnit !== 'unitless' ? `Time (${model.experimentDefaults.timeUnit})` : undefined)}
+              dateMode={isCalendarModeEnabled(model?.experimentDefaults)}
               exportFilename="scenario_comparison.png"
             />
             {failedResults.length > 0 && (

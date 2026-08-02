@@ -307,7 +307,7 @@ function createParser(tokens, variableNames) {
         return { type: 'Call', name, args };
       }
 
-      if (name !== 'TIME' && !variableNames.has(name)) {
+      if (name !== 'TIME' && name !== 'DATE' && !variableNames.has(name)) {
         throw new Error(`Unknown variable '${name}'`);
       }
 
@@ -319,7 +319,7 @@ function createParser(tokens, variableNames) {
         return { type: 'IndexedVar', name, index: idxTok.value };
       }
 
-      // Variable or TIME
+      // Variable, TIME, or DATE
       return { type: 'Var', name };
     }
 

@@ -1,5 +1,14 @@
 // Shared number/unit formatting for chart axes and tooltips.
 
+import dayjs from 'dayjs';
+
+// Calendar-mode tick/tooltip label — `ms` is an epoch-ms number (see
+// chartRow.js). Falls back to '' for non-numeric input so Recharts never
+// renders "Invalid Date".
+export function formatDateTick(ms) {
+  return typeof ms === 'number' && Number.isFinite(ms) ? dayjs(ms).format('MMM D, YYYY') : '';
+}
+
 // Compact axis tick label, e.g. 1234 -> "1.2k", 2_500_000 -> "2.5M".
 export function formatAxisTick(v) {
   if (typeof v !== 'number' || !Number.isFinite(v)) return '';

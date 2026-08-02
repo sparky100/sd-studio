@@ -3,6 +3,8 @@
 // component that calls this, consistent with reportGenerator.js's split
 // between pure formatting and browser-only output triggering.
 
+import { dateForTime, isCalendarModeEnabled } from '../engine/calendarTime.js';
+
 function getVariable(id, model) {
   const all = [
     ...(model.stocks || []),
@@ -41,11 +43,14 @@ export function expandOutputColumns(result, model) {
 
 export function buildResultsCsv(result, model, timeUnit) {
   if (!result || !result.timeAxis) return '';
+  const ed = model?.experimentDefaults || {};
+  const calMode = isCalendarModeEnabled(ed);
   const columns = expandOutputColumns(result, model);
   const timeLabel = timeUnit && timeUnit !== 'unitless' ? `time (${timeUnit})` : 'time';
-  const header = [timeLabel, ...columns.map(c => c.label)].map(csvField).join(',');
+  const header = [timeLabel, ...(calMode ? ['date'] : []), ...columns.map(c => c.label)].map(csvField).join(',');
   const rows = result.timeAxis.map((time, i) => {
-    const cells = [time, ...columns.map(c => {
+    const dateCell = calMode ? [dateForTime(ed.startDate, time, ed.timeUnit).format('YYYY-MM-DD')] : [];
+    const cells = [time, ...dateCell, ...columns.map(c => {
       const raw = result.timeSeries[c.id][i];
       return c.element !== null ? raw?.[c.element] : raw;
     })];
