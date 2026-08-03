@@ -84,7 +84,7 @@ export default function ConstantsTab({ model, onChange }) {
       !selected.subscript && selected.min !== null && selected.min > selected.value && React.createElement('p', { style: { color: d.danger, fontSize: t.fontSize.xs, marginBottom: t.space.sm } }, 'Min is greater than value.'),
       !selected.subscript && selected.max !== null && selected.max < selected.value && React.createElement('p', { style: { color: d.danger, fontSize: t.fontSize.xs, marginBottom: t.space.sm } }, 'Max is less than value.'),
       Field({ label: 'Description (optional)' },
-        React.createElement('textarea', { value: selected.description || '', rows: 2, onChange: e => update(selected.id, { description: e.target.value }), style: { ...inStyle, resize: 'vertical' } }),
+        React.createElement('textarea', { value: selected.description || '', rows: 4, onChange: e => update(selected.id, { description: e.target.value }), style: { ...inStyle, resize: 'vertical' } }),
       ),
       React.createElement(SectorSelector, { model, value: selected.sectorId, onChange: v => update(selected.id, { sectorId: v }) }),
     ),

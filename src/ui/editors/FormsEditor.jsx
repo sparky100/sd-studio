@@ -164,7 +164,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
   function commonTrailingFields(key, item, { subscript = true } = {}) {
     return [
       Field({ label: 'Description (optional)' },
-        React.createElement('textarea', { value: item.description || '', rows: 2, onChange: e => handleUpdate(key, item.id, { description: e.target.value }), style: { ...inStyle, resize: 'vertical' } }),
+        React.createElement('textarea', { value: item.description || '', rows: 4, onChange: e => handleUpdate(key, item.id, { description: e.target.value }), style: { ...inStyle, resize: 'vertical' } }),
       ),
       subscript && React.createElement(SubscriptSelector, { model, value: item.subscript, onChange: v => handleUpdate(key, item.id, { subscript: v }) }),
       React.createElement(SectorSelector, { model, value: item.sectorId, onChange: v => handleUpdate(key, item.id, { sectorId: v }) }),

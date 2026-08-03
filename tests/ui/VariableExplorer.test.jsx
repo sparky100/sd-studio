@@ -1,14 +1,20 @@
-import { describe, test, expect, vi, afterEach } from 'vitest';
-import { render, fireEvent, cleanup } from '@testing-library/react';
+import { describe, test, expect, vi, beforeAll, afterEach } from 'vitest';
+import { render, fireEvent, cleanup, screen } from '@testing-library/react';
 import VariableExplorer from '../../src/ui/visual-designer/VariableExplorer.jsx';
 
+beforeAll(() => {
+  window.matchMedia = query => ({
+    matches: false,
+    media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
+  });
+});
 afterEach(cleanup);
 
 const baseProps = {
   model: {
-    stocks: [{ id: 's1', name: 'reservoir' }],
+    stocks: [{ id: 's1', name: 'reservoir', initialEquation: '100' }],
     flows: [],
-    auxiliaries: [],
+    auxiliaries: [{ id: 'a1', name: 'birth_rate', equation: '0.1 * population' }],
     constants: [],
     tableFunctions: [],
   },
@@ -53,5 +59,35 @@ describe('VariableExplorer width', () => {
   test('no resize handle on phones even when onResizeStart is passed', () => {
     const { container } = render(<VariableExplorer {...baseProps} isMobile onResizeStart={vi.fn()} />);
     expect(container.querySelector('div[style*="col-resize"]')).toBeNull();
+  });
+});
+
+describe('VariableExplorer interaction', () => {
+  test('clicking a variable row calls onSelect with id and kind', () => {
+    const onSelect = vi.fn();
+    render(<VariableExplorer {...baseProps} onSelect={onSelect} />);
+    fireEvent.click(screen.getByRole('button', { name: /Open reservoir details/ }));
+    expect(onSelect).toHaveBeenCalledWith('s1', 'stock');
+  });
+
+  test('selected row is highlighted and auto-expands its section', () => {
+    render(<VariableExplorer {...baseProps} selectedId="a1" selectedType="auxiliary" onSelect={vi.fn()} />);
+    const auxRow = screen.getByRole('button', { name: /Open birth_rate details/ });
+    // Selected rows get the accent color at low opacity (rgba or #06b6d422).
+    expect(auxRow.style.background).not.toBe('transparent');
+    expect(auxRow.style.background).not.toBe('');
+    // The auxiliary section was collapsed by default; selection should expand it.
+    expect(auxRow).toBeTruthy();
+  });
+
+  test('hovering a row shows a tooltip with the full formula/value', () => {
+    render(<VariableExplorer {...baseProps} onSelect={vi.fn()} />);
+    // Expand the Calculations section so birth_rate is rendered.
+    fireEvent.click(screen.getByText('Calculations'));
+    const row = screen.getByRole('button', { name: /Open birth_rate details/ });
+    fireEvent.mouseEnter(row);
+    expect(screen.getByTestId('formula-tooltip').textContent).toBe('0.1 * population');
+    fireEvent.mouseLeave(row);
+    expect(screen.queryByTestId('formula-tooltip')).toBeNull();
   });
 });

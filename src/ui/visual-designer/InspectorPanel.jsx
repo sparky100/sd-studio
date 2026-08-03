@@ -250,7 +250,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
         </div>
 
         {Field({ label: 'Description' },
-          <textarea value={rm.description || ''} rows={2} placeholder="What behavior over time does this describe?" onChange={e => updateRM({ description: e.target.value })} style={{ ...inStyle, resize: 'vertical' }} />,
+          <textarea value={rm.description || ''} rows={4} placeholder="What behavior over time does this describe?" onChange={e => updateRM({ description: e.target.value })} style={{ ...inStyle, resize: 'vertical' }} />,
         )}
         {Field({ label: 'Trend sketch' },
           <input type="text" value={rm.trendSketch || ''} placeholder="e.g. rises steadily then plateaus" onChange={e => updateRM({ trendSketch: e.target.value })} style={inStyle} />,
@@ -366,13 +366,11 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
           doesn't have a compact form that fits this panel. */}
       {(selectedType === 'stock' || selectedType === 'flow' || selectedType === 'auxiliary' || selectedType === 'constant') &&
         Field({ label: 'Description' },
-          // rows=2 kept the field visible-but-cramped on every screen size,
-          // forcing a manual drag-to-resize on every visit for anything but
-          // the shortest note — taller by default on tablet/desktop, where
-          // the persistent sidebar has the room; kept compact on the mobile
-          // bottom sheet, which is already fighting for vertical space.
+          // Taller by default everywhere so notes don't need a manual resize
+          // on every visit; mobile still keeps a little headroom for the
+          // bottom-sheet inspector, but four lines fit comfortably.
           <textarea
-            value={item.description || ''} rows={isMobile ? 2 : 6} placeholder="Optional notes about this variable"
+            value={item.description || ''} rows={isMobile ? 4 : 6} placeholder="Optional notes about this variable"
             onChange={e => updateItem({ description: e.target.value })}
             style={{ ...inStyle, resize: 'vertical' }}
           />,

@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
@@ -27,7 +27,12 @@ function itemValue(item, kind, scrubValues) {
 // values, so listing them again would just duplicate the canvas.
 const READONLY_SECTIONS = SECTIONS.filter(sec => sec.kind === 'auxiliary' || sec.kind === 'constant');
 
-export default function VariableExplorer({ model, visibleTypes, onToggleType, onSelect, onAdd, onDragStart, scrubValues, onAutoLayout, onAutoLayoutAmountsFlows, onClearFocus, hasAutoLayout, hasFocus, collapsed, onCollapsedChange, isMobile, readOnly, filterIds, width = 220, onResizeStart }) {
+export default function VariableExplorer({
+  model, visibleTypes, onToggleType, onSelect, onAdd, onDragStart, scrubValues,
+  onAutoLayout, onAutoLayoutAmountsFlows, onClearFocus, hasAutoLayout, hasFocus,
+  collapsed, onCollapsedChange, isMobile, readOnly, filterIds, width = 220, onResizeStart,
+  selectedId = null, selectedType = null,
+}) {
   const { C: d } = useTheme();
   const [search, setSearch] = useState('');
   // Amounts/Flows (stocks/flows) are the model backbone and start expanded;
@@ -35,6 +40,8 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
   // collapsed to just its header+count — on a model with dozens of
   // constants, listing every one by default makes this panel unusable.
   const [expandedKinds, setExpandedKinds] = useState(() => new Set(['stock', 'flow']));
+  const [hoveredId, setHoveredId] = useState(null);
+  const itemRefs = useRef(new Map());
 
   function toggleExpand(kind) {
     setExpandedKinds(prev => {
@@ -43,6 +50,17 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
       return next;
     });
   }
+
+  // When the canvas (or another surface) selects a variable, scroll it into
+  // view inside the Explorer and make sure its section is expanded.
+  useEffect(() => {
+    if (!selectedId || !selectedType) return;
+    const kind = { stock: 'stock', flow: 'flow', auxiliary: 'auxiliary', constant: 'constant', tableFunction: 'tableFunction' }[selectedType];
+    if (!kind) return;
+    setExpandedKinds(prev => new Set(prev).add(kind));
+    const el = itemRefs.current.get(`${kind}:${selectedId}`);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [selectedId, selectedType]);
 
   const sections = readOnly ? READONLY_SECTIONS : SECTIONS;
 
@@ -181,19 +199,50 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
               {/* Items */}
               {isExpanded && items.map(item => {
                 const val = itemValue(item, sec.kind, scrubValues);
+                const isSelected = selectedId === item.id && selectedType === sec.kind;
                 return (
                   <div
-                    key={item.id} draggable={!readOnly}
+                    key={item.id}
+                    ref={el => { if (el) itemRefs.current.set(`${sec.kind}:${item.id}`, el); else itemRefs.current.delete(`${sec.kind}:${item.id}`); }}
+                    draggable={!readOnly}
                     onClick={() => onSelect && onSelect(item.id, sec.kind)}
+                    onMouseEnter={() => setHoveredId(`${sec.kind}:${item.id}`)}
+                    onMouseLeave={() => setHoveredId(h => h === `${sec.kind}:${item.id}` ? null : h)}
                     onDragStart={readOnly ? undefined : e => { e.dataTransfer.setData('text/plain', sec.kind); e.dataTransfer.effectAllowed = 'copy'; }}
+                    role={onSelect ? 'button' : undefined}
+                    aria-label={onSelect ? `Open ${item.name} details` : undefined}
+                    title={onSelect ? val || item.name : undefined}
                     style={{
-                      display: 'flex', alignItems: 'center', gap: t.space.xs, padding: '4px 10px 4px 28px',
-                      borderBottom: `1px solid ${d.border}11`, cursor: onSelect ? 'pointer' : 'default',
-                      opacity: isVisible ? 1 : 0.4,
+                      position: 'relative', display: 'flex', alignItems: 'center', gap: t.space.xs,
+                      padding: '4px 10px 4px 28px', borderBottom: `1px solid ${d.border}11`,
+                      cursor: onSelect ? 'pointer' : 'default', opacity: isVisible ? 1 : 0.4,
+                      background: isSelected ? d.accent + '22' : 'transparent',
+                      outline: isSelected ? `1px solid ${d.accent}66` : 'none',
                     }}
                   >
                     <span style={{ flex: '1 1 55%', minWidth: 0, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</span>
-                    {val && <span title={val} style={{ flex: '1 1 45%', minWidth: 0, fontSize: '10px', fontFamily: t.fontMono, color: d.textMuted, textAlign: 'right', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{val}</span>}
+                    {val && (
+                      <span style={{ flex: '1 1 45%', minWidth: 0, fontSize: '10px', fontFamily: t.fontMono, color: d.textMuted, textAlign: 'right', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {val}
+                      </span>
+                    )}
+                    {onSelect && hoveredId === `${sec.kind}:${item.id}` && !isMobile && (
+                      <span style={{ flexShrink: 0, fontSize: t.fontSize.xs, color: d.accent, marginLeft: 'auto', paddingLeft: t.space.xs }}>›</span>
+                    )}
+                    {hoveredId === `${sec.kind}:${item.id}` && val && (
+                      <div
+                        data-testid="formula-tooltip"
+                        style={{
+                          position: 'absolute', left: '28px', bottom: '100%', zIndex: 20,
+                          maxWidth: 'calc(100% - 28px)', padding: '6px 10px',
+                          background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.sm,
+                          boxShadow: t.shadow.md, color: d.text, fontSize: t.fontSize.xs, fontFamily: t.fontMono,
+                          whiteSpace: 'pre-wrap', wordBreak: 'break-word', pointerEvents: 'none',
+                        }}
+                      >
+                        {val}
+                      </div>
+                    )}
                   </div>
                 );
               })}

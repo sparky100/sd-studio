@@ -7,6 +7,7 @@ import { backingStatus, STATUS_LABELS } from '../visual-designer/panels/Evidence
 import { updateVariableField } from './variableFieldUpdate.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { useMediaQuery } from '../shared/useMediaQuery.js';
 
 // Plain-English type labels for the table's group headers and type filter —
 // deliberately not NODE_LABELS.*.singular (which says "Constant" instead of
@@ -143,9 +144,14 @@ const COLUMNS = [
 // model. With table-layout: fixed the columns are honored exactly; when the
 // widths sum to less than the viewport the leftover space is distributed, so
 // the table always fills the available width.
+// Mobile gets narrower defaults so the table fits small viewports and only
+// requires a light horizontal scroll; the resize grip is also hidden there
+// because it would intercept touch scrolls on the header row.
 const DEFAULT_COL_WIDTHS = { name: 200, inputs: 240, outputs: 240, formula: 300, documented: 140 };
+const MOBILE_COL_WIDTHS = { name: 140, inputs: 160, outputs: 160, formula: 260, documented: 100 };
 const MIN_COL_WIDTH = 80;
 const MAX_COL_WIDTH = 900;
+function getDefaultWidths(isMobile) { return isMobile ? { ...MOBILE_COL_WIDTHS } : { ...DEFAULT_COL_WIDTHS }; }
 
 // The Formula/Value cell — plain text until clicked, then swaps in the
 // exact same editing surface Define uses for that field: EquationEditor
@@ -281,17 +287,25 @@ function FormulaCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit,
 // link sync included) to typing it into a Define card.
 export default function TableTab({ model, onChange }) {
   const { C: d } = useTheme();
+  const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const [nameFilter, setNameFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
   const [sortKey, setSortKey] = useState('name');
   const [sortDir, setSortDir] = useState('asc');
   const [collapsed, setCollapsed] = useState(() => new Set());
   const [editingId, setEditingId] = useState(null);
-  const [colWidths, setColWidths] = useState(() => ({ ...DEFAULT_COL_WIDTHS }));
+  const [colWidths, setColWidths] = useState(() => getDefaultWidths(isMobile));
   const [hoverCol, setHoverCol] = useState(null); // column whose resize grip is hovered
   const dragRef = useRef(null); // active column-resize drag: { key, startX, startWidth }
 
   const rows = useMemo(() => buildRows(model), [model]);
+
+  // Re-apply default widths when the viewport crosses the mobile breakpoint
+  // so a phone in portrait starts from the compact layout rather than
+  // inheriting desktop-sized columns.
+  useEffect(() => {
+    setColWidths(getDefaultWidths(isMobile));
+  }, [isMobile]);
 
   const filtered = useMemo(() => {
     const lc = nameFilter.trim().toLowerCase();
@@ -441,13 +455,19 @@ export default function TableTab({ model, onChange }) {
             >Expand all</button>
           </div>
 
+          {isMobile && (
+            <div style={{ padding: `0 ${t.space.md} ${t.space.xs}`, fontSize: t.fontSize.xs, color: d.textMuted, flexShrink: 0 }}>
+              ↔ Swipe the table below to scroll left/right.
+            </div>
+          )}
+
           <div style={{ padding: `0 ${t.space.md} ${t.space.md}`, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
             {rows.length === 0 ? (
               <div style={{ background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.lg, padding: '40px 24px', textAlign: 'center', color: d.textMuted, fontSize: '13px' }}>
                 No variables yet — add some in Define or Draw.
               </div>
             ) : (
-              <div style={{ flex: 1, minHeight: 0, overflow: 'auto', border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
+              <div style={{ flex: 1, minHeight: 0, overflow: 'auto', overflowX: 'auto', overflowY: 'auto', WebkitOverflowScrolling: 'touch', border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
                 <table style={{ borderCollapse: 'collapse', minWidth: '100%', tableLayout: 'fixed', width: 'auto' }}>
                   <colgroup>
                     {COLUMNS.map(col => (
@@ -463,20 +483,24 @@ export default function TableTab({ model, onChange }) {
                           onClick={() => handleSort(col.key)}
                           title={col.title}
                         >
-                          {col.label}{sortKey === col.key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : ''}
-                          <span
-                            onPointerDown={e => startResize(e, col.key)}
-                            onClick={e => e.stopPropagation()}
-                            onPointerEnter={() => setHoverCol(col.key)}
-                            onPointerLeave={() => setHoverCol(h => (h === col.key ? null : h))}
-                            style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: 12, cursor: 'col-resize', userSelect: 'none', touchAction: 'none' }}
-                          >
-                            <span style={{
-                              position: 'absolute', top: 7, bottom: 7, left: '50%', width: 2, marginLeft: -1, borderRadius: 1,
-                              background: hoverCol === col.key ? d.textMuted : 'transparent',
-                              transition: 'background 120ms ease',
-                            }} />
-                          </span>
+                          <div style={{ position: 'relative', height: '100%' }}>
+                            {col.label}{sortKey === col.key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : ''}
+                            {!isMobile && (
+                              <span
+                                onPointerDown={e => startResize(e, col.key)}
+                                onClick={e => e.stopPropagation()}
+                                onPointerEnter={() => setHoverCol(col.key)}
+                                onPointerLeave={() => setHoverCol(h => (h === col.key ? null : h))}
+                                style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: 12, cursor: 'col-resize', userSelect: 'none', touchAction: 'none' }}
+                              >
+                                <span style={{
+                                  position: 'absolute', top: 7, bottom: 7, left: '50%', width: 2, marginLeft: -1, borderRadius: 1,
+                                  background: hoverCol === col.key ? d.textMuted : 'transparent',
+                                  transition: 'background 120ms ease',
+                                }} />
+                              </span>
+                            )}
+                          </div>
                         </th>
                       ))}
                     </tr>

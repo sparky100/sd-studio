@@ -72,7 +72,7 @@ export default function StocksTab({ model, onChange }) {
         ),
       ),
       Field({ label: 'Description (optional)' },
-        React.createElement('textarea', { value: selected.description || '', rows: 3, onChange: e => update(selected.id, { description: e.target.value }), style: { ...inStyle, resize: 'vertical' } }),
+        React.createElement('textarea', { value: selected.description || '', rows: 4, onChange: e => update(selected.id, { description: e.target.value }), style: { ...inStyle, resize: 'vertical' } }),
       ),
       React.createElement(SubscriptSelector, { model, value: selected.subscript, onChange: v => update(selected.id, { subscript: v }) }),
       React.createElement(SectorSelector, { model, value: selected.sectorId, onChange: v => update(selected.id, { sectorId: v }) }),

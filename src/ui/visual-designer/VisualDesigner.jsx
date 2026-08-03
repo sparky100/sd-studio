@@ -747,10 +747,16 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // patterns.js's PATTERN_CATALOG — two new auxiliary variables + causal
   // links, selected as a group so the user can immediately drag or delete
   // it as one unit (reuses SelectionToolbar for free).
+  // The pattern is placed at the center of the current viewport (or a
+  // sensible default if the canvas isn't ready yet) and then fitView'd so the
+  // user always sees the new loop, rather than having it drop at the far end
+  // of an already-crowded auxiliary row.
   function addPattern(patternId) {
     const pattern = PATTERN_CATALOG.find(p => p.id === patternId);
     if (!pattern) return;
-    const basePos = autoPosition('auxiliary', (model.auxiliaries || []).length);
+    const basePos = rfInstance
+      ? rfInstance.screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 })
+      : autoPosition('auxiliary', (model.auxiliaries || []).length);
     const { nodes: newNodes, positions, causalLinks: newLinks } = pattern.build(basePos, uid);
     const updated = {
       ...model,
@@ -760,7 +766,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     };
     onChange(updated);
     deselect();
-    setTimeout(() => setSelectedNodeIds(new Set(newNodes.map(n => n.id))), 50);
+    setTimeout(() => {
+      setSelectedNodeIds(new Set(newNodes.map(n => n.id)));
+      rfInstance?.fitView({ padding: 0.25, nodes: newNodes.map(n => ({ id: n.id })), duration: 300 });
+    }, 60);
   }
 
   // Adds a new ghost entry for variableId, offset (+30/+30, same convention
@@ -1005,6 +1014,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           isMobile={isMobile}
           readOnly={readOnly}
           filterIds={focusedHiddenDepIds}
+          selectedId={selectedId}
+          selectedType={selectedType}
         />
 
         {/* Floating node-add palette — hidden in read-only mode / on phones
