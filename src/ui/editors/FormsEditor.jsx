@@ -294,7 +294,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
           React.createElement(EquationEditor, {
             label: 'Equation', value: item.equation,
             onChange: v => handleUpdate(key, item.id, { equation: v }),
-            variableNames: getVariableNames(model, 'flow'),
+            variableNames: getVariableNames(model, 'flow', item.id),
             placeholder: 'e.g. 0.1 * Population',
           }),
           Field({ label: `Source ${NODE_LABELS.stock.singular}` },

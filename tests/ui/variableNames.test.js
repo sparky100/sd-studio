@@ -18,18 +18,23 @@ describe('getVariableNames', () => {
     expect(names.has('births')).toBe(false);
   });
 
-  test("'flow' context: stocks + auxiliaries + constants + TIME", () => {
+  test("'flow' context: stocks + other flows + auxiliaries + constants + TIME, excluding self", () => {
     const names = getVariableNames(model, 'flow');
     expect(names.has('Population')).toBe(true);
+    expect(names.has('births')).toBe(true); // flows may reference other flows
     expect(names.has('birthRate')).toBe(true);
     expect(names.has('alpha')).toBe(true);
     expect(names.has('TIME')).toBe(true);
+
+    // a flow's own name is not valid in its own equation
+    expect(getVariableNames(model, 'flow', 'f1').has('births')).toBe(false);
   });
 
-  test("'auxiliary' context with excludeId: excludes self, includes others", () => {
+  test("'auxiliary' context with excludeId: excludes self, includes others and flows", () => {
     const names = getVariableNames(model, 'auxiliary', 'a1');
     expect(names.has('birthRate')).toBe(false);  // a1 is excluded
     expect(names.has('deathRate')).toBe(true);
+    expect(names.has('births')).toBe(true); // a calculation may read a flow's rate
     expect(names.has('TIME')).toBe(true);
   });
 

@@ -47,7 +47,12 @@ function buildCoverageItems(model) {
 // Floating evidence/assumption coverage audit — hidden in read-only mode.
 // Two independent, combinable filters (target type, backing status) let you
 // ask e.g. "reference modes that are assumption-only". See ADR-017.
-export default function EvidenceCoveragePanel({ model, onSelect }) {
+// `embedded` renders the content block only (no pill button) — used by
+// AnalysisPanel, which owns the shared "Analysis" pill.
+export function hasCoverageItems(model) { return buildCoverageItems(model).length > 0; }
+export function unbackedCount(model) { return buildCoverageItems(model).filter(i => i.status === 'unbacked').length; }
+
+export default function EvidenceCoveragePanel({ model, onSelect, embedded = false }) {
   const { C: d } = useTheme();
   const [open, setOpen] = useState(false);
   const [targetTypeFilter, setTargetTypeFilter] = useState('all');
@@ -56,7 +61,7 @@ export default function EvidenceCoveragePanel({ model, onSelect }) {
   const items = buildCoverageItems(model);
   if (items.length === 0) return null;
 
-  const unbackedCount = items.filter(i => i.status === 'unbacked').length;
+  const unbacked = items.filter(i => i.status === 'unbacked').length;
   const filtered = items.filter(i =>
     (targetTypeFilter === 'all' || i.targetType === targetTypeFilter) &&
     (statusFilter === 'all' || i.status === statusFilter),
@@ -64,6 +69,46 @@ export default function EvidenceCoveragePanel({ model, onSelect }) {
 
   const selStyle = { padding: '4px 6px', fontSize: t.fontSize.xs, background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, color: d.text };
   const statusColor = status => status === 'unbacked' ? d.danger : status === 'evidenced' ? d.success : d.warning;
+
+  const content = (
+    <div
+      style={{
+        marginTop: embedded ? 0 : '4px', background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
+        padding: t.space.sm, boxShadow: t.shadow.md, maxHeight: '360px', display: 'flex', flexDirection: 'column',
+      }}
+    >
+      <div style={{ display: 'flex', gap: t.space.xs, marginBottom: t.space.xs }}>
+        <select value={targetTypeFilter} onChange={e => setTargetTypeFilter(e.target.value)} style={{ ...selStyle, flex: 1 }}>
+          <option value="all">All types</option>
+          {Object.entries(TARGET_TYPE_LABELS).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+        </select>
+        <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} style={{ ...selStyle, flex: 1 }}>
+          <option value="all">All statuses</option>
+          {Object.entries(STATUS_LABELS).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+        </select>
+      </div>
+
+      <div style={{ overflowY: 'auto' }}>
+        {filtered.length === 0 && <div style={{ fontSize: t.fontSize.xs, color: d.textMuted, padding: '4px 2px' }}>Nothing matches these filters.</div>}
+        {filtered.map(item => (
+          <div
+            key={`${item.targetType}:${item.id}`}
+            onClick={() => onSelect(item.id, item.selectType)}
+            style={{
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.xs,
+              padding: '4px 6px', borderRadius: t.radius.sm, cursor: 'pointer', marginBottom: '2px',
+            }}
+            title={TARGET_TYPE_LABELS[item.targetType]}
+          >
+            <span style={{ fontSize: t.fontSize.xs, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.label}</span>
+            <span style={{ flexShrink: 0, fontSize: '10px', fontWeight: t.fontWeight.bold, color: statusColor(item.status) }}>{STATUS_LABELS[item.status]}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
+  if (embedded) return content;
 
   return (
     // maxWidth caps the expanded dropdown to ~4/5 of a phone-width canvas —
@@ -81,48 +126,12 @@ export default function EvidenceCoveragePanel({ model, onSelect }) {
         }}
       >
         <span style={{ letterSpacing: '0.06em', textTransform: 'uppercase' }}>Coverage</span>
-        {unbackedCount > 0 && (
-          <span style={{ padding: '1px 6px', borderRadius: t.radius.full, background: d.danger + '22', color: d.danger, fontWeight: t.fontWeight.bold }}>{unbackedCount} unbacked</span>
+        {unbacked > 0 && (
+          <span style={{ padding: '1px 6px', borderRadius: t.radius.full, background: d.danger + '22', color: d.danger, fontWeight: t.fontWeight.bold }}>{unbacked} unbacked</span>
         )}
       </button>
 
-      {open && (
-        <div
-          style={{
-            marginTop: '4px', background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
-            padding: t.space.sm, boxShadow: t.shadow.md, maxHeight: '360px', display: 'flex', flexDirection: 'column',
-          }}
-        >
-          <div style={{ display: 'flex', gap: t.space.xs, marginBottom: t.space.xs }}>
-            <select value={targetTypeFilter} onChange={e => setTargetTypeFilter(e.target.value)} style={{ ...selStyle, flex: 1 }}>
-              <option value="all">All types</option>
-              {Object.entries(TARGET_TYPE_LABELS).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-            </select>
-            <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} style={{ ...selStyle, flex: 1 }}>
-              <option value="all">All statuses</option>
-              {Object.entries(STATUS_LABELS).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-            </select>
-          </div>
-
-          <div style={{ overflowY: 'auto' }}>
-            {filtered.length === 0 && <div style={{ fontSize: t.fontSize.xs, color: d.textMuted, padding: '4px 2px' }}>Nothing matches these filters.</div>}
-            {filtered.map(item => (
-              <div
-                key={`${item.targetType}:${item.id}`}
-                onClick={() => onSelect(item.id, item.selectType)}
-                style={{
-                  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.xs,
-                  padding: '4px 6px', borderRadius: t.radius.sm, cursor: 'pointer', marginBottom: '2px',
-                }}
-                title={TARGET_TYPE_LABELS[item.targetType]}
-              >
-                <span style={{ fontSize: t.fontSize.xs, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.label}</span>
-                <span style={{ flexShrink: 0, fontSize: '10px', fontWeight: t.fontWeight.bold, color: statusColor(item.status) }}>{STATUS_LABELS[item.status]}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      {open && content}
     </div>
   );
 }

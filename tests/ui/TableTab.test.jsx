@@ -67,6 +67,12 @@ describe('TableTab', () => {
     expect(cells).toHaveLength(5); // Name, Inputs, Outputs, Formula/Value, Documented
   });
 
+  test('column order puts Formula/Value directly after the frozen Name column', () => {
+    render(<TableTab model={baseModel()} onChange={() => {}} />);
+    const headers = screen.getAllByRole('columnheader').map(th => th.textContent.replace(/[▲▼]/g, '').trim());
+    expect(headers).toEqual(['Name', 'Formula / Value', 'Inputs', 'Outputs', 'Documented']);
+  });
+
   test('clicking the Name column header sorts rows within each group, same sort affordance as any other column', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     const flowNames = () => dataRows()
@@ -135,13 +141,13 @@ describe('TableTab', () => {
     const reservoirCells = within(rowFor('reservoir')).getAllByRole('cell');
     // reservoir's initialEquation is "kappa" (a constant), but its actual
     // dependents are outflow (source) and inflow (dest).
-    expect(reservoirCells[1].textContent).toBe('inflow, outflow');
+    expect(reservoirCells[2].textContent).toBe('inflow, outflow');
   });
 
   test("a Flow/Calculation's Inputs still come from parsing its own equation", () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     const outflowCells = within(rowFor('outflow')).getAllByRole('cell');
-    expect(outflowCells[1].textContent).toBe('rate, reservoir');
+    expect(outflowCells[2].textContent).toBe('rate, reservoir');
   });
 
   test('Outputs is the mirror of Inputs — what reads this variable\'s value, not what it reads', () => {
@@ -150,15 +156,15 @@ describe('TableTab', () => {
     // Outputs is outflow — even though outflow is ALSO listed as one of
     // reservoir's Inputs (it's a piped flow), Inputs and Outputs answer
     // different questions and aren't required to be disjoint.
-    expect(within(rowFor('reservoir')).getAllByRole('cell')[2].textContent).toBe('outflow');
+    expect(within(rowFor('reservoir')).getAllByRole('cell')[3].textContent).toBe('outflow');
     // reservoir itself is read by outflow, so it shows up in outflow's Outputs.
-    expect(within(rowFor('outflow')).getAllByRole('cell')[2].textContent).toBe('reservoir');
+    expect(within(rowFor('outflow')).getAllByRole('cell')[3].textContent).toBe('reservoir');
     // rate is read by outflow's equation.
-    expect(within(rowFor('rate')).getAllByRole('cell')[2].textContent).toBe('outflow');
+    expect(within(rowFor('rate')).getAllByRole('cell')[3].textContent).toBe('outflow');
     // kappa (a constant) is read by inflow's equation, and by reservoir's
     // initial equation — but reservoir's Inputs/Outputs are structural
     // (piped flows), not equation-derived, so only inflow shows up here.
-    expect(within(rowFor('kappa')).getAllByRole('cell')[2].textContent).toBe('inflow');
+    expect(within(rowFor('kappa')).getAllByRole('cell')[3].textContent).toBe('inflow');
   });
 
   test('Documented reuses the coverage feature\'s backing-status logic', () => {
@@ -219,7 +225,7 @@ describe('TableTab', () => {
     fireEvent.mouseDown(document.body);
     expect(screen.queryByPlaceholderText('Enter equation…')).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
-    expect(within(rowFor('rate')).getAllByRole('cell')[3].textContent).toBe('0.1');
+    expect(within(rowFor('rate')).getAllByRole('cell')[1].textContent).toBe('0.1');
   });
 
   test('Tab commits the staged edit and moves to the next editable cell', () => {

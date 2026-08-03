@@ -17,13 +17,58 @@ const TIER_ROWS = [
 // couple of concrete nudges when the model leans entirely on the weakest
 // tier. Advisory only, same posture as EvidenceCoveragePanel — nothing
 // here blocks anything. See ADR-018.
-export default function LeveragePointsPanel({ model }) {
+// `embedded` renders the content block only (no pill button) — used by
+// AnalysisPanel, which owns the shared "Analysis" pill.
+export function hasLeverageData(model) {
+  const result = classifyModelLevers(model);
+  return TIER_ROWS.some(row => row.count(result) > 0);
+}
+
+export default function LeveragePointsPanel({ model, embedded = false }) {
   const { C: d } = useTheme();
   const [open, setOpen] = useState(false);
 
   const result = classifyModelLevers(model);
   const hasAnyData = TIER_ROWS.some(row => row.count(result) > 0);
   if (!hasAnyData) return null;
+
+  const content = (
+    <div
+      style={{
+        marginTop: embedded ? 0 : '4px', background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
+        padding: t.space.sm, boxShadow: t.shadow.md, maxHeight: '420px', overflowY: 'auto',
+      }}
+    >
+      {result.nudges.map((nudge, i) => (
+        <div key={i} style={{ fontSize: t.fontSize.xs, color: d.warning, lineHeight: 1.4, padding: '4px 6px', marginBottom: t.space.xs, background: d.warning + '14', borderRadius: t.radius.sm }}>
+          {nudge}
+        </div>
+      ))}
+
+      {TIER_ROWS.map(row => {
+        const count = row.count(result);
+        const detail = row.detail(result);
+        return (
+          <div key={row.key} style={{ padding: '4px 6px', marginBottom: '2px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.xs }}>
+              <span style={{ fontSize: t.fontSize.xs, color: d.text, fontWeight: t.fontWeight.medium }}>
+                {row.label}
+                {row.weight && <span style={{ marginLeft: '6px', fontSize: '9px', color: d.textMuted, letterSpacing: '0.04em', textTransform: 'uppercase' }}>{row.weight}</span>}
+              </span>
+              <span style={{ fontSize: t.fontSize.xs, color: d.textMuted, fontWeight: t.fontWeight.bold, flexShrink: 0 }}>{count}</span>
+            </div>
+            {detail && <div style={{ fontSize: '10px', color: d.textMuted, marginTop: '1px' }}>{detail}</div>}
+          </div>
+        );
+      })}
+
+      <div style={{ marginTop: t.space.xs, paddingTop: t.space.xs, borderTop: `1px solid ${d.border}`, fontSize: '10px', color: d.textMuted, lineHeight: 1.4 }}>
+        Not shown here (no structural equivalent in this tool): {result.notCovered.join('; ')}.
+      </div>
+    </div>
+  );
+
+  if (embedded) return content;
 
   return (
     <div style={{ flexShrink: 0, maxWidth: open ? 'min(300px, 82vw)' : undefined }}>
@@ -42,41 +87,7 @@ export default function LeveragePointsPanel({ model }) {
         )}
       </button>
 
-      {open && (
-        <div
-          style={{
-            marginTop: '4px', background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
-            padding: t.space.sm, boxShadow: t.shadow.md, maxHeight: '420px', overflowY: 'auto',
-          }}
-        >
-          {result.nudges.map((nudge, i) => (
-            <div key={i} style={{ fontSize: t.fontSize.xs, color: d.warning, lineHeight: 1.4, padding: '4px 6px', marginBottom: t.space.xs, background: d.warning + '14', borderRadius: t.radius.sm }}>
-              {nudge}
-            </div>
-          ))}
-
-          {TIER_ROWS.map(row => {
-            const count = row.count(result);
-            const detail = row.detail(result);
-            return (
-              <div key={row.key} style={{ padding: '4px 6px', marginBottom: '2px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.xs }}>
-                  <span style={{ fontSize: t.fontSize.xs, color: d.text, fontWeight: t.fontWeight.medium }}>
-                    {row.label}
-                    {row.weight && <span style={{ marginLeft: '6px', fontSize: '9px', color: d.textMuted, letterSpacing: '0.04em', textTransform: 'uppercase' }}>{row.weight}</span>}
-                  </span>
-                  <span style={{ fontSize: t.fontSize.xs, color: d.textMuted, fontWeight: t.fontWeight.bold, flexShrink: 0 }}>{count}</span>
-                </div>
-                {detail && <div style={{ fontSize: '10px', color: d.textMuted, marginTop: '1px' }}>{detail}</div>}
-              </div>
-            );
-          })}
-
-          <div style={{ marginTop: t.space.xs, paddingTop: t.space.xs, borderTop: `1px solid ${d.border}`, fontSize: '10px', color: d.textMuted, lineHeight: 1.4 }}>
-            Not shown here (no structural equivalent in this tool): {result.notCovered.join('; ')}.
-          </div>
-        </div>
-      )}
+      {open && content}
     </div>
   );
 }

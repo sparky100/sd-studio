@@ -25,6 +25,7 @@ export function getVariableNames(model, context, excludeId = null) {
 
     case 'flow':
       addNames(stocks, null);
+      addNames(flows, excludeId); // flows may reference other flows (exclude self)
       addNames(auxiliaries, null);
       addNames(constants, null);
       addNames(tableFunctions, null);
@@ -34,6 +35,7 @@ export function getVariableNames(model, context, excludeId = null) {
 
     case 'auxiliary':
       addNames(stocks, null);
+      addNames(flows, null); // a calculation may read a flow's rate (engine evaluates them together)
       addNames(auxiliaries, excludeId); // exclude self
       addNames(constants, null);
       addNames(tableFunctions, null);

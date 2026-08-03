@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import t from '../../shared/tokens.js';
+import { useTheme } from '../../shared/ThemeContext.jsx';
 import { PATTERN_CATALOG } from '../patterns.js';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
 
@@ -22,6 +23,10 @@ export function paletteItems(d) {
 export function patternItems(d) {
   return PATTERN_CATALOG.map(p => ({ kind: p.id, label: p.label, icon: p.icon, color: d[p.colorKey], hint: p.description }));
 }
+
+// The four core variable kinds funnel through a single guided "+ Add" button
+// (GuidedAddFlow, owned by VisualDesigner) instead of four colored squares.
+const VARIABLE_KINDS = new Set(['stock', 'flow', 'auxiliary', 'constant']);
 
 function PaletteBtn({ label, icon, color, hint, onClick, kind, draggable = true }) {
   const [hov, setHov] = useState(false);
@@ -55,7 +60,12 @@ function PaletteBtn({ label, icon, color, hint, onClick, kind, draggable = true 
 // VariableExplorer's own per-section "+" buttons: this one is meant to be
 // dragged straight onto a specific canvas position (handled by
 // VisualDesigner's onDrop), same as dragging an item out of VariableExplorer.
-export default function NodePalette({ items, patterns, left, onAdd, onAddPattern }) {
+// The four variable kinds are hidden behind the single "+ Add" button (which
+// opens GuidedAddFlow) to declutter the strip — drag-to-place is still
+// available from VariableExplorer, whose rows carry their kind.
+export default function NodePalette({ items, patterns, left, onAdd, onAddPattern, guidedOpen, onOpenGuided, onCloseGuided }) {
+  const { C: d } = useTheme();
+  const directItems = items.filter(i => !VARIABLE_KINDS.has(i.kind));
   return (
     <div
       style={{
@@ -65,7 +75,21 @@ export default function NodePalette({ items, patterns, left, onAdd, onAddPattern
         pointerEvents: 'none', transition: 'left 0.15s',
       }}
     >
-      {items.map(item => (
+      <button
+        onClick={guidedOpen ? onCloseGuided : onOpenGuided}
+        title={guidedOpen ? 'Close add-variable menu' : 'Add a variable (guided)'}
+        aria-label={guidedOpen ? 'Close add-variable menu' : 'Add a variable'}
+        aria-expanded={guidedOpen}
+        style={{
+          width: '44px', height: '44px', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
+          background: guidedOpen ? d.accent : d.accent + '14',
+          border: `2px solid ${guidedOpen ? d.accent : d.accent + '44'}`,
+          borderRadius: t.radius.md,
+          color: guidedOpen ? d.accentText : d.accent, fontSize: '20px', fontWeight: t.fontWeight.bold,
+          cursor: 'pointer', transition: 'all 0.15s', pointerEvents: 'auto',
+        }}
+      >{guidedOpen ? '✕' : '+'}</button>
+      {directItems.map(item => (
         <PaletteBtn key={item.kind} label={item.label} icon={item.icon} color={item.color} hint={item.hint} kind={item.kind} onClick={() => onAdd(item.kind)} />
       ))}
       {patterns && patterns.length > 0 && (

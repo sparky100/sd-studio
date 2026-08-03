@@ -132,9 +132,9 @@ function statusColor(d, status) {
 // it never scrolls out of view on long rows.
 const COLUMNS = [
   { key: 'name', label: 'Name' },
+  { key: 'formula', label: 'Formula / Value' },
   { key: 'inputs', label: 'Inputs', title: 'What this depends on' },
   { key: 'outputs', label: 'Outputs', title: 'What depends on this' },
-  { key: 'formula', label: 'Formula / Value' },
   { key: 'documented', label: 'Documented' },
 ];
 
@@ -264,7 +264,7 @@ function FormulaCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit,
       <EquationEditor
         value={staged}
         onChange={setStaged}
-        variableNames={getVariableNames(model, context, row.key === 'auxiliaries' ? row.id : null)}
+        variableNames={getVariableNames(model, context, row.id)}
         placeholder="Enter equation…"
         autoFocus
       />
@@ -513,12 +513,6 @@ export default function TableTab({ model, onChange }) {
                                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.name}</span>
                                   </span>
                                 </td>
-                                <td style={{ ...tdStyle, color: d.textMuted, fontFamily: t.fontMono, fontSize: t.fontSize.xs }}>
-                                  {row.inputs.length > 0 ? row.inputs.join(', ') : '—'}
-                                </td>
-                                <td style={{ ...tdStyle, color: d.textMuted, fontFamily: t.fontMono, fontSize: t.fontSize.xs }}>
-                                  {row.outputs.length > 0 ? row.outputs.join(', ') : '—'}
-                                </td>
                                 <td style={formulaTdStyle(editingId === row.id)}>
                                   <FormulaCell
                                     row={row} model={model} onChange={onChange}
@@ -527,6 +521,12 @@ export default function TableTab({ model, onChange }) {
                                     onStopEdit={() => setEditingId(null)}
                                     onMove={moveEdit}
                                   />
+                                </td>
+                                <td style={{ ...tdStyle, color: d.textMuted, fontFamily: t.fontMono, fontSize: t.fontSize.xs }}>
+                                  {row.inputs.length > 0 ? row.inputs.join(', ') : '—'}
+                                </td>
+                                <td style={{ ...tdStyle, color: d.textMuted, fontFamily: t.fontMono, fontSize: t.fontSize.xs }}>
+                                  {row.outputs.length > 0 ? row.outputs.join(', ') : '—'}
                                 </td>
                                 <td style={tdStyle}>
                                   <span style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, color: statusColor(d, row.status) }}>{STATUS_LABELS[row.status]}</span>

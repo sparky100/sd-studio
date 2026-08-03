@@ -16,11 +16,11 @@ import InspectorPanel from './InspectorPanel.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import VariableExplorer from './VariableExplorer.jsx';
 import NodePalette, { paletteItems, patternItems } from './panels/NodePalette.jsx';
+import GuidedAddFlow from './GuidedAddFlow.jsx';
 import { PATTERN_CATALOG } from './patterns.js';
 import LoopsPanel from './panels/LoopsPanel.jsx';
 import SectorFilterPanel from './panels/SectorFilterPanel.jsx';
-import EvidenceCoveragePanel from './panels/EvidenceCoveragePanel.jsx';
-import LeveragePointsPanel from './panels/LeveragePointsPanel.jsx';
+import AnalysisPanel from './panels/AnalysisPanel.jsx';
 import SelectionToolbar from './panels/SelectionToolbar.jsx';
 import AlignmentGuidesOverlay from './panels/AlignmentGuidesOverlay.jsx';
 import { computeAlignmentGuides } from './alignmentGuides.js';
@@ -29,6 +29,7 @@ import { detectArchetypeHints } from '../../engine/archetypes.js';
 import { computeAutoLayout } from './autoLayout.js';
 import { findVariableReferences, renameVariableEverywhere } from '../../engine/variableUsage.js';
 import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable, buildInstancesByVariableId, resolveNearestInstancePair } from './ghosts.js';
+import { VARIABLE_LIST_KEY, createVariable } from '../shared/variableFactory.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
@@ -55,8 +56,6 @@ export const ALL_VISIBLE_TYPES = ['stock', 'flow', 'auxiliary', 'constant', 'tab
 // edge's stroke width, which used to balloon into a huge arrowhead back
 // when pipe stroke width varied with flow rate (see computeFlowAnimation).
 export const PIPE_DEFAULT_MARKER_END = { type: MarkerType.ArrowClosed, color: PIPE_STROKE_COLOR, width: 16, height: 16, markerUnits: 'userSpaceOnUse' };
-
-const LIST_KEY = { stock: 'stocks', flow: 'flows', auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions', annotation: 'annotations' };
 
 function autoPosition(kind, index) {
   const p = { stock: { y: 220, xBase: 100, xStep: 220 }, flow: { y: 220, xBase: 220, xStep: 220 }, auxiliary: { y: 420, xBase: 100, xStep: 180 }, constant: { y: 560, xBase: 100, xStep: 180 }, tableFunction: { y: 420, xBase: 300, xStep: 180 }, annotation: { y: 40, xBase: 100, xStep: 200 } }[kind] || { y: 300, xBase: 100, xStep: 180 };
@@ -306,6 +305,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const [paneMenu, setPaneMenu] = useState(null); // { x, y, flowPos }
   const [nodeMenu, setNodeMenu] = useState(null); // { x, y, nodeId, nodeType }
   const [edgeMenu, setEdgeMenu] = useState(null); // { x, y, edgeId } — causal-link edit popover
+  const [guidedOpen, setGuidedOpen] = useState(false); // single "+ Add" guided-creation modal (NodePalette)
   const [blockedDelete, setBlockedDelete] = useState(null); // [{ id, kind, name, refs }] | null — see onNodesDelete/onBeforeDelete
   // Multi-selection (Shift-drag box or Ctrl/Cmd-click, both built into React
   // Flow) — only ids are kept here; the live node objects (position,
@@ -606,7 +606,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // empty canvas is the natural "back out" gesture on a touchscreen, where
   // there's no keyboard to press Escape on and the Auxiliaries panel's own
   // "Clear focus" button may be sitting collapsed off-screen.
-  const onPaneClick    = useCallback(() => { deselect(); setFocusNodeId(null); setPaneMenu(null); setNodeMenu(null); setEdgeMenu(null); setSelectedNodeIds(new Set()); }, []);
+  const onPaneClick    = useCallback(() => { deselect(); setFocusNodeId(null); setPaneMenu(null); setNodeMenu(null); setEdgeMenu(null); setSelectedNodeIds(new Set()); setGuidedOpen(false); }, []);
   const onSelectionChange = useCallback(({ nodes: selNodes }) => {
     setSelectedNodeIds(new Set(selNodes.map(n => n.id)));
   }, []);
@@ -658,7 +658,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       if (isGhostNodeId(id)) continue;
       const kind = getNodeType(id);
       if (!kind || kind === 'annotation') continue;
-      const item = (model[LIST_KEY[kind]] || []).find(v => v.id === id);
+      const item = (model[VARIABLE_LIST_KEY[kind]] || []).find(v => v.id === id);
       if (!item) continue;
       const refs = findVariableReferences(model, id);
       if (refs.length > 0) blocked.push({ id, kind, name: item.name, refs });
@@ -729,18 +729,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
 
   // ── Add from palette / context menu ───────────────────────────────────────
   function addNode(kind, posOverride) {
-    const listKey = LIST_KEY[kind];
+    const listKey = VARIABLE_LIST_KEY[kind];
     const existing = model[listKey] || [];
     const n = existing.length;
     const pos = posOverride || autoPosition(kind, n);
     const id  = uid(kind[0]);
-    let updated = { ...model };
-    if (kind === 'stock')         updated.stocks         = [...(model.stocks        || []), { id, name: `${NODE_LABELS.stock.singular} ${n + 1}`,     units: '', initialEquation: '0', nonNegative: false, description: '' }];
-    if (kind === 'flow')          updated.flows          = [...(model.flows         || []), { id, name: `${NODE_LABELS.flow.singular} ${n + 1}`,      units: '', equation: '0', sourceStockId: null, destStockId: null, biflow: false, description: '' }];
-    if (kind === 'auxiliary')     updated.auxiliaries    = [...(model.auxiliaries   || []), { id, name: `${NODE_LABELS.auxiliary.singular} ${n + 1}`, units: '', equation: '0', description: '' }];
-    if (kind === 'constant')      updated.constants      = [...(model.constants     || []), { id, name: `Constant ${n + 1}`,      units: '', value: 1, min: null, max: null, description: '' }];
-    if (kind === 'tableFunction') updated.tableFunctions = [...(model.tableFunctions|| []), { id, name: `Table ${n + 1}`, inputVariableId: null, outputUnits: '', xyData: [{x:0,y:0},{x:1,y:1}], interpolation: 'linear' }];
-    if (kind === 'annotation')    updated.annotations    = [...(model.annotations   || []), { id, text: '', color: null }];
+    const variable = createVariable(kind, id, n);
+    let updated = { ...model, [listKey]: [...existing, variable] };
     // Store initial position in graph
     updated.graph = { ...(updated.graph || {}), nodes: { ...(updated.graph?.nodes || {}), [id]: pos } };
     onChange(updated);
@@ -781,7 +776,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // "Add ghost here" — a primary node's context-menu action, anchored at
   // the primary's own stored position.
   function addGhostHere(variableId, kind) {
-    const listKey = LIST_KEY[kind];
+    const listKey = VARIABLE_LIST_KEY[kind];
     const origPos = model.graph?.nodes?.[variableId] || autoPosition(kind, (model[listKey] || []).length);
     addGhostAtOffset(variableId, kind, origPos);
   }
@@ -799,7 +794,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       addGhostAtOffset(variableId, kind, origPos);
       return;
     }
-    const listKey = LIST_KEY[kind];
+    const listKey = VARIABLE_LIST_KEY[kind];
     const item = (model[listKey] || []).find(x => x.id === id);
     if (!item) return;
     const newId = uid(kind[0]);
@@ -819,7 +814,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // `kind`/listKey (they're not variables at all) and fall through as a
   // no-op here, same as before.
   function renameNode(id, kind, newName) {
-    if (kind === 'annotation' || !LIST_KEY[kind]) return;
+    if (kind === 'annotation' || !VARIABLE_LIST_KEY[kind]) return;
     onChange(renameVariableEverywhere(model, id, newName));
   }
 
@@ -845,7 +840,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   function assignSelectedToSector(sectorId) {
     const idsByListKey = {};
     for (const n of selectedNodesLive) {
-      const listKey = LIST_KEY[n.type];
+      const listKey = VARIABLE_LIST_KEY[n.type];
       if (!listKey || n.type === 'tableFunction' || n.type === 'annotation') continue;
       const realId = resolveVariableId(n.id, model);
       (idsByListKey[listKey] ||= new Set()).add(realId);
@@ -885,7 +880,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   function onDrop(event) {
     event.preventDefault();
     const kind = event.dataTransfer.getData('text/plain');
-    if (!kind || !LIST_KEY[kind]) return;
+    if (!kind || !VARIABLE_LIST_KEY[kind]) return;
     const flowPos = rfInstance ? rfInstance.screenToFlowPosition({ x: event.clientX, y: event.clientY }) : { x: 100, y: 100 };
     addNode(kind, flowPos);
   }
@@ -1017,7 +1012,17 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             Always visible (no collapse step) and tracks VariableExplorer's
             edge via paletteLeft — see lens's NodePalette for the pattern. */}
         {!readOnly && !isMobile && (
-          <NodePalette items={items} patterns={patterns} left={paletteLeft} onAdd={addNode} onAddPattern={addPattern} />
+          <NodePalette
+            items={items} patterns={patterns} left={paletteLeft} onAdd={addNode} onAddPattern={addPattern}
+            guidedOpen={guidedOpen} onOpenGuided={() => setGuidedOpen(true)} onCloseGuided={() => setGuidedOpen(false)}
+          />
+        )}
+
+        {/* Guided variable creation — the "+ Add" button in NodePalette opens
+            this; the guided questions resolve to a variable kind, then route
+            through addNode (auto-place + select) like a palette click would. */}
+        {guidedOpen && !readOnly && (
+          <GuidedAddFlow onAdd={addNode} onClose={() => setGuidedOpen(false)} />
         )}
 
         {/* Top-right floating overlay stack (Inspector collapse toggle,
@@ -1069,14 +1074,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               collapsed={sectorPanelCollapsed} onCollapsedChange={setSectorPanelCollapsed}
             />
           )}
+          {/* Coverage + leverage audits share one "Analysis" pill (see
+              AnalysisPanel) to keep the top-right overlay stack uncluttered. */}
           {!readOnly && (
-            <EvidenceCoveragePanel
+            <AnalysisPanel
               model={model}
               onSelect={(id, kind) => { setSelectedId(id); setSelectedType(kind); }}
             />
           )}
-          {/* Leverage-point audit (Meadows-inspired, see ADR-018). */}
-          {!readOnly && <LeveragePointsPanel model={model} />}
         </div>
 
         <ReactFlow

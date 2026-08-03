@@ -321,7 +321,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
         <EquationEditor
           label="Equation" value={item.equation}
           onChange={v => updateItem({ equation: v })}
-          variableNames={getVariableNames(model, selectedType === 'flow' ? 'flow' : 'auxiliary', selectedType === 'auxiliary' ? selectedId : null)}
+          variableNames={getVariableNames(model, selectedType === 'flow' ? 'flow' : 'auxiliary', selectedId)}
         />
       )}
 
