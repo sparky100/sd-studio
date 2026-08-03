@@ -32,35 +32,68 @@ export default function SeriesSelectList({ series, hiddenKeys, onChange }) {
   }
 
   return (
-    <div style={{ border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.lg }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: t.space.sm, gap: t.space.sm }}>
-        <span style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text }}>Series</span>
+    <div style={{
+      maxWidth: '900px', margin: '0 auto', marginBottom: t.space.lg,
+      border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: d.surface,
+      boxShadow: t.shadow.sm, overflow: 'hidden',
+    }}>
+      <div style={{
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm,
+        padding: `${t.space.md} ${t.space.lg}`, borderBottom: `1px solid ${d.border}`,
+        background: d.surfaceAlt,
+      }}>
+        <span style={{ ...t.typo.label, color: d.text }}>Series</span>
         {series.length > 6 && (
           <input
-            type="text" value={filter} placeholder="Filter…" onChange={e => setFilter(e.target.value)}
-            style={{ flex: 1, maxWidth: '220px', padding: '5px 8px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, fontSize: t.fontSize.xs, color: d.text, outline: 'none' }}
+            type="text" value={filter} placeholder="Filter series…" onChange={e => setFilter(e.target.value)}
+            style={{
+              flex: 1, maxWidth: '220px', padding: '5px 8px', background: d.inputBg, border: `1px solid ${d.inputBorder}`,
+              borderRadius: t.radius.sm, fontSize: t.fontSize.xs, color: d.text, outline: 'none',
+            }}
           />
         )}
       </div>
-      <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.textMuted, padding: '4px 0', borderBottom: `1px solid ${d.border}`, marginBottom: '6px' }}>
-        <input type="checkbox" checked={allVisible} onChange={toggleAll} />
-        {allVisible ? 'Hide all' : 'Show all'}
-      </label>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm }}>
-        {filtered.map(s => {
-          const hidden = hiddenKeys.has(s.key);
-          return (
-            <label
-              key={s.key}
-              style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: t.fontSize.xs, color: hidden ? d.textMuted : d.text, padding: '3px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.full }}
-            >
-              <input type="checkbox" checked={!hidden} onChange={() => toggle(s.key)} />
-              <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: s.color ?? colorForId(s.colorKey ?? s.key), opacity: hidden ? 0.35 : 1, flexShrink: 0 }} />
-              {s.label}
-            </label>
-          );
-        })}
-        {filtered.length === 0 && <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>No variables match the filter.</span>}
+      <div style={{ padding: `${t.space.sm} 0` }}>
+        <label style={{
+          display: 'flex', alignItems: 'center', gap: t.space.sm, cursor: 'pointer',
+          fontSize: t.fontSize.xs, color: d.textMuted, padding: `8px ${t.space.lg}`,
+          borderBottom: `1px solid ${d.border}`, marginBottom: t.space.sm,
+        }}>
+          <input type="checkbox" checked={allVisible} onChange={toggleAll} />
+          {allVisible ? 'Hide all series' : 'Show all series'}
+        </label>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', padding: `0 ${t.space.lg}` }}>
+          {filtered.map(s => {
+            const hidden = hiddenKeys.has(s.key);
+            const color = s.color ?? colorForId(s.colorKey ?? s.key);
+            return (
+              <label
+                key={s.key}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: t.space.sm, cursor: 'pointer',
+                  fontSize: t.fontSize.xs, color: hidden ? d.textMuted : d.text,
+                  padding: '6px 8px', borderRadius: t.radius.sm,
+                  textDecoration: hidden ? 'line-through' : 'none',
+                  transition: 'background 120ms ease',
+                }}
+                onMouseEnter={e => { e.currentTarget.style.background = d.surfaceHover; }}
+                onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}
+              >
+                <input type="checkbox" checked={!hidden} onChange={() => toggle(s.key)} />
+                <span style={{
+                  width: '8px', height: '8px', borderRadius: '50%', background: color,
+                  opacity: hidden ? 0.35 : 1, flexShrink: 0,
+                }} />
+                {s.label}
+              </label>
+            );
+          })}
+          {filtered.length === 0 && (
+            <span style={{ fontSize: t.fontSize.xs, color: d.textMuted, padding: `6px ${t.space.lg}` }}>
+              No variables match the filter.
+            </span>
+          )}
+        </div>
       </div>
     </div>
   );

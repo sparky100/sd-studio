@@ -34,12 +34,12 @@ export default function LiveParameterSliders({ model, onRunWithOverrides }) {
         aria-expanded={!collapsed}
         style={{
           width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm,
-          background: d.panelBg, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
+          background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
           padding: `${t.space.md} ${t.space.lg}`, cursor: 'pointer', textAlign: 'left',
-          boxShadow: `0 1px 2px ${d.shadow}`, transition: 'background 120ms ease, border-color 120ms ease',
+          boxShadow: t.shadow.sm, transition: 'background 120ms ease, border-color 120ms ease',
         }}
-        onMouseEnter={e => { e.currentTarget.style.background = d.hoverBg; e.currentTarget.style.borderColor = d.accent + '44'; }}
-        onMouseLeave={e => { e.currentTarget.style.background = d.panelBg; e.currentTarget.style.borderColor = d.border; }}
+        onMouseEnter={e => { e.currentTarget.style.background = d.surfaceHover; e.currentTarget.style.borderColor = d.accent + '44'; }}
+        onMouseLeave={e => { e.currentTarget.style.background = d.surface; e.currentTarget.style.borderColor = d.border; }}
       >
         <div>
           <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Live Parameter Sliders</div>
