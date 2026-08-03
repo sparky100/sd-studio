@@ -32,7 +32,10 @@ function dataRows() {
   return within(tbody()).getAllByRole('row').filter(tr => tr.querySelectorAll('td').length > 1);
 }
 function rowFor(name) {
-  return dataRows().find(tr => within(tr).getAllByRole('cell')[0].textContent === name);
+  return dataRows().find(tr => {
+    const nameCell = within(tr).getAllByRole('cell')[0];
+    return nameCell.querySelector('span:last-child > span:last-child')?.textContent === name;
+  });
 }
 function groupHeaderByType(typeLabel) {
   const matches = within(tbody()).getAllByText(typeLabel);
@@ -48,17 +51,18 @@ describe('TableTab', () => {
     expect(rowFor('outflow')).toBeTruthy();
   });
 
-  test('Name is the first column in each row (the Type column was dropped — group headers carry the type label)', () => {
+  test('each row shows its type badge inline in the sticky Name column (no separate Type column)', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     const cells = within(rowFor('reservoir')).getAllByRole('cell');
-    expect(cells[0].textContent).toBe('reservoir');
+    expect(cells[0].textContent).toContain('Amount');
+    expect(cells[0].textContent).toContain('reservoir');
     expect(cells).toHaveLength(5); // Name, Inputs, Outputs, Formula/Value, Documented
   });
 
   test('clicking the Name column header sorts rows within each group, same sort affordance as any other column', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     const flowNames = () => dataRows()
-      .map(tr => within(tr).getAllByRole('cell')[0].textContent)
+      .map(tr => within(tr).getAllByRole('cell')[0].querySelector('span:last-child > span:last-child').textContent)
       .filter(n => n === 'inflow' || n === 'outflow');
     expect(flowNames()).toEqual(['inflow', 'outflow']); // default asc
     fireEvent.click(screen.getByRole('columnheader', { name: /Name/ }));

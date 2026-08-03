@@ -97,6 +97,7 @@ function buildRows(model) {
         key: cfg.key,
         colorKey: cfg.colorKey,
         name: item.name || '',
+        typeLabel: TYPE_LABEL[cfg.key],
         inputs,
         formulaText: text,
         editable: cfg.eqField ? true : !item.subscript,
@@ -124,10 +125,11 @@ function statusColor(d, status) {
 }
 
 // Column order — the Name column comes first and is frozen (sticky) so it
-// stays visible while the rest of the table scrolls horizontally. The
-// per-row type badge is intentionally absent: each variable already sits
-// under a group header (Amount/Flow/Calculation/Fixed value) that shows the
-// same label, so a repeated badge per row was noise.
+// stays visible while the rest of the table scrolls horizontally. Each row
+// carries its type badge (Amount/Flow/Calculation/Fixed value) inline in that
+// same sticky Name column, next to the variable name — the group headers also
+// label the type, but the per-row badge rides along with the frozen column so
+// it never scrolls out of view on long rows.
 const COLUMNS = [
   { key: 'name', label: 'Name' },
   { key: 'inputs', label: 'Inputs', title: 'What this depends on' },
@@ -484,7 +486,14 @@ export default function TableTab({ model, onChange }) {
                             const rowColor = d[row.colorKey]?.border || d.textMuted;
                             return (
                               <tr key={`${row.key}:${row.id}`}>
-                                <td style={{ ...nameTdStyle, borderLeft: `3px solid ${rowColor}` }}>{row.name}</td>
+                                <td style={{ ...nameTdStyle, borderLeft: `3px solid ${rowColor}` }}>
+                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, maxWidth: '100%' }}>
+                                    <span style={{ flexShrink: 0, fontSize: '10px', fontWeight: 600, color: rowColor, background: `${rowColor}18`, border: `1px solid ${rowColor}44`, borderRadius: 3, padding: '2px 7px', letterSpacing: '0.05em', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>
+                                      {row.typeLabel}
+                                    </span>
+                                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.name}</span>
+                                  </span>
+                                </td>
                                 <td style={{ ...tdStyle, color: d.textMuted, fontFamily: t.fontMono, fontSize: t.fontSize.xs }}>
                                   {row.inputs.length > 0 ? row.inputs.join(', ') : '—'}
                                 </td>
