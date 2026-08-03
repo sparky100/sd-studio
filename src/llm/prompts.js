@@ -118,7 +118,7 @@ export function buildAIDesignerPrompt(userMessage, currentModel, conversationHis
   stocks: [{id, name, units, initialEquation, nonNegative, description}],
   flows: [{id, name, units, equation, sourceStockId, destStockId, biflow}],
   auxiliaries: [{id, name, units, equation, description}],
-  constants: [{id, name, units, value, min, max, description}],
+  constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent}],
   tableFunctions: [],
   causalLinks: [{id, fromId, toId, polarity}],
   ${backingDataSchema}
@@ -139,6 +139,15 @@ Equation grammar (applies to every "equation" and "initialEquation" field):
 - To express a condition, use IF_THEN_ELSE(condition, valueIfTrue, valueIfFalse), where "condition" is
   any expression built from comparison/logical operators. Example (thermostat):
   IF_THEN_ELSE(temperature < setpoint, max_heating_rate, 0)
+- Boolean switches: a constant with "isBoolean": true is an on/off parameter (its value is 0 or 1) that
+  the user can toggle in the experiment's parameter panel — it's a UI flag, not a new equation type. An
+  equation still reads the constant's numeric value, so express the switch's effect directly, e.g. a flow
+  of "enable_advertising * contact_rate * susceptible" or "IF_THEN_ELSE(enable_advertising = 1, contact_rate * susceptible, 0)".
+  Only flag a parameter that is genuinely a toggle (e.g. "enable_advertising"); do NOT flag ordinary 0/1
+  constants like probabilities, conversion ratios, or dimensionless fractions.
+- Percent display: "displayAsPercent": true renders a constant's parameter slider as a percentage (value 0.5
+  shows as "50%"). Use it for fractional rates the user naturally thinks of in percentage terms; it never
+  changes the underlying value the equations read. Omit both flags on constants that need neither.
 `;
 
   const editingExisting = !isEmptyModel(currentModel);

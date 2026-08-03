@@ -20,6 +20,27 @@ describe('buildAIDesignerPrompt (in-app Describe tab, no options)', () => {
   });
 });
 
+describe('Boolean & percent-display constants', () => {
+  test('constants schema documents isBoolean and displayAsPercent', () => {
+    const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
+    expect(p).toContain('constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent}]');
+  });
+
+  test('grammar rules explain how a boolean switch behaves in equations', () => {
+    const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
+    expect(p).toContain('"isBoolean": true');
+    expect(p).toContain('IF_THEN_ELSE(enable_advertising = 1');
+    expect(p).toContain('"displayAsPercent": true');
+  });
+
+  test('the exported prompt pack inherits the same schema and grammar', () => {
+    const p = buildPromptPackText();
+    expect(p).toContain('isBoolean');
+    expect(p).toContain('displayAsPercent');
+    expect(p).toContain('on/off parameter');
+  });
+});
+
 describe('buildPromptPackText (external LLM round-trip)', () => {
   test('does not instruct the LLM to always return backing data as empty arrays', () => {
     const p = buildPromptPackText();
