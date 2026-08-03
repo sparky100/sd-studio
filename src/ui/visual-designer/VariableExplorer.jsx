@@ -192,8 +192,8 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
                       opacity: isVisible ? 1 : 0.4,
                     }}
                   >
-                    <span style={{ flex: 1, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</span>
-                    {val && <span style={{ fontSize: '10px', fontFamily: t.fontMono, color: d.textMuted, maxWidth: '80px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{val}</span>}
+                    <span style={{ flex: '1 1 55%', minWidth: 0, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</span>
+                    {val && <span title={val} style={{ flex: '1 1 45%', minWidth: 0, fontSize: '10px', fontFamily: t.fontMono, color: d.textMuted, textAlign: 'right', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{val}</span>}
                   </div>
                 );
               })}

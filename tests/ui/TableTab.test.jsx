@@ -42,6 +42,14 @@ function groupHeaderByType(typeLabel) {
   return matches.map(el => el.closest('tr')).find(tr => tr.querySelectorAll('td').length === 1);
 }
 
+// jsdom has no PointerEvent constructor, so fireEvent's pointer helpers can't
+// carry clientX. Dispatch a native MouseEvent with the pointer event's type
+// instead — React's synthetic system keys on the event type string, so the
+// component's pointer handlers still fire with a reliable clientX.
+function firePointer(el, type, init) {
+  fireEvent(el, new window.MouseEvent(type, { bubbles: true, cancelable: true, composed: true, ...init }));
+}
+
 describe('TableTab', () => {
   test('groups rows into collapsible sections by type, Amounts first', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
@@ -73,11 +81,34 @@ describe('TableTab', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     const nameHeader = screen.getByRole('columnheader', { name: /Name/ });
     const handle = nameHeader.querySelector('span');
-    fireEvent.mouseDown(handle, { clientX: 100 });
-    fireEvent.mouseMove(window, { clientX: 150 });
-    fireEvent.mouseUp(window);
+    firePointer(handle, 'pointerdown', { clientX: 100 });
+    firePointer(handle, 'pointermove', { clientX: 150 });
+    firePointer(handle, 'pointerup', { clientX: 150 });
     const nameCol = screen.getByRole('table').querySelector('colgroup col');
     expect(parseInt(nameCol.style.width, 10)).toBe(250);
+    expect(parseInt(nameHeader.style.width, 10)).toBe(250);
+  });
+
+  test('resize drag is clamped to the min/max column width', () => {
+    render(<TableTab model={baseModel()} onChange={() => {}} />);
+    const nameHeader = screen.getByRole('columnheader', { name: /Name/ });
+    const handle = nameHeader.querySelector('span');
+    firePointer(handle, 'pointerdown', { clientX: 100 });
+    firePointer(handle, 'pointermove', { clientX: 5000 });
+    const nameCol = screen.getByRole('table').querySelector('colgroup col');
+    expect(parseInt(nameCol.style.width, 10)).toBe(900);
+    firePointer(handle, 'pointerup', { clientX: 5000 });
+  });
+
+  test('resize grip appears when the header handle is hovered', () => {
+    render(<TableTab model={baseModel()} onChange={() => {}} />);
+    const nameHeader = screen.getByRole('columnheader', { name: /Name/ });
+    const grip = nameHeader.querySelector('span span');
+    expect(grip.style.background).toBe('transparent');
+    fireEvent.pointerEnter(nameHeader.querySelector('span'));
+    expect(grip.style.background).not.toBe('transparent');
+    fireEvent.pointerLeave(nameHeader.querySelector('span'));
+    expect(grip.style.background).toBe('transparent');
   });
 
   test('clicking a group header collapses and re-expands its rows', () => {

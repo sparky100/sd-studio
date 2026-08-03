@@ -288,6 +288,7 @@ export default function TableTab({ model, onChange }) {
   const [collapsed, setCollapsed] = useState(() => new Set());
   const [editingId, setEditingId] = useState(null);
   const [colWidths, setColWidths] = useState(() => ({ ...DEFAULT_COL_WIDTHS }));
+  const [hoverCol, setHoverCol] = useState(null); // column whose resize grip is hovered
   const dragRef = useRef(null); // active column-resize drag: { key, startX, startWidth }
 
   const rows = useMemo(() => buildRows(model), [model]);
@@ -343,18 +344,20 @@ export default function TableTab({ model, onChange }) {
     setEditingId(next ? next.id : null);
   }
 
-  // Column resize — drag the handle at a header's right edge. Window-level
-  // listeners follow the pointer anywhere on the page so the drag doesn't
-  // drop when the cursor leaves the header row. Clamped so a column can't be
-  // collapsed entirely or stretched absurdly.
+  // Column resize — drag the grip at a header's right edge. Window-level
+  // pointer listeners follow the pointer (mouse OR touch/pen) anywhere on the
+  // page, so the drag doesn't drop when the cursor leaves the header row —
+  // the same window-listener pattern the Variable Explorer resize uses.
+  // Clamped so a column can't be collapsed entirely or stretched absurdly.
   function startResize(e, key) {
     e.preventDefault();
     e.stopPropagation(); // don't toggle that column's sort
     dragRef.current = { key, startX: e.clientX, startWidth: colWidths[key] };
     document.body.style.userSelect = 'none';
     document.body.style.cursor = 'col-resize';
-    window.addEventListener('mousemove', onResizeMove);
-    window.addEventListener('mouseup', onResizeEnd);
+    window.addEventListener('pointermove', onResizeMove);
+    window.addEventListener('pointerup', onResizeEnd);
+    window.addEventListener('pointercancel', onResizeEnd);
   }
   function onResizeMove(e) {
     const drag = dragRef.current;
@@ -363,15 +366,18 @@ export default function TableTab({ model, onChange }) {
     setColWidths(prev => ({ ...prev, [drag.key]: Math.max(MIN_COL_WIDTH, Math.min(MAX_COL_WIDTH, next)) }));
   }
   function onResizeEnd() {
+    if (!dragRef.current) return;
     dragRef.current = null;
     document.body.style.userSelect = '';
     document.body.style.cursor = '';
-    window.removeEventListener('mousemove', onResizeMove);
-    window.removeEventListener('mouseup', onResizeEnd);
+    window.removeEventListener('pointermove', onResizeMove);
+    window.removeEventListener('pointerup', onResizeEnd);
+    window.removeEventListener('pointercancel', onResizeEnd);
   }
   useEffect(() => () => {
-    window.removeEventListener('mousemove', onResizeMove);
-    window.removeEventListener('mouseup', onResizeEnd);
+    window.removeEventListener('pointermove', onResizeMove);
+    window.removeEventListener('pointerup', onResizeEnd);
+    window.removeEventListener('pointercancel', onResizeEnd);
   }, []);
 
   const thStyle = {
@@ -451,13 +457,26 @@ export default function TableTab({ model, onChange }) {
                   <thead>
                     <tr>
                       {COLUMNS.map(col => (
-                        <th key={col.key} style={col.key === 'name' ? nameThStyle : thStyle} onClick={() => handleSort(col.key)} title={col.title}>
+                        <th
+                          key={col.key}
+                          style={{ ...(col.key === 'name' ? nameThStyle : thStyle), width: colWidths[col.key] }}
+                          onClick={() => handleSort(col.key)}
+                          title={col.title}
+                        >
                           {col.label}{sortKey === col.key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : ''}
                           <span
-                            onMouseDown={e => startResize(e, col.key)}
+                            onPointerDown={e => startResize(e, col.key)}
                             onClick={e => e.stopPropagation()}
-                            style={{ position: 'absolute', top: 0, right: 0, width: 7, height: '100%', cursor: 'col-resize', userSelect: 'none', touchAction: 'none' }}
-                          />
+                            onPointerEnter={() => setHoverCol(col.key)}
+                            onPointerLeave={() => setHoverCol(h => (h === col.key ? null : h))}
+                            style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: 12, cursor: 'col-resize', userSelect: 'none', touchAction: 'none' }}
+                          >
+                            <span style={{
+                              position: 'absolute', top: 7, bottom: 7, left: '50%', width: 2, marginLeft: -1, borderRadius: 1,
+                              background: hoverCol === col.key ? d.textMuted : 'transparent',
+                              transition: 'background 120ms ease',
+                            }} />
+                          </span>
                         </th>
                       ))}
                     </tr>
