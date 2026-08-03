@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
-import { PATTERN_CATALOG } from '../patterns.js';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
 
 // A function (not a module-scope constant) because sd* node colors are
@@ -15,13 +14,6 @@ export function paletteItems(d) {
     { kind: 'tableFunction', label: NODE_LABELS.tableFunction.singular, icon: '📈', color: d.sdTable.border,    hint: NODE_LABELS.tableFunction.hint },
     { kind: 'annotation',    label: 'Annotation',     icon: '📝', color: t.warning,           hint: 'A sticky note on the canvas' },
   ];
-}
-
-// Same theme-resolution shape as paletteItems(d), for the Patterns section
-// below — PATTERN_CATALOG itself stays pure/theme-agnostic (colorKey, not a
-// resolved color), resolved here the same way paletteItems resolves d.sdX.
-export function patternItems(d) {
-  return PATTERN_CATALOG.map(p => ({ kind: p.id, label: p.label, icon: p.icon, color: d[p.colorKey], hint: p.description }));
 }
 
 // The four core variable kinds funnel through a single guided "+ Add" button
@@ -63,7 +55,7 @@ function PaletteBtn({ label, icon, color, hint, onClick, kind, draggable = true 
 // The four variable kinds are hidden behind the single "+ Add" button (which
 // opens GuidedAddFlow) to declutter the strip — drag-to-place is still
 // available from VariableExplorer, whose rows carry their kind.
-export default function NodePalette({ items, patterns, left, onAdd, onAddPattern, guidedOpen, onOpenGuided, onCloseGuided }) {
+export default function NodePalette({ items, left, onAdd, guidedOpen, onOpenGuided, onCloseGuided }) {
   const { C: d } = useTheme();
   const directItems = items.filter(i => !VARIABLE_KINDS.has(i.kind));
   return (
@@ -92,14 +84,6 @@ export default function NodePalette({ items, patterns, left, onAdd, onAddPattern
       {directItems.map(item => (
         <PaletteBtn key={item.kind} label={item.label} icon={item.icon} color={item.color} hint={item.hint} kind={item.kind} onClick={() => onAdd(item.kind)} />
       ))}
-      {patterns && patterns.length > 0 && (
-        <>
-          <div style={{ height: '1px', background: t.border, margin: '2px 4px', pointerEvents: 'auto' }} />
-          {patterns.map(item => (
-            <PaletteBtn key={item.kind} label={item.label} icon={item.icon} color={item.color} hint={item.hint} kind={item.kind} draggable={false} onClick={() => onAddPattern(item.kind)} />
-          ))}
-        </>
-      )}
     </div>
   );
 }

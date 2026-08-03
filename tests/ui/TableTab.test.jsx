@@ -106,15 +106,33 @@ describe('TableTab', () => {
     firePointer(handle, 'pointerup', { clientX: 5000 });
   });
 
-  test('resize grip appears when the header handle is hovered', () => {
+  test('resize grip is visible by default and brighter on hover', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     const nameHeader = screen.getByRole('columnheader', { name: /Name/ });
     const grip = nameHeader.querySelector('span span');
-    expect(grip.style.background).toBe('transparent');
-    fireEvent.pointerEnter(nameHeader.querySelector('span'));
     expect(grip.style.background).not.toBe('transparent');
+    const defaultBg = grip.style.background;
+    fireEvent.pointerEnter(nameHeader.querySelector('span'));
+    expect(grip.style.background).not.toBe(defaultBg);
     fireEvent.pointerLeave(nameHeader.querySelector('span'));
-    expect(grip.style.background).toBe('transparent');
+    expect(grip.style.background).toBe(defaultBg);
+  });
+
+  test('dragging a resize handle does not also sort the column', () => {
+    render(<TableTab model={baseModel()} onChange={() => {}} />);
+    const nameHeader = screen.getByRole('columnheader', { name: /Name/ });
+    const handle = nameHeader.querySelector('span');
+    const before = parseInt(nameHeader.style.width, 10);
+    firePointer(handle, 'pointerdown', { clientX: 100 });
+    firePointer(handle, 'pointermove', { clientX: 150 });
+    firePointer(handle, 'pointerup', { clientX: 150 });
+    expect(parseInt(nameHeader.style.width, 10)).not.toBe(before);
+    // Clicking the header now would normally sort; after a drag it should not.
+    fireEvent.click(nameHeader);
+    const flowNames = () => dataRows()
+      .map(tr => within(tr).getAllByRole('cell')[0].querySelector('span span:last-child')?.textContent)
+      .filter(n => n === 'inflow' || n === 'outflow');
+    expect(flowNames()).toEqual(['inflow', 'outflow']); // still default asc
   });
 
   test('clicking a group header collapses and re-expands its rows', () => {

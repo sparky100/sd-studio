@@ -58,37 +58,4 @@ describe('Guided add from the palette', () => {
     expect(screen.queryByText('What kind of variable are you adding?')).toBeNull();
   });
 
-  test('clicking the Reinforcing Loop pattern adds two linked auxiliaries', () => {
-    const onChange = vi.fn();
-    render(<VisualDesigner model={emptyModel} onChange={onChange} />);
-
-    fireEvent.click(screen.getByTitle(/Add Reinforcing Loop/));
-
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const updated = onChange.mock.calls[0][0];
-    expect(updated.auxiliaries).toHaveLength(2);
-    expect(updated.causalLinks).toHaveLength(2);
-    // Both links should be positive for a reinforcing loop.
-    expect(updated.causalLinks.every(l => l.polarity === '+')).toBe(true);
-    // The two auxiliaries should have distinct positions stored in graph.nodes.
-    const ids = updated.auxiliaries.map(a => a.id);
-    expect(updated.graph.nodes[ids[0]]).toBeTruthy();
-    expect(updated.graph.nodes[ids[1]]).toBeTruthy();
-    expect(updated.graph.nodes[ids[0]].x).not.toBe(updated.graph.nodes[ids[1]].x);
-  });
-
-  test('clicking the Balancing Loop pattern adds one positive and one negative link', () => {
-    const onChange = vi.fn();
-    render(<VisualDesigner model={emptyModel} onChange={onChange} />);
-
-    fireEvent.click(screen.getByTitle(/Add Balancing Loop/));
-
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const updated = onChange.mock.calls[0][0];
-    expect(updated.auxiliaries).toHaveLength(2);
-    expect(updated.causalLinks).toHaveLength(2);
-    const polarities = updated.causalLinks.map(l => l.polarity);
-    expect(polarities.filter(p => p === '+')).toHaveLength(1);
-    expect(polarities.filter(p => p === '-')).toHaveLength(1);
-  });
 });

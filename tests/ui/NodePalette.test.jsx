@@ -12,22 +12,19 @@ const items = [
   { kind: 'tableFunction', label: 'Table Function', icon: '📈', color: '#555', hint: 'e' },
   { kind: 'annotation', label: 'Annotation', icon: '📝', color: '#666', hint: 'f' },
 ];
-const patterns = [{ kind: 'reinforcing', label: 'Reinforcing Loop', icon: '∞', color: '#777', hint: 'g' }];
-
 function setup(overrides = {}) {
   const onAdd = vi.fn();
-  const onAddPattern = vi.fn();
   const onOpenGuided = vi.fn();
   const onCloseGuided = vi.fn();
   render(
     <NodePalette
-      items={items} patterns={patterns} left={0}
-      onAdd={onAdd} onAddPattern={onAddPattern}
+      items={items} left={0}
+      onAdd={onAdd}
       guidedOpen={false} onOpenGuided={onOpenGuided} onCloseGuided={onCloseGuided}
       {...overrides}
     />,
   );
-  return { onAdd, onAddPattern, onOpenGuided, onCloseGuided };
+  return { onAdd, onOpenGuided, onCloseGuided };
 }
 
 describe('NodePalette', () => {
@@ -46,12 +43,6 @@ describe('NodePalette', () => {
     fireEvent.click(screen.getByTitle(/^Add Table Function/));
     fireEvent.click(screen.getByTitle(/^Add Annotation/));
     expect(onAdd.mock.calls.flat()).toEqual(['tableFunction', 'annotation']);
-  });
-
-  test('patterns still render as direct buttons', () => {
-    const { onAddPattern } = setup();
-    fireEvent.click(screen.getByTitle(/Add Reinforcing Loop/));
-    expect(onAddPattern).toHaveBeenCalledWith('reinforcing');
   });
 
   test('clicking "+ Add" opens the guided flow', () => {

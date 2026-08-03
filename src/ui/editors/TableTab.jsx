@@ -296,7 +296,9 @@ export default function TableTab({ model, onChange }) {
   const [editingId, setEditingId] = useState(null);
   const [colWidths, setColWidths] = useState(() => getDefaultWidths(isMobile));
   const [hoverCol, setHoverCol] = useState(null); // column whose resize grip is hovered
-  const dragRef = useRef(null); // active column-resize drag: { key, startX, startWidth }
+  const [draggingCol, setDraggingCol] = useState(null); // column currently being resized
+  const dragRef = useRef(null); // active column-resize drag: { key, startX, startWidth, moved }
+  const suppressSortRef = useRef(false); // set after a drag so the header click doesn't sort
 
   const rows = useMemo(() => buildRows(model), [model]);
 
@@ -335,6 +337,7 @@ export default function TableTab({ model, onChange }) {
   }, [sorted]);
 
   function handleSort(key) {
+    if (suppressSortRef.current) return;
     if (key === sortKey) setSortDir(dir => (dir === 'asc' ? 'desc' : 'asc'));
     else { setSortKey(key); setSortDir('asc'); }
   }
@@ -366,7 +369,11 @@ export default function TableTab({ model, onChange }) {
   function startResize(e, key) {
     e.preventDefault();
     e.stopPropagation(); // don't toggle that column's sort
-    dragRef.current = { key, startX: e.clientX, startWidth: colWidths[key] };
+    // Capture the pointer so the drag keeps receiving events even if the
+    // cursor leaves the header (or the page scrolls) mid-drag.
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+    dragRef.current = { key, startX: e.clientX, startWidth: colWidths[key], moved: false };
+    setDraggingCol(key);
     document.body.style.userSelect = 'none';
     document.body.style.cursor = 'col-resize';
     window.addEventListener('pointermove', onResizeMove);
@@ -376,12 +383,22 @@ export default function TableTab({ model, onChange }) {
   function onResizeMove(e) {
     const drag = dragRef.current;
     if (!drag) return;
+    if (Math.abs(e.clientX - drag.startX) > 3) drag.moved = true;
     const next = Math.round(drag.startWidth + (e.clientX - drag.startX));
     setColWidths(prev => ({ ...prev, [drag.key]: Math.max(MIN_COL_WIDTH, Math.min(MAX_COL_WIDTH, next)) }));
   }
-  function onResizeEnd() {
-    if (!dragRef.current) return;
+  function onResizeEnd(e) {
+    const drag = dragRef.current;
+    if (!drag) return;
+    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
+    // If the grip moved more than a few pixels, suppress the header click
+    // that fires after pointerup so the column doesn't also sort.
+    if (drag.moved) {
+      suppressSortRef.current = true;
+      setTimeout(() => { suppressSortRef.current = false; }, 50);
+    }
     dragRef.current = null;
+    setDraggingCol(null);
     document.body.style.userSelect = '';
     document.body.style.cursor = '';
     window.removeEventListener('pointermove', onResizeMove);
@@ -491,11 +508,11 @@ export default function TableTab({ model, onChange }) {
                                 onClick={e => e.stopPropagation()}
                                 onPointerEnter={() => setHoverCol(col.key)}
                                 onPointerLeave={() => setHoverCol(h => (h === col.key ? null : h))}
-                                style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: 12, cursor: 'col-resize', userSelect: 'none', touchAction: 'none' }}
+                                style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: 16, cursor: 'col-resize', userSelect: 'none', touchAction: 'none' }}
                               >
                                 <span style={{
-                                  position: 'absolute', top: 7, bottom: 7, left: '50%', width: 2, marginLeft: -1, borderRadius: 1,
-                                  background: hoverCol === col.key ? d.textMuted : 'transparent',
+                                  position: 'absolute', top: 6, bottom: 6, left: '50%', width: 2, marginLeft: -1, borderRadius: 1,
+                                  background: draggingCol === col.key ? d.accent : (hoverCol === col.key ? d.textMuted : d.border),
                                   transition: 'background 120ms ease',
                                 }} />
                               </span>

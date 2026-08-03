@@ -15,9 +15,8 @@ import BlockedDeleteDialog from '../shared/BlockedDeleteDialog.jsx';
 import InspectorPanel from './InspectorPanel.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import VariableExplorer from './VariableExplorer.jsx';
-import NodePalette, { paletteItems, patternItems } from './panels/NodePalette.jsx';
+import NodePalette, { paletteItems } from './panels/NodePalette.jsx';
 import GuidedAddFlow from './GuidedAddFlow.jsx';
-import { PATTERN_CATALOG } from './patterns.js';
 import LoopsPanel from './panels/LoopsPanel.jsx';
 import SectorFilterPanel from './panels/SectorFilterPanel.jsx';
 import AnalysisPanel from './panels/AnalysisPanel.jsx';
@@ -290,7 +289,6 @@ function CollapseToggle({ open, onClick, label, icon }) {
 export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
-  const patterns = patternItems(d);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const isTablet = useMediaQuery(`(max-width: ${t.breakpoints.tablet}px)`);
   const initial = useMemo(() => buildGraphFromModel(model), []); // eslint-disable-line
@@ -745,35 +743,6 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     setTimeout(() => { setSelectedId(id); setSelectedType(kind); }, 50);
   }
 
-  // Inserts a standard loop pattern (reinforcing/balancing) from
-  // patterns.js's PATTERN_CATALOG — two new auxiliary variables + causal
-  // links, selected as a group so the user can immediately drag or delete
-  // it as one unit (reuses SelectionToolbar for free).
-  // The pattern is placed at the center of the current viewport (or a
-  // sensible default if the canvas isn't ready yet) and then fitView'd so the
-  // user always sees the new loop, rather than having it drop at the far end
-  // of an already-crowded auxiliary row.
-  function addPattern(patternId) {
-    const pattern = PATTERN_CATALOG.find(p => p.id === patternId);
-    if (!pattern) return;
-    const basePos = rfInstance
-      ? rfInstance.screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 })
-      : autoPosition('auxiliary', (model.auxiliaries || []).length);
-    const { nodes: newNodes, positions, causalLinks: newLinks } = pattern.build(basePos, uid);
-    const updated = {
-      ...model,
-      auxiliaries: [...(model.auxiliaries || []), ...newNodes],
-      causalLinks: [...(model.causalLinks || []), ...newLinks],
-      graph: { ...(model.graph || {}), nodes: { ...(model.graph?.nodes || {}), ...positions } },
-    };
-    onChange(updated);
-    deselect();
-    setTimeout(() => {
-      setSelectedNodeIds(new Set(newNodes.map(n => n.id)));
-      rfInstance?.fitView({ padding: 0.25, nodes: newNodes.map(n => ({ id: n.id })), duration: 300 });
-    }, 60);
-  }
-
   // Adds a new ghost entry for variableId, offset (+30/+30, same convention
   // as duplicateNode below) from origPos, then selects the underlying
   // variable so the Inspector opens on it (same as duplicateNode/addNode).
@@ -1031,7 +1000,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             edge via paletteLeft — see lens's NodePalette for the pattern. */}
         {!readOnly && !isMobile && (
           <NodePalette
-            items={items} patterns={patterns} left={paletteLeft} onAdd={addNode} onAddPattern={addPattern}
+            items={items} left={paletteLeft} onAdd={addNode}
             guidedOpen={guidedOpen} onOpenGuided={() => setGuidedOpen(true)} onCloseGuided={() => setGuidedOpen(false)}
           />
         )}

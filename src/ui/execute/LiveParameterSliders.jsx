@@ -34,14 +34,22 @@ export default function LiveParameterSliders({ model, onRunWithOverrides }) {
         aria-expanded={!collapsed}
         style={{
           width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm,
-          background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left',
+          background: d.panelBg, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
+          padding: `${t.space.md} ${t.space.lg}`, cursor: 'pointer', textAlign: 'left',
+          boxShadow: `0 1px 2px ${d.shadow}`, transition: 'background 120ms ease, border-color 120ms ease',
         }}
+        onMouseEnter={e => { e.currentTarget.style.background = d.hoverBg; e.currentTarget.style.borderColor = d.accent + '44'; }}
+        onMouseLeave={e => { e.currentTarget.style.background = d.panelBg; e.currentTarget.style.borderColor = d.border; }}
       >
         <div>
           <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Live Parameter Sliders</div>
           <p style={{ fontSize: '11px', color: d.textMuted, margin: `${t.space.xs} 0 0`, lineHeight: 1.4 }}>Adjust parameters to preview — click "💾 Save this run" to keep a result.</p>
         </div>
-        <span style={{ fontSize: t.fontSize.md, color: d.textMuted, flexShrink: 0 }}>{collapsed ? '▸' : '▾'}</span>
+        <span style={{
+          fontSize: '12px', fontWeight: t.fontWeight.bold, color: d.text, flexShrink: 0,
+          width: '24px', height: '24px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+          borderRadius: t.radius.full, background: d.accent + '14', border: `1px solid ${d.accent}33`,
+        }}>{collapsed ? '▸' : '▾'}</span>
       </button>
       {!collapsed && <div style={{ marginTop: t.space.md }}>{params.map(p => {
         const isBool = (model.constants || []).find(c => c.id === p.id)?.isBoolean;
