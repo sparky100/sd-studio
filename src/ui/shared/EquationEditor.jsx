@@ -201,6 +201,18 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
     syncHighlightScroll(e.target);
   }
 
+  // Auto-grows the editor vertically: a formula longer than the current column
+  // width wraps onto extra lines (the highlight overlay wraps identically)
+  // instead of scrolling horizontally out of view.
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.max(el.scrollHeight, 34)}px`;
+    syncHighlightScroll(el);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+
   const validate = useCallback((v) => {
     if (!v || v.trim() === '') { setParseState(null); setParseError(''); return; }
     // A leading "=" is Formula Mode (the table's staged editor prefixes the
@@ -324,7 +336,14 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
   }
 
   function handleKeyDown(e) {
-    if (!suggestState) return;
+    if (!suggestState) {
+      // No dropdown: swallow Enter so the editor never inserts newlines (an
+      // equation is an expression, not multi-line). An enclosing staged cell
+      // commits on Enter via its own document-level listener — preventDefault
+      // doesn't stop that, it only cancels the textarea's default newline.
+      if (e.key === 'Enter') e.preventDefault();
+      return;
+    }
     const { items, prefix, selectedIndex } = suggestState;
     const itemCount = items.filter(i => i.type !== 'header').length;
 
@@ -396,16 +415,19 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
           borderRadius: t.radius.md,
           background: d.inputBg,
           fontFamily: t.fontMono, fontSize: t.fontSize.base,
-          whiteSpace: 'pre',
+          lineHeight: '1.4',
+          whiteSpace: 'pre-wrap',
+          overflowWrap: 'break-word',
           color: d.text,
           boxSizing: 'border-box',
         },
       }, hlSpans && hlSpans.map((s, i) => React.createElement('span', { key: i, style: { color: formulaSpanColor(d, s.type) } }, s.text))),
-      React.createElement('input', {
+      React.createElement('textarea', {
         ref: inputRef,
-        type: 'text', value: value || '', disabled,
+        rows: 1, value: value || '', disabled,
         autoFocus,
         placeholder,
+        spellCheck: 'false',
         style: {
           width: '100%', boxSizing: 'border-box',
           padding: '7px 32px 7px 10px',
@@ -413,9 +435,13 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
           borderRadius: t.radius.md,
           fontSize: t.fontSize.base,
           fontFamily: t.fontMono,
+          lineHeight: '1.4',
           background: disabled ? d.surfaceAlt : 'transparent',
           color: disabled ? d.text : 'transparent',
           caretColor: d.text,
+          position: 'relative',
+          resize: 'none',
+          overflow: 'hidden',
           outline: 'none',
         },
         ...inputEvents,

@@ -8,10 +8,10 @@ import { updateVariableField } from './variableFieldUpdate.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
-// Plain-English type labels for the table's Type column — deliberately not
-// NODE_LABELS.*.singular (which says "Constant" instead of "Fixed value"):
-// this column reads as a spreadsheet, so it favors wording that pairs with
-// "Amount"/"Calculation" as a matched set of four.
+// Plain-English type labels for the table's group headers and type filter —
+// deliberately not NODE_LABELS.*.singular (which says "Constant" instead of
+// "Fixed value"): the table reads as a spreadsheet, so it favors wording
+// that pairs with "Amount"/"Calculation" as a matched set of four.
 const TYPE_LABEL = { stocks: 'Amount', flows: 'Flow', auxiliaries: 'Calculation', constants: 'Fixed value' };
 
 // One config entry per variable kind this view lists — everything the row
@@ -97,7 +97,6 @@ function buildRows(model) {
         key: cfg.key,
         colorKey: cfg.colorKey,
         name: item.name || '',
-        typeLabel: TYPE_LABEL[cfg.key],
         inputs,
         formulaText: text,
         editable: cfg.eqField ? true : !item.subscript,
@@ -124,14 +123,27 @@ function statusColor(d, status) {
   return status === 'unbacked' ? d.danger : status === 'evidenced' ? d.success : d.warning;
 }
 
+// Column order — the Name column comes first and is frozen (sticky) so it
+// stays visible while the rest of the table scrolls horizontally. The
+// per-row type badge is intentionally absent: each variable already sits
+// under a group header (Amount/Flow/Calculation/Fixed value) that shows the
+// same label, so a repeated badge per row was noise.
 const COLUMNS = [
-  { key: 'type', label: 'Type' },
   { key: 'name', label: 'Name' },
   { key: 'inputs', label: 'Inputs', title: 'What this depends on' },
   { key: 'outputs', label: 'Outputs', title: 'What depends on this' },
   { key: 'formula', label: 'Formula / Value' },
   { key: 'documented', label: 'Documented' },
 ];
+
+// Starting widths for the resizable columns (px). Kept in component state so
+// a user's drag adjustments survive re-renders, but aren't persisted to the
+// model. With table-layout: fixed the columns are honored exactly; when the
+// widths sum to less than the viewport the leftover space is distributed, so
+// the table always fills the available width.
+const DEFAULT_COL_WIDTHS = { name: 200, inputs: 240, outputs: 240, formula: 300, documented: 140 };
+const MIN_COL_WIDTH = 80;
+const MAX_COL_WIDTH = 900;
 
 // The Formula/Value cell — plain text until clicked, then swaps in the
 // exact same editing surface Define uses for that field: EquationEditor
@@ -273,6 +285,8 @@ export default function TableTab({ model, onChange }) {
   const [sortDir, setSortDir] = useState('asc');
   const [collapsed, setCollapsed] = useState(() => new Set());
   const [editingId, setEditingId] = useState(null);
+  const [colWidths, setColWidths] = useState(() => ({ ...DEFAULT_COL_WIDTHS }));
+  const dragRef = useRef(null); // active column-resize drag: { key, startX, startWidth }
 
   const rows = useMemo(() => buildRows(model), [model]);
 
@@ -285,7 +299,6 @@ export default function TableTab({ model, onChange }) {
   }, [rows, nameFilter, typeFilter]);
 
   const sorted = useMemo(() => {
-    if (sortKey === 'type') return filtered; // type is the grouping axis itself — see groupOrder below
     const copy = [...filtered];
     copy.sort((a, b) => {
       const cmp = String(sortValue(a, sortKey)).localeCompare(String(sortValue(b, sortKey)));
@@ -295,16 +308,14 @@ export default function TableTab({ model, onChange }) {
   }, [filtered, sortKey, sortDir]);
 
   // Fixed KIND_CONFIG order (Amounts, Flows, Calculations, Fixed values) —
-  // reversible by clicking the Type column header, same sort affordance as
-  // every other column. Groups with nothing left after filtering are
-  // dropped entirely rather than shown empty.
+  // the type axis is the grouping structure itself, not a sortable column.
+  // Groups with nothing left after filtering are dropped entirely rather
+  // than shown empty.
   const groups = useMemo(() => {
     const byKey = new Map(KIND_CONFIG.map(cfg => [cfg.key, []]));
     for (const row of sorted) byKey.get(row.key).push(row);
-    let order = KIND_CONFIG.map(cfg => cfg.key);
-    if (sortKey === 'type' && sortDir === 'desc') order = [...order].reverse();
-    return order.map(key => ({ key, rows: byKey.get(key) })).filter(g => g.rows.length > 0);
-  }, [sorted, sortKey, sortDir]);
+    return KIND_CONFIG.map(cfg => ({ key: cfg.key, rows: byKey.get(cfg.key) })).filter(g => g.rows.length > 0);
+  }, [sorted]);
 
   function handleSort(key) {
     if (key === sortKey) setSortDir(dir => (dir === 'asc' ? 'desc' : 'asc'));
@@ -330,16 +341,66 @@ export default function TableTab({ model, onChange }) {
     setEditingId(next ? next.id : null);
   }
 
+  // Column resize — drag the handle at a header's right edge. Window-level
+  // listeners follow the pointer anywhere on the page so the drag doesn't
+  // drop when the cursor leaves the header row. Clamped so a column can't be
+  // collapsed entirely or stretched absurdly.
+  function startResize(e, key) {
+    e.preventDefault();
+    e.stopPropagation(); // don't toggle that column's sort
+    dragRef.current = { key, startX: e.clientX, startWidth: colWidths[key] };
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'col-resize';
+    window.addEventListener('mousemove', onResizeMove);
+    window.addEventListener('mouseup', onResizeEnd);
+  }
+  function onResizeMove(e) {
+    const drag = dragRef.current;
+    if (!drag) return;
+    const next = Math.round(drag.startWidth + (e.clientX - drag.startX));
+    setColWidths(prev => ({ ...prev, [drag.key]: Math.max(MIN_COL_WIDTH, Math.min(MAX_COL_WIDTH, next)) }));
+  }
+  function onResizeEnd() {
+    dragRef.current = null;
+    document.body.style.userSelect = '';
+    document.body.style.cursor = '';
+    window.removeEventListener('mousemove', onResizeMove);
+    window.removeEventListener('mouseup', onResizeEnd);
+  }
+  useEffect(() => () => {
+    window.removeEventListener('mousemove', onResizeMove);
+    window.removeEventListener('mouseup', onResizeEnd);
+  }, []);
+
   const thStyle = {
     textAlign: 'left', padding: '8px 10px', borderBottom: `1px solid ${d.border}`,
     position: 'sticky', top: 0, zIndex: 2, background: d.surfaceAlt, color: d.text, fontWeight: t.fontWeight.semibold,
     fontSize: t.fontSize.xs, cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap',
   };
-  const tdStyle = { padding: '7px 10px', borderBottom: `1px solid ${d.border}22`, color: d.text, fontSize: t.fontSize.sm, verticalAlign: 'top', whiteSpace: 'nowrap' };
+  // The Name column is frozen — it sticks to the left edge while the rest of
+  // the table scrolls horizontally, and its header also stays pinned at the
+  // top (the sticky corner cell), so it needs the highest z-index.
+  const nameThStyle = { ...thStyle, left: 0, zIndex: 3, borderRight: `1px solid ${d.border}` };
+  // Data cells truncate with ellipsis (overflow is otherwise visible, which
+  // would smear long formulas over neighbouring cells under table-layout:
+  // fixed). The Formula cell opts back into visible overflow while it's being
+  // edited so the autocomplete dropdown isn't clipped.
+  const tdStyle = {
+    padding: '7px 10px', borderBottom: `1px solid ${d.border}22`, color: d.text, fontSize: t.fontSize.sm,
+    verticalAlign: 'top', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+  };
+  const nameTdStyle = {
+    ...tdStyle, position: 'sticky', left: 0, zIndex: 1, background: d.bg,
+    borderRight: `1px solid ${d.border}`, fontWeight: t.fontWeight.medium,
+  };
+  const formulaTdStyle = (isEditing) => ({
+    ...tdStyle, fontFamily: t.fontMono, fontSize: t.fontSize.xs, minWidth: 160,
+    overflow: isEditing ? 'visible' : 'hidden',
+  });
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', background: d.bg }}>
-      <div style={{ width: '100%', maxWidth: '1100px', margin: '0 auto', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+      <div style={{ width: '100%', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
           <div style={{ padding: t.space.md, borderBottom: `1px solid ${d.border}22`, flexShrink: 0 }}>
             <div style={{ fontSize: '18px', fontWeight: 700, color: d.text }}>Table</div>
             <div style={{ fontSize: '12px', color: d.textMuted, marginTop: '2px' }}>{sorted.length} of {rows.length} variable{rows.length !== 1 ? 's' : ''}</div>
@@ -379,12 +440,22 @@ export default function TableTab({ model, onChange }) {
               </div>
             ) : (
               <div style={{ flex: 1, minHeight: 0, overflow: 'auto', border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
-                <table style={{ borderCollapse: 'collapse', minWidth: '100%' }}>
+                <table style={{ borderCollapse: 'collapse', minWidth: '100%', tableLayout: 'fixed', width: 'auto' }}>
+                  <colgroup>
+                    {COLUMNS.map(col => (
+                      <col key={col.key} style={{ width: colWidths[col.key] }} />
+                    ))}
+                  </colgroup>
                   <thead>
                     <tr>
                       {COLUMNS.map(col => (
-                        <th key={col.key} style={thStyle} onClick={() => handleSort(col.key)} title={col.title}>
+                        <th key={col.key} style={col.key === 'name' ? nameThStyle : thStyle} onClick={() => handleSort(col.key)} title={col.title}>
                           {col.label}{sortKey === col.key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : ''}
+                          <span
+                            onMouseDown={e => startResize(e, col.key)}
+                            onClick={e => e.stopPropagation()}
+                            style={{ position: 'absolute', top: 0, right: 0, width: 7, height: '100%', cursor: 'col-resize', userSelect: 'none', touchAction: 'none' }}
+                          />
                         </th>
                       ))}
                     </tr>
@@ -413,19 +484,14 @@ export default function TableTab({ model, onChange }) {
                             const rowColor = d[row.colorKey]?.border || d.textMuted;
                             return (
                               <tr key={`${row.key}:${row.id}`}>
-                                <td style={{ ...tdStyle, borderLeft: `3px solid ${rowColor}` }}>
-                                  <span style={{ fontSize: '10px', fontWeight: 600, color: rowColor, background: `${rowColor}18`, border: `1px solid ${rowColor}44`, borderRadius: 3, padding: '2px 7px', letterSpacing: '0.05em', textTransform: 'uppercase' }}>
-                                    {row.typeLabel}
-                                  </span>
-                                </td>
-                                <td style={{ ...tdStyle, fontWeight: t.fontWeight.medium }}>{row.name}</td>
+                                <td style={{ ...nameTdStyle, borderLeft: `3px solid ${rowColor}` }}>{row.name}</td>
                                 <td style={{ ...tdStyle, color: d.textMuted, fontFamily: t.fontMono, fontSize: t.fontSize.xs }}>
                                   {row.inputs.length > 0 ? row.inputs.join(', ') : '—'}
                                 </td>
                                 <td style={{ ...tdStyle, color: d.textMuted, fontFamily: t.fontMono, fontSize: t.fontSize.xs }}>
                                   {row.outputs.length > 0 ? row.outputs.join(', ') : '—'}
                                 </td>
-                                <td style={{ ...tdStyle, fontFamily: t.fontMono, fontSize: t.fontSize.xs, minWidth: 180 }}>
+                                <td style={formulaTdStyle(editingId === row.id)}>
                                   <FormulaCell
                                     row={row} model={model} onChange={onChange}
                                     isEditing={editingId === row.id}
