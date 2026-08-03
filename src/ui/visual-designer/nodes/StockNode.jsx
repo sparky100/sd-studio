@@ -35,7 +35,7 @@ export default function StockNode({ data, selected }) {
         boxShadow: selected ? `0 0 0 2px ${d.sdStock.border}, 0 0 12px ${d.sdStock.border}44` : 'none',
         transition: 'border-color 0.15s, box-shadow 0.15s',
       }}
-      title={data.initialEquation && data.initialEquation !== '0' ? `= ${data.initialEquation}` : undefined}
+      title={data.description || (data.initialEquation && data.initialEquation !== '0' ? `= ${data.initialEquation}` : undefined)}
     >
       <ReferenceModeBadge referenceMode={data.referenceMode} onSelect={data.onSelectReferenceMode} />
       <HiddenDepsBadge hiddenDeps={data.hiddenDeps} onFocus={data.onFocusHiddenDeps} />

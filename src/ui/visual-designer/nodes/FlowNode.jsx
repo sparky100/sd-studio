@@ -21,7 +21,7 @@ export default function FlowNode({ data, selected }) {
         boxShadow: selected ? `0 0 0 2px ${d.sdFlow.border}, 0 0 12px ${d.sdFlow.border}44` : 'none',
         transition: 'border-color 0.15s, box-shadow 0.15s',
       }}
-      title={data.equation && data.equation !== '0' ? `= ${data.equation}` : undefined}
+      title={data.description || (data.equation && data.equation !== '0' ? `= ${data.equation}` : undefined)}
     >
       <ReferenceModeBadge referenceMode={data.referenceMode} onSelect={data.onSelectReferenceMode} />
       <HiddenDepsBadge hiddenDeps={data.hiddenDeps} onFocus={data.onFocusHiddenDeps} />

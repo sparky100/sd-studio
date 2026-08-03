@@ -32,6 +32,7 @@ export default function VariableExplorer({
   onAutoLayout, onAutoLayoutAmountsFlows, onClearFocus, hasAutoLayout, hasFocus,
   collapsed, onCollapsedChange, isMobile, readOnly, filterIds, width = 220, onResizeStart,
   selectedId = null, selectedType = null,
+  onFocusOnCanvas,
 }) {
   const { C: d } = useTheme();
   const [search, setSearch] = useState('');
@@ -220,11 +221,17 @@ export default function VariableExplorer({
                       outline: isSelected ? `1px solid ${d.accent}66` : 'none',
                     }}
                   >
-                    <span style={{ flex: '1 1 55%', minWidth: 0, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</span>
-                    {val && (
-                      <span style={{ flex: '1 1 45%', minWidth: 0, fontSize: '10px', fontFamily: t.fontMono, color: d.textMuted, textAlign: 'right', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {val}
-                      </span>
+                    <span style={{ flex: 1, minWidth: 0, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</span>
+                    {onFocusOnCanvas && hoveredId === `${sec.kind}:${item.id}` && !isMobile && (
+                      <button
+                        onClick={e => { e.stopPropagation(); onFocusOnCanvas(item.id, sec.kind); }}
+                        title="Focus on canvas"
+                        aria-label={`Focus ${item.name} on canvas`}
+                        style={{
+                          flexShrink: 0, background: 'none', border: 'none', padding: 0, margin: 0,
+                          fontSize: t.fontSize.xs, color: d.accent, cursor: 'pointer', lineHeight: 1,
+                        }}
+                      >🔍</button>
                     )}
                     {onSelect && hoveredId === `${sec.kind}:${item.id}` && !isMobile && (
                       <span style={{ flexShrink: 0, fontSize: t.fontSize.xs, color: d.accent, marginLeft: 'auto', paddingLeft: t.space.xs }}>›</span>

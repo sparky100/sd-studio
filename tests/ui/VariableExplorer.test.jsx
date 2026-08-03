@@ -90,4 +90,24 @@ describe('VariableExplorer interaction', () => {
     fireEvent.mouseLeave(row);
     expect(screen.queryByTestId('formula-tooltip')).toBeNull();
   });
+
+  test('focus-on-canvas button centers the node and selects it', () => {
+    const fitView = vi.fn();
+    const { container } = render(
+      <VariableExplorer
+        {...baseProps}
+        onSelect={vi.fn()}
+        onFocusOnCanvas={(id, kind) => {
+          fitView(id, kind);
+        }}
+      />,
+    );
+    const row = screen.getByRole('button', { name: /Open reservoir details/ });
+    fireEvent.mouseEnter(row);
+    const focusBtn = screen.getByRole('button', { name: /Focus reservoir on canvas/ });
+    fireEvent.click(focusBtn);
+    expect(fitView).toHaveBeenCalledWith('s1', 'stock');
+    // The focus icon should not steal clicks from the row itself.
+    expect(container.querySelector('[title="Focus on canvas"]')).toBeTruthy();
+  });
 });

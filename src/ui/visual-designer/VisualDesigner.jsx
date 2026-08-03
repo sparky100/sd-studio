@@ -448,6 +448,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
 
   const loops    = useMemo(() => detectLoops(model), [model]);
   const allLoops = [...loops.reinforcing, ...loops.balancing];
+  const allVariables = useMemo(() => [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])], [model]);
+  const nameOf = useCallback(id => allVariables.find(v => v.id === id)?.name || id, [allVariables]);
   const archetypeHints = useMemo(() => detectArchetypeHints(model), [model]);
   const hovLoop  = allLoops.find(l => l.id === hoveredLoopId);
   const patternHighlightLoops = hoveredPatternLoopIds ? allLoops.filter(l => hoveredPatternLoopIds.includes(l.stableId)) : [];
@@ -1016,6 +1018,11 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           filterIds={focusedHiddenDepIds}
           selectedId={selectedId}
           selectedType={selectedType}
+          onFocusOnCanvas={readOnly ? null : ((id, kind) => {
+            setSelectedId(id);
+            setSelectedType({ stock: 'stock', flow: 'flow', auxiliary: 'auxiliary', constant: 'constant', tableFunction: 'tableFunction' }[kind]);
+            rfInstance?.fitView({ padding: 0.25, nodes: [{ id }], duration: 300 });
+          })}
         />
 
         {/* Floating node-add palette — hidden in read-only mode / on phones
@@ -1077,7 +1084,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             onSelectLoop={readOnly ? null : (stableId => { setSelectedId(stableId); setSelectedType('feedbackLoop'); })}
             selectedLoopId={selectedType === 'feedbackLoop' ? selectedId : null}
             collapsed={loopsPanelCollapsed} onCollapsedChange={setLoopsPanelCollapsed}
-            archetypeHints={archetypeHints} onHoverPattern={readOnly ? null : setHoveredPatternLoopIds}
+            archetypeHints={archetypeHints}
+            onHoverPattern={readOnly ? null : setHoveredPatternLoopIds}
+            nameOf={nameOf}
           />
           {!readOnly && (
             <SectorFilterPanel

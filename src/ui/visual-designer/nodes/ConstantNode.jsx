@@ -13,17 +13,18 @@ export default function ConstantNode({ data, selected }) {
       style={{
         position: 'relative',
         width: '76px', height: '76px', borderRadius: '50%',
-        // Already dashed by default (the constant-kind convention) — a ghost
-        // instance gets the corner badge below plus a dimmer fill to
-        // distinguish it, rather than a second dash style layered on top.
-        border: `2px dashed ${selected ? d.sdConstant.border : d.sdConstant.border + '60'}`,
-        background: d.sdConstant.fill,
-        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-        textAlign: 'center', padding: '4px', boxSizing: 'border-box',
-        boxShadow: selected ? `0 0 0 2px ${d.sdConstant.border}` : 'none',
-        opacity: data.isGhost ? 0.85 : 1,
-        transition: 'border-color 0.15s, box-shadow 0.15s',
-      }}
+      // Already dashed by default (the constant-kind convention) — a ghost
+      // instance gets the corner badge below plus a dimmer fill to
+      // distinguish it, rather than a second dash style layered on top.
+      border: `2px dashed ${selected ? d.sdConstant.border : d.sdConstant.border + '60'}`,
+      background: d.sdConstant.fill,
+      display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+      textAlign: 'center', padding: '4px', boxSizing: 'border-box',
+      boxShadow: selected ? `0 0 0 2px ${d.sdConstant.border}` : 'none',
+      opacity: data.isGhost ? 0.85 : 1,
+      transition: 'border-color 0.15s, box-shadow 0.15s',
+    }}
+    title={data.description || `= ${data.value ?? ''}`}
     >
       <ReferenceModeBadge referenceMode={data.referenceMode} onSelect={data.onSelectReferenceMode} />
       {data.isGhost && (

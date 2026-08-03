@@ -21,7 +21,7 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 // system-archetype candidates — hedged questions to check, never a
 // diagnosis. Collapsed by default (own local state, not lifted) since it's
 // secondary to the loop list itself.
-export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks, onToggleShowCausalLinks, onHoverLoop, onSelectLoop, selectedLoopId, collapsed, onCollapsedChange, archetypeHints = [], onHoverPattern }) {
+export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks, onToggleShowCausalLinks, onHoverLoop, onSelectLoop, selectedLoopId, collapsed, onCollapsedChange, archetypeHints = [], onHoverPattern, nameOf }) {
   const { C: d } = useTheme();
   const [patternsOpen, setPatternsOpen] = useState(false);
 
@@ -72,21 +72,29 @@ export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks,
         <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, margin: `${t.space.xs} 0`, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Loops</div>
       )}
       <div style={{ maxHeight: '30vh', overflowY: 'auto' }}>
-        {(showCausalLinks ? allLoops : []).map(loop => (
-          <div
-            key={loop.id}
-            onMouseEnter={() => onHoverLoop && onHoverLoop(loop.id)}
-            onMouseLeave={() => onHoverLoop && onHoverLoop(null)}
-            onClick={() => onSelectLoop && onSelectLoop(loop.stableId)}
-            style={{
-              padding: '3px 8px', borderRadius: t.radius.sm, cursor: onSelectLoop ? 'pointer' : 'default', marginBottom: '2px',
-              background: loop.type === 'R' ? d.success + '22' : d.warning + '22',
-              color: loop.type === 'R' ? d.success : d.warning,
-              border: `1px solid ${loop.type === 'R' ? d.success : d.warning}${selectedLoopId === loop.stableId ? 'ff' : '44'}`,
-              fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.xs,
-            }}
-          >{loop.label + (loop.type === 'R' ? ' (R)' : ' (B)')}</div>
-        ))}
+        {(showCausalLinks ? allLoops : []).map(loop => {
+          const path = nameOf
+            ? loop.nodeIds.map(nameOf).join(' → ')
+            : loop.nodeIds.join(' → ');
+          const label = `${loop.type === 'R' ? 'R' : 'B'}: ${path}`;
+          return (
+            <div
+              key={loop.id}
+              title={label}
+              onMouseEnter={() => onHoverLoop && onHoverLoop(loop.id)}
+              onMouseLeave={() => onHoverLoop && onHoverLoop(null)}
+              onClick={() => onSelectLoop && onSelectLoop(loop.stableId)}
+              style={{
+                padding: '3px 8px', borderRadius: t.radius.sm, cursor: onSelectLoop ? 'pointer' : 'default', marginBottom: '2px',
+                background: loop.type === 'R' ? d.success + '22' : d.warning + '22',
+                color: loop.type === 'R' ? d.success : d.warning,
+                border: `1px solid ${loop.type === 'R' ? d.success : d.warning}${selectedLoopId === loop.stableId ? 'ff' : '44'}`,
+                fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.xs,
+                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+              }}
+            >{label}</div>
+          );
+        })}
       </div>
 
       {showCausalLinks && archetypeHints.length > 0 && (

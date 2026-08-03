@@ -21,7 +21,7 @@ export default function AuxiliaryNode({ data, selected }) {
         opacity: data.isGhost ? 0.85 : 1,
         transition: 'border-color 0.15s, box-shadow 0.15s',
       }}
-      title={data.equation && data.equation !== '0' ? `= ${data.equation}` : undefined}
+      title={data.description || (data.equation && data.equation !== '0' ? `= ${data.equation}` : undefined)}
     >
       <ReferenceModeBadge referenceMode={data.referenceMode} onSelect={data.onSelectReferenceMode} />
       {data.isGhost && (
