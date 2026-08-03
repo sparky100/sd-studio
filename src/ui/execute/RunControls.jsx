@@ -12,7 +12,6 @@ export default function RunControls({
   isMobile,
   showSettings, onToggleSettings,
   showGoals, onToggleGoals,
-  showSeriesPanel, onToggleSeriesPanel,
   canSaveRun, onSaveRun, runSaved,
   resolvedSeed,
   hasBaseline, showBaseline, onShowBaselineChange,
@@ -59,17 +58,6 @@ export default function RunControls({
               </div>
             )}
           </div>
-          {/* Unlike Settings/Goals (occasional, setup-oriented), Series
-              controls what's actually plotted — a high-frequency action
-              while reading a chart, so it gets its own always-visible
-              button here too, same as desktop, rather than being buried
-              two taps deep in the "☰" menu alongside the setup toggles. */}
-          {onToggleSeriesPanel && (
-            <button
-              onClick={onToggleSeriesPanel}
-              style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: showSeriesPanel ? d.accent : 'none', color: showSeriesPanel ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs }}
-            >📊 Series</button>
-          )}
         </Fragment>
       ) : (
         <Fragment>
@@ -81,12 +69,6 @@ export default function RunControls({
             onClick={onToggleGoals}
             style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: showGoals ? d.accent : 'none', color: showGoals ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs }}
           >🎯 Goals</button>
-          {onToggleSeriesPanel && (
-            <button
-              onClick={onToggleSeriesPanel}
-              style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: showSeriesPanel ? d.accent : 'none', color: showSeriesPanel ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs }}
-            >📊 Series</button>
-          )}
         </Fragment>
       )}
       {/* Save prompt for slider runs — distinct from "Run & Save" above:

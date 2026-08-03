@@ -7,7 +7,7 @@ import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
 // The "Per variable" results view — one small chart per output series, laid
 // out in an auto-filling grid. Hovering any tile highlights the same time
 // point across every other tile (shared `syncId`). Variables hidden via the
-// Series panel (see ExecutePanel/SeriesSelectList) are filtered out here.
+// chart legend click-to-hide are filtered out here.
 export default function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys }) {
   const { C: d } = useTheme();
   const dateMode = isCalendarModeEnabled(model.experimentDefaults);
@@ -22,7 +22,7 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
   if (visible.length === 0) {
     return (
       <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>
-        No variables selected — use the Series panel above to choose which ones to display.
+        No variables selected — use Output Variables in Settings to choose which ones to display.
       </p>
     );
   }

@@ -8,7 +8,6 @@ import LiveParameterSliders from './LiveParameterSliders.jsx';
 import ResultsOverlayChart from './ResultsOverlayChart.jsx';
 import ResultsPerVariableGrid from './ResultsPerVariableGrid.jsx';
 import ResultsFlowReplay from './ResultsFlowReplay.jsx';
-import SeriesSelectList from '../shared/charts/SeriesSelectList.jsx';
 import { expandSeries, buildChartData, computeDefaultHiddenKeys } from './resultsSeries.js';
 import { createRun, createScenario } from '../../db/models.js';
 import { applyOverrides } from '../../engine/applyOverrides.js';
@@ -49,7 +48,6 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const [scrubIndex, setScrubIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [showSparklines, setShowSparklines] = useState(false);
-  const [showSeriesPanel, setShowSeriesPanel] = useState(false);
   const [hiddenKeys, setHiddenKeys] = useState(new Set());
 
   const displayResult = result || simulationResult;
@@ -160,9 +158,9 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
 
   // Reset scrub position and series-visibility when a new result arrives —
   // see computeDefaultHiddenKeys for why a fresh run doesn't start with
-  // every series visible. The rest are one click away via the existing
-  // "📊 Series" panel (SeriesSelectList), which always lists everything
-  // regardless of this.
+  // every series visible. The Output Variables block in RunSettingsPanel is
+  // now the single source of truth for what is recorded; the chart legend
+  // click-to-hide is still available as a temporary view filter.
   useEffect(() => {
     if (!displayResult) return;
     setScrubIndex(0);
@@ -196,14 +194,12 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const goalsEval = displayResult && model.goals ? evaluateGoals(model.goals, displayResult, model) : [];
 
   return (
-    <div style={{ padding: t.space.lg, fontFamily: t.fontFamily }}>
+    <div style={{ padding: t.space.lg, fontFamily: t.fontFamily, display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, boxSizing: 'border-box' }}>
       <RunControls
         status={status} onRun={() => handleRun()} onCancel={cancel} validationErrors={validationErrors}
         isMobile={isMobile}
         showSettings={showSettings} onToggleSettings={() => setShowSettings(s => !s)}
         showGoals={showGoals} onToggleGoals={() => setShowGoals(s => !s)}
-        showSeriesPanel={showSeriesPanel}
-        onToggleSeriesPanel={hasData ? () => setShowSeriesPanel(s => !s) : undefined}
         canSaveRun={isSliderRun.current && status === 'complete' && !!displayResult} onSaveRun={saveSliderRun}
         runSaved={runSaved}
         resolvedSeed={resolvedSeed}
@@ -247,7 +243,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
 
       {/* Results: chart / per-variable / table / diagram */}
       {showResults && (
-        <div style={{ maxWidth: view === 'Flow' ? '100%' : '900px', margin: '0 auto' }}>
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', width: '100%', maxWidth: view === 'Flow' ? '100%' : '900px', margin: '0 auto' }}>
           {/* result is this session's fresh run (useSimulation()'s local
               state, reset on remount); simulationResult is the parent's
               longer-lived copy, which survives switching away to another
@@ -261,9 +257,6 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
             <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginBottom: t.space.sm, fontStyle: 'italic' }}>
               Showing your last run this session — click ▶ Run &amp; Save above to run again with the current settings.
             </p>
-          )}
-          {showSeriesPanel && hasData && (view === 'Overlay' || view === 'Per variable' || view === 'Table') && (
-            <SeriesSelectList series={seriesList} hiddenKeys={hiddenKeys} onChange={setHiddenKeys} />
           )}
           {view === 'Flow' ? (
             <ResultsFlowReplay

@@ -10,15 +10,16 @@ export default function ResultsFlowReplay({ model, displayResult, scrubIndex, on
   const { C: d } = useTheme();
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', minHeight: '500px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, position: 'relative' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, border: `1px solid ${d.border}`, borderRadius: t.radius.md, position: 'relative' }}>
       <div style={{ flex: 1, minHeight: 0 }}>
         <VisualDesigner model={model} readOnly simulationResult={displayResult} scrubIndex={scrubIndex} showSparklines={showSparklines} />
       </div>
-      {/* Floating time badge */}
+      {/* Floating time badge — top-left so it doesn't cover the canvas's top-right
+          causal-links / loops overlay in read-only mode. */}
       {displayResult && (
         <div
           style={{
-            position: 'absolute', top: '12px', right: '12px', zIndex: 20,
+            position: 'absolute', top: '12px', left: '12px', right: 'auto', zIndex: 20,
             background: d.surfaceAlt, border: `1px solid ${d.accent}44`,
             borderRadius: t.radius.md, padding: '6px 14px',
             fontSize: '15px', fontWeight: 'bold', color: d.accent,

@@ -11,7 +11,6 @@ function renderControls(isMobile) {
       isMobile={isMobile}
       showSettings={false} onToggleSettings={() => {}}
       showGoals={false} onToggleGoals={() => {}}
-      showSeriesPanel={false} onToggleSeriesPanel={() => {}}
       canSaveRun={false} onSaveRun={() => {}} runSaved={null}
       resolvedSeed={null}
       hasBaseline={false} showBaseline={false} onShowBaselineChange={() => {}}
@@ -20,16 +19,15 @@ function renderControls(isMobile) {
   );
 }
 
-describe('RunControls — Series toggle prominence', () => {
-  test('desktop: 📊 Series is directly visible, no menu needed', () => {
+describe('RunControls — Settings/Goals toggle layout', () => {
+  test('desktop: Settings and Goals are directly visible', () => {
     renderControls(false);
-    expect(screen.getByRole('button', { name: /📊 Series/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /⚙ Settings/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /🎯 Goals/ })).toBeTruthy();
   });
 
-  test('mobile: 📊 Series is directly visible too, not buried in the ☰ menu', () => {
+  test('mobile: Settings/Goals are buried in the ☰ menu', () => {
     renderControls(true);
-    expect(screen.getByRole('button', { name: /📊 Series/ })).toBeTruthy();
-    // Settings/Goals stay menu-only — confirms only Series was pulled out.
     expect(screen.queryByRole('button', { name: /⚙ Settings/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /🎯 Goals/ })).toBeNull();
   });
