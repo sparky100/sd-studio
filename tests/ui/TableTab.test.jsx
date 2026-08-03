@@ -1,8 +1,18 @@
-import { describe, test, expect, vi, afterEach } from 'vitest';
+import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import TableTab from '../../src/ui/editors/TableTab.jsx';
 
 afterEach(cleanup);
+
+const originalMatchMedia = window.matchMedia;
+function setMobile(isMobile) {
+  window.matchMedia = query => ({
+    matches: isMobile && query.includes('640px'),
+    media: query,
+    addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
+  });
+}
+beforeEach(() => { window.matchMedia = originalMatchMedia; });
 
 function baseModel() {
   return {
@@ -287,5 +297,48 @@ describe('TableTab', () => {
   test('empty model shows an empty state instead of a table', () => {
     render(<TableTab model={{ stocks: [], flows: [], auxiliaries: [], constants: [] }} onChange={() => {}} />);
     expect(screen.getByText(/No variables yet/)).toBeTruthy();
+  });
+
+  describe('mobile card view', () => {
+    beforeEach(() => setMobile(true));
+
+    test('renders cards instead of a table', () => {
+      render(<TableTab model={baseModel()} onChange={() => {}} />);
+      expect(screen.queryByRole('table')).toBeNull();
+      // Each collapsed card is a button with an explicit aria-label.
+      expect(screen.getByRole('button', { name: 'Expand reservoir' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Expand outflow' })).toBeTruthy();
+    });
+
+    test('tapping a card expands it and reveals editable fields', () => {
+      render(<TableTab model={baseModel()} onChange={() => {}} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Expand rate' }));
+      expect(screen.getByLabelText(/Name/)).toBeTruthy();
+      expect(screen.getByLabelText(/Formula \/ Value/)).toBeTruthy();
+      expect(screen.getByLabelText(/Units/)).toBeTruthy();
+      expect(screen.getByLabelText(/Description/)).toBeTruthy();
+    });
+
+    test('editing a name in a card commits through onChange', () => {
+      const onChange = vi.fn();
+      render(<TableTab model={baseModel()} onChange={onChange} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Expand rate' }));
+      const nameInput = screen.getByLabelText(/Name/);
+      fireEvent.change(nameInput, { target: { value: 'growth_rate' } });
+      fireEvent.blur(nameInput);
+      expect(onChange).toHaveBeenCalledTimes(1);
+      const updated = onChange.mock.calls[0][0];
+      expect(updated.auxiliaries[0].name).toBe('growth_rate');
+    });
+
+    test('group headers collapse and expand the card list', () => {
+      render(<TableTab model={baseModel()} onChange={() => {}} />);
+      const amountHeader = screen.getByRole('button', { name: /Amount group/ });
+      expect(screen.getByRole('button', { name: 'Expand reservoir' })).toBeTruthy();
+      fireEvent.click(amountHeader);
+      expect(screen.queryByRole('button', { name: 'Expand reservoir' })).toBeNull();
+      fireEvent.click(amountHeader);
+      expect(screen.getByRole('button', { name: 'Expand reservoir' })).toBeTruthy();
+    });
   });
 });

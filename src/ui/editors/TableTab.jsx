@@ -278,6 +278,127 @@ function FormulaCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit,
   );
 }
 
+// A single collapsible card for the mobile view. Header shows type, name,
+// and formula/value at a glance; expanding reveals editable fields plus the
+// static inputs/outputs/evidence metadata.
+function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEditingId, onMove }) {
+  const { C: d } = useTheme();
+  const color = d[row.colorKey]?.border || d.textMuted;
+  const isEditing = editingId === row.id;
+
+  function updateField(patch) {
+    onChange(updateVariableField(model, row.key, row.id, patch));
+  }
+
+  const header = (
+    <button
+      onClick={onToggle}
+      aria-label={expanded ? `Collapse ${row.name}` : `Expand ${row.name}`}
+      aria-expanded={expanded}
+      style={{
+        width: '100%', display: 'flex', alignItems: 'center', gap: t.space.sm,
+        padding: `${t.space.md} ${t.space.lg}`, background: d.surface,
+        border: 'none', borderBottom: expanded ? `1px solid ${d.border}` : 'none',
+        cursor: 'pointer', textAlign: 'left',
+      }}
+    >
+      <span style={{
+        flexShrink: 0, fontSize: '10px', fontWeight: t.fontWeight.bold,
+        color, background: `${color}18`, border: `1px solid ${color}44`,
+        borderRadius: t.radius.sm, padding: '2px 7px', letterSpacing: '0.05em', textTransform: 'uppercase',
+      }}>{row.typeLabel}</span>
+      <span style={{ flex: 1, minWidth: 0, fontWeight: t.fontWeight.semibold, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.name}</span>
+      <span style={{ flexShrink: 1, maxWidth: '40%', color: d.textMuted, fontFamily: t.fontMono, fontSize: t.fontSize.xs, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        {row.formulaText || '—'}
+      </span>
+      <span style={{ flexShrink: 0, fontSize: '10px', color: d.textMuted, width: 14, textAlign: 'center' }}>{expanded ? '▾' : '▸'}</span>
+    </button>
+  );
+
+  if (!expanded) return header;
+
+  const hasUnits = row.key === 'stocks' || row.key === 'flows' || row.key === 'auxiliaries' || row.key === 'constants';
+  const hasDescription = row.key !== 'constants' || true; // constants have descriptions too
+
+  return (
+    <div style={{ background: d.surface, borderBottom: `1px solid ${d.border}` }}>
+      {header}
+      <div style={{ padding: `${t.space.md} ${t.space.lg} ${t.space.lg}` }}>
+        <MobileField label="Name">
+          <input
+            type="text" value={row.name} aria-label="Name"
+            onChange={e => updateField({ name: e.target.value })}
+            style={{ width: '100%', boxSizing: 'border-box', padding: '6px 8px', border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm, outline: 'none' }}
+          />
+        </MobileField>
+
+        <MobileField label={row.key === 'constants' ? 'Value' : 'Formula / Value'}>
+          <div aria-label={row.key === 'constants' ? 'Value' : 'Formula / Value'}>
+            <FormulaCell
+              row={row} model={model} onChange={onChange}
+              isEditing={isEditing}
+              onStartEdit={() => setEditingId(row.id)}
+              onStopEdit={() => setEditingId(null)}
+              onMove={onMove}
+            />
+          </div>
+        </MobileField>
+
+        {hasUnits && (
+          <MobileField label="Units">
+            <input
+              type="text" value={model[row.key]?.find(i => i.id === row.id)?.units || ''} aria-label="Units"
+              onChange={e => updateField({ units: e.target.value })}
+              style={{ width: '100%', boxSizing: 'border-box', padding: '6px 8px', border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm, outline: 'none' }}
+            />
+          </MobileField>
+        )}
+
+        {hasDescription && (
+          <MobileField label="Description">
+            <textarea
+              value={model[row.key]?.find(i => i.id === row.id)?.description || ''} aria-label="Description"
+              onChange={e => updateField({ description: e.target.value })}
+              rows={3}
+              style={{ width: '100%', boxSizing: 'border-box', padding: '6px 8px', border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm, outline: 'none', resize: 'vertical' }}
+            />
+          </MobileField>
+        )}
+
+        <MobileField label="Inputs">
+          {row.inputs.length > 0 ? (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.xs }}>
+              {row.inputs.map(name => <span key={name} style={{ fontSize: t.fontSize.xs, color: d.textMuted, fontFamily: t.fontMono, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '2px 6px' }}>{name}</span>)}
+            </div>
+          ) : <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>—</span>}
+        </MobileField>
+
+        <MobileField label="Outputs">
+          {row.outputs.length > 0 ? (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.xs }}>
+              {row.outputs.map(name => <span key={name} style={{ fontSize: t.fontSize.xs, color: d.textMuted, fontFamily: t.fontMono, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '2px 6px' }}>{name}</span>)}
+            </div>
+          ) : <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>—</span>}
+        </MobileField>
+
+        <MobileField label="Documented">
+          <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, color: statusColor(d, row.status) }}>{STATUS_LABELS[row.status]}</span>
+        </MobileField>
+      </div>
+    </div>
+  );
+}
+
+function MobileField({ label, children }) {
+  const { C: d } = useTheme();
+  return (
+    <div style={{ marginBottom: t.space.md }}>
+      <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, marginBottom: t.space.xs, textTransform: 'uppercase', letterSpacing: '0.06em' }}>{label}</div>
+      {children}
+    </div>
+  );
+}
+
 // Spreadsheet-style variable list — every stock/flow/auxiliary/constant,
 // grouped into collapsible sections by Type, with the Formula/Value cell
 // editable inline exactly like Define. This is Design's new default
@@ -294,6 +415,7 @@ export default function TableTab({ model, onChange }) {
   const [sortDir, setSortDir] = useState('asc');
   const [collapsed, setCollapsed] = useState(() => new Set());
   const [editingId, setEditingId] = useState(null);
+  const [expandedId, setExpandedId] = useState(null);
   const [colWidths, setColWidths] = useState(() => getDefaultWidths(isMobile));
   const [hoverCol, setHoverCol] = useState(null); // column whose resize grip is hovered
   const [draggingCol, setDraggingCol] = useState(null); // column currently being resized
@@ -472,16 +594,51 @@ export default function TableTab({ model, onChange }) {
             >Expand all</button>
           </div>
 
-          {isMobile && (
-            <div style={{ padding: `0 ${t.space.md} ${t.space.xs}`, fontSize: t.fontSize.xs, color: d.textMuted, flexShrink: 0 }}>
-              ↔ Swipe the table below to scroll left/right.
-            </div>
-          )}
-
           <div style={{ padding: `0 ${t.space.md} ${t.space.md}`, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
             {rows.length === 0 ? (
               <div style={{ background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.lg, padding: '40px 24px', textAlign: 'center', color: d.textMuted, fontSize: '13px' }}>
                 No variables yet — add some in Define or Draw.
+              </div>
+            ) : isMobile ? (
+              <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch' }}>
+                {groups.length === 0 && (
+                  <div style={{ padding: t.space.lg, textAlign: 'center', color: d.textMuted, fontSize: t.fontSize.sm }}>Nothing matches these filters.</div>
+                )}
+                {groups.map(group => {
+                  const color = d[KIND_CONFIG.find(cfg => cfg.key === group.key).colorKey]?.border || d.textMuted;
+                  const isCollapsed = collapsed.has(group.key);
+                  return (
+                    <div key={group.key} style={{ marginBottom: t.space.md, border: `1px solid ${d.border}`, borderRadius: t.radius.md, overflow: 'hidden', background: d.surface }}>
+                      <button
+                        onClick={() => toggleGroup(group.key)}
+                        aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} ${TYPE_LABEL[group.key]} group`}
+                        aria-expanded={!isCollapsed}
+                        style={{
+                          width: '100%', display: 'flex', alignItems: 'center', gap: t.space.sm,
+                          padding: `${t.space.sm} ${t.space.md}`, background: d.surfaceAlt,
+                          border: 'none', borderBottom: isCollapsed ? 'none' : `1px solid ${d.border}`,
+                          cursor: 'pointer', textAlign: 'left',
+                        }}
+                      >
+                        <span style={{ fontSize: '11px', color: d.textMuted, width: 10, display: 'inline-block' }}>{isCollapsed ? '▸' : '▾'}</span>
+                        <span style={{ fontSize: '10px', fontWeight: 600, color, background: `${color}18`, border: `1px solid ${color}44`, borderRadius: 3, padding: '2px 7px', letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+                          {TYPE_LABEL[group.key]}
+                        </span>
+                        <span style={{ fontSize: '11px', color: d.textMuted, flex: 1 }}>{group.rows.length} item{group.rows.length !== 1 ? 's' : ''}</span>
+                      </button>
+                      {!isCollapsed && group.rows.map(row => (
+                        <MobileCard
+                          key={`${row.key}:${row.id}`}
+                          row={row} model={model} onChange={onChange}
+                          expanded={expandedId === row.id}
+                          onToggle={() => setExpandedId(expandedId === row.id ? null : row.id)}
+                          editingId={editingId} setEditingId={setEditingId}
+                          onMove={moveEdit}
+                        />
+                      ))}
+                    </div>
+                  );
+                })}
               </div>
             ) : (
               <div style={{ flex: 1, minHeight: 0, overflow: 'auto', overflowX: 'auto', overflowY: 'auto', WebkitOverflowScrolling: 'touch', border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
@@ -502,21 +659,19 @@ export default function TableTab({ model, onChange }) {
                         >
                           <div style={{ position: 'relative', height: '100%' }}>
                             {col.label}{sortKey === col.key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : ''}
-                            {!isMobile && (
-                              <span
-                                onPointerDown={e => startResize(e, col.key)}
-                                onClick={e => e.stopPropagation()}
-                                onPointerEnter={() => setHoverCol(col.key)}
-                                onPointerLeave={() => setHoverCol(h => (h === col.key ? null : h))}
-                                style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: 16, cursor: 'col-resize', userSelect: 'none', touchAction: 'none' }}
-                              >
-                                <span style={{
-                                  position: 'absolute', top: 6, bottom: 6, left: '50%', width: 2, marginLeft: -1, borderRadius: 1,
-                                  background: draggingCol === col.key ? d.accent : (hoverCol === col.key ? d.textMuted : d.border),
-                                  transition: 'background 120ms ease',
-                                }} />
-                              </span>
-                            )}
+                            <span
+                              onPointerDown={e => startResize(e, col.key)}
+                              onClick={e => e.stopPropagation()}
+                              onPointerEnter={() => setHoverCol(col.key)}
+                              onPointerLeave={() => setHoverCol(h => (h === col.key ? null : h))}
+                              style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: 16, cursor: 'col-resize', userSelect: 'none', touchAction: 'none' }}
+                            >
+                              <span style={{
+                                position: 'absolute', top: 6, bottom: 6, left: '50%', width: 2, marginLeft: -1, borderRadius: 1,
+                                background: draggingCol === col.key ? d.accent : (hoverCol === col.key ? d.textMuted : d.border),
+                                transition: 'background 120ms ease',
+                              }} />
+                            </span>
                           </div>
                         </th>
                       ))}
