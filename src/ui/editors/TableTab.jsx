@@ -136,26 +136,84 @@ const COLUMNS = [
 // The Formula/Value cell — plain text until clicked, then swaps in the
 // exact same editing surface Define uses for that field: EquationEditor
 // (with its live parse validation, autocomplete, insert menus) for
-// stocks/flows/auxiliaries, a plain number input for constants. Every
-// keystroke commits straight through updateVariableField, same as
-// FormsEditor's handleUpdate — there's no separate "save" step, matching
-// how Define itself behaves (no revert-on-Escape, because there's nothing
-// staged to revert).
-function FormulaCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit }) {
+// stocks/flows/auxiliaries, a plain number input for constants.
+//
+// Editing is staged, Excel-style — nothing touches the model until it's
+// committed, so a partially-typed formula can't rewrite causal links or
+// spray validator warnings on every keystroke. The "=" prefix is Formula
+// Mode, a visual cue that the cell is staged (and a signal for the table's
+// autocomplete that the text is being edited); it's stripped again on commit.
+//   Enter      commit and close
+//   Tab        commit and move to the next editable cell
+//   Shift+Tab  commit and move to the previous editable cell
+//   Escape     discard the staged text and close
+//   F2         (from a focused cell) start editing
+// Clicking away behaves like Escape — the draft is discarded, never applied.
+// Constants stay live-committing (there's no formula to stage), but inherit
+// the same Tab-move / Escape-close behaviour.
+function FormulaCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit, onMove }) {
   const { C: d } = useTheme();
   const wrapRef = useRef(null);
+  const [staged, setStaged] = useState('');
+  const field = row.key === 'stocks' ? 'initialEquation' : 'equation';
+
+  // The document-level listeners below are registered once per edit session;
+  // refs keep them calling the latest staged/model/row values.
+  const stopRef = useRef(onStopEdit);
+  stopRef.current = onStopEdit;
+  const moveRef = useRef(onMove);
+  moveRef.current = onMove;
+  const commitRef = useRef(() => {});
+  commitRef.current = () => {
+    const text = (staged || '').replace(/^=/, '');
+    if (text !== row.formulaText) {
+      onChange(updateVariableField(model, row.key, row.id, { [field]: text }));
+    }
+    stopRef.current();
+  };
+  const commitAndMoveRef = useRef(() => {});
+  commitAndMoveRef.current = (dir) => {
+    const text = (staged || '').replace(/^=/, '');
+    if (text !== row.formulaText) {
+      onChange(updateVariableField(model, row.key, row.id, { [field]: text }));
+    }
+    moveRef.current(dir);
+  };
+
+  // Entering edit mode restarts the session from the committed value — the
+  // "=" prefix marks it as Formula Mode. (A stop→start cycle on the same row
+  // must not resurrect a stale draft from the previous session.)
+  useEffect(() => {
+    if (isEditing) setStaged('=' + row.formulaText);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEditing]);
 
   useEffect(() => {
     if (!isEditing) return;
-    function onDocClick(e) { if (wrapRef.current && !wrapRef.current.contains(e.target)) onStopEdit(); }
-    function onKeyDown(e) { if (e.key === 'Escape') onStopEdit(); }
+    function onDocClick(e) {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) stopRef.current();
+    }
+    function onDocKeyDown(e) {
+      if (e.key === 'Escape') {
+        stopRef.current();
+      } else if (e.key === 'Tab') {
+        e.preventDefault();
+        e.stopPropagation();
+        commitAndMoveRef.current(e.shiftKey ? -1 : 1);
+      } else if (e.key === 'Enter' && row.key !== 'constants') {
+        e.preventDefault();
+        e.stopPropagation();
+        commitRef.current();
+      }
+    }
     document.addEventListener('mousedown', onDocClick);
-    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onDocKeyDown);
     return () => {
       document.removeEventListener('mousedown', onDocClick);
-      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keydown', onDocKeyDown);
     };
-  }, [isEditing, onStopEdit]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEditing]);
 
   if (!row.editable) {
     return <span title="Edit per-element values in Define" style={{ color: d.textMuted }}>{row.formulaText || '—'}</span>;
@@ -164,8 +222,11 @@ function FormulaCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit 
   if (!isEditing) {
     return (
       <span
-        onClick={onStartEdit} title="Click to edit"
-        style={{ cursor: 'text', display: 'block', color: row.formulaText ? d.text : d.textMuted }}
+        tabIndex={0}
+        onClick={onStartEdit}
+        onKeyDown={e => { if (e.key === 'F2') { e.preventDefault(); onStartEdit(); } }}
+        title="Click to edit"
+        style={{ cursor: 'text', display: 'block', color: row.formulaText ? d.text : d.textMuted, outline: 'none' }}
       >
         {row.formulaText || '—'}
       </span>
@@ -183,15 +244,15 @@ function FormulaCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit 
     );
   }
 
-  const field = row.key === 'stocks' ? 'initialEquation' : 'equation';
   const context = row.key === 'stocks' ? 'stock-initial' : row.key === 'flows' ? 'flow' : 'auxiliary';
   return (
     <div ref={wrapRef} style={{ minWidth: 280 }}>
       <EquationEditor
-        value={row.formulaText}
-        onChange={v => onChange(updateVariableField(model, row.key, row.id, { [field]: v }))}
+        value={staged}
+        onChange={setStaged}
         variableNames={getVariableNames(model, context, row.key === 'auxiliaries' ? row.id : null)}
         placeholder="Enter equation…"
+        autoFocus
       />
     </div>
   );
@@ -258,26 +319,36 @@ export default function TableTab({ model, onChange }) {
     });
   }
 
+  // Tab / Shift+Tab navigation: move the edit session to the next (previous)
+  // editable row, wrapping around the list spreadsheet-style. Non-editable
+  // rows (subscripted constants, which can't be edited inline) are skipped.
+  function moveEdit(dir) {
+    const editable = rows.filter(r => r.editable);
+    if (editable.length === 0) { setEditingId(null); return; }
+    const idx = editable.findIndex(r => r.id === editingId);
+    const next = editable[(idx + dir + editable.length) % editable.length];
+    setEditingId(next ? next.id : null);
+  }
+
   const thStyle = {
     textAlign: 'left', padding: '8px 10px', borderBottom: `1px solid ${d.border}`,
-    position: 'sticky', top: 0, background: d.surfaceAlt, color: d.text, fontWeight: t.fontWeight.semibold,
+    position: 'sticky', top: 0, zIndex: 2, background: d.surfaceAlt, color: d.text, fontWeight: t.fontWeight.semibold,
     fontSize: t.fontSize.xs, cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap',
   };
-  const tdStyle = { padding: '7px 10px', borderBottom: `1px solid ${d.border}22`, color: d.text, fontSize: t.fontSize.sm, verticalAlign: 'top' };
+  const tdStyle = { padding: '7px 10px', borderBottom: `1px solid ${d.border}22`, color: d.text, fontSize: t.fontSize.sm, verticalAlign: 'top', whiteSpace: 'nowrap' };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', background: d.bg }}>
-      <div style={{ flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' }}>
-        <div style={{ width: '100%', maxWidth: '1100px', display: 'flex', flexDirection: 'column' }}>
-          <div style={{ padding: t.space.md, borderBottom: `1px solid ${d.border}22` }}>
+      <div style={{ width: '100%', maxWidth: '1100px', margin: '0 auto', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+          <div style={{ padding: t.space.md, borderBottom: `1px solid ${d.border}22`, flexShrink: 0 }}>
             <div style={{ fontSize: '18px', fontWeight: 700, color: d.text }}>Table</div>
             <div style={{ fontSize: '12px', color: d.textMuted, marginTop: '2px' }}>{sorted.length} of {rows.length} variable{rows.length !== 1 ? 's' : ''}</div>
             <p style={{ margin: `${t.space.xs} 0 0`, fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.5, maxWidth: '640px' }}>
-              Every Amount, Flow, Calculation, and Constant, grouped by type. Click a Formula/Value cell to edit it — the same change as editing it in Define.
+              Every Amount, Flow, Calculation, and Constant, grouped by type. Click a Formula/Value cell to edit it — Enter commits, Escape cancels, Tab moves to the next cell.
             </p>
           </div>
 
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', padding: t.space.sm, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', padding: t.space.sm, flexWrap: 'wrap', flexShrink: 0 }}>
             <input
               type="text" value={nameFilter}
               onChange={e => setNameFilter(e.target.value)}
@@ -301,14 +372,14 @@ export default function TableTab({ model, onChange }) {
             >Expand all</button>
           </div>
 
-          <div style={{ padding: `0 ${t.space.md} ${t.space.md}` }}>
+          <div style={{ padding: `0 ${t.space.md} ${t.space.md}`, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
             {rows.length === 0 ? (
               <div style={{ background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.lg, padding: '40px 24px', textAlign: 'center', color: d.textMuted, fontSize: '13px' }}>
                 No variables yet — add some in Define or Draw.
               </div>
             ) : (
-              <div style={{ overflow: 'auto', border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
-                <table style={{ borderCollapse: 'collapse', width: '100%' }}>
+              <div style={{ flex: 1, minHeight: 0, overflow: 'auto', border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
+                <table style={{ borderCollapse: 'collapse', minWidth: '100%' }}>
                   <thead>
                     <tr>
                       {COLUMNS.map(col => (
@@ -360,6 +431,7 @@ export default function TableTab({ model, onChange }) {
                                     isEditing={editingId === row.id}
                                     onStartEdit={() => setEditingId(row.id)}
                                     onStopEdit={() => setEditingId(null)}
+                                    onMove={moveEdit}
                                   />
                                 </td>
                                 <td style={tdStyle}>
@@ -376,7 +448,6 @@ export default function TableTab({ model, onChange }) {
               </div>
             )}
           </div>
-        </div>
       </div>
     </div>
   );

@@ -137,12 +137,16 @@ describe('TableTab', () => {
     expect(rowFor('kappa')).toBeTruthy();
   });
 
-  test('clicking a Flow/Calculation Formula/Value cell opens the same EquationEditor Define uses, and every keystroke commits live', () => {
+  test('a Flow/Calculation formula cell is staged: typing does not commit until Enter', () => {
     const onChange = vi.fn();
     render(<TableTab model={baseModel()} onChange={onChange} />);
     fireEvent.click(within(rowFor('rate')).getByText('0.1'));
     const input = screen.getByPlaceholderText('Enter equation…');
-    fireEvent.change(input, { target: { value: 'kappa * 2' } });
+    expect(input.value).toBe('=0.1'); // "=" prefix marks Formula Mode
+    fireEvent.change(input, { target: { value: '=kappa * 2' } });
+    expect(onChange).not.toHaveBeenCalled(); // staged — nothing committed yet
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(screen.queryByPlaceholderText('Enter equation…')).toBeNull(); // closed after commit
     expect(onChange).toHaveBeenCalledTimes(1);
     const updated = onChange.mock.calls[0][0];
     expect(updated.auxiliaries[0].equation).toBe('kappa * 2');
@@ -150,17 +154,40 @@ describe('TableTab', () => {
     expect(updated.causalLinks).toContainEqual(expect.objectContaining({ fromId: 'c1', toId: 'a1' }));
   });
 
-  test('clicking away closes the editor without altering what was already committed live', () => {
+  test('Escape discards the staged edit without committing', () => {
     const onChange = vi.fn();
-    const { rerender } = render(<TableTab model={baseModel()} onChange={onChange} />);
+    render(<TableTab model={baseModel()} onChange={onChange} />);
     fireEvent.click(within(rowFor('rate')).getByText('0.1'));
     const input = screen.getByPlaceholderText('Enter equation…');
-    fireEvent.change(input, { target: { value: 'kappa' } });
-    const updatedModel = onChange.mock.calls[0][0];
-    rerender(<TableTab model={updatedModel} onChange={onChange} />);
+    fireEvent.change(input, { target: { value: '=kappa' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByPlaceholderText('Enter equation…')).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test('clicking away discards the staged edit without committing', () => {
+    const onChange = vi.fn();
+    render(<TableTab model={baseModel()} onChange={onChange} />);
+    fireEvent.click(within(rowFor('rate')).getByText('0.1'));
+    const input = screen.getByPlaceholderText('Enter equation…');
+    fireEvent.change(input, { target: { value: '=kappa' } });
     fireEvent.mouseDown(document.body);
     expect(screen.queryByPlaceholderText('Enter equation…')).toBeNull();
-    expect(within(rowFor('rate')).getAllByRole('cell')[4].textContent).toBe('kappa');
+    expect(onChange).not.toHaveBeenCalled();
+    expect(within(rowFor('rate')).getAllByRole('cell')[4].textContent).toBe('0.1');
+  });
+
+  test('Tab commits the staged edit and moves to the next editable cell', () => {
+    const onChange = vi.fn();
+    render(<TableTab model={baseModel()} onChange={onChange} />);
+    fireEvent.click(within(rowFor('rate')).getByText('0.1'));
+    const input = screen.getByPlaceholderText('Enter equation…');
+    fireEvent.change(input, { target: { value: '=0.2' } });
+    fireEvent.keyDown(input, { key: 'Tab' });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0][0].auxiliaries[0].equation).toBe('0.2');
+    // The next editable row after rate (auxiliary) is kappa (constant).
+    expect(within(rowFor('kappa')).getByRole('spinbutton')).toBeTruthy();
   });
 
   test('a constant\'s Formula/Value cell is a live-committing number input, same as Define', () => {

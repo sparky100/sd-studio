@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { parseEquation, FUNCTION_CATALOG, FUNCTION_CATEGORY_LABELS, OPERATOR_CATALOG, BARE_IDENT_RE } from '../../engine/equations.js';
 import t from './tokens.js';
 import { useTheme } from './ThemeContext.jsx';
+import { classifyFormulaSpans, formulaSpanColor } from './formulaHighlight.js';
 
 // Extract the partial identifier word at/just-before `pos` in `str`.
 function getPrefix(str, pos) {
@@ -165,7 +166,7 @@ function FunctionPickerMenu({ onPick }) {
   );
 }
 
-export default function EquationEditor({ value, onChange, variableNames = new Set(), label, placeholder = 'Enter equation…', disabled = false }) {
+export default function EquationEditor({ value, onChange, variableNames = new Set(), label, placeholder = 'Enter equation…', autoFocus = false, disabled = false }) {
   const { C: d } = useTheme();
   const [parseState, setParseState] = useState(null); // null | 'ok' | 'error'
   const [parseError, setParseError] = useState('');
@@ -174,10 +175,38 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
   const inputRef = useRef(null);
   const cursorRef = useRef(null); // last known caret position, for insertion after a picker click steals focus
   const suggestRef = useRef(null); // suggestion dropdown, for click-outside
+  const highlightRef = useRef(null); // syntax-highlight overlay, kept scroll-synced with the input
+
+  // Place the caret at the end on mount when the editor is opened from a cell
+  // (the table's inline editor passes autoFocus so Excel's F2 "caret at end"
+  // behaviour holds; Define never sets it).
+  useEffect(() => {
+    if (!autoFocus) return;
+    const el = inputRef.current;
+    if (!el) return;
+    el.focus();
+    const len = (value || '').length;
+    el.setSelectionRange(len, len);
+    requestAnimationFrame(() => syncHighlightScroll(el));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoFocus]);
+
+  // Keeps the token-colored overlay horizontally in step with the input's own
+  // scrolling (a formula being typed longer than the current column width is
+  // the one place the two can drift apart).
+  function syncHighlightScroll(el) {
+    if (highlightRef.current && el) highlightRef.current.scrollLeft = el.scrollLeft;
+  }
+  function handleScroll(e) {
+    syncHighlightScroll(e.target);
+  }
 
   const validate = useCallback((v) => {
     if (!v || v.trim() === '') { setParseState(null); setParseError(''); return; }
-    const result = parseEquation(v, variableNames);
+    // A leading "=" is Formula Mode (the table's staged editor prefixes the
+    // cell text with it) — it's presentation, not part of the equation, so
+    // strip it before parsing. Equations can't legitimately start with "=".
+    const result = parseEquation(v.replace(/^=/, ''), variableNames);
     if (result.ok) { setParseState('ok'); setParseError(''); }
     else { setParseState('error'); setParseError(result.error); }
   }, [variableNames]);
@@ -275,19 +304,23 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
     cursorRef.current = cursorPos;
     setSuggestState(buildSuggestions(v, cursorPos));
     onChange(v);
+    requestAnimationFrame(() => syncHighlightScroll(e.target));
   }
 
   function handleKeyUp(e) {
     cursorRef.current = e.target.selectionStart;
+    syncHighlightScroll(e.target);
   }
 
   function handleSelect(e) {
     cursorRef.current = e.target.selectionStart;
+    syncHighlightScroll(e.target);
   }
 
   function handleClick(e) {
     cursorRef.current = e.target.selectionStart;
     setSuggestState(buildSuggestions(value || '', e.target.selectionStart));
+    syncHighlightScroll(e.target);
   }
 
   function handleKeyDown(e) {
@@ -304,7 +337,11 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
       const prev = (selectedIndex - 1 + itemCount) % itemCount;
       setSuggestState({ items, prefix, selectedIndex: prev });
     } else if (e.key === 'Enter' || e.key === 'Tab') {
+      // A suggestion is being accepted — swallow the key entirely so an
+      // enclosing inline editor (the table's formula cell) doesn't also treat
+      // it as "commit the cell" / "move to the next cell".
       e.preventDefault();
+      e.stopPropagation();
       let idx = -1;
       for (const item of items) {
         if (item.type !== 'header') idx++;
@@ -315,13 +352,17 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
         }
       }
     } else if (e.key === 'Escape') {
+      // First Escape closes just the dropdown, not the whole editor — again
+      // stopped so an enclosing inline editor keeps its own Escape-to-revert.
       e.preventDefault();
+      e.stopPropagation();
       setSuggestState(null);
     }
   }
 
   function handleFocus() {
     setSuggestState(buildSuggestions(value || '', cursorRef.current));
+    syncHighlightScroll(inputRef.current);
   }
 
   const inputEvents = disabled ? {} : {
@@ -331,16 +372,39 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
     onClick: handleClick,
     onKeyDown: handleKeyDown,
     onFocus: handleFocus,
+    onScroll: handleScroll,
   };
 
   const forEquation = name => BARE_IDENT_RE.test(name) ? name : `"${name}"`;
 
+  // Classified, theme-colored spans rendered under the (now transparent-text)
+  // input. The input keeps its own text purely for caret/metrics fidelity;
+  // the overlay supplies the visible color.
+  const hlSpans = disabled ? null : classifyFormulaSpans(value || '', variableNames);
+
   return React.createElement('div', { style: { marginBottom: t.space.sm } },
     label && React.createElement('label', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs, color: d.textMuted } }, label),
     React.createElement('div', { style: { position: 'relative' } },
+      React.createElement('div', {
+        ref: highlightRef,
+        'aria-hidden': 'true',
+        style: {
+          position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+          overflow: 'hidden', pointerEvents: 'none',
+          padding: '7px 32px 7px 10px',
+          border: '1px solid transparent',
+          borderRadius: t.radius.md,
+          background: d.inputBg,
+          fontFamily: t.fontMono, fontSize: t.fontSize.base,
+          whiteSpace: 'pre',
+          color: d.text,
+          boxSizing: 'border-box',
+        },
+      }, hlSpans && hlSpans.map((s, i) => React.createElement('span', { key: i, style: { color: formulaSpanColor(d, s.type) } }, s.text))),
       React.createElement('input', {
         ref: inputRef,
         type: 'text', value: value || '', disabled,
+        autoFocus,
         placeholder,
         style: {
           width: '100%', boxSizing: 'border-box',
@@ -349,8 +413,9 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
           borderRadius: t.radius.md,
           fontSize: t.fontSize.base,
           fontFamily: t.fontMono,
-          background: disabled ? d.surfaceAlt : d.inputBg,
-          color: d.text,
+          background: disabled ? d.surfaceAlt : 'transparent',
+          color: disabled ? d.text : 'transparent',
+          caretColor: d.text,
           outline: 'none',
         },
         ...inputEvents,
