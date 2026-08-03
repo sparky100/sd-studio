@@ -27,7 +27,7 @@ function itemValue(item, kind, scrubValues) {
 // values, so listing them again would just duplicate the canvas.
 const READONLY_SECTIONS = SECTIONS.filter(sec => sec.kind === 'auxiliary' || sec.kind === 'constant');
 
-export default function VariableExplorer({ model, visibleTypes, onToggleType, onSelect, onAdd, onDragStart, scrubValues, onAutoLayout, onAutoLayoutAmountsFlows, onClearFocus, hasAutoLayout, hasFocus, collapsed, onCollapsedChange, isMobile, readOnly, filterIds }) {
+export default function VariableExplorer({ model, visibleTypes, onToggleType, onSelect, onAdd, onDragStart, scrubValues, onAutoLayout, onAutoLayoutAmountsFlows, onClearFocus, hasAutoLayout, hasFocus, collapsed, onCollapsedChange, isMobile, readOnly, filterIds, width = 220, onResizeStart }) {
   const { C: d } = useTheme();
   const [search, setSearch] = useState('');
   // Amounts/Flows (stocks/flows) are the model backbone and start expanded;
@@ -71,18 +71,32 @@ export default function VariableExplorer({ model, visibleTypes, onToggleType, on
   return (
     <div
       style={{
-        // width: min(...) keeps this from ever exceeding ~4/5 of a
-        // phone-width canvas — on desktop 220px is always the smaller side
-        // of the min(), so it's a no-op there. maxHeight only tightens to a
-        // viewport-relative cap on phones (mirrors InspectorPanel's mobile
-        // bottom-sheet cap below) — leaving it at calc(100% - 24px) on
-        // desktop/tablet so a long variable list keeps its current room.
-        position: 'absolute', left: '12px', top: '12px', zIndex: 10, width: 'min(220px, 78vw)',
+        // Desktop/tablet: the width is a lifted prop (VisualDesigner's
+        // explorerWidth, drag-adjustable via the right-edge handle below and
+        // persisted across sessions) so the node palette can track the
+        // panel's edge. On phones it falls back to min(...) — keeps this
+        // from ever exceeding ~4/5 of a phone-width canvas — and the resize
+        // handle is omitted. maxHeight only tightens to a viewport-relative
+        // cap on phones (mirrors InspectorPanel's mobile bottom-sheet cap
+        // below) — leaving it at calc(100% - 24px) on desktop/tablet so a
+        // long variable list keeps its current room.
+        position: 'absolute', left: '12px', top: '12px', zIndex: 10,
+        width: isMobile ? 'min(220px, 78vw)' : `${width}px`,
         maxHeight: isMobile ? '60vh' : 'calc(100% - 24px)',
         background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
         boxShadow: t.shadow.md, display: 'flex', flexDirection: 'column',
       }}
     >
+      {/* Horizontal resize handle — right edge, desktop/tablet only. The
+          drag logic lives in VisualDesigner (onResizeStart), same
+          window-listener pattern as the Inspector's left-edge handle. */}
+      {onResizeStart && !isMobile && (
+        <div
+          onMouseDown={onResizeStart}
+          title="Drag to resize"
+          style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: '6px', cursor: 'col-resize', zIndex: 5 }}
+        />
+      )}
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, padding: t.space.sm, borderBottom: `1px solid ${d.border}` }}>
         <input

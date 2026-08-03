@@ -323,6 +323,41 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // phones (evaluated once at mount, not re-run on resize) so the canvas is
   // visible-first instead of a 220px panel eating most of the width.
   const [explorerCollapsed, setExplorerCollapsed] = useState(isMobile);
+  // Horizontally resizable (desktop/tablet only) — long variable names and
+  // equations were overflowing the fixed 220px panel. Width is lifted here
+  // (like explorerCollapsed) so the node palette's paletteLeft below can hug
+  // the panel's right edge as it changes, and persisted across sessions the
+  // same way the Inspector width is (sd.inspectorWidth).
+  const EXPLORER_WIDTH_MIN = 160;
+  const EXPLORER_WIDTH_MAX = 480;
+  const [explorerWidth, setExplorerWidth] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem('sd.explorerWidth'));
+      if (saved >= EXPLORER_WIDTH_MIN && saved <= EXPLORER_WIDTH_MAX) return saved;
+    } catch { /* ignore */ }
+    return 220;
+  });
+  const explorerDragRef = useRef(null); // { startX, startWidth }
+  function onExplorerResizeStart(e) {
+    e.preventDefault();
+    explorerDragRef.current = { startX: e.clientX, startWidth: explorerWidth };
+    function onMove(ev) {
+      const r = explorerDragRef.current;
+      if (!r) return;
+      // Dragging right (increasing clientX) grows the panel — the handle
+      // sits on its right edge.
+      const next = Math.min(EXPLORER_WIDTH_MAX, Math.max(EXPLORER_WIDTH_MIN, r.startWidth + (ev.clientX - r.startX)));
+      setExplorerWidth(next);
+    }
+    function onUp() {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      explorerDragRef.current = null;
+      setExplorerWidth(w => { try { localStorage.setItem('sd.explorerWidth', String(w)); } catch { /* ignore */ } return w; });
+    }
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }
   // Causal links auto-sync from every equation reference and can pile up
   // fast, so this panel starts collapsed to just its 🔗 toggle button on
   // every viewport, not just phones — same rationale as visibleTypes above.
@@ -942,10 +977,11 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       };
     });
 
-  // 12px explorer offset + its current width (44px collapsed / 220px
-  // expanded) + 12px gap — keeps the node palette hugging VariableExplorer's
-  // edge either way instead of assuming it's always expanded.
-  const paletteLeft = explorerCollapsed ? '68px' : '244px';
+  // 12px explorer offset + its current width (44px collapsed / explorerWidth
+  // px expanded) + 12px gap — keeps the node palette hugging VariableExplorer's
+  // edge either way, and tracks the drag-resized width live instead of
+  // assuming it's always the 220px default.
+  const paletteLeft = explorerCollapsed ? '68px' : `${explorerWidth + 24}px`;
 
   return (
     <div style={{ display: 'flex', height: '100%', minHeight: '500px', background: d.bg }}>
@@ -969,6 +1005,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           hasAutoLayout={!readOnly && nodes.length > 1}
           hasFocus={!!focusNodeId}
           collapsed={explorerCollapsed} onCollapsedChange={setExplorerCollapsed}
+          width={explorerWidth}
+          onResizeStart={isMobile ? null : onExplorerResizeStart}
           isMobile={isMobile}
           readOnly={readOnly}
           filterIds={focusedHiddenDepIds}
