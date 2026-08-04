@@ -1,8 +1,39 @@
+import React, { useMemo, useState } from 'react';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
 import { lineStyle } from './resultsSeries.js';
 import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
 import { buildEmpiricalReferenceDots } from './empiricalData.js';
 import { colorForId } from '../shared/charts/seriesColor.js';
+import t from '../shared/tokens.js';
+import { useTheme } from '../shared/ThemeContext.jsx';
+
+// Normalize every series to a 0–100 scale based on its own range. Baselines
+// use the same min/max as the primary series so the two lines are comparable.
+export function normalizeOverlayData(data, seriesList, baselineSeries) {
+  if (!data || data.length === 0) return data;
+  const normalized = data.map(row => ({ ...row }));
+  for (const s of seriesList) {
+    const values = data.map(row => row[s.key]).filter(v => typeof v === 'number' && Number.isFinite(v));
+    if (values.length === 0) continue;
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const range = max - min;
+    for (let i = 0; i < normalized.length; i++) {
+      const v = data[i][s.key];
+      if (typeof v !== 'number' || !Number.isFinite(v)) continue;
+      normalized[i][s.key] = range === 0 ? 50 : Math.round(((v - min) / range) * 10000) / 100;
+    }
+    const baselineKey = `baseline_${s.key}`;
+    if (baselineSeries?.some(bs => bs.key === s.key)) {
+      for (let i = 0; i < normalized.length; i++) {
+        const v = data[i][baselineKey];
+        if (typeof v !== 'number' || !Number.isFinite(v)) continue;
+        normalized[i][baselineKey] = range === 0 ? 50 : Math.round(((v - min) / range) * 10000) / 100;
+      }
+    }
+  }
+  return normalized;
+}
 
 // The "Overlay" results view — all output series on one line chart, with an
 // optional faded/dashed baseline overlay for comparison against the last
@@ -12,6 +43,8 @@ export default function ResultsOverlayChart({
   model, seriesList, combinedChartData, showBaseline, baselineSeries,
   hiddenKeys, onToggleKey, result,
 }) {
+  const { C: d } = useTheme();
+  const [normalized, setNormalized] = useState(false);
   const dateMode = isCalendarModeEnabled(model.experimentDefaults);
   const xLabel = dateMode
     ? 'Date'
@@ -32,22 +65,38 @@ export default function ResultsOverlayChart({
   // instead of only striking it through.
   const series = seriesList
     .filter(s => !hiddenKeys?.has(s.key))
-    .map(s => ({ key: s.key, label: s.label, unit: s.unit, ...lineStyle(s.id, model) }));
-  const visibleBaselineSeries = showBaseline ? baselineSeries.filter(s => !hiddenKeys?.has(s.key)) : undefined;
+    .map(s => ({ key: s.key, label: s.label, unit: normalized ? '%' : s.unit, ...lineStyle(s.id, model) }));
+  const visibleBaselineSeries = showBaseline
+    ? baselineSeries.filter(s => !hiddenKeys?.has(s.key)).map(s => ({ ...s, unit: normalized ? '%' : s.unit }))
+    : undefined;
+
+  const chartData = useMemo(
+    () => (normalized ? normalizeOverlayData(combinedChartData, seriesList, baselineSeries) : combinedChartData),
+    [normalized, combinedChartData, seriesList, baselineSeries],
+  );
 
   return (
-    <ResultsChart
-      mode="overlay"
-      data={combinedChartData}
-      series={series}
-      baselineSeries={visibleBaselineSeries}
-      referenceDots={referenceDots}
-      hiddenKeys={hiddenKeys}
-      onToggleKey={onToggleKey}
-      xLabel={xLabel}
-      dateMode={dateMode}
-      brush
-      exportFilename={`${model.name || 'model'}_overlay.png`}
-    />
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: t.space.xs }}>
+        <button
+          onClick={() => setNormalized(n => !n)}
+          aria-pressed={normalized}
+          style={{ padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: normalized ? d.accent : 'none', color: normalized ? d.accentText : d.text, cursor: 'pointer', fontSize: t.fontSize.xs }}
+        >{normalized ? 'Show absolute values' : 'Normalize scales'}</button>
+      </div>
+      <ResultsChart
+        mode="overlay"
+        data={chartData}
+        series={series}
+        baselineSeries={visibleBaselineSeries}
+        referenceDots={referenceDots}
+        hiddenKeys={hiddenKeys}
+        onToggleKey={onToggleKey}
+        xLabel={xLabel}
+        dateMode={dateMode}
+        brush
+        exportFilename={`${model.name || 'model'}_overlay.png`}
+      />
+    </div>
   );
 }
