@@ -44,7 +44,9 @@ function dataRows() {
 function rowFor(name) {
   return dataRows().find(tr => {
     const nameCell = within(tr).getAllByRole('cell')[0];
-    return nameCell.querySelector('span:last-child > span:last-child')?.textContent === name;
+    // The name cell is [type-badge][name][delete-button]; the name text is
+    // the last span inside the variable's label wrapper.
+    return nameCell.querySelector('span span:last-child')?.textContent === name;
   });
 }
 function groupHeaderByType(typeLabel) {
@@ -86,7 +88,7 @@ describe('TableTab', () => {
   test('clicking the Name column header sorts rows within each group, same sort affordance as any other column', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     const flowNames = () => dataRows()
-      .map(tr => within(tr).getAllByRole('cell')[0].querySelector('span:last-child > span:last-child').textContent)
+      .map(tr => within(tr).getAllByRole('cell')[0].querySelector('span span:last-child').textContent)
       .filter(n => n === 'inflow' || n === 'outflow');
     expect(flowNames()).toEqual(['inflow', 'outflow']); // default asc
     fireEvent.click(screen.getByRole('columnheader', { name: /Name/ }));
@@ -297,6 +299,45 @@ describe('TableTab', () => {
   test('empty model shows an empty state instead of a table', () => {
     render(<TableTab model={{ stocks: [], flows: [], auxiliaries: [], constants: [] }} onChange={() => {}} />);
     expect(screen.getByText(/No variables yet/)).toBeTruthy();
+  });
+
+  test('Add menu creates a new variable of the chosen kind', () => {
+    const onChange = vi.fn();
+    render(<TableTab model={baseModel()} onChange={onChange} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add variable' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Amount' }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const updated = onChange.mock.calls[0][0];
+    expect(updated.stocks.length).toBe(2);
+    expect(updated.stocks[1].name).toMatch(/^Amount \d+$/);
+    expect(updated.graph?.nodes?.[updated.stocks[1].id]).toBeTruthy();
+  });
+
+  test('delete button removes a variable with no references', () => {
+    const onChange = vi.fn();
+    const model = {
+      stocks: [], flows: [], auxiliaries: [], constants: [{ id: 'c1', name: 'kappa', value: 5 }],
+      tableFunctions: [], causalLinks: [], backingLinks: [],
+    };
+    render(<TableTab model={model} onChange={onChange} />);
+    const kRow = rowFor('kappa');
+    fireEvent.click(within(kRow).getByRole('button', { name: 'Delete kappa' }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const updated = onChange.mock.calls[0][0];
+    expect(updated.constants).toHaveLength(0);
+  });
+
+  test('delete button blocks when the variable is still referenced and shows a warning dialog', () => {
+    const onChange = vi.fn();
+    render(<TableTab model={baseModel()} onChange={onChange} />);
+    const rateRow = rowFor('rate');
+    fireEvent.click(within(rateRow).getByRole('button', { name: 'Delete rate' }));
+    expect(onChange).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog', { name: /Can't delete/ });
+    expect(dialog).toBeTruthy();
+    expect(within(dialog).getByText(/Flow "outflow" — equation/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    expect(screen.queryByRole('dialog', { name: /Can't delete/ })).toBeNull();
   });
 
   describe('mobile card view', () => {

@@ -5,6 +5,10 @@ import { parseEquation, getReferencedVariables } from '../../engine/equations.js
 import { buildVariableIndex } from '../shared/equationCausalLinks.js';
 import { backingStatus, STATUS_LABELS } from '../visual-designer/panels/EvidenceCoveragePanel.jsx';
 import { updateVariableField } from './variableFieldUpdate.js';
+import { findVariableReferences } from '../../engine/variableUsage.js';
+import BlockedDeleteDialog from '../shared/BlockedDeleteDialog.jsx';
+import { createVariable, VARIABLE_LIST_KEY } from '../shared/variableFactory.js';
+import { resolveNodesDelete } from '../visual-designer/VisualDesigner.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
@@ -14,6 +18,38 @@ import { useMediaQuery } from '../shared/useMediaQuery.js';
 // "Fixed value"): the table reads as a spreadsheet, so it favors wording
 // that pairs with "Amount"/"Calculation" as a matched set of four.
 const TYPE_LABEL = { stocks: 'Amount', flows: 'Flow', auxiliaries: 'Calculation', constants: 'Fixed value' };
+
+// Kinds exposed by the table's own "+ Add" menu. TableFunctions are not shown
+// in the table, so they aren't listed here — use Define or Draw to add one.
+const ADD_KINDS = [
+  { key: 'stocks', kind: 'stock', label: 'Amount' },
+  { key: 'flows', kind: 'flow', label: 'Flow' },
+  { key: 'auxiliaries', kind: 'auxiliary', label: 'Calculation' },
+  { key: 'constants', kind: 'constant', label: 'Fixed value' },
+];
+
+let _idCounter = 0;
+function uid(prefix) { return `${prefix}_${Date.now()}_${(_idCounter++).toString(36)}`; }
+
+function autoPosition(kind, index) {
+  const p = {
+    stock: { y: 220, xBase: 100, xStep: 220 },
+    flow: { y: 220, xBase: 220, xStep: 220 },
+    auxiliary: { y: 420, xBase: 100, xStep: 180 },
+    constant: { y: 560, xBase: 100, xStep: 180 },
+  }[kind] || { y: 300, xBase: 100, xStep: 180 };
+  return { x: p.xBase + index * p.xStep, y: p.y };
+}
+
+function rowKeyToKind(rowKey) {
+  switch (rowKey) {
+    case 'stocks': return 'stock';
+    case 'flows': return 'flow';
+    case 'auxiliaries': return 'auxiliary';
+    case 'constants': return 'constant';
+    default: return 'variable';
+  }
+}
 
 // One config entry per variable kind this view lists — everything the row
 // builder needs to read/write that kind without a switch per field. Order
@@ -281,7 +317,7 @@ function FormulaCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit,
 // A single collapsible card for the mobile view. Header shows type, name,
 // and formula/value at a glance; expanding reveals editable fields plus the
 // static inputs/outputs/evidence metadata.
-function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEditingId, onMove }) {
+function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEditingId, onMove, onDelete }) {
   const { C: d } = useTheme();
   const color = d[row.colorKey]?.border || d.textMuted;
   const isEditing = editingId === row.id;
@@ -384,6 +420,14 @@ function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEd
         <MobileField label="Documented">
           <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, color: statusColor(d, row.status) }}>{STATUS_LABELS[row.status]}</span>
         </MobileField>
+
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: t.space.sm }}>
+          <button
+            onClick={onDelete}
+            aria-label={`Delete ${row.name}`}
+            style={{ padding: '6px 12px', background: d.danger + '14', border: `1px solid ${d.danger}44`, borderRadius: t.radius.sm, color: d.danger, fontSize: '12px', cursor: 'pointer' }}
+          >🗑 Delete</button>
+        </div>
       </div>
     </div>
   );
@@ -419,8 +463,11 @@ export default function TableTab({ model, onChange }) {
   const [colWidths, setColWidths] = useState(() => getDefaultWidths(isMobile));
   const [hoverCol, setHoverCol] = useState(null); // column whose resize grip is hovered
   const [draggingCol, setDraggingCol] = useState(null); // column currently being resized
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [blockedDelete, setBlockedDelete] = useState(null);
   const dragRef = useRef(null); // active column-resize drag: { key, startX, startWidth, moved }
   const suppressSortRef = useRef(false); // set after a drag so the header click doesn't sort
+  const addBtnRef = useRef(null);
 
   const rows = useMemo(() => buildRows(model), [model]);
 
@@ -430,6 +477,16 @@ export default function TableTab({ model, onChange }) {
   useEffect(() => {
     setColWidths(getDefaultWidths(isMobile));
   }, [isMobile]);
+
+  // Close the + Add dropdown when clicking outside of it.
+  useEffect(() => {
+    if (!addMenuOpen) return;
+    function onClick(e) {
+      if (addBtnRef.current && !addBtnRef.current.contains(e.target)) setAddMenuOpen(false);
+    }
+    document.addEventListener('mousedown', onClick);
+    return () => document.removeEventListener('mousedown', onClick);
+  }, [addMenuOpen]);
 
   const filtered = useMemo(() => {
     const lc = nameFilter.trim().toLowerCase();
@@ -481,6 +538,27 @@ export default function TableTab({ model, onChange }) {
     const idx = editable.findIndex(r => r.id === editingId);
     const next = editable[(idx + dir + editable.length) % editable.length];
     setEditingId(next ? next.id : null);
+  }
+
+  function addVariable(kind) {
+    const listKey = VARIABLE_LIST_KEY[kind];
+    const existing = model[listKey] || [];
+    const n = existing.length;
+    const id = uid(kind[0]);
+    const variable = createVariable(kind, id, n);
+    let updated = { ...model, [listKey]: [...existing, variable] };
+    updated.graph = { ...(updated.graph || {}), nodes: { ...(updated.graph?.nodes || {}), [id]: autoPosition(kind, n) } };
+    onChange(updated);
+    setAddMenuOpen(false);
+  }
+
+  function tryDeleteVariable(row) {
+    const refs = findVariableReferences(model, row.id);
+    if (refs.length > 0) {
+      setBlockedDelete([{ id: row.id, kind: rowKeyToKind(row.key), name: row.name, refs }]);
+      return;
+    }
+    onChange(resolveNodesDelete(model, [row.id]));
   }
 
   // Column resize — drag the grip at a header's right edge. Window-level
@@ -567,6 +645,26 @@ export default function TableTab({ model, onChange }) {
           </div>
 
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', padding: t.space.sm, flexWrap: 'wrap', flexShrink: 0 }}>
+            <div style={{ position: 'relative' }}>
+              <button
+                ref={addBtnRef}
+                onClick={() => setAddMenuOpen(o => !o)}
+                aria-label="Add variable"
+                aria-expanded={addMenuOpen}
+                style={{ padding: '5px 12px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.sm, fontSize: '12px', fontWeight: t.fontWeight.bold, cursor: 'pointer' }}
+              >+ Add</button>
+              {addMenuOpen && (
+                <div style={{ position: 'absolute', top: '100%', left: 0, marginTop: 4, background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, boxShadow: t.shadow.md, zIndex: t.zIndex.dropdown, minWidth: 160 }}>
+                  {ADD_KINDS.map(k => (
+                    <button
+                      key={k.key}
+                      onClick={() => addVariable(k.kind)}
+                      style={{ width: '100%', textAlign: 'left', padding: '8px 12px', background: 'none', border: 'none', borderBottom: `1px solid ${d.border}22`, color: d.text, fontSize: '12px', cursor: 'pointer' }}
+                    >{k.label}</button>
+                  ))}
+                </div>
+              )}
+            </div>
             <input
               type="text" value={nameFilter}
               onChange={e => setNameFilter(e.target.value)}
@@ -593,7 +691,7 @@ export default function TableTab({ model, onChange }) {
           <div style={{ padding: `0 ${t.space.md} ${t.space.md}`, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
             {rows.length === 0 ? (
               <div style={{ background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.lg, padding: '40px 24px', textAlign: 'center', color: d.textMuted, fontSize: '13px' }}>
-                No variables yet — add some in Define or Draw.
+                No variables yet — use the + Add button to create one.
               </div>
             ) : isMobile ? (
               <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch' }}>
@@ -630,6 +728,7 @@ export default function TableTab({ model, onChange }) {
                           onToggle={() => setExpandedId(expandedId === row.id ? null : row.id)}
                           editingId={editingId} setEditingId={setEditingId}
                           onMove={moveEdit}
+                          onDelete={() => tryDeleteVariable(row)}
                         />
                       ))}
                     </div>
@@ -697,13 +796,19 @@ export default function TableTab({ model, onChange }) {
                             const rowColor = d[row.colorKey]?.border || d.textMuted;
                             return (
                               <tr key={`${row.key}:${row.id}`}>
-                                <td style={{ ...nameTdStyle, borderLeft: `3px solid ${rowColor}` }}>
-                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, maxWidth: '100%' }}>
+                                <td style={{ ...nameTdStyle, borderLeft: `3px solid ${rowColor}`, display: 'flex', alignItems: 'center', gap: 8 }}>
+                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
                                     <span style={{ flexShrink: 0, fontSize: '10px', fontWeight: 600, color: rowColor, background: `${rowColor}18`, border: `1px solid ${rowColor}44`, borderRadius: 3, padding: '2px 7px', letterSpacing: '0.05em', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>
                                       {row.typeLabel}
                                     </span>
-                                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.name}</span>
+                                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', flex: 1 }}>{row.name}</span>
                                   </span>
+                                  <button
+                                    aria-label={`Delete ${row.name}`}
+                                    title="Delete"
+                                    onClick={() => tryDeleteVariable(row)}
+                                    style={{ flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '12px', padding: '2px 4px', borderRadius: t.radius.sm }}
+                                  >🗑</button>
                                 </td>
                                 <td style={formulaTdStyle(editingId === row.id)}>
                                   <FormulaCell
@@ -735,6 +840,13 @@ export default function TableTab({ model, onChange }) {
             )}
           </div>
       </div>
+
+      {blockedDelete && (
+        <BlockedDeleteDialog
+          items={blockedDelete}
+          onClose={() => setBlockedDelete(null)}
+        />
+      )}
     </div>
   );
 }
