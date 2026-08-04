@@ -27,6 +27,7 @@ export default function FlowNode({ data, selected }) {
       <HiddenDepsBadge hiddenDeps={data.hiddenDeps} onFocus={data.onFocusHiddenDeps} />
       <Handle type="target" position={Position.Left} id="left" style={hs} />
       <Handle type="target" position={Position.Top} id="top" style={hs} />
+      <div style={{ fontSize: '9px', fontWeight: 'bold', letterSpacing: '0.08em', color: d.sdFlow.text, textTransform: 'uppercase', marginBottom: '1px', opacity: 0.7 }}>{NODE_LABELS.flow.badge}</div>
       <EditableLabel
         value={data.name || NODE_LABELS.flow.singular} placeholder={NODE_LABELS.flow.singular} onCommit={data.onRename}
         // maxWidth keeps long names wrapping *inside* the circle instead of

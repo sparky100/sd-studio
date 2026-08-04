@@ -10,10 +10,11 @@ import VisualDesigner from './visual-designer/VisualDesigner.jsx';
 import AIDesigner from './ai-designer/AIDesigner.jsx';
 import InterviewDesigner from './interview-designer/InterviewDesigner.jsx';
 import ExecuteShell from './execute/ExecuteShell.jsx';
-import HistoryPanel from './execute/HistoryPanel.jsx';
+import ResultsShell from './execute/ResultsShell.jsx';
 import VersionHistoryPanel from './shared/VersionHistoryPanel.jsx';
 import CollaboratorsPanel from './shared/CollaboratorsPanel.jsx';
 import ValidationPanel from './shared/ValidationPanel.jsx';
+import OverviewTab from './overview/OverviewTab.jsx';
 import { useModelHistory } from './shared/useModelHistory.js';
 import TopBarActions from './shared/TopBarActions.jsx';
 import t from './shared/tokens.js';
@@ -179,6 +180,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
   if (!model) return null;
 
   const TABS = [
+    { key: 'overview', label: 'Overview' },
     { key: 'model',    label: 'Design',   badge: validationErrors.length },
     { key: 'execute',  label: 'Run' },
     { key: 'history',  label: 'Results' },
@@ -360,6 +362,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
 
     // ── Content area ───────────────────────────────────────────────────────
     React.createElement('div', { style: { flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 } },
+      activeView === 'overview' && React.createElement(OverviewTab, { model, onChange: handleModelChange }),
       activeView === 'model' && authoringMode === 'table'  && React.createElement(TableTab, { model, onChange: handleModelChange }),
       activeView === 'model' && authoringMode === 'forms'  && React.createElement(FormsEditor, {
         model, onChange: handleModelChange,
@@ -380,7 +383,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
         simulationResult, onResult: setSimulationResult,
         onFocusVariable: handleFocusVariable,
       }),
-      activeView === 'history' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '900px' } }, React.createElement(HistoryPanel, { modelId, model }))),
+      activeView === 'history' && React.createElement(ResultsShell, { modelId, model, userId }),
       activeView === 'access' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(CollaboratorsPanel, { modelId, userId, inline: true }))),
       activeView === 'versions' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(VersionHistoryPanel, { modelId, userId, model, onRestore: handleModelChange }))),
     ),

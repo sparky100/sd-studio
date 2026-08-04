@@ -1,6 +1,7 @@
 import { Handle, Position } from '@xyflow/react';
 import EditableLabel from './EditableLabel.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
+import { NODE_LABELS } from '../../../shared/nodeLabels.js';
 
 export default function TableFunctionNode({ data, selected }) {
   const { C: d } = useTheme();
@@ -32,6 +33,7 @@ export default function TableFunctionNode({ data, selected }) {
       )}
       <Handle type="target" position={Position.Left} id="left" style={hs} />
       <Handle type="target" position={Position.Top} id="top" style={hs} />
+      <div style={{ fontSize: '9px', fontWeight: 'bold', letterSpacing: '0.08em', color: d.sdTable.text, textTransform: 'uppercase', marginBottom: '1px', opacity: 0.7 }}>{NODE_LABELS.tableFunction.badge}</div>
       <div style={{ fontSize: '14px', color: d.sdTable.text }}>📈</div>
       <EditableLabel
         value={data.name || 'Table'} placeholder="Table" onCommit={data.onRename}

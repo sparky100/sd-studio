@@ -8,6 +8,8 @@ import LiveParameterSliders from './LiveParameterSliders.jsx';
 import ResultsOverlayChart from './ResultsOverlayChart.jsx';
 import ResultsPerVariableGrid from './ResultsPerVariableGrid.jsx';
 import ResultsFlowReplay from './ResultsFlowReplay.jsx';
+import ResultsMetricCards from './ResultsMetricCards.jsx';
+import ResultsSection from './ResultsSection.jsx';
 import { expandSeries, buildChartData, computeDefaultHiddenKeys } from './resultsSeries.js';
 import { createRun, createScenario } from '../../db/models.js';
 import { applyOverrides } from '../../engine/applyOverrides.js';
@@ -257,7 +259,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
 
       {/* Results: chart / per-variable / table / diagram */}
       {showResults && (
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', width: '100%', maxWidth: view === 'Flow' || view === 'Per variable' ? '100%' : '900px', margin: '0 auto' }}>
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', width: '100%', maxWidth: view === 'Flow' || view === 'Per variable' ? '100%' : '900px', margin: '0 auto', gap: t.space.lg }}>
           {/* result is this session's fresh run (useSimulation()'s local
               state, reset on remount); simulationResult is the parent's
               longer-lived copy, which survives switching away to another
@@ -272,6 +274,12 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
               Showing your last run this session — click ▶ Run &amp; Save above to run again with the current settings.
             </p>
           )}
+
+          <ResultsSection id="live-metrics" label="Metrics" badge={seriesList.length} defaultOpen={true}>
+            <ResultsMetricCards result={displayResult} model={model} />
+          </ResultsSection>
+
+          <ResultsSection id="live-charts" label="Results" defaultOpen={true}>
           {view === 'Flow' ? (
             <ResultsFlowReplay
               model={model} displayResult={displayResult}
@@ -295,6 +303,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
               {`${displayResult.meta?.integrationMethod?.toUpperCase()} · DT=${displayResult.meta?.dt} · ${displayResult.meta?.stepsRecorded} steps · Seed: ${displayResult.meta?.seed} · ${displayResult.meta?.wallClockMs}ms`}
             </p>
           )}
+          </ResultsSection>
         </div>
       )}
     </div>

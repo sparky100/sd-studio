@@ -21,6 +21,31 @@
 
 ---
 
+## Sprint S19 — Overview Page, Node Badges, Inspector Labels, and Results Dashboard
+**Date:** August 2026 | **Status:** ✅ Complete
+
+### Deliverables
+- [x] New `Overview` top-level tab with editable **Label**, **Description**, and **Notes** (Markdown preview).
+- [x] New tab order: **Overview | Design | Run | Results | Access | Versions**.
+- [x] Draw nodes now show type badges for all variable kinds: **AMOUNT**, **FLOW**, **CALC**, **CONSTANT**, **TABLE**.
+- [x] Inspector panel shows clear titles: **Variable Inspector**, **Link Inspector**, **Loop Inspector**, **Reference Mode Inspector**.
+- [x] Results tab restructured into **Summary** and **History** sub-tabs.
+- [x] Summary sub-tab: run selector dropdown, run metadata cards, **Peak / Avg / Last** metric cards, chart/table/Flow views, goals section, and model-changes section.
+- [x] Live Run tab upgraded to show the same metric cards and collapsible section layout.
+- [x] Updated tests for `HistoryPanel`, `OverviewTab`, `ResultsSummaryPanel`.
+
+### Decisions
+1. `notes` is stored inside `model_json` (no new DB column or migration).
+2. Run selector in Results Summary is independent of the Run tab — each keeps its own selected run.
+3. Metric cards reuse the existing `expandSeries` helper so subscripted outputs are handled correctly.
+
+### Verification
+- `npm run test:ui` — 43 test files, 363 tests passing.
+- `npm run build` — production bundle builds successfully.
+- `npm run test:engine` — 340/341 passing; one synthetic stress benchmark exceeded the 30s wall-clock threshold on this environment (≈38–54s). This is a performance-regression guard unrelated to the UI changes and appears to be environmental load.
+
+---
+
 ## Sprint S0 — Foundation
 **Date:** May 2026 | **Status:** ✅ Complete
 

@@ -152,8 +152,9 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
 
   if (!selectedId || !selectedType) {
     return (
-      <div style={{ padding: t.space.lg, color: d.textMuted, fontSize: t.fontSize.sm }}>
-        Select a node to edit its properties.
+      <div style={{ padding: t.space.lg }}>
+        <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, color: d.text, marginBottom: t.space.sm }}>Inspector</div>
+        <div style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>Select a node to edit its properties.</div>
       </div>
     );
   }
@@ -178,6 +179,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
 
     return (
       <div style={{ padding: t.space.md }}>
+        <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, color: d.text, marginBottom: t.space.sm }}>Link Inspector</div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.md }}>
           <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: d.accent, padding: '4px 8px', background: d.accent + '18', borderRadius: t.radius.sm }}>CAUSAL LINK</span>
           <div style={{ display: 'flex', gap: t.space.xs, alignItems: 'center' }}>
@@ -219,6 +221,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
 
     return (
       <div style={{ padding: t.space.md }}>
+        <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, color: d.text, marginBottom: t.space.sm }}>Loop Inspector</div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.md }}>
           <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: loopColor, padding: '4px 8px', background: loopColor + '18', borderRadius: t.radius.sm }}>
             {loop.label} · {loop.type === 'R' ? 'REINFORCING' : 'BALANCING'}
@@ -249,6 +252,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
 
     return (
       <div style={{ padding: t.space.md }}>
+        <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, color: d.text, marginBottom: t.space.sm }}>Reference Mode Inspector</div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.md }}>
           <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: d.accent, padding: '4px 8px', background: d.accent + '18', borderRadius: t.radius.sm }}>REFERENCE MODE</span>
           <div style={{ display: 'flex', gap: t.space.xs, alignItems: 'center' }}>
@@ -311,6 +315,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
 
   return (
     <div style={{ padding: t.space.md }}>
+      <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, color: d.text, marginBottom: t.space.sm }}>Variable Inspector</div>
       {/* Header: type badge + touch-accessible node actions (mirrors the
           desktop right-click context menu, since long-press/right-click isn't
           reliable across all touch browsers) + optional mobile close button. */}
