@@ -58,15 +58,21 @@ describe('syncCausalLinksForEquation', () => {
     expect(links).toHaveLength(0);
   });
 
-  test("skips a flow's own SOURCE stock — detectLoops already adds an equivalent sourceStock->flow edge", () => {
+  test("links a flow's own SOURCE stock when the rate depends on it (outflow balancing loop)", () => {
     const model = {
-      ...baseModel(),
-      flows: [{ id: 'f1', name: 'predation', sourceStockId: 's1', destStockId: null }],
+      stocks: [{ id: 's1', name: 'deer_population' }],
+      flows: [{ id: 'f1', name: 'natural_deaths', sourceStockId: 's1', destStockId: null }],
+      auxiliaries: [{ id: 'a1', name: 'average_lifespan' }],
+      constants: [],
+      tableFunctions: [],
+      causalLinks: [],
     };
-    // References both its own source stock (prey) and an unrelated one (predator).
-    const links = syncCausalLinksForEquation(model, 'f1', '0.01*prey*predator');
-    expect(links).toHaveLength(1);
-    expect(links[0]).toMatchObject({ fromId: 's2', toId: 'f1' }); // predator, not prey
+    const links = syncCausalLinksForEquation(model, 'f1', 'deer_population / average_lifespan');
+    expect(links).toEqual(expect.arrayContaining([
+      expect.objectContaining({ fromId: 's1', toId: 'f1', polarity: '+' }), // own source stock
+      expect.objectContaining({ fromId: 'a1', toId: 'f1', polarity: '+' }), // average_lifespan
+    ]));
+    expect(links).toHaveLength(2);
   });
 
   test("does NOT skip a flow's own DEST stock — the auto-pipe edge runs the opposite direction (SIR-style reinforcing loop)", () => {
@@ -82,13 +88,12 @@ describe('syncCausalLinksForEquation', () => {
       auxiliaries: [], constants: [{ id: 'c1', name: 'beta' }], tableFunctions: [], causalLinks: [],
     };
     const links = syncCausalLinksForEquation(model, 'f1', 'beta*susceptible*infected');
-    expect(links).toHaveLength(2);
+    expect(links).toHaveLength(3);
     expect(links).toEqual(expect.arrayContaining([
       expect.objectContaining({ fromId: 'c1', toId: 'f1' }), // beta
-      expect.objectContaining({ fromId: 's2', toId: 'f1' }), // infected (own dest stock, still linked)
+      expect.objectContaining({ fromId: 's1', toId: 'f1' }), // susceptible (own source stock)
+      expect.objectContaining({ fromId: 's2', toId: 'f1' }), // infected (own dest stock)
     ]));
-    // susceptible (own source stock) is still correctly skipped.
-    expect(links.some(l => l.fromId === 's1')).toBe(false);
   });
 
   test('empty/blank equation is a no-op', () => {
@@ -124,23 +129,23 @@ function sirModel() {
 describe('backfillCausalLinks', () => {
   test('derives the full link set from pre-populated equations in one pass, with no onChange ever fired', () => {
     const links = backfillCausalLinks(sirModel());
-    // infection_rate: susceptible is its own source stock (exempt), beta +
-    // infected (own dest stock, not exempt) + total_population all link in.
+    // infection_rate: now includes own source stock (susceptible) so the
+    // source→flow causal link is visible and loop-detectable.
+    expect(links).toContainEqual(expect.objectContaining({ fromId: 's1', toId: 'f1' })); // susceptible (own source)
     expect(links).toContainEqual(expect.objectContaining({ fromId: 'c1', toId: 'f1' })); // beta
-    expect(links).toContainEqual(expect.objectContaining({ fromId: 's2', toId: 'f1' })); // infected
+    expect(links).toContainEqual(expect.objectContaining({ fromId: 's2', toId: 'f1' })); // infected (own dest)
     expect(links).toContainEqual(expect.objectContaining({ fromId: 'a1', toId: 'f1' })); // total_population
-    expect(links.some(l => l.fromId === 's1' && l.toId === 'f1')).toBe(false); // susceptible, exempt (own source)
 
-    // recovery_rate: infected is its own source stock (exempt), gamma links in.
+    // recovery_rate: now includes own source stock (infected).
+    expect(links).toContainEqual(expect.objectContaining({ fromId: 's2', toId: 'f2' })); // infected (own source)
     expect(links).toContainEqual(expect.objectContaining({ fromId: 'c2', toId: 'f2' })); // gamma
-    expect(links.some(l => l.fromId === 's2' && l.toId === 'f2')).toBe(false); // infected, exempt (own source)
 
     // total_population (an auxiliary, not a flow -- no source-stock exemption applies).
     expect(links).toContainEqual(expect.objectContaining({ fromId: 's1', toId: 'a1' }));
     expect(links).toContainEqual(expect.objectContaining({ fromId: 's2', toId: 'a1' }));
     expect(links).toContainEqual(expect.objectContaining({ fromId: 's3', toId: 'a1' }));
 
-    expect(links).toHaveLength(7);
+    expect(links).toHaveLength(9);
   });
 
   test('is idempotent -- backfilling an already-backfilled model adds nothing new', () => {

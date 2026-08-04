@@ -34,17 +34,16 @@ export function syncCausalLinksForEquation(model, ownerId, equationText) {
   const result = parseEquation(equationText, allNames);
   if (!result.ok) return existing;
 
-  // A flow's SOURCE stock is exempt — detectLoops() (loops.js) already adds
-  // an auto-edge sourceStock->flow for every piped flow, in the same
-  // direction a causal link would use, so skipping it here loses nothing.
-  // The DEST stock is NOT exempt: its auto-edge runs flow->dest (mass
-  // accumulating), the opposite direction from "dest's level feeds back
-  // into this flow's rate" — e.g. an SIR "infection" flow's equation
-  // referencing its own destination stock "infected" (beta*S*I) is exactly
-  // the classic reinforcing loop, and skipping that link would make it
-  // undetectable and invisible on the canvas.
+  // A flow's SOURCE stock is NOT exempt: although detectLoops() adds a
+  // plumbing edge sourceStock->flow, that edge is not a causal link and is
+  // not rendered with a polarity badge. For outflows whose rate depends on
+  // the stock (e.g. natural_deaths = deer_population / average_lifespan),
+  // we need the causal link visible on the canvas and countable in loop
+  // detection. The DEST stock is also not exempt: its auto-edge runs
+  // flow->dest (mass accumulating), the opposite direction from "dest's
+  // level feeds back into this flow's rate" — e.g. an SIR infection flow
+  // referencing its own destination stock is the classic reinforcing loop.
   const ownerFlow = (model.flows || []).find(f => f.id === ownerId);
-  const pipedSourceId = ownerFlow ? ownerFlow.sourceStockId : null;
 
   const referenced = getReferencedVariables(result.ast);
   const existingPairs = new Set(existing.map(l => `${l.fromId}->${l.toId}`));
@@ -52,7 +51,7 @@ export function syncCausalLinksForEquation(model, ownerId, equationText) {
   for (const name of referenced) {
     if (name === 'TIME' || name === 'DATE') continue;
     const entry = index.get(name);
-    if (!entry || entry.id === ownerId || entry.id === pipedSourceId) continue;
+    if (!entry || entry.id === ownerId) continue;
     const key = `${entry.id}->${ownerId}`;
     if (existingPairs.has(key)) continue;
     existingPairs.add(key);

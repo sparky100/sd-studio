@@ -162,4 +162,32 @@ describe('detectLoops', () => {
     const stillThere = detectLoops(withExtra).reinforcing.find(l => l.stableId === original.stableId);
     expect(stillThere).toBeDefined();
   });
+
+  test('outflow whose rate depends on its source stock → balancing loop', () => {
+    const m = {
+      stocks: [{ id: 's1', name: 'deer_population' }],
+      flows: [{ id: 'f1', name: 'natural_deaths', sourceStockId: 's1', equation: 'deer_population / average_lifespan' }],
+      auxiliaries: [{ id: 'a1', name: 'average_lifespan' }],
+      constants: [],
+      causalLinks: [],
+    };
+    const { reinforcing, balancing } = detectLoops(m);
+    expect(reinforcing.length).toBe(0);
+    expect(balancing.length).toBe(1);
+    expect(balancing[0].nodeIds).toContain('s1');
+    expect(balancing[0].nodeIds).toContain('f1');
+  });
+
+  test('outflow whose rate does not depend on its source stock → no loop', () => {
+    const m = {
+      stocks: [{ id: 's1', name: 'deer_population' }],
+      flows: [{ id: 'f1', name: 'predation_deaths', sourceStockId: 's1', equation: 'predator_count * kills_per_predator' }],
+      auxiliaries: [{ id: 'a1', name: 'predator_count' }, { id: 'a2', name: 'kills_per_predator' }],
+      constants: [],
+      causalLinks: [],
+    };
+    const { reinforcing, balancing } = detectLoops(m);
+    expect(reinforcing.length).toBe(0);
+    expect(balancing.length).toBe(0);
+  });
 });

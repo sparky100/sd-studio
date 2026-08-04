@@ -1,6 +1,8 @@
 // Feedback loop detection: R (reinforcing) and B (balancing) classification.
 // Uses DFS cycle detection on the causal graph.
 
+import { parseEquation, getReferencedVariables } from './equations.js';
+
 /**
  * detectLoops(model) → { reinforcing: Loop[], balancing: Loop[] }
  * Loop: { id, label, nodeIds, linkIds, stableId, type: 'R' | 'B' }
@@ -41,6 +43,26 @@ export function detectLoops(model) {
     if (flow.destStockId && flow.id) {
       if (!adj[flow.id]) adj[flow.id] = [];
       adj[flow.id].push({ to: flow.destStockId, negative: false, linkId: `__pipe__${flow.id}__out` });
+    }
+  }
+
+  // Outflow balancing feedback: when a flow's rate depends on its source
+  // stock, the flow drains that stock, creating a balancing loop.
+  // Add a negative edge flow → sourceStock for those flows.
+  const allNames = new Set([...stocks, ...flows, ...auxiliaries, ...constants].map(v => v.name));
+  allNames.add('TIME');
+  allNames.add('DATE');
+  const stockById = Object.fromEntries(stocks.map(s => [s.id, s]));
+  for (const flow of flows) {
+    if (!flow.sourceStockId || !flow.id || !flow.equation) continue;
+    const source = stockById[flow.sourceStockId];
+    if (!source) continue;
+    const parsed = parseEquation(flow.equation, allNames);
+    if (!parsed.ok) continue;
+    const refs = getReferencedVariables(parsed.ast);
+    if (refs.has(source.name)) {
+      if (!adj[flow.id]) adj[flow.id] = [];
+      adj[flow.id].push({ to: source.id, negative: true, linkId: `__pipe__${flow.id}__feedback` });
     }
   }
 
