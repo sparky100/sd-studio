@@ -1125,16 +1125,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           style={{ background: d.bg }}
         >
           <Background color={d.border} gap={20} variant="dots" />
-          {/* Controls and minimap hidden in read-only mode */}
+          {/* Zoom controls are always useful (read-only Flow/Replay too). */}
           {/* bottom-right on phones (default bottom-left sits on top of
               auto-laid-out nodes on a narrow canvas) — MiniMap is already
               hidden on mobile so that corner is otherwise empty there. */}
-          {!readOnly && (
-            <Controls
-              position={isMobile ? 'bottom-right' : 'bottom-left'}
-              style={{ background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md }}
-            />
-          )}
+          <Controls
+            position={isMobile ? 'bottom-right' : 'bottom-left'}
+            style={{ background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md }}
+          />
           {!isMobile && !readOnly && (
             <MiniMap
               style={{ background: d.surface, border: `1px solid ${d.border}` }}
