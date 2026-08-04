@@ -3,6 +3,7 @@ import { parseEquation, FUNCTION_CATALOG, FUNCTION_CATEGORY_LABELS, OPERATOR_CAT
 import t from './tokens.js';
 import { useTheme } from './ThemeContext.jsx';
 import { classifyFormulaSpans, formulaSpanColor } from './formulaHighlight.js';
+import { PatternMenu, PatternSlotForm } from './EquationPatternPicker.jsx';
 
 // Extract the partial identifier word at/just-before `pos` in `str`.
 function getPrefix(str, pos) {
@@ -166,11 +167,12 @@ function FunctionPickerMenu({ onPick }) {
   );
 }
 
-export default function EquationEditor({ value, onChange, variableNames = new Set(), label, placeholder = 'Enter equation…', autoFocus = false, disabled = false }) {
+export default function EquationEditor({ value, onChange, variableNames = new Set(), label, placeholder = 'Enter equation…', autoFocus = false, disabled = false, model, ownerId, ownerKind }) {
   const { C: d } = useTheme();
   const [parseState, setParseState] = useState(null); // null | 'ok' | 'error'
   const [parseError, setParseError] = useState('');
   const [suggestState, setSuggestState] = useState(null); // null | { items, prefix, selectedIndex }
+  const [selectedPattern, setSelectedPattern] = useState(null);
   const debounceRef = useRef(null);
   const inputRef = useRef(null);
   const cursorRef = useRef(null); // last known caret position, for insertion after a picker click steals focus
@@ -496,7 +498,13 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
         });
       })()),
     ),
-    !disabled && React.createElement('div', { style: { display: 'flex', gap: t.space.xs, marginTop: t.space.xs } },
+    !disabled && React.createElement('div', { style: { display: 'flex', gap: t.space.xs, marginTop: t.space.xs, flexWrap: 'wrap' } },
+      React.createElement(PatternMenu, {
+        model, ownerId, ownerKind,
+        label: 'Insert Pattern ▾',
+        disabled,
+        onPick: pattern => setSelectedPattern(pattern),
+      }),
       React.createElement(InsertMenu, {
         label: 'Insert Variable ▾',
         empty: 'No variables available yet.',
@@ -519,6 +527,15 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
         },
       }),
     ),
+    selectedPattern && React.createElement(PatternSlotForm, {
+      key: selectedPattern.id,
+      pattern: selectedPattern,
+      model, ownerId, ownerKind,
+      placement: 'inline',
+      existingEquation: value || '',
+      onConfirm: eq => { setSelectedPattern(null); onChange(eq); },
+      onCancel: () => setSelectedPattern(null),
+    }),
     parseState === 'error' && React.createElement('p', {
       role: 'alert', style: { margin: '4px 0 0', fontSize: t.fontSize.xs, color: d.danger },
     }, parseError),

@@ -11,6 +11,27 @@ function setup() {
   return { onChange };
 }
 
+function setupWithModel() {
+  const onChange = vi.fn();
+  const model = {
+    stocks: [{ id: 's1', name: 'Population' }],
+    flows: [{ id: 'f1', name: 'births' }],
+    auxiliaries: [{ id: 'a1', name: 'growth_rate' }],
+    constants: [{ id: 'c1', name: 'birth_rate' }],
+  };
+  render(
+    <EquationEditor
+      value=""
+      onChange={onChange}
+      variableNames={new Set(['Population', 'births', 'growth_rate', 'birth_rate'])}
+      model={model}
+      ownerId="f1"
+      ownerKind="flow"
+    />,
+  );
+  return { onChange, model };
+}
+
 describe('EquationEditor autocomplete', () => {
   test('inserting a bare identifier variable does not quote it', () => {
     const { onChange } = setup();
@@ -33,5 +54,53 @@ describe('EquationEditor autocomplete', () => {
     fireEvent.click(screen.getByText('Insert Variable ▾'));
     fireEvent.click(screen.getByText('Growth Rate'));
     expect(onChange).toHaveBeenCalledWith('"Growth Rate"');
+  });
+});
+
+describe('EquationEditor pattern templates', () => {
+  test('Insert Pattern menu is hidden when no model context is provided', () => {
+    setup();
+    expect(screen.queryByText('Insert Pattern ▾')).toBeNull();
+  });
+
+  test('Insert Pattern menu shows applicable patterns when model context is provided', () => {
+    setupWithModel();
+    fireEvent.click(screen.getByText('Insert Pattern ▾'));
+    expect(screen.getByText('Proportional growth/decay')).toBeTruthy();
+  });
+
+  test('selecting a pattern opens a slot form and inserting emits the equation', () => {
+    const { onChange } = setupWithModel();
+    fireEvent.click(screen.getByText('Insert Pattern ▾'));
+    fireEvent.click(screen.getByText('Proportional growth/decay'));
+    expect(screen.getByText('Rate')).toBeTruthy();
+    expect(screen.getByText('Quantity')).toBeTruthy();
+    fireEvent.click(screen.getByText('Insert'));
+    expect(onChange).toHaveBeenCalled();
+    const emitted = onChange.mock.calls[0][0];
+    expect(emitted).toContain('birth_rate');
+    expect(emitted).toContain('Population');
+  });
+
+  test('shows a warning when replacing an existing equation', () => {
+    const onChange = vi.fn();
+    const model = {
+      stocks: [{ id: 's1', name: 'Population' }],
+      flows: [{ id: 'f1', name: 'births' }],
+      constants: [{ id: 'c1', name: 'birth_rate' }],
+    };
+    render(
+      <EquationEditor
+        value="5"
+        onChange={onChange}
+        variableNames={new Set(['Population', 'birth_rate'])}
+        model={model}
+        ownerId="f1"
+        ownerKind="flow"
+      />,
+    );
+    fireEvent.click(screen.getByText('Insert Pattern ▾'));
+    fireEvent.click(screen.getByText('Proportional growth/decay'));
+    expect(screen.getByText(/This will replace the current equation/)).toBeTruthy();
   });
 });

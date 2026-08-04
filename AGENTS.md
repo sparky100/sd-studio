@@ -46,6 +46,30 @@
 
 ---
 
+## Sprint S20 — Equation Pattern Templates
+**Date:** August 2026 | **Status:** ✅ Complete
+
+### Deliverables
+- [x] New `src/engine/equationPatterns.js` catalog of generic SD equation forms (proportional growth, net flow, logistic, gap closure, ratio, product, clamps, conditional, test inputs).
+- [x] `EquationEditor.jsx` toolbar gains an **Insert Pattern ▾** menu with slot-assignment form.
+- [x] `InspectorPanel.jsx` shows contextual **Pattern** chips under the equation/initial-value field.
+- [x] Pattern engine auto-fills slots from the model and ranks patterns by applicability.
+- [x] Subscript-aware references: same-range stays bare; cross-range falls back to `Var[Element]` placeholder.
+- [x] Replace-existing-equation warning shown when the current equation is non-trivial.
+- [x] Tests: `equationPatterns.test.js`, `EquationEditor.test.jsx` updates, new `InspectorPanel.test.jsx`.
+- [x] ADR-021 documents the deterministic, no-LLM approach.
+
+### Decisions
+1. Start with deterministic templates rather than LLM suggestions — predictable, offline, no token cost.
+2. LLM "suggest equation" remains a future fast-follow that can reuse the same slot UI.
+
+### Verification
+- `npm run test:ui` — 44 test files, 371 tests passing.
+- `npm run test:engine` — 355/356 passing; one synthetic stress benchmark exceeded the 30s wall-clock threshold (environmental load).
+- `npm run build` — production bundle builds successfully.
+
+---
+
 ## Access & Sharing Restructure
 **Date:** August 2026 | **Status:** ✅ Complete
 

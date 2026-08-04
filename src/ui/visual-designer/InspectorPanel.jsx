@@ -8,9 +8,12 @@ import ReferenceModeCurveEditor from '../shared/ReferenceModeCurveEditor.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
+import { useState } from 'react';
+import { PatternChips, PatternSlotForm } from '../shared/EquationPatternPicker.jsx';
 
 export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, isMobile = false }) {
   const { C: d } = useTheme();
+  const [selectedPattern, setSelectedPattern] = useState(null);
 
   function Field({ label }, children) {
     return (
@@ -346,20 +349,53 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
         )}
 
       {selectedType === 'stock' && (
-        <EquationEditor
-          label="Initial Value" value={item.initialEquation}
-          onChange={v => updateItem({ initialEquation: v })}
-          variableNames={getVariableNames(model, 'stock-initial')}
-          placeholder="e.g. 100"
-        />
+        <>
+          <EquationEditor
+            label="Initial Value" value={item.initialEquation}
+            onChange={v => updateItem({ initialEquation: v })}
+            variableNames={getVariableNames(model, 'stock-initial')}
+            placeholder="e.g. 100"
+            model={model} ownerId={selectedId} ownerKind="stock-initial"
+          />
+          <PatternChips
+            model={model} ownerId={selectedId} ownerKind="stock-initial"
+            onPick={pattern => setSelectedPattern(pattern)}
+          />
+        </>
       )}
 
       {(selectedType === 'flow' || selectedType === 'auxiliary') && (
-        <EquationEditor
-          label="Equation" value={item.equation}
-          onChange={v => updateItem({ equation: v })}
-          variableNames={getVariableNames(model, selectedType === 'flow' ? 'flow' : 'auxiliary', selectedId)}
-        />
+        <>
+          <EquationEditor
+            label="Equation" value={item.equation}
+            onChange={v => updateItem({ equation: v })}
+            variableNames={getVariableNames(model, selectedType === 'flow' ? 'flow' : 'auxiliary', selectedId)}
+            model={model} ownerId={selectedId} ownerKind={selectedType === 'flow' ? 'flow' : 'auxiliary'}
+          />
+          <PatternChips
+            model={model} ownerId={selectedId} ownerKind={selectedType === 'flow' ? 'flow' : 'auxiliary'}
+            onPick={pattern => setSelectedPattern(pattern)}
+          />
+        </>
+      )}
+
+      {selectedPattern && (
+        <div style={{ marginTop: t.space.sm }}>
+          <PatternSlotForm
+            pattern={selectedPattern}
+            model={model}
+            ownerId={selectedId}
+            ownerKind={selectedType === 'stock' ? 'stock-initial' : selectedType === 'flow' ? 'flow' : 'auxiliary'}
+            placement="inline"
+            existingEquation={selectedType === 'stock' ? item.initialEquation : item.equation}
+            onConfirm={eq => {
+              setSelectedPattern(null);
+              if (selectedType === 'stock') updateItem({ initialEquation: eq });
+              else updateItem({ equation: eq });
+            }}
+            onCancel={() => setSelectedPattern(null)}
+          />
+        </div>
       )}
 
       {selectedType === 'stock' && Field({ label: '' },
