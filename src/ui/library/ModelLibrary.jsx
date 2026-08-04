@@ -9,7 +9,6 @@ import { buildPromptPackText } from '../../llm/prompts.js';
 import t from '../shared/tokens.js';
 import TopBarActions from '../shared/TopBarActions.jsx';
 import ValidationPanel from '../shared/ValidationPanel.jsx';
-import CollaboratorsPanel from '../shared/CollaboratorsPanel.jsx';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
@@ -37,7 +36,7 @@ export function allTags(models) {
   return [...new Set(models.flatMap(m => m.tags || []))].sort();
 }
 
-function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleLock, onShare, readOnly = false }) {
+function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleLock, readOnly = false }) {
   const { C: d } = useTheme();
   const [editingTags, setEditingTags] = useState(false);
   const [tagsText, setTagsText] = useState((model.tags || []).join(', '));
@@ -76,7 +75,7 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleL
         model.is_public && React.createElement('span', { style: { fontSize: 10, fontWeight: 600, color: d.success, border: `1px solid ${d.success}44`, borderRadius: 3, padding: '1px 7px', marginRight: 3 } }, 'Public'),
         !readOnly && React.createElement('button', {
           style: { ...iconBtnStyle, color: d.textMuted },
-          onClick: e => { e.stopPropagation(); onShare(model); },
+          onClick: e => { e.stopPropagation(); onOpen(model.id, undefined, 'access'); },
           title: 'Share', 'aria-label': 'Share model',
         }, '🔗'),
         !readOnly && React.createElement('button', {
@@ -159,7 +158,6 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
   const [activeTab, setActiveTab] = useState('mymodels');
   const [search, setSearch] = useState('');
   const [activeTag, setActiveTag] = useState(null);
-  const [shareModel, setShareModel] = useState(null);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
 
   const [showCreate, setShowCreate] = useState(false);
@@ -405,7 +403,7 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
                     React.createElement('button', { onClick: () => { setSearch(''); setActiveTag(null); }, style: btnStyle }, 'Clear filters'),
                   )
                 : React.createElement('div', { style: { display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${isMobile ? '280px' : '340px'}, 1fr))`, gap: 14 } },
-                  ...filteredModels.map(m => React.createElement(ModelCard, { key: m.id, model: m, onOpen: onOpenModel, onDelete: handleDelete, onDuplicate: handleDuplicate, onSaveTags: handleSaveTags, onToggleLock: handleToggleLock, onShare: setShareModel })),
+                  ...filteredModels.map(m => React.createElement(ModelCard, { key: m.id, model: m, onOpen: onOpenModel, onDelete: handleDelete, onDuplicate: handleDuplicate, onSaveTags: handleSaveTags, onToggleLock: handleToggleLock })),
                 ),
 
           sharedModels.length > 0 && React.createElement('div', { style: { marginTop: t.space.xxl } },
@@ -546,6 +544,5 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
       ),
     ),
 
-    shareModel && React.createElement(CollaboratorsPanel, { modelId: shareModel.id, userId, onClose: () => setShareModel(null) }),
   );
 }

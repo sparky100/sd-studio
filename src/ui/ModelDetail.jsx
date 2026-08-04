@@ -47,13 +47,13 @@ function PillTab({ label, active, onClick, badge, isMobile }) {
   );
 }
 
-export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initialAuthoringMode, onSignOut, onBackToLibrary }) {
+export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initialAuthoringMode, initialModelView, onSignOut, onBackToLibrary }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const [actionMenu, setActionMenu] = useState(false);
   const [rawModel, setRawModel]     = useState(null);
   const [savedModel, setSavedModel] = useState(null);
-  const [activeView, setActiveView] = useState('model');
+  const [activeView, setActiveView] = useState(initialModelView || 'model');
   // 'table' is Design's default landing view (a spreadsheet of every
   // variable) — Draw (the canvas, authoringMode 'visual') stays a click
   // away for structural/loop work. initialAuthoringMode overrides this,
@@ -137,7 +137,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
     if (!isDirty || !model || model.is_locked) return;
     setSaving(true);
     const { id, name, description, is_public, is_locked, ...model_json } = model;
-    await updateModel(modelId, { model_json, name, description });
+    await updateModel(modelId, { model_json, name, description, is_public });
     setSavedModel(model);
     setSaving(false);
   }
@@ -184,7 +184,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
     { key: 'model',    label: 'Design',   badge: validationErrors.length },
     { key: 'execute',  label: 'Run' },
     { key: 'history',  label: 'Results' },
-    { key: 'access',   label: 'Access' },
+    { key: 'access',   label: 'Access & Sharing' },
     { key: 'versions', label: 'Versions' },
   ];
 
@@ -270,13 +270,13 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
               onClick: handleSave, disabled: !isDirty || saving,
               style: { padding: '7px 12px', minHeight: '36px', background: isDirty ? d.accent : 'transparent', color: isDirty ? d.accentText : d.textMuted, border: `1px solid ${isDirty ? d.accent : d.border}`, borderRadius: t.radius.md, cursor: isDirty ? 'pointer' : 'default', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, whiteSpace: 'nowrap', flexShrink: 0 },
             }, saving ? 'Saving…' : 'Save'),
-            React.createElement('div', { style: { position: 'relative', flexShrink: 0 } },
+            activeView === 'model' && React.createElement('div', { style: { position: 'relative', flexShrink: 0 } },
               React.createElement('button', {
                 onClick: () => setActionMenu(m => !m),
                 style: { padding: '7px 10px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer', color: d.textMuted, fontSize: '16px' },
               }, '⋮'),
               actionMenu && React.createElement('div', { style: { position: 'absolute', top: '100%', right: 0, zIndex: 20, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, boxShadow: t.shadow.lg, padding: t.space.xs, minWidth: '150px' } },
-                activeView === 'model' && React.createElement('div', { style: { display: 'flex', gap: '2px', marginBottom: t.space.xs, justifyContent: 'center' } },
+                React.createElement('div', { style: { display: 'flex', gap: '2px', marginBottom: t.space.xs, justifyContent: 'center' } },
                   React.createElement('button', {
                     onClick: () => { historyHook.undo(); setActionMenu(false); }, disabled: !historyHook.canUndo,
                     style: { padding: '6px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, cursor: historyHook.canUndo ? 'pointer' : 'default', opacity: historyHook.canUndo ? 1 : 0.3, fontSize: '13px', color: d.textMuted, background: 'none' },
@@ -286,10 +286,6 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
                     style: { padding: '6px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, cursor: historyHook.canRedo ? 'pointer' : 'default', opacity: historyHook.canRedo ? 1 : 0.3, fontSize: '13px', color: d.textMuted, background: 'none' },
                   }, '↪ Redo'),
                 ),
-                React.createElement('button', {
-                  onClick: () => { handleExportXmile(); setActionMenu(false); },
-                  style: { display: 'block', width: '100%', padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text, textAlign: 'left' },
-                }, 'Export XMILE'),
               ),
             ),
           )
@@ -305,10 +301,6 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
                 style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '3px 8px', cursor: historyHook.canRedo ? 'pointer' : 'default', opacity: historyHook.canRedo ? 1 : 0.3, fontSize: '13px', color: d.textMuted },
               }, '↪'),
             ),
-            React.createElement('button', {
-              onClick: handleExportXmile, title: 'Export this model as a standard XMILE file',
-              style: { padding: '7px 14px', minHeight: '36px', background: 'none', color: d.textMuted, border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, whiteSpace: 'nowrap' },
-            }, 'Export XMILE'),
             React.createElement('button', {
               onClick: handleSave, disabled: !isDirty || saving,
               style: { padding: '7px 14px', minHeight: '36px', background: isDirty ? d.accent : 'transparent', color: isDirty ? d.accentText : d.textMuted, border: `1px solid ${isDirty ? d.accent : d.border}`, borderRadius: t.radius.md, cursor: isDirty ? 'pointer' : 'default', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, whiteSpace: 'nowrap' },
@@ -384,7 +376,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
         onFocusVariable: handleFocusVariable,
       }),
       activeView === 'history' && React.createElement(ResultsShell, { modelId, model, userId }),
-      activeView === 'access' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(CollaboratorsPanel, { modelId, userId, inline: true }))),
+      activeView === 'access' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(CollaboratorsPanel, { modelId, userId, model, onChange: handleModelChange, onExportXmile: handleExportXmile, inline: true }))),
       activeView === 'versions' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(VersionHistoryPanel, { modelId, userId, model, onRestore: handleModelChange }))),
     ),
   );

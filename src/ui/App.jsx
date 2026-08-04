@@ -15,6 +15,7 @@ export default function App() {
   const [currentView, setCurrentView] = useState('library');
   const [currentModelId, setCurrentModelId] = useState(null);
   const [initialAuthoringMode, setInitialAuthoringMode] = useState(null);
+  const [initialModelView, setInitialModelView] = useState(null);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -52,8 +53,9 @@ export default function App() {
       userEmail: session.user.email,
       isAdmin,
       initialAuthoringMode,
+      initialModelView,
       onSignOut: () => supabase.auth.signOut(),
-      onBackToLibrary: () => { setCurrentView('library'); setCurrentModelId(null); setInitialAuthoringMode(null); },
+      onBackToLibrary: () => { setCurrentView('library'); setCurrentModelId(null); setInitialAuthoringMode(null); setInitialModelView(null); },
     });
   }
 
@@ -61,7 +63,7 @@ export default function App() {
     userId: session.user.id,
     userEmail: session.user.email,
     isAdmin,
-    onOpenModel: (id, authoringMode) => { setCurrentModelId(id); setInitialAuthoringMode(authoringMode || null); setCurrentView('model'); },
+    onOpenModel: (id, authoringMode, modelView) => { setCurrentModelId(id); setInitialAuthoringMode(authoringMode || null); setInitialModelView(modelView || null); setCurrentView('model'); },
     onSignOut: () => supabase.auth.signOut(),
   });
 }

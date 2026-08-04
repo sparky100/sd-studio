@@ -46,6 +46,28 @@
 
 ---
 
+## Access & Sharing Restructure
+**Date:** August 2026 | **Status:** ✅ Complete
+
+### Deliverables
+- [x] Renamed top-level tab from **Access** to **Access & Sharing**.
+- [x] Consolidated all sharing/export actions into one panel: **Share model** (visibility + collaborators) and **Export & publish** (XMILE).
+- [x] Added **Public / Private** visibility toggle in the Access & Sharing panel, wired to the existing `sd_models.is_public` field.
+- [x] Moved **Export XMILE** out of the model header and mobile ⋮ menu into the Access & Sharing panel.
+- [x] Library **Share** button now opens the model directly on the **Access & Sharing** tab instead of a modal.
+- [x] Library Share modal removed; `CollaboratorsPanel` still supports modal rendering for any future callers.
+
+### Decisions
+1. `is_public` is persisted immediately when the toggle is clicked (not deferred to Save), so the Public/Private badge reflects the live database state.
+2. Visibility changes are undoable via session history because `onChange` is called before the DB update.
+3. `Export XMILE` lives in Access & Sharing only, not duplicated in the header.
+
+### Verification
+- `npm run test:ui` — 43 test files, all tests passing.
+- `npm run build` — production bundle builds successfully.
+
+---
+
 ## Sprint S0 — Foundation
 **Date:** May 2026 | **Status:** ✅ Complete
 
