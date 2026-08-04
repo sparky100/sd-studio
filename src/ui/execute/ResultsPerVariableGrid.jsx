@@ -2,6 +2,7 @@ import ResultsChart from '../shared/charts/ResultsChart.jsx';
 import { lineStyle } from './resultsSeries.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
 
 // The "Per variable" results view — one small chart per output series, laid
@@ -10,6 +11,8 @@ import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
 // chart legend click-to-hide are filtered out here.
 export default function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys }) {
   const { C: d } = useTheme();
+  const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
+  const isTablet = useMediaQuery(`(max-width: ${t.breakpoints.tablet}px)`);
   const dateMode = isCalendarModeEnabled(model.experimentDefaults);
   const xLabel = dateMode
     ? 'Date'
@@ -27,13 +30,23 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
     );
   }
 
+  // Responsive layout: phone = 1 column / short charts, tablet = 2 columns /
+  // medium charts, desktop = 3+ columns / tall charts so the available space
+  // is used instead of many tiny 120px tiles.
+  const gridColumns = isMobile
+    ? 'minmax(280px, 1fr)'
+    : isTablet
+      ? 'repeat(auto-fill, minmax(320px, 1fr))'
+      : 'repeat(auto-fill, minmax(380px, 1fr))';
+  const chartHeight = isMobile ? 140 : isTablet ? 170 : 220;
+
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: t.space.md }}>
+    <div style={{ display: 'grid', gridTemplateColumns: gridColumns, gap: t.space.lg }}>
       {visible.map(s => {
         const seriesData = chartData.map(row => ({ time: row.time, date: row.date, [s.key]: row[s.key] }));
         return (
-          <div key={s.key} style={{ background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.sm }}>
-            <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: '4px' }}>{s.label}</div>
+          <div key={s.key} style={{ background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md }}>
+            <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: t.space.sm }}>{s.label}</div>
             <ResultsChart
               mode="small-multiple"
               data={seriesData}
@@ -42,6 +55,7 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
               showLegend={false}
               xLabel={xLabel}
               dateMode={dateMode}
+              height={chartHeight}
             />
           </div>
         );

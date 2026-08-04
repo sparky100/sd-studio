@@ -286,7 +286,7 @@ function CollapseToggle({ open, onClick, label, icon }) {
   );
 }
 
-export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable }) {
+export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -957,6 +957,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // edge either way, and tracks the drag-resized width live instead of
   // assuming it's always the 220px default.
   const paletteLeft = explorerCollapsed ? '68px' : `${explorerWidth + 24}px`;
+  // Replay time badge sits on the left but always to the right of VariableExplorer
+  // so it never covers the explorer button or expanded panel (mobile or desktop).
+  const badgeLeft = explorerCollapsed
+    ? '68px'
+    : isMobile
+      ? 'calc(min(220px, 78vw) + 24px)'
+      : `${explorerWidth + 24}px`;
 
   return (
     <div style={{ display: 'flex', height: '100%', minHeight: '500px', background: d.bg }}>
@@ -1003,6 +1010,20 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             items={items} left={paletteLeft} onAdd={addNode}
             guidedOpen={guidedOpen} onOpenGuided={() => setGuidedOpen(true)} onCloseGuided={() => setGuidedOpen(false)}
           />
+        )}
+
+        {/* Replay time badge — only in Flow/Replay readOnly mode, positioned
+            on the left but always clearing the Variable Explorer. */}
+        {replayTimeBadge && (
+          <div
+            style={{
+              position: 'absolute', top: '12px', left: badgeLeft, zIndex: 20,
+              background: d.surfaceAlt, border: `1px solid ${d.accent}44`,
+              borderRadius: t.radius.md, padding: '6px 14px',
+              fontSize: '15px', fontWeight: 'bold', color: d.accent,
+              fontFamily: t.fontMono, boxShadow: t.shadow.sm, pointerEvents: 'none',
+            }}
+          >{replayTimeBadge}</div>
         )}
 
         {/* Guided variable creation — the "+ Add" button in NodePalette opens
