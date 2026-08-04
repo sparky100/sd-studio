@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { getModels, getSharedModels, createModel, createModelFromJson, deleteModel, duplicateModel, updateModel } from '../../db/models.js';
+import { getModels, getSharedModels, createModel, deleteModel, duplicateModel, updateModel } from '../../db/models.js';
 import { referenceModels } from '../../data/referenceModels.js';
 import { validateModel } from '../../engine/validator.js';
 import { xmileToModelJson } from '../../engine/xmile.js';
@@ -288,10 +288,10 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
       // only fills in positions for whatever's still missing, same as
       // AIDesigner.jsx/InterviewDesigner.jsx.
       const withLinks = backfillGraphPositions({ ...modelJson, causalLinks: backfillCausalLinks(modelJson) });
-      const { data, error } = await createModelFromJson(userId, modelJson.name, modelJson.description, withLinks);
-      if (error) throw new Error(error.message || 'Save failed.');
+      setPendingModelJson(withLinks);
+      setNewName(withLinks.name || file.name.replace(/\.(xml|xmile|stmx)$/i, ''));
+      setNewDesc(withLinks.description || '');
       if (warnings.length > 0) setImportError(`Imported with ${warnings.length} warning(s).`);
-      if (data) onOpenModel(data.id);
     } catch (err) {
       setImportError(err.message || 'Failed to import XMILE.');
     } finally { setImportingXmile(false); }
@@ -336,8 +336,6 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
           React.createElement('p', { style: { margin: 0, fontSize: 12, color: d.textMuted } }, 'Build and share System Dynamics models.'),
         ),
         React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
-          React.createElement('input', { ref: xmileInputRef, type: 'file', accept: '.xml,.xmile,.stmx,text/xml', style: { display: 'none' }, onChange: handleXmileImport }),
-          React.createElement('button', { onClick: () => xmileInputRef.current?.click(), disabled: importingXmile, style: btnStyle }, importingXmile ? 'Importing…' : 'Import XMILE'),
           React.createElement('button', { onClick: handleDownloadPromptPack, style: btnStyle, title: 'Download the model-generation prompt for use with an external LLM' }, '↓ AI Prompt Pack'),
           React.createElement('button', { onClick: openBlankModal, style: { ...primaryBtn, padding: '8px 18px' } }, '+ New Model'),
         ),
@@ -383,8 +381,6 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
               }, 'Clear'),
             ),
           ),
-
-          importError && React.createElement('p', { role: 'alert', style: { fontSize: 12, color: d.danger, marginBottom: 12 } }, importError),
 
           loading
             ? React.createElement('p', { style: { color: d.textMuted, padding: '24px 0', textAlign: 'center' } }, 'Loading models…')
@@ -494,7 +490,7 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
                 ),
 
                 // Import options
-                React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 } },
+                React.createElement('div', { style: { display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)', gap: 8 } },
                   React.createElement('label', {
                     style: { ...optBtn, alignItems: 'center' },
                     onClick: (e) => {
@@ -507,10 +503,31 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
                   },
                     React.createElement('span', { style: { fontSize: '16px', flexShrink: 0 } }, '📄'),
                     React.createElement('div', null,
-                      React.createElement('div', { style: { fontSize: 12, fontWeight: 700, color: d.text } }, 'Import a file'),
+                      React.createElement('div', { style: { fontSize: 12, fontWeight: 700, color: d.text } }, 'Import JSON'),
                       React.createElement('div', { style: { fontSize: 10, color: d.textMuted } }, 'Upload a .json model'),
                     ),
                     React.createElement('input', { type: 'file', accept: '.json', onChange: handleFileImport, style: { display: 'none' } }),
+                  ),
+                  React.createElement('label', {
+                    style: { ...optBtn, alignItems: 'center', opacity: importingXmile ? 0.6 : 1 },
+                    onClick: (e) => {
+                      if (importingXmile) {
+                        e.preventDefault();
+                        return;
+                      }
+                      if (!newName.trim()) {
+                        e.preventDefault();
+                        setImportError('Model name is required.');
+                        nameInputRef.current?.focus();
+                      }
+                    },
+                  },
+                    React.createElement('span', { style: { fontSize: '16px', flexShrink: 0 } }, '⎓'),
+                    React.createElement('div', null,
+                      React.createElement('div', { style: { fontSize: 12, fontWeight: 700, color: d.text } }, 'Import XMILE'),
+                      React.createElement('div', { style: { fontSize: 10, color: d.textMuted } }, importingXmile ? 'Importing…' : 'Upload .xml / .xmile'),
+                    ),
+                    React.createElement('input', { ref: xmileInputRef, type: 'file', accept: '.xml,.xmile,.stmx,text/xml', onChange: handleXmileImport, disabled: importingXmile, style: { display: 'none' } }),
                   ),
                   React.createElement('button', {
                     type: 'button',
