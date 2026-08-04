@@ -1031,9 +1031,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             style={{
               position: 'absolute', top: '12px', left: badgeLeft, zIndex: 20,
               background: d.surfaceAlt, border: `1px solid ${d.accent}44`,
-              borderRadius: t.radius.md, padding: '6px 14px',
+              borderRadius: t.radius.md, padding: '6px 0',
+              width: '110px', textAlign: 'center',
               fontSize: '15px', fontWeight: 'bold', color: d.accent,
-              fontFamily: t.fontMono, boxShadow: t.shadow.sm, pointerEvents: 'none',
+              fontFamily: t.fontMono, fontVariantNumeric: 'tabular-nums', boxShadow: t.shadow.sm, pointerEvents: 'none',
             }}
           >{replayTimeBadge}</div>
         )}

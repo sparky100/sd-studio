@@ -88,7 +88,7 @@ export default function TimeScrubber({ result, index, onIndexChange, playing, on
       <div key="r2" style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, width: '100%', justifyContent: 'space-between' }}>
         {speedControl}
         {sparklinesToggle}
-        <span style={{ fontSize: '10px', color: d.textMuted, flexShrink: 0 }}>{`t=${Math.round(time * 1000) / 1000}`}</span>
+        <span style={{ fontSize: '10px', color: d.textMuted, flexShrink: 0, minWidth: '70px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{`t=${Math.round(time * 1000) / 1000}`}</span>
       </div>,
     ];
   } else {
