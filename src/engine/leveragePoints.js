@@ -6,19 +6,11 @@
 // points: several of Meadows' points (rules of the system, power to
 // self-organize, mindset/paradigm, power to transcend paradigms) have no
 // structural analog in SD Studio's schema — nothing here claims to detect
-// them. `notCovered` says so explicitly rather than silently omitting them.
-// Purely advisory/reflective, same posture as validateModel's warnings —
+// them. Purely advisory/reflective, same posture as validateModel's warnings —
 // this never blocks anything, it's a prompt to notice where you're
 // intervening.
 
 import { detectLoops } from './loops.js';
-
-export const NOT_COVERED = [
-  'Rules of the system (incentives, punishments, constraints)',
-  'Power to self-organize (who can add or change structure)',
-  'Mindset or paradigm the system arises from',
-  'Power to transcend paradigms',
-];
 
 // Coarse backing status for one (targetType, targetId) pair — same logic
 // EvidenceCoveragePanel.jsx uses, duplicated here rather than imported
@@ -97,7 +89,6 @@ export function classifyModelLevers(model) {
     tiers: {
       numbers, delays, loopStrength, informationFlows, goals: goalsTier,
     },
-    notCovered: NOT_COVERED,
     nudges,
   };
 }

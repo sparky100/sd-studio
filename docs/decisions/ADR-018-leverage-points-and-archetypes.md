@@ -50,10 +50,10 @@ strongest):
    reusing `EvidenceCoveragePanel`'s backing-status logic.
 5. **Goals** — presence/absence of `model.goals` entries.
 
-The four points genuinely absent from the schema are listed explicitly
-(`NOT_COVERED`) in both the engine module and the UI panel, rather than
-silently omitted — same "deliberately minimal MVP, say what's out of
-scope" spirit as ADR-004 (subscripts) and ADR-007 (sectors).
+The four points genuinely absent from the schema are not surfaced in the
+UI — same "deliberately minimal MVP" spirit as ADR-004 (subscripts) and
+ADR-007 (sectors), without drawing attention to concepts the tool cannot
+represent.
 
 Two concrete nudges surface when the signal is unambiguous: zero goals
 defined, or a model that's only constants with no stocks/flows yet (every
@@ -93,9 +93,9 @@ question to check — never an assertion:
 - Genuinely novel for a lightweight modelling tool — archetype
   pattern-matching over loop structure isn't something typical
   SD software surfaces automatically.
-- Explicit about what isn't covered, rather than a leverage-point or
-  archetype feature that implicitly claims more insight than the topology
-  actually supports.
+- Scope is limited to what the topology can actually show, rather than a
+  leverage-point or archetype feature that implicitly claims more insight
+  than the structure supports.
 
 **Trade-offs:**
 - Archetype hints are topology-only and will both miss real archetypes

@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { classifyModelLevers, NOT_COVERED } from '../../src/engine/leveragePoints.js';
+import { classifyModelLevers } from '../../src/engine/leveragePoints.js';
 
 function minimal() {
   return { stocks: [], flows: [], auxiliaries: [], constants: [], causalLinks: [], backingLinks: [], referenceModes: [], goals: [] };
@@ -23,7 +23,7 @@ function multiLoopModel() {
 }
 
 describe('classifyModelLevers', () => {
-  test('empty model: every tier is zero, notCovered is always present, only the no-goals nudge fires', () => {
+  test('empty model: every tier is zero, only the no-goals nudge fires', () => {
     const result = classifyModelLevers(minimal());
     expect(result.tiers.numbers.count).toBe(0);
     expect(result.tiers.delays.count).toBe(0);
@@ -31,7 +31,6 @@ describe('classifyModelLevers', () => {
     expect(result.tiers.loopStrength.balancingCount).toBe(0);
     expect(result.tiers.informationFlows.total).toBe(0);
     expect(result.tiers.goals.count).toBe(0);
-    expect(result.notCovered).toEqual(NOT_COVERED);
     expect(result.nudges).toContain('No goals defined — a goal is higher leverage than most parameter tweaks. Add one from the Run tab.');
   });
 

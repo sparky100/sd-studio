@@ -62,9 +62,6 @@ export default function LeveragePointsPanel({ model, embedded = false }) {
         );
       })}
 
-      <div style={{ marginTop: t.space.xs, paddingTop: t.space.xs, borderTop: `1px solid ${d.border}`, fontSize: '10px', color: d.textMuted, lineHeight: 1.4 }}>
-        Not shown here (no structural equivalent in this tool): {result.notCovered.join('; ')}.
-      </div>
     </div>
   );
 
