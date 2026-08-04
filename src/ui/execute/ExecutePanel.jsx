@@ -210,7 +210,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const goalsEval = displayResult && model.goals ? evaluateGoals(model.goals, displayResult, model) : [];
 
   return (
-    <div style={{ padding: t.space.lg, fontFamily: t.fontFamily, display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, boxSizing: 'border-box', overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch' }}>
+    <div style={{ padding: t.space.lg, fontFamily: t.fontFamily, display: 'flex', flexDirection: 'column', minHeight: 0, boxSizing: 'border-box' }}>
       <RunControls
         status={status} onRun={() => handleRun()} onCancel={cancel} validationErrors={validationErrors}
         isMobile={isMobile}
