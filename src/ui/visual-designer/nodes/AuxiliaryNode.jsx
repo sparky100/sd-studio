@@ -23,7 +23,7 @@ export default function AuxiliaryNode({ data, selected }) {
       }}
       title={data.description || (data.equation && data.equation !== '0' ? `= ${data.equation}` : undefined)}
     >
-      <ReferenceModeBadge referenceMode={data.referenceMode} onSelect={data.onSelectReferenceMode} />
+      <ReferenceModeBadge referenceMode={data.referenceMode} evidenceById={data.evidenceById} onSelect={data.onSelectReferenceMode} />
       {data.isGhost && (
         <div
           title="Ghost variable — shares its equation and value with the primary instance"

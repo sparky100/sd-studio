@@ -458,5 +458,55 @@ export function validateModel(modelJson) {
     }
   }
 
+  // ── W16-W20: Empirical data / reference-mode sketch validation ────────────────
+  {
+    const stopTime = experimentDefaults.stopTime ?? 0;
+    const evidenceIdSet = new Set(evidence.map(e => e.id));
+
+    function checkPoints(points, label) {
+      if (!Array.isArray(points) || points.length === 0) return;
+      const seenTimes = new Set();
+      for (const p of points) {
+        if (!p || typeof p !== 'object') {
+          warnings.push(`${label}: contains an invalid point.`);
+          continue;
+        }
+        if (typeof p.time !== 'number' || !Number.isFinite(p.time)) {
+          warnings.push(`${label}: point has non-numeric time.`);
+        }
+        if (typeof p.value !== 'number' || !Number.isFinite(p.value)) {
+          warnings.push(`${label}: point has non-numeric value.`);
+        }
+        if (Number.isFinite(p.time)) {
+          if (seenTimes.has(p.time)) {
+            warnings.push(`${label}: duplicate time ${p.time}.`);
+          }
+          seenTimes.add(p.time);
+          if (stopTime > 0 && p.time > stopTime) {
+            warnings.push(`${label}: time ${p.time} exceeds stopTime (${stopTime}).`);
+          }
+        }
+      }
+    }
+
+    for (const e of evidence) {
+      if (e.dataPoints && e.dataPoints.length > 0) {
+        checkPoints(e.dataPoints, `Evidence '${e.id}' dataPoints`);
+        if (e.type && e.type !== 'data') {
+          warnings.push(`Evidence '${e.id}': has dataPoints but type is '${e.type}' — consider changing type to 'data'.`);
+        }
+      }
+    }
+
+    for (const rm of referenceModes) {
+      if (rm.sketchData && rm.sketchData.length > 0) {
+        checkPoints(rm.sketchData, `Reference mode '${rm.id}' sketchData`);
+      }
+      if (rm.evidenceId && !evidenceIdSet.has(rm.evidenceId)) {
+        warnings.push(`Reference mode '${rm.id}': evidenceId '${rm.evidenceId}' does not match any evidence record.`);
+      }
+    }
+  }
+
   return { errors, warnings };
 }

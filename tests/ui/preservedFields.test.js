@@ -3,8 +3,8 @@ import { restorePreservedFields, PRESERVED_FIELDS } from '../../src/ui/ai-design
 
 const sourceModel = {
   stocks: [{ id: 's1', name: 'population' }],
-  referenceModes: [{ id: 'rm1', variableId: 's1', description: 'Real trend' }],
-  evidence: [{ id: 'e1', text: 'Real evidence' }],
+  referenceModes: [{ id: 'rm1', variableId: 's1', description: 'Real trend', sketchData: [{ time: 0, value: 1 }] }],
+  evidence: [{ id: 'e1', description: 'Real evidence', dataPoints: [{ time: 0, value: 1 }] }],
   assumptions: [{ id: 'a1', text: 'Real assumption' }],
   backingLinks: [{ id: 'bl1', targetType: 'stock', targetId: 's1' }],
 };

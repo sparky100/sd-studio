@@ -1,6 +1,8 @@
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
 import { lineStyle } from './resultsSeries.js';
 import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
+import { buildEmpiricalReferenceDots } from './empiricalData.js';
+import { colorForId } from '../shared/charts/seriesColor.js';
 
 // The "Overlay" results view — all output series on one line chart, with an
 // optional faded/dashed baseline overlay for comparison against the last
@@ -8,7 +10,7 @@ import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
 // show/hide individual series, a time-range brush, and PNG export.
 export default function ResultsOverlayChart({
   model, seriesList, combinedChartData, showBaseline, baselineSeries,
-  hiddenKeys, onToggleKey,
+  hiddenKeys, onToggleKey, result,
 }) {
   const dateMode = isCalendarModeEnabled(model.experimentDefaults);
   const xLabel = dateMode
@@ -16,6 +18,8 @@ export default function ResultsOverlayChart({
     : model.experimentDefaults?.timeUnit && model.experimentDefaults.timeUnit !== 'unitless'
       ? `Time (${model.experimentDefaults.timeUnit})`
       : 'Time';
+
+  const referenceDots = buildEmpiricalReferenceDots(model, result, colorForId);
 
   // ResultsChart renders one <Line> (and, via Recharts' auto-legend, one
   // legend entry) per entry in `series` — hiddenKeys alone only strikes
@@ -37,6 +41,7 @@ export default function ResultsOverlayChart({
       data={combinedChartData}
       series={series}
       baselineSeries={visibleBaselineSeries}
+      referenceDots={referenceDots}
       hiddenKeys={hiddenKeys}
       onToggleKey={onToggleKey}
       xLabel={xLabel}

@@ -23,7 +23,7 @@ export default function FlowNode({ data, selected }) {
       }}
       title={data.description || (data.equation && data.equation !== '0' ? `= ${data.equation}` : undefined)}
     >
-      <ReferenceModeBadge referenceMode={data.referenceMode} onSelect={data.onSelectReferenceMode} />
+      <ReferenceModeBadge referenceMode={data.referenceMode} evidenceById={data.evidenceById} onSelect={data.onSelectReferenceMode} />
       <HiddenDepsBadge hiddenDeps={data.hiddenDeps} onFocus={data.onFocusHiddenDeps} />
       <Handle type="target" position={Position.Left} id="left" style={hs} />
       <Handle type="target" position={Position.Top} id="top" style={hs} />

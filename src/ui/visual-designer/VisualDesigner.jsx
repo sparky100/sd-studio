@@ -941,6 +941,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               ...n.data, onRename: name => renameNode(realId, n.type, name), scrubValue: scrubValues[realId], scrubHistory: scrubHistory[realId] || [], scrubMin: globalRange[realId]?.min, scrubMax: globalRange[realId]?.max, readOnly,
               referenceMode: (model.referenceModes || []).find(rm => rm.variableId === realId) || null,
               onSelectReferenceMode: rmId => { setSelectedId(rmId); setSelectedType('referenceMode'); },
+              evidenceById: Object.fromEntries((model.evidence || []).map(e => [e.id, e])),
               hiddenDeps: hiddenDepsByNodeId.get(n.id) || null,
               onFocusHiddenDeps: () => setFocusNodeId(n.id),
             },

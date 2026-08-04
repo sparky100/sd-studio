@@ -3,6 +3,7 @@ import ExecutePanel from './ExecutePanel.jsx';
 import SensitivityPanel from './SensitivityPanel.jsx';
 import ScenarioPanel from './ScenarioPanel.jsx';
 import AIInsightsPanel from './AIInsightsPanel.jsx';
+import ModelFitPanel from './ModelFitPanel.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
@@ -10,6 +11,7 @@ const TABS = [
   { key: 'run', label: 'Run' },
   { key: 'sensitivity', label: 'Sensitivity' },
   { key: 'scenarios', label: 'Scenarios' },
+  { key: 'fit', label: 'Model Fit' },
   { key: 'ai', label: 'AI Insights' },
 ];
 
@@ -52,6 +54,7 @@ export default function ExecuteShell({ model, modelId, validationErrors, userId,
         {tab === 'run' && <ExecutePanel model={model} validationErrors={validationErrors} userId={userId} onResult={onResult} simulationResult={simulationResult} onChange={onChange} onFocusVariable={onFocusVariable} />}
         {tab === 'sensitivity' && <SensitivityPanel model={model} onResults={setSensitivityResults} />}
         {tab === 'scenarios' && <ScenarioPanel model={model} modelId={modelId} userId={userId} onResults={setAllRunResults} />}
+        {tab === 'fit' && <ModelFitPanel model={model} result={simulationResult} />}
         {tab === 'ai' && <AIInsightsPanel model={model} result={simulationResult} sensitivityResults={sensitivityResults} allRunResults={allRunResults} />}
       </div>
     </div>

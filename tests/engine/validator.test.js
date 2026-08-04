@@ -362,4 +362,51 @@ describe('validateModel', () => {
     const { warnings } = validateModel(m);
     expect(warnings.some(w => w.includes('as1') && w.includes('stale'))).toBe(false);
   });
+
+  // ── W16-W20: empirical data / reference-mode sketch validation ────────────────
+
+  test('W16: evidence dataPoints with non-numeric time/value → warning', () => {
+    const m = minimal();
+    m.evidence = [{ id: 'ev1', type: 'data', description: 'x', dataPoints: [{ time: 'bad', value: 1 }] }];
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes('ev1') && w.includes('non-numeric time'))).toBe(true);
+  });
+
+  test('W17: duplicate time in evidence dataPoints → warning', () => {
+    const m = minimal();
+    m.evidence = [{ id: 'ev1', type: 'data', description: 'x', dataPoints: [{ time: 1, value: 2 }, { time: 1, value: 3 }] }];
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes('ev1') && w.includes('duplicate time'))).toBe(true);
+  });
+
+  test('W18: dataPoints time exceeding stopTime → warning', () => {
+    const m = minimal();
+    m.experimentDefaults.stopTime = 10;
+    m.evidence = [{ id: 'ev1', type: 'data', description: 'x', dataPoints: [{ time: 15, value: 1 }] }];
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes('ev1') && w.includes('exceeds stopTime'))).toBe(true);
+  });
+
+  test('W19: evidence with dataPoints but non-data type → warning', () => {
+    const m = minimal();
+    m.evidence = [{ id: 'ev1', type: 'literature', description: 'x', dataPoints: [{ time: 1, value: 2 }] }];
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes('ev1') && w.includes("type is 'literature'"))).toBe(true);
+  });
+
+  test('W20: reference mode evidenceId not matching any evidence → warning', () => {
+    const m = minimal();
+    m.referenceModes = [{ id: 'rm1', variableId: 's1', description: 'x', evidenceId: 'missing' }];
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes('rm1') && w.includes('evidenceId'))).toBe(true);
+  });
+
+  test('valid empirical data and reference-mode sketch → no W16-W20 warnings', () => {
+    const m = minimal();
+    m.experimentDefaults.stopTime = 10;
+    m.evidence = [{ id: 'ev1', type: 'data', description: 'x', dataPoints: [{ time: 0, value: 1 }, { time: 5, value: 2 }] }];
+    m.referenceModes = [{ id: 'rm1', variableId: 's1', description: 'x', evidenceId: 'ev1', sketchData: [{ time: 0, value: 1 }, { time: 5, value: 2 }] }];
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => /W1[6-9]|W20/.test(w) && (w.includes('ev1') || w.includes('rm1')))).toBe(false);
+  });
 });

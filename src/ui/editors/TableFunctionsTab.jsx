@@ -1,25 +1,12 @@
 import React, { useState, useRef } from 'react';
 import SplitPanel from './SplitPanel.jsx';
 import TableCurveEditor from './TableCurveEditor.jsx';
+import { parseCsv } from '../shared/csvParse.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
 let idCounter = 0;
 function uid() { return `tf_${Date.now()}_${idCounter++}`; }
-
-function parseCsv(text) {
-  const lines = text.trim().split('\n');
-  const data = [];
-  for (let i = 0; i < lines.length; i++) {
-    const parts = lines[i].split(',');
-    if (parts.length < 2) continue;
-    const x = parseFloat(parts[0].trim());
-    const y = parseFloat(parts[1].trim());
-    if (isNaN(x) || isNaN(y)) continue;
-    data.push({ x, y });
-  }
-  return data;
-}
 
 export default function TableFunctionsTab({ model, onChange, initialSelectedId }) {
   const { C: d } = useTheme();

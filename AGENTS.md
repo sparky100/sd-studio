@@ -444,3 +444,48 @@ analysis, scenario comparison, results export), Tier 2 (XMILE, arrays,
 units checking, version history, sectors), and Tier 3 (library
 improvements, auto-layout/annotations, graphical curve editor, canvas
 replay, collaboration) — Sprints S8 through S17.
+
+---
+
+## Sprint S18 — Empirical Data and Reference-Mode Sketching
+**Date:** August 2026 | **Status:** ✅ Complete
+
+Adds model-to-data validation and graphical reference-mode capture on top
+of the ADR-017 evidence/backing-link foundation.
+
+### Deliverables
+- [x] ADR-018 — inline empirical `dataPoints` on evidence records; `sketchData`
+      and `evidenceId` on reference modes; time-based scope; point-based
+      sketching (not freehand pen); no external file storage in this pass
+- [x] `src/ui/shared/csvParse.js` — shared CSV parser with `time,value` header
+      support, used for table-function, evidence, and reference-mode imports
+- [x] `src/ui/shared/DataPointsEditor.jsx` — reusable table + CSV import/export
+      editor for `{time,value}` arrays
+- [x] `src/ui/shared/ReferenceModeCurveEditor.jsx` — point-based SVG curve
+      editor adapting the existing `TableCurveEditor`
+- [x] `src/engine/compareData.js` — linear-interpolation fit metrics (RMSE, MAE,
+      MAPE, R²) comparing simulation output to empirical/reference-mode points
+- [x] `src/ui/execute/ModelFitPanel.jsx` + new "Model Fit" tab in
+      `ExecuteShell.jsx` — summary metrics, per-variable table, observed-vs-
+      simulated mini charts
+- [x] `src/ui/execute/empiricalData.js` + `ReferenceDot` overlay in
+      `ResultsChart.jsx` — empirical/reference-mode points shown on results
+      charts
+- [x] `src/ui/visual-designer/InspectorPanel.jsx` — evidence records get a
+      `dataPoints` editor; reference modes get sketch curve, sketch table, and
+      an empirical-evidence dropdown
+- [x] `src/ui/visual-designer/nodes/ReferenceModeBadge.jsx` — sparkline preview
+      from sketchData or linked empirical evidence
+- [x] `src/engine/validator.js` — W16–W20 for malformed data, duplicate times,
+      out-of-range times, evidence-type mismatch, and unresolved `evidenceId`
+- [x] Tests: `csvParse`, `compareData`, validator warnings, preserved fields
+
+### Known limitations (by design, see ADR-018)
+- Time-based data only; calendar-mode date-based empirical data not supported.
+- Point-based sketching; true freehand pen drawing not supported.
+- Data stored inline in `model_json`; very large datasets may need Supabase
+  Storage in a future iteration.
+- No strict unit checking between empirical data and variable units.
+
+Build and tests passing.
+

@@ -3,6 +3,8 @@ import { getVariableNames } from '../editors/variableNames.js';
 import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
 import { detectLoops } from '../../engine/loops.js';
 import SectorSelector from '../editors/SectorSelector.jsx';
+import DataPointsEditor from '../shared/DataPointsEditor.jsx';
+import ReferenceModeCurveEditor from '../shared/ReferenceModeCurveEditor.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
@@ -98,7 +100,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
               return (
                 <div key={bl.id} style={{ border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: t.space.sm, marginBottom: t.space.xs }}>
                   <input type="text" value={ev.description || ''} placeholder="What's the evidence?" onChange={e => updateEvidence(ev.id, { description: e.target.value })} style={{ ...inStyle, marginBottom: t.space.xs }} />
-                  <div style={{ display: 'flex', gap: t.space.xs, alignItems: 'center' }}>
+                  <div style={{ display: 'flex', gap: t.space.xs, alignItems: 'center', marginBottom: t.space.xs }}>
                     <select value={ev.type || 'data'} onChange={e => updateEvidence(ev.id, { type: e.target.value })} style={{ ...inStyle, flex: 1 }}>
                       <option value="data">Data</option>
                       <option value="literature">Literature</option>
@@ -107,6 +109,14 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
                     </select>
                     <button onClick={() => detach(bl.id)} title="Detach" style={{ background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.danger, cursor: 'pointer', padding: '6px 10px' }}>✕</button>
                   </div>
+                  {ev.type === 'data' && (
+                    <DataPointsEditor
+                      points={ev.dataPoints || []}
+                      onChange={pts => updateEvidence(ev.id, { dataPoints: pts })}
+                      label="Empirical data"
+                      stopTime={model.experimentDefaults?.stopTime}
+                    />
+                  )}
                   {backCount > 1 && <div style={{ fontSize: '10px', color: d.textMuted, marginTop: '2px' }}>Also backs {backCount - 1} other element{backCount - 1 === 1 ? '' : 's'}</div>}
                 </div>
               );
@@ -254,6 +264,28 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
         )}
         {Field({ label: 'Trend sketch' },
           <input type="text" value={rm.trendSketch || ''} placeholder="e.g. rises steadily then plateaus" onChange={e => updateRM({ trendSketch: e.target.value })} style={inStyle} />,
+        )}
+
+        {Field({ label: 'Sketch curve' },
+          <ReferenceModeCurveEditor sketchData={rm.sketchData || []} onChange={pts => updateRM({ sketchData: pts })} />,
+        )}
+
+        {Field({ label: 'Sketch data' },
+          <DataPointsEditor
+            points={rm.sketchData || []}
+            onChange={pts => updateRM({ sketchData: pts })}
+            label="Sketch points"
+            stopTime={model.experimentDefaults?.stopTime}
+          />,
+        )}
+
+        {Field({ label: 'Linked empirical evidence' },
+          <select value={rm.evidenceId || ''} onChange={e => updateRM({ evidenceId: e.target.value || null })} style={inStyle}>
+            <option value="">None</option>
+            {(model.evidence || []).filter(ev => ev.type === 'data' && (ev.dataPoints || []).length > 0).map(ev =>
+              <option key={ev.id} value={ev.id}>{ev.description || ev.id}</option>,
+            )}
+          </select>,
         )}
 
         <BackingSection targetType="reference_mode" targetId={selectedId} />

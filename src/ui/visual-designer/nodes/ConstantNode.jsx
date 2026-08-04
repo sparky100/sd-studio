@@ -26,7 +26,7 @@ export default function ConstantNode({ data, selected }) {
     }}
     title={data.description || `= ${data.value ?? ''}`}
     >
-      <ReferenceModeBadge referenceMode={data.referenceMode} onSelect={data.onSelectReferenceMode} />
+      <ReferenceModeBadge referenceMode={data.referenceMode} evidenceById={data.evidenceById} onSelect={data.onSelectReferenceMode} />
       {data.isGhost && (
         <div
           title="Ghost variable — shares its value with the primary instance"

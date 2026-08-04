@@ -284,7 +284,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
               No output variables declared.
             </div>
           ) : view === 'Overlay' ? (
-            <ResultsOverlayChart model={model} seriesList={seriesList} combinedChartData={combinedChartData} showBaseline={showBaseline} baselineSeries={baselineSeries} hiddenKeys={hiddenKeys} onToggleKey={toggleSeriesKey} />
+            <ResultsOverlayChart model={model} seriesList={seriesList} combinedChartData={combinedChartData} showBaseline={showBaseline} baselineSeries={baselineSeries} hiddenKeys={hiddenKeys} onToggleKey={toggleSeriesKey} result={displayResult} />
           ) : view === 'Per variable' ? (
             <ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={hiddenKeys} />
           ) : (

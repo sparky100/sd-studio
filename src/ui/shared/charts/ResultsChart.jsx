@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Brush, ResponsiveContainer } from 'recharts';
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Brush, ResponsiveContainer, ReferenceDot } from 'recharts';
 import t from '../tokens.js';
 import { useTheme } from '../ThemeContext.jsx';
 import { colorForId } from './seriesColor.js';
@@ -28,6 +28,7 @@ export default function ResultsChart({
   syncId,
   brush = false,
   baselineSeries,
+  referenceDots = [], // [{ time, value, color, label? }]
   exportFilename,
   emptyMessage = 'No data to display.',
   loading = false,
@@ -140,6 +141,17 @@ export default function ResultsChart({
                   stroke={s.color ?? colorForId(s.colorKey ?? s.key)}
                   strokeWidth={2} strokeDasharray="6 3" opacity={0.7}
                   dot={false} hide={hiddenKeys?.has(s.key)}
+                />
+              ))}
+              {referenceDots.map((dot, i) => (
+                <ReferenceDot
+                  key={i}
+                  x={dateMode ? dot.date : dot.time}
+                  y={dot.value}
+                  r={4}
+                  fill={dot.color || d.accent}
+                  stroke="none"
+                  label={dot.label ? { value: dot.label, position: 'top', fontSize: 10, fill: d.textMuted } : false}
                 />
               ))}
               {brush && <Brush dataKey={xKey} tickFormatter={dateMode ? formatDateTick : undefined} height={20} stroke={d.accent} fill={d.surfaceAlt} travellerWidth={8} />}
