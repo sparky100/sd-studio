@@ -491,9 +491,6 @@ export default function TableTab({ model, onChange }) {
   function startResize(e, key) {
     e.preventDefault();
     e.stopPropagation(); // don't toggle that column's sort
-    // Capture the pointer so the drag keeps receiving events even if the
-    // cursor leaves the header (or the page scrolls) mid-drag.
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
     dragRef.current = { key, startX: e.clientX, startWidth: colWidths[key], moved: false };
     setDraggingCol(key);
     document.body.style.userSelect = 'none';
@@ -509,10 +506,9 @@ export default function TableTab({ model, onChange }) {
     const next = Math.round(drag.startWidth + (e.clientX - drag.startX));
     setColWidths(prev => ({ ...prev, [drag.key]: Math.max(MIN_COL_WIDTH, Math.min(MAX_COL_WIDTH, next)) }));
   }
-  function onResizeEnd(e) {
+  function onResizeEnd() {
     const drag = dragRef.current;
     if (!drag) return;
-    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
     // If the grip moved more than a few pixels, suppress the header click
     // that fires after pointerup so the column doesn't also sort.
     if (drag.moved) {
