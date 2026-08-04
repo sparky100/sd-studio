@@ -365,9 +365,8 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
       for (const item of items) {
         if (item.type !== 'header') idx++;
         if (idx === selectedIndex) {
-          if (item.type === 'var') insertSuggestion(item.name);
+          if (item.type === 'var') insertSuggestion(forEquation(item.name));
           else if (item.type === 'fn') insertSuggestion(`${item.name}()`, -1);
-          break;
         }
       }
     } else if (e.key === 'Escape') {
@@ -471,7 +470,7 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
           if (item.type === 'var') {
             return React.createElement('div', {
               key: item.name, role: 'option', 'aria-selected': selected,
-              onClick: () => insertSuggestion(item.name),
+              onClick: () => insertSuggestion(forEquation(item.name)),
               onMouseEnter: () => setSuggestState({ ...suggestState, selectedIndex: idx }),
               style: {
                 padding: '6px 10px', cursor: 'pointer', fontFamily: t.fontMono, fontSize: t.fontSize.sm,
