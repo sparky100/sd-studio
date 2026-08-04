@@ -87,31 +87,29 @@ export function buildGraphFromModel(model) {
   (model.tableFunctions || []).forEach((tf, i) => nodes.push({ id: tf.id, type: 'tableFunction', position: gn[tf.id] || autoPosition('tableFunction', i), data: { ...tf } }));
   (model.annotations    || []).forEach((an, i) => nodes.push({ id: an.id, type: 'annotation',    position: gn[an.id] || autoPosition('annotation',   i), data: { ...an } }));
 
+  // Collect structural stock↔flow pipe pairs so we don't duplicate them with
+  // a causal link in the same direction. The pipe conveys the structural
+  // flow relationship (and is animated in replay mode); the causal link is
+  // redundant for stock→flow / flow→stock pairs.
+  const pipePairs = new Set(edges.filter(e => e.type === 'pipeFlow').map(e => `${e.source}->${e.target}`));
+
   const backedCausalLinkIds = new Set((model.backingLinks || []).filter(bl => bl.targetType === 'causal_link').map(bl => bl.targetId));
   // Parallel-link index (0, 1, 2…) per unordered {fromId, toId} pair —
   // multiple causal links between the same two nodes (e.g. a +/- pair) fan
   // into visually distinct concentric arcs instead of stacking on top of
   // each other. See edgeGeometry.js's getFloatingCurvedPath.
   const parallelIndexByPairKey = {};
-  const causalLinkPairs = new Set();
   (model.causalLinks || []).forEach(l => {
+    // Skip causal links that exactly overlap a structural pipe in the same
+    // direction (e.g. source stock → outflow). The pipe already shows the
+    // connection; drawing the causal link on top would hide it, especially
+    // in replay mode where causal links are hidden by default.
+    if (pipePairs.has(`${l.fromId}->${l.toId}`)) return;
     const pairKey = [l.fromId, l.toId].sort().join('|');
     const parallelIndex = parallelIndexByPairKey[pairKey] || 0;
     parallelIndexByPairKey[pairKey] = parallelIndex + 1;
-    causalLinkPairs.add(`${l.fromId}->${l.toId}`);
     edges.push({ id: l.id, source: l.fromId, target: l.toId, type: 'causalLink', reconnectable: true, data: { polarity: l.polarity, onTogglePolarity: null, unbacked: !backedCausalLinkIds.has(l.id), parallelIndex } });
   });
-
-  // Remove pipe edges that exactly overlap a causal link in the same
-  // direction (e.g. source stock → outflow). The causal link already
-  // communicates the relationship and carries a polarity badge; drawing the
-  // pipe underneath would hide it.
-  for (let i = edges.length - 1; i >= 0; i--) {
-    const e = edges[i];
-    if (e.type === 'pipeFlow' && causalLinkPairs.has(`${e.source}->${e.target}`)) {
-      edges.splice(i, 1);
-    }
-  }
 
   // Ghost/shadow variables — extra placements of an already-built
   // auxiliary/constant/table-function node, additive over the loops above.

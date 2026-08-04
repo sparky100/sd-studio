@@ -110,7 +110,7 @@ export default function ResultsSummaryPanel({ model, run }) {
   }
 
   return (
-    <div style={{ padding: `${t.space.lg} 48px`, display: 'flex', flexDirection: 'column', gap: t.space.lg }}>
+    <div style={{ padding: `${t.space.lg} clamp(16px, 4vw, 48px)`, display: 'flex', flexDirection: 'column', gap: t.space.lg }}>
 
       {/* Run metadata */}
       <ResultsSection id="metadata" label="Run details" defaultOpen={true}>

@@ -89,7 +89,7 @@ export default function ResultsShell({ modelId, model, userId }) {
           </div>
         )}
       </div>
-      <div style={{ flex: 1, overflowY: 'auto', minHeight: 0, background: d.bg }}>
+      <div style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', minHeight: 0, background: d.bg }}>
         {tab === 'summary' && (
           <ResultsSummaryPanel model={model} run={selectedRun} />
         )}
