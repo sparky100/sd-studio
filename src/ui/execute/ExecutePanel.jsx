@@ -167,6 +167,20 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     setHiddenKeys(computeDefaultHiddenKeys(seriesList, model.experimentDefaults?.outputVariables));
   }, [displayResult]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // When the user edits Output Variables in Settings, reset the temporary
+  // legend hide state so the selected variables reappear (and unselected ones
+  // hide) without needing a separate Series panel.
+  const outputVarsRef = useRef(null);
+  useEffect(() => {
+    const outputVars = model.experimentDefaults?.outputVariables || [];
+    const prev = outputVarsRef.current;
+    outputVarsRef.current = outputVars;
+    if (!displayResult || !prev) return;
+    if (JSON.stringify(prev) !== JSON.stringify(outputVars)) {
+      setHiddenKeys(computeDefaultHiddenKeys(seriesList, outputVars));
+    }
+  }, [model.experimentDefaults?.outputVariables, displayResult, seriesList]);
+
   const chartData = useMemo(() => buildChartData(displayResult, seriesList, model.experimentDefaults), [displayResult, seriesList, model.experimentDefaults]);
   const baselineSeries = useMemo(
     () => (baselineRef.current ? expandSeries(baselineRef.current, model) : []),
