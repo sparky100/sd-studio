@@ -4,8 +4,9 @@ import { expandSeries } from './resultsSeries.js';
 
 function formatNumber(v) {
   if (typeof v !== 'number' || !Number.isFinite(v)) return '—';
-  if (Math.abs(v) >= 10000 || (Math.abs(v) < 0.001 && v !== 0)) return v.toExponential(2);
-  return Math.round(v * 1000) / 1000;
+  const rounded = Math.round(v * 10) / 10;
+  // 1 decimal place, but tiny values (e.g. 1e-6) collapse to 0 instead of scientific notation.
+  return rounded === 0 ? 0 : rounded;
 }
 
 export default function ResultsMetricCards({ result, model }) {
