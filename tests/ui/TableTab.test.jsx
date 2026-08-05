@@ -381,5 +381,30 @@ describe('TableTab', () => {
       fireEvent.click(amountHeader);
       expect(screen.getByRole('button', { name: 'Expand reservoir' })).toBeTruthy();
     });
+
+    test('Add menu creates a new variable of the chosen kind', () => {
+      const onChange = vi.fn();
+      render(<TableTab model={baseModel()} onChange={onChange} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Add variable' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Amount' }));
+      expect(onChange).toHaveBeenCalledTimes(1);
+      const updated = onChange.mock.calls[0][0];
+      expect(updated.stocks.length).toBe(2);
+      expect(updated.stocks[1].name).toMatch(/^Amount \d+$/);
+      expect(updated.graph?.nodes?.[updated.stocks[1].id]).toBeTruthy();
+    });
+
+    test('Add menu item survives mousedown outside-button but inside dropdown', () => {
+      const onChange = vi.fn();
+      render(<TableTab model={baseModel()} onChange={onChange} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Add variable' }));
+      const amountBtn = screen.getByRole('button', { name: 'Amount' });
+      // Simulate the real touch/mouse sequence: mousedown on the item, then click.
+      // The dropdown must stay mounted through the mousedown so the click fires.
+      fireEvent.mouseDown(amountBtn);
+      expect(screen.getByRole('button', { name: 'Amount' })).toBeTruthy();
+      fireEvent.click(amountBtn);
+      expect(onChange).toHaveBeenCalledTimes(1);
+    });
   });
 });

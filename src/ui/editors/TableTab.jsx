@@ -645,9 +645,8 @@ export default function TableTab({ model, onChange }) {
           </div>
 
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', padding: t.space.sm, flexWrap: 'wrap', flexShrink: 0 }}>
-            <div style={{ position: 'relative' }}>
+            <div ref={addBtnRef} style={{ position: 'relative' }}>
               <button
-                ref={addBtnRef}
                 onClick={() => setAddMenuOpen(o => !o)}
                 aria-label="Add variable"
                 aria-expanded={addMenuOpen}

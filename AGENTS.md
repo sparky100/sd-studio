@@ -90,6 +90,21 @@
 
 ---
 
+## Bug Fix — Table view + Add variable on mobile
+**Date:** August 2026 | **Status:** ✅ Complete
+
+### Problem
+The `+ Add` variable dropdown in the **Table** view worked on desktop but failed on mobile/tablet. The document-level click-outside handler was attached to the button ref only, so the dropdown menu was treated as "outside"; on real touch devices the `mousedown` closed the menu before the menu item's `click` could fire.
+
+### Fix
+Moved the ref from the `+ Add` button to its parent container in `src/ui/editors/TableTab.jsx`, so the dropdown is considered part of the same control group. The click-outside handler now correctly ignores taps inside the dropdown.
+
+### Verification
+- `npm run test:ui` — 45 test files, 377 tests passing (added mobile Add-menu tests).
+- `npm run build` — production bundle builds successfully.
+
+---
+
 ## Access & Sharing Restructure
 **Date:** August 2026 | **Status:** ✅ Complete
 
