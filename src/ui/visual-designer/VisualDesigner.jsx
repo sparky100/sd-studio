@@ -921,7 +921,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // the base, non-ghost-aware list, so causal links always carry real
     // variable ids (fromId/toId), never a ghost id.
     const positions = computeAutoLayout(
-      nodes.filter(n => !isGhostNodeId(n.id) && (!onlyKinds || onlyKinds.includes(n.type))).map(n => ({ id: n.id })),
+      nodes.filter(n => !isGhostNodeId(n.id) && (!onlyKinds || onlyKinds.includes(n.type))).map(n => ({ id: n.id, kind: n.type })),
       edges.map(e => ({ source: e.source, target: e.target, weight: e.type === 'causalLink' ? 1 : 3 })),
     );
     onChange({ ...model, graph: { ...(model.graph || {}), nodes: { ...(model.graph?.nodes || {}), ...positions } } });

@@ -93,6 +93,24 @@ describe('computeAutoLayout', () => {
     expect(Number.isFinite(positions.y.y)).toBe(true);
     expect(positions.x).not.toEqual(positions.y);
   });
+
+  // Regression guard for the "larger FlowNode" change (flows went 64→84px):
+  // autoLayout used to assume every node is a uniform 140x60 box and derive
+  // each node's top-left from that same box, so a flow rendered 28px left
+  // and 12px below the center dagre actually placed it at — broken alignment
+  // with the stock-flow backbone. With per-kind sizing, same-row nodes must
+  // share a center line regardless of their different sizes.
+  test('per-kind dimensions keep same-row nodes center-aligned', () => {
+    const positions = computeAutoLayout(
+      [{ id: 's', kind: 'stock' }, { id: 'f', kind: 'flow' }],
+      [{ source: 's', target: 'f' }],
+    );
+    // Stock renders 140x60, flow 84x84 — their top-left y must differ by
+    // exactly half the height difference so their centers line up. Under
+    // the old uniform sizing they were identical.
+    expect(positions.f.y + 84 / 2).toBeCloseTo(positions.s.y + 60 / 2);
+    expect(positions.f.y).not.toBe(positions.s.y);
+  });
 });
 
 describe('backfillGraphPositions', () => {
@@ -112,6 +130,10 @@ describe('backfillGraphPositions', () => {
     // Regression guard for the reported bug: a source-less flow and its
     // destination stock must not land at the exact same position.
     expect(updated.graph.nodes.s1).not.toEqual(updated.graph.nodes.f1);
+    // backfillGraphPositions must tag each variable with its kind so the
+    // flow is laid out at its real 84x84 size and shares the stock's
+    // center line (would fail if it fell back to the uniform 140x60 box).
+    expect(updated.graph.nodes.f1.y + 84 / 2).toBeCloseTo(updated.graph.nodes.s1.y + 60 / 2);
   });
 
   test('a model with some existing positions keeps those untouched and only fills the gaps', () => {
