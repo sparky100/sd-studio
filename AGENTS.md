@@ -105,6 +105,21 @@ Moved the ref from the `+ Add` button to its parent container in `src/ui/editors
 
 ---
 
+## Bug Fix — Table view name editing can't delete first character
+**Date:** August 2026 | **Status:** ✅ Complete
+
+### Problem
+In the **Table** view (mobile card view), editing a variable's name committed on every keystroke via `renameVariableEverywhere`. That function is a no-op when the new name is empty, so deleting the last character reverted the input to the old name — making it impossible to clear the field and type a new name from scratch.
+
+### Fix
+Changed the name input in `MobileCard` (`src/ui/editors/TableTab.jsx`) to use local draft state while focused and commit the rename only on blur or Enter. This matches how the Formula/Value cell is already staged.
+
+### Verification
+- `npm run test:ui` — 45 test files, 378 tests passing (added name-clear-and-retype test).
+- `npm run build` — production bundle builds successfully.
+
+---
+
 ## Access & Sharing Restructure
 **Date:** August 2026 | **Status:** ✅ Complete
 

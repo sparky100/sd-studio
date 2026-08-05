@@ -321,9 +321,16 @@ function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEd
   const { C: d } = useTheme();
   const color = d[row.colorKey]?.border || d.textMuted;
   const isEditing = editingId === row.id;
+  const [draftName, setDraftName] = useState(row.name);
+  const [nameFocused, setNameFocused] = useState(false);
 
   function updateField(patch) {
     onChange(updateVariableField(model, row.key, row.id, patch));
+  }
+
+  function commitName() {
+    setNameFocused(false);
+    if (draftName !== row.name) updateField({ name: draftName });
   }
 
   const header = (
@@ -362,8 +369,11 @@ function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEd
       <div style={{ padding: `${t.space.md} ${t.space.lg} ${t.space.lg}` }}>
         <MobileField label="Name">
           <input
-            type="text" value={row.name} aria-label="Name"
-            onChange={e => updateField({ name: e.target.value })}
+            type="text" value={nameFocused ? draftName : row.name} aria-label="Name"
+            onFocus={() => { setDraftName(row.name); setNameFocused(true); }}
+            onChange={e => setDraftName(e.target.value)}
+            onBlur={commitName}
+            onKeyDown={e => { if (e.key === 'Enter') commitName(); }}
             style={{ width: '100%', boxSizing: 'border-box', padding: '6px 8px', border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm, outline: 'none' }}
           />
         </MobileField>

@@ -372,6 +372,23 @@ describe('TableTab', () => {
       expect(updated.auxiliaries[0].name).toBe('growth_rate');
     });
 
+    test('name editing allows clearing and retyping the first character without reverting', () => {
+      const onChange = vi.fn();
+      render(<TableTab model={baseModel()} onChange={onChange} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Expand rate' }));
+      const nameInput = screen.getByLabelText(/Name/);
+      fireEvent.focus(nameInput);
+      fireEvent.change(nameInput, { target: { value: '' } });
+      expect(nameInput.value).toBe('');
+      fireEvent.change(nameInput, { target: { value: 'g' } });
+      expect(nameInput.value).toBe('g');
+      fireEvent.change(nameInput, { target: { value: 'growth_rate' } });
+      fireEvent.blur(nameInput);
+      expect(onChange).toHaveBeenCalledTimes(1);
+      const updated = onChange.mock.calls[0][0];
+      expect(updated.auxiliaries[0].name).toBe('growth_rate');
+    });
+
     test('group headers collapse and expand the card list', () => {
       render(<TableTab model={baseModel()} onChange={() => {}} />);
       const amountHeader = screen.getByRole('button', { name: /Amount group/ });
