@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { parseEquation, evaluateEquation, getReferencedVariables, findIdentifierSpans, renameIdentifierInEquation, BARE_IDENT_RE } from '../../src/engine/equations.js';
+import { parseEquation, evaluateEquation, getReferencedVariables, getComputeDependencies, findIdentifierSpans, renameIdentifierInEquation, BARE_IDENT_RE } from '../../src/engine/equations.js';
 import { createPrng } from '../../src/engine/distributions.js';
 
 describe('parseEquation', () => {
@@ -282,6 +282,40 @@ describe('getReferencedVariables', () => {
   test('mixed comparison/logical: a < b AND NOT (c > d)', () => {
     const r = parseEquation('a < b AND NOT (c > d)', new Set(['a', 'b', 'c', 'd']));
     expect(getReferencedVariables(r.ast)).toEqual(new Set(['a', 'b', 'c', 'd']));
+  });
+
+  test('includes a LOOKUP call\'s table-name argument, unlike getComputeDependencies', () => {
+    const r = parseEquation('LOOKUP(curve, driver)', new Set(['curve', 'driver']));
+    const refs = getReferencedVariables(r.ast);
+    expect(refs.has('curve')).toBe(true);
+    expect(refs.has('driver')).toBe(true);
+  });
+});
+
+describe('getComputeDependencies', () => {
+  // Regression: LOOKUP(tableName, x) reads the table function's static data
+  // directly (never its own auto-computed scope value), so — unlike every
+  // other reference — the tableName argument creates no "must be computed
+  // first" dependency. integrator.js's topologicalSort uses this (not the
+  // more general getReferencedVariables) to build its ordering graph;
+  // getting this wrong manufactures false circular-dependency errors.
+  test("excludes a LOOKUP call's table-name argument but includes its x argument", () => {
+    const r = parseEquation('LOOKUP(curve, driver) + 1', new Set(['curve', 'driver']));
+    const deps = getComputeDependencies(r.ast);
+    expect(deps.has('curve')).toBe(false);
+    expect(deps.has('driver')).toBe(true);
+  });
+
+  test('a bare (non-LOOKUP) reference to the same name is still included', () => {
+    const r = parseEquation('curve * 2', new Set(['curve']));
+    expect(getComputeDependencies(r.ast).has('curve')).toBe(true);
+  });
+
+  test('nested LOOKUP table-name arguments are excluded even inside a larger expression', () => {
+    const r = parseEquation('LOOKUP(a, 1) + LOOKUP(b, 2)', new Set(['a', 'b']));
+    const deps = getComputeDependencies(r.ast);
+    expect(deps.has('a')).toBe(false);
+    expect(deps.has('b')).toBe(false);
   });
 });
 

@@ -20,9 +20,20 @@ const DAYS_PER_UNIT = {
   years: 365.2425,
 };
 
+// Calendar mode needs a valid Start Date AND a Time unit with calendar
+// meaning — the model's default Time unit is "Unitless" (DAYS_PER_UNIT.unitless
+// is null), and nothing in the UI stops a Start Date from being set while
+// Time unit is left there. Checking startDate alone used to let that
+// combination through: dateForTime()/wholeDayCountForTime() below both
+// return null for it, which crashed CSV export (formatting null) and made
+// DATE silently evaluate to 0 in every equation (Number(null)) — this is
+// the single source of truth every caller (equation engine, CSV export,
+// chart axes, the validator's E12 check) shares, so all of them agree on
+// when calendar mode is really usable.
 export function isCalendarModeEnabled(experimentDefaults) {
   const sd = experimentDefaults?.startDate;
-  return !!sd && dayjs(sd).isValid();
+  const timeUnit = experimentDefaults?.timeUnit;
+  return !!sd && dayjs(sd).isValid() && DAYS_PER_UNIT[timeUnit] != null;
 }
 
 // Fractional day-count corresponding to `time` units of `timeUnit`.

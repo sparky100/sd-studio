@@ -63,17 +63,43 @@ describe('validateModel', () => {
     expect(errors.some(e => e.includes('references DATE') && e.includes('no Start Date is set'))).toBe(true);
   });
 
-  test('E12: DATE reference is allowed once experimentDefaults.startDate is set', () => {
+  test('E12: DATE reference is allowed once startDate AND a calendar time unit are both set', () => {
     const m = minimal();
     m.flows[0].equation = '0.1 * S + DATE';
     m.experimentDefaults.startDate = '2026-01-01';
+    m.experimentDefaults.timeUnit = 'days';
     const { errors } = validateModel(m);
     expect(errors.some(e => e.includes('references DATE'))).toBe(false);
+  });
+
+  // Regression: the model's default Time unit is 'unitless', and nothing in
+  // the UI stops a Start Date from being set while it's left there. Before
+  // this fix, E12 only checked startDate, so this exact combination passed
+  // validation clean — and then DATE silently evaluated to 0 in every
+  // equation at run time (Number(null), since wholeDayCountForTime returns
+  // null for a non-calendar time unit), with no warning anywhere.
+  test("E12: DATE reference is still an error when startDate is set but Time unit is 'unitless'", () => {
+    const m = minimal();
+    m.flows[0].equation = '0.1 * S + DATE';
+    m.experimentDefaults.startDate = '2026-01-01';
+    m.experimentDefaults.timeUnit = 'unitless';
+    const { errors } = validateModel(m);
+    expect(errors.some(e => e.includes('references DATE') && e.includes("isn't a calendar unit"))).toBe(true);
+  });
+
+  test('E12: DATE reference is still an error when startDate is set but Time unit is missing entirely', () => {
+    const m = minimal();
+    m.flows[0].equation = '0.1 * S + DATE';
+    m.experimentDefaults.startDate = '2026-01-01';
+    // experimentDefaults.timeUnit intentionally left unset here.
+    const { errors } = validateModel(m);
+    expect(errors.some(e => e.includes('references DATE'))).toBe(true);
   });
 
   test('TIME/DATE are exempt from E5 (stock initial cross-reference check)', () => {
     const m = minimal();
     m.experimentDefaults.startDate = '2026-01-01';
+    m.experimentDefaults.timeUnit = 'days';
     m.stocks[0].initialEquation = 'TIME + DATE';
     const { errors } = validateModel(m);
     expect(errors.some(e => e.includes('must not reference another'))).toBe(false);

@@ -6,6 +6,7 @@
 //   parseEquation(expression, variableNames) → { ok: true, ast } | { ok: false, error }
 //   evaluateEquation(ast, scope, rng) → number
 //   getReferencedVariables(ast) → Set<string>
+//   getComputeDependencies(ast) → Set<string>
 //   getDelayTimeConstants(ast) → number[]
 
 import { interpolateTable } from './tableInterpolation.js';
@@ -511,6 +512,36 @@ export function getReferencedVariables(ast) {
     if (node.right) walk(node.right);
     if (node.operand) walk(node.operand);
     if (node.args) node.args.forEach(walk);
+  }
+  walk(ast);
+  return refs;
+}
+
+// ── Helper: variable names a computed value needs available BEFORE it can
+// be evaluated — for dependency-ordering (integrator.js's topologicalSort)
+// only. Identical to getReferencedVariables except a LOOKUP(tableName, x)
+// call's first argument is excluded: LOOKUP reads the table function's
+// static xyData directly (scope.__tableFunctions), it never reads
+// scope[tableName] — the auto-computed value a BARE reference to that same
+// name (used without LOOKUP) would read instead. So naming a table function
+// as a LOOKUP target creates no "must be computed first" requirement, unlike
+// every other kind of reference. Every other caller of
+// getReferencedVariables (validator's undefined-reference check, causal
+// link sync, the Table view's Inputs column, loop detection) still wants
+// the LOOKUP target included — it's a real, meaningful reference for those
+// purposes — so this stays a separate function rather than a flag on it.
+export function getComputeDependencies(ast) {
+  const refs = new Set();
+  function walk(node) {
+    if (!node) return;
+    if (node.type === 'Var' || node.type === 'IndexedVar') refs.add(node.name);
+    if (node.left) walk(node.left);
+    if (node.right) walk(node.right);
+    if (node.operand) walk(node.operand);
+    if (node.args) {
+      const isLookup = node.type === 'Call' && node.name === 'LOOKUP';
+      node.args.forEach((arg, i) => { if (!(isLookup && i === 0)) walk(arg); });
+    }
   }
   walk(ast);
   return refs;

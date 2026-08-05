@@ -12,7 +12,7 @@
 // at the whole-variable level, not per-element — deliberately out of scope
 // for this MVP (see ADR-004).
 
-import { evaluateEquation, getReferencedVariables, parseEquation, getDelayTimeConstants } from './equations.js';
+import { evaluateEquation, getComputeDependencies, parseEquation, getDelayTimeConstants } from './equations.js';
 import { createDelay } from './delays.js';
 import { interpolateTable } from './tableInterpolation.js';
 import { wholeDayCountForTime } from './calendarTime.js';
@@ -46,6 +46,15 @@ export function topologicalSort(auxiliaries, flows, constants, stocks = [], tabl
   // equation references (within the pool); a table function depends on
   // just its own input variable, if that's itself pool member (a stock or
   // constant input needs no ordering — already available beforehand).
+  // getComputeDependencies (not the more general getReferencedVariables)
+  // deliberately excludes a LOOKUP(tableName, x) call's tableName argument:
+  // LOOKUP reads that table function's static data directly, never its own
+  // auto-computed scope value, so it creates no ordering requirement — using
+  // the general helper here would add a spurious edge and could manufacture
+  // a false "circular dependency" out of a model with no real cycle (e.g.
+  // A = LOOKUP(TF, 5), TF driven by B, B = A * 2: real order is A → B → TF,
+  // but a spurious A → TF edge plus the real TF → B and B → A edges reads
+  // as a cycle).
   const deps = {}; // id → Set of ids it depends on
   for (const id of computeIds) deps[id] = new Set();
 
@@ -53,7 +62,7 @@ export function topologicalSort(auxiliaries, flows, constants, stocks = [], tabl
     if (!v.equation) continue;
     const result = parseEquation(v.equation, allNames);
     if (!result.ok) continue;
-    const refs = getReferencedVariables(result.ast);
+    const refs = getComputeDependencies(result.ast);
     for (const ref of refs) {
       if (ref === 'TIME' || ref === 'DATE') continue;
       const refId = nameToId[ref];
@@ -219,7 +228,18 @@ export function runModel(model, config) {
   // or via scope.__arrays (Var[Element] bracket syntax, any range).
   function buildScope(stockVals, t) {
     const scope = { TIME: t, ...constValues, __tableFunctions: tableByName };
-    if (startDate) scope.DATE = wholeDayCountForTime(t, timeUnit);
+    // wholeDayCountForTime returns null when timeUnit has no calendar
+    // meaning (e.g. the model's default, 'unitless') even with a startDate
+    // set — leaving scope.DATE unset in that case (rather than assigning
+    // the null) means a DATE reference hits evaluateEquation's normal
+    // "not found in scope" error instead of silently coercing to 0 via
+    // Number(null). The validator's E12 check is the primary guard against
+    // this ever reaching a run, but this is what actually protects a model
+    // that reaches here some other way (e.g. a direct engine call).
+    if (startDate) {
+      const dateVal = wholeDayCountForTime(t, timeUnit);
+      if (dateVal != null) scope.DATE = dateVal;
+    }
     for (const s of stocks) {
       if (!s.subscript) scope[s.name] = stockVals[s.id] ?? 0;
     }
@@ -241,7 +261,10 @@ export function runModel(model, config) {
   const stockValues = {};
   {
     const initialScope = { TIME: 0, ...constValues, __tableFunctions: tableByName };
-    if (startDate) initialScope.DATE = wholeDayCountForTime(0, timeUnit);
+    if (startDate) {
+      const dateVal = wholeDayCountForTime(0, timeUnit);
+      if (dateVal != null) initialScope.DATE = dateVal;
+    }
     const initialArrays = { ...constArrayValues };
     initialScope.__arrays = initialArrays;
     for (const s of stocks) {
@@ -446,7 +469,18 @@ export function runModel(model, config) {
 
       // RK4 on stocks
       // k1 — reuse the snapshot evaluation above (same stockValues, same t)
-      // instead of recomputing auxiliaries/flows a second time.
+      // instead of recomputing auxiliaries/flows a second time. This is
+      // also a correctness fix, not just a perf one: recomputing separately
+      // used to let the recorded snapshot and the values actually
+      // integrated into the stocks come from two different evaluations —
+      // for a model with NORMAL()/UNIFORM(), two different random draws.
+      // Reusing the snapshot means a run now consumes ONE FEWER rng draw
+      // per step than before for such models, so a stochastic RK4 run
+      // recorded before this change won't reproduce bit-for-bit against a
+      // fresh run with the same seed. Bump engine_version (see
+      // ExecutePanel.jsx / .env's VITE_ENGINE_VERSION) whenever a change
+      // here alters how many rng draws a step consumes, so recorded runs
+      // stay honestly labeled even though nothing currently diffs against it.
       const r1 = computeNetRates(fv);
 
       // k2

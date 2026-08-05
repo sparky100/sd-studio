@@ -6,6 +6,7 @@ import { topologicalSort } from './integrator.js';
 import { parseUnitString, formatUnit, inferUnits } from './units.js';
 import { detectLoops } from './loops.js';
 import { labelFor } from '../shared/nodeLabels.js';
+import { isCalendarModeEnabled } from './calendarTime.js';
 
 export function validateModel(modelJson) {
   const errors = [];
@@ -212,8 +213,18 @@ export function validateModel(modelJson) {
     walk(ast);
   }
 
-  // E12: DATE referenced without a Start Date configured
-  if (!experimentDefaults.startDate) {
+  // E12: DATE referenced without calendar mode enabled. Calendar mode needs
+  // BOTH a Start Date AND a calendar-capable Time unit (not "Unitless", the
+  // model's default) — isCalendarModeEnabled is the single source of truth
+  // for that, shared with the CSV export and the equation engine's own DATE
+  // scope variable, so this stays in sync with what actually breaks at run
+  // time. A Start Date with no matching time unit used to slip past this
+  // check entirely: DATE would silently evaluate to 0 in every equation
+  // (Number(null)), and CSV export would throw formatting a null date.
+  if (!isCalendarModeEnabled(experimentDefaults)) {
+    const reason = !experimentDefaults.startDate
+      ? 'no Start Date is set for this model'
+      : `the model's Time unit ("${experimentDefaults.timeUnit || 'Unitless'}") isn't a calendar unit`;
     const dateRefGroups = [
       [stocks, parsedStockInitials, 'stock'],
       [flows, parsedFlows, 'flow'],
@@ -223,7 +234,7 @@ export function validateModel(modelJson) {
       for (const v of vars) {
         const ast = parsed[v.id];
         if (ast && getReferencedVariables(ast).has('DATE')) {
-          errors.push(`${labelFor(kind)} '${v.name}': equation references DATE, but no Start Date is set for this model. Set one in Run Settings, or remove the DATE reference.`);
+          errors.push(`${labelFor(kind)} '${v.name}': equation references DATE, but ${reason}. Set a Start Date and a calendar Time unit (not Unitless) in Run Settings, or remove the DATE reference.`);
         }
       }
     }
