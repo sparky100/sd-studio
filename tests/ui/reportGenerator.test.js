@@ -55,3 +55,26 @@ describe('generateReport HTML escaping', () => {
     expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
   });
 });
+
+describe('generateReport variable stats and goal peaks on a long time series', () => {
+  // Regression: the min/max/peak computations used to spread the full time
+  // series as Math.min/max call arguments, which blows V8's call-stack
+  // limit past roughly 100k elements — an ordinary outcome for a
+  // fine-timestep, long-horizon run, not an edge case.
+  test('does not crash and reports the correct min/max/peak for a very long series', async () => {
+    const longSeries = Array.from({ length: 200000 }, (_, i) => i % 1000);
+    const m = model({
+      stocks: [{ id: 's1', name: 'S', units: 'units' }],
+      goals: [{ id: 'g1', label: 'Peaks at 999', metric: 'stock peak', operator: '=', target: 999, variableId: 's1' }],
+    });
+    const r = { timeSeries: { s1: longSeries } };
+    let blob;
+    await expect((async () => { blob = await generateReport(m, r, { integrationMethod: 'rk4', dt: 0.1, stopTime: 10, warmupPeriod: 0 }, {
+      runId: 'run-1', engineVersion: '1.0.0', seed: 42, runTimestamp: Date.now(),
+    }); })()).resolves.not.toThrow();
+    const html = await blobToText(blob);
+    expect(html).toContain('<td>0.000</td>'); // min
+    expect(html).toContain('<td>999.000</td>'); // max
+    expect(html).toContain('goal-met'); // 'stock peak' actual (999) met the target
+  });
+});

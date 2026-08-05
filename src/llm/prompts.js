@@ -8,7 +8,9 @@ function summariseResults(results) {
   if (!results?.timeSeries) return 'No results.';
   const parts = [];
   for (const [id, vals] of Object.entries(results.timeSeries)) {
-    const min = Math.min(...vals), max = Math.max(...vals), final = vals.at(-1);
+    // Not Math.min/max(...vals): spreading a long time series as call
+    // arguments blows V8's call-stack limit past roughly 100k elements.
+    const min = vals.reduce((a, b) => Math.min(a, b), Infinity), max = vals.reduce((a, b) => Math.max(a, b), -Infinity), final = vals.at(-1);
     const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
     parts.push(`${id}: min=${min.toFixed(2)}, max=${max.toFixed(2)}, mean=${mean.toFixed(2)}, final=${final.toFixed(2)}`);
   }

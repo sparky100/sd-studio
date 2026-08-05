@@ -5,8 +5,16 @@ import { expandSeries } from './resultsSeries.js';
 function formatNumber(v) {
   if (typeof v !== 'number' || !Number.isFinite(v)) return '—';
   const rounded = Math.round(v * 10) / 10;
-  // 1 decimal place, but tiny values (e.g. 1e-6) collapse to 0 instead of scientific notation.
-  return rounded === 0 ? 0 : rounded;
+  // A genuinely nonzero value that rounds away to 0.0 at one decimal place
+  // (anything with |v| < 0.05 -- a per-capita rate or normalized unit,
+  // easily) would otherwise display as bare "0", reading as "nothing
+  // happened" rather than "small". Fall back to exponential notation for
+  // that case (and true 1e-6-style negligible values) instead of hiding it.
+  if (rounded === 0 && v !== 0) return v.toExponential(2);
+  // Same idea at the other extreme: a huge value is unreadable as a bare
+  // integer with a decimal place tacked on.
+  if (Math.abs(v) >= 10000) return v.toExponential(2);
+  return rounded;
 }
 
 export default function ResultsMetricCards({ result, model }) {
@@ -23,7 +31,11 @@ export default function ResultsMetricCards({ result, model }) {
 
     if (values.length === 0) return null;
 
-    const peak = Math.max(...values);
+    // Not Math.max(...values): spreading a long time series as call
+    // arguments blows V8's call-stack limit past roughly 100k elements —
+    // an ordinary outcome for a fine-timestep, long-horizon run (dt can go
+    // as low as 0.001 with no cap on stop time).
+    const peak = values.reduce((a, b) => Math.max(a, b), -Infinity);
     const last = values[values.length - 1];
     const avg = values.reduce((a, b) => a + b, 0) / values.length;
 
