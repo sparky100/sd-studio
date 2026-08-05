@@ -27,18 +27,38 @@ export function hasLeverageData(model) {
 export default function LeveragePointsPanel({ model, embedded = false }) {
   const { C: d } = useTheme();
   const [open, setOpen] = useState(false);
+  const [bodyCollapsed, setBodyCollapsed] = useState(false);
 
   const result = classifyModelLevers(model);
   const hasAnyData = TIER_ROWS.some(row => row.count(result) > 0);
   if (!hasAnyData) return null;
 
-  const content = (
-    <div
-      style={{
-        marginTop: embedded ? 0 : '4px', background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
-        padding: t.space.sm, boxShadow: t.shadow.md, maxHeight: '420px', overflowY: 'auto',
-      }}
-    >
+  // Every rendering shows the header, so a user who taps "Leverage" is never
+  // dropped straight into unexplained tier rows ("what is this?!"). The
+  // collapse toggle shrinks the audit body while keeping the header as a
+  // label — on phones the expanded stack otherwise buries the canvas.
+  const header = (
+    <div style={{ display: 'flex', alignItems: 'flex-start', gap: t.space.xs, marginBottom: t.space.xs }}>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, color: d.text, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+          Leverage points
+        </div>
+        <div style={{ fontSize: '10px', color: d.textMuted, lineHeight: 1.4, marginTop: '2px' }}>
+          Where your model intervenes, from weakest (numbers) to strongest (goals) — see which levers you're pulling and which you're missing.
+        </div>
+      </div>
+      <button
+        onClick={() => setBodyCollapsed(c => !c)}
+        title={bodyCollapsed ? 'Expand audit' : 'Collapse audit'}
+        aria-label={bodyCollapsed ? 'Expand audit' : 'Collapse audit'}
+        aria-expanded={!bodyCollapsed}
+        style={{ background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '12px', minWidth: '28px', minHeight: '28px', padding: 0, lineHeight: 1, flexShrink: 0 }}
+      >{bodyCollapsed ? '▸' : '▾'}</button>
+    </div>
+  );
+
+  const body = (
+    <>
       {result.nudges.map((nudge, i) => (
         <div key={i} style={{ fontSize: t.fontSize.xs, color: d.warning, lineHeight: 1.4, padding: '4px 6px', marginBottom: t.space.xs, background: d.warning + '14', borderRadius: t.radius.sm }}>
           {nudge}
@@ -61,7 +81,18 @@ export default function LeveragePointsPanel({ model, embedded = false }) {
           </div>
         );
       })}
+    </>
+  );
 
+  const content = (
+    <div
+      style={{
+        marginTop: embedded ? 0 : '4px', background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
+        padding: t.space.sm, boxShadow: t.shadow.md, maxHeight: '420px', overflowY: 'auto',
+      }}
+    >
+      {header}
+      {!bodyCollapsed && body}
     </div>
   );
 

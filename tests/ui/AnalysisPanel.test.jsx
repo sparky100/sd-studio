@@ -34,12 +34,16 @@ describe('AnalysisPanel', () => {
     expect(screen.queryByText(/^Analysis$/)).toBeNull();
   });
 
-  test('opening the pill reveals both audits stacked', () => {
+  test('opening the pill reveals both audits stacked, each under its own header', () => {
     render(<AnalysisPanel model={modelWithContent} onSelect={onSelect} />);
     fireEvent.click(screen.getByText(/^Analysis$/));
     // EvidenceCoveragePanel's type filter + LeveragePointsPanel's tiers.
     expect(screen.getByText('All types')).toBeTruthy();
     expect(screen.getByText('Numbers & parameters')).toBeTruthy();
+    // Each stacked audit is labelled so a mobile user isn't dropped into
+    // unexplained rows.
+    expect(screen.getByText('Evidence & assumptions')).toBeTruthy();
+    expect(screen.getByText('Leverage points')).toBeTruthy();
   });
 
   test('unbacked items surface as a badge on the pill', () => {

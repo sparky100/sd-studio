@@ -50,7 +50,6 @@ function PillTab({ label, active, onClick, badge, isMobile }) {
 export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initialAuthoringMode, initialModelView, onSignOut, onBackToLibrary }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
-  const [actionMenu, setActionMenu] = useState(false);
   const [rawModel, setRawModel]     = useState(null);
   const [savedModel, setSavedModel] = useState(null);
   const [activeView, setActiveView] = useState(initialModelView || 'model');
@@ -274,32 +273,27 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
       // Mobile: Save is the one action people reach for constantly (every
       // edit dirties the model) and used to be buried a tap deep inside the
       // ⋮ menu alongside Undo/Redo/Export XMILE — pull it out as its own
-      // always-visible button, matching desktop's layout below, and leave
-      // only the less-frequent actions in the overflow menu.
+      // always-visible button, matching desktop's layout below. Undo/Redo
+      // are just as essential on a phone (no Ctrl+Z) and were the menu's
+      // only remaining contents after Export XMILE moved to Access &
+      // Sharing, so they come out beside Save too and the ⋮ menu is gone
+      // entirely.
       isMobile
         ? React.createElement(React.Fragment, null,
+            activeView === 'model' && React.createElement('div', { style: { display: 'flex', gap: '6px', alignItems: 'center', flexShrink: 0 } },
+              React.createElement('button', {
+                onClick: historyHook.undo, disabled: !historyHook.canUndo, title: 'Undo (Ctrl+Z)', 'aria-label': 'Undo',
+                style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '7px 10px', minHeight: '36px', cursor: historyHook.canUndo ? 'pointer' : 'default', opacity: historyHook.canUndo ? 1 : 0.3, fontSize: '13px', color: d.textMuted },
+              }, '↩'),
+              React.createElement('button', {
+                onClick: historyHook.redo, disabled: !historyHook.canRedo, title: 'Redo (Ctrl+Y)', 'aria-label': 'Redo',
+                style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '7px 10px', minHeight: '36px', cursor: historyHook.canRedo ? 'pointer' : 'default', opacity: historyHook.canRedo ? 1 : 0.3, fontSize: '13px', color: d.textMuted },
+              }, '↪'),
+            ),
             React.createElement('button', {
               onClick: handleSave, disabled: !isDirty || saving,
               style: { padding: '7px 12px', minHeight: '36px', background: isDirty ? d.accent : 'transparent', color: isDirty ? d.accentText : d.textMuted, border: `1px solid ${isDirty ? d.accent : d.border}`, borderRadius: t.radius.md, cursor: isDirty ? 'pointer' : 'default', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, whiteSpace: 'nowrap', flexShrink: 0 },
             }, saving ? 'Saving…' : 'Save'),
-            activeView === 'model' && React.createElement('div', { style: { position: 'relative', flexShrink: 0 } },
-              React.createElement('button', {
-                onClick: () => setActionMenu(m => !m),
-                style: { padding: '7px 10px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer', color: d.textMuted, fontSize: '16px' },
-              }, '⋮'),
-              actionMenu && React.createElement('div', { style: { position: 'absolute', top: '100%', right: 0, zIndex: 20, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, boxShadow: t.shadow.lg, padding: t.space.xs, minWidth: '150px' } },
-                React.createElement('div', { style: { display: 'flex', gap: '2px', marginBottom: t.space.xs, justifyContent: 'center' } },
-                  React.createElement('button', {
-                    onClick: () => { historyHook.undo(); setActionMenu(false); }, disabled: !historyHook.canUndo,
-                    style: { padding: '6px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, cursor: historyHook.canUndo ? 'pointer' : 'default', opacity: historyHook.canUndo ? 1 : 0.3, fontSize: '13px', color: d.textMuted, background: 'none' },
-                  }, '↩ Undo'),
-                  React.createElement('button', {
-                    onClick: () => { historyHook.redo(); setActionMenu(false); }, disabled: !historyHook.canRedo,
-                    style: { padding: '6px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, cursor: historyHook.canRedo ? 'pointer' : 'default', opacity: historyHook.canRedo ? 1 : 0.3, fontSize: '13px', color: d.textMuted, background: 'none' },
-                  }, '↪ Redo'),
-                ),
-              ),
-            ),
           )
         : React.createElement('div', { style: { display: 'flex', gap: t.space.sm, alignItems: 'center', marginLeft: 'auto', flexShrink: 0 } },
             // Undo / Redo

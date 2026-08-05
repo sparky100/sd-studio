@@ -61,4 +61,11 @@ describe('LoopsPanel', () => {
     const { container } = render(<LoopsPanel {...baseProps} allLoops={[]} causalLinkCount={0} />);
     expect(container.firstChild).toBeNull();
   });
+
+  test('patterns section explains itself when expanded', () => {
+    render(<LoopsPanel {...baseProps} archetypeHints={[{ archetypeName: 'Limits to Growth', hint: 'A reinforcing and a balancing loop share a variable — does a growth constraint kick in here?', loopIds: ['R1', 'B1'] }]} />);
+    fireEvent.click(screen.getByText(/^Patterns \(1\)$/));
+    expect(screen.getByText(/known system archetypes/)).toBeTruthy();
+    expect(screen.getByText('Limits to Growth')).toBeTruthy();
+  });
 });

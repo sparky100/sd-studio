@@ -112,6 +112,9 @@ export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks,
           </div>
           {patternsOpen && (
             <div style={{ maxHeight: '30vh', overflowY: 'auto', marginTop: t.space.xs }}>
+              <div style={{ fontSize: '10px', color: d.textMuted, lineHeight: 1.4, marginBottom: '4px' }}>
+                Loop shapes that match known system archetypes — questions to check, not diagnoses.
+              </div>
               {archetypeHints.map((h, i) => (
                 <div
                   key={i}

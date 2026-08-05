@@ -9,7 +9,10 @@ import LeveragePointsPanel, { hasLeverageData } from './LeveragePointsPanel.jsx'
 // behind one toggle, instead of two separate pills stacking up in the
 // top-right overlay stack. Both stay individually collapsible-by-tap inside
 // via their own filters/tiers; this just owns the shared open state and the
-// shared pill. Renders nothing at all when neither audit has anything to show.
+// shared pill. Each embedded block carries its own header (EvidenceCoverage
+// gets one from here since it has only filters otherwise; LeveragePointsPanel
+// renders its own) so stacked audits are distinguishable at a glance. Renders
+// nothing at all when neither audit has anything to show.
 export default function AnalysisPanel({ model, onSelect }) {
   const { C: d } = useTheme();
   const [open, setOpen] = useState(false);
@@ -19,6 +22,10 @@ export default function AnalysisPanel({ model, onSelect }) {
   if (!hasCoverage && !hasLeverage) return null;
 
   const unbacked = hasCoverage ? unbackedCount(model) : 0;
+
+  const auditHeader = label => (
+    <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, color: d.text, letterSpacing: '0.08em', textTransform: 'uppercase' }}>{label}</div>
+  );
 
   return (
     <div style={{ flexShrink: 0, maxWidth: open ? 'min(300px, 82vw)' : undefined }}>
@@ -40,7 +47,12 @@ export default function AnalysisPanel({ model, onSelect }) {
 
       {open && (
         <div style={{ marginTop: '4px', display: 'flex', flexDirection: 'column', gap: t.space.sm }}>
-          {hasCoverage && <EvidenceCoveragePanel model={model} onSelect={onSelect} embedded />}
+          {hasCoverage && (
+            <div>
+              {auditHeader('Evidence & assumptions')}
+              <EvidenceCoveragePanel model={model} onSelect={onSelect} embedded />
+            </div>
+          )}
           {hasLeverage && <LeveragePointsPanel model={model} embedded />}
         </div>
       )}
