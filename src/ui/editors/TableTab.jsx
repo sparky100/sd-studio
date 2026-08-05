@@ -5,8 +5,8 @@ import { parseEquation, getReferencedVariables } from '../../engine/equations.js
 import { buildVariableIndex } from '../shared/equationCausalLinks.js';
 import { backingStatus, STATUS_LABELS } from '../visual-designer/panels/EvidenceCoveragePanel.jsx';
 import { updateVariableField } from './variableFieldUpdate.js';
-import { findVariableReferences } from '../../engine/variableUsage.js';
-import BlockedDeleteDialog from '../shared/BlockedDeleteDialog.jsx';
+import { planVariableDelete } from '../../engine/variableUsage.js';
+import ConfirmDeleteDialog from '../shared/ConfirmDeleteDialog.jsx';
 import { createVariable, VARIABLE_LIST_KEY } from '../shared/variableFactory.js';
 import { resolveNodesDelete } from '../visual-designer/VisualDesigner.jsx';
 import t from '../shared/tokens.js';
@@ -39,16 +39,6 @@ function autoPosition(kind, index) {
     constant: { y: 560, xBase: 100, xStep: 180 },
   }[kind] || { y: 300, xBase: 100, xStep: 180 };
   return { x: p.xBase + index * p.xStep, y: p.y };
-}
-
-function rowKeyToKind(rowKey) {
-  switch (rowKey) {
-    case 'stocks': return 'stock';
-    case 'flows': return 'flow';
-    case 'auxiliaries': return 'auxiliary';
-    case 'constants': return 'constant';
-    default: return 'variable';
-  }
 }
 
 // One config entry per variable kind this view lists — everything the row
@@ -474,7 +464,7 @@ export default function TableTab({ model, onChange }) {
   const [hoverCol, setHoverCol] = useState(null); // column whose resize grip is hovered
   const [draggingCol, setDraggingCol] = useState(null); // column currently being resized
   const [addMenuOpen, setAddMenuOpen] = useState(false);
-  const [blockedDelete, setBlockedDelete] = useState(null);
+  const [pendingDelete, setPendingDelete] = useState(null); // { ids, items, summary } | null
   const dragRef = useRef(null); // active column-resize drag: { key, startX, startWidth, moved }
   const suppressSortRef = useRef(false); // set after a drag so the header click doesn't sort
   const addBtnRef = useRef(null);
@@ -563,12 +553,10 @@ export default function TableTab({ model, onChange }) {
   }
 
   function tryDeleteVariable(row) {
-    const refs = findVariableReferences(model, row.id);
-    if (refs.length > 0) {
-      setBlockedDelete([{ id: row.id, kind: rowKeyToKind(row.key), name: row.name, refs }]);
-      return;
-    }
-    onChange(resolveNodesDelete(model, [row.id]));
+    const { items, summary } = planVariableDelete(model, [row.id]);
+    const hasAnything = items.length > 0 || Object.values(summary).some(n => n > 0);
+    if (!hasAnything) { onChange(resolveNodesDelete(model, [row.id])); return; }
+    setPendingDelete({ ids: [row.id], items, summary });
   }
 
   // Column resize — drag the grip at a header's right edge. Window-level
@@ -850,10 +838,12 @@ export default function TableTab({ model, onChange }) {
           </div>
       </div>
 
-      {blockedDelete && (
-        <BlockedDeleteDialog
-          items={blockedDelete}
-          onClose={() => setBlockedDelete(null)}
+      {pendingDelete && (
+        <ConfirmDeleteDialog
+          items={pendingDelete.items}
+          summary={pendingDelete.summary}
+          onClose={() => setPendingDelete(null)}
+          onConfirm={() => onChange(resolveNodesDelete(model, pendingDelete.ids))}
         />
       )}
     </div>

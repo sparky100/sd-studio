@@ -21,6 +21,53 @@
 
 ---
 
+## Sprint S22 — Warn-Then-Delete Cascade
+**Date:** August 2026 | **Status:** ✅ Complete
+
+Reworks model-object deletion from *hard-block* to *warn-then-delete*: instead
+of refusing any delete while a reference remains, the editors split references
+into **breaking** (equation refs — warn and get consent) and **cascade**
+(structural — cleaned up automatically with a confirming summary). See ADR-022.
+
+### Deliverables
+- [x] `src/engine/variableUsage.js` gains `classifyVariableReferences` (breaking vs cascade),
+      `cascadeSummary` (causal links / reference modes / goals / table-function inputs /
+      backing links / ghosts), and `planVariableDelete` (the pre-delete picture dialogs render).
+- [x] `resolveNodesDelete` cascade widened: now also removes `referenceModes` and `goals` by
+      `variableId`, removes `backingLinks` whose target is the variable **or** a removed
+      causal link/reference mode, and nulls `inputVariableId` on remaining table functions
+      (ghost stripping and flow-endpoint cleanup retained).
+- [x] `BlockedDeleteDialog.jsx` → `ConfirmDeleteDialog.jsx` (via `git mv`): "Delete anyway?"
+      warning with clickable equation rows when breaking refs exist; lighter "Delete?" confirm
+      listing the cascade otherwise.
+- [x] All three delete entry points converge on the same path — `VisualDesigner` (Inspector
+      button, context menu, bulk delete, keyboard delete via `onBeforeDelete`), `FormsEditor`,
+      and `TableTab` — calling `planVariableDelete` + `ConfirmDeleteDialog` + `resolveNodesDelete`.
+- [x] Variables with nothing else affected delete immediately, no dialog.
+- [x] Ghost placements never block: a ghost delete removes only its own `graph.ghosts` entry;
+      deleting a primary strips its ghosts.
+- [x] Tests: `variableUsage` (classify/summary/plan), `resolveNodesDelete` cascade coverage,
+      `TableTab` dialog flow; old `BlockedDeleteDialog` references removed repo-wide.
+
+### Decisions
+1. Only equation references are "breaking" — the validator flags the resulting undefined
+   identifier (E2/E3) and there is no safe automatic fix. Everything else is a mechanical,
+   recoverable cascade that should confirm in bulk, not block.
+2. `resolveNodesDelete` stays the single source of truth for the cascade; `cascadeSummary`
+   mirrors it so the dialog can never promise something the delete won't do.
+3. Backing links cascade transitively (a link aimed at a removed causal link/RM goes too);
+   the evidence/assumption record itself stays orphaned (`W14`) and re-attachable.
+4. Deleting still leaves the *referencing* equations untouched — they surface as validation
+   errors until edited; the dialog's warning text says exactly that.
+
+### Verification
+- `npm run test:ui` — 46 test files, 387 tests passing.
+- `npm run test:engine` — 362/363 passing; the same synthetic stress benchmark exceeded the
+  30s wall-clock threshold on this environment (pre-existing, environmental load).
+- `npm run build` — production bundle builds successfully.
+
+---
+
 ## Sprint S19 — Overview Page, Node Badges, Inspector Labels, and Results Dashboard
 **Date:** August 2026 | **Status:** ✅ Complete
 

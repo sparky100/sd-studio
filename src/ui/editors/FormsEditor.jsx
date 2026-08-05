@@ -3,9 +3,10 @@ import EquationEditor from '../shared/EquationEditor.jsx';
 import TableCurveEditor from './TableCurveEditor.jsx';
 
 import { getVariableNames } from './variableNames.js';
-import { findVariableReferences } from '../../engine/variableUsage.js';
+import { planVariableDelete } from '../../engine/variableUsage.js';
 import { LIST_KEY, VARIABLE_TABS, updateVariableField } from './variableFieldUpdate.js';
-import BlockedDeleteDialog from '../shared/BlockedDeleteDialog.jsx';
+import ConfirmDeleteDialog from '../shared/ConfirmDeleteDialog.jsx';
+import { resolveNodesDelete } from '../visual-designer/VisualDesigner.jsx';
 import SubscriptSelector from './SubscriptSelector.jsx';
 import SectorSelector from './SectorSelector.jsx';
 import t from '../shared/tokens.js';
@@ -55,7 +56,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
   const [elementsText, setElementsText] = useState('');
   const pendingFocus = useRef(focusTableFunctionId);
   const cardRefs = useRef({});
-  const [blockedDelete, setBlockedDelete] = useState(null); // [{ id, kind, name, refs }] | null
+  const [pendingDelete, setPendingDelete] = useState(null); // { ids, items, summary } | null
 
   // Sync elementsText when viewing a subscript range (must come after `items` declaration — see line ~140)
   useEffect(() => {
@@ -119,23 +120,26 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
 
   function handleDelete(key, id) {
     if (VARIABLE_TABS.has(key)) {
-      const refs = findVariableReferences(model, id);
-      if (refs.length > 0) {
-        const item = (model[LIST_KEY[key]] || []).find(v => v.id === id);
-        setBlockedDelete([{ id, kind: TAB_KIND[key], name: item?.name || '', refs }]);
-        return;
-      }
+      // Variable deletes route through resolveNodesDelete so the cascade the
+      // canvas/table editors apply (causal links, ghosts, flows endpoints,
+      // backing links, reference modes, goals) happens here too — not just a
+      // bare row filter. planVariableDelete decides whether anything beyond
+      // the variable itself is affected and needs confirming.
+      const { items, summary } = planVariableDelete(model, [id]);
+      const hasAnything = items.length > 0 || Object.values(summary).some(n => n > 0);
+      if (hasAnything) { setPendingDelete({ ids: [id], items, summary }); return; }
+      onChange(resolveNodesDelete(model, [id]));
+      return;
     }
     onChange({ ...model, [LIST_KEY[key]]: (model[LIST_KEY[key]] || []).filter(v => v.id !== id) });
   }
 
-  // BlockedDeleteDialog's onGoTo(id) — jump to a referencing variable's own
+  // ConfirmDeleteDialog's onGoTo(id) — jump to a referencing variable's own
   // card: switch to its tab, expand it, and scroll it into view. Mirrors
   // the focusTableFunctionId effect above, just triggered from the dialog
-  // instead of a parent prop. Only equation/table-function-input references
-  // are clickable in the dialog (see BlockedDeleteDialog), so `id` is
-  // always a real variable id here, never a causal link/reference mode/
-  // goal's own id.
+  // instead of a parent prop. Only equation refs are clickable in the dialog
+  // (see ConfirmDeleteDialog), so `id` is always a real variable id here,
+  // never a causal link/reference mode/goal's own id.
   function goToVariable(id) {
     for (const tabKey of VARIABLE_TABS) {
       if ((model[LIST_KEY[tabKey]] || []).some(v => v.id === id)) {
@@ -561,8 +565,11 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
         renderCards(),
       ),
     ),
-    blockedDelete && React.createElement(BlockedDeleteDialog, {
-      items: blockedDelete, onClose: () => setBlockedDelete(null), onGoTo: goToVariable,
+    pendingDelete && React.createElement(ConfirmDeleteDialog, {
+      items: pendingDelete.items, summary: pendingDelete.summary,
+      onClose: () => setPendingDelete(null),
+      onConfirm: () => onChange(resolveNodesDelete(model, pendingDelete.ids)),
+      onGoTo: goToVariable,
     }),
   );
 }

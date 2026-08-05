@@ -75,6 +75,62 @@ export function findVariableReferences(model, variableId) {
   return refs;
 }
 
+// Splits a variable's references into the two groups the delete flow cares
+// about (see ConfirmDeleteDialog):
+//   breaking — equation references. Deleting the variable leaves those
+//              equations with an undefined identifier the validator flags
+//              (E2/E3). There is no safe automatic fix, so the UI must warn
+//              and get explicit consent before deleting.
+//   cascade  — everything else findVariableReferences reports (causal link,
+//              reference mode, goal, table-function input). These are all
+//              recoverable or meaningless without the variable, so
+//              resolveNodesDelete removes/nulls them as part of the delete.
+export function classifyVariableReferences(model, variableId) {
+  const refs = findVariableReferences(model, variableId);
+  return {
+    breaking: refs.filter(r => r.via === 'equation'),
+    cascade: refs.filter(r => r.via !== 'equation'),
+  };
+}
+
+// What else deleting `ids` will remove, beyond the variable rows themselves
+// (resolveNodesDelete is the source of truth for that cascade — this must
+// mirror it): causal links touching them, reference modes and goals pointing
+// at them, table functions whose input they feed (nulled, not deleted),
+// backing links whose target is the variable OR one of the removed links /
+// reference modes, and ghost placements of the variable.
+export function cascadeSummary(model, ids) {
+  const idSet = new Set(ids);
+  const removedLinkIds = (model.causalLinks || []).filter(l => idSet.has(l.fromId) || idSet.has(l.toId)).map(l => l.id);
+  const removedRmIds = (model.referenceModes || []).filter(rm => idSet.has(rm.variableId)).map(rm => rm.id);
+  const doomedTargets = new Set([...ids, ...removedLinkIds, ...removedRmIds]);
+  return {
+    causalLinks: removedLinkIds.length,
+    referenceModes: removedRmIds.length,
+    goals: (model.goals || []).filter(g => idSet.has(g.variableId)).length,
+    tableFunctions: (model.tableFunctions || []).filter(tf => idSet.has(tf.inputVariableId)).length,
+    backingLinks: (model.backingLinks || []).filter(bl => doomedTargets.has(bl.targetId)).length,
+    ghosts: (model.graph?.ghosts || []).filter(g => idSet.has(g.variableId)).length,
+  };
+}
+
+// The full pre-delete picture the UI dialogs need for one or more ids:
+//   items    — variables with equation references, each carrying its
+//              `breaking` list (clickable in the dialog);
+//   summary  — the cascadeSummary counts of everything else that goes.
+// Ghost placements and annotations are not variables, so findVariable skips
+// them naturally.
+export function planVariableDelete(model, ids) {
+  const items = [];
+  for (const id of ids) {
+    const target = findVariable(model, id);
+    if (!target) continue;
+    const { breaking } = classifyVariableReferences(model, id);
+    if (breaking.length > 0) items.push({ id, kind: target.kind, name: target.name, breaking });
+  }
+  return { items, summary: cascadeSummary(model, ids) };
+}
+
 // Renames `variableId` to `newName` everywhere: its own record, plus every
 // equation (stocks/flows/auxiliaries) that references its OLD name —
 // including inside a LOOKUP(...) call if it's a table function. Id-based

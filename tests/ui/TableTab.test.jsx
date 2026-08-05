@@ -327,17 +327,53 @@ describe('TableTab', () => {
     expect(updated.constants).toHaveLength(0);
   });
 
-  test('delete button blocks when the variable is still referenced and shows a warning dialog', () => {
+  test('delete button warns when equations reference the variable, and Delete anyway cascades', () => {
     const onChange = vi.fn();
     render(<TableTab model={baseModel()} onChange={onChange} />);
     const rateRow = rowFor('rate');
     fireEvent.click(within(rateRow).getByRole('button', { name: 'Delete rate' }));
     expect(onChange).not.toHaveBeenCalled();
-    const dialog = screen.getByRole('dialog', { name: /Can't delete/ });
+    const dialog = screen.getByRole('dialog', { name: /Delete anyway/ });
     expect(dialog).toBeTruthy();
     expect(within(dialog).getByText(/Flow "outflow" — equation/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
-    expect(screen.queryByRole('dialog', { name: /Can't delete/ })).toBeNull();
+    // backingLink to `rate` is cascaded too, surfaced so nothing is silent.
+    expect(within(dialog).getByText(/1 evidence\/assumption link/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete anyway' }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const updated = onChange.mock.calls[0][0];
+    expect(updated.auxiliaries.find(a => a.id === 'a1')).toBeUndefined();
+    expect(updated.backingLinks).toHaveLength(0);
+    expect(screen.queryByRole('dialog', { name: /Delete anyway/ })).toBeNull();
+  });
+
+  test('delete button confirms then cascades when only structural references exist', () => {
+    const onChange = vi.fn();
+    const model = {
+      stocks: [], flows: [], auxiliaries: [{ id: 'a1', name: 'rate', equation: '0.1' }],
+      constants: [], tableFunctions: [],
+      causalLinks: [{ id: 'cl1', fromId: 'a1', toId: 'x', polarity: '+' }],
+      backingLinks: [],
+    };
+    render(<TableTab model={model} onChange={onChange} />);
+    const rateRow = rowFor('rate');
+    fireEvent.click(within(rateRow).getByRole('button', { name: 'Delete rate' }));
+    expect(onChange).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog', { name: /^Delete\?$/ });
+    expect(within(dialog).getByText(/1 causal link/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const updated = onChange.mock.calls[0][0];
+    expect(updated.auxiliaries).toHaveLength(0);
+    expect(updated.causalLinks).toHaveLength(0);
+  });
+
+  test('delete button removes a variable with nothing else affected, with no dialog', () => {
+    const onChange = vi.fn();
+    render(<TableTab model={baseModel()} onChange={onChange} />);
+    const inflowRow = rowFor('inflow');
+    fireEvent.click(within(inflowRow).getByRole('button', { name: 'Delete inflow' }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   describe('mobile card view', () => {

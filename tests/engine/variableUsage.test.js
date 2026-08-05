@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { findVariableReferences, renameVariableEverywhere } from '../../src/engine/variableUsage.js';
+import { findVariableReferences, classifyVariableReferences, cascadeSummary, planVariableDelete, renameVariableEverywhere } from '../../src/engine/variableUsage.js';
 
 function baseModel() {
   return {
@@ -77,6 +77,64 @@ describe('findVariableReferences', () => {
     model.auxiliaries.push({ id: 'a3', name: 'other', equation: 'disposal_rateX' }); // not a real reference to disposal_rate
     const refs = findVariableReferences(model, 'a1');
     expect(refs.some(r => r.id === 'a3')).toBe(false);
+  });
+});
+
+describe('classifyVariableReferences', () => {
+  test('splits equation references into breaking and everything else into cascade', () => {
+    const { breaking, cascade } = classifyVariableReferences(baseModel(), 'a1'); // disposal_rate
+    expect(breaking.map(r => r.id).sort()).toEqual(['a2', 'f1']);
+    expect(cascade.map(r => r.via)).toEqual(['tableFunctionInput', 'causalLink']);
+  });
+
+  test('an unreferenced variable has empty breaking and cascade lists', () => {
+    expect(classifyVariableReferences(baseModel(), 'f2')).toEqual({ breaking: [], cascade: [] });
+  });
+});
+
+describe('cascadeSummary', () => {
+  test('counts causal links, reference modes, goals, table functions, backing links, and ghosts', () => {
+    const model = baseModel();
+    model.backingLinks = [{ id: 'bl1', targetId: 'a1' }, { id: 'bl2', targetId: 'cl1' }];
+    model.graph = { ghosts: [{ variableId: 's1' }, { variableId: 'a1' }] };
+    const summary = cascadeSummary(model, ['a1']);
+    // bl1 targets a1, bl2 targets cl1 (a causal link a1 participates in) — both go.
+    expect(summary).toEqual({
+      causalLinks: 1, referenceModes: 0, goals: 0, tableFunctions: 1, backingLinks: 2, ghosts: 1,
+    });
+  });
+
+  test('reference-mode deletion pulls its backing links along (doomed target)', () => {
+    const model = baseModel();
+    model.backingLinks = [{ id: 'bl1', targetId: 'rm1' }];
+    model.graph = { ghosts: [{ variableId: 's1' }, { variableId: 'a1' }] };
+    const summary = cascadeSummary(model, ['s1']);
+    expect(summary.referenceModes).toBe(1);
+    expect(summary.backingLinks).toBe(1);
+    expect(summary.ghosts).toBe(1);
+  });
+});
+
+describe('planVariableDelete', () => {
+  test('collects one item per variable with equation references, carrying its breaking list', () => {
+    const { items, summary } = planVariableDelete(baseModel(), ['a1']);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ id: 'a1', kind: 'auxiliary', name: 'disposal_rate' });
+    expect(items[0].breaking.map(r => r.id).sort()).toEqual(['a2', 'f1']);
+    expect(summary.causalLinks).toBe(1);
+    expect(summary.tableFunctions).toBe(1);
+  });
+
+  test('a variable with no references has an empty items list and zero summary', () => {
+    const { items, summary } = planVariableDelete(baseModel(), ['f2']);
+    expect(items).toEqual([]);
+    expect(Object.values(summary).every(n => n === 0)).toBe(true);
+  });
+
+  test('unknown ids are skipped, never crash', () => {
+    const { items, summary } = planVariableDelete(baseModel(), ['nope']);
+    expect(items).toEqual([]);
+    expect(Object.values(summary).every(n => n === 0)).toBe(true);
   });
 });
 

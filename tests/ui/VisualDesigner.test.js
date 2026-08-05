@@ -242,4 +242,47 @@ describe('resolveNodesDelete', () => {
     const result = resolveNodesDelete(twoGhosts, [toGhostNodeId('g1'), 'a1']);
     expect(result.graph.ghosts).toEqual([]);
   });
+
+  test('cascades reference modes, goals, and backing links, and nulls table-function inputs', () => {
+    const model = {
+      ...modelWithGhost,
+      stocks: [{ id: 's1', name: 'Population' }],
+      flows: [{ id: 'f1', name: 'growth', sourceStockId: null, destStockId: 's1' }],
+      auxiliaries: [
+        { id: 'a1', name: 'rate', equation: '0.1' },
+        { id: 'a2', name: 'demand', equation: 'LOOKUP(demand_curve, 1)' },
+      ],
+      constants: [{ id: 'c1', name: 'k', value: 5 }],
+      tableFunctions: [{ id: 'tf1', name: 'demand_curve', inputVariableId: 'a1', xyData: [] }],
+      referenceModes: [{ id: 'rm1', variableId: 'a1', description: 'Expected demand' }],
+      goals: [{ id: 'g1', variableId: 'a1', label: 'Demand goal', metric: 'x', operator: '<', target: 1 }],
+      backingLinks: [
+        { id: 'bl1', recordType: 'evidence', recordId: 'ev1', targetType: 'variable', targetId: 'a1' },
+        { id: 'bl2', recordType: 'assumption', recordId: 'as1', targetType: 'referenceMode', targetId: 'rm1' },
+        { id: 'bl3', recordType: 'evidence', recordId: 'ev2', targetType: 'causalLink', targetId: 'cl1' },
+        { id: 'bl4', recordType: 'evidence', recordId: 'ev3', targetType: 'variable', targetId: 's1' },
+      ],
+    };
+    const result = resolveNodesDelete(model, ['a1']);
+    expect(result.referenceModes).toEqual([]);
+    expect(result.goals).toEqual([]);
+    // tf1 survives (it's a variable itself) but loses its input.
+    expect(result.tableFunctions[0]).toMatchObject({ id: 'tf1', name: 'demand_curve' });
+    expect(result.tableFunctions[0].inputVariableId).toBeNull();
+    // bl1 (target a1), bl2 (target rm1), bl3 (target cl1) all go; bl4 stays.
+    expect(result.backingLinks.map(b => b.id).sort()).toEqual(['bl4']);
+    // a2's equation referenced the table function by name — untouched, the
+    // tf still exists.
+    expect(result.auxiliaries.find(a => a.id === 'a2').equation).toBe('LOOKUP(demand_curve, 1)');
+  });
+
+  test('backing links targeting a removed causal link are cleaned when that causal link goes', () => {
+    const model = {
+      ...modelWithGhost,
+      backingLinks: [{ id: 'bl1', recordType: 'evidence', recordId: 'ev1', targetType: 'causalLink', targetId: 'cl1' }],
+    };
+    const result = resolveNodesDelete(model, ['a1']);
+    expect(result.causalLinks).toEqual([]);
+    expect(result.backingLinks).toEqual([]);
+  });
 });

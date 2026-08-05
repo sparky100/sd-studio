@@ -11,7 +11,7 @@ import CausalLinkEdge from './edges/CausalLinkEdge.jsx';
 import PipeFlowEdge from './edges/PipeFlowEdge.jsx';
 import { PIPE_STROKE_COLOR } from './edges/pipeStyle.js';
 import CausalLinkEditPopover from './edges/CausalLinkEditPopover.jsx';
-import BlockedDeleteDialog from '../shared/BlockedDeleteDialog.jsx';
+import ConfirmDeleteDialog from '../shared/ConfirmDeleteDialog.jsx';
 import InspectorPanel from './InspectorPanel.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import VariableExplorer from './VariableExplorer.jsx';
@@ -26,7 +26,7 @@ import { computeAlignmentGuides } from './alignmentGuides.js';
 import { detectLoops } from '../../engine/loops.js';
 import { detectArchetypeHints } from '../../engine/archetypes.js';
 import { computeAutoLayout } from './autoLayout.js';
-import { findVariableReferences, renameVariableEverywhere } from '../../engine/variableUsage.js';
+import { renameVariableEverywhere, planVariableDelete } from '../../engine/variableUsage.js';
 import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable, buildInstancesByVariableId, resolveNearestInstancePair } from './ghosts.js';
 import { VARIABLE_LIST_KEY, createVariable } from '../shared/variableFactory.js';
 import t from '../shared/tokens.js';
@@ -237,14 +237,24 @@ export function resolveNodesDelete(model, ids) {
       u = { ...u, graph: { ...(u.graph || {}), ghosts: removeGhostEntry(u, ghostEntryIdFromNodeId(id)) } };
       continue;
     }
+    // Collect the ids of the causal links and reference modes this variable
+    // drags down with it, so backing links aimed at THOSE (not just at the
+    // variable itself) are cascaded too — otherwise deleteLink/deleteRM
+    // would be the only paths that left them orphaned.
+    const removedLinkIds = (u.causalLinks || []).filter(l => l.fromId === id || l.toId === id).map(l => l.id);
+    const removedRmIds = (u.referenceModes || []).filter(rm => rm.variableId === id).map(rm => rm.id);
+    const doomedTargets = new Set([id, ...removedLinkIds, ...removedRmIds]);
     u = { ...u,
       stocks:         (u.stocks        || []).filter(s  => s.id  !== id),
       flows:          (u.flows         || []).filter(f  => f.id  !== id).map(f => ({ ...f, sourceStockId: f.sourceStockId === id ? null : f.sourceStockId, destStockId: f.destStockId === id ? null : f.destStockId })),
       auxiliaries:    (u.auxiliaries   || []).filter(a  => a.id  !== id),
       constants:      (u.constants     || []).filter(c  => c.id  !== id),
-      tableFunctions: (u.tableFunctions|| []).filter(tf => tf.id !== id),
+      tableFunctions: (u.tableFunctions|| []).filter(tf => tf.id !== id).map(tf => ({ ...tf, inputVariableId: tf.inputVariableId === id ? null : tf.inputVariableId })),
       annotations:    (u.annotations   || []).filter(an => an.id !== id),
       causalLinks:    (u.causalLinks   || []).filter(l  => l.fromId !== id && l.toId !== id),
+      referenceModes: (u.referenceModes || []).filter(rm => rm.variableId !== id),
+      goals:          (u.goals         || []).filter(g  => g.variableId !== id),
+      backingLinks:   (u.backingLinks  || []).filter(bl => !doomedTargets.has(bl.targetId)),
       graph: {
         ...(u.graph || {}),
         nodes: Object.fromEntries(Object.entries(u.graph?.nodes || {}).filter(([k]) => k !== id)),
@@ -315,7 +325,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const [nodeMenu, setNodeMenu] = useState(null); // { x, y, nodeId, nodeType }
   const [edgeMenu, setEdgeMenu] = useState(null); // { x, y, edgeId } — causal-link edit popover
   const [guidedOpen, setGuidedOpen] = useState(false); // single "+ Add" guided-creation modal (NodePalette)
-  const [blockedDelete, setBlockedDelete] = useState(null); // [{ id, kind, name, refs }] | null — see onNodesDelete/onBeforeDelete
+  const [pendingDelete, setPendingDelete] = useState(null); // { ids, items, summary } | null — see onNodesDelete/onBeforeDelete
   // Multi-selection (Shift-drag box or Ctrl/Cmd-click, both built into React
   // Flow) — only ids are kept here; the live node objects (position,
   // measured size) are re-derived from `nodes` every render below, so the
@@ -658,43 +668,41 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // Every delete entry point in this file (Inspector's Delete button, the
   // node context-menu's Delete item, SelectionToolbar's bulk delete, and
   // React Flow's own keyboard-delete pipeline via onBeforeDelete below) ends
-  // up calling onNodesDelete -- this is the single choke point where "is
-  // this variable still referenced elsewhere" gets checked, so it only
-  // needs to live once. A ghost placement never blocks: deleting one only
-  // removes that placement, never the underlying variable or anything that
-  // references it (see resolveNodesDelete).
-  function blockedReferencesFor(ids) {
-    const blocked = [];
-    for (const id of ids) {
-      if (isGhostNodeId(id)) continue;
-      const kind = getNodeType(id);
-      if (!kind || kind === 'annotation') continue;
-      const item = (model[VARIABLE_LIST_KEY[kind]] || []).find(v => v.id === id);
-      if (!item) continue;
-      const refs = findVariableReferences(model, id);
-      if (refs.length > 0) blocked.push({ id, kind, name: item.name, refs });
+  // up calling onNodesDelete -- this is the single choke point where "what
+  // else does deleting this affect" gets checked, so it only needs to live
+  // once. planVariableDelete splits the effect into equations that reference
+  // the variable (breaking — warn, get consent) and everything else that
+  // resolveNodesDelete cascades (structural — confirmed in bulk). A ghost
+  // placement never blocks: deleting one only removes that placement, never
+  // the underlying variable or anything that references it.
+  function confirmOrDelete(ids) {
+    const { items, summary } = planVariableDelete(model, ids);
+    const hasAnything = items.length > 0 || Object.values(summary).some(n => n > 0);
+    if (!hasAnything) {
+      onChange(resolveNodesDelete(model, ids));
+      return true;
     }
-    return blocked;
+    setPendingDelete({ ids, items, summary });
+    return false;
   }
 
   const onNodesDelete = useCallback((del) => {
-    const ids = del.map(n => n.id);
-    const blocked = blockedReferencesFor(ids);
-    if (blocked.length > 0) { setBlockedDelete(blocked); return; }
-    onChange(resolveNodesDelete(model, ids));
+    confirmOrDelete(del.map(n => n.id));
   }, [model, onChange]);
 
   // Prevents React Flow's own keyboard-delete pipeline (Backspace/Delete on
   // a selected node) from removing it from local canvas state before
-  // onNodesDelete above even runs -- without this, a blocked node would
+  // onNodesDelete above even runs -- without this, an affected node would
   // visually vanish (React Flow's default onNodesChange reducer already
   // removed it) even though onNodesDelete refused to touch the model, until
   // some unrelated change happened to resync the canvas. The other three
   // delete entry points call onNodesDelete directly, never through this
   // pipeline, so they're already fully covered by the check above alone.
   const onBeforeDelete = useCallback(async ({ nodes: delNodes }) => {
-    const blocked = blockedReferencesFor(delNodes.map(n => n.id));
-    if (blocked.length > 0) { setBlockedDelete(blocked); return false; }
+    const ids = delNodes.map(n => n.id);
+    const { items, summary } = planVariableDelete(model, ids);
+    const hasAnything = items.length > 0 || Object.values(summary).some(n => n > 0);
+    if (hasAnything) { setPendingDelete({ ids, items, summary }); return false; }
     return true;
   }, [model]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1221,10 +1229,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           );
         })()}
 
-        {!readOnly && blockedDelete && (
-          <BlockedDeleteDialog
-            items={blockedDelete}
-            onClose={() => setBlockedDelete(null)}
+        {!readOnly && pendingDelete && (
+          <ConfirmDeleteDialog
+            items={pendingDelete.items}
+            summary={pendingDelete.summary}
+            onClose={() => setPendingDelete(null)}
+            onConfirm={() => onChange(resolveNodesDelete(model, pendingDelete.ids))}
             onGoTo={id => {
               const kind = getNodeType(id);
               if (kind) { setSelectedId(id); setSelectedType(kind); setFocusNodeId(id); }
