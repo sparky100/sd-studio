@@ -2,7 +2,7 @@
 
 *This guide is written for someone using SD Studio for the first time: an analyst, student, or team member trying to understand how something changes over time — inventory, population, cash, adoption, whatever it is. It assumes no background in "system dynamics" as a formal discipline. Every screen and button name below is the actual name in the app. Callout boxes marked ⚠️ point out places where the interface uses jargon or behaves in a way that isn't self-explanatory.*
 
-*Last updated: 2026-07-31 (first pass).*
+*Last updated: 2026-08-05.*
 
 ---
 
@@ -16,25 +16,30 @@ You don't have to build the diagram by hand — the fastest path for a first mod
 
 After signing in, you land on the **Model Library** — a grid of your saved models, a search box, and tag filters. If you have no models yet, you'll see *"Start your first model"* with two buttons: **Use a Template** and **Create a Model**.
 
-Click **Create a Model** (or the **+ New Model** button once you have models). A dialog asks for a **Name** (required) and an optional **Description**, then a **START WITH** section with four ways to begin:
+Click **Create a Model** (or the **+ New Model** button once you have models). A dialog asks for a **Name** (required) and an optional **Description**, then a **START WITH** section with the options below:
 
 - **Model assistant** (marked *Recommended*, ✨) — describe your model in plain language and let AI draft it. This is the easiest starting point if you've never built one of these before.
 - **Draw** (✏️) — start on a blank canvas and build it by hand, node by node.
 - **Use a template** (📋) — start from one of the built-in example models (§10 has more on picking one).
-- **Import a file** or **paste JSON** (under *OR IMPORT*) — bring in an existing model, either a `.json` file exported from SD Studio or a pasted XMILE/JSON model from elsewhere. This is a power-user path, not where a first-time user should start.
+- **Import JSON** — upload a `.json` file previously exported from SD Studio.
+- **Import XMILE** — upload a `.xml` / `.xmile` / `.stmx` file from another system-dynamics tool (Vensim, Stella, Insight Maker, …). Scalar models import cleanly; advanced XMILE features (arrays/subscripts, macros, conveyors, multi-module files) fail loudly with an error rather than silently dropping content.
+- **Paste model** — paste model JSON straight from the clipboard.
+
+These import paths are the power-user route, not where a first-time user should start.
 
 Whichever you pick, you land directly inside that tab of your new model.
 
 ## 3. The tabs inside a model
 
-Once a model is open, five top-level tabs run across the top:
+Once a model is open, six top-level tabs run across the top:
 
 | Tab | What it's for |
 |---|---|
-| **Design** | Build and edit the model — has its own four sub-tabs, see below |
-| **Run** | Simulate the model and see results — has its own four sub-tabs, see below |
-| **Results** | Your history of past simulation runs |
-| **Access** | Who else can view or edit this model |
+| **Overview** | The model's name, description, and free-form notes (Markdown preview included) — a good place to document what the model is for |
+| **Design** | Build and edit the model — has its own five sub-tabs, see below |
+| **Run** | Simulate the model and see results — has its own five sub-tabs, see below |
+| **Results** | Pick a past run and inspect it — has its own Summary / History sub-tabs, see below |
+| **Access & Sharing** | Who else can view or edit this model, plus export (JSON / XMILE) |
 | **Versions** | A history of saved versions you can roll back to |
 
 **Design** has five sub-tabs, switchable at any time — none is "locked in" by which one you picked when creating the model. **Table** is where you land by default when you open Design:
@@ -47,14 +52,22 @@ Once a model is open, five top-level tabs run across the top:
 | **Describe** | Chat with AI to draft or edit the model in plain language |
 | **Interview** | A guided, one-question-at-a-time conversation that builds the model as you answer |
 
-**Run** has four sub-tabs:
+**Run** has five sub-tabs:
 
 | Run sub-tab | What it's for |
 |---|---|
 | **Run** | Run a single simulation and see the chart |
 | **Sensitivity** | Sweep one input (or two, as a grid) across a range and see how the output responds |
 | **Scenarios** | Save and compare named sets of input overrides side by side |
+| **Model Fit** | Compare your simulation output against empirical data or a sketched reference-mode curve and see fit metrics (RMSE, MAE, MAPE, R²) |
 | **AI Insights** | AI-generated commentary on your simulation results |
+
+**Results** has two sub-tabs:
+
+| Results sub-tab | What it's for |
+|---|---|
+| **Summary** | Choose a saved run and see its metadata, key metrics, chart/table/diagram views, and any goals you've defined |
+| **History** | The full list of saved runs — open one to see its summary |
 
 ## 4. Amounts, Flows, Calculations, Constants
 
@@ -72,11 +85,13 @@ These four building blocks are all you need for most models.
 
 ## 5. Building on the Draw canvas
 
-The floating **Node Palette** on the left has one button per building block, plus **Table Function** and **Annotation**. Hover a button to see a one-line description; click or drag it onto the canvas to add that shape.
+On the **Draw** canvas, a **Variables** panel on the left lists every variable, grouped by type, with a search box — drag any row onto the canvas to place it, or click a row to jump to it on the canvas. Below it, the floating **Node Palette** has a **+ Add** button that opens a guided dialog for adding an Amount, Flow, Calculation, or Constant, plus direct **Table Function** and **Annotation** buttons. Hover any button to see a one-line description; drag a button onto the canvas to add that shape at that spot.
 
 To wire a Flow to an Amount: draw it near the Amount and drag the pipe endpoint onto the Amount's edge, or set **Source**/**Destination** directly in the Inspector panel (click the Flow to open it) or on the **Define** tab's Flow form. A Flow with no source is drawing from an implicit "cloud" (outside the model boundary); same for no destination.
 
 ⚠️ **Causal-link arrows appear automatically.** As soon as you reference one variable's name inside another's equation, a thin arrow connecting them appears on the canvas — you don't draw these by hand. If enough of these arrows form a cycle, a floating **Loops** panel appears labeling it **(R)** (Reinforcing — a loop that amplifies change, like compound interest) or **(B)** (Balancing — a loop that resists change and pushes toward equilibrium, like a thermostat). You don't need to do anything with this panel for a basic model; it's diagnostic, not something you have to fill in.
+
+⚠️ **Deleting is warn-then-confirm, not blocked.** If you delete a variable that other things still reference, SD Studio shows a short summary of everything it will clean up automatically (causal links, reference modes, goals, table-function inputs) — and only when an *equation* mentions the deleted variable does it ask you to confirm, because those equations are left behind and flagged as validation errors until you edit them. Deleting a variable nothing else touches is instant, no dialog.
 
 ## 6. Writing equations
 
@@ -96,16 +111,20 @@ Open the **Run** tab, then its **Run** sub-tab, and click **▶ Run & Save**. If
 
 ⚠️ **The single most common "nothing happened" moment: output variables.** Unlike almost everything else in this app, picking which variables to chart is *not* required to run a simulation — and if you skip it, the run completes with no error, but the results area shows "No output variables declared" and nothing to look at. Before your first run, open **⚙ Settings** (in the Run sub-tab) and check the box next to at least one Amount, Flow, or Calculation you want to see charted.
 
-If you don't touch **⚙ Settings** at all, SD Studio still runs using sensible defaults (100 time steps, RK4 integration) — you only need to open it to pick output variables.
+If you don't touch **⚙ Settings** at all, SD Studio still runs using sensible defaults (stop time 100, time step DT 0.25, RK4 integration) — you only need to open it to pick output variables. Settings also lets you change the **Time unit** (unitless, seconds, days, weeks, months, quarters, years), set an optional **Start date** (turns the time axis into a calendar), add a **Warmup** period, fix the random **Seed**, and enable **Stochastic terms**.
+
+Next to **⚙ Settings** is **🎯 Goals**. Goals are pass/fail checks you define against a run — e.g. "stock final value > 1000" or "flow mean < 5" — and the results show a ✓ or ✗ for each against your latest run.
+
+After your first run, the **Run** sub-tab also shows **Live Parameter Sliders** for every Constant — drag a slider to re-run the model instantly with that value, which is the fastest way to explore "what if". Slider previews are *not* saved to run history automatically; click **💾 Save this preview** to keep one.
 
 ## 8. Understanding results
 
-Once a run completes, a view switcher lets you pick how to look at it:
+Once a run completes, a **Metrics** section shows a quick-read card per output variable (Peak / Average / Last value), and a view switcher lets you pick how to look at the results:
 
 - **Overlay** — every selected output variable on one chart, for comparing shapes/scales.
 - **Per variable** — one small chart per variable, easier to read exact values.
-- **Table** — the raw numbers, one row per time step.
-- **Flow** — a read-only replay of the whole diagram over time, with a scrubber — watch every Amount's level and every Flow's rate animate as the simulated clock advances. (Despite the name, this replays the *entire* diagram, not just Flow variables.)
+- **Table** — the raw numbers, one row per time step, with a **⬇ Download CSV** button for getting the data out.
+- **Flow** — a read-only replay of the whole diagram over time, with a scrubber and an optional per-node sparkline toggle — watch every Amount's level and every Flow's rate animate as the simulated clock advances. (Despite the name, this replays the *entire* diagram, not just Flow variables.)
 
 ## 9. Sensitivity & Scenarios
 
@@ -130,19 +149,23 @@ Both are reachable any time from the **Design** tab, not just at model creation 
 
 Everything below exists for larger or more rigorous models. None of it is required for a basic model, and several of these panels appear automatically once your model has any data for them — you didn't have to open a menu to trigger them.
 
-- **Table Functions** — a permanent tab on Define. Lets you define a relationship as a hand-drawn curve (a lookup table) instead of a formula. Skip it unless you have a specific non-formulaic relationship to capture.
-- **Subscripts** — a permanent tab on Define. Lets one variable stand in for several similar things at once (e.g. one "Region" variable covering North/South/East/West) instead of creating a separate variable for each. Only relevant once you have repeated structure.
-- **Sectors** — a permanent tab on Define. Purely a color-coding tool to group related variables visually on a large diagram; has zero effect on how the model runs.
-- ⚠️ **Evidence / Assumption coverage** — a floating canvas panel showing which causal links are backed by cited evidence vs. bare assumptions vs. nothing at all. This is a rigor/auditing tool for consulting-grade models, not something a first model needs.
-- ⚠️ **Leverage Points** — a floating panel that audits your model against Donella Meadows' "places to intervene in a system" framework (numbers/parameters, delays, feedback loop strength, information flows, goals). Advanced, optional.
-- ⚠️ **Reference Modes** — lets you attach a hand-sketched "this is the pattern I expect to see" curve to a variable, for comparing your simulation's actual behavior against expectations. Optional.
+- **Table Functions** — one of the tabs along the top of the **Define** editor. Lets you define a relationship as a hand-drawn curve (a lookup table) instead of a formula. Skip it unless you have a specific non-formulaic relationship to capture.
+- **Subscripts** — one of the tabs along the top of the **Define** editor. Lets one variable stand in for several similar things at once (e.g. one "Region" variable covering North/South/East/West) instead of creating a separate variable for each. Only relevant once you have repeated structure.
+- **Sectors** — one of the tabs along the top of the **Define** editor. Purely a color-coding tool to group related variables visually on a large diagram; has zero effect on how the model runs. On the canvas, the **Sectors** panel dims every node outside the sector you click.
+- ⚠️ **Analysis** pill (top-right of the canvas) — opens **Evidence & assumptions** and **Leverage points**. Evidence & assumptions shows which causal links are backed by cited evidence vs. bare assumptions vs. nothing at all; Leverage points audits your model against Donella Meadows' "places to intervene in a system" framework (numbers/parameters, delays, feedback loop strength, information flows, goals). Rigor/auditing tools for consulting-grade models, not something a first model needs.
+- ⚠️ **Reference Modes** — lets you attach a hand-sketched "this is the pattern I expect to see" curve to a variable, for comparing your simulation's actual behavior against expectations. The **Model Fit** run sub-tab compares your simulation output against these curves (or against empirical data points you've attached to a variable) and reports RMSE, MAE, MAPE, and R².
 - ⚠️ **Ghost (shadow) variables** — right-click the canvas → "Add ghost" creates a second visual copy of an existing variable elsewhere on the diagram (useful for reducing crossing arrows on a large model). A ghost shares its value with the original; it isn't a separate variable.
 
 ## 12. Reports, sharing, and versions
 
-The **Run** tab can generate a downloadable HTML report summarizing your model structure, the run configuration, results, and (if AI is configured) narrative recommendations — useful for sharing outside the app.
+**Exporting and sharing** all lives in the **Access & Sharing** tab:
 
-The **Access** tab controls who else can view or edit a model (owner/editor/viewer roles) via the **Share** button. The **Versions** tab keeps a history of saved versions you can review or roll back to — useful before a big structural change.
+- **Share model** — a **Private / Public** visibility toggle (anyone with the link can view a public model), and sharing with a collaborator: invite someone by email as a **Viewer** (can see the model and its results) or **Editor** (can also run, save, and create scenarios/versions).
+- **Export & publish** — **Export JSON** downloads the model as a JSON file that can be re-imported from the library; **Export XMILE** downloads it in the standard XMILE format for use in other system-dynamics tools.
+
+For raw numbers out of any saved run, open the **Results** tab → **Summary**, switch to the **Table** view, and click **⬇ Download CSV**.
+
+The **Versions** tab keeps a history of saved checkpoints you can review or roll back to — useful before a big structural change.
 
 ---
 

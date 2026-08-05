@@ -32,6 +32,6 @@ npm run dev
 
 ## Architecture
 
-See [CLAUDE.md](CLAUDE.md) for the full architectural contract.
+See [Claude.md](Claude.md) for the full architectural contract.
 
 Key constraint: **three-directory separation** — `src/engine/` (pure JS), `src/ui/` (React only), `src/db/` (Supabase CRUD only).

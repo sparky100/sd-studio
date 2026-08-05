@@ -41,7 +41,7 @@ R4 (Professional Output), and R5 (Modelling Scope Honesty).
 | Persistence | Supabase (PostgreSQL + Auth) | JS client v2 |
 | Styling | Inline styles via tokens.js | — |
 | Testing | Vitest | latest stable |
-| Report generation | HTML + browser print (`src/reports/reportGenerator.js`) | — |
+| Results export | CSV (`src/reports/csvExport.js`, used by ResultsTable) | — |
 | Deployment | Cloudflare Pages | — |
 
 **No CSS framework. No Tailwind. No class components. No external state
@@ -73,30 +73,40 @@ sd-studio/
 │   │   └── loops.js                   ← Feedback loop detection (R/B labelling)
 │   │
 │   ├── ui/
-│   │   ├── App.jsx                    ← Auth + three-view shell (Model/Execute/History)
-│   │   ├── shared/
-│   │   │   ├── tokens.js              ← SINGLE SOURCE OF TRUTH for all colours/spacing/fonts
-│   │   │   └── DistPicker.jsx         ← Reused from DES Studio — distribution picker component
-│   │   ├── editors/                   ← Forms Editor tabs (Stocks, Flows, Auxiliaries, etc.)
-│   │   ├── visual-designer/           ← @xyflow/react canvas
-│   │   └── execute/                   ← Execute view — charts, live canvas, AI panel
+│   │   ├── App.jsx                    ← Auth + library/model view routing
+│   │   ├── shared/                    ← tokens.js (SINGLE SOURCE OF TRUTH for all
+│   │   │                                 colours/spacing/fonts), EquationEditor,
+│   │   │                                 ValidationPanel, HelpAssistant, theme,
+│   │   │                                 version-history, collaboration, markdown
+│   │   ├── editors/                   ← Define editor tabs (Stocks, Flows,
+│   │   │                                 Calculations, Constants, Table Functions,
+│   │   │                                 Subscripts, Sectors)
+│   │   ├── visual-designer/           ← @xyflow/react canvas (Draw + replay)
+│   │   └── execute/                   ← Run/Sensitivity/Scenarios/Model Fit/
+│   │                                     AI Insights sub-tabs
 │   │
 │   ├── db/
 │   │   ├── supabase.js                ← Singleton Supabase client
-│   │   └── models.js                  ← CRUD wrappers for sd_models, sd_runs, sd_scenarios
+│   │   └── models.js                  ← CRUD wrappers for sd_models, sd_runs,
+│   │                                     sd_scenarios, sd_model_versions,
+│   │                                     sd_model_collaborators, sd_interview_sessions
 │   │
 │   └── llm/
 │       ├── prompts.js                 ← All prompt builder functions
-│       └── apiClient.js               ← LLM API call via Supabase Edge Function proxy
+│       ├── apiClient.js               ← LLM API call via Supabase Edge Function proxy
+│       └── helpAssistant.js           ← Help Assistant grounded in USER_GUIDE.md
+│
+├── reports/
+│   └── csvExport.js                   ← Results-table CSV export
 │
 ├── supabase/
-│   └── migrations/
-│       └── 001_sd_studio_tables.sql   ← Source of truth for DB schema
+│   └── migrations/                    ← 001_…_tables, 002_…_versions,
+│                                         003_…_collaborators
 │
 ├── tests/
 │   ├── engine/                        ← Vitest tests for src/engine/ (node environment)
 │   │   ├── benchmarks/
-│   │   │   └── benchmark-register.test.js  ← CI gate — all 9 benchmarks
+│   │   │   └── benchmark-register.test.js  ← CI gate — all 10 benchmarks
 │   │   └── determinism.test.js        ← Same model+seed → bit-identical results
 │   └── ui/                            ← Vitest tests for src/ui/ (jsdom environment)
 │
@@ -170,7 +180,7 @@ The canonical model_json has these top-level fields:
 {
   id,           // UUID
   name,         // string
-  description,  // string — used in AI prompts and report
+  description,  // string — used in AI prompts and run records
   stocks,       // Stock[] — {id, name, units, initialEquation, nonNegative, description}
   flows,        // Flow[] — {id, name, units, equation, sourceStockId, destStockId, biflow}
   auxiliaries,  // Auxiliary[] — {id, name, units, equation, description}
@@ -184,7 +194,7 @@ The canonical model_json has these top-level fields:
   backingLinkSettings, // object — {staleEvidenceMonths} — per-model evidence-staleness threshold, defaults to 12 if absent
   goals,        // Goal[] — {id, label, metric, target, operator}
   graph,        // object — Visual Designer layout only, no model logic
-  experimentDefaults // {stopTime, dt, integrationMethod, warmupPeriod, seed, stochasticTerms}
+  experimentDefaults // {stopTime, dt, integrationMethod, timeUnit, startDate, warmupPeriod, seed, stochasticTerms, outputVariables}
 }
 ```
 
@@ -211,7 +221,7 @@ Mutable fields (user can edit after the fact): run_label, notes, archived.
 
 ## 8. Benchmark Register — CI Gate
 
-All 9 benchmarks in tests/engine/benchmarks/benchmark-register.test.js
+All 10 benchmarks in tests/engine/benchmarks/benchmark-register.test.js
 must pass before ANY run result is presented to a user.
 
 If any benchmark fails its tolerance, the Vitest suite fails.
@@ -327,7 +337,6 @@ The following files are copied from DES Studio and kept in sync manually.
 When DES Studio updates these, the same update must be applied to SD Studio.
 
 - src/ui/shared/tokens.js (base tokens — SD extends, never replaces)
-- src/ui/shared/DistPicker.jsx (distribution picker — reused verbatim)
 - src/db/supabase.js (singleton client — identical)
 - src/llm/apiClient.js (LLM proxy call — identical)
 - Vitest configuration

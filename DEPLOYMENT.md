@@ -234,17 +234,18 @@ ship in the browser bundle for anyone to extract.
 
 ### Functional Tests
 
-- [ ] `npm test` passes (95/95 tests)
-- [ ] `npm run bench` passes (9/9 benchmarks)
+- [ ] `npm test` passes (UI suite 387 tests; engine suite 362/363 — one stress benchmark is environment-sensitive)
+- [ ] `npm run bench` passes (10/10 benchmarks)
 - [ ] `npm run build` succeeds
 - [ ] Dev server starts (`npm run dev`)
 - [ ] Model creation works
 - [ ] Visual designer renders nodes/edges
-- [ ] Simulation executes (instant + animated)
+- [ ] Simulation executes and results render
 - [ ] Scenarios can be created
 - [ ] Sensitivity analysis runs
+- [ ] Model Fit compares output to empirical data (if any)
 - [ ] AI Designer generates models (if LLM configured)
-- [ ] Download Report generates HTML
+- [ ] Export JSON / XMILE from Access & Sharing downloads files
 
 ### Configuration
 
@@ -323,7 +324,7 @@ If deployment fails:
 **Known Issues:**
 - Table functions not benchmarked (qualitative only in v1.0)
 - Accessibility audit pending (S8)
-- docx report generation replaced with HTML/PDF workflow
+- HTML report export (reportGenerator.js) is not surfaced in the UI — export is via JSON / XMILE in Access & Sharing and CSV from results tables
 
 **Contact:**
 - GitHub Issues: [sd-studio/issues](https://github.com/your-org/sd-studio/issues)
