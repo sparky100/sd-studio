@@ -86,3 +86,57 @@ describe('New Model dialog options auto-create', () => {
     expect(onOpenModel).toHaveBeenCalledWith('new1', 'visual');
   });
 });
+
+describe('quick-start options guard against a double-click creating a duplicate model', () => {
+  // Regression: these immediate-create paths (Draw/Model assistant
+  // quick-start buttons, template cards) called createFromJson directly
+  // with no `disabled={creating}` guard — only the older paste-JSON
+  // fallback form had one. A double-click/double-tap, or a second click
+  // during a slow network round trip, fired createModel twice and left an
+  // orphaned duplicate model in the library.
+  test('double-clicking Draw only creates one model', async () => {
+    setup();
+    await openCreateModal();
+    fireEvent.change(screen.getByPlaceholderText('e.g. SIR Epidemic Model'), { target: { value: 'My Model' } });
+    const drawBtn = screen.getByText('Draw').closest('button');
+    fireEvent.click(drawBtn);
+    fireEvent.click(drawBtn); // fires while the first create is still resolving
+    await waitFor(() => expect(createModel).toHaveBeenCalled());
+    expect(createModel).toHaveBeenCalledTimes(1);
+  });
+
+  test('double-clicking Model assistant only creates one model', async () => {
+    setup();
+    await openCreateModal();
+    fireEvent.change(screen.getByPlaceholderText('e.g. SIR Epidemic Model'), { target: { value: 'My Model' } });
+    const aiBtn = screen.getByText('Model assistant').closest('button');
+    fireEvent.click(aiBtn);
+    fireEvent.click(aiBtn);
+    await waitFor(() => expect(createModel).toHaveBeenCalled());
+    expect(createModel).toHaveBeenCalledTimes(1);
+  });
+
+  test('double-clicking a template card only creates one model', async () => {
+    setup();
+    await screen.findByText(/Templates/);
+    fireEvent.click(screen.getByText(/Templates/));
+    await screen.findAllByText('Use this template');
+    const useBtn = screen.getAllByText('Use this template')[0];
+    fireEvent.click(useBtn);
+    fireEvent.click(useBtn);
+    await waitFor(() => expect(createModel).toHaveBeenCalled());
+    expect(createModel).toHaveBeenCalledTimes(1);
+  });
+
+  test('double-clicking the template card body (not just its button) only creates one model', async () => {
+    setup();
+    await screen.findByText(/Templates/);
+    fireEvent.click(screen.getByText(/Templates/));
+    const [useBtn] = await screen.findAllByText('Use this template');
+    const cardRoot = useBtn.parentElement; // the outer clickable card <div> wrapping the button
+    fireEvent.click(cardRoot);
+    fireEvent.click(cardRoot);
+    await waitFor(() => expect(createModel).toHaveBeenCalled());
+    expect(createModel).toHaveBeenCalledTimes(1);
+  });
+});
