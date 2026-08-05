@@ -376,6 +376,30 @@ describe('TableTab', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  test('deleting a stock plumbed only via drag-and-drop (no equation mentions it) still warns before disconnecting the flow', () => {
+    // Regression: a stock's only connection to a flow can be the pipe itself
+    // (sourceStockId/destStockId), with no equation text naming the stock at
+    // all. That used to be invisible to the delete check, so the delete
+    // fired with zero confirmation, silently turning the flow into a
+    // disconnected cloud flow.
+    const onChange = vi.fn();
+    const model = {
+      stocks: [{ id: 's1', name: 'tank', initialEquation: '0' }],
+      flows: [{ id: 'f1', name: 'inflow', equation: '5', sourceStockId: null, destStockId: 's1' }],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [], backingLinks: [],
+    };
+    render(<TableTab model={model} onChange={onChange} />);
+    fireEvent.click(within(rowFor('tank')).getByRole('button', { name: 'Delete tank' }));
+    expect(onChange).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog', { name: /^Delete\?$/ });
+    expect(within(dialog).getByText(/1 flow connection/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const updated = onChange.mock.calls[0][0];
+    expect(updated.stocks).toHaveLength(0);
+    expect(updated.flows.find(f => f.id === 'f1').destStockId).toBeNull();
+  });
+
   describe('mobile card view', () => {
     beforeEach(() => setMobile(true));
 
