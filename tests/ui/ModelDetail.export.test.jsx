@@ -1,0 +1,151 @@
+import { describe, test, expect, vi, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+
+// ModelDetail pulls in every authoring/execute surface — mock the heavy
+// ones out so this stays a focused test of the export button's own logic
+// (field stripping + NaN guard), not a full-app smoke test.
+vi.mock('../../src/ui/editors/FormsEditor.jsx', () => ({ default: () => null }));
+vi.mock('../../src/ui/editors/TableTab.jsx', () => ({ default: () => null }));
+vi.mock('../../src/ui/visual-designer/VisualDesigner.jsx', () => ({ default: () => null }));
+vi.mock('../../src/ui/ai-designer/AIDesigner.jsx', () => ({ default: () => null }));
+vi.mock('../../src/ui/interview-designer/InterviewDesigner.jsx', () => ({ default: () => null }));
+vi.mock('../../src/ui/execute/ExecuteShell.jsx', () => ({ default: () => null }));
+vi.mock('../../src/ui/execute/ResultsShell.jsx', () => ({ default: () => null }));
+vi.mock('../../src/ui/shared/VersionHistoryPanel.jsx', () => ({ default: () => null }));
+vi.mock('../../src/ui/overview/OverviewTab.jsx', () => ({ default: () => null }));
+vi.mock('../../src/ui/shared/TopBarActions.jsx', () => ({ default: () => null }));
+vi.mock('../../src/ui/shared/ValidationPanel.jsx', () => ({ default: () => null }));
+
+let mockModelJson;
+vi.mock('../../src/db/models.js', () => ({
+  getModel: vi.fn(() => Promise.resolve({
+    data: { id: 'm1', name: 'Test Model', description: 'desc', is_public: true, is_locked: false, model_json: mockModelJson },
+  })),
+  updateModel: vi.fn(() => Promise.resolve({})),
+  getCollaborators: vi.fn(() => Promise.resolve({ data: [] })),
+  inviteCollaborator: vi.fn(() => Promise.resolve({})),
+  updateCollaboratorRole: vi.fn(() => Promise.resolve({})),
+  removeCollaborator: vi.fn(() => Promise.resolve({})),
+}));
+
+const { default: ModelDetail, findNonFiniteNumbers } = await import('../../src/ui/ModelDetail.jsx');
+
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+async function blobToText(blob) {
+  if (typeof blob.text === 'function') return blob.text();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsText(blob);
+  });
+}
+
+function baseModelJson() {
+  return {
+    stocks: [{ id: 's1', name: 'Population', initialEquation: '100' }],
+    flows: [], auxiliaries: [], constants: [], tableFunctions: [],
+    causalLinks: [], referenceModes: [], evidence: [], backingLinks: [], assumptions: [],
+  };
+}
+
+function renderAtAccessTab() {
+  return render(
+    <ModelDetail
+      modelId="m1" userId="u1" userEmail="a@b.c" isAdmin={false}
+      initialModelView="access"
+      onSignOut={() => {}} onBackToLibrary={() => {}}
+    />,
+  );
+}
+
+// Captures whatever Blob gets passed to URL.createObjectURL. Also stubs the
+// anchor's own click() — jsdom doesn't implement blob: navigation and logs
+// a noisy "Not implemented" error for it otherwise; the download itself
+// isn't what's under test here, the Blob's content is.
+function captureExportedBlob() {
+  let captured = null;
+  const origCreate = URL.createObjectURL;
+  const origClick = HTMLAnchorElement.prototype.click;
+  URL.createObjectURL = vi.fn(blob => { captured = blob; return 'blob:mock'; });
+  URL.revokeObjectURL = vi.fn();
+  HTMLAnchorElement.prototype.click = vi.fn();
+  return {
+    get: () => captured,
+    restore: () => { URL.createObjectURL = origCreate; HTMLAnchorElement.prototype.click = origClick; },
+  };
+}
+
+describe('findNonFiniteNumbers', () => {
+  test('finds a NaN nested inside an array of objects, reporting its path', () => {
+    const model = { constants: [{ id: 'c1', name: 'kappa', value: NaN }] };
+    expect(findNonFiniteNumbers(model)).toEqual(['constants[0].value']);
+  });
+
+  test('finds Infinity too', () => {
+    const model = { constants: [{ value: Infinity }] };
+    expect(findNonFiniteNumbers(model)).toEqual(['constants[0].value']);
+  });
+
+  test('finds every bad field, not just the first', () => {
+    const model = { a: NaN, b: { c: Infinity }, d: [1, NaN] };
+    expect(findNonFiniteNumbers(model).sort()).toEqual(['a', 'b.c', 'd[1]'].sort());
+  });
+
+  test('an ordinary, fully-numeric model has no findings', () => {
+    const model = { stocks: [{ id: 's1', value: 5 }], flows: [], nested: { a: { b: 1.5 } } };
+    expect(findNonFiniteNumbers(model)).toEqual([]);
+  });
+});
+
+describe('ModelDetail — Export JSON', () => {
+  test('strips id/is_public/is_locked from the exported file', async () => {
+    mockModelJson = baseModelJson();
+    renderAtAccessTab();
+    await screen.findByText('Export JSON');
+    const capture = captureExportedBlob();
+    fireEvent.click(screen.getByText('Export JSON'));
+    await waitFor(() => expect(capture.get()).toBeTruthy());
+    const parsed = JSON.parse(await blobToText(capture.get()));
+    expect(parsed.id).toBeUndefined();
+    expect(parsed.is_public).toBeUndefined();
+    expect(parsed.is_locked).toBeUndefined();
+    expect(parsed.name).toBe('Test Model'); // model content itself is still exported
+    expect(parsed.stocks).toHaveLength(1);
+    capture.restore();
+  });
+
+  test('exported JSON round-trips through validateModel (documents the "same structure Import accepts" claim)', async () => {
+    mockModelJson = baseModelJson();
+    renderAtAccessTab();
+    await screen.findByText('Export JSON');
+    const capture = captureExportedBlob();
+    fireEvent.click(screen.getByText('Export JSON'));
+    await waitFor(() => expect(capture.get()).toBeTruthy());
+    const parsed = JSON.parse(await blobToText(capture.get()));
+    const { validateModel } = await import('../../src/engine/validator.js');
+    const { errors } = validateModel(parsed);
+    expect(errors).toEqual([]);
+    capture.restore();
+  });
+
+  // Regression: JSON.stringify silently turns NaN/Infinity into null, and
+  // TableTab's bare Number(e.target.value) on every keystroke of a numeric
+  // input produces NaN for a transient state like a lone "-". Exporting
+  // that field used to succeed silently, replacing the real value with
+  // null with no indication anything was wrong.
+  test('refuses to export and warns when the model contains a NaN/Infinity field, instead of silently exporting null', async () => {
+    mockModelJson = { ...baseModelJson(), constants: [{ id: 'c1', name: 'kappa', value: NaN }] };
+    renderAtAccessTab();
+    await screen.findByText('Export JSON');
+    const capture = captureExportedBlob();
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    fireEvent.click(screen.getByText('Export JSON'));
+    await waitFor(() => expect(alertSpy).toHaveBeenCalled());
+    expect(alertSpy.mock.calls[0][0]).toContain('constants[0].value');
+    expect(capture.get()).toBeNull(); // nothing was downloaded
+    alertSpy.mockRestore();
+    capture.restore();
+  });
+});

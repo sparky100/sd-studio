@@ -53,4 +53,35 @@ describe('buildResultsCsv', () => {
     expect(buildResultsCsv(result(), model()).split('\n')[0]).toBe('time,Inventory,Shipment Rate');
     expect(buildResultsCsv(result(), model(), 'unitless').split('\n')[0]).toBe('time,Inventory,Shipment Rate');
   });
+
+  describe('calendar mode (date column)', () => {
+    test('adds a date column, correctly formatted, when startDate and a calendar time unit are both set', () => {
+      const m = { ...model(), experimentDefaults: { startDate: '2026-01-01', timeUnit: 'days' } };
+      const csv = buildResultsCsv(result(), m);
+      const lines = csv.split('\n');
+      expect(lines[0]).toBe('time,date,Inventory,Shipment Rate');
+      expect(lines[1]).toBe('0,2026-01-01,10,2');
+      expect(lines[3]).toBe('2,2026-01-03,14,2');
+    });
+
+    // Regression: a Start Date can be set while the model's Time unit is
+    // left at its default, 'unitless' — before the fix, isCalendarModeEnabled
+    // only checked startDate, so this combination was treated as calendar
+    // mode and buildResultsCsv threw calling .format() on the null
+    // dateForTime() returns for a non-calendar time unit. Now it degrades
+    // to the plain (no date column) export instead of crashing.
+    test("does not crash and omits the date column when startDate is set but Time unit is 'unitless'", () => {
+      const m = { ...model(), experimentDefaults: { startDate: '2026-01-01', timeUnit: 'unitless' } };
+      expect(() => buildResultsCsv(result(), m)).not.toThrow();
+      const lines = buildResultsCsv(result(), m).split('\n');
+      expect(lines[0]).toBe('time,Inventory,Shipment Rate');
+    });
+
+    test('does not crash and omits the date column when startDate is set but Time unit is missing entirely', () => {
+      const m = { ...model(), experimentDefaults: { startDate: '2026-01-01' } };
+      expect(() => buildResultsCsv(result(), m)).not.toThrow();
+      const lines = buildResultsCsv(result(), m).split('\n');
+      expect(lines[0]).toBe('time,Inventory,Shipment Rate');
+    });
+  });
 });

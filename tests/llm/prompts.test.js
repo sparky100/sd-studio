@@ -52,6 +52,19 @@ describe('buildNarrativePrompt', () => {
     const p = buildNarrativePrompt(model, {}, results);
     expect(p.length).toBeGreaterThan(50);
   });
+
+  // Regression: summariseResults (used to build the "Results summary: ..."
+  // line) used to spread the full time series as Math.min/max call
+  // arguments, which blows V8's call-stack limit past roughly 100k
+  // elements — an ordinary outcome for a fine-timestep, long-horizon run.
+  test('does not crash and reports correct min/max for a very long time series', () => {
+    const longSeries = Array.from({ length: 200000 }, (_, i) => i % 1000);
+    const longResults = { timeSeries: { s: longSeries }, timeAxis: longSeries.map((_, i) => i) };
+    let p;
+    expect(() => { p = buildNarrativePrompt(model, {}, longResults); }).not.toThrow();
+    expect(p).toContain('min=0.00');
+    expect(p).toContain('max=999.00');
+  });
 });
 
 describe('buildReportRecommendationsPrompt', () => {

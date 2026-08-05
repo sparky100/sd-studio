@@ -90,6 +90,18 @@ describe('buildHeatmapGrid', () => {
     expect(grid[0][0].value).toBe(1);
     expect(grid[1][1].value).toBe(7);
   });
+
+  // Regression: HEATMAP_STATS.min/max used to spread a cell's full run time
+  // series as Math.min/max call arguments, which blows V8's call-stack
+  // limit past roughly 100k elements — an ordinary outcome for a
+  // fine-timestep, long-horizon run, not an edge case.
+  test('min/max stats do not crash on a very long time series', () => {
+    const longSeries = Array.from({ length: 200000 }, (_, i) => i % 1000);
+    expect(() => HEATMAP_STATS.min(longSeries)).not.toThrow();
+    expect(() => HEATMAP_STATS.max(longSeries)).not.toThrow();
+    expect(HEATMAP_STATS.min(longSeries)).toBe(0);
+    expect(HEATMAP_STATS.max(longSeries)).toBe(999);
+  });
 });
 
 describe('gridValueRange', () => {
@@ -103,6 +115,28 @@ describe('gridValueRange', () => {
 
   test('returns {min: 0, max: 0} when every cell is null', () => {
     expect(gridValueRange([[{ value: null }]])).toEqual({ min: 0, max: 0 });
+  });
+
+  // Regression: a run that completes without an explicit error can still
+  // produce NaN/Infinity in its result — a sweep is specifically designed
+  // to probe extreme parameter values, exactly where a model is likely to
+  // divide by zero or blow up. typeof NaN === 'number', so a NaN cell used
+  // to poison Math.min/max (and therefore heatmapCellColor's lerp) for the
+  // WHOLE grid, not just the offending cell.
+  test('excludes a NaN cell from the range instead of letting it poison the whole grid', () => {
+    const grid = [
+      [{ value: 3 }, { value: NaN }],
+      [{ value: 6 }, { value: 9 }],
+    ];
+    const range = gridValueRange(grid);
+    expect(range).toEqual({ min: 3, max: 9 });
+    expect(Number.isNaN(range.min)).toBe(false);
+    expect(Number.isNaN(range.max)).toBe(false);
+  });
+
+  test('excludes an Infinity cell from the range', () => {
+    const grid = [[{ value: 3 }, { value: Infinity }], [{ value: 6 }, { value: 9 }]];
+    expect(gridValueRange(grid)).toEqual({ min: 3, max: 9 });
   });
 });
 
@@ -119,5 +153,13 @@ describe('heatmapCellColor', () => {
 
   test('falls back to surfaceAlt when the grid has no range (gridMin === gridMax)', () => {
     expect(heatmapCellColor(5, 5, 5, theme)).toBe(theme.surfaceAlt);
+  });
+
+  // Regression: even after gridValueRange excludes NaN cells from
+  // gridMin/gridMax, an individual cell's OWN value can still be NaN —
+  // this must fall back to surfaceAlt rather than lerping into an invalid
+  // 'rgb(NaN, NaN, NaN)'.
+  test('falls back to surfaceAlt for a NaN value, even with a valid grid range', () => {
+    expect(heatmapCellColor(NaN, 0, 10, theme)).toBe(theme.surfaceAlt);
   });
 });

@@ -54,8 +54,11 @@ export function build2DRuns(paramA, valuesA, paramB, valuesB, model, config) {
 
 export const HEATMAP_STATS = {
   final: vals => vals.at(-1),
-  min: vals => Math.min(...vals),
-  max: vals => Math.max(...vals),
+  // Not Math.min/max(...vals): each vals here is one heatmap cell's full
+  // run time series, and spreading it as call arguments blows V8's
+  // call-stack limit past roughly 100k elements.
+  min: vals => vals.reduce((a, b) => Math.min(a, b), Infinity),
+  max: vals => vals.reduce((a, b) => Math.max(a, b), -Infinity),
 };
 
 // Reshapes runBatch's order-preserving flat `results` (built by build2DRuns,
@@ -77,7 +80,14 @@ export function buildHeatmapGrid(results, outputId, stepsA, stepsB, statFn) {
 
 // Ignores null cells (failed runs) when computing the shading domain.
 export function gridValueRange(grid) {
-  const vals = grid.flat().map(c => c.value).filter(v => typeof v === 'number');
+  // Number.isFinite, not typeof v === 'number': a run that completes
+  // without an explicit error can still produce NaN/Infinity in its result
+  // (a sweep is specifically designed to probe extreme parameter values,
+  // exactly where a model is likely to divide by zero or blow up) — typeof
+  // NaN is 'number', so it slipped through here and poisoned Math.min/max
+  // (and therefore heatmapCellColor's lerp) for the WHOLE grid, not just
+  // that one cell.
+  const vals = grid.flat().map(c => c.value).filter(v => Number.isFinite(v));
   if (vals.length === 0) return { min: 0, max: 0 };
   return { min: Math.min(...vals), max: Math.max(...vals) };
 }
@@ -85,7 +95,11 @@ export function gridValueRange(grid) {
 // theme = the `d` object from useTheme(). Sequential ramp (not diverging) —
 // these are absolute output values with no inherent zero/baseline to diverge around.
 export function heatmapCellColor(value, gridMin, gridMax, theme) {
-  if (typeof value !== 'number' || gridMin === gridMax) return theme.surfaceAlt;
+  // Number.isFinite, not typeof value !== 'number': gridValueRange already
+  // excludes a NaN/Infinity cell from gridMin/gridMax, but that cell's OWN
+  // value can still be NaN — without this it would still reach the lerp
+  // below and produce an invalid rgb(NaN, NaN, NaN) for just that cell.
+  if (!Number.isFinite(value) || gridMin === gridMax) return theme.surfaceAlt;
   return lerpColor(theme.surfaceAlt, theme.accent, (value - gridMin) / (gridMax - gridMin));
 }
 

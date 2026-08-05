@@ -47,6 +47,29 @@ function PillTab({ label, active, onClick, badge, isMobile }) {
   );
 }
 
+// Recursively finds every non-finite number (NaN/Infinity) in a model,
+// reporting its path — JSON.stringify silently turns any of these into
+// `null`, which is easy to miss since the export otherwise "succeeds".
+// A transient invalid numeric input (e.g. TableTab's bare Number(e.target.
+// value) producing NaN for a lone "-" mid-edit) can end up saved this way.
+export function findNonFiniteNumbers(value, path = '') {
+  const bad = [];
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) bad.push(path || '(root)');
+    return bad;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((v, i) => bad.push(...findNonFiniteNumbers(v, `${path}[${i}]`)));
+    return bad;
+  }
+  if (value && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value)) {
+      bad.push(...findNonFiniteNumbers(v, path ? `${path}.${k}` : k));
+    }
+  }
+  return bad;
+}
+
 export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initialAuthoringMode, initialModelView, onSignOut, onBackToLibrary }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -155,7 +178,23 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
 
   function handleExportJson() {
     if (!model) return;
-    const json = JSON.stringify(model, null, 2);
+    // Strip the same row-level fields handleSave keeps out of model_json —
+    // they're this DB row's own metadata (id, visibility, lock state), not
+    // part of the model itself. Left in, re-importing the file would carry
+    // the OLD model's id/is_public/is_locked as ordinary-looking (but
+    // meaningless once re-imported) top-level fields, which a user
+    // hand-editing the exported JSON could easily misread as significant.
+    const { id, is_public, is_locked, ...exportable } = model;
+    const badPaths = findNonFiniteNumbers(exportable);
+    if (badPaths.length > 0) {
+      window.alert(
+        `Can't export — the following field(s) have an invalid number (NaN or Infinity), which would silently turn into null:\n\n` +
+        badPaths.join('\n') +
+        `\n\nFix them first, then export again.`
+      );
+      return;
+    }
+    const json = JSON.stringify(exportable, null, 2);
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

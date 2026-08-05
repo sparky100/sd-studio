@@ -30,7 +30,7 @@ const READONLY_SECTIONS = SECTIONS.filter(sec => sec.kind === 'auxiliary' || sec
 export default function VariableExplorer({
   model, visibleTypes, onToggleType, onSelect, onAdd, onDragStart, scrubValues,
   onAutoLayout, onAutoLayoutAmountsFlows, onClearFocus, hasAutoLayout, hasFocus,
-  collapsed, onCollapsedChange, isMobile, readOnly, filterIds, width = 220, onResizeStart,
+  collapsed, onCollapsedChange, isMobile, readOnly, filterIds, width = 220, onResizeStart, onResizeKeyDown,
   selectedId = null, selectedType = null,
   onFocusOnCanvas,
 }) {
@@ -108,12 +108,20 @@ export default function VariableExplorer({
     >
       {/* Horizontal resize handle — right edge, desktop/tablet only. The
           drag logic lives in VisualDesigner (onResizeStart), same
-          window-listener pattern as the Inspector's left-edge handle. */}
+          window-listener pattern as the Inspector's left-edge handle.
+          role="separator" + tabIndex + onKeyDown (ArrowLeft/Right, handled
+          by VisualDesigner's onResizeKeyDown) give keyboard users a way to
+          resize this panel too, not just a drag-only affordance. */}
       {onResizeStart && !isMobile && (
         <div
-          onMouseDown={onResizeStart}
-          title="Drag to resize"
-          style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: '6px', cursor: 'col-resize', zIndex: 5 }}
+          onPointerDown={onResizeStart}
+          onKeyDown={onResizeKeyDown}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize variable explorer panel"
+          tabIndex={0}
+          title="Drag to resize (or use ← →)"
+          style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: '6px', cursor: 'col-resize', zIndex: 5, touchAction: 'none' }}
         />
       )}
       {/* Header */}

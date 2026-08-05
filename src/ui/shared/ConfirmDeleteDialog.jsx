@@ -17,6 +17,7 @@ const CASCADE_LABELS = [
   ['referenceModes', 'reference mode'],
   ['goals', 'goal'],
   ['tableFunctions', 'table-function input'],
+  ['flows', 'flow connection'],
   ['backingLinks', 'evidence/assumption link'],
   ['ghosts', 'ghost node'],
 ];
@@ -52,6 +53,18 @@ export default function ConfirmDeleteDialog({ items, summary, onConfirm, onGoTo,
   const dialogRef = useRef(null);
   const hasBreaking = (items || []).length > 0;
   const cascadeParts = summarizeCascade(summary);
+  // Guards against a double-click/double-tap firing onConfirm twice — with
+  // nothing to disable the button synchronously, two fast clicks landing
+  // before the parent re-renders (and this dialog unmounts) would otherwise
+  // push two deletions onto the undo stack, silently requiring two Undos to
+  // fully recover from one accidental extra click.
+  const confirmedRef = useRef(false);
+  function handleConfirm() {
+    if (confirmedRef.current) return;
+    confirmedRef.current = true;
+    onConfirm();
+    onClose();
+  }
 
   useEffect(() => {
     function onKey(e) { if (e.key === 'Escape') onClose(); }
@@ -111,7 +124,7 @@ export default function ConfirmDeleteDialog({ items, summary, onConfirm, onGoTo,
 
           {hasBreaking && (
             <div style={{ fontSize: t.fontSize.xs, color: d.warning, lineHeight: 1.5 }}>
-              Deleting will leave the equations above referencing a variable that no longer exists. They will show a validation error until you update them.
+              Deleting will leave the equations above referencing a variable that no longer exists. They will show a validation error until you update them — and anything that in turn depends on those equations will compute wrong results until then, even though it isn't listed here.
             </div>
           )}
         </div>
@@ -122,7 +135,7 @@ export default function ConfirmDeleteDialog({ items, summary, onConfirm, onGoTo,
             style={{ padding: '8px 16px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.md, color: d.text, cursor: 'pointer', fontWeight: t.fontWeight.normal, fontSize: t.fontSize.sm }}
           >Cancel</button>
           <button
-            onClick={() => { onConfirm(); onClose(); }}
+            onClick={handleConfirm}
             style={{ padding: '8px 16px', background: d.danger, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.bold, fontSize: t.fontSize.sm }}
           >{hasBreaking ? 'Delete anyway' : 'Delete'}</button>
         </div>

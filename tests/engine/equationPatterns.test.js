@@ -83,6 +83,41 @@ describe('formatReferenceForEquation', () => {
     expect(formatReferenceForEquation(m, 's1', 'Population')).toBe('Population');
     expect(formatReferenceForEquation(m, 's1', 'Wealth')).toBe('Wealth[Young]');
   });
+
+  // Regression: the indexing condition used to require BOTH the owner and
+  // the target to be subscripted before adding [Element] -- an unsubscripted
+  // owner referencing a subscripted target (very plausible: an unsubscripted
+  // flow auto-filling with its structurally-connected subscripted stock)
+  // returned a bare name, which the validator unconditionally rejects for
+  // any subscripted variable. Per ADR-004, only a SAME-range subscripted
+  // owner may reference a subscripted target bare; every other case
+  // (including an unsubscripted owner) needs Var[Element].
+  test('placeholder bracket when the owner has no subscript at all but the target does', () => {
+    const m = model({
+      subscriptRanges: [{ id: 'r1', name: 'Regions', elements: ['North', 'South'] }],
+      stocks: [{ id: 's1', name: 'Population', subscript: 'r1' }],
+      flows: [{ id: 'f1', name: 'growth' }], // unsubscripted
+    });
+    expect(formatReferenceForEquation(m, 'f1', 'Population')).toBe('Population[North]');
+  });
+
+  test('bare name when both owner and target share the same subscript range', () => {
+    const m = model({
+      subscriptRanges: [{ id: 'r1', name: 'Regions', elements: ['North', 'South'] }],
+      stocks: [{ id: 's1', name: 'Population', subscript: 'r1' }],
+      flows: [{ id: 'f1', name: 'growth', subscript: 'r1' }],
+    });
+    expect(formatReferenceForEquation(m, 'f1', 'Population')).toBe('Population');
+  });
+
+  test('bare name when the owner is subscripted but the target is not', () => {
+    const m = model({
+      subscriptRanges: [{ id: 'r1', name: 'Regions', elements: ['North', 'South'] }],
+      flows: [{ id: 'f1', name: 'growth', subscript: 'r1' }],
+      constants: [{ id: 'c1', name: 'rate' }], // unsubscripted
+    });
+    expect(formatReferenceForEquation(m, 'f1', 'rate')).toBe('rate');
+  });
 });
 
 describe('autoFillSlots', () => {
@@ -102,11 +137,12 @@ describe('autoFillSlots', () => {
       flows: [
         { id: 'f1', name: 'inflow' },
         { id: 'f2', name: 'outflow' },
+        { id: 'f3', name: 'another_flow' },
       ],
     });
     const filled = autoFillSlots(EQUATION_PATTERNS.find(p => p.id === 'net-flow'), m, 'f1', 'flow');
     expect(filled.inflow?.name).toBe('outflow');
-    expect(filled.outflow?.name).toBe('outflow');
+    expect(filled.outflow?.name).toBe('another_flow'); // not the same flow as 'inflow' -- see the dedup test below
   });
 
   test('avoids referencing the owner itself', () => {
@@ -117,6 +153,37 @@ describe('autoFillSlots', () => {
     });
     const filled = autoFillSlots(EQUATION_PATTERNS.find(p => p.id === 'proportional-growth'), m, 'f1', 'flow');
     expect(filled.quantity?.id).not.toBe('f1');
+  });
+
+  // Regression: each slot used to be filled independently by score, with no
+  // exclusion of a variable already picked for an earlier DISTINCT slot in
+  // the same pattern. With only one eligible non-self candidate available,
+  // logistic-growth's `stock` and `capacity` slots (template:
+  // `rate * stock * (1 - stock/capacity)`) could both silently resolve to
+  // the SAME stock -- making the `(1 - stock/stock)` term always zero, a
+  // degenerate equation that parses fine and looks plausible.
+  test('does not assign the same variable to two different slots when only one eligible candidate exists', () => {
+    const m = model({
+      stocks: [{ id: 's1', name: 'Population' }],
+      constants: [{ id: 'c1', name: 'growth_rate' }],
+    });
+    const filled = autoFillSlots(EQUATION_PATTERNS.find(p => p.id === 'logistic-growth'), m, 'a1', 'auxiliary');
+    expect(filled.stock?.name).toBe('Population');
+    // 'capacity' also accepts 'stock' kind, but Population is already
+    // claimed by 'stock' -- with no other eligible candidate, it must be
+    // left unfilled rather than duplicating Population here too.
+    expect(filled.capacity).toBeNull();
+  });
+
+  test('a variable used by one slot can still be reused by another if a distinct candidate is also available', () => {
+    const m = model({
+      stocks: [{ id: 's1', name: 'Population' }],
+      constants: [{ id: 'c1', name: 'growth_rate' }, { id: 'c2', name: 'carrying_capacity' }],
+    });
+    const filled = autoFillSlots(EQUATION_PATTERNS.find(p => p.id === 'logistic-growth'), m, 'a1', 'auxiliary');
+    expect(filled.rate?.name).toBe('growth_rate');
+    expect(filled.stock?.name).toBe('Population');
+    expect(filled.capacity?.name).toBe('carrying_capacity');
   });
 });
 

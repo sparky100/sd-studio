@@ -27,9 +27,23 @@ export default function ValidationPanel({ errors = [], warnings = [], compact = 
     ok: 'Model valid',
   }[status];
 
+  // Both toggles below use role="button" + tabIndex + onKeyDown (rather
+  // than a real <button>) because their content is more than plain text —
+  // the compact pill is inline in a status strip, and the full header
+  // mixes a rotating disclosure arrow with icon+text; a real <button>
+  // would need the same styling reset "unstyled button" trick used
+  // elsewhere in this codebase, whereas this is a smaller diff for what
+  // was previously mouse-only. This is the ONLY way to reach the detail
+  // behind a "model cannot run" error, so it needs to be keyboard-reachable.
+  function toggleKeyDown(e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpanded(x => !x); }
+  }
+
   if (compact) {
     return React.createElement('span', {
       onClick: () => setExpanded(!expanded),
+      onKeyDown: toggleKeyDown,
+      role: 'button', tabIndex: 0, 'aria-expanded': expanded,
       style: {
         display: 'inline-flex', alignItems: 'center', gap: '4px',
         padding: '2px 8px', borderRadius: t.radius.full, cursor: 'pointer',
@@ -47,6 +61,8 @@ export default function ValidationPanel({ errors = [], warnings = [], compact = 
   },
     React.createElement('div', {
       onClick: () => setExpanded(!expanded),
+      onKeyDown: toggleKeyDown,
+      role: 'button', tabIndex: 0, 'aria-expanded': expanded,
       style: {
         padding: '8px 14px', fontWeight: t.fontWeight.medium, fontSize: t.fontSize.sm, color: border,
         display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', userSelect: 'none',

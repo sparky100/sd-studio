@@ -49,7 +49,10 @@ export function buildResultsCsv(result, model, timeUnit) {
   const timeLabel = timeUnit && timeUnit !== 'unitless' ? `time (${timeUnit})` : 'time';
   const header = [timeLabel, ...(calMode ? ['date'] : []), ...columns.map(c => c.label)].map(csvField).join(',');
   const rows = result.timeAxis.map((time, i) => {
-    const dateCell = calMode ? [dateForTime(ed.startDate, time, ed.timeUnit).format('YYYY-MM-DD')] : [];
+    // dateForTime can still return null in an edge case isCalendarModeEnabled
+    // didn't catch (e.g. a non-finite `time`) — falling back to an empty
+    // cell keeps the row shape intact instead of throwing on .format(null).
+    const dateCell = calMode ? [dateForTime(ed.startDate, time, ed.timeUnit)?.format('YYYY-MM-DD') ?? ''] : [];
     const cells = [time, ...dateCell, ...columns.map(c => {
       const raw = result.timeSeries[c.id][i];
       return c.element !== null ? raw?.[c.element] : raw;

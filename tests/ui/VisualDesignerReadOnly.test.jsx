@@ -80,6 +80,23 @@ describe('Flow/Replay (readOnly) diagram defaults', () => {
     fireEvent.click(container.querySelector('.react-flow__pane'));
     expect(screen.queryByTitle('Clear focus')).toBeNull();
   });
+
+  // Regression: the zoom Controls' own lock/unlock button toggles React
+  // Flow's internal interactivity state independently of this component's
+  // readOnly prop — left visible (the default), a viewer of a "read-only"
+  // Flow/Replay could click it and start dragging nodes or drawing new
+  // causal links in a view that's supposed to be look-only.
+  test('the Controls lock/unlock (interactivity toggle) button is hidden in readOnly mode', () => {
+    setMobile(false);
+    const { container } = render(<VisualDesigner model={model} readOnly />);
+    expect(container.querySelector('.react-flow__controls-interactive')).toBeNull();
+  });
+
+  test('the Controls lock/unlock button IS shown in normal (non-readOnly) Design mode', () => {
+    setMobile(false);
+    const { container } = render(<VisualDesigner model={model} />);
+    expect(container.querySelector('.react-flow__controls-interactive')).toBeTruthy();
+  });
 });
 
 describe('Design view causal-links default', () => {

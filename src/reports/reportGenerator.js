@@ -50,7 +50,9 @@ export async function generateReport(model, result, experimentConfig, runMeta) {
   for (const [id, vals] of Object.entries(result?.timeSeries || {})) {
     const v = allVars.find(x => x.id === id);
     if (!v || vals.length === 0) continue;
-    const min = Math.min(...vals), max = Math.max(...vals), final = vals.at(-1);
+    // Not Math.min/max(...vals): spreading a long time series as call
+    // arguments blows V8's call-stack limit past roughly 100k elements.
+    const min = vals.reduce((a, b) => Math.min(a, b), Infinity), max = vals.reduce((a, b) => Math.max(a, b), -Infinity), final = vals.at(-1);
     const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
     varStats.push({ name: v.name, units: v.units || '—', min, max, mean, final });
   }
@@ -62,7 +64,7 @@ export async function generateReport(model, result, experimentConfig, runMeta) {
     let actual = null;
     if (vals.length > 0) {
       if (goal.metric?.includes('final')) actual = vals.at(-1);
-      else if (goal.metric?.includes('peak')) actual = Math.max(...vals);
+      else if (goal.metric?.includes('peak')) actual = vals.reduce((a, b) => Math.max(a, b), -Infinity);
       else if (goal.metric?.includes('mean')) actual = vals.reduce((a, b) => a + b, 0) / vals.length;
     }
     const ops = { '<': (a, t) => a < t, '<=': (a, t) => a <= t, '>': (a, t) => a > t, '>=': (a, t) => a >= t, '=': (a, t) => Math.abs(a - t) < 0.001 };

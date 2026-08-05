@@ -99,8 +99,9 @@ describe('cascadeSummary', () => {
     model.graph = { ghosts: [{ variableId: 's1' }, { variableId: 'a1' }] };
     const summary = cascadeSummary(model, ['a1']);
     // bl1 targets a1, bl2 targets cl1 (a causal link a1 participates in) — both go.
+    // a1 is an auxiliary, never a flow endpoint, so flows stays 0.
     expect(summary).toEqual({
-      causalLinks: 1, referenceModes: 0, goals: 0, tableFunctions: 1, backingLinks: 2, ghosts: 1,
+      causalLinks: 1, referenceModes: 0, goals: 0, tableFunctions: 1, flows: 0, backingLinks: 2, ghosts: 1,
     });
   });
 
@@ -113,6 +114,41 @@ describe('cascadeSummary', () => {
     expect(summary.backingLinks).toBe(1);
     expect(summary.ghosts).toBe(1);
   });
+
+  test('counts a flow piped to a deleted stock even with no textual equation reference to it', () => {
+    // f1 is plumbed to s1 (sourceStockId) purely via the drag-and-drop pipe —
+    // its own equation never mentions "deferred_backlog" by name, so this
+    // connection is invisible to findVariableReferences (no equation,
+    // causal link, reference mode, goal, or table-function-input entry).
+    // Left uncounted here, planVariableDelete would report zero references
+    // for a stock deletion that's about to silently disconnect a flow.
+    const model = {
+      stocks: [{ id: 's1', name: 'tank', initialEquation: '0' }],
+      flows: [{ id: 'f1', name: 'inflow', equation: '5', sourceStockId: 's1', destStockId: null }],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [], referenceModes: [], goals: [],
+    };
+    expect(cascadeSummary(model, ['s1']).flows).toBe(1);
+  });
+
+  test('a flow being deleted itself does not count as a disconnection', () => {
+    const model = {
+      stocks: [{ id: 's1', name: 'tank', initialEquation: '0' }],
+      flows: [{ id: 'f1', name: 'inflow', equation: '5', sourceStockId: 's1', destStockId: null }],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [], referenceModes: [], goals: [],
+    };
+    // Deleting both the stock and its own flow together: the flow is being
+    // removed outright, not left dangling, so it shouldn't inflate the count.
+    expect(cascadeSummary(model, ['s1', 'f1']).flows).toBe(0);
+  });
+
+  test('a flow plumbed at both ends to deleted stocks is counted once, not twice', () => {
+    const model = {
+      stocks: [{ id: 's1', name: 'a', initialEquation: '0' }, { id: 's2', name: 'b', initialEquation: '0' }],
+      flows: [{ id: 'f1', name: 'transfer', equation: '1', sourceStockId: 's1', destStockId: 's2' }],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [], referenceModes: [], goals: [],
+    };
+    expect(cascadeSummary(model, ['s1', 's2']).flows).toBe(1);
+  });
 });
 
 describe('planVariableDelete', () => {
@@ -123,6 +159,22 @@ describe('planVariableDelete', () => {
     expect(items[0].breaking.map(r => r.id).sort()).toEqual(['a2', 'f1']);
     expect(summary.causalLinks).toBe(1);
     expect(summary.tableFunctions).toBe(1);
+  });
+
+  test('a stock plumbed only via drag-and-drop (no equation text) still yields a non-zero summary', () => {
+    // Regression for the delete-cascade gap: before flows were counted in
+    // cascadeSummary, this returned items:[] and an all-zero summary, so the
+    // caller's `hasAnything` check was false and the delete fired with no
+    // confirmation of any kind, silently disconnecting the flow.
+    const model = {
+      stocks: [{ id: 's1', name: 'tank', initialEquation: '0' }],
+      flows: [{ id: 'f1', name: 'inflow', equation: '5', sourceStockId: 's1', destStockId: null }],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [], referenceModes: [], goals: [],
+    };
+    const { items, summary } = planVariableDelete(model, ['s1']);
+    expect(items).toEqual([]); // not a breaking equation reference
+    expect(Object.values(summary).some(n => n > 0)).toBe(true); // but hasAnything must still be true
+    expect(summary.flows).toBe(1);
   });
 
   test('a variable with no references has an empty items list and zero summary', () => {
@@ -170,6 +222,21 @@ describe('renameVariableEverywhere', () => {
   test('renaming to a name needing quoting still parses correctly afterward', () => {
     const updated = renameVariableEverywhere(baseModel(), 'a1', 'Disposal Rate');
     expect(updated.flows.find(f => f.id === 'f1').equation).toBe('"Disposal Rate" * deferred_backlog');
+  });
+
+  test('an ambiguous old name (shared by another variable) skips propagation into other equations', () => {
+    // Y ('a2', originally "looked_up") is manually renamed to collide with
+    // a1's name ("disposal_rate"). Renaming a1 away must not blindly rewrite
+    // every equation that says "disposal_rate" — some of those could have
+    // meant Y, not X — so f1's equation (which really does reference a1)
+    // is left untouched rather than risk redirecting a reference that was
+    // actually aimed at Y.
+    const model = baseModel();
+    model.auxiliaries[1].name = 'disposal_rate'; // a2 now collides with a1
+    const updated = renameVariableEverywhere(model, 'a1', 'disposal_pct');
+    expect(updated.auxiliaries.find(a => a.id === 'a1').name).toBe('disposal_pct'); // a1's own record still renamed
+    expect(updated.flows.find(f => f.id === 'f1').equation).toBe('disposal_rate * deferred_backlog'); // NOT rewritten
+    expect(updated.auxiliaries.find(a => a.id === 'a2').name).toBe('disposal_rate'); // Y untouched
   });
 
   test('a nonexistent id is a no-op, returning the same model reference', () => {

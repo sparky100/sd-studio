@@ -97,18 +97,34 @@ export function classifyVariableReferences(model, variableId) {
 // (resolveNodesDelete is the source of truth for that cascade — this must
 // mirror it): causal links touching them, reference modes and goals pointing
 // at them, table functions whose input they feed (nulled, not deleted),
-// backing links whose target is the variable OR one of the removed links /
-// reference modes, and ghost placements of the variable.
+// flows piped to a deleted stock (their sourceStockId/destStockId gets
+// nulled, disconnecting the pipe), backing links whose target is the
+// variable OR one of the removed links / reference modes, and ghost
+// placements of the variable.
 export function cascadeSummary(model, ids) {
   const idSet = new Set(ids);
   const removedLinkIds = (model.causalLinks || []).filter(l => idSet.has(l.fromId) || idSet.has(l.toId)).map(l => l.id);
   const removedRmIds = (model.referenceModes || []).filter(rm => idSet.has(rm.variableId)).map(rm => rm.id);
   const doomedTargets = new Set([...ids, ...removedLinkIds, ...removedRmIds]);
+  // A flow plumbed to a deleted stock (drag-and-drop, no equation text
+  // naming the stock) has no `findVariableReferences` entry at all — it's
+  // not an equation, causal link, reference mode, goal, or table-function
+  // input. Left out of this summary, `hasAnything` in the caller would be
+  // false and the delete would fire with no confirmation of any kind, even
+  // though resolveNodesDelete is about to null the pipe out from under it.
+  // A flow being deleted itself (id in idSet) doesn't count here — that's
+  // a removal, not a disconnection.
+  const disconnectedFlowIds = new Set(
+    (model.flows || [])
+      .filter(f => !idSet.has(f.id) && (idSet.has(f.sourceStockId) || idSet.has(f.destStockId)))
+      .map(f => f.id)
+  );
   return {
     causalLinks: removedLinkIds.length,
     referenceModes: removedRmIds.length,
     goals: (model.goals || []).filter(g => idSet.has(g.variableId)).length,
     tableFunctions: (model.tableFunctions || []).filter(tf => idSet.has(tf.inputVariableId)).length,
+    flows: disconnectedFlowIds.size,
     backingLinks: (model.backingLinks || []).filter(bl => doomedTargets.has(bl.targetId)).length,
     ghosts: (model.graph?.ghosts || []).filter(g => idSet.has(g.variableId)).length,
   };
@@ -131,6 +147,17 @@ export function planVariableDelete(model, ids) {
   return { items, summary: cascadeSummary(model, ids) };
 }
 
+// How many variables (of any kind) currently have this name — nothing in
+// the model enforces uniqueness, so this can be more than one (e.g. after
+// duplicating a variable and manually retyping its name to match another).
+function countVariablesNamed(model, name) {
+  let n = 0;
+  for (const kind of Object.keys(LIST_KEY)) {
+    for (const v of model[LIST_KEY[kind]] || []) if (v.name === name) n++;
+  }
+  return n;
+}
+
 // Renames `variableId` to `newName` everywhere: its own record, plus every
 // equation (stocks/flows/auxiliaries) that references its OLD name —
 // including inside a LOOKUP(...) call if it's a table function. Id-based
@@ -138,6 +165,14 @@ export function planVariableDelete(model, ids) {
 // goals) need no change — they track the id, never the name. A no-op
 // (returns `model` unchanged, same reference) if variableId doesn't
 // resolve or newName is empty/identical to the current name.
+//
+// If the OLD name is ambiguous — shared by another variable too — text-match
+// propagation is skipped entirely: renameIdentifierInEquation can't tell
+// which of the same-named variables an equation meant to reference, so
+// rewriting every match would risk silently redirecting a different
+// variable's (Y's) equations onto this one (X) just because they happened
+// to share a name before the rename. The variable's own record is still
+// renamed; only the blind rewrite of other equations is withheld.
 export function renameVariableEverywhere(model, variableId, newName) {
   const target = findVariable(model, variableId);
   if (!target || !newName || newName === target.name) return model;
@@ -147,6 +182,8 @@ export function renameVariableEverywhere(model, variableId, newName) {
     ...model,
     [LIST_KEY[target.kind]]: (model[LIST_KEY[target.kind]] || []).map(v => v.id === variableId ? { ...v, name: newName } : v),
   };
+
+  if (countVariablesNamed(model, oldName) > 1) return updated;
 
   for (const kind of ['stock', 'flow', 'auxiliary']) {
     const eqField = EQUATION_FIELD[kind];

@@ -92,4 +92,17 @@ describe('ResultsOverlayChart', () => {
     const normalized = normalizeOverlayData(data, series, []);
     expect(normalized.map(r => r.flat)).toEqual([50, 50]);
   });
+
+  // Regression: normalizeOverlayData used to spread the full column of
+  // values as Math.min/max call arguments, which blows V8's call-stack
+  // limit past roughly 100k elements — an ordinary outcome for a
+  // fine-timestep, long-horizon run, not an edge case.
+  test('normalizeOverlayData does not crash on a very long time series', () => {
+    const series = [{ key: 'pop', id: 'pop', label: 'Population', unit: 'people' }];
+    const data = Array.from({ length: 200000 }, (_, i) => ({ time: i, pop: i % 1000 }));
+    expect(() => normalizeOverlayData(data, series, [])).not.toThrow();
+    const normalized = normalizeOverlayData(data, series, []);
+    expect(normalized[0].pop).toBe(0);
+    expect(normalized.find(r => r.pop === 100)).toBeTruthy(); // some row hits the max (999 -> 100)
+  });
 });

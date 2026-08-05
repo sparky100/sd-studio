@@ -44,7 +44,16 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const isSliderRun = useRef(false);
   const sliderOverridesRef = useRef(null); // stores current slider overrides for scenario save
-  const baselineRef = useRef(null); // stores the last non-slider run for comparison
+  // Stores the last non-slider run for comparison — real state, not a plain
+  // ref: baselineSeries/baselineChartData below (useMemo) depend on this
+  // value, and a useMemo's dependency check only runs at render time.
+  // Mutating a ref's .current doesn't itself schedule a re-render, so those
+  // memos used to only pick up a just-saved baseline the NEXT time some
+  // unrelated state change happened to re-render this component (e.g.
+  // setRunSaved('saved') after the createRun() promise resolved) — if that
+  // save failed (network drop; the .catch only logs), no re-render was ever
+  // scheduled, leaving the baseline-comparison overlay stale indefinitely.
+  const [baselineRef, setBaselineRef] = useState(null);
   const [showBaseline, setShowBaseline] = useState(false);
   const [runSaved, setRunSaved] = useState(null); // null | 'saved' | 'prompt'
   const [scrubIndex, setScrubIndex] = useState(0);
@@ -148,7 +157,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
         notes: '',
       };
       // Store baseline for comparison overlay
-      baselineRef.current = result;
+      setBaselineRef(result);
       createRun(runRecord).then(({ error: err }) => {
         if (err) console.error('Failed to write run record:', err);
         else { setRunSaved('saved'); setTimeout(() => setRunSaved(null), 4000); }
@@ -185,12 +194,12 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
 
   const chartData = useMemo(() => buildChartData(displayResult, seriesList, model.experimentDefaults), [displayResult, seriesList, model.experimentDefaults]);
   const baselineSeries = useMemo(
-    () => (baselineRef.current ? expandSeries(baselineRef.current, model) : []),
-    [baselineRef.current, model]
+    () => (baselineRef ? expandSeries(baselineRef, model) : []),
+    [baselineRef, model]
   );
   const baselineChartData = useMemo(
-    () => (baselineRef.current ? buildChartData(baselineRef.current, baselineSeries, model.experimentDefaults) : []),
-    [baselineRef.current, baselineSeries, model.experimentDefaults]
+    () => (baselineRef ? buildChartData(baselineRef, baselineSeries, model.experimentDefaults) : []),
+    [baselineRef, baselineSeries, model.experimentDefaults]
   );
   const hasData = chartData.length > 0 && seriesList.length > 0;
   // Merge baseline values into chart data for overlay comparison
@@ -219,7 +228,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
         canSaveRun={isSliderRun.current && status === 'complete' && !!displayResult} onSaveRun={saveSliderRun}
         runSaved={runSaved}
         resolvedSeed={resolvedSeed}
-        hasBaseline={!!baselineRef.current} showBaseline={showBaseline} onShowBaselineChange={setShowBaseline}
+        hasBaseline={!!baselineRef} showBaseline={showBaseline} onShowBaselineChange={setShowBaseline}
         showViewToggle={showResults && hasData} view={view} onViewChange={setView} viewOptions={VIEW_OPTIONS}
       />
 

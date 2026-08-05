@@ -25,7 +25,9 @@ export function evaluateGoals(goals, result, model) {
     let actual;
     if (g.metric === 'stock final value' || g.metric === 'auxiliary final') actual = series.at(-1);
     else if (g.metric === 'stock mean' || g.metric === 'flow mean') actual = series.reduce((a, b) => a + b, 0) / series.length;
-    else if (g.metric === 'stock peak') actual = Math.max(...series);
+    // Not Math.max(...series): spreading a long time series as call
+    // arguments blows V8's call-stack limit past roughly 100k elements.
+    else if (g.metric === 'stock peak') actual = series.reduce((a, b) => Math.max(a, b), -Infinity);
     else actual = series.at(-1);
     const compare = COMPARATORS[g.operator];
     const target = Number(g.target);

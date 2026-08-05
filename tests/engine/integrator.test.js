@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import { buildModel } from '../../src/engine/index.js';
-import { topologicalSort } from '../../src/engine/integrator.js';
+import { topologicalSort, runModel } from '../../src/engine/integrator.js';
 
 function expGrowthModel(integrationMethod, dt, stopTime) {
   return buildModel({
@@ -148,6 +148,40 @@ describe('topologicalSort', () => {
     const flows = [{ id: 'f1', name: 'Y', equation: 'X' }];
     expect(() => topologicalSort(auxs, flows, [])).toThrow(/[Cc]ircular/);
   });
+
+  // Regression: LOOKUP(tableName, x)'s first argument names a table
+  // function but does NOT read its auto-computed scope value — LOOKUP
+  // interpolates the table's static xyData directly using the explicit x,
+  // unlike a bare reference to that same name. Treating the LOOKUP argument
+  // as an ordinary dependency edge could manufacture a false cycle out of a
+  // model with no real one.
+  test('a LOOKUP(...) call does not create a spurious dependency edge on its table function (would falsely appear circular)', () => {
+    // Real order: A -> B -> TF (A doesn't need TF's own computed value; TF
+    // needs B; B needs A). Treating LOOKUP's first argument like a normal
+    // reference would add a spurious A -> TF edge, which combined with the
+    // real TF -> B and B -> A edges reads exactly like a cycle.
+    const tableFunctions = [{ id: 'tf1', name: 'TF', inputVariableId: 'b1', xyData: [{ x: 0, y: 0 }, { x: 1, y: 1 }], interpolation: 'linear' }];
+    const auxs = [
+      { id: 'a1', name: 'A', equation: 'LOOKUP(TF, 5)' },
+      { id: 'b1', name: 'B', equation: 'A * 2' },
+    ];
+    let order;
+    expect(() => { order = topologicalSort(auxs, [], [], [], tableFunctions); }).not.toThrow();
+    expect(order.indexOf('a1')).toBeLessThan(order.indexOf('b1')); // B needs A
+    expect(order.indexOf('b1')).toBeLessThan(order.indexOf('tf1')); // TF needs B
+  });
+
+  test("LOOKUP's x argument (the second one) still creates a real dependency edge", () => {
+    // Only the first (table-name) argument is exempt — the second argument
+    // is an ordinary expression and must still be ordered normally.
+    const tableFunctions = [{ id: 'tf1', name: 'TF', inputVariableId: null, xyData: [{ x: 0, y: 0 }, { x: 1, y: 1 }], interpolation: 'linear' }];
+    const auxs = [
+      { id: 'a1', name: 'A', equation: '0.5' },
+      { id: 'b1', name: 'B', equation: 'LOOKUP(TF, A)' },
+    ];
+    const order = topologicalSort(auxs, [], [], [], tableFunctions);
+    expect(order.indexOf('a1')).toBeLessThan(order.indexOf('b1')); // B needs A's value
+  });
 });
 
 describe('Integrator — flow referencing another flow (regression: forward-reference evaluation order)', () => {
@@ -188,5 +222,81 @@ describe('Integrator — table function referenced by bare name (not LOOKUP)', (
     const result = m.run();
     // x_input=1 -> curve(1)=0.5 (exact breakpoint) -> rate = 0.5*10 = 5/step -> S(5) = 25.
     expect(result.timeSeries['s1'].at(-1)).toBeCloseTo(25, 6);
+  });
+});
+
+describe('Integrator — DATE with a Start Date but no calendar time unit fails loudly, not silently', () => {
+  // Regression: wholeDayCountForTime returns null when timeUnit has no
+  // calendar meaning (e.g. 'unitless', the model's default), even with a
+  // startDate set. Before this fix, buildScope assigned that null straight
+  // to scope.DATE, and evaluateEquation's Number(null) === 0 turned any
+  // DATE reference into a silent, wrong 0 for every timestep — no error, no
+  // warning, just a wrong simulation result. The validator's E12 check is
+  // the primary guard (see validator.test.js), but this is what protects a
+  // model that reaches the engine some other way.
+  test('buildModel(...).run() refuses this configuration up front (validation runs before the engine ever sees it)', () => {
+    const m = buildModel({
+      stocks: [{ id: 's1', name: 'S', units: '', initialEquation: '0', nonNegative: false }],
+      flows: [{ id: 'f1', name: 'rate', units: '', equation: 'DATE + 1', sourceStockId: null, destStockId: 's1', biflow: false }],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [], goals: [],
+      experimentDefaults: {
+        stopTime: 2, dt: 1, integrationMethod: 'euler', warmupPeriod: 0, seed: 42, stochasticTerms: false,
+        outputVariables: ['s1'], startDate: '2026-01-01', timeUnit: 'unitless',
+      },
+    }, { stopTime: 2, dt: 1, integrationMethod: 'euler', outputVariables: ['s1'] });
+    expect(() => m.run()).toThrow(/Time unit.*isn't a calendar unit/);
+  });
+
+  test('a DATE reference works correctly once a calendar time unit is also set', () => {
+    const m = buildModel({
+      stocks: [{ id: 's1', name: 'S', units: '', initialEquation: '0', nonNegative: false }],
+      flows: [{ id: 'f1', name: 'rate', units: '', equation: 'DATE', sourceStockId: null, destStockId: 's1', biflow: false }],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [], goals: [],
+      experimentDefaults: {
+        stopTime: 2, dt: 1, integrationMethod: 'euler', warmupPeriod: 0, seed: 42, stochasticTerms: false,
+        outputVariables: ['s1'], startDate: '2026-01-01', timeUnit: 'days',
+      },
+    }, { stopTime: 2, dt: 1, integrationMethod: 'euler', outputVariables: ['s1'] });
+    expect(() => m.run()).not.toThrow();
+    // Euler: S(1) = S(0) + rate(t=0)*dt = 0 + DATE(0)*1 = 0. S(2) = S(1) + rate(t=1)*dt = 0 + DATE(1)*1 = 1.
+    expect(m.run().timeSeries['s1'].at(-1)).toBeCloseTo(1, 6);
+  });
+
+  // Calls runModel directly (bypassing buildModel's validation gate) to
+  // exercise the engine's own defense-in-depth for a model that reaches it
+  // some other way — the validator (previous test) is the primary guard,
+  // this is the backstop.
+  test("runModel itself throws 'not found in scope' for DATE rather than silently using 0, even with validation bypassed", () => {
+    const model = {
+      stocks: [{ id: 's1', name: 'S', units: '', initialEquation: '0', nonNegative: false }],
+      flows: [{ id: 'f1', name: 'rate', units: '', equation: 'DATE + 1', sourceStockId: null, destStockId: 's1', biflow: false }],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [], goals: [],
+    };
+    const config = {
+      stopTime: 2, dt: 1, integrationMethod: 'euler', outputVariables: ['s1'],
+      startDate: '2026-01-01', timeUnit: 'unitless',
+    };
+    expect(() => runModel(model, config)).toThrow(/DATE.*not found in scope/);
+  });
+});
+
+describe('Integrator — a model using LOOKUP(...) does not falsely reject as circular', () => {
+  test('a stock fed by a flow that both uses LOOKUP(TF, ...) and shares a real dependency chain through TF runs correctly', () => {
+    const m = buildModel({
+      stocks: [{ id: 's1', name: 'S', units: '', initialEquation: '0', nonNegative: false }],
+      flows: [{ id: 'f1', name: 'rate', units: '', equation: 'LOOKUP(curve, 1) + driver', sourceStockId: null, destStockId: 's1', biflow: false }],
+      auxiliaries: [{ id: 'a1', name: 'driver', units: '', equation: '2' }],
+      constants: [], causalLinks: [], goals: [],
+      // curve's own input variable is 'driver' -- the same variable 'rate'
+      // also depends on directly, so the real graph is driver -> curve and
+      // driver -> rate, with no edge from rate to curve's OWN computed
+      // value (rate only calls LOOKUP(curve, 1), a fixed literal x).
+      tableFunctions: [{ id: 'tf1', name: 'curve', inputVariableId: 'a1', outputUnits: '', xyData: [{ x: 0, y: 0 }, { x: 1, y: 10 }], interpolation: 'linear' }],
+      experimentDefaults: { stopTime: 3, dt: 1, integrationMethod: 'euler', warmupPeriod: 0, seed: 42, stochasticTerms: false, outputVariables: ['s1'] },
+    }, { stopTime: 3, dt: 1, integrationMethod: 'euler', outputVariables: ['s1'] });
+    // rate = LOOKUP(curve, 1) + driver = 10 + 2 = 12/step -> S(3) = 36.
+    expect(() => m.run()).not.toThrow();
+    const result = m.run();
+    expect(result.timeSeries['s1'].at(-1)).toBeCloseTo(36, 6);
   });
 });

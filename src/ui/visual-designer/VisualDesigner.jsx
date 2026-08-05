@@ -357,25 +357,56 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     return 220;
   });
   const explorerDragRef = useRef(null); // { startX, startWidth }
+  // Pointer Events (not mouse-only) so this works on touch/tablet — the
+  // panel is pitched as "horizontally resizable (desktop/tablet)", but a
+  // mouse-only drag is unreliable/non-functional on a touch-only tablet.
+  // onExplorerResizeMove/End are wrapped in useCallback with an empty dep
+  // array so they keep the SAME function identity for the component's whole
+  // lifetime (see TableTab.jsx's column-resize fix for the full reasoning:
+  // without this, unmounting mid-drag after any re-render would remove
+  // listeners that don't match what's actually attached, leaking a live
+  // window listener).
+  const onExplorerResizeMove = useCallback((e) => {
+    const r = explorerDragRef.current;
+    if (!r) return;
+    // Dragging right (increasing clientX) grows the panel — the handle
+    // sits on its right edge.
+    const next = Math.min(EXPLORER_WIDTH_MAX, Math.max(EXPLORER_WIDTH_MIN, r.startWidth + (e.clientX - r.startX)));
+    setExplorerWidth(next);
+  }, []);
+  const onExplorerResizeEnd = useCallback(() => {
+    if (!explorerDragRef.current) return;
+    explorerDragRef.current = null;
+    window.removeEventListener('pointermove', onExplorerResizeMove);
+    window.removeEventListener('pointerup', onExplorerResizeEnd);
+    window.removeEventListener('pointercancel', onExplorerResizeEnd);
+    setExplorerWidth(w => { try { localStorage.setItem('sd.explorerWidth', String(w)); } catch { /* ignore */ } return w; });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   function onExplorerResizeStart(e) {
     e.preventDefault();
     explorerDragRef.current = { startX: e.clientX, startWidth: explorerWidth };
-    function onMove(ev) {
-      const r = explorerDragRef.current;
-      if (!r) return;
-      // Dragging right (increasing clientX) grows the panel — the handle
-      // sits on its right edge.
-      const next = Math.min(EXPLORER_WIDTH_MAX, Math.max(EXPLORER_WIDTH_MIN, r.startWidth + (ev.clientX - r.startX)));
-      setExplorerWidth(next);
-    }
-    function onUp() {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-      explorerDragRef.current = null;
-      setExplorerWidth(w => { try { localStorage.setItem('sd.explorerWidth', String(w)); } catch { /* ignore */ } return w; });
-    }
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    window.addEventListener('pointermove', onExplorerResizeMove);
+    window.addEventListener('pointerup', onExplorerResizeEnd);
+    window.addEventListener('pointercancel', onExplorerResizeEnd);
+  }
+  // Unmount-safety net: if this component unmounts mid-drag (e.g. switching
+  // models), the drag-start listeners above would otherwise stay attached
+  // to window forever (until some unrelated pointerup fires anywhere in the
+  // app) since nothing else would ever call onExplorerResizeEnd.
+  useEffect(() => () => {
+    window.removeEventListener('pointermove', onExplorerResizeMove);
+    window.removeEventListener('pointerup', onExplorerResizeEnd);
+    window.removeEventListener('pointercancel', onExplorerResizeEnd);
+  }, [onExplorerResizeMove, onExplorerResizeEnd]);
+  // Keyboard equivalent for the resize handle (role="separator" below) —
+  // dragging was previously the only way to resize either panel.
+  function adjustExplorerWidth(delta) {
+    setExplorerWidth(w => {
+      const next = Math.min(EXPLORER_WIDTH_MAX, Math.max(EXPLORER_WIDTH_MIN, w + delta));
+      try { localStorage.setItem('sd.explorerWidth', String(next)); } catch { /* ignore */ }
+      return next;
+    });
   }
   // Causal links auto-sync from every equation reference and can pile up
   // fast, so this panel starts collapsed to just its 🔗 toggle button on
@@ -406,27 +437,45 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const [resizingInspector, setResizingInspector] = useState(false);
   const inspectorDragRef = useRef(null); // { startX, startWidth }
 
+  // Same Pointer Events + stable-identity + unmount-cleanup treatment as the
+  // Explorer resize above (see its comment for the full reasoning).
+  const onInspectorResizeMove = useCallback((e) => {
+    const r = inspectorDragRef.current;
+    if (!r) return;
+    // Dragging left (decreasing clientX) grows the panel — the handle
+    // sits on its left edge, since the panel itself is docked right.
+    const next = Math.min(INSPECTOR_WIDTH_MAX, Math.max(INSPECTOR_WIDTH_MIN, r.startWidth + (r.startX - e.clientX)));
+    setInspectorWidth(next);
+  }, []);
+  const onInspectorResizeEnd = useCallback(() => {
+    if (!inspectorDragRef.current) return;
+    inspectorDragRef.current = null;
+    setResizingInspector(false);
+    window.removeEventListener('pointermove', onInspectorResizeMove);
+    window.removeEventListener('pointerup', onInspectorResizeEnd);
+    window.removeEventListener('pointercancel', onInspectorResizeEnd);
+    setInspectorWidth(w => { try { localStorage.setItem('sd.inspectorWidth', String(w)); } catch { /* ignore */ } return w; });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   function onInspectorResizeStart(e) {
     e.preventDefault();
     inspectorDragRef.current = { startX: e.clientX, startWidth: inspectorWidth };
     setResizingInspector(true);
-    function onMove(ev) {
-      const r = inspectorDragRef.current;
-      if (!r) return;
-      // Dragging left (decreasing clientX) grows the panel — the handle
-      // sits on its left edge, since the panel itself is docked right.
-      const next = Math.min(INSPECTOR_WIDTH_MAX, Math.max(INSPECTOR_WIDTH_MIN, r.startWidth + (r.startX - ev.clientX)));
-      setInspectorWidth(next);
-    }
-    function onUp() {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-      inspectorDragRef.current = null;
-      setResizingInspector(false);
-      setInspectorWidth(w => { try { localStorage.setItem('sd.inspectorWidth', String(w)); } catch { /* ignore */ } return w; });
-    }
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    window.addEventListener('pointermove', onInspectorResizeMove);
+    window.addEventListener('pointerup', onInspectorResizeEnd);
+    window.addEventListener('pointercancel', onInspectorResizeEnd);
+  }
+  useEffect(() => () => {
+    window.removeEventListener('pointermove', onInspectorResizeMove);
+    window.removeEventListener('pointerup', onInspectorResizeEnd);
+    window.removeEventListener('pointercancel', onInspectorResizeEnd);
+  }, [onInspectorResizeMove, onInspectorResizeEnd]);
+  function adjustInspectorWidth(delta) {
+    setInspectorWidth(w => {
+      const next = Math.min(INSPECTOR_WIDTH_MAX, Math.max(INSPECTOR_WIDTH_MIN, w + delta));
+      try { localStorage.setItem('sd.inspectorWidth', String(next)); } catch { /* ignore */ }
+      return next;
+    });
   }
   // Causal-link arrows are dense on any model with a handful of variables
   // (auto-synced from every equation reference — see equationCausalLinks.js)
@@ -718,6 +767,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   }, [model]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onConnect = useCallback(({ source, target }) => {
+    // Defense in depth: nodesDraggable={!readOnly} and the handle-hiding
+    // done elsewhere make dragging a new connection unlikely in read-only
+    // Flow/Replay, but nothing about React Flow's own onConnect wiring is
+    // actually blocked by that — without this guard, a connection that
+    // does get dragged (e.g. via the Controls interactivity toggle below,
+    // which used to be visible in read-only mode) would still mutate the
+    // model through here.
+    if (readOnly) return;
     // A ghost's handle represents its underlying variable — resolve BEFORE
     // any of the branching below, including the self-loop guard (dragging
     // from a ghost of X back onto X's own primary is a self-loop and must
@@ -736,7 +793,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     if      (isFlow && isDest)  onChange({ ...model, flows: (model.flows || []).map(f => f.id === resolvedSource ? { ...f, destStockId:   resolvedTarget } : f) });
     else if (isSrc  && isFlowT) onChange({ ...model, flows: (model.flows || []).map(f => f.id === resolvedTarget ? { ...f, sourceStockId: resolvedSource } : f) });
     else onChange({ ...model, causalLinks: [...(model.causalLinks || []), { id: uid('cl'), fromId: resolvedSource, toId: resolvedTarget, polarity: '+' }] });
-  }, [model, onChange]);
+  }, [model, onChange, readOnly]);
 
   function togglePolarity(linkId, newPolarity) {
     onChange({ ...model, causalLinks: (model.causalLinks || []).map(l => l.id === linkId ? { ...l, polarity: newPolarity } : l) });
@@ -1019,6 +1076,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           collapsed={explorerCollapsed} onCollapsedChange={setExplorerCollapsed}
           width={explorerWidth}
           onResizeStart={isMobile ? null : onExplorerResizeStart}
+          onResizeKeyDown={isMobile ? null : (e => {
+            if (e.key === 'ArrowRight') { e.preventDefault(); adjustExplorerWidth(20); }
+            else if (e.key === 'ArrowLeft') { e.preventDefault(); adjustExplorerWidth(-20); }
+          })}
           isMobile={isMobile}
           readOnly={readOnly}
           filterIds={focusedHiddenDepIds}
@@ -1161,6 +1222,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               hidden on mobile so that corner is otherwise empty there. */}
           <Controls
             position={isMobile ? 'bottom-right' : 'bottom-left'}
+            // showInteractive controls React Flow's own lock/unlock button,
+            // which toggles nodesDraggable/nodesConnectable/elementsSelectable
+            // in its OWN internal store, independent of the nodesDraggable={!
+            // readOnly} prop above (that prop only syncs on change, not every
+            // render). Left at its default (visible) in read-only Flow/Replay,
+            // a viewer could click it and start dragging nodes or drawing new
+            // causal links in a view that's supposed to be look-only.
+            showInteractive={!readOnly}
             style={{ background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md }}
           />
           {!isMobile && !readOnly && (
@@ -1294,9 +1363,18 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           >
             {inspectorOpen && (
               <div
-                onMouseDown={onInspectorResizeStart}
-                title="Drag to resize"
-                style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '6px', cursor: 'col-resize', zIndex: 5 }}
+                onPointerDown={onInspectorResizeStart}
+                onKeyDown={e => {
+                  // Handle sits on the panel's LEFT edge (docked right) — Left grows it, mirroring the drag direction above.
+                  if (e.key === 'ArrowLeft') { e.preventDefault(); adjustInspectorWidth(20); }
+                  else if (e.key === 'ArrowRight') { e.preventDefault(); adjustInspectorWidth(-20); }
+                }}
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize inspector panel"
+                tabIndex={0}
+                title="Drag to resize (or use ← →)"
+                style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '6px', cursor: 'col-resize', zIndex: 5, touchAction: 'none' }}
               />
             )}
             <div style={{ width: `${inspectorWidth}px`, height: '100%', overflowY: 'auto' }}>

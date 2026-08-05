@@ -1,0 +1,86 @@
+import React from 'react';
+import { describe, test, expect, vi, afterEach } from 'vitest';
+import { render, screen, waitFor, cleanup, act } from '@testing-library/react';
+
+// useSimulation drives a real Web Worker, unavailable in jsdom — mock it
+// with a controllable fake that still uses real React state, so `run()`
+// can flip status/result the same way the real hook does (just
+// synchronously instead of via a worker's postMessage).
+vi.mock('../../src/ui/execute/useSimulation.js', () => ({
+  useSimulation: () => {
+    const [status, setStatus] = React.useState('idle');
+    const [result, setResult] = React.useState(null);
+    return {
+      status, result, error: null, cancel: () => {},
+      run: () => {
+        setStatus('running');
+        setResult(null);
+        setStatus('complete');
+        setResult({ timeAxis: [0, 1], timeSeries: { s1: [10, 20] } });
+      },
+    };
+  },
+}));
+
+// createRun never resolves — simulates a hung/slow save so the fix's actual
+// point (baseline availability must NOT depend on this promise settling)
+// is what's under test, not a race with it resolving quickly.
+vi.mock('../../src/db/models.js', () => ({
+  createRun: vi.fn(() => new Promise(() => {})),
+  createScenario: vi.fn(() => Promise.resolve({})),
+}));
+
+// Mock every heavy child so this stays a focused test of ExecutePanel's own
+// baseline state, not a full rendering smoke test. RunControls is kept
+// real-ish via a stub that surfaces the one prop under test as text.
+vi.mock('../../src/ui/execute/RunControls.jsx', () => ({
+  default: ({ hasBaseline, onRun }) => (
+    <div>
+      <span>{hasBaseline ? 'HAS_BASELINE' : 'NO_BASELINE'}</span>
+      <button onClick={onRun}>Run</button>
+    </div>
+  ),
+}));
+vi.mock('../../src/ui/execute/RunSettingsPanel.jsx', () => ({ default: () => null }));
+vi.mock('../../src/ui/execute/GoalsPanel.jsx', () => ({ default: () => null, evaluateGoals: () => [] }));
+vi.mock('../../src/ui/execute/LiveParameterSliders.jsx', () => ({ default: () => null }));
+vi.mock('../../src/ui/execute/ResultsOverlayChart.jsx', () => ({ default: () => null }));
+vi.mock('../../src/ui/execute/ResultsPerVariableGrid.jsx', () => ({ default: () => null }));
+vi.mock('../../src/ui/execute/ResultsFlowReplay.jsx', () => ({ default: () => null }));
+vi.mock('../../src/ui/execute/ResultsMetricCards.jsx', () => ({ default: () => null }));
+vi.mock('../../src/ui/execute/ResultsTable.jsx', () => ({ default: () => null }));
+vi.mock('../../src/ui/execute/ResultsSection.jsx', () => ({ default: ({ children }) => <div>{children}</div> }));
+
+const { default: ExecutePanel } = await import('../../src/ui/execute/ExecutePanel.jsx');
+
+afterEach(cleanup);
+
+function model() {
+  return {
+    id: 'm1', name: 'Test',
+    stocks: [{ id: 's1', name: 'S' }], flows: [], auxiliaries: [], constants: [],
+    experimentDefaults: { stopTime: 1, dt: 1, integrationMethod: 'euler', outputVariables: ['s1'] },
+  };
+}
+
+describe('ExecutePanel — baseline availability (regression)', () => {
+  // baselineRef used to be a plain useRef, mutated inside a useEffect when a
+  // run completed. Mutating a ref doesn't itself schedule a re-render, so
+  // hasBaseline and the baselineSeries/baselineChartData useMemos deriving
+  // from it were only guaranteed correct on whatever render happened to run
+  // next — in this codebase that's normally the SAME effect-flush window
+  // (a separate effect resets scrubIndex/hiddenKeys on every completed run
+  // regardless of createRun, which incidentally forces a re-render and
+  // masks the staleness here), but relying on an unrelated effect to paper
+  // over a memo whose own dependency is a ref read is fragile — nothing
+  // guarantees that effect keeps existing or keeps firing. Converting to
+  // real state (setBaselineRef) makes the update deterministic on its own
+  // terms rather than by accident. createRun here never resolves, isolating
+  // the assertion from that particular (already-fine) save-driven path.
+  test('hasBaseline flips to true immediately when a run completes, even while the save is still pending', async () => {
+    render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} />);
+    expect(screen.getByText('NO_BASELINE')).toBeTruthy();
+    act(() => { screen.getByText('Run').click(); });
+    await waitFor(() => expect(screen.getByText('HAS_BASELINE')).toBeTruthy());
+  });
+});

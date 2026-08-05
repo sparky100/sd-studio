@@ -13,12 +13,33 @@ describe('isCalendarModeEnabled', () => {
     expect(isCalendarModeEnabled({ startDate: null })).toBe(false);
   });
 
-  test('true for a valid ISO date string', () => {
-    expect(isCalendarModeEnabled({ startDate: '2026-01-01' })).toBe(true);
+  test('true for a valid ISO date string with a calendar-capable time unit', () => {
+    expect(isCalendarModeEnabled({ startDate: '2026-01-01', timeUnit: 'days' })).toBe(true);
+    expect(isCalendarModeEnabled({ startDate: '2026-01-01', timeUnit: 'weeks' })).toBe(true);
+    expect(isCalendarModeEnabled({ startDate: '2026-01-01', timeUnit: 'years' })).toBe(true);
   });
 
   test('false for an invalid date string', () => {
-    expect(isCalendarModeEnabled({ startDate: 'not-a-date' })).toBe(false);
+    expect(isCalendarModeEnabled({ startDate: 'not-a-date', timeUnit: 'days' })).toBe(false);
+  });
+
+  // Regression: the model's default Time unit is 'unitless', and nothing
+  // stops a Start Date from being set while it's left there. Before this
+  // fix, isCalendarModeEnabled only checked startDate, so this combination
+  // silently passed as "calendar mode enabled" even though
+  // dateForTime/wholeDayCountForTime both return null for it — crashing CSV
+  // export (formatting a null date) and making DATE evaluate to 0 in every
+  // equation with no warning.
+  test("false when Time unit is 'unitless', even with a valid Start Date", () => {
+    expect(isCalendarModeEnabled({ startDate: '2026-01-01', timeUnit: 'unitless' })).toBe(false);
+  });
+
+  test('false when Time unit is missing entirely (same as unitless)', () => {
+    expect(isCalendarModeEnabled({ startDate: '2026-01-01' })).toBe(false);
+  });
+
+  test('false for an unrecognized time unit string', () => {
+    expect(isCalendarModeEnabled({ startDate: '2026-01-01', timeUnit: 'fortnights' })).toBe(false);
   });
 });
 

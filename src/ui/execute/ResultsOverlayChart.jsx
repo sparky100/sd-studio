@@ -15,8 +15,11 @@ export function normalizeOverlayData(data, seriesList, baselineSeries) {
   for (const s of seriesList) {
     const values = data.map(row => row[s.key]).filter(v => typeof v === 'number' && Number.isFinite(v));
     if (values.length === 0) continue;
-    const min = Math.min(...values);
-    const max = Math.max(...values);
+    // Not Math.min/max(...values): spreading a long time series as call
+    // arguments blows V8's call-stack limit past roughly 100k elements — an
+    // ordinary outcome for a fine-timestep, long-horizon run.
+    const min = values.reduce((a, b) => Math.min(a, b), Infinity);
+    const max = values.reduce((a, b) => Math.max(a, b), -Infinity);
     const range = max - min;
     for (let i = 0; i < normalized.length; i++) {
       const v = data[i][s.key];

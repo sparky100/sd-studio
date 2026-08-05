@@ -4,7 +4,12 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 function formatNumber(v) {
   if (typeof v !== 'number' || !Number.isFinite(v)) return '—';
   const rounded = Math.round(v * 10) / 10;
-  return rounded === 0 ? 0 : rounded;
+  // See ResultsMetricCards.jsx's formatNumber for why: a genuinely nonzero
+  // value that rounds away to 0.0 at one decimal place (|v| < 0.05) would
+  // otherwise display as bare "0", reading as "nothing happened".
+  if (rounded === 0 && v !== 0) return v.toExponential(2);
+  if (Math.abs(v) >= 10000) return v.toExponential(2);
+  return rounded;
 }
 
 export default function ResultsChartCard({ title, color, sourceLabel, statItems, children }) {

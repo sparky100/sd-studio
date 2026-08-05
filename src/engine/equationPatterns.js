@@ -164,16 +164,19 @@ function hasSubscriptRange(v) {
 
 // Returns the valid reference text for `targetName` when used inside an
 // equation owned by `ownerId`. For most cases this is the (possibly quoted)
-// bare name. When the owner is subscripted and the target is subscripted with
-// a different range, the bare reference would fail validation, so we return
-// `targetName[Element]` using a placeholder element name. The user can pick
-// the real element if needed; the placeholder is intentionally obvious.
+// bare name. A bare reference to a subscripted target is only valid when the
+// owner is subscripted on the SAME range (per ADR-004: a bare reference to a
+// same-range subscripted variable resolves per-element; anything else needs
+// Var[Element]) — so this indexes whenever the target is subscripted and
+// EITHER the owner isn't subscripted at all OR is subscripted on a different
+// range. Using a placeholder element name; the user can pick the real
+// element if needed, the placeholder is intentionally obvious.
 export function formatReferenceForEquation(model, ownerId, targetName) {
   const owner = getVariableById(model, ownerId);
   const allVariables = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
   const target = allVariables.find(v => v.name === targetName);
   if (!owner || !target) return quoteName(targetName);
-  if (hasSubscriptRange(owner) && hasSubscriptRange(target) && owner.subscript !== target.subscript) {
+  if (hasSubscriptRange(target) && (!hasSubscriptRange(owner) || owner.subscript !== target.subscript)) {
     const range = subscriptRangeOf(model, target.id);
     const placeholder = range?.elements?.[0] ?? 'Element';
     return `${quoteName(targetName)}[${placeholder}]`;
@@ -220,13 +223,30 @@ export function autoFillSlots(pattern, model, ownerId, kind) {
   const index = buildVariableIndex(model);
   const candidates = Array.from(index.values());
   const assignments = {};
+  // Slots are filled independently by score, with no exclusion of a variable
+  // already picked for an earlier DISTINCT slot in this same pattern — so a
+  // model with too few candidates (e.g. only one stock) could get the SAME
+  // variable auto-filled into two different slots. For a pattern like
+  // logistic-growth (`rate * stock * (1 - stock/capacity)`), assigning the
+  // one stock to both `stock` and `capacity` makes the term
+  // `(1 - stock/stock)` always zero — a degenerate equation that parses fine
+  // and looks plausible. usedIds tracks candidates already claimed by an
+  // earlier slot in this loop so a later slot is left unfilled (prompting
+  // the user to pick manually) instead of silently duplicating. This is
+  // distinct from a template using the SAME {slotKey} more than once (e.g.
+  // logistic-growth's own `{stock}` appearing twice) — that's one slot's
+  // single assignment reused at instantiation time, not two slots.
+  const usedIds = new Set();
   for (const slot of pattern.slots) {
     const matches = candidates
       .filter(c => candidateMatchesSlot(c, slot))
+      .filter(c => !usedIds.has(c.id))
       .map(c => ({ ...c, score: scoreCandidateForOwner(model, ownerId, c, slot) }))
       .filter(c => c.score > -100) // exclude self-reference
       .sort((a, b) => b.score - a.score);
-    assignments[slot.key] = matches[0] || null;
+    const chosen = matches[0] || null;
+    assignments[slot.key] = chosen;
+    if (chosen) usedIds.add(chosen.id);
   }
   return assignments;
 }

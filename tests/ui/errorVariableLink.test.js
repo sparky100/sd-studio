@@ -87,4 +87,14 @@ describe('findValidationMessageVariable', () => {
     expect(findValidationMessageVariable(model, null)).toBeNull();
     expect(findValidationMessageVariable(model, undefined)).toBeNull();
   });
+
+  // Regression: nothing stops a variable from being named with an embedded
+  // apostrophe (e.g. "Bob's Rate") — the old regex ([^']+) stopped at the
+  // FIRST quote it found, truncating the match to "Bob" instead of the full
+  // name, which then failed to resolve against the model at all.
+  test("a variable name containing an apostrophe still links correctly", () => {
+    const modelWithApostrophe = { ...model, auxiliaries: [{ id: 'a2', name: "Bob's Rate" }] };
+    expect(findValidationMessageVariable(modelWithApostrophe, "Calculation 'Bob's Rate': missing equation."))
+      .toEqual({ id: 'a2', kind: 'auxiliary', name: "Bob's Rate" });
+  });
 });

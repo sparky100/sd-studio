@@ -47,4 +47,23 @@ describe('evaluateGoals', () => {
     expect(evald[0].pass).toBe(false);
     expect(evald[0].evaluated).toBe(true);
   });
+
+  test("'stock peak' picks the maximum value in the series", () => {
+    const goals = [{ id: 'g1', variableId: 's1', metric: 'stock peak', operator: '>=', target: 25 }];
+    const evald = evaluateGoals(goals, result());
+    expect(evald[0].actual).toBe(30);
+    expect(evald[0].pass).toBe(true);
+  });
+
+  // Regression: 'stock peak' used to spread the full series as Math.max
+  // call arguments, which blows V8's call-stack limit past roughly 100k
+  // elements — an ordinary outcome for a fine-timestep, long-horizon run,
+  // not an edge case. Goals are evaluated on every run that has any.
+  test("'stock peak' does not crash on a very long time series", () => {
+    const longSeries = Array.from({ length: 200000 }, (_, i) => i % 1000);
+    const goals = [{ id: 'g1', variableId: 's1', metric: 'stock peak', operator: '=', target: 999 }];
+    const evald = evaluateGoals(goals, { timeSeries: { s1: longSeries } });
+    expect(evald[0].actual).toBe(999);
+    expect(evald[0].pass).toBe(true);
+  });
 });

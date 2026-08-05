@@ -131,11 +131,17 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleL
   );
 }
 
-function TemplateCard({ template, onUse }) {
+// `disabled` (true while a create is already in flight — see ModelLibrary's
+// `creating` state) guards BOTH click targets here: the whole card and the
+// "Use this template" button. createFromJson is async, and neither of these
+// used to be gated on it at all, so a double-click/double-tap, or a second
+// click during a slow network round trip, fired createModel twice and left
+// an orphaned duplicate model in the library.
+function TemplateCard({ template, onUse, disabled }) {
   const { C: d } = useTheme();
   return React.createElement('div', {
-    onClick: () => onUse(template),
-    style: { background: d.surface, border: `1px solid ${d.border}`, borderRadius: 8, padding: 16, cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 8 },
+    onClick: () => { if (!disabled) onUse(template); },
+    style: { background: d.surface, border: `1px solid ${d.border}`, borderRadius: 8, padding: 16, cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.6 : 1, display: 'flex', flexDirection: 'column', gap: 8 },
   },
     React.createElement('div', { style: { fontSize: 14, fontWeight: 700, color: d.text, lineHeight: 1.3 } }, template.name),
     React.createElement('div', { style: { fontSize: 12, color: d.textMuted, lineHeight: 1.5, display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' } }, template.description),
@@ -144,8 +150,9 @@ function TemplateCard({ template, onUse }) {
       React.createElement('span', { style: { fontSize: 10, color: d.textMuted, background: d.border + '66', borderRadius: 3, padding: '1px 5px' } }, `${template.flows.length} flows`),
     ),
     React.createElement('button', {
+      disabled,
       onClick: e => { e.stopPropagation(); onUse(template); },
-      style: { width: '100%', padding: '8px 0', background: 'none', border: `1px solid ${d.accent}`, borderRadius: 6, color: d.accent, cursor: 'pointer', fontWeight: 600, fontSize: 12 },
+      style: { width: '100%', padding: '8px 0', background: 'none', border: `1px solid ${d.accent}`, borderRadius: 6, color: d.accent, cursor: disabled ? 'default' : 'pointer', fontWeight: 600, fontSize: 12 },
     }, 'Use this template'),
   );
 }
@@ -363,7 +370,7 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
 
       activeTab === 'templates'
         ? React.createElement('div', { style: { display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${isMobile ? '250px' : '300px'}, 1fr))`, gap: 12 } },
-            ...referenceModels.map(rm => React.createElement(TemplateCard, { key: rm.id, template: rm, onUse: openTemplateModal })),
+            ...referenceModels.map(rm => React.createElement(TemplateCard, { key: rm.id, template: rm, onUse: openTemplateModal, disabled: creating })),
           )
         : React.createElement('div', null,
           // Search + tags
@@ -463,8 +470,9 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
                 // AI option (recommended)
                 React.createElement('button', {
                   type: 'button',
+                  disabled: creating,
                   onClick: async () => { if (!requireName()) return; await createFromJson(null, 'ai', newName, newDesc); },
-                  style: { ...optBtn, border: startWith === 'ai' ? `2px solid ${d.accent}` : `1px solid ${d.border}` },
+                  style: { ...optBtn, border: startWith === 'ai' ? `2px solid ${d.accent}` : `1px solid ${d.border}`, opacity: creating ? 0.5 : 1, cursor: creating ? 'default' : 'pointer' },
                 },
                   React.createElement('div', { style: { width: 28, height: 28, background: d.accent + '22', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: '18px' } }, '✨'),
                   React.createElement('div', null,
@@ -480,8 +488,9 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
                 React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 } },
                   React.createElement('button', {
                     type: 'button',
+                    disabled: creating,
                     onClick: async () => { if (!requireName()) return; await createFromJson(null, 'visual', newName, newDesc); },
-                    style: optBtn,
+                    style: { ...optBtn, opacity: creating ? 0.5 : 1, cursor: creating ? 'default' : 'pointer' },
                   },
                     React.createElement('div', { style: { width: 28, height: 28, background: d.border + '44', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: '16px' } }, '✏️'),
                     React.createElement('div', null,
@@ -489,7 +498,7 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
                       React.createElement('div', { style: { fontSize: 10, color: d.textMuted } }, 'Start on a blank canvas'),
                     ),
                   ),
-                  React.createElement('button', { type: 'button', onClick: () => { setActiveTab('templates'); setShowCreate(false); }, style: optBtn },
+                  React.createElement('button', { type: 'button', disabled: creating, onClick: () => { setActiveTab('templates'); setShowCreate(false); }, style: { ...optBtn, opacity: creating ? 0.5 : 1, cursor: creating ? 'default' : 'pointer' } },
                     React.createElement('div', { style: { width: 28, height: 28, background: d.border + '44', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: '16px' } }, '📋'),
                     React.createElement('div', null,
                       React.createElement('div', { style: { fontSize: 12, fontWeight: 700, color: d.text } }, 'Use a template'),

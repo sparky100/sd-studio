@@ -85,9 +85,18 @@ export function PatternSlotForm({ pattern, model, ownerId, ownerKind, onConfirm,
   }
 
   function confirm() {
+    if (!allSlotsFilled) return; // belt-and-suspenders — the button below is also disabled
     const eq = instantiatePattern(pattern, assignments, model, ownerId);
     onConfirm(eq);
   }
+
+  // Insert must be disabled while any slot is still on "Select…" —
+  // instantiatePattern leaves an unassigned slot's `{slotKey}` placeholder
+  // text verbatim in the output, which used to get written straight into
+  // the model's equation field before any validation gate. The user only
+  // found out from a later parse-error banner, by which point the
+  // malformed text (with literal `{...}` syntax) was already committed.
+  const allSlotsFilled = pattern.slots.every(s => assignments[s.key]);
 
   const footer = (
     <div style={{ display: 'flex', gap: t.space.xs, justifyContent: 'flex-end', marginTop: t.space.xs }}>
@@ -99,7 +108,16 @@ export function PatternSlotForm({ pattern, model, ownerId, ownerKind, onConfirm,
       <button
         type="button"
         onClick={confirm}
-        style={{ padding: '4px 10px', border: 'none', borderRadius: t.radius.sm, background: d.accent, color: d.accentText, cursor: 'pointer', fontSize: t.fontSize.xs }}
+        disabled={!allSlotsFilled}
+        title={allSlotsFilled ? undefined : 'Fill in every slot above before inserting'}
+        style={{
+          padding: '4px 10px', border: 'none', borderRadius: t.radius.sm,
+          background: allSlotsFilled ? d.accent : d.surfaceHover,
+          color: allSlotsFilled ? d.accentText : d.textMuted,
+          cursor: allSlotsFilled ? 'pointer' : 'not-allowed',
+          opacity: allSlotsFilled ? 1 : 0.6,
+          fontSize: t.fontSize.xs,
+        }}
       >Insert</button>
     </div>
   );
