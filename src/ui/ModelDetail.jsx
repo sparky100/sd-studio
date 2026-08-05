@@ -154,6 +154,18 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
     URL.revokeObjectURL(url);
   }
 
+  function handleExportJson() {
+    if (!model) return;
+    const json = JSON.stringify(model, null, 2);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(model.name || 'model').replace(/[^a-z0-9]+/gi, '_').toLowerCase()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   async function handleNameBlur() {
     setEditingName(false);
     if (tempName.trim() && model && !model.is_locked && tempName !== model.name) {
@@ -376,7 +388,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
         onFocusVariable: handleFocusVariable,
       }),
       activeView === 'history' && React.createElement(ResultsShell, { modelId, model, userId }),
-      activeView === 'access' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(CollaboratorsPanel, { modelId, userId, model, onChange: handleModelChange, onExportXmile: handleExportXmile, inline: true }))),
+      activeView === 'access' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(CollaboratorsPanel, { modelId, userId, model, onChange: handleModelChange, onExportXmile: handleExportXmile, onExportJson: handleExportJson, inline: true }))),
       activeView === 'versions' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(VersionHistoryPanel, { modelId, userId, model, onRestore: handleModelChange }))),
     ),
   );

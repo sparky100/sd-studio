@@ -70,6 +70,26 @@
 
 ---
 
+## Sprint S21 — JSON Model Export from Access & Sharing
+**Date:** August 2026 | **Status:** ✅ Complete
+
+### Deliverables
+- [x] Added **Export JSON** button in the Access & Sharing panel (`CollaboratorsPanel.jsx`).
+- [x] `ModelDetail.jsx` exposes `handleExportJson()` that downloads the full model as a `.json` file.
+- [x] Exported JSON includes the same model structure the library's existing **Import JSON** feature accepts, so it can be round-tripped.
+- [x] Tests: new `CollaboratorsPanel.test.jsx` covering both JSON and XMILE export buttons.
+
+### Decisions
+1. Export the full in-memory model object (including metadata like `id`, `is_public`, `is_locked`) — `validateModel` ignores unknown top-level fields, so re-import stays compatible.
+2. Kept JSON export alongside the existing XMILE export rather than replacing it.
+
+### Verification
+- `npm run test:ui` — 45 test files, 375 tests passing.
+- `npm run test:engine` — 355/356 passing; the same pre-existing synthetic stress benchmark exceeded the 30s wall-clock threshold.
+- `npm run build` — production bundle builds successfully.
+
+---
+
 ## Access & Sharing Restructure
 **Date:** August 2026 | **Status:** ✅ Complete
 

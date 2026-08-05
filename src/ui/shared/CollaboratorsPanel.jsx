@@ -7,7 +7,7 @@ import { useTheme } from './ThemeContext.jsx';
 // (viewer/editor), and model export. Renders as a modal by default (pass
 // onClose); pass inline:true to render as plain content instead — used by
 // ModelDetail's "Access & Sharing" tab.
-export default function CollaboratorsPanel({ modelId, userId, onClose, inline = false, model, onChange, onExportXmile }) {
+export default function CollaboratorsPanel({ modelId, userId, onClose, inline = false, model, onChange, onExportXmile, onExportJson }) {
   const { C: d } = useTheme();
   const [collaborators, setCollaborators] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -151,14 +151,23 @@ export default function CollaboratorsPanel({ modelId, userId, onClose, inline = 
     )),
   );
 
-  const exportSection = showManagement && onExportXmile && React.createElement(React.Fragment, { key: 'export' },
+  const exportSection = showManagement && (onExportXmile || onExportJson) && React.createElement(React.Fragment, { key: 'export' },
     sectionTitle('Export & publish'),
-    sectionBox(React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: t.space.md, flexWrap: 'wrap' } },
-      React.createElement('button', {
-        onClick: onExportXmile,
-        style: { padding: '8px 16px', minHeight: '38px', background: 'none', color: d.textMuted, border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium },
-      }, 'Export XMILE'),
-      React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.textMuted, margin: 0 } }, 'Download this model as a standard XMILE file.'),
+    sectionBox(React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: t.space.md } },
+      onExportJson && React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: t.space.md, flexWrap: 'wrap' } },
+        React.createElement('button', {
+          onClick: onExportJson,
+          style: { padding: '8px 16px', minHeight: '38px', background: 'none', color: d.textMuted, border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium },
+        }, 'Export JSON'),
+        React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.textMuted, margin: 0 } }, 'Download this model as a JSON file that can be re-imported from the library.'),
+      ),
+      onExportXmile && React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: t.space.md, flexWrap: 'wrap' } },
+        React.createElement('button', {
+          onClick: onExportXmile,
+          style: { padding: '8px 16px', minHeight: '38px', background: 'none', color: d.textMuted, border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium },
+        }, 'Export XMILE'),
+        React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.textMuted, margin: 0 } }, 'Download this model as a standard XMILE file.'),
+      ),
     )),
   );
 
