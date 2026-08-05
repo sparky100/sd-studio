@@ -27,14 +27,18 @@ const PATTERNS = [
 // validator.js's messages almost always lead with the variable/item the
 // message is ABOUT, quoted, before anything else -- e.g. "Flow 'disposal':
 // equation parse error — ...", "'ownerName': 'x[Bad]' — 'Bad' is not an
-// element of subscript range...". Grabbing the first quoted substring
-// covers every message shape in validator.js that names one; messages that
-// don't name a single variable at all (e.g. "Circular dependency among
-// auxiliaries, flows, or table functions: a, b, c", "Experiment: DT must be
-// positive.") simply have no quoted substring, so no candidate name is
-// produced -- same real-variable cross-check below then makes this safe
-// either way.
-const VALIDATION_MESSAGE_RE = /'([^']+)'/;
+// element of subscript range...". Every such lead-in is immediately
+// followed by ': ' (see validator.js's own `'${name}': ...` construction),
+// so matching up to the LAST "':'" in the message (greedy .+, not [^']+)
+// finds the real closing quote even if the name itself contains an
+// apostrophe (nothing stops a variable from being named e.g. "Bob's
+// Rate") -- [^']+ would stop at that embedded apostrophe and truncate the
+// match. Messages that don't name a single variable at all (e.g. "Circular
+// dependency among auxiliaries, flows, or table functions: a, b, c",
+// "Experiment: DT must be positive.") have no quote-colon pair, so no
+// candidate name is produced -- same real-variable cross-check below then
+// makes this safe either way.
+const VALIDATION_MESSAGE_RE = /'(.+)':/;
 
 const LIST_KEY = { stock: 'stocks', flow: 'flows', auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions' };
 

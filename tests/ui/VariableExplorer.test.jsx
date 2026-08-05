@@ -42,13 +42,25 @@ describe('VariableExplorer width', () => {
     expect(container.firstChild.style.width).toBe('min(220px, 78vw)');
   });
 
-  test('right-edge resize handle renders when onResizeStart is provided and fires it on drag start', () => {
+  test('right-edge resize handle renders when onResizeStart is provided and fires it on pointer-down drag start', () => {
+    // Pointer Events (not mouse-only) so the drag works on touch/tablet too
+    // — the panel is pitched as "resizable (desktop/tablet)".
     const onResizeStart = vi.fn();
     const { container } = render(<VariableExplorer {...baseProps} onResizeStart={onResizeStart} />);
     const handle = container.querySelector('div[style*="col-resize"]');
     expect(handle).toBeTruthy();
-    fireEvent.mouseDown(handle, { clientX: 100 });
+    fireEvent.pointerDown(handle, { clientX: 100 });
     expect(onResizeStart).toHaveBeenCalledTimes(1);
+  });
+
+  test('resize handle is keyboard-focusable (role="separator") and forwards key events to onResizeKeyDown', () => {
+    const onResizeKeyDown = vi.fn();
+    const { container } = render(<VariableExplorer {...baseProps} onResizeStart={vi.fn()} onResizeKeyDown={onResizeKeyDown} />);
+    const handle = container.querySelector('[role="separator"]');
+    expect(handle).toBeTruthy();
+    expect(handle.tabIndex).toBe(0);
+    fireEvent.keyDown(handle, { key: 'ArrowRight' });
+    expect(onResizeKeyDown).toHaveBeenCalledTimes(1);
   });
 
   test('no resize handle when onResizeStart is absent', () => {
