@@ -170,6 +170,7 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
   const [pasteText, setPasteText] = useState('');
   const [importError, setImportError] = useState('');
   const [importingXmile, setImportingXmile] = useState(false);
+  const jsonInputRef = useRef(null);
   const xmileInputRef = useRef(null);
   const nameInputRef = useRef(null);
 
@@ -193,40 +194,50 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
     setShowCreate(true);
   }
 
-  function openTemplateModal(template) {
+  async function openTemplateModal(template) {
     const { id: _id, name, description, ...modelJson } = template;
-    setPendingModelJson(modelJson);
-    setCreateMode('start');
-    setNewName(name); setNewDesc(description || '');
-    setImportError('');
-    setShowCreate(true);
+    await createFromJson(modelJson, 'visual', name, description || '');
   }
 
-  function handleFileImport(e) {
+  async function handleFileImport(e) {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
         const parsed = JSON.parse(reader.result);
         const { errors } = validateModel(parsed);
         if (errors.length > 0) { setImportError(`Validation errors — fix and try again.`); return; }
-        setPendingModelJson(parsed); setImportError('');
-        setNewName(parsed.name || file.name.replace(/\.json$/i, ''));
-        setNewDesc(parsed.description || '');
+        await createFromJson(parsed, 'visual', newName || parsed.name || file.name.replace(/\.json$/i, ''), newDesc || parsed.description || '');
       } catch { setImportError('Could not parse this file as JSON.'); }
     };
     reader.readAsText(file);
   }
 
-  function handlePasteValidate() {
+  async function handlePasteValidate() {
     try {
       const parsed = JSON.parse(pasteText);
       const { errors } = validateModel(parsed);
       if (errors.length > 0) { setImportError(`Validation errors — fix and try again.`); return; }
-      setPendingModelJson(parsed); setImportError('');
-      setNewName(parsed.name || ''); setNewDesc(parsed.description || '');
+      await createFromJson(parsed, 'visual', newName || parsed.name || '', newDesc || parsed.description || '');
     } catch { setImportError('Could not parse as valid JSON.'); }
+  }
+
+  async function createFromJson(modelJson, mode, name, description) {
+    setCreating(true);
+    const modelJsonToCreate = modelJson
+      ? { ...modelJson, causalLinks: backfillCausalLinks(modelJson) }
+      : undefined;
+    const { data } = await createModel(userId, name.trim(), (description || '').trim(), modelJsonToCreate);
+    setCreating(false);
+    setShowCreate(false);
+    setPendingModelJson(null);
+    setNewName('');
+    setNewDesc('');
+    setCreateMode('start');
+    setPasteText('');
+    setImportError('');
+    if (data) onOpenModel(data.id, mode);
   }
 
   async function handleCreate(e) {
@@ -236,15 +247,17 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
       nameInputRef.current?.focus();
       return;
     }
-    setCreating(true);
-    const authoringMode = pendingModelJson ? 'visual' : startWith;
-    const modelJsonToCreate = pendingModelJson
-      ? { ...pendingModelJson, causalLinks: backfillCausalLinks(pendingModelJson) }
-      : undefined;
-    const { data } = await createModel(userId, newName.trim(), newDesc.trim(), modelJsonToCreate);
-    setCreating(false); setShowCreate(false); setPendingModelJson(null);
-    setNewName(''); setNewDesc('');
-    if (data) onOpenModel(data.id, authoringMode);
+    const mode = pendingModelJson ? 'visual' : startWith;
+    await createFromJson(pendingModelJson, mode, newName, newDesc);
+  }
+
+  function requireName() {
+    if (!newName.trim()) {
+      setImportError('Model name is required.');
+      nameInputRef.current?.focus();
+      return false;
+    }
+    return true;
   }
 
   async function handleDelete(id) {
@@ -288,10 +301,8 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
       // only fills in positions for whatever's still missing, same as
       // AIDesigner.jsx/InterviewDesigner.jsx.
       const withLinks = backfillGraphPositions({ ...modelJson, causalLinks: backfillCausalLinks(modelJson) });
-      setPendingModelJson(withLinks);
-      setNewName(withLinks.name || file.name.replace(/\.(xml|xmile|stmx)$/i, ''));
-      setNewDesc(withLinks.description || '');
       if (warnings.length > 0) setImportError(`Imported with ${warnings.length} warning(s).`);
+      await createFromJson(withLinks, 'visual', newName || withLinks.name || file.name.replace(/\.(xml|xmile|stmx)$/i, ''), newDesc || withLinks.description || '');
     } catch (err) {
       setImportError(err.message || 'Failed to import XMILE.');
     } finally { setImportingXmile(false); }
@@ -430,7 +441,7 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
                 importError && React.createElement('p', { style: { fontSize: 12, color: d.danger, marginTop: 8 } }, importError),
                 React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 8 } },
                   React.createElement('button', { onClick: () => setCreateMode('start'), style: btnStyle }, 'Back'),
-                  React.createElement('button', { onClick: handlePasteValidate, style: { ...btnStyle, border: `1px solid ${d.accent}`, color: d.accent } }, 'Validate'),
+                  React.createElement('button', { onClick: handlePasteValidate, style: { ...btnStyle, border: `1px solid ${d.accent}`, color: d.accent } }, 'Create'),
                 ),
               ),
             )
@@ -451,7 +462,8 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
 
                 // AI option (recommended)
                 React.createElement('button', {
-                  type: 'button', onClick: () => { setStartWith('ai'); setCreateMode('start'); },
+                  type: 'button',
+                  onClick: async () => { if (!requireName()) return; await createFromJson(null, 'ai', newName, newDesc); },
                   style: { ...optBtn, border: startWith === 'ai' ? `2px solid ${d.accent}` : `1px solid ${d.border}` },
                 },
                   React.createElement('div', { style: { width: 28, height: 28, background: d.accent + '22', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: '18px' } }, '✨'),
@@ -466,14 +478,18 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
 
                 // Two-column grid for Draw + Use a template
                 React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 } },
-                  React.createElement('button', { type: 'button', onClick: () => setStartWith('visual'), style: optBtn },
+                  React.createElement('button', {
+                    type: 'button',
+                    onClick: async () => { if (!requireName()) return; await createFromJson(null, 'visual', newName, newDesc); },
+                    style: optBtn,
+                  },
                     React.createElement('div', { style: { width: 28, height: 28, background: d.border + '44', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: '16px' } }, '✏️'),
                     React.createElement('div', null,
                       React.createElement('div', { style: { fontSize: 12, fontWeight: 700, color: d.text } }, 'Draw'),
                       React.createElement('div', { style: { fontSize: 10, color: d.textMuted } }, 'Start on a blank canvas'),
                     ),
                   ),
-                  React.createElement('button', { type: 'button', onClick: () => setActiveTab('templates'), style: optBtn },
+                  React.createElement('button', { type: 'button', onClick: () => { setActiveTab('templates'); setShowCreate(false); }, style: optBtn },
                     React.createElement('div', { style: { width: 28, height: 28, background: d.border + '44', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: '16px' } }, '📋'),
                     React.createElement('div', null,
                       React.createElement('div', { style: { fontSize: 12, fontWeight: 700, color: d.text } }, 'Use a template'),
@@ -494,11 +510,7 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
                   React.createElement('label', {
                     style: { ...optBtn, alignItems: 'center' },
                     onClick: (e) => {
-                      if (!newName.trim()) {
-                        e.preventDefault();
-                        setImportError('Model name is required.');
-                        nameInputRef.current?.focus();
-                      }
+                      if (!requireName()) e.preventDefault();
                     },
                   },
                     React.createElement('span', { style: { fontSize: '16px', flexShrink: 0 } }, '📄'),
@@ -506,7 +518,7 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
                       React.createElement('div', { style: { fontSize: 12, fontWeight: 700, color: d.text } }, 'Import JSON'),
                       React.createElement('div', { style: { fontSize: 10, color: d.textMuted } }, 'Upload a .json model'),
                     ),
-                    React.createElement('input', { type: 'file', accept: '.json', onChange: handleFileImport, style: { display: 'none' } }),
+                    React.createElement('input', { ref: jsonInputRef, type: 'file', accept: '.json', onChange: handleFileImport, style: { display: 'none' } }),
                   ),
                   React.createElement('label', {
                     style: { ...optBtn, alignItems: 'center', opacity: importingXmile ? 0.6 : 1 },
@@ -515,11 +527,7 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
                         e.preventDefault();
                         return;
                       }
-                      if (!newName.trim()) {
-                        e.preventDefault();
-                        setImportError('Model name is required.');
-                        nameInputRef.current?.focus();
-                      }
+                      if (!requireName()) e.preventDefault();
                     },
                   },
                     React.createElement('span', { style: { fontSize: '16px', flexShrink: 0 } }, '⎓'),
@@ -531,14 +539,7 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
                   ),
                   React.createElement('button', {
                     type: 'button',
-                    onClick: () => {
-                      if (!newName.trim()) {
-                        setImportError('Model name is required.');
-                        nameInputRef.current?.focus();
-                        return;
-                      }
-                      setCreateMode('paste');
-                    },
+                    onClick: () => { if (!requireName()) return; setCreateMode('paste'); },
                     style: { ...optBtn, alignItems: 'center' },
                   },
                     React.createElement('span', { style: { fontSize: '16px', flexShrink: 0 } }, '📋'),
@@ -550,7 +551,6 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
                 ),
               ),
 
-              pendingModelJson && React.createElement('p', { style: { fontSize: 12, color: d.success, textAlign: 'center' } }, '✓ Model data ready — confirm the name and create.'),
               importError && React.createElement('p', { style: { fontSize: 12, color: d.danger, textAlign: 'center' } }, importError),
 
               React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 10 } },
