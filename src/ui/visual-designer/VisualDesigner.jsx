@@ -451,6 +451,18 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
 
   function deselect() { setSelectedId(null); setSelectedType(null); }
 
+  // Every path that selects something also expands the inspector — clicking
+  // a canvas node/edge, a loop, a reference-mode badge, an explorer row, or
+  // adding/duplicating a node should never be swallowed by a collapsed
+  // sidebar. `inspectorOpen` is desktop-only state (the mobile bottom sheet
+  // keys off selectedId alone), so calling this on every device is a safe
+  // no-op where the flag isn't read.
+  const select = useCallback((id, kind) => {
+    setSelectedId(id);
+    setSelectedType(kind);
+    setInspectorOpen(true);
+  }, []);
+
   // Sync with Forms Editor changes. structureKey deliberately excludes node
   // x/y (see its own comment) so ordinary dragging isn't fought by this
   // effect — but that means a position-only change (auto-layout, or undoing/
@@ -615,14 +627,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     if (!focusVariableId) return;
     const kind = getNodeType(focusVariableId);
     if (kind) {
-      setSelectedId(focusVariableId);
-      setSelectedType(kind);
+      select(focusVariableId, kind);
       setFocusNodeId(focusVariableId);
     }
     onClearFocusVariable?.();
   }, [focusVariableId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const onNodeClick    = useCallback((_, node) => { setSelectedId(resolveVariableId(node.id, model)); setSelectedType(getNodeType(node.id)); }, [model]);
+  const onNodeClick    = useCallback((_, node) => { select(resolveVariableId(node.id, model), getNodeType(node.id)); }, [model, select]);
   // Also clears focus mode, same as the Escape-key handler above — tapping
   // empty canvas is the natural "back out" gesture on a touchscreen, where
   // there's no keyboard to press Escape on and the Auxiliaries panel's own
@@ -742,8 +753,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     setPaneMenu(null);
     setNodeMenu(null);
     setEdgeMenu({ x: clientX, y: clientY, edgeId });
-    setSelectedId(edgeId);
-    setSelectedType('causalLink');
+    select(edgeId, 'causalLink');
   }
 
   // ── Add from palette / context menu ───────────────────────────────────────
@@ -759,7 +769,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     updated.graph = { ...(updated.graph || {}), nodes: { ...(updated.graph?.nodes || {}), [id]: pos } };
     onChange(updated);
     // Select the new node
-    setTimeout(() => { setSelectedId(id); setSelectedType(kind); }, 50);
+    setTimeout(() => { select(id, kind); }, 50);
   }
 
   // Adds a new ghost entry for variableId, offset (+30/+30, same convention
@@ -769,7 +779,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     const newPos = { x: origPos.x + 30, y: origPos.y + 30 };
     const ghosts = addGhostEntry(model, variableId, newPos);
     onChange({ ...model, graph: { ...(model.graph || {}), ghosts } });
-    setTimeout(() => { setSelectedId(variableId); setSelectedType(kind); }, 50);
+    setTimeout(() => { select(variableId, kind); }, 50);
   }
 
   // "Add ghost here" — a primary node's context-menu action, anchored at
@@ -803,7 +813,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     let updated = { ...model, [listKey]: [...(model[listKey] || []), clone] };
     updated.graph = { ...(updated.graph || {}), nodes: { ...(updated.graph?.nodes || {}), [newId]: newPos } };
     onChange(updated);
-    setTimeout(() => { setSelectedId(newId); setSelectedType(kind); }, 50);
+    setTimeout(() => { select(newId, kind); }, 50);
   }
 
   // Equations reference other variables by NAME, not id (see equations.js),
@@ -959,7 +969,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           : {
               ...n.data, onRename: name => renameNode(realId, n.type, name), scrubValue: scrubValues[realId], scrubHistory: scrubHistory[realId] || [], scrubMin: globalRange[realId]?.min, scrubMax: globalRange[realId]?.max, readOnly,
               referenceMode: (model.referenceModes || []).find(rm => rm.variableId === realId) || null,
-              onSelectReferenceMode: rmId => { setSelectedId(rmId); setSelectedType('referenceMode'); },
+              onSelectReferenceMode: rmId => { select(rmId, 'referenceMode'); },
               evidenceById: Object.fromEntries((model.evidence || []).map(e => [e.id, e])),
               hiddenDeps: hiddenDepsByNodeId.get(n.id) || null,
               onFocusHiddenDeps: () => setFocusNodeId(n.id),
@@ -998,7 +1008,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             while a focus is active (see focusedHiddenDepIds above). */}
         <VariableExplorer
           model={model} visibleTypes={visibleTypes} onToggleType={toggleType}
-          onSelect={readOnly ? null : (id, kind) => { setSelectedId(id); setSelectedType(kind); }}
+          onSelect={readOnly ? null : (id, kind) => select(id, kind)}
           onAdd={readOnly ? null : addNode}
           scrubValues={scrubValues}
           onAutoLayout={readOnly ? null : (nodes.length > 1 ? () => handleAutoLayout() : null)}
@@ -1015,8 +1025,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           selectedId={selectedId}
           selectedType={selectedType}
           onFocusOnCanvas={readOnly ? null : ((id, kind) => {
-            setSelectedId(id);
-            setSelectedType({ stock: 'stock', flow: 'flow', auxiliary: 'auxiliary', constant: 'constant', tableFunction: 'tableFunction' }[kind]);
+            select(id, { stock: 'stock', flow: 'flow', auxiliary: 'auxiliary', constant: 'constant', tableFunction: 'tableFunction' }[kind]);
             rfInstance?.fitView({ padding: 0.25, nodes: [{ id }], duration: 300 });
           })}
         />
@@ -1092,7 +1101,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             allLoops={allLoops} causalLinkCount={causalLinkCount}
             showCausalLinks={showCausalLinks} onToggleShowCausalLinks={setShowCausalLinks}
             onHoverLoop={readOnly ? null : setHoveredLoopId}
-            onSelectLoop={readOnly ? null : (stableId => { setSelectedId(stableId); setSelectedType('feedbackLoop'); })}
+            onSelectLoop={readOnly ? null : (stableId => select(stableId, 'feedbackLoop'))}
             selectedLoopId={selectedType === 'feedbackLoop' ? selectedId : null}
             collapsed={loopsPanelCollapsed} onCollapsedChange={setLoopsPanelCollapsed}
             archetypeHints={archetypeHints}
@@ -1110,7 +1119,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           {!readOnly && (
             <AnalysisPanel
               model={model}
-              onSelect={(id, kind) => { setSelectedId(id); setSelectedType(kind); }}
+              onSelect={(id, kind) => select(id, kind)}
             />
           )}
         </div>
@@ -1237,7 +1246,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             onConfirm={() => onChange(resolveNodesDelete(model, pendingDelete.ids))}
             onGoTo={id => {
               const kind = getNodeType(id);
-              if (kind) { setSelectedId(id); setSelectedType(kind); setFocusNodeId(id); }
+              if (kind) { select(id, kind); setFocusNodeId(id); }
             }}
           />
         )}
