@@ -147,14 +147,67 @@ describe('TableTab', () => {
     expect(flowNames()).toEqual(['inflow', 'outflow']); // still default asc
   });
 
+  test('pressing Enter/Space on a focused column header sorts it, same as clicking (keyboard access)', () => {
+    render(<TableTab model={baseModel()} onChange={() => {}} />);
+    const flowNames = () => dataRows()
+      .map(tr => within(tr).getAllByRole('cell')[0].querySelector('span span:last-child').textContent)
+      .filter(n => n === 'inflow' || n === 'outflow');
+    const nameHeader = screen.getByRole('columnheader', { name: /Name/ });
+    expect(nameHeader.tabIndex).toBe(0);
+    fireEvent.keyDown(nameHeader, { key: 'Enter' });
+    expect(flowNames()).toEqual(['outflow', 'inflow']); // toggled to desc, same as a click
+    fireEvent.keyDown(nameHeader, { key: ' ' });
+    expect(flowNames()).toEqual(['inflow', 'outflow']); // toggled back
+  });
+
+  test('resize listeners removed on unmount are the exact same ones that were added, even after a re-render (regression)', () => {
+    // A plain (non-memoized) resize handler is a new function every render;
+    // the mount-time cleanup effect would only ever know about the FIRST
+    // render's version, so unmounting mid-drag after any re-render (typing
+    // in the filter, sorting, editing a cell — all routine) would remove a
+    // listener that doesn't match what startResize actually attached,
+    // leaking a live window listener and leaving the resize cursor stuck.
+    const addSpy = vi.spyOn(window, 'addEventListener');
+    const removeSpy = vi.spyOn(window, 'removeEventListener');
+    const { unmount, rerender } = render(<TableTab model={baseModel()} onChange={() => {}} />);
+    const nameHeader = screen.getByRole('columnheader', { name: /Name/ });
+    const handle = nameHeader.querySelector('span');
+
+    rerender(<TableTab model={baseModel()} onChange={() => {}} />); // re-render before the drag starts
+    firePointer(handle, 'pointerdown', { clientX: 100 }); // starts the drag, registers window listeners
+    expect(document.body.style.cursor).toBe('col-resize');
+
+    const addedMove = addSpy.mock.calls.find(c => c[0] === 'pointermove')?.[1];
+    expect(addedMove).toBeTruthy();
+
+    unmount(); // mid-drag unmount
+
+    const removedMove = removeSpy.mock.calls.filter(c => c[0] === 'pointermove').map(c => c[1]);
+    expect(removedMove).toContain(addedMove); // the exact function that was added must be the one removed
+    expect(document.body.style.cursor).toBe(''); // and the stuck cursor/no-select styles are cleared
+    expect(document.body.style.userSelect).toBe('');
+
+    addSpy.mockRestore();
+    removeSpy.mockRestore();
+  });
+
   test('clicking a group header collapses and re-expands its rows', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
-    const amountsHeader = groupHeaderByType('Amount');
+    const amountsToggle = within(groupHeaderByType('Amount')).getByRole('button');
     expect(rowFor('reservoir')).toBeTruthy();
-    fireEvent.click(amountsHeader);
+    fireEvent.click(amountsToggle);
     expect(rowFor('reservoir')).toBeUndefined();
-    fireEvent.click(amountsHeader);
+    expect(amountsToggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(amountsToggle);
     expect(rowFor('reservoir')).toBeTruthy();
+    expect(amountsToggle.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  test('a group header toggle is keyboard-focusable, unlike a bare clickable row', () => {
+    render(<TableTab model={baseModel()} onChange={() => {}} />);
+    const amountsToggle = within(groupHeaderByType('Amount')).getByRole('button');
+    expect(amountsToggle.tagName).toBe('BUTTON');
+    expect(amountsToggle.getAttribute('aria-label')).toMatch(/Amount group/);
   });
 
   test('Collapse all / Expand all buttons toggle every section', () => {
@@ -280,6 +333,23 @@ describe('TableTab', () => {
     fireEvent.change(input, { target: { value: '9' } });
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange.mock.calls[0][0].constants[0].value).toBe(9);
+  });
+
+  test('editing a constant then pressing Tab does not write a spurious equation field (regression)', () => {
+    // Constants live-commit their value on every keystroke and never use the
+    // staged-formula path at all — Tab used to still run the staged-commit
+    // logic regardless, re-writing the PRE-EDIT staged text as a bogus
+    // `equation` field onto the constant (a field constants should never
+    // have), because only the Enter handler excluded constants, not Tab.
+    const onChange = vi.fn();
+    render(<TableTab model={baseModel()} onChange={onChange} />);
+    const kRow = rowFor('kappa');
+    fireEvent.click(within(kRow).getByText('5'));
+    const input = within(kRow).getByRole('spinbutton');
+    fireEvent.change(input, { target: { value: '9' } }); // live-commits value: 9
+    fireEvent.keyDown(input, { key: 'Tab' }); // must only move focus, not commit anything else
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0][0].constants[0]).toEqual({ id: 'c1', name: 'kappa', value: 9 });
   });
 
   test('a subscripted constant is not inline-editable', () => {
@@ -447,6 +517,23 @@ describe('TableTab', () => {
       expect(onChange).toHaveBeenCalledTimes(1);
       const updated = onChange.mock.calls[0][0];
       expect(updated.auxiliaries[0].name).toBe('growth_rate');
+    });
+
+    test('blurring an emptied name field reverts it and shows a validation message instead of silently discarding it', () => {
+      // renameVariableEverywhere silently no-ops on an empty name, so
+      // clearing the field and blurring away (tabbing to another field,
+      // clicking elsewhere) used to just revert with zero feedback that the
+      // edit was rejected.
+      const onChange = vi.fn();
+      render(<TableTab model={baseModel()} onChange={onChange} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Expand rate' }));
+      const nameInput = screen.getByLabelText(/Name/);
+      fireEvent.focus(nameInput);
+      fireEvent.change(nameInput, { target: { value: '' } });
+      fireEvent.blur(nameInput);
+      expect(onChange).not.toHaveBeenCalled();
+      expect(nameInput.value).toBe('rate'); // reverted
+      expect(screen.getByText(/Name can't be empty/)).toBeTruthy();
     });
 
     test('group headers collapse and expand the card list', () => {

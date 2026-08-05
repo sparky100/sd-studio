@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import EquationEditor from '../shared/EquationEditor.jsx';
 import { getVariableNames } from './variableNames.js';
 import { parseEquation, getReferencedVariables } from '../../engine/equations.js';
@@ -201,7 +201,11 @@ function FormulaCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit,
   const { C: d } = useTheme();
   const wrapRef = useRef(null);
   const [staged, setStaged] = useState('');
-  const field = row.key === 'stocks' ? 'initialEquation' : 'equation';
+  // Constants have no formula field at all — they live-commit `.value` on
+  // every keystroke via their own <input onChange> below, never through
+  // `staged`. `field` is null for them on purpose, so commitRef/
+  // commitAndMoveRef (below) know there's nothing to stage-and-write.
+  const field = row.key === 'stocks' ? 'initialEquation' : row.key === 'constants' ? null : 'equation';
 
   // The document-level listeners below are registered once per edit session;
   // refs keep them calling the latest staged/model/row values.
@@ -211,17 +215,27 @@ function FormulaCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit,
   moveRef.current = onMove;
   const commitRef = useRef(() => {});
   commitRef.current = () => {
-    const text = (staged || '').replace(/^=/, '');
-    if (text !== row.formulaText) {
-      onChange(updateVariableField(model, row.key, row.id, { [field]: text }));
+    if (field) {
+      const text = (staged || '').replace(/^=/, '');
+      if (text !== row.formulaText) {
+        onChange(updateVariableField(model, row.key, row.id, { [field]: text }));
+      }
     }
     stopRef.current();
   };
   const commitAndMoveRef = useRef(() => {});
   commitAndMoveRef.current = (dir) => {
-    const text = (staged || '').replace(/^=/, '');
-    if (text !== row.formulaText) {
-      onChange(updateVariableField(model, row.key, row.id, { [field]: text }));
+    // A constant's `staged` text is frozen at whatever it was when editing
+    // started (see the isEditing effect below) — its live `.value` commits
+    // bypass `staged` entirely. Writing it back here would always look
+    // "changed" relative to the now-current row.formulaText and inject a
+    // stale, spurious `equation` field onto an object that's never supposed
+    // to have one. Constants just move; there's nothing staged to commit.
+    if (field) {
+      const text = (staged || '').replace(/^=/, '');
+      if (text !== row.formulaText) {
+        onChange(updateVariableField(model, row.key, row.id, { [field]: text }));
+      }
     }
     moveRef.current(dir);
   };
@@ -313,6 +327,7 @@ function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEd
   const isEditing = editingId === row.id;
   const [draftName, setDraftName] = useState(row.name);
   const [nameFocused, setNameFocused] = useState(false);
+  const [nameError, setNameError] = useState(false);
 
   function updateField(patch) {
     onChange(updateVariableField(model, row.key, row.id, patch));
@@ -320,6 +335,15 @@ function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEd
 
   function commitName() {
     setNameFocused(false);
+    if (draftName.trim() === '') {
+      // updateVariableField routes a name patch through renameVariableEverywhere,
+      // which silently no-ops on an empty name — without this check the field
+      // just reverts to row.name with zero indication anything was rejected.
+      setNameError(true);
+      setDraftName(row.name);
+      return;
+    }
+    setNameError(false);
     if (draftName !== row.name) updateField({ name: draftName });
   }
 
@@ -351,7 +375,7 @@ function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEd
   if (!expanded) return header;
 
   const hasUnits = row.key === 'stocks' || row.key === 'flows' || row.key === 'auxiliaries' || row.key === 'constants';
-  const hasDescription = row.key !== 'constants' || true; // constants have descriptions too
+  const hasDescription = true; // every kind, including constants, has a description field
 
   return (
     <div style={{ background: d.surface, borderBottom: `1px solid ${d.border}` }}>
@@ -360,12 +384,18 @@ function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEd
         <MobileField label="Name">
           <input
             type="text" value={nameFocused ? draftName : row.name} aria-label="Name"
-            onFocus={() => { setDraftName(row.name); setNameFocused(true); }}
+            aria-invalid={nameError || undefined}
+            onFocus={() => { setDraftName(row.name); setNameFocused(true); setNameError(false); }}
             onChange={e => setDraftName(e.target.value)}
             onBlur={commitName}
             onKeyDown={e => { if (e.key === 'Enter') commitName(); }}
-            style={{ width: '100%', boxSizing: 'border-box', padding: '6px 8px', border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm, outline: 'none' }}
+            style={{ width: '100%', boxSizing: 'border-box', padding: '6px 8px', border: `1px solid ${nameError ? d.danger : d.inputBorder}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm, outline: 'none' }}
           />
+          {nameError && (
+            <div style={{ fontSize: t.fontSize.xs, color: d.danger, marginTop: 4 }}>
+              {`Name can't be empty — reverted to "${row.name}".`}
+            </div>
+          )}
         </MobileField>
 
         <MobileField label={row.key === 'constants' ? 'Value' : 'Formula / Value'}>
@@ -564,25 +594,28 @@ export default function TableTab({ model, onChange }) {
   // page, so the drag doesn't drop when the cursor leaves the header row —
   // the same window-listener pattern the Variable Explorer resize uses.
   // Clamped so a column can't be collapsed entirely or stretched absurdly.
-  function startResize(e, key) {
-    e.preventDefault();
-    e.stopPropagation(); // don't toggle that column's sort
-    dragRef.current = { key, startX: e.clientX, startWidth: colWidths[key], moved: false };
-    setDraggingCol(key);
-    document.body.style.userSelect = 'none';
-    document.body.style.cursor = 'col-resize';
-    window.addEventListener('pointermove', onResizeMove);
-    window.addEventListener('pointerup', onResizeEnd);
-    window.addEventListener('pointercancel', onResizeEnd);
-  }
-  function onResizeMove(e) {
+  //
+  // onResizeMove/onResizeEnd are wrapped in useCallback with an empty dep
+  // array so they keep the SAME function identity for the component's whole
+  // lifetime (they only touch refs and state setters, both stable) — every
+  // startResize call across every render adds exactly these two function
+  // references as window listeners, and the unmount-cleanup effect below
+  // (also fixed at mount) removes those same references. Without this, a
+  // plain function declaration would be a new object every render; the
+  // cleanup effect (deps: []) would only ever know about the first render's
+  // versions, so unmounting mid-drag after any re-render (typing in the
+  // filter box, sorting, editing a cell — all routine) would remove listeners
+  // that don't match what's actually attached, leaking a live pointermove/
+  // pointerup listener on window and leaving the resize cursor/no-select
+  // style stuck until some unrelated pointerup fires anywhere in the app.
+  const onResizeMove = useCallback((e) => {
     const drag = dragRef.current;
     if (!drag) return;
     if (Math.abs(e.clientX - drag.startX) > 3) drag.moved = true;
     const next = Math.round(drag.startWidth + (e.clientX - drag.startX));
     setColWidths(prev => ({ ...prev, [drag.key]: Math.max(MIN_COL_WIDTH, Math.min(MAX_COL_WIDTH, next)) }));
-  }
-  function onResizeEnd() {
+  }, []);
+  const onResizeEnd = useCallback(() => {
     const drag = dragRef.current;
     if (!drag) return;
     // If the grip moved more than a few pixels, suppress the header click
@@ -598,12 +631,27 @@ export default function TableTab({ model, onChange }) {
     window.removeEventListener('pointermove', onResizeMove);
     window.removeEventListener('pointerup', onResizeEnd);
     window.removeEventListener('pointercancel', onResizeEnd);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  function startResize(e, key) {
+    e.preventDefault();
+    e.stopPropagation(); // don't toggle that column's sort
+    dragRef.current = { key, startX: e.clientX, startWidth: colWidths[key], moved: false };
+    setDraggingCol(key);
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'col-resize';
+    window.addEventListener('pointermove', onResizeMove);
+    window.addEventListener('pointerup', onResizeEnd);
+    window.addEventListener('pointercancel', onResizeEnd);
   }
   useEffect(() => () => {
     window.removeEventListener('pointermove', onResizeMove);
     window.removeEventListener('pointerup', onResizeEnd);
     window.removeEventListener('pointercancel', onResizeEnd);
-  }, []);
+    // Mid-drag unmount leaves body styles stuck too — always safe to clear.
+    document.body.style.userSelect = '';
+    document.body.style.cursor = '';
+  }, [onResizeMove, onResizeEnd]);
 
   const thStyle = {
     textAlign: 'left', padding: '8px 10px', borderBottom: `1px solid ${d.border}`,
@@ -747,6 +795,9 @@ export default function TableTab({ model, onChange }) {
                           key={col.key}
                           style={{ ...(col.key === 'name' ? nameThStyle : thStyle), width: colWidths[col.key] }}
                           onClick={() => handleSort(col.key)}
+                          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSort(col.key); } }}
+                          tabIndex={0}
+                          aria-sort={sortKey === col.key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
                           title={col.title}
                         >
                           <div style={{ position: 'relative', height: '100%' }}>
@@ -778,15 +829,20 @@ export default function TableTab({ model, onChange }) {
                       const isCollapsed = collapsed.has(group.key);
                       return (
                         <React.Fragment key={group.key}>
-                          <tr onClick={() => toggleGroup(group.key)} style={{ cursor: 'pointer' }}>
-                            <td colSpan={COLUMNS.length} style={{ padding: '7px 10px', background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, borderLeft: `3px solid ${color}` }}>
-                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                          <tr>
+                            <td colSpan={COLUMNS.length} style={{ padding: 0, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, borderLeft: `3px solid ${color}` }}>
+                              <button
+                                onClick={() => toggleGroup(group.key)}
+                                aria-expanded={!isCollapsed}
+                                aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} ${TYPE_LABEL[group.key]} group`}
+                                style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '7px 10px', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', font: 'inherit' }}
+                              >
                                 <span style={{ fontSize: '11px', color: d.textMuted, width: 10, display: 'inline-block' }}>{isCollapsed ? '▸' : '▾'}</span>
                                 <span style={{ fontSize: '10px', fontWeight: 600, color, background: `${color}18`, border: `1px solid ${color}44`, borderRadius: 3, padding: '2px 7px', letterSpacing: '0.05em', textTransform: 'uppercase' }}>
                                   {TYPE_LABEL[group.key]}
                                 </span>
                                 <span style={{ fontSize: '11px', color: d.textMuted }}>{group.rows.length} item{group.rows.length !== 1 ? 's' : ''}</span>
-                              </span>
+                              </button>
                             </td>
                           </tr>
                           {!isCollapsed && group.rows.map(row => {
