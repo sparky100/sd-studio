@@ -178,13 +178,22 @@ function MenuButton({ label, buttonContent, buttonStyle, children }) {
 // avatar + name, Feedback/About/Settings icon buttons, an admin-gated Admin
 // button, then a standalone Sign Out button (not tucked into a dropdown).
 // See docs/decisions/ADR-012-platform-roles-and-feedback.md.
-export default function TopBarActions({ userEmail, userId, isAdmin, onSignOut, currentTab, currentView }) {
+// openHelpSignal: optional — any value that CHANGES (e.g. an incrementing
+// counter) forces the Help Assistant open, for a caller that doesn't own
+// this component's internal helpOpen state (e.g. WelcomeModal.jsx's "Get
+// Help" card, one level up in ModelLibrary.jsx). Omit for the ordinary
+// case; the "?" button/menu item below still work exactly as before.
+export default function TopBarActions({ userEmail, userId, isAdmin, onSignOut, currentTab, currentView, openHelpSignal }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+
+  useEffect(() => {
+    if (openHelpSignal) setHelpOpen(true);
+  }, [openHelpSignal]);
 
   const menuItemStyle = {
     display: 'flex', alignItems: 'center', gap: '8px', width: '100%', textAlign: 'left',
