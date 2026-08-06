@@ -22,6 +22,14 @@ export function formatAxisTick(v) {
 
 // Full-precision tooltip value, with an optional unit suffix.
 export function formatTooltipValue(v, unit) {
+  // A confidence-band Area's tooltip value is a [low, high] pair (Recharts'
+  // "range area" convention — see ResultsChart.jsx's bands prop), not a
+  // single number — format it as a range instead of falling through to the
+  // array's default (unhelpful) toString join.
+  if (Array.isArray(v)) {
+    const [lo, hi] = v;
+    return `${formatTooltipValue(lo, unit)} – ${formatTooltipValue(hi, unit)}`;
+  }
   if (typeof v !== 'number' || !Number.isFinite(v)) return v ?? '—';
   const formatted = round(v, 4);
   return unit ? `${formatted} ${unit}` : String(formatted);

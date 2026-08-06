@@ -4,6 +4,7 @@ import {
   buildNarrativePrompt,
   buildReportRecommendationsPrompt,
   parseReportRecommendations,
+  buildSensitivityPrompt,
 } from '../../src/llm/prompts.js';
 
 const model = {
@@ -91,5 +92,45 @@ describe('parseReportRecommendations', () => {
 
   test('null input → returns []', () => {
     expect(parseReportRecommendations(null)).toEqual([]);
+  });
+});
+
+describe('buildSensitivityPrompt', () => {
+  test('no results → says so', () => {
+    const p = buildSensitivityPrompt(model, results, null);
+    expect(p).toContain('No sensitivity results available.');
+  });
+
+  test('single-parameter sweep → includes parameter, range, output', () => {
+    const p = buildSensitivityPrompt(model, results, { parameterName: 'beta', min: 0.1, max: 0.5, outputName: 'Susceptible' });
+    expect(p).toContain('Parameter: beta, range: 0.1–0.5');
+    expect(p).toContain('output: Susceptible');
+    expect(p).not.toContain('Parameter B');
+  });
+
+  test('2-parameter sweep → includes parameter B', () => {
+    const p = buildSensitivityPrompt(model, results, {
+      parameterName: 'beta', min: 0.1, max: 0.5,
+      parameterBName: 'gamma', minB: 0.05, maxB: 0.2,
+      outputName: 'Susceptible',
+    });
+    expect(p).toContain('Parameter B: gamma, range B: 0.05–0.2');
+  });
+
+  test('Monte Carlo run → summarises every sampled parameter and its distribution, and asks about uncertainty-band width', () => {
+    const p = buildSensitivityPrompt(model, results, {
+      isMonteCarlo: true,
+      nRuns: 200,
+      paramSpecs: [
+        { name: 'beta', distribution: { kind: 'uniform', min: 0.1, max: 0.5 } },
+        { name: 'gamma', distribution: { kind: 'normal', mean: 0.1, stddev: 0.02 } },
+      ],
+      outputName: 'Susceptible',
+    });
+    expect(p).toContain('Monte Carlo (joint uncertainty) run: 200 samples over');
+    expect(p).toContain('beta (uniform, 0.1–0.5)');
+    expect(p).toContain('gamma (normal, mean 0.1, sd 0.02)');
+    expect(p).toContain('output: Susceptible');
+    expect(p).toContain('uncertainty band');
   });
 });

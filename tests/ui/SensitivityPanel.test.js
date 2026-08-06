@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import {
   linspace, buildOverlayChartData, build2DRuns, buildHeatmapGrid, gridValueRange,
-  heatmapCellColor, HEATMAP_STATS, MAX_STEPS_2D,
+  heatmapCellColor, HEATMAP_STATS, MAX_STEPS_2D, MAX_RUNS_MC, defaultMcRow, mcRowValid,
 } from '../../src/ui/execute/SensitivityPanel.jsx';
 
 describe('linspace', () => {
@@ -161,5 +161,47 @@ describe('heatmapCellColor', () => {
   // 'rgb(NaN, NaN, NaN)'.
   test('falls back to surfaceAlt for a NaN value, even with a valid grid range', () => {
     expect(heatmapCellColor(NaN, 0, 10, theme)).toBe(theme.surfaceAlt);
+  });
+});
+
+describe('MAX_RUNS_MC', () => {
+  test('is a sane positive cap', () => {
+    expect(MAX_RUNS_MC).toBe(300);
+  });
+});
+
+describe('defaultMcRow', () => {
+  test('defaults to a uniform distribution spanning 0.5x-1.5x the variable\'s current value', () => {
+    const row = defaultMcRow({ id: 'a', value: 10 });
+    expect(row).toMatchObject({ id: 'a', kind: 'uniform', min: '5', max: '15' });
+  });
+
+  test('falls back to a base of 1 when the variable has no value', () => {
+    const row = defaultMcRow({ id: 'a' });
+    expect(row).toMatchObject({ min: '0.5', max: '1.5' });
+  });
+
+  test('also pre-fills mean/stddev so switching kind to normal has a sensible starting point', () => {
+    const row = defaultMcRow({ id: 'a', value: 10 });
+    expect(row.mean).toBe('10');
+    expect(Number(row.stddev)).toBeGreaterThan(0);
+  });
+});
+
+describe('mcRowValid', () => {
+  test('a uniform row is valid when min < max', () => {
+    expect(mcRowValid({ id: 'a', kind: 'uniform', min: '1', max: '2' })).toBe(true);
+    expect(mcRowValid({ id: 'a', kind: 'uniform', min: '2', max: '2' })).toBe(false);
+    expect(mcRowValid({ id: 'a', kind: 'uniform', min: '', max: '2' })).toBe(false);
+  });
+
+  test('a normal row is valid when stddev >= 0', () => {
+    expect(mcRowValid({ id: 'a', kind: 'normal', mean: '5', stddev: '0' })).toBe(true);
+    expect(mcRowValid({ id: 'a', kind: 'normal', mean: '5', stddev: '-1' })).toBe(false);
+    expect(mcRowValid({ id: 'a', kind: 'normal', mean: '', stddev: '1' })).toBe(false);
+  });
+
+  test('a row with no parameter selected is never valid', () => {
+    expect(mcRowValid({ id: '', kind: 'uniform', min: '1', max: '2' })).toBe(false);
   });
 });

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useBatchSimulation } from './useBatchSimulation.js';
 import { applyOverrides, listOverridableVariables } from '../../engine/applyOverrides.js';
+import { buildMonteCarloRuns, computePercentileBands } from '../../engine/monteCarlo.js';
 import t, { lerpColor } from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
@@ -35,6 +36,18 @@ export function linspace(min, max, steps) {
 // sweep's 10 steps — runBatch executes strictly sequentially in the worker,
 // so total runs (stepsA * stepsB) must stay bounded (max 36 at 6x6).
 export const MAX_STEPS_2D = 6;
+
+// Monte Carlo's run count is independent of the grid caps above (it's N
+// independent samples, not stepsA*stepsB) and needs to be high enough for
+// percentile bands (esp. the 5th/95th tails) to be meaningfully stable —
+// unlike the 2D grid, 36 runs would be too few here. 300 is sized from an
+// actual timing run against a mid-size reference model (SIR Epidemic: 3
+// stocks, RK4, dt=0.25, 52-week horizon) — ~1.8-3ms/run sequentially, so
+// 300 runs lands well under a second; runBatch still executes strictly
+// sequentially in the worker with no per-run cost guard, same
+// characteristic the 2D grid already has, so an unusually large/expensive
+// model is still the user's own call, not newly introduced risk here.
+export const MAX_RUNS_MC = 300;
 
 // Cartesian product of two linspace axes, A outer / B inner. This fixes the
 // flat-array index convention buildHeatmapGrid relies on to reshape results.
@@ -117,6 +130,29 @@ export function buildOverlayChartData(runResults, outputId, experimentDefaults) 
   });
 }
 
+// One row of Monte Carlo's per-parameter distribution list. Defaults mirror
+// the existing 1D/2D auto-default effect (0.5x-1.5x of the variable's
+// current value) so switching into Monte Carlo mode doesn't present an
+// empty/meaningless starting range.
+export function defaultMcRow(v) {
+  const base = v?.value ?? 1;
+  const spread = Math.abs(base) * 0.15 || 1;
+  return {
+    id: v?.id || '',
+    kind: 'uniform', // 'uniform' | 'normal'
+    min: String(Math.round(base * 0.5 * 1000) / 1000),
+    max: String(Math.round(base * 1.5 * 1000) / 1000),
+    mean: String(Math.round(base * 1000) / 1000),
+    stddev: String(Math.round(spread * 1000) / 1000),
+  };
+}
+
+export function mcRowValid(row) {
+  if (!row.id) return false;
+  if (row.kind === 'uniform') return row.min !== '' && row.max !== '' && Number(row.min) < Number(row.max);
+  return row.mean !== '' && row.stddev !== '' && Number(row.stddev) >= 0;
+}
+
 const labelStyle = { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs };
 
 export default function SensitivityPanel({ model, onResults }) {
@@ -133,13 +169,23 @@ export default function SensitivityPanel({ model, onResults }) {
   const [min, setMin] = useState('');
   const [max, setMax] = useState('');
   const [steps, setSteps] = useState(5);
-  const [twoParamMode, setTwoParamMode] = useState(false);
+  // 'single' | 'twoParam' | 'monteCarlo' — replaces the old twoParamMode
+  // boolean now that there are three mutually-exclusive sweep modes, not two.
+  const [mode, setMode] = useState('single');
   const [paramBId, setParamBId] = useState(overridables.find(v => v.id !== overridables[0]?.id)?.id || '');
   const [minB, setMinB] = useState('');
   const [maxB, setMaxB] = useState('');
   const [stepsB, setStepsB] = useState(5);
   const [statKey, setStatKey] = useState('final');
   const [gridDims, setGridDims] = useState(null);
+  const [mcRows, setMcRows] = useState(() => (overridables[0] ? [defaultMcRow(overridables[0])] : []));
+  const [mcNRuns, setMcNRuns] = useState(100);
+  const [mcSeed, setMcSeed] = useState(model.experimentDefaults?.seed ?? 42);
+  // Snapshot of the paramSpecs/nRuns/seed that actually produced `results` —
+  // same "don't reshape from live state" reasoning as gridDims (ADR-020):
+  // rendering from live mcRows/mcNRuns would misattribute results if the
+  // user edits a row after running but before re-running.
+  const [mcDims, setMcDims] = useState(null);
   const [hiddenKeys, setHiddenKeys] = useState(new Set());
   const { run, status, results, progress, error } = useBatchSimulation();
 
@@ -165,13 +211,13 @@ export default function SensitivityPanel({ model, onResults }) {
   }, [paramId]);
 
   useEffect(() => {
-    if (twoParamMode && paramB && minB === '' && maxB === '') {
+    if (mode === 'twoParam' && paramB && minB === '' && maxB === '') {
       const base = paramB.value || 1;
       setMinB(String(Math.round((base * 0.5) * 1000) / 1000));
       setMaxB(String(Math.round((base * 1.5) * 1000) / 1000));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paramBId, twoParamMode]);
+  }, [paramBId, mode]);
 
   // Parameter A changed to whatever Parameter B was pointing at — reassign B.
   useEffect(() => {
@@ -182,14 +228,31 @@ export default function SensitivityPanel({ model, onResults }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paramId]);
 
-  // Model shrank to <2 sweepable variables while 2-param mode was on.
+  // Model shrank to <2 sweepable variables while two-parameter mode was on.
   useEffect(() => {
-    if (!canSweep2D && twoParamMode) setTwoParamMode(false);
-  }, [canSweep2D, twoParamMode]);
+    if (!canSweep2D && mode === 'twoParam') setMode('single');
+  }, [canSweep2D, mode]);
+
+  function addMcRow() {
+    const used = new Set(mcRows.map(r => r.id));
+    const next = overridables.find(v => !used.has(v.id));
+    if (!next) return; // every overridable variable already has a row
+    setMcRows(rows => [...rows, defaultMcRow(next)]);
+  }
+  function removeMcRow(idx) {
+    setMcRows(rows => rows.filter((_, i) => i !== idx));
+  }
+  function updateMcRow(idx, patch) {
+    setMcRows(rows => rows.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
+  }
 
   function handleRun() {
-    if (!param || min === '' || max === '' || !outputId) return;
-    if (twoParamMode && (!paramB || minB === '' || maxB === '')) return;
+    if (!outputId) return;
+    if (mode === 'single' && (!param || min === '' || max === '')) return;
+    if (mode === 'twoParam' && (!param || min === '' || max === '' || !paramB || minB === '' || maxB === '')) return;
+    const validMcRows = mode === 'monteCarlo' ? mcRows.filter(mcRowValid) : [];
+    if (mode === 'monteCarlo' && validMcRows.length === 0) return;
+
     setHiddenKeys(new Set());
     const ed = model.experimentDefaults || {};
     const config = {
@@ -200,15 +263,30 @@ export default function SensitivityPanel({ model, onResults }) {
       outputVariables: Array.from(new Set([...(ed.outputVariables || []), outputId])),
     };
 
-    if (twoParamMode) {
+    if (mode === 'twoParam') {
       const stepsA = Math.max(2, Math.min(MAX_STEPS_2D, Number(steps) || 5));
       const stepsBClamped = Math.max(2, Math.min(MAX_STEPS_2D, Number(stepsB) || 5));
       const valuesA = linspace(Number(min), Number(max), stepsA);
       const valuesB = linspace(Number(minB), Number(maxB), stepsBClamped);
       setGridDims({ stepsA, stepsB: stepsBClamped, valuesA, valuesB, paramAName: param.name, paramBName: paramB.name });
+      setMcDims(null);
       run(build2DRuns(param, valuesA, paramB, valuesB, model, config));
+    } else if (mode === 'monteCarlo') {
+      const paramSpecs = validMcRows.map(r => ({
+        id: r.id,
+        name: overridables.find(v => v.id === r.id)?.name || r.id,
+        distribution: r.kind === 'uniform'
+          ? { kind: 'uniform', min: Number(r.min), max: Number(r.max) }
+          : { kind: 'normal', mean: Number(r.mean), stddev: Number(r.stddev) },
+      }));
+      const nRuns = Math.max(2, Math.min(MAX_RUNS_MC, Number(mcNRuns) || 100));
+      const seed = Number.isFinite(Number(mcSeed)) ? Number(mcSeed) : (ed.seed ?? 42);
+      setGridDims(null);
+      setMcDims({ paramSpecs, nRuns, seed });
+      run(buildMonteCarloRuns(paramSpecs, model, config, nRuns, seed));
     } else {
       setGridDims(null);
+      setMcDims(null);
       const values = linspace(Number(min), Number(max), Math.max(2, Math.min(10, Number(steps) || 5)));
       run(values.map(v => ({
         label: `${param.name} = ${Math.round(v * 1000) / 1000}`,
@@ -219,20 +297,30 @@ export default function SensitivityPanel({ model, onResults }) {
   }
 
   useEffect(() => {
-    if (status === 'complete' && results && param) {
-      const outputName = outputs.find(o => o.id === outputId)?.name || outputId;
-      const minUsed = gridDims ? gridDims.valuesA[0] : Number(min);
-      const maxUsed = gridDims ? gridDims.valuesA[gridDims.valuesA.length - 1] : Number(max);
+    if (status !== 'complete' || !results) return;
+    const outputName = outputs.find(o => o.id === outputId)?.name || outputId;
+    if (mode === 'monteCarlo' && mcDims) {
       onResults?.({
-        parameterName: param.name, min: minUsed, max: maxUsed,
+        isMonteCarlo: true,
+        parameterName: mcDims.paramSpecs.map(p => p.name).join(', '),
+        paramSpecs: mcDims.paramSpecs,
+        nRuns: mcDims.nRuns,
         outputName, results,
-        ...(gridDims ? {
-          parameterBName: gridDims.paramBName,
-          minB: gridDims.valuesB[0],
-          maxB: gridDims.valuesB[gridDims.valuesB.length - 1],
-        } : {}),
       });
+      return;
     }
+    if (!param) return;
+    const minUsed = gridDims ? gridDims.valuesA[0] : Number(min);
+    const maxUsed = gridDims ? gridDims.valuesA[gridDims.valuesA.length - 1] : Number(max);
+    onResults?.({
+      parameterName: param.name, min: minUsed, max: maxUsed,
+      outputName, results,
+      ...(gridDims ? {
+        parameterBName: gridDims.paramBName,
+        minB: gridDims.valuesB[0],
+        maxB: gridDims.valuesB[gridDims.valuesB.length - 1],
+      } : {}),
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status]);
 
@@ -244,56 +332,85 @@ export default function SensitivityPanel({ model, onResults }) {
     );
   }
 
-  const chartData = status === 'complete' && results ? buildOverlayChartData(results, outputId, model.experimentDefaults) : [];
+  const chartData = status === 'complete' && results && mode !== 'monteCarlo' ? buildOverlayChartData(results, outputId, model.experimentDefaults) : [];
   const okResults = results ? results.filter(r => r.result) : [];
   const failedResults = results ? results.filter(r => r.error) : [];
   const heatmapGrid = status === 'complete' && results && gridDims
     ? buildHeatmapGrid(results, outputId, gridDims.stepsA, gridDims.stepsB, HEATMAP_STATS[statKey])
     : null;
   const heatmapRange = heatmapGrid ? gridValueRange(heatmapGrid) : { min: 0, max: 0 };
+  const percentileBands = status === 'complete' && results && mode === 'monteCarlo' && mcDims
+    ? computePercentileBands(results, outputId, okResults[0]?.result?.timeAxis)
+    : null;
 
-  const previewRunCount = twoParamMode
+  const validMcRowCount = mcRows.filter(mcRowValid).length;
+  const previewRunCount = mode === 'twoParam'
     ? Math.max(2, Math.min(MAX_STEPS_2D, Number(steps) || 5)) * Math.max(2, Math.min(MAX_STEPS_2D, Number(stepsB) || 5))
-    : Math.max(2, Math.min(10, Number(steps) || 5));
+    : mode === 'monteCarlo'
+      ? Math.max(2, Math.min(MAX_RUNS_MC, Number(mcNRuns) || 100))
+      : Math.max(2, Math.min(10, Number(steps) || 5));
+  const runDisabled = status === 'running' || !outputId
+    || (mode === 'single' && (min === '' || max === ''))
+    || (mode === 'twoParam' && (min === '' || max === '' || minB === '' || maxB === ''))
+    || (mode === 'monteCarlo' && validMcRowCount === 0);
+
+  const outputName = outputs.find(o => o.id === outputId)?.name || outputId;
 
   return (
     <div style={{ padding: t.space.lg, display: 'flex', justifyContent: 'center' }}>
       <div style={{ width: '100%', maxWidth: '900px' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: t.space.md, maxWidth: '760px', marginBottom: t.space.lg }}>
-          <div>
-            <span style={{ ...labelStyle, color: d.textMuted }}>Parameter</span>
-            <select value={paramId} onChange={e => { setParamId(e.target.value); setMin(''); setMax(''); }} style={selectStyle}>
-              {overridables.map(v => <option key={v.id} value={v.id}>{`${v.name} (${overrideKindLabel(v.kind)})`}</option>)}
-            </select>
-          </div>
-          <div>
-            <span style={{ ...labelStyle, color: d.textMuted }}>Output to chart</span>
-            <select value={outputId} onChange={e => setOutputId(e.target.value)} style={selectStyle}>
-              {outputs.map(v => <option key={v.id} value={v.id}>{`${v.name} (${v.kind})`}</option>)}
-            </select>
-          </div>
-          <div>
-            <span style={{ ...labelStyle, color: d.textMuted }}>Min</span>
-            <input type="number" step="any" value={min} onChange={e => setMin(e.target.value)} style={selectStyle} />
-          </div>
-          <div>
-            <span style={{ ...labelStyle, color: d.textMuted }}>Max</span>
-            <input type="number" step="any" value={max} onChange={e => setMax(e.target.value)} style={selectStyle} />
-          </div>
-          <div>
-            <span style={{ ...labelStyle, color: d.textMuted }}>Steps{twoParamMode ? ' (A)' : ''}</span>
-            <input type="number" min={2} max={twoParamMode ? MAX_STEPS_2D : 10} value={steps} onChange={e => setSteps(e.target.value)} style={selectStyle} />
-          </div>
+        {/* Mode selector — three mutually-exclusive sweep strategies, so a
+            segmented button group rather than a checkbox (which only ever
+            worked for a two-way toggle). "Two parameters" only appears once
+            there are 2+ sweepable variables, same gate the checkbox used. */}
+        <div style={{ display: 'flex', gap: '2px', marginBottom: t.space.md, width: 'fit-content', border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: '2px' }}>
+          {[
+            { key: 'single', label: '1 Parameter' },
+            ...(canSweep2D ? [{ key: 'twoParam', label: '2 Parameters' }] : []),
+            { key: 'monteCarlo', label: 'Monte Carlo' },
+          ].map(opt => (
+            <button
+              key={opt.key} type="button" onClick={() => setMode(opt.key)}
+              style={{
+                padding: '6px 14px', border: 'none', borderRadius: t.radius.sm, cursor: 'pointer',
+                fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium,
+                background: mode === opt.key ? d.accent : 'none', color: mode === opt.key ? d.accentText : d.textMuted,
+              }}
+            >{opt.label}</button>
+          ))}
         </div>
 
-        {canSweep2D && (
-          <label style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, fontSize: t.fontSize.sm, color: d.text, marginBottom: t.space.md, cursor: 'pointer' }}>
-            <input type="checkbox" checked={twoParamMode} onChange={e => setTwoParamMode(e.target.checked)} />
-            Sweep a second parameter
-          </label>
+        <div style={{ maxWidth: '300px', marginBottom: t.space.lg }}>
+          <span style={{ ...labelStyle, color: d.textMuted }}>Output to chart</span>
+          <select value={outputId} onChange={e => setOutputId(e.target.value)} style={selectStyle}>
+            {outputs.map(v => <option key={v.id} value={v.id}>{`${v.name} (${v.kind})`}</option>)}
+          </select>
+        </div>
+
+        {mode !== 'monteCarlo' && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: t.space.md, maxWidth: '760px', marginBottom: t.space.lg }}>
+            <div>
+              <span style={{ ...labelStyle, color: d.textMuted }}>Parameter</span>
+              <select value={paramId} onChange={e => { setParamId(e.target.value); setMin(''); setMax(''); }} style={selectStyle}>
+                {overridables.map(v => <option key={v.id} value={v.id}>{`${v.name} (${overrideKindLabel(v.kind)})`}</option>)}
+              </select>
+            </div>
+            <div>
+              <span style={{ ...labelStyle, color: d.textMuted }}>Min</span>
+              <input type="number" step="any" value={min} onChange={e => setMin(e.target.value)} style={selectStyle} />
+            </div>
+            <div>
+              <span style={{ ...labelStyle, color: d.textMuted }}>Max</span>
+              <input type="number" step="any" value={max} onChange={e => setMax(e.target.value)} style={selectStyle} />
+            </div>
+            <div>
+              <span style={{ ...labelStyle, color: d.textMuted }}>Steps{mode === 'twoParam' ? ' (A)' : ''}</span>
+              <input type="number" min={2} max={mode === 'twoParam' ? MAX_STEPS_2D : 10} value={steps} onChange={e => setSteps(e.target.value)} style={selectStyle} />
+            </div>
+          </div>
         )}
 
-        {twoParamMode && (
+        {mode === 'twoParam' && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: t.space.md, maxWidth: '760px', marginBottom: t.space.lg }}>
             <div>
               <span style={{ ...labelStyle, color: d.textMuted }}>Parameter B</span>
@@ -316,10 +433,82 @@ export default function SensitivityPanel({ model, onResults }) {
           </div>
         )}
 
+        {mode === 'monteCarlo' && (
+          <div style={{ marginBottom: t.space.lg }}>
+            <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: 0, marginBottom: t.space.sm, maxWidth: '640px' }}>
+              Each run draws every listed parameter independently from its own distribution — this is joint uncertainty analysis, not a single-parameter sweep with randomness.
+            </p>
+            {mcRows.map((row, idx) => {
+              const rowOptions = overridables.filter(v => v.id === row.id || !mcRows.some((r, i) => i !== idx && r.id === v.id));
+              return (
+                <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1.3fr 0.9fr 1fr 1fr auto', gap: t.space.sm, alignItems: 'end', marginBottom: t.space.sm }}>
+                  <div>
+                    {idx === 0 && <span style={{ ...labelStyle, color: d.textMuted }}>Parameter</span>}
+                    <select value={row.id} onChange={e => updateMcRow(idx, { id: e.target.value })} style={selectStyle}>
+                      {rowOptions.map(v => <option key={v.id} value={v.id}>{`${v.name} (${overrideKindLabel(v.kind)})`}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    {idx === 0 && <span style={{ ...labelStyle, color: d.textMuted }}>Distribution</span>}
+                    <select value={row.kind} onChange={e => updateMcRow(idx, { kind: e.target.value })} style={selectStyle}>
+                      <option value="uniform">Uniform</option>
+                      <option value="normal">Normal</option>
+                    </select>
+                  </div>
+                  {row.kind === 'uniform' ? (
+                    <>
+                      <div>
+                        {idx === 0 && <span style={{ ...labelStyle, color: d.textMuted }}>Min</span>}
+                        <input type="number" step="any" value={row.min} onChange={e => updateMcRow(idx, { min: e.target.value })} style={selectStyle} />
+                      </div>
+                      <div>
+                        {idx === 0 && <span style={{ ...labelStyle, color: d.textMuted }}>Max</span>}
+                        <input type="number" step="any" value={row.max} onChange={e => updateMcRow(idx, { max: e.target.value })} style={selectStyle} />
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div>
+                        {idx === 0 && <span style={{ ...labelStyle, color: d.textMuted }}>Mean</span>}
+                        <input type="number" step="any" value={row.mean} onChange={e => updateMcRow(idx, { mean: e.target.value })} style={selectStyle} />
+                      </div>
+                      <div>
+                        {idx === 0 && <span style={{ ...labelStyle, color: d.textMuted }}>Std dev</span>}
+                        <input type="number" step="any" min={0} value={row.stddev} onChange={e => updateMcRow(idx, { stddev: e.target.value })} style={selectStyle} />
+                      </div>
+                    </>
+                  )}
+                  <button
+                    type="button" onClick={() => removeMcRow(idx)} disabled={mcRows.length <= 1}
+                    title="Remove parameter" aria-label={`Remove ${overridables.find(v => v.id === row.id)?.name || 'parameter'} row`}
+                    style={{ padding: '7px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', color: mcRows.length <= 1 ? d.textMuted + '80' : d.danger, cursor: mcRows.length <= 1 ? 'default' : 'pointer' }}
+                  >✕</button>
+                </div>
+              );
+            })}
+            {mcRows.length < overridables.length && (
+              <button
+                type="button" onClick={addMcRow}
+                style={{ padding: '6px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs, marginBottom: t.space.md }}
+              >+ Add parameter</button>
+            )}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: t.space.md, maxWidth: '400px' }}>
+              <div>
+                <span style={{ ...labelStyle, color: d.textMuted }}>Number of runs</span>
+                <input type="number" min={2} max={MAX_RUNS_MC} value={mcNRuns} onChange={e => setMcNRuns(e.target.value)} style={selectStyle} />
+              </div>
+              <div>
+                <span style={{ ...labelStyle, color: d.textMuted }}>Seed</span>
+                <input type="number" value={mcSeed} onChange={e => setMcSeed(e.target.value)} style={selectStyle} />
+              </div>
+            </div>
+          </div>
+        )}
+
         <div style={{ display: 'flex', alignItems: 'center', gap: t.space.md, marginBottom: t.space.lg, flexWrap: 'wrap' }}>
           <button
             onClick={handleRun}
-            disabled={status === 'running' || !outputId || min === '' || max === '' || (twoParamMode && (minB === '' || maxB === ''))}
+            disabled={runDisabled}
             style={{
               padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md,
               cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.base,
@@ -375,7 +564,28 @@ export default function SensitivityPanel({ model, onResults }) {
           </div>
         )}
 
-        {status === 'complete' && chartData.length > 0 && (
+        {status === 'complete' && mode === 'monteCarlo' && percentileBands && percentileBands.length > 0 && (
+          <div>
+            <ResultsChart
+              mode="overlay"
+              data={percentileBands}
+              series={[]}
+              bands={[{
+                key: 'mc', label: outputName, color: d.accent,
+                outer: ['p5', 'p95'], inner: ['p25', 'p75'], median: 'p50',
+              }]}
+              xLabel={isCalendarModeEnabled(model?.experimentDefaults) ? 'Date' : undefined}
+              dateMode={isCalendarModeEnabled(model?.experimentDefaults)}
+              exportFilename={`monte_carlo_${outputName}.png`}
+            />
+            <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm }}>
+              {`${okResults.length}/${mcDims?.nRuns ?? okResults.length} run(s) succeeded. Shaded band: 5th–95th percentile; darker band: 25th–75th; line: median.`}
+              {failedResults.length > 0 && ` ${failedResults.length} run(s) failed (e.g. an unlucky parameter draw hit a divide-by-zero) and were excluded from the bands.`}
+            </p>
+          </div>
+        )}
+
+        {status === 'complete' && mode !== 'monteCarlo' && chartData.length > 0 && (
           <div>
             <ResultsChart
               mode="overlay"
