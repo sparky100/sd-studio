@@ -86,13 +86,13 @@ describe('TableTab', () => {
     const cells = within(rowFor('reservoir')).getAllByRole('cell');
     expect(cells[0].textContent).toContain('Amount');
     expect(cells[0].textContent).toContain('reservoir');
-    expect(cells).toHaveLength(5); // Name, Inputs, Outputs, Formula/Value, Documented
+    expect(cells).toHaveLength(5); // Name, Formula/Initial, Inflows/Outflows, Influences, Dependents
   });
 
-  test('column order puts Formula/Value directly after the frozen Name column', () => {
+  test('column order puts Formula/Initial directly after the frozen Name column', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     const headers = screen.getAllByRole('columnheader').map(th => th.textContent.replace(/[▲▼]/g, '').trim());
-    expect(headers).toEqual(['Name', 'Formula / Value', 'Inputs', 'Outputs', 'Documented']);
+    expect(headers).toEqual(['Name', 'Formula / Initial', 'Inflows / Outflows', 'Influences (Outputs)', 'Dependents (Inputs)']);
   });
 
   test('clicking the Name column header sorts rows within each group, same sort affordance as any other column', () => {
@@ -229,41 +229,53 @@ describe('TableTab', () => {
     expect(rowFor('outflow')).toBeTruthy();
   });
 
-  test("an Amount's Inputs are the Flows piped into/out of it, not whatever its initial equation happens to reference", () => {
+  test("an Amount's Inflows/Outflows are the Flows piped into/out of it", () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     const reservoirCells = within(rowFor('reservoir')).getAllByRole('cell');
-    // reservoir's initialEquation is "kappa" (a constant), but its actual
-    // dependents are outflow (source) and inflow (dest).
-    expect(reservoirCells[2].textContent).toBe('inflow, outflow');
+    expect(reservoirCells[2].textContent).toBe('In: inflow · Out: outflow');
   });
 
-  test("a Flow/Calculation's Inputs still come from parsing its own equation", () => {
+  test("an Amount's Dependents (Inputs) is equation-derived from its initial equation, not from its piped flows", () => {
+    render(<TableTab model={baseModel()} onChange={() => {}} />);
+    const reservoirCells = within(rowFor('reservoir')).getAllByRole('cell');
+    // reservoir's initialEquation is "kappa" (a constant) — that's now its
+    // Dependents, not the flows piped into/out of it (those live in the
+    // separate Inflows/Outflows column, checked above).
+    expect(reservoirCells[4].textContent).toBe('kappa');
+  });
+
+  test('non-Amount rows show — in the Inflows/Outflows column, since only Amounts have pipes', () => {
+    render(<TableTab model={baseModel()} onChange={() => {}} />);
+    expect(within(rowFor('outflow')).getAllByRole('cell')[2].textContent).toBe('—');
+    expect(within(rowFor('rate')).getAllByRole('cell')[2].textContent).toBe('—');
+    expect(within(rowFor('kappa')).getAllByRole('cell')[2].textContent).toBe('—');
+  });
+
+  test("a Flow/Calculation's Dependents still come from parsing its own equation", () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     const outflowCells = within(rowFor('outflow')).getAllByRole('cell');
-    expect(outflowCells[2].textContent).toBe('rate, reservoir');
+    expect(outflowCells[4].textContent).toBe('rate, reservoir');
   });
 
-  test('Outputs is the mirror of Inputs — what reads this variable\'s value, not what it reads', () => {
+  test('Influences (Outputs) unions equation-references with flow-pipe connections', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     // outflow's equation ("reservoir * rate") reads reservoir, so reservoir's
-    // Outputs is outflow — even though outflow is ALSO listed as one of
-    // reservoir's Inputs (it's a piped flow), Inputs and Outputs answer
-    // different questions and aren't required to be disjoint.
+    // Influences includes outflow.
     expect(within(rowFor('reservoir')).getAllByRole('cell')[3].textContent).toBe('outflow');
-    // reservoir itself is read by outflow, so it shows up in outflow's Outputs.
+    // outflow is piped FROM reservoir (sourceStockId), so it influences
+    // reservoir directly, regardless of what its own equation names.
     expect(within(rowFor('outflow')).getAllByRole('cell')[3].textContent).toBe('reservoir');
+    // inflow is piped INTO reservoir (destStockId) — same direct pipe
+    // influence, even though inflow's own equation ("kappa") never mentions
+    // reservoir.
+    expect(within(rowFor('inflow')).getAllByRole('cell')[3].textContent).toBe('reservoir');
     // rate is read by outflow's equation.
     expect(within(rowFor('rate')).getAllByRole('cell')[3].textContent).toBe('outflow');
-    // kappa (a constant) is read by inflow's equation, and by reservoir's
-    // initial equation — but reservoir's Inputs/Outputs are structural
-    // (piped flows), not equation-derived, so only inflow shows up here.
-    expect(within(rowFor('kappa')).getAllByRole('cell')[3].textContent).toBe('inflow');
-  });
-
-  test('Documented reuses the coverage feature\'s backing-status logic', () => {
-    render(<TableTab model={baseModel()} onChange={() => {}} />);
-    expect(within(rowFor('rate')).getByText('Evidenced')).toBeTruthy();
-    expect(within(rowFor('outflow')).getByText('Unbacked')).toBeTruthy();
+    // kappa is read by inflow's equation AND by reservoir's initial equation
+    // — under the new uniform equation-parsing, both count, so kappa now
+    // influences both (previously reservoir's Inputs/Outputs were structural,
+    // not equation-derived, so only inflow showed up here).
+    expect(within(rowFor('kappa')).getAllByRole('cell')[3].textContent).toBe('inflow, reservoir');
   });
 
   test('filters by name', () => {
@@ -605,7 +617,7 @@ describe('TableTab', () => {
     expect(table.style.width.endsWith('px')).toBe(true);
     expect(Number.isNaN(startTableWidth)).toBe(false);
 
-    const formulaHeader = screen.getByRole('columnheader', { name: /Formula \/ Value/ });
+    const formulaHeader = screen.getByRole('columnheader', { name: /Formula \/ Initial/ });
     const otherHeader = screen.getByRole('columnheader', { name: /^Name/ }); // "Name" col is the default sortKey, so its header also carries a ▲ sort-direction glyph
     const grip = formulaHeader.querySelector('span');
     expect(grip).toBeTruthy();
@@ -620,7 +632,7 @@ describe('TableTab', () => {
     const endColWidths = Array.from(cols).map(c => parseFloat(c.style.width));
     // Only the dragged (formula) column's <col> changed...
     const changedIndices = endColWidths.map((w, i) => w !== startColWidths[i] ? i : -1).filter(i => i !== -1);
-    expect(changedIndices).toEqual([1]); // COLUMNS order: name, formula, inputs, outputs, documented
+    expect(changedIndices).toEqual([1]); // COLUMNS order: name, formula, flows, influences, dependents
     expect(endColWidths[1] - startColWidths[1]).toBe(60);
     // ...and the table's own width grew by exactly that delta, not
     // redistributed away — the whole point of the fix.
@@ -645,7 +657,7 @@ describe('TableTab', () => {
       render(<TableTab model={baseModel()} onChange={() => {}} />);
       fireEvent.click(screen.getByRole('button', { name: 'Expand rate' }));
       expect(screen.getByLabelText(/Name/)).toBeTruthy();
-      expect(screen.getByLabelText(/Formula \/ Value/)).toBeTruthy();
+      expect(screen.getByLabelText(/Formula \/ Initial/)).toBeTruthy();
       expect(screen.getByLabelText(/Units/)).toBeTruthy();
       expect(screen.getByLabelText(/Description/)).toBeTruthy();
     });

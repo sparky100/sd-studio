@@ -3,7 +3,6 @@ import EquationEditor from '../shared/EquationEditor.jsx';
 import { getVariableNames } from './variableNames.js';
 import { parseEquation, getReferencedVariables } from '../../engine/equations.js';
 import { buildVariableIndex } from '../shared/equationCausalLinks.js';
-import { backingStatus, STATUS_LABELS } from '../visual-designer/panels/EvidenceCoveragePanel.jsx';
 import { updateVariableField } from './variableFieldUpdate.js';
 import { planVariableDelete, isNameTaken } from '../../engine/variableUsage.js';
 import ConfirmDeleteDialog from '../shared/ConfirmDeleteDialog.jsx';
@@ -47,10 +46,10 @@ function autoPosition(kind, index) {
 // builder needs to read/write that kind without a switch per field. Order
 // here is also the fixed group order the table renders sections in.
 const KIND_CONFIG = [
-  { key: 'stocks', colorKey: 'sdStock', eqField: 'initialEquation', backingTargetType: 'stock' },
-  { key: 'flows', colorKey: 'sdFlow', eqField: 'equation', backingTargetType: 'flow' },
-  { key: 'auxiliaries', colorKey: 'sdAux', eqField: 'equation', backingTargetType: 'variable' },
-  { key: 'constants', colorKey: 'sdConstant', eqField: null, backingTargetType: 'variable' },
+  { key: 'stocks', colorKey: 'sdStock', eqField: 'initialEquation' },
+  { key: 'flows', colorKey: 'sdFlow', eqField: 'equation' },
+  { key: 'auxiliaries', colorKey: 'sdAux', eqField: 'equation' },
+  { key: 'constants', colorKey: 'sdConstant', eqField: null },
 ];
 
 function formulaText(item, cfg) {
@@ -60,14 +59,15 @@ function formulaText(item, cfg) {
   return item[cfg.eqField] || '';
 }
 
-// Inputs are derived, never hand-entered — but what "depends on" means is
-// different for a stock than for everything else. A flow/auxiliary's
-// equation IS its dependency list, so parsing it with the engine's own
-// parser (same primitives syncCausalLinksForEquation uses) is exactly
-// right. A stock's initialEquation is only its value at t=0, though — the
-// thing that actually drives an Amount over time is the Flows piped into
-// or out of it (sourceStockId/destStockId), so those are its Inputs
-// instead of whatever the initial-value formula happens to reference.
+// Dependents are derived, never hand-entered — a variable's Formula/Initial
+// equation IS its dependency list, stocks included: a stock's
+// initialEquation is parsed the same way a flow's or auxiliary's equation
+// is, via the engine's own parser (same primitives
+// syncCausalLinksForEquation uses). Constants have no eqField, so they're
+// always empty here (see buildRows). This is deliberately just the
+// equation graph — the physical flow topology that drives an Amount over
+// time lives in its own Inflows/Outflows column (computeStockFlows below),
+// not mixed in here.
 function computeFormulaInputs(index, ownerId, equationText) {
   if (!equationText || !equationText.trim()) return [];
   const allNames = new Set([...index.keys(), 'TIME', 'DATE']);
@@ -83,74 +83,102 @@ function computeFormulaInputs(index, ownerId, equationText) {
   return names.sort((a, b) => a.localeCompare(b));
 }
 
-function computeStockInputs(model, stockId) {
-  const names = (model.flows || [])
-    .filter(f => f.sourceStockId === stockId || f.destStockId === stockId)
-    .map(f => f.name);
-  return names.sort((a, b) => a.localeCompare(b));
+// An Amount's Inflows/Outflows are the Flows piped into/out of it
+// (sourceStockId/destStockId) — pure topology, independent of what its
+// initialEquation says. Split by direction so "In:"/"Out:" reads clearly,
+// rather than one merged alphabetical list.
+function computeStockFlows(model, stockId) {
+  const inflows = (model.flows || [])
+    .filter(f => f.destStockId === stockId)
+    .map(f => f.name)
+    .sort((a, b) => a.localeCompare(b));
+  const outflows = (model.flows || [])
+    .filter(f => f.sourceStockId === stockId)
+    .map(f => f.name)
+    .sort((a, b) => a.localeCompare(b));
+  return { inflows, outflows };
 }
 
-// Outputs are the mirror of Inputs — "what depends on this" rather than
+function formatStockFlows(inflows, outflows) {
+  const parts = [];
+  if (inflows.length) parts.push(`In: ${inflows.join(', ')}`);
+  if (outflows.length) parts.push(`Out: ${outflows.join(', ')}`);
+  return parts.length ? parts.join(' · ') : '—';
+}
+
+// Influences are the mirror of Dependents — "what this affects" rather than
 // "what this depends on" (the same precedents/dependents split spreadsheet
-// tools like Excel draw). Rather than a second bespoke computation, this
-// just inverts the Inputs graph every row already has: if B lists A as an
-// Input, A lists B as an Output. That means it automatically inherits
-// whatever each kind's Inputs already captures — a stock's piped flows
-// (via computeStockInputs, since a fed/drained stock lists that flow as an
-// Input regardless of whether the flow's own equation names it) as well as
-// every equation-based reference — with no per-kind special-casing needed
-// here.
-function invertInputsToOutputs(rows) {
-  const outputsByName = new Map(rows.map(r => [r.name, new Set()]));
+// tools like Excel draw). This inverts the Dependents graph every row
+// already has: if B lists A as a Dependent, A lists B as an Influence.
+// buildRows unions in one more edge on top of this — a flow always
+// influences the stock(s) its pipe touches, which has no equation
+// reference to invert in the first place.
+function invertDependentsToInfluences(rows) {
+  const influencesByName = new Map(rows.map(r => [r.name, new Set()]));
   for (const row of rows) {
-    for (const inputName of row.inputs) {
-      if (!outputsByName.has(inputName)) outputsByName.set(inputName, new Set());
-      outputsByName.get(inputName).add(row.name);
+    for (const depName of row.dependents) {
+      if (!influencesByName.has(depName)) influencesByName.set(depName, new Set());
+      influencesByName.get(depName).add(row.name);
     }
   }
-  return outputsByName;
+  return influencesByName;
 }
 
 function buildRows(model) {
   const index = buildVariableIndex(model);
-  const backingLinks = model.backingLinks || [];
   const rows = [];
   for (const cfg of KIND_CONFIG) {
     for (const item of model[cfg.key] || []) {
       const text = formulaText(item, cfg);
-      const inputs = cfg.key === 'stocks'
-        ? computeStockInputs(model, item.id)
-        : cfg.eqField ? computeFormulaInputs(index, item.id, text) : [];
+      const dependents = cfg.eqField ? computeFormulaInputs(index, item.id, text) : [];
+      const { inflows, outflows } = cfg.key === 'stocks'
+        ? computeStockFlows(model, item.id)
+        : { inflows: [], outflows: [] };
       rows.push({
         id: item.id,
         key: cfg.key,
         colorKey: cfg.colorKey,
         name: item.name || '',
         typeLabel: TYPE_LABEL[cfg.key],
-        inputs,
+        dependents,
+        inflows,
+        outflows,
         formulaText: text,
         editable: cfg.eqField ? true : !hasSubscripts(item),
-        status: backingStatus(backingLinks, cfg.backingTargetType, item.id),
       });
     }
   }
-  const outputsByName = invertInputsToOutputs(rows);
+  const influencesByName = invertDependentsToInfluences(rows);
+  // A flow always influences the stock(s) its pipe touches, even if that
+  // stock's initialEquation never names the flow — this edge is added
+  // directly (flow -> stock), not through the equation-graph inversion
+  // above, since there's no equation reference to invert in the first
+  // place. Set-based, so it can't double-count a flow whose own equation
+  // already happens to name its connected stock.
+  for (const item of model.flows || []) {
+    const set = influencesByName.get(item.name) || new Set();
+    influencesByName.set(item.name, set);
+    if (item.sourceStockId) {
+      const stock = (model.stocks || []).find(s => s.id === item.sourceStockId);
+      if (stock?.name) set.add(stock.name);
+    }
+    if (item.destStockId) {
+      const stock = (model.stocks || []).find(s => s.id === item.destStockId);
+      if (stock?.name) set.add(stock.name);
+    }
+  }
   for (const row of rows) {
-    row.outputs = [...(outputsByName.get(row.name) || [])].sort((a, b) => a.localeCompare(b));
+    row.influences = [...(influencesByName.get(row.name) || [])].sort((a, b) => a.localeCompare(b));
   }
   return rows;
 }
 
 function sortValue(row, key) {
-  if (key === 'inputs') return row.inputs.join(', ');
-  if (key === 'outputs') return row.outputs.join(', ');
+  if (key === 'dependents') return row.dependents.join(', ');
+  if (key === 'influences') return row.influences.join(', ');
+  if (key === 'flows') return [...row.inflows, ...row.outflows].join(', ');
   if (key === 'formula') return row.formulaText;
-  if (key === 'documented') return STATUS_LABELS[row.status];
   return row.name;
-}
-
-function statusColor(d, status) {
-  return status === 'unbacked' ? d.danger : status === 'evidenced' ? d.success : d.warning;
 }
 
 // Column order — the Name column comes first and is frozen (sticky) so it
@@ -161,10 +189,10 @@ function statusColor(d, status) {
 // it never scrolls out of view on long rows.
 const COLUMNS = [
   { key: 'name', label: 'Name' },
-  { key: 'formula', label: 'Formula / Value' },
-  { key: 'inputs', label: 'Inputs', title: 'What this depends on' },
-  { key: 'outputs', label: 'Outputs', title: 'What depends on this' },
-  { key: 'documented', label: 'Documented' },
+  { key: 'formula', label: 'Formula / Initial' },
+  { key: 'flows', label: 'Inflows / Outflows', title: 'Flows piped into/out of this Amount' },
+  { key: 'influences', label: 'Influences (Outputs)', title: 'What this affects — by equation or by flow connection' },
+  { key: 'dependents', label: 'Dependents (Inputs)', title: 'What this equation references' },
 ];
 
 // Starting widths for the resizable columns (px). Kept in component state so
@@ -188,8 +216,8 @@ const COLUMNS = [
 // Mobile gets narrower defaults so the table fits small viewports and only
 // requires a light horizontal scroll; the resize grip is also hidden there
 // because it would intercept touch scrolls on the header row.
-const DEFAULT_COL_WIDTHS = { name: 200, inputs: 240, outputs: 240, formula: 300, documented: 140 };
-const MOBILE_COL_WIDTHS = { name: 140, inputs: 160, outputs: 160, formula: 260, documented: 100 };
+const DEFAULT_COL_WIDTHS = { name: 200, formula: 300, flows: 180, influences: 240, dependents: 240 };
+const MOBILE_COL_WIDTHS = { name: 140, formula: 260, flows: 130, influences: 160, dependents: 160 };
 const MIN_COL_WIDTH = 80;
 const MAX_COL_WIDTH = 900;
 function getDefaultWidths(isMobile) { return isMobile ? { ...MOBILE_COL_WIDTHS } : { ...DEFAULT_COL_WIDTHS }; }
@@ -506,8 +534,8 @@ function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEd
           )}
         </MobileField>
 
-        <MobileField label={row.key === 'constants' ? 'Value' : 'Formula / Value'}>
-          <div aria-label={row.key === 'constants' ? 'Value' : 'Formula / Value'}>
+        <MobileField label={row.key === 'constants' ? 'Value' : 'Formula / Initial'}>
+          <div aria-label={row.key === 'constants' ? 'Value' : 'Formula / Initial'}>
             <FormulaCell
               row={row} model={model} onChange={onChange}
               isEditing={isEditing}
@@ -539,24 +567,26 @@ function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEd
           </MobileField>
         )}
 
-        <MobileField label="Inputs">
-          {row.inputs.length > 0 ? (
+        <MobileField label="Inflows / Outflows">
+          {row.key === 'stocks' && (row.inflows.length > 0 || row.outflows.length > 0) ? (
+            <span style={{ fontSize: t.fontSize.xs, color: d.textMuted, fontFamily: t.fontMono }}>{formatStockFlows(row.inflows, row.outflows)}</span>
+          ) : <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>—</span>}
+        </MobileField>
+
+        <MobileField label="Influences (Outputs)">
+          {row.influences.length > 0 ? (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.xs }}>
-              {row.inputs.map(name => <span key={name} style={{ fontSize: t.fontSize.xs, color: d.textMuted, fontFamily: t.fontMono, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '2px 6px' }}>{name}</span>)}
+              {row.influences.map(name => <span key={name} style={{ fontSize: t.fontSize.xs, color: d.textMuted, fontFamily: t.fontMono, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '2px 6px' }}>{name}</span>)}
             </div>
           ) : <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>—</span>}
         </MobileField>
 
-        <MobileField label="Outputs">
-          {row.outputs.length > 0 ? (
+        <MobileField label="Dependents (Inputs)">
+          {row.dependents.length > 0 ? (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.xs }}>
-              {row.outputs.map(name => <span key={name} style={{ fontSize: t.fontSize.xs, color: d.textMuted, fontFamily: t.fontMono, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '2px 6px' }}>{name}</span>)}
+              {row.dependents.map(name => <span key={name} style={{ fontSize: t.fontSize.xs, color: d.textMuted, fontFamily: t.fontMono, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '2px 6px' }}>{name}</span>)}
             </div>
           ) : <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>—</span>}
-        </MobileField>
-
-        <MobileField label="Documented">
-          <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, color: statusColor(d, row.status) }}>{STATUS_LABELS[row.status]}</span>
         </MobileField>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: t.space.sm }}>
@@ -800,7 +830,7 @@ export default function TableTab({ model, onChange }) {
             <div style={{ fontSize: '18px', fontWeight: 700, color: d.text }}>Table</div>
             <div style={{ fontSize: '12px', color: d.textMuted, marginTop: '2px' }}>{sorted.length} of {rows.length} variable{rows.length !== 1 ? 's' : ''}</div>
             <p style={{ margin: `${t.space.xs} 0 0`, fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.5, maxWidth: '640px' }}>
-              Every Amount, Flow, Calculation, and Constant, grouped by type. Click a Name or Formula/Value cell to edit it — Enter commits, Escape cancels, and Tab moves between Formula/Value cells.
+              Every Amount, Flow, Calculation, and Constant, grouped by type. Click a Name or Formula/Initial cell to edit it — Enter commits, Escape cancels, and Tab moves between Formula/Initial cells.
             </p>
           </div>
 
@@ -992,13 +1022,13 @@ export default function TableTab({ model, onChange }) {
                                   />
                                 </td>
                                 <td style={{ ...tdStyle, color: d.textMuted, fontFamily: t.fontMono, fontSize: t.fontSize.xs }}>
-                                  {row.inputs.length > 0 ? row.inputs.join(', ') : '—'}
+                                  {row.key === 'stocks' ? formatStockFlows(row.inflows, row.outflows) : '—'}
                                 </td>
                                 <td style={{ ...tdStyle, color: d.textMuted, fontFamily: t.fontMono, fontSize: t.fontSize.xs }}>
-                                  {row.outputs.length > 0 ? row.outputs.join(', ') : '—'}
+                                  {row.influences.length > 0 ? row.influences.join(', ') : '—'}
                                 </td>
-                                <td style={tdStyle}>
-                                  <span style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, color: statusColor(d, row.status) }}>{STATUS_LABELS[row.status]}</span>
+                                <td style={{ ...tdStyle, color: d.textMuted, fontFamily: t.fontMono, fontSize: t.fontSize.xs }}>
+                                  {row.dependents.length > 0 ? row.dependents.join(', ') : '—'}
                                 </td>
                               </tr>
                             );
