@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Brush, ResponsiveContainer, ReferenceDot } from 'recharts';
+import { LineChart, Line, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Brush, ResponsiveContainer, ReferenceDot } from 'recharts';
 import t from '../tokens.js';
 import { useTheme } from '../ThemeContext.jsx';
 import { colorForId } from './seriesColor.js';
@@ -19,7 +19,7 @@ function stripBaselinePrefix(dataKey) {
 export default function ResultsChart({
   mode = 'overlay', // 'overlay' | 'small-multiple'
   data,
-  series,
+  series = [],
   height,
   xLabel,
   showTooltip = true,
@@ -30,6 +30,19 @@ export default function ResultsChart({
   brush = false,
   baselineSeries,
   referenceDots = [], // [{ time, value, color, label? }]
+  // Confidence bands (R33/Phase 2, Monte Carlo) — additive, alongside
+  // `series`, not a replacement: [{ key, label, color, outer: [lowKey,
+  // highKey], inner?: [lowKey, highKey], median?: medianKey }], where every
+  // *Key names a field already present in `data` rows (computePercentileBands
+  // in engine/monteCarlo.js already returns rows shaped exactly like that —
+  // {time, p5, p25, p50, p75, p95} — so no separate data-merging step is
+  // needed at the call site). `outer`/`inner` render as a filled Recharts
+  // "range area" (a dataKey that returns [low, high] rather than a single
+  // value — supported since Recharts 2.1, see Area.js's Array.isArray(value)
+  // branch), `median` as a solid Line. Only `outer`+`median` get a legend
+  // entry (`inner` is visually implied by the darker overlap, a second
+  // legend row for it would be redundant).
+  bands = [],
   exportFilename,
   emptyMessage = 'No data to display.',
   loading = false,
@@ -73,7 +86,7 @@ export default function ResultsChart({
     border: `1px dashed ${d.border}`, borderRadius: t.radius.md, color: d.textMuted, fontSize: t.fontSize.xs,
   };
 
-  const isEmpty = !loading && (!data || data.length === 0 || !series || series.length === 0);
+  const isEmpty = !loading && (!data || data.length === 0 || ((!series || series.length === 0) && bands.length === 0));
   const xKey = dateMode ? 'date' : 'time';
 
   return (
@@ -129,6 +142,34 @@ export default function ResultsChart({
                   formatter={legendFormatter}
                 />
               )}
+              {bands.flatMap(b => [
+                b.outer && (
+                  <Area
+                    key={`${b.key}-outer`} type="monotone"
+                    dataKey={row => [row[b.outer[0]], row[b.outer[1]]]}
+                    stroke="none" fill={b.color ?? d.accent} fillOpacity={0.15}
+                    isAnimationActive={false} connectNulls
+                    name={b.outerLabel ?? `${b.label} (5th–95th percentile)`}
+                  />
+                ),
+                b.inner && (
+                  <Area
+                    key={`${b.key}-inner`} type="monotone"
+                    dataKey={row => [row[b.inner[0]], row[b.inner[1]]]}
+                    stroke="none" fill={b.color ?? d.accent} fillOpacity={0.3}
+                    isAnimationActive={false} connectNulls
+                    legendType="none"
+                  />
+                ),
+                b.median && (
+                  <Line
+                    key={`${b.key}-median`} type="monotone" dataKey={b.median}
+                    name={b.medianLabel ?? `${b.label} (median)`}
+                    stroke={b.color ?? d.accent} strokeWidth={2} dot={false}
+                    isAnimationActive={false}
+                  />
+                ),
+              ].filter(Boolean))}
               {series.map(s => (
                 <Line
                   key={s.key} type="monotone" dataKey={s.key} name={s.label}

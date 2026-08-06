@@ -56,14 +56,22 @@ Results summary: ${summariseResults(results)}`;
 }
 
 export function buildSensitivityPrompt(model, results, sensitivityResults) {
-  const summary = sensitivityResults
-    ? `Parameter: ${sensitivityResults.parameterName}, range: ${sensitivityResults.min}–${sensitivityResults.max}`
-      + (sensitivityResults.parameterBName ? `, Parameter B: ${sensitivityResults.parameterBName}, range B: ${sensitivityResults.minB}–${sensitivityResults.maxB}` : '')
-      + `, output: ${sensitivityResults.outputName}`
-    : 'No sensitivity results available.';
+  const summary = !sensitivityResults
+    ? 'No sensitivity results available.'
+    : sensitivityResults.isMonteCarlo
+      ? `Monte Carlo (joint uncertainty) run: ${sensitivityResults.nRuns} samples over `
+        + sensitivityResults.paramSpecs.map(p => `${p.name} (${p.distribution.kind}${
+          p.distribution.kind === 'uniform' ? `, ${p.distribution.min}–${p.distribution.max}` : `, mean ${p.distribution.mean}, sd ${p.distribution.stddev}`
+        })`).join(', ')
+        + `, output: ${sensitivityResults.outputName}`
+      : `Parameter: ${sensitivityResults.parameterName}, range: ${sensitivityResults.min}–${sensitivityResults.max}`
+        + (sensitivityResults.parameterBName ? `, Parameter B: ${sensitivityResults.parameterBName}, range B: ${sensitivityResults.minB}–${sensitivityResults.maxB}` : '')
+        + `, output: ${sensitivityResults.outputName}`;
   return `${SYSTEM_BASE}
 
-Explain the sensitivity of this model to parameter variation. For each parameter varied, describe the direction and magnitude of its effect on the key output. Identify which parameter has the largest effect.
+Explain the sensitivity of this model to parameter variation. For each parameter varied, describe the direction and magnitude of its effect on the key output. Identify which parameter has the largest effect.${
+    sensitivityResults?.isMonteCarlo ? ' Since this is a Monte Carlo run, also comment on the width of the resulting uncertainty band (5th-95th percentile) — is the output tightly or loosely constrained by the sampled parameters?' : ''
+  }
 
 ${modelSummary(model)}
 Sensitivity: ${summary}`;

@@ -116,9 +116,15 @@ export default function AIInsightsPanel({ model, result, sensitivityResults = nu
             ) : (
               <div>
                 <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginBottom: t.space.sm }}>
-                  {`Parameter: ${sensitivityResults.parameterName} · Range: ${sensitivityResults.min}–${sensitivityResults.max}`}
-                  {sensitivityResults.parameterBName && ` · Parameter B: ${sensitivityResults.parameterBName} · Range B: ${sensitivityResults.minB}–${sensitivityResults.maxB}`}
-                  {` · Output: ${sensitivityResults.outputName}`}
+                  {sensitivityResults.isMonteCarlo ? (
+                    `Monte Carlo · ${sensitivityResults.nRuns} runs · ${sensitivityResults.paramSpecs.map(p => p.name).join(', ')} · Output: ${sensitivityResults.outputName}`
+                  ) : (
+                    <>
+                      {`Parameter: ${sensitivityResults.parameterName} · Range: ${sensitivityResults.min}–${sensitivityResults.max}`}
+                      {sensitivityResults.parameterBName && ` · Parameter B: ${sensitivityResults.parameterBName} · Range B: ${sensitivityResults.minB}–${sensitivityResults.maxB}`}
+                      {` · Output: ${sensitivityResults.outputName}`}
+                    </>
+                  )}
                 </p>
                 <button
                   onClick={() => generate('Sensitivity', buildSensitivityPrompt(model, result, sensitivityResults), 500)}
