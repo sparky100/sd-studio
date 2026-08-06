@@ -8,7 +8,7 @@ function formatNumber(v) {
   // negligibly small — e.g. 7e-149 — just rounds to "0" instead of falling
   // back to unreadable exponential notation for something that's zero in
   // any practical sense. Exponential is reserved for genuinely huge values.
-  return formatDisplayNumber(v, { exponentialAbove: 10000 });
+  return formatDisplayNumber(v, { exponentialAbove: 100000 });
 }
 
 export default function ResultsMetricCards({ result, model }) {
