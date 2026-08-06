@@ -3,7 +3,7 @@ import EquationEditor from '../shared/EquationEditor.jsx';
 import TableCurveEditor from './TableCurveEditor.jsx';
 
 import { getVariableNames } from './variableNames.js';
-import { planVariableDelete } from '../../engine/variableUsage.js';
+import { planVariableDelete, isNameTaken } from '../../engine/variableUsage.js';
 import { LIST_KEY, VARIABLE_TABS, updateVariableField } from './variableFieldUpdate.js';
 import ConfirmDeleteDialog from '../shared/ConfirmDeleteDialog.jsx';
 import { resolveNodesDelete } from '../visual-designer/VisualDesigner.jsx';
@@ -46,6 +46,66 @@ function itemSummary(item, key) {
   if (key === 'subscripts') return `${(item.elements || []).length} element(s)`;
   if (key === 'sectors') return item.color || '';
   return '';
+}
+
+// The card header's Name field — a plain, permanently-visible text input
+// (no click-to-reveal step, unlike TableTab's desktop NameCell), so it
+// mirrors TableTab's MobileCard name field instead: buffers into local
+// draft state while focused, commits only on blur/Enter, Escape reverts.
+// Previously this fired handleUpdate -> updateVariableField ->
+// renameVariableEverywhere on EVERY keystroke, with nothing buffering the
+// draft — which meant retyping a name (or trimming a default name like
+// "Auxiliary 2", or a duplicated node's "<name> copy" suffix) could pass
+// through an intermediate string that transiently collided with another
+// existing variable's name, silently corrupting the model (see
+// variableUsage.js's isNameTaken/renameVariableEverywhere for what that
+// collision does to rename-propagation from that point on).
+function CardNameField({ item, tabKey, model, onChange }) {
+  const { C: d } = useTheme();
+  const [draft, setDraft] = useState(item.name);
+  const [focused, setFocused] = useState(false);
+  const [error, setError] = useState(null);
+
+  function commit() {
+    setFocused(false);
+    const trimmed = draft.trim();
+    if (trimmed === '') {
+      setError("Name can't be empty.");
+      setDraft(item.name);
+      return;
+    }
+    if (trimmed !== item.name && isNameTaken(model, trimmed, item.id)) {
+      setError(`"${trimmed}" is already used by another variable.`);
+      setDraft(item.name);
+      return;
+    }
+    setError(null);
+    if (trimmed !== item.name) onChange(updateVariableField(model, tabKey, item.id, { name: trimmed }));
+  }
+
+  function cancel() {
+    setError(null);
+    setDraft(item.name);
+    setFocused(false);
+  }
+
+  return React.createElement('span', { style: { flex: 1, minWidth: 130, position: 'relative' } },
+    React.createElement('input', {
+      type: 'text', value: focused ? draft : item.name, placeholder: 'Name', 'aria-label': 'Name',
+      'aria-invalid': error ? true : undefined,
+      onFocus: () => { setDraft(item.name); setFocused(true); setError(null); },
+      onChange: e => setDraft(e.target.value),
+      onBlur: commit,
+      onKeyDown: e => {
+        if (e.key === 'Enter') { e.preventDefault(); commit(); }
+        else if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+      },
+      style: { width: '100%', boxSizing: 'border-box', background: 'transparent', border: `1px solid ${error ? d.danger : d.border}`, borderRadius: 4, color: d.text, fontSize: '12px', padding: '5px 8px', outline: 'none' },
+    }),
+    error && React.createElement('div', {
+      style: { position: 'absolute', marginTop: 2, fontSize: t.fontSize.xs, color: d.danger, background: d.surface, padding: '2px 6px', borderRadius: t.radius.sm, boxShadow: t.shadow.sm, whiteSpace: 'nowrap', zIndex: t.zIndex.dropdown },
+    }, error),
+  );
 }
 
 export default function FormsEditor({ model, onChange, focusTableFunctionId, onClearFocus }) {
@@ -276,11 +336,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
             React.createElement('span', {
               style: { fontSize: '10px', fontWeight: 600, color, background: `${color}18`, border: `1px solid ${color}44`, borderRadius: 3, padding: '2px 7px', letterSpacing: '0.05em', textTransform: 'uppercase' },
             }, NODE_LABELS[TAB_KIND[activeTab]]?.badge || activeTab.slice(0, -1).toUpperCase()),
-            React.createElement('input', {
-              type: 'text', value: v.name || '', placeholder: 'Name',
-              onChange: e => handleUpdate(activeTab, v.id, { name: e.target.value }),
-              style: { flex: 1, minWidth: 130, background: 'transparent', border: `1px solid ${d.border}`, borderRadius: 4, color: d.text, fontSize: '12px', padding: '5px 8px', outline: 'none' },
-            }),
+            React.createElement(CardNameField, { key: 'name', item: v, tabKey: activeTab, model, onChange }),
             !isExpanded && summary && React.createElement('span', { style: { fontSize: '10px', color: d.textMuted, background: `${color}18`, borderRadius: 3, padding: '2px 6px', fontFamily: t.fontMono } }, summary),
             React.createElement('button', {
               onClick: () => handleDelete(activeTab, v.id),

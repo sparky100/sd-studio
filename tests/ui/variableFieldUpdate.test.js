@@ -47,4 +47,10 @@ describe('updateVariableField', () => {
     expect(updated.stocks).toBe(model.stocks);
     expect(updated.flows).toBe(model.flows);
   });
+
+  test('a colliding name patch is refused end-to-end, model unchanged', () => {
+    const model = baseModel();
+    const updated = updateVariableField(model, 'auxiliaries', 'a1', { name: 'k' }); // c1 already has this name
+    expect(updated).toBe(model);
+  });
 });

@@ -5,7 +5,7 @@ import { parseEquation, getReferencedVariables } from '../../engine/equations.js
 import { buildVariableIndex } from '../shared/equationCausalLinks.js';
 import { backingStatus, STATUS_LABELS } from '../visual-designer/panels/EvidenceCoveragePanel.jsx';
 import { updateVariableField } from './variableFieldUpdate.js';
-import { planVariableDelete } from '../../engine/variableUsage.js';
+import { planVariableDelete, isNameTaken } from '../../engine/variableUsage.js';
 import ConfirmDeleteDialog from '../shared/ConfirmDeleteDialog.jsx';
 import { createVariable, VARIABLE_LIST_KEY } from '../shared/variableFactory.js';
 import { resolveNodesDelete } from '../visual-designer/VisualDesigner.jsx';
@@ -347,30 +347,38 @@ function FormulaCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit,
 //   F2       (from a focused cell) start editing
 // An empty name is rejected (updateVariableField's rename path silently
 // no-ops on one) — reverts to the last committed name with an inline error,
-// same guard MobileCard's commitName already uses.
+// same guard MobileCard's commitName already uses. A name that collides
+// with another existing variable is rejected the same way — see
+// variableUsage.js's isNameTaken/renameVariableEverywhere for why a
+// colliding rename must never be written through silently.
 function NameCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit }) {
   const { C: d } = useTheme();
   const [draft, setDraft] = useState(row.name);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState(null);
   const inputRef = useRef(null);
 
   useEffect(() => {
-    if (isEditing) { setDraft(row.name); setError(false); }
+    if (isEditing) { setDraft(row.name); setError(null); }
   }, [isEditing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function commit() {
     if (draft.trim() === '') {
-      setError(true);
+      setError(`Name can't be empty — reverted to "${row.name}".`);
       setDraft(row.name);
       return;
     }
-    setError(false);
+    if (draft !== row.name && isNameTaken(model, draft, row.id)) {
+      setError(`"${draft}" is already used by another variable — reverted to "${row.name}".`);
+      setDraft(row.name);
+      return;
+    }
+    setError(null);
     if (draft !== row.name) onChange(updateVariableField(model, row.key, row.id, { name: draft }));
     onStopEdit();
   }
 
   function cancel() {
-    setError(false);
+    setError(null);
     setDraft(row.name);
     onStopEdit();
   }
@@ -392,7 +400,7 @@ function NameCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit }) 
   return (
     <span style={{ flex: 1, minWidth: 0 }}>
       <input
-        ref={inputRef} type="text" autoFocus value={draft} aria-label="Name" aria-invalid={error || undefined}
+        ref={inputRef} type="text" autoFocus value={draft} aria-label="Name" aria-invalid={error ? true : undefined}
         onChange={e => setDraft(e.target.value)}
         onBlur={commit}
         onKeyDown={e => {
@@ -403,7 +411,7 @@ function NameCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit }) 
       />
       {error && (
         <div style={{ position: 'absolute', marginTop: 2, fontSize: t.fontSize.xs, color: d.danger, background: d.surface, padding: '2px 6px', borderRadius: t.radius.sm, boxShadow: t.shadow.sm, whiteSpace: 'nowrap', zIndex: t.zIndex.dropdown }}>
-          {`Name can't be empty — reverted to "${row.name}".`}
+          {error}
         </div>
       )}
     </span>
@@ -419,7 +427,7 @@ function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEd
   const isEditing = editingId === row.id;
   const [draftName, setDraftName] = useState(row.name);
   const [nameFocused, setNameFocused] = useState(false);
-  const [nameError, setNameError] = useState(false);
+  const [nameError, setNameError] = useState(null);
 
   function updateField(patch) {
     onChange(updateVariableField(model, row.key, row.id, patch));
@@ -431,11 +439,19 @@ function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEd
       // updateVariableField routes a name patch through renameVariableEverywhere,
       // which silently no-ops on an empty name — without this check the field
       // just reverts to row.name with zero indication anything was rejected.
-      setNameError(true);
+      setNameError(`Name can't be empty — reverted to "${row.name}".`);
       setDraftName(row.name);
       return;
     }
-    setNameError(false);
+    if (draftName !== row.name && isNameTaken(model, draftName, row.id)) {
+      // Same no-op-on-collision guard — see variableUsage.js's isNameTaken/
+      // renameVariableEverywhere for why this must be rejected up front
+      // rather than silently written through.
+      setNameError(`"${draftName}" is already used by another variable — reverted to "${row.name}".`);
+      setDraftName(row.name);
+      return;
+    }
+    setNameError(null);
     if (draftName !== row.name) updateField({ name: draftName });
   }
 
@@ -476,8 +492,8 @@ function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEd
         <MobileField label="Name">
           <input
             type="text" value={nameFocused ? draftName : row.name} aria-label="Name"
-            aria-invalid={nameError || undefined}
-            onFocus={() => { setDraftName(row.name); setNameFocused(true); setNameError(false); }}
+            aria-invalid={nameError ? true : undefined}
+            onFocus={() => { setDraftName(row.name); setNameFocused(true); setNameError(null); }}
             onChange={e => setDraftName(e.target.value)}
             onBlur={commitName}
             onKeyDown={e => { if (e.key === 'Enter') commitName(); }}
@@ -485,7 +501,7 @@ function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEd
           />
           {nameError && (
             <div style={{ fontSize: t.fontSize.xs, color: d.danger, marginTop: 4 }}>
-              {`Name can't be empty — reverted to "${row.name}".`}
+              {nameError}
             </div>
           )}
         </MobileField>

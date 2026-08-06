@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { findVariableReferences, classifyVariableReferences, cascadeSummary, planVariableDelete, renameVariableEverywhere } from '../../src/engine/variableUsage.js';
+import { findVariableReferences, classifyVariableReferences, cascadeSummary, planVariableDelete, renameVariableEverywhere, isNameTaken } from '../../src/engine/variableUsage.js';
 
 function baseModel() {
   return {
@@ -252,5 +252,67 @@ describe('renameVariableEverywhere', () => {
   test('an empty new name is a no-op', () => {
     const model = baseModel();
     expect(renameVariableEverywhere(model, 'a1', '')).toBe(model);
+  });
+
+  test('a rename that collides with a different existing variable is refused, not written', () => {
+    // Before this guard existed: this silently wrote two variables both
+    // named 'base_budget' (a1 and c1) with zero warning, then permanently
+    // froze rename-propagation for whichever of the two got renamed again
+    // next, because the "old name ambiguous" guard trips on that NEXT
+    // rename. Refusing the collision up front is what actually closes that
+    // hole — see the regression test below for the freeze this prevents.
+    const model = baseModel();
+    const updated = renameVariableEverywhere(model, 'a1', 'base_budget'); // c1 already has this name
+    expect(updated).toBe(model); // refused — no-op, same convention as empty/identical name
+    expect(model.auxiliaries.find(a => a.id === 'a1').name).toBe('disposal_rate'); // unchanged
+    expect(model.constants.find(c => c.id === 'c1').name).toBe('base_budget'); // unchanged
+  });
+
+  test('the collision guard is case-sensitive, matching how equations resolve identifiers elsewhere', () => {
+    const model = baseModel();
+    const updated = renameVariableEverywhere(model, 'a1', 'Base_Budget'); // differs only in case from c1's 'base_budget'
+    expect(updated).not.toBe(model); // NOT a collision — allowed through
+    expect(updated.auxiliaries.find(a => a.id === 'a1').name).toBe('Base_Budget');
+  });
+
+  test('regression: once a name collision exists, propagation freezes for the colliding variable', () => {
+    // Simulates the corruption a permitted collision would have caused
+    // before the guard above existed, to document exactly why the guard
+    // must PREVENT the collision rather than try to make the ambiguous-name
+    // check any smarter: f1's equation genuinely references a1
+    // ('disposal_rate'), but once c1 also carries that name, a1 is renamed
+    // successfully (its own record updates) while propagation into f1's
+    // equation is silently withheld — the equation is stuck on the stale
+    // name until an unrelated later edit turns it into an error.
+    const model = baseModel();
+    const corrupted = { ...model, constants: model.constants.map(c => c.id === 'c1' ? { ...c, name: 'disposal_rate' } : c) };
+    const updated = renameVariableEverywhere(corrupted, 'a1', 'disposal_pct');
+    expect(updated.auxiliaries.find(a => a.id === 'a1').name).toBe('disposal_pct'); // a1's own record renamed
+    expect(updated.flows.find(f => f.id === 'f1').equation).toBe('disposal_rate * deferred_backlog'); // NOT rewritten — frozen
+  });
+});
+
+describe('isNameTaken', () => {
+  test('true when another variable already has this name', () => {
+    expect(isNameTaken(baseModel(), 'base_budget', 'a1')).toBe(true); // c1 has this name
+  });
+
+  test('false when checking a variable against its own current name (excluded)', () => {
+    expect(isNameTaken(baseModel(), 'disposal_rate', 'a1')).toBe(false); // a1 IS 'disposal_rate'
+  });
+
+  test('false for a genuinely free name', () => {
+    expect(isNameTaken(baseModel(), 'totally_unused_name', 'a1')).toBe(false);
+  });
+
+  test('is case-sensitive', () => {
+    expect(isNameTaken(baseModel(), 'Base_Budget', 'a1')).toBe(false); // c1 is 'base_budget', different case
+  });
+
+  test('checks across every variable kind, not just one', () => {
+    const model = baseModel();
+    expect(isNameTaken(model, 'deferred_backlog', 'a1')).toBe(true); // s1, a stock
+    expect(isNameTaken(model, 'disposal', 'a1')).toBe(true); // f1, a flow
+    expect(isNameTaken(model, 'price_curve', 'a1')).toBe(true); // tf1, a table function
   });
 });

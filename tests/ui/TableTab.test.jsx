@@ -443,6 +443,18 @@ describe('TableTab', () => {
       expect(screen.getByLabelText('Name').value).toBe('reservoir');
     });
 
+    test('a colliding name is rejected — reverts to the last committed name with an inline error, no commit', () => {
+      const onChange = vi.fn();
+      render(<TableTab model={baseModel()} onChange={onChange} />);
+      fireEvent.click(within(rowFor('reservoir')).getByText('reservoir'));
+      const input = screen.getByLabelText('Name');
+      fireEvent.change(input, { target: { value: 'rate' } }); // collides with the existing auxiliary 'rate'
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(onChange).not.toHaveBeenCalled();
+      expect(screen.getByText(/already used by another variable/)).toBeTruthy();
+      expect(screen.getByLabelText('Name').value).toBe('reservoir');
+    });
+
     test('F2 on a focused (not-yet-editing) Name cell starts editing, same convention as the Formula cell', () => {
       render(<TableTab model={baseModel()} onChange={() => {}} />);
       const nameSpan = within(rowFor('reservoir')).getByText('reservoir');
@@ -682,6 +694,19 @@ describe('TableTab', () => {
       expect(onChange).not.toHaveBeenCalled();
       expect(nameInput.value).toBe('rate'); // reverted
       expect(screen.getByText(/Name can't be empty/)).toBeTruthy();
+    });
+
+    test('committing a name that collides with another existing variable reverts it and shows an inline error', () => {
+      const onChange = vi.fn();
+      render(<TableTab model={baseModel()} onChange={onChange} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Expand rate' }));
+      const nameInput = screen.getByLabelText(/Name/);
+      fireEvent.focus(nameInput);
+      fireEvent.change(nameInput, { target: { value: 'kappa' } }); // collides with the existing constant 'kappa'
+      fireEvent.blur(nameInput);
+      expect(onChange).not.toHaveBeenCalled();
+      expect(nameInput.value).toBe('rate'); // reverted
+      expect(screen.getByText(/already used by another variable/)).toBeTruthy();
     });
 
     test('group headers collapse and expand the card list', () => {
