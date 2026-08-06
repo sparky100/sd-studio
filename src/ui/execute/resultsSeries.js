@@ -4,6 +4,7 @@
 // ResultsPerVariableGrid) that render per-series lines.
 
 import { buildRow } from './chartRow.js';
+import { getSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
 
 export function findVar(id, model) {
   const all = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || [])];
@@ -18,14 +19,19 @@ export function lineStyle(id, model) {
 
 export function expandSeries(result, model) {
   if (!result) return [];
-  const ranges = Object.fromEntries((model.subscriptRanges || []).map(r => [r.id, r]));
+  const rangeById = Object.fromEntries((model.subscriptRanges || []).map(r => [r.id, r]));
   const series = [];
   for (const id of Object.keys(result.timeSeries)) {
     const v = findVar(id, model);
     const unit = v?.units ?? v?.outputUnits;
-    if (v?.subscript && ranges[v.subscript]) {
-      for (const element of ranges[v.subscript].elements) {
-        series.push({ key: `${id}::${element}`, id, element, label: `${v.name}[${element}]`, unit });
+    const subs = getSubscripts(v);
+    if (subs.length > 0) {
+      // `element` stays the raw '|'-joined composite key (used to index
+      // result.timeSeries[id][i][element] in buildChartData below, exactly
+      // how integrator.js stores it) — only the display `label` reformats
+      // it as comma-separated, one value per dimension.
+      for (const element of elementsOfSubscripts(subs, rangeById)) {
+        series.push({ key: `${id}::${element}`, id, element, label: `${v.name}[${element.split('|').join(', ')}]`, unit });
       }
     } else {
       series.push({ key: id, id, element: null, label: v?.name || id, unit });
