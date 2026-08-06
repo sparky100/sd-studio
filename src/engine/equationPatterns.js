@@ -3,6 +3,7 @@
 // See docs/decisions/ADR-019-equation-templates.md (to be written).
 
 import { BARE_IDENT_RE } from './equations.js';
+import { getSubscripts, hasSubscripts, subscriptsEqualOrdered } from './subscriptUtils.js';
 
 export const EQUATION_PATTERNS = [
   {
@@ -151,34 +152,35 @@ function quoteName(name) {
   return BARE_IDENT_RE.test(name) ? name : `"${name}"`;
 }
 
-function subscriptRangeOf(model, id) {
+function subscriptRangesOf(model, id) {
   const v = getVariableById(model, id);
-  if (!v?.subscript) return null;
-  const range = (model.subscriptRanges || []).find(r => r.id === v.subscript);
-  return range || null;
+  const ids = getSubscripts(v);
+  return ids.map(rangeId => (model.subscriptRanges || []).find(r => r.id === rangeId)).filter(Boolean);
 }
 
 function hasSubscriptRange(v) {
-  return !!v?.subscript;
+  return hasSubscripts(v);
 }
 
 // Returns the valid reference text for `targetName` when used inside an
 // equation owned by `ownerId`. For most cases this is the (possibly quoted)
 // bare name. A bare reference to a subscripted target is only valid when the
-// owner is subscripted on the SAME range (per ADR-004: a bare reference to a
-// same-range subscripted variable resolves per-element; anything else needs
-// Var[Element]) — so this indexes whenever the target is subscripted and
-// EITHER the owner isn't subscripted at all OR is subscripted on a different
-// range. Using a placeholder element name; the user can pick the real
-// element if needed, the placeholder is intentionally obvious.
+// owner is subscripted on EXACTLY the same dimensions, in the same declared
+// order (the locked "strict, no auto-broadcast" semantics — see
+// subscriptUtils.js) — so this indexes whenever the target is subscripted
+// and that doesn't hold. One placeholder element per dimension, e.g.
+// `[Element1, Element2]` for a 2-dimensional target; the user can pick the
+// real element(s) if needed, the placeholders are intentionally obvious.
 export function formatReferenceForEquation(model, ownerId, targetName) {
   const owner = getVariableById(model, ownerId);
   const allVariables = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
   const target = allVariables.find(v => v.name === targetName);
   if (!owner || !target) return quoteName(targetName);
-  if (hasSubscriptRange(target) && (!hasSubscriptRange(owner) || owner.subscript !== target.subscript)) {
-    const range = subscriptRangeOf(model, target.id);
-    const placeholder = range?.elements?.[0] ?? 'Element';
+  if (hasSubscriptRange(target) && !subscriptsEqualOrdered(getSubscripts(owner), getSubscripts(target))) {
+    const ranges = subscriptRangesOf(model, target.id);
+    const placeholder = ranges.length > 0
+      ? ranges.map((r, i) => r?.elements?.[0] ?? `Element${ranges.length > 1 ? i + 1 : ''}`).join(', ')
+      : 'Element';
     return `${quoteName(targetName)}[${placeholder}]`;
   }
   return quoteName(targetName);
@@ -211,7 +213,7 @@ function scoreCandidateForOwner(model, ownerId, candidate, slot) {
   if (['rate', 'adjustment_time', 'capacity', 'height', 'start_time', 'width'].includes(slot.key) && candidate.type === 'constant') score += 5;
 
   // Prefer same subscript range when owner is subscripted.
-  if (hasSubscriptRange(owner) && hasSubscriptRange(candidate) && owner.subscript === candidate.subscript) score += 10;
+  if (hasSubscriptRange(owner) && hasSubscriptRange(candidate) && subscriptsEqualOrdered(getSubscripts(owner), getSubscripts(candidate))) score += 10;
 
   return score;
 }

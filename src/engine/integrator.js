@@ -2,20 +2,29 @@
 // Evaluates auxiliaries in topological dependency order, then flows, then stocks.
 // Returns a complete ResultObject.
 //
-// Subscripted (array) variables — see docs/decisions/ADR-004-subscripts.md.
-// A subscripted stock/flow/auxiliary/constant is evaluated once per element of
-// its subscript range, using the SAME equation text for every element
-// ("apply-to-all"). Within that per-element evaluation, a bare (unbracketed)
-// reference to another variable of the SAME range resolves to that variable's
-// value at the current element; Var[Element] always resolves to one specific
-// element regardless of context. Dependency tracking (topologicalSort) stays
-// at the whole-variable level, not per-element — deliberately out of scope
-// for this MVP (see ADR-004).
+// Subscripted (array) variables — see docs/decisions/ADR-004-subscripts.md and
+// Phase 3 of the engine-expansion plan (multi-dimensional subscripts).
+// A subscripted stock/flow/auxiliary/constant is evaluated once per composite
+// element of its subscript dimensions (a single element name for a
+// 1-dimensional variable, e.g. "East"; a '|'-joined composite key for 2+
+// dimensions, e.g. "East|Widget" — see subscriptUtils.js), using the SAME
+// equation text for every element ("apply-to-all"), UNLESS an except-clause
+// (`exceptEquations`) overrides that one specific element with its own
+// equation text. Within that per-element evaluation, a bare (unbracketed)
+// reference to another variable subscripted on EXACTLY the same dimensions,
+// in the same declared order, resolves to that variable's value at the
+// current composite element; Var[ElementA, ElementB, ...] always resolves to
+// one specific element regardless of context. Dependency tracking
+// (topologicalSort) stays at the whole-variable level, not per-element —
+// deliberately out of scope (see ADR-004) — but DOES union a variable's
+// default equation with every except-clause equation, since either can
+// introduce a real dependency edge.
 
 import { evaluateEquation, getComputeDependencies, parseEquation, getDelayTimeConstants } from './equations.js';
 import { createDelay } from './delays.js';
 import { interpolateTable } from './tableInterpolation.js';
 import { wholeDayCountForTime } from './calendarTime.js';
+import { getSubscripts, hasSubscripts, subscriptsEqualOrdered, elementsOfSubscripts } from './subscriptUtils.js';
 
 // ── Topological sort of auxiliaries, flows, and table functions ─────────────
 // These three are the "computed fresh every step" variables — unlike
@@ -58,10 +67,10 @@ export function topologicalSort(auxiliaries, flows, constants, stocks = [], tabl
   const deps = {}; // id → Set of ids it depends on
   for (const id of computeIds) deps[id] = new Set();
 
-  for (const v of [...auxiliaries, ...flows]) {
-    if (!v.equation) continue;
-    const result = parseEquation(v.equation, allNames);
-    if (!result.ok) continue;
+  function unionRefsFrom(eqnText, v) {
+    if (!eqnText) return;
+    const result = parseEquation(eqnText, allNames);
+    if (!result.ok) return;
     const refs = getComputeDependencies(result.ast);
     for (const ref of refs) {
       if (ref === 'TIME' || ref === 'DATE') continue;
@@ -70,6 +79,15 @@ export function topologicalSort(auxiliaries, flows, constants, stocks = [], tabl
         deps[v.id].add(refId);
       }
     }
+  }
+
+  for (const v of [...auxiliaries, ...flows]) {
+    unionRefsFrom(v.equation, v);
+    // Except-clause (per-element override) equations can introduce a
+    // dependency the default equation doesn't have — a cycle that only
+    // exists through an override must still be caught here, not just at
+    // per-element eval time.
+    for (const eqnText of Object.values(v.exceptEquations || {})) unionRefsFrom(eqnText, v);
   }
   for (const tf of tableFunctions) {
     if (tf.inputVariableId && computeIds.has(tf.inputVariableId)) {
@@ -133,20 +151,21 @@ export function runModel(model, config) {
   const rangeById = {};
   for (const r of subscriptRanges) rangeById[r.id] = r;
 
-  const nameToSubscript = {};
+  const nameToSubscripts = {}; // name → rangeId[] (see subscriptUtils.js)
   for (const v of [...stocks, ...flows, ...auxiliaries, ...constants]) {
-    if (v.subscript) {
-      if (!rangeById[v.subscript]) throw new Error(`Variable '${v.name}': references unknown subscript range '${v.subscript}'.`);
-      nameToSubscript[v.name] = v.subscript;
+    const subs = getSubscripts(v);
+    for (const rangeId of subs) {
+      if (!rangeById[rangeId]) throw new Error(`Variable '${v.name}': references unknown subscript range '${rangeId}'.`);
     }
+    if (subs.length > 0) nameToSubscripts[v.name] = subs;
   }
-  const elementsOf = (rangeId) => rangeById[rangeId].elements;
+  const elementsOf = (subscriptIds) => elementsOfSubscripts(subscriptIds, rangeById);
 
   // ── Build name→value map for constants (scalar vs. subscripted) ──────────────
   const constValues = {};      // name → number
-  const constArrayValues = {}; // name → { element: number }
+  const constArrayValues = {}; // name → { compositeElement: number }
   for (const c of constants) {
-    if (c.subscript) constArrayValues[c.name] = { ...(c.value || {}) };
+    if (hasSubscripts(c)) constArrayValues[c.name] = { ...(c.value || {}) };
     else constValues[c.name] = Number(c.value ?? 0);
   }
 
@@ -167,17 +186,37 @@ export function runModel(model, config) {
     return r.ast;
   }
 
+  // { default: ast, exceptions?: { [compositeElement]: ast } } — except-
+  // clauses (per-element equation overrides) are parsed once here, same as
+  // every other equation, not re-parsed per step/element.
+  function parseWithExceptions(eq, exceptEquations, varName) {
+    const parsed = { default: parseOrThrow(eq, varName) };
+    if (exceptEquations && Object.keys(exceptEquations).length > 0) {
+      parsed.exceptions = {};
+      for (const [key, eqnText] of Object.entries(exceptEquations)) {
+        parsed.exceptions[key] = parseOrThrow(eqnText, `${varName}[${key}]`);
+      }
+    }
+    return parsed;
+  }
+
   const stockASTs = {};
   for (const s of stocks) {
-    stockASTs[s.id] = { initial: parseOrThrow(s.initialEquation || '0', s.name) };
+    stockASTs[s.id] = { initial: parseWithExceptions(s.initialEquation || '0', s.exceptEquations, s.name) };
   }
   const flowASTs = {};
   for (const f of flows) {
-    flowASTs[f.id] = parseOrThrow(f.equation || '0', f.name);
+    flowASTs[f.id] = parseWithExceptions(f.equation || '0', f.exceptEquations, f.name);
   }
   const auxASTs = {};
   for (const a of auxiliaries) {
-    auxASTs[a.id] = parseOrThrow(a.equation || '0', a.name);
+    auxASTs[a.id] = parseWithExceptions(a.equation || '0', a.exceptEquations, a.name);
+  }
+
+  // Selects the AST for one composite element: its own override if one
+  // exists, otherwise the variable's default (apply-to-all) equation.
+  function astForElement(parsed, element) {
+    return parsed.exceptions?.[element] ?? parsed.default;
   }
 
   // Table function lookup (id-keyed for existing usage, name-keyed for LOOKUP)
@@ -257,18 +296,23 @@ export function runModel(model, config) {
       if (dateVal != null) scope.DATE = dateVal;
     }
     for (const s of stocks) {
-      if (!s.subscript) scope[s.name] = stockVals[s.id] ?? 0;
+      if (!hasSubscripts(s)) scope[s.name] = stockVals[s.id] ?? 0;
     }
     return scope;
   }
 
-  // Per-element scope for evaluating one element of a subscripted variable in
-  // `rangeId`: same-range array variables (from arraysSnapshot) are rebound
-  // bare to their value at `element`; everything else is unchanged.
-  function buildElementScope(baseScope, arraysSnapshot, rangeId, element) {
+  // Per-element scope for evaluating one composite element of a variable
+  // subscripted on `ownerSubscripts` (its own rangeId[], in declared order):
+  // every OTHER array variable subscripted on EXACTLY those same dimensions,
+  // in the same order, is rebound bare to its value at `element` — the
+  // locked "strict, no auto-broadcast" semantics (see subscriptUtils.js's
+  // subscriptsEqualOrdered doc comment for why this is order-sensitive, not
+  // a set comparison). Everything else is unchanged.
+  function buildElementScope(baseScope, arraysSnapshot, ownerSubscripts, element) {
     const scope = { ...baseScope };
     for (const [name, arr] of Object.entries(arraysSnapshot)) {
-      if (nameToSubscript[name] === rangeId) scope[name] = arr[element] ?? 0;
+      const subs = nameToSubscripts[name];
+      if (subs && subscriptsEqualOrdered(subs, ownerSubscripts)) scope[name] = arr[element] ?? 0;
     }
     return scope;
   }
@@ -284,14 +328,16 @@ export function runModel(model, config) {
     const initialArrays = { ...constArrayValues };
     initialScope.__arrays = initialArrays;
     for (const s of stocks) {
-      if (!s.subscript) {
-        const v = evaluateEquation(stockASTs[s.id].initial, initialScope, null);
+      const sSubs = getSubscripts(s);
+      if (sSubs.length === 0) {
+        const v = evaluateEquation(stockASTs[s.id].initial.default, initialScope, null);
         stockValues[s.id] = typeof v === 'number' ? v : 0;
       } else {
         const out = {};
-        for (const element of elementsOf(s.subscript)) {
-          const elementScope = buildElementScope(initialScope, initialArrays, s.subscript, element);
-          const v = evaluateEquation(stockASTs[s.id].initial, elementScope, null);
+        for (const element of elementsOf(sSubs)) {
+          const elementScope = buildElementScope(initialScope, initialArrays, sSubs, element);
+          const ast = astForElement(stockASTs[s.id].initial, element);
+          const v = evaluateEquation(ast, elementScope, null);
           out[element] = typeof v === 'number' ? v : 0;
         }
         stockValues[s.id] = out;
@@ -338,7 +384,7 @@ export function runModel(model, config) {
   function evaluateAuxsAndFlows(stockVals, t) {
     const scope = buildScope(stockVals, t);
     const arraysSnapshot = { ...constArrayValues };
-    for (const s of stocks) if (s.subscript) arraysSnapshot[s.name] = stockVals[s.id] || {};
+    for (const s of stocks) if (hasSubscripts(s)) arraysSnapshot[s.name] = stockVals[s.id] || {};
     scope.__arrays = arraysSnapshot;
     let delayIdx = 0;
     let initialIdx = 0;
@@ -347,7 +393,7 @@ export function runModel(model, config) {
     for (const id of computeOrder) {
       const entry = computeById[id];
       if (!entry) continue;
-      const { kind, ref, ast } = entry;
+      const { kind, ref, ast } = entry; // ast: { default, exceptions? } — see parseWithExceptions
 
       if (kind === 'tableFunction') {
         // Table functions (scalar-only in this MVP — see ADR-004): no
@@ -360,8 +406,9 @@ export function runModel(model, config) {
 
       // aux or flow — same evaluation shape either way; flows additionally
       // record their value into flowValues (computeNetRates needs it).
-      if (!ref.subscript) {
-        const result = evaluateEquation(ast, scope, rng);
+      const refSubs = getSubscripts(ref);
+      if (refSubs.length === 0) {
+        const result = evaluateEquation(ast.default, scope, rng);
         let value;
         if (result && typeof result === 'object' && result.__delayRef) {
           const key = `${kind}_${id}_${delayIdx++}`;
@@ -376,9 +423,10 @@ export function runModel(model, config) {
         if (kind === 'flow') flowValues[id] = value;
       } else {
         const values = {};
-        for (const element of elementsOf(ref.subscript)) {
-          const elementScope = buildElementScope(scope, arraysSnapshot, ref.subscript, element);
-          const result = evaluateEquation(ast, elementScope, rng);
+        for (const element of elementsOf(refSubs)) {
+          const elementScope = buildElementScope(scope, arraysSnapshot, refSubs, element);
+          const elementAst = astForElement(ast, element);
+          const result = evaluateEquation(elementAst, elementScope, rng);
           if (result && typeof result === 'object' && result.__delayRef) {
             const key = `${kind}_${id}_${element}_${delayIdx++}`;
             values[element] = getOrCreateDelay(key, result.fnName, result.args[0] ?? 0, result.args[1] ?? 1);
@@ -401,23 +449,25 @@ export function runModel(model, config) {
   function computeNetRates(flowValues) {
     const rates = {};
     for (const s of stocks) {
-      if (!s.subscript) { rates[s.id] = 0; continue; }
+      const sSubs = getSubscripts(s);
+      if (sSubs.length === 0) { rates[s.id] = 0; continue; }
       const zero = {};
-      for (const e of elementsOf(s.subscript)) zero[e] = 0;
+      for (const e of elementsOf(sSubs)) zero[e] = 0;
       rates[s.id] = zero;
     }
     for (const f of flows) {
-      if (!f.subscript) {
+      const fSubs = getSubscripts(f);
+      if (fSubs.length === 0) {
         const fv = flowValues[f.id] ?? 0;
         if (f.destStockId && typeof rates[f.destStockId] === 'number') rates[f.destStockId] += fv;
         if (f.sourceStockId && typeof rates[f.sourceStockId] === 'number') rates[f.sourceStockId] -= fv;
       } else {
         const fv = flowValues[f.id] || {};
         if (f.destStockId && rates[f.destStockId] && typeof rates[f.destStockId] === 'object') {
-          for (const e of elementsOf(f.subscript)) rates[f.destStockId][e] += (fv[e] ?? 0);
+          for (const e of elementsOf(fSubs)) rates[f.destStockId][e] += (fv[e] ?? 0);
         }
         if (f.sourceStockId && rates[f.sourceStockId] && typeof rates[f.sourceStockId] === 'object') {
-          for (const e of elementsOf(f.subscript)) rates[f.sourceStockId][e] -= (fv[e] ?? 0);
+          for (const e of elementsOf(fSubs)) rates[f.sourceStockId][e] -= (fv[e] ?? 0);
         }
       }
     }
@@ -445,7 +495,8 @@ export function runModel(model, config) {
   function applyClamps(vals) {
     for (const s of stocks) {
       if (!s.nonNegative) continue;
-      if (!s.subscript) {
+      const sSubs = getSubscripts(s);
+      if (sSubs.length === 0) {
         if (vals[s.id] < 0) {
           vals[s.id] = 0;
           if (!warnings.includes(`Stock '${s.name}' clamped at zero`)) {
@@ -453,7 +504,7 @@ export function runModel(model, config) {
           }
         }
       } else {
-        for (const e of elementsOf(s.subscript)) {
+        for (const e of elementsOf(sSubs)) {
           if (vals[s.id][e] < 0) {
             vals[s.id][e] = 0;
             const msg = `Stock '${s.name}[${e}]' clamped at zero`;
@@ -472,9 +523,10 @@ export function runModel(model, config) {
       const entry = outputLookup[id];
       if (!entry) { timeSeries[id].push(0); continue; }
       const { kind, ref } = entry;
-      if (kind === 'stock') { timeSeries[id].push(ref.subscript ? { ...stockVals[ref.id] } : (stockVals[ref.id] ?? 0)); continue; }
-      if (kind === 'flow') { timeSeries[id].push(ref.subscript ? { ...(flowVals[ref.id] || {}) } : (flowVals[ref.id] ?? 0)); continue; }
-      timeSeries[id].push(ref.subscript ? { ...(arraysSnapshot[ref.name] || {}) } : (auxScope[ref.name] ?? 0));
+      const refHasSubs = hasSubscripts(ref);
+      if (kind === 'stock') { timeSeries[id].push(refHasSubs ? { ...stockVals[ref.id] } : (stockVals[ref.id] ?? 0)); continue; }
+      if (kind === 'flow') { timeSeries[id].push(refHasSubs ? { ...(flowVals[ref.id] || {}) } : (flowVals[ref.id] ?? 0)); continue; }
+      timeSeries[id].push(refHasSubs ? { ...(arraysSnapshot[ref.name] || {}) } : (auxScope[ref.name] ?? 0));
     }
   }
 
@@ -508,25 +560,25 @@ export function runModel(model, config) {
 
       // k2
       const sv2 = {};
-      for (const s of stocks) sv2[s.id] = advance(stockValues[s.id], r1[s.id], dt / 2, !!s.subscript);
+      for (const s of stocks) sv2[s.id] = advance(stockValues[s.id], r1[s.id], dt / 2, hasSubscripts(s));
       const { flowValues: fv2 } = evaluateAuxsAndFlows(sv2, t + dt / 2);
       const r2 = computeNetRates(fv2);
 
       // k3
       const sv3 = {};
-      for (const s of stocks) sv3[s.id] = advance(stockValues[s.id], r2[s.id], dt / 2, !!s.subscript);
+      for (const s of stocks) sv3[s.id] = advance(stockValues[s.id], r2[s.id], dt / 2, hasSubscripts(s));
       const { flowValues: fv3 } = evaluateAuxsAndFlows(sv3, t + dt / 2);
       const r3 = computeNetRates(fv3);
 
       // k4
       const sv4 = {};
-      for (const s of stocks) sv4[s.id] = advance(stockValues[s.id], r3[s.id], dt, !!s.subscript);
+      for (const s of stocks) sv4[s.id] = advance(stockValues[s.id], r3[s.id], dt, hasSubscripts(s));
       const { flowValues: fv4 } = evaluateAuxsAndFlows(sv4, t + dt);
       const r4 = computeNetRates(fv4);
 
       // Update stocks
       for (const s of stocks) {
-        stockValues[s.id] = rk4Combine(stockValues[s.id], r1[s.id], r2[s.id], r3[s.id], r4[s.id], dt, !!s.subscript);
+        stockValues[s.id] = rk4Combine(stockValues[s.id], r1[s.id], r2[s.id], r3[s.id], r4[s.id], dt, hasSubscripts(s));
       }
       applyClamps(stockValues);
 
@@ -544,7 +596,7 @@ export function runModel(model, config) {
       if (step === nSteps) break;
 
       const rates = computeNetRates(fv);
-      for (const s of stocks) stockValues[s.id] = advance(stockValues[s.id], rates[s.id], dt, !!s.subscript);
+      for (const s of stocks) stockValues[s.id] = advance(stockValues[s.id], rates[s.id], dt, hasSubscripts(s));
       applyClamps(stockValues);
 
       for (const ds of Object.values(delayStates)) ds.step(dt);
@@ -557,7 +609,7 @@ export function runModel(model, config) {
 
   // ── Final state ───────────────────────────────────────────────────────────────
   const finalState = {};
-  for (const s of stocks) finalState[s.id] = s.subscript ? { ...stockValues[s.id] } : stockValues[s.id];
+  for (const s of stocks) finalState[s.id] = hasSubscripts(s) ? { ...stockValues[s.id] } : stockValues[s.id];
 
   return {
     timeSeries,

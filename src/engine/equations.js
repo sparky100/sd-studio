@@ -396,11 +396,17 @@ function createParser(tokens, variableNames) {
       }
 
       // Indexed reference into a subscripted (array) variable: Var[Element]
+      // or, for a multi-dimensional variable, Var[ElementA, ElementB] — one
+      // identifier per dimension, comma-separated, same shape as the
+      // call-argument loop above. `indices` is always an array (length 1
+      // for the ordinary single-dimension case) — there's no separate
+      // singular field to keep in sync.
       if (peek().type === TT.LBRACKET) {
         next(); // consume '['
-        const idxTok = expect(TT.IDENT);
+        const indices = [expect(TT.IDENT).value];
+        while (peek().type === TT.COMMA) { next(); indices.push(expect(TT.IDENT).value); }
         expect(TT.RBRACKET);
-        return { type: 'IndexedVar', name, index: idxTok.value };
+        return { type: 'IndexedVar', name, indices };
       }
 
       // Variable, TIME, or DATE
@@ -510,9 +516,11 @@ function evalNode(node, scope, rng) {
 
     case 'IndexedVar': {
       const arr = scope.__arrays?.[node.name];
-      if (arr === undefined) throw new Error(`'${node.name}' isn't a subscripted variable, so it can't be indexed with [${node.index}].`);
-      const v = arr[node.index];
-      if (v === undefined) throw new Error(`'${node.name}' doesn't have an element named '${node.index}'.`);
+      const label = node.indices.join(', ');
+      if (arr === undefined) throw new Error(`'${node.name}' isn't a subscripted variable, so it can't be indexed with [${label}].`);
+      const key = node.indices.join('|');
+      const v = arr[key];
+      if (v === undefined) throw new Error(`'${node.name}' doesn't have an element named '${label}'.`);
       return Number(v);
     }
 
