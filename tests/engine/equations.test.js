@@ -256,6 +256,55 @@ describe('evaluateEquation', () => {
       expect(r.ok).toBe(false);
     });
   });
+
+  describe('Phase 1 math functions', () => {
+    test('SQRT(16) = 4', () => expect(evaluateEquation(p('SQRT(16)'), {})).toBe(4));
+    test('SQRT(-1) is NaN (matches Math.sqrt, not a thrown error)', () =>
+      expect(evaluateEquation(p('SQRT(-1)'), {})).toBeNaN());
+    test('EXP(0) = 1', () => expect(evaluateEquation(p('EXP(0)'), {})).toBe(1));
+    test('LN(EXP(1)) ≈ 1 (natural log)', () => expect(evaluateEquation(p('LN(EXP(1))'), {})).toBeCloseTo(1));
+    test('LOG(100) = 2 (base 10)', () => expect(evaluateEquation(p('LOG(100)'), {})).toBeCloseTo(2));
+    test('SIN(0) = 0', () => expect(evaluateEquation(p('SIN(0)'), {})).toBe(0));
+    test('COS(0) = 1', () => expect(evaluateEquation(p('COS(0)'), {})).toBe(1));
+    test('TAN(0) = 0', () => expect(evaluateEquation(p('TAN(0)'), {})).toBe(0));
+
+    test('MODULO(7, 3) = 1', () => expect(evaluateEquation(p('MODULO(7,3)'), {})).toBe(1));
+    test('MODULO always non-negative for a negative dividend (SD convention, unlike JS %)', () =>
+      expect(evaluateEquation(p('MODULO(-1,3)'), {})).toBe(2));
+
+    test('ROUND(2.5) = 3', () => expect(evaluateEquation(p('ROUND(2.5)'), {})).toBe(3));
+    test('ROUND(2.4) = 2', () => expect(evaluateEquation(p('ROUND(2.4)'), {})).toBe(2));
+    test('INTEGER(2.9) truncates toward zero = 2', () => expect(evaluateEquation(p('INTEGER(2.9)'), {})).toBe(2));
+    test('INTEGER(-2.9) truncates toward zero = -2 (not -3)', () => expect(evaluateEquation(p('INTEGER(-2.9)'), {})).toBe(-2));
+
+    test('XIDZ(10, 2, 99) = 5 (normal division)', () => expect(evaluateEquation(p('XIDZ(10,2,99)'), {})).toBe(5));
+    test('XIDZ(10, 0, 99) = 99 (falls back on zero denominator)', () => expect(evaluateEquation(p('XIDZ(10,0,99)'), {})).toBe(99));
+    test('ZIDZ(10, 2) = 5 (normal division)', () => expect(evaluateEquation(p('ZIDZ(10,2)'), {})).toBe(5));
+    test('ZIDZ(10, 0) = 0 (falls back to 0, unlike a bare division which throws)', () => expect(evaluateEquation(p('ZIDZ(10,0)'), {})).toBe(0));
+    test('ZIDZ never throws where a bare "/" would', () => {
+      expect(() => evaluateEquation(p('10/0'), {})).toThrow(/Division by zero/);
+      expect(() => evaluateEquation(p('ZIDZ(10,0)'), {})).not.toThrow();
+    });
+
+    test('PULSE_TRAIN(10, 5, 2, 10) fires during each width-wide window, TIME=6', () =>
+      expect(evaluateEquation(p('PULSE_TRAIN(10,5,2,10)'), { TIME: 6 })).toBe(10));
+    test('PULSE_TRAIN is 0 between pulses, TIME=8', () =>
+      expect(evaluateEquation(p('PULSE_TRAIN(10,5,2,10)'), { TIME: 8 })).toBe(0));
+    test('PULSE_TRAIN fires again on the second cycle, TIME=15', () =>
+      expect(evaluateEquation(p('PULSE_TRAIN(10,5,2,10)'), { TIME: 15 })).toBe(10));
+    test('PULSE_TRAIN is silent before it starts, TIME=1', () =>
+      expect(evaluateEquation(p('PULSE_TRAIN(10,5,2,10)'), { TIME: 1 })).toBe(0));
+
+    test('INITIAL(x) returns a sentinel object, not a plain number — the integrator resolves it', () => {
+      const r = evaluateEquation(p('INITIAL(x)', new Set(['x'])), { x: 42 });
+      expect(r).toEqual({ __initialRef: true, value: 42 });
+    });
+
+    test('SMOOTH3(x, 3) also returns a delay sentinel — same family as DELAY3, resolved by the integrator', () => {
+      const r = evaluateEquation(p('SMOOTH3(x, 3)', new Set(['x'])), { x: 10 });
+      expect(r).toMatchObject({ __delayRef: true, fnName: 'SMOOTH3', args: [10, 3] });
+    });
+  });
 });
 
 describe('getReferencedVariables', () => {

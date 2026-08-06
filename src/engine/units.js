@@ -120,8 +120,14 @@ export function formatUnit(u) {
 
 // ── Equation-level inference: a second pass over equations.js's AST ────────
 const MATCHING_ARG_FNS = { MAX: [0, 1], MIN: [0, 1], IF_THEN_ELSE: [1, 2], NORMAL: [0, 1], UNIFORM: [0, 1] };
-const PASSTHROUGH_FNS = new Set(['ABS', 'DELAY1', 'DELAY3', 'SMOOTH', 'DELAY_FIXED']);
-const RESULT_ARG_FNS = { STEP: 0, PULSE: 0 }; // result takes this arg's unit; other args (thresholds/times) unchecked
+const PASSTHROUGH_FNS = new Set(['ABS', 'DELAY1', 'DELAY3', 'SMOOTH', 'DELAY_FIXED', 'SMOOTH3', 'ROUND', 'INTEGER', 'INITIAL']);
+const RESULT_ARG_FNS = { STEP: 0, PULSE: 0, PULSE_TRAIN: 0 }; // result takes this arg's unit; other args (thresholds/times) unchecked
+// numerator/denominator ratio, same unit math as the '/' operator below —
+// XIDZ/ZIDZ exist specifically to replace a bare '/' where the denominator
+// could be 0, so they should carry exactly the same unit inference '/'
+// already does, not fall back to UNKNOWN just because they're function
+// calls rather than an operator.
+const RATIO_ARG_FNS = { XIDZ: [0, 1], ZIDZ: [0, 1] };
 
 // unitScope: { [variableName]: unitMap | UNKNOWN }
 // Returns { unit, mismatches: [{ op, left, right }] } — never throws.
@@ -179,7 +185,15 @@ export function inferUnits(ast, unitScope) {
         }
         if (PASSTHROUGH_FNS.has(node.name)) return argUnits[0] ?? UNKNOWN;
         if (node.name in RESULT_ARG_FNS) return argUnits[RESULT_ARG_FNS[node.name]] ?? UNKNOWN;
-        return UNKNOWN; // RAMP and anything else — too complex to derive safely
+        if (node.name in RATIO_ARG_FNS) {
+          const [i, j] = RATIO_ARG_FNS[node.name];
+          const a = argUnits[i], b = argUnits[j];
+          return (a === UNKNOWN || b === UNKNOWN) ? UNKNOWN : combine(a, b, -1);
+        }
+        // RAMP, SQRT/EXP/LN/LOG/SIN/COS/TAN/MODULO, and anything else — too
+        // complex (or not meaningfully unit-checkable — trig/exponential
+        // arguments are typically dimensionless) to derive safely.
+        return UNKNOWN;
       }
       default:
         return UNKNOWN;

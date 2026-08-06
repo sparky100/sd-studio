@@ -1,6 +1,7 @@
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { buildResultsCsv, expandOutputColumns } from '../../reports/csvExport.js';
+import { IconDownload } from '../shared/Icon.jsx';
 
 function downloadText(text, filename, mimeType) {
   const blob = new Blob([text], { type: mimeType });
@@ -45,8 +46,8 @@ export default function ResultsTable({ result, model, hiddenKeys }) {
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: t.space.sm }}>
         <button
           onClick={handleDownload}
-          style={{ padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
-        >⬇ Download CSV</button>
+          style={{ padding: '5px 12px', display: 'flex', alignItems: 'center', gap: '5px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
+        ><IconDownload size={13} />Download CSV</button>
       </div>
       <div style={{ overflow: 'auto', maxHeight: '360px', border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
         <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: t.fontSize.xs }}>

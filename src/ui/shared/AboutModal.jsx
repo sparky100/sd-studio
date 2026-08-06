@@ -66,7 +66,7 @@ export default function AboutModal({ isOpen, onClose }) {
         React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: t.space.sm } },
           Row({ label: 'Version', value: `v${APP_VERSION}`, d }),
           Row({ label: 'Build', value: `${BUILD_SHA} · ${BUILD_TIME_LABEL}`, d }),
-          Row({ label: 'Method', value: 'Continuous-time stock-and-flow simulation (Forrester/Sterman)', d }),
+          Row({ label: 'Method', value: 'Continuous-time simulation of amounts and flows (the Forrester/Sterman "system dynamics" method)', d }),
           Row({ label: 'Contact', value: React.createElement('a', { href: 'mailto:support@simmodlr.app', style: { color: d.accent, textDecoration: 'none' } }, 'support@simmodlr.app'), d }),
         ),
         React.createElement('hr', { style: { border: 'none', borderTop: `1px solid ${d.border}`, margin: `${t.space.xs} 0`, width: '100%' } }),

@@ -3,6 +3,7 @@ import EditableLabel from './EditableLabel.jsx';
 import ReferenceModeBadge from './ReferenceModeBadge.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
+import { IconGhost } from '../../shared/Icon.jsx';
 
 export default function AuxiliaryNode({ data, selected }) {
   const { C: d } = useTheme();
@@ -10,6 +11,7 @@ export default function AuxiliaryNode({ data, selected }) {
 
   return (
     <div
+      className={data.pulse ? 'sd-node-pulse' : undefined}
       style={{
         position: 'relative',
         width: '84px', height: '84px', borderRadius: '50%',
@@ -29,16 +31,16 @@ export default function AuxiliaryNode({ data, selected }) {
           title="Ghost variable — shares its equation and value with the primary instance"
           style={{
             position: 'absolute', top: '-6px', right: '-6px', width: '16px', height: '16px',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '9px', lineHeight: 1,
+            display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1,
             background: d.surfaceAlt, border: `1px solid ${d.sdAux.border}`, borderRadius: '50%', color: d.sdAux.text,
           }}
-        >👻</div>
+        ><IconGhost size={10} /></div>
       )}
       <Handle type="target" position={Position.Left} id="left" style={hs} />
       <Handle type="target" position={Position.Top} id="top" style={hs} />
       <div style={{ fontSize: '9px', fontWeight: 'bold', letterSpacing: '0.08em', color: d.sdAux.text, textTransform: 'uppercase', marginBottom: '1px', opacity: 0.7 }}>{NODE_LABELS.auxiliary.badge}</div>
       <EditableLabel
-        value={data.name || NODE_LABELS.auxiliary.singular} placeholder={NODE_LABELS.auxiliary.singular} onCommit={data.onRename}
+        value={data.name || NODE_LABELS.auxiliary.singular} placeholder={NODE_LABELS.auxiliary.singular} onCommit={data.onRename} startEditing={data.startEditing} onEditingStarted={data.onEditingStarted}
         style={{ fontSize: '11px', fontWeight: 600, color: d.text, lineHeight: 1.2, cursor: 'text', maxWidth: '64px', wordBreak: 'break-word', overflowWrap: 'break-word' }}
       />
       {typeof data.scrubValue === 'number' && (

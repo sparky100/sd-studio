@@ -2,6 +2,49 @@ import { useState } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import Markdown from '../shared/Markdown.jsx';
+import { hintSeen, markSeen } from '../shared/DismissibleHint.jsx';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
+
+// R12: a freshly created, still-empty model has no guided entry point —
+// HelpAssistant is reactive-only (the user has to know to open it), and
+// nothing else on this landing view (Overview, the default tab for a new
+// model) points a first-time user at what to do next. Gated on the model
+// actually being empty, not just "have I seen this before" — so it stays
+// out of the way for anyone who deletes back down to empty on an
+// established model, not only genuinely new ones... except that's exactly
+// what "empty" means here, so the two cases are indistinguishable and
+// both legitimately want the same nudge.
+function isEmptyModel(model) {
+  return (model?.stocks?.length || 0) === 0 && (model?.flows?.length || 0) === 0 && (model?.auxiliaries?.length || 0) === 0;
+}
+
+function StartChecklist({ d }) {
+  const [dismissed, setDismissed] = useState(() => hintSeen('startChecklist'));
+  if (dismissed) return null;
+
+  const steps = [
+    `Add ${NODE_LABELS.stock.article} ${NODE_LABELS.stock.singular.toLowerCase()} — something that accumulates over time`,
+    `Connect ${NODE_LABELS.flow.article} ${NODE_LABELS.flow.singular.toLowerCase()} to fill or drain it`,
+    'Run it, in the Table or Draw tab, to see it change over time',
+  ];
+
+  return (
+    <div style={{ border: `1px solid ${t.alpha(d.accent, 0.3)}`, background: t.alpha(d.accent, 0.08), borderRadius: t.radius.md, padding: t.space.lg }}>
+      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.sm }}>
+        <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, color: d.text }}>New model — three things to try first</div>
+        <button
+          onClick={() => { markSeen('startChecklist'); setDismissed(true); }}
+          title="Got it, don't show this again" aria-label="Dismiss checklist"
+          style={{ flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, padding: '2px', display: 'flex', borderRadius: t.radius.sm }}
+        >✕</button>
+      </div>
+      <ol style={{ margin: 0, paddingLeft: '20px', fontSize: t.fontSize.sm, color: d.textMuted, lineHeight: 1.8 }}>
+        {steps.map((s, i) => <li key={i}>{s}</li>)}
+      </ol>
+      <div style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.xs }}>Stuck? The Help button in the top bar can walk you through it.</div>
+    </div>
+  );
+}
 
 export default function OverviewTab({ model, onChange }) {
   const { C: d } = useTheme();
@@ -39,6 +82,8 @@ export default function OverviewTab({ model, onChange }) {
   return (
     <div style={{ flex: 1, overflowY: 'auto', padding: `${t.space.xl} ${t.space.lg}` }}>
       <div style={{ maxWidth: '760px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: t.space.lg }}>
+
+        {!readOnly && isEmptyModel(model) && <StartChecklist d={d} />}
 
         <div>
           <label style={labelStyle}>Label</label>

@@ -1,14 +1,14 @@
-# SD Studio — User Guide
+# Loop — User Guide
 
-*This guide is written for someone using SD Studio for the first time: an analyst, student, or team member trying to understand how something changes over time — inventory, population, cash, adoption, whatever it is. It assumes no background in "system dynamics" as a formal discipline. Every screen and button name below is the actual name in the app. Callout boxes marked ⚠️ point out places where the interface uses jargon or behaves in a way that isn't self-explanatory.*
+*This guide is written for someone using Loop for the first time: an analyst, student, or team member trying to understand how something changes over time — inventory, population, cash, adoption, whatever it is. It assumes no background in "system dynamics" as a formal discipline. Every screen and button name below is the actual name in the app. Callout boxes marked ⚠️ point out places where the interface uses jargon or behaves in a way that isn't self-explanatory.*
 
 *Last updated: 2026-08-05.*
 
 ---
 
-## 1. What SD Studio actually does
+## 1. What Loop actually does
 
-You're modeling something that changes over time and depends on itself — the more inventory you have, the more you can ship, which drains the inventory; the more people already have a disease, the faster it spreads. SD Studio lets you build a small diagram of the things that build up or drain (**Amounts**), the rates that move between them (**Flows**), and the calculations that connect them (**Calculations** and **Constants**), then simulate it forward in time and see the result as a chart.
+You're modeling something that changes over time and depends on itself — the more inventory you have, the more you can ship, which drains the inventory; the more people already have a disease, the faster it spreads. Loop lets you build a small diagram of the things that build up or drain (**Amounts**), the rates that move between them (**Flows**), and the calculations that connect them (**Calculations** and **Constants**), then simulate it forward in time and see the result as a chart.
 
 You don't have to build the diagram by hand — the fastest path for a first model is: describe what you're modeling in plain language on the **Describe** tab, let AI draft a first version, review it, then simulate it on the **Run** tab.
 
@@ -21,7 +21,7 @@ Click **Create a Model** (or the **+ New Model** button once you have models). A
 - **Model assistant** (marked *Recommended*, ✨) — describe your model in plain language and let AI draft it. This is the easiest starting point if you've never built one of these before.
 - **Draw** (✏️) — start on a blank canvas and build it by hand, node by node.
 - **Use a template** (📋) — start from one of the built-in example models (§10 has more on picking one).
-- **Import JSON** — upload a `.json` file previously exported from SD Studio.
+- **Import JSON** — upload a `.json` file previously exported from Loop.
 - **Import XMILE** — upload a `.xml` / `.xmile` / `.stmx` file from another system-dynamics tool (Vensim, Stella, Insight Maker, …). Scalar models import cleanly; advanced XMILE features (arrays/subscripts, macros, conveyors, multi-module files) fail loudly with an error rather than silently dropping content.
 - **Paste model** — paste model JSON straight from the clipboard.
 
@@ -91,7 +91,7 @@ To wire a Flow to an Amount: draw it near the Amount and drag the pipe endpoint 
 
 ⚠️ **Causal-link arrows appear automatically.** As soon as you reference one variable's name inside another's equation, a thin arrow connecting them appears on the canvas — you don't draw these by hand. If enough of these arrows form a cycle, a floating **Loops** panel appears labeling it **(R)** (Reinforcing — a loop that amplifies change, like compound interest) or **(B)** (Balancing — a loop that resists change and pushes toward equilibrium, like a thermostat). You don't need to do anything with this panel for a basic model; it's diagnostic, not something you have to fill in.
 
-⚠️ **Deleting is warn-then-confirm, not blocked.** If you delete a variable that other things still reference, SD Studio shows a short summary of everything it will clean up automatically (causal links, reference modes, goals, table-function inputs) — and only when an *equation* mentions the deleted variable does it ask you to confirm, because those equations are left behind and flagged as validation errors until you edit them. Deleting a variable nothing else touches is instant, no dialog.
+⚠️ **Deleting is warn-then-confirm, not blocked.** If you delete a variable that other things still reference, Loop shows a short summary of everything it will clean up automatically (causal links, reference modes, goals, table-function inputs) — and only when an *equation* mentions the deleted variable does it ask you to confirm, because those equations are left behind and flagged as validation errors until you edit them. Deleting a variable nothing else touches is instant, no dialog.
 
 ## 6. Writing equations
 
@@ -103,7 +103,7 @@ Every Flow, Calculation, and Constant (except the plain-number kind) has an **eq
 
 Amounts have an **Initial Value** field instead of an equation — the starting value the simulation begins with, which can itself be a formula (as long as it doesn't reference another Amount).
 
-⚠️ **Units are optional but recommended.** Leaving units blank produces only a warning, never an error — but filling them in (e.g. `people`, `$/month`) lets SD Studio catch unit-mismatch mistakes in your equations that would otherwise fail silently.
+⚠️ **Units are optional but recommended.** Leaving units blank produces only a warning, never an error — but filling them in (e.g. `people`, `$/month`) lets Loop catch unit-mismatch mistakes in your equations that would otherwise fail silently.
 
 ## 7. Running your first simulation
 
@@ -111,7 +111,7 @@ Open the **Run** tab, then its **Run** sub-tab, and click **▶ Run & Save**. If
 
 ⚠️ **The single most common "nothing happened" moment: output variables.** Unlike almost everything else in this app, picking which variables to chart is *not* required to run a simulation — and if you skip it, the run completes with no error, but the results area shows "No output variables declared" and nothing to look at. Before your first run, open **⚙ Settings** (in the Run sub-tab) and check the box next to at least one Amount, Flow, or Calculation you want to see charted.
 
-If you don't touch **⚙ Settings** at all, SD Studio still runs using sensible defaults (stop time 100, time step DT 0.25, RK4 integration) — you only need to open it to pick output variables. Settings also lets you change the **Time unit** (unitless, seconds, days, weeks, months, quarters, years), set an optional **Start date** (turns the time axis into a calendar), add a **Warmup** period, fix the random **Seed**, and enable **Stochastic terms**.
+If you don't touch **⚙ Settings** at all, Loop still runs using sensible defaults (stop time 100, time step DT 0.25, RK4 integration) — you only need to open it to pick output variables. Settings also lets you change the **Time unit** (unitless, seconds, days, weeks, months, quarters, years), set an optional **Start date** (turns the time axis into a calendar), add a **Warmup** period, fix the random **Seed**, and enable **Stochastic terms**.
 
 Next to **⚙ Settings** is **🎯 Goals**. Goals are pass/fail checks you define against a run — e.g. "stock final value > 1000" or "flow mean < 5" — and the results show a ✓ or ✗ for each against your latest run.
 
@@ -128,9 +128,9 @@ Once a run completes, a **Metrics** section shows a quick-read card per output v
 
 ## 9. Sensitivity & Scenarios
 
-**Sensitivity** answers "what if this one number were different?" — pick a Constant or an Amount's initial value, a range to sweep it across, and an output to watch; SD Studio runs the model repeatedly across that range and charts how the output responds. Use this to find out which inputs actually matter.
+**Sensitivity** answers "what if this one number were different?" — pick a Constant or an Amount's initial value, a range to sweep it across, and an output to watch; Loop runs the model repeatedly across that range and charts how the output responds. Use this to find out which inputs actually matter.
 
-Tick **"Sweep a second parameter"** to vary two inputs at once. SD Studio runs every combination (each axis capped at 6 steps, so up to 36 runs) and shows the result as a colour-shaded heatmap — rows and columns are the two parameters' values, and cell shading follows the output's final (or min/max) value — alongside the usual overlay chart and table.
+Tick **"Sweep a second parameter"** to vary two inputs at once. Loop runs every combination (each axis capped at 6 steps, so up to 36 runs) and shows the result as a colour-shaded heatmap — rows and columns are the two parameters' values, and cell shading follows the output's final (or min/max) value — alongside the usual overlay chart and table.
 
 **Scenarios** let you save a named set of overrides (e.g. "Aggressive growth": `growth_rate = 0.15`) and compare several side by side against your baseline run, without editing the model itself each time.
 

@@ -2,6 +2,16 @@ import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import TableTab from '../../src/ui/editors/TableTab.jsx';
 
+// jsdom in this environment has no native PointerEvent constructor — without
+// one, @testing-library's fireEvent.pointerDown/Move/Up fall back to a plain
+// Event with no clientX, which silently breaks the column-resize drag test
+// below (TableTab's resize math reads e.clientX). PointerEvent is a MouseEvent
+// subtype and only clientX/clientY (both inherited from MouseEvent) are
+// needed here, so a MouseEvent-based stand-in is sufficient.
+if (typeof window.PointerEvent === 'undefined') {
+  window.PointerEvent = window.MouseEvent;
+}
+
 afterEach(cleanup);
 
 const originalMatchMedia = window.matchMedia;
@@ -468,6 +478,50 @@ describe('TableTab', () => {
     const updated = onChange.mock.calls[0][0];
     expect(updated.stocks).toHaveLength(0);
     expect(updated.flows.find(f => f.id === 'f1').destStockId).toBeNull();
+  });
+
+  // Regression for a bug where dragging a column's resize grip visibly did
+  // nothing: the <table> had width:'auto' (+ minWidth:'100%'), and with
+  // table-layout:fixed that makes the browser stretch the table to its
+  // container and scale every <col> width PROPORTIONALLY to fill it,
+  // instead of honoring them as literal pixel values — so growing one
+  // column shrank every other column to compensate, diluting the drag to
+  // the point of being imperceptible. The fix gives <table> an explicit
+  // pixel width (the sum of colWidths), which is what makes table-layout:
+  // fixed treat column widths as literal. This test can't see real layout
+  // (jsdom does no CSS box-model math), so it asserts on the inline style
+  // values React actually sets rather than measured pixel geometry — but
+  // that's exactly the mechanism the bug was in, so it's a faithful check.
+  test('dragging a column resize grip changes only that column, and the table stays exactly as wide as the sum of its columns', () => {
+    const { container } = render(<TableTab model={baseModel()} onChange={() => {}} />);
+    const table = screen.getByRole('table');
+    const startTableWidth = parseFloat(table.style.width);
+    expect(table.style.width.endsWith('px')).toBe(true);
+    expect(Number.isNaN(startTableWidth)).toBe(false);
+
+    const formulaHeader = screen.getByRole('columnheader', { name: /Formula \/ Value/ });
+    const otherHeader = screen.getByRole('columnheader', { name: /^Name/ }); // "Name" col is the default sortKey, so its header also carries a ▲ sort-direction glyph
+    const grip = formulaHeader.querySelector('span');
+    expect(grip).toBeTruthy();
+
+    const cols = container.querySelectorAll('col');
+    const startColWidths = Array.from(cols).map(c => parseFloat(c.style.width));
+
+    fireEvent.pointerDown(grip, { clientX: 500 });
+    fireEvent.pointerMove(window, { clientX: 560 }); // +60px drag
+    fireEvent.pointerUp(window);
+
+    const endColWidths = Array.from(cols).map(c => parseFloat(c.style.width));
+    // Only the dragged (formula) column's <col> changed...
+    const changedIndices = endColWidths.map((w, i) => w !== startColWidths[i] ? i : -1).filter(i => i !== -1);
+    expect(changedIndices).toEqual([1]); // COLUMNS order: name, formula, inputs, outputs, documented
+    expect(endColWidths[1] - startColWidths[1]).toBe(60);
+    // ...and the table's own width grew by exactly that delta, not
+    // redistributed away — the whole point of the fix.
+    const endTableWidth = parseFloat(table.style.width);
+    expect(endTableWidth - startTableWidth).toBe(60);
+    // A column not touched by the drag is untouched in the DOM too.
+    expect(otherHeader.style.width).toBe(`${startColWidths[0]}px`);
   });
 
   describe('mobile card view', () => {

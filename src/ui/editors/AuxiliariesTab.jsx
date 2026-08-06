@@ -51,7 +51,7 @@ export default function AuxiliariesTab({ model, onChange }) {
       Field({ label: 'Units' },
         React.createElement('div', null,
           React.createElement('input', { type: 'text', value: selected.units || '', onChange: e => update(selected.id, { units: e.target.value }), style: inStyle }),
-          !selected.units && React.createElement('p', { style: { margin: '4px 0 0', fontSize: t.fontSize.xs, color: d.warning } }, 'Units are required for dimensional analysis.'),
+          !selected.units && React.createElement('p', { style: { margin: '4px 0 0', fontSize: t.fontSize.xs, color: d.warning } }, 'Units are optional but recommended — filling them in helps catch equation mistakes.'),
         ),
       ),
       React.createElement(EquationEditor, {

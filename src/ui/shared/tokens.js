@@ -46,7 +46,19 @@ export const dark = {
 };
 
 // ── Typography ────────────────────────────────────────────────────────────────
-export const fontFamily = "'JetBrains Mono', 'Fira Code', monospace";
+// `fontFamily` used to be JetBrains Mono for the whole app — every prose
+// surface (descriptions, evidence/assumption text, Help Assistant, dialog
+// copy, panel chrome) inherited a monospace face never meant for long-form
+// reading, which reads worse than a proportional face at any size and gets
+// worse exactly as screens get smaller (R8). `fontMono` already existed as
+// its own token and most equation/formula/code call sites already
+// reference it by name rather than `fontFamily` (EquationEditor.jsx,
+// TableTab.jsx's formula cells, etc.) — so this split needed no call-site
+// migration, just diverging two tokens that happened to hold the same
+// value. System-ui stack: renders instantly (no webfont fetch/FOUT) and
+// matches the OS's own UI font on every platform.
+export const fontFamilyBody = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+export const fontFamily = fontFamilyBody;
 export const fontMono   = "'JetBrains Mono', 'Fira Code', monospace";
 export const googleFontUrl = 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap';
 export const fontSize = {
@@ -131,9 +143,29 @@ export const sdConstant = { border: '#8AA3B5', fill: '#1A2332', text: '#8AA3B5' 
 export const sdTable    = { border: '#9B59B6', fill: '#1E1A2E', text: '#9B59B6' };
 
 // ── Chart colours ─────────────────────────────────────────────────────────────
+// Colorblind-safe categorical palette (validated via the dataviz skill's
+// six-check script: lightness band, chroma floor, CVD separation ≥8 ΔE
+// adjacent, normal-vision floor ≥15, contrast — see PR notes). Replaces the
+// old ad-hoc set, which put a red and two greens in the same rotation — a
+// classic protanopia/deuteranopia clash. Order is the CVD-safety mechanism
+// (do not re-sort). `colorForId` still hashes a series' id into this array
+// rather than assigning slots in legend order, so it can't guarantee two
+// *simultaneously visible* series always land on non-adjacent, maximally
+// separated slots the way strict sequential assignment would — for models
+// with many concurrent series, the line-style differentiation in
+// resultsSeries.js (solid stock / dashed flow / dotted auxiliary) is the
+// secondary encoding that keeps identity legible even when two hashed
+// colors land close together.
 export const chartColors = [
-  '#1ABC9C', '#3498DB', '#E74C3C', '#F39C12', '#9B59B6',
-  '#2ECC71', '#E67E22', '#1A8CFF', '#EC407A', '#26C6DA',
+  '#3987e5', '#d95926', '#199e70', '#c98500',
+  '#d55181', '#008300', '#9085e9', '#e66767',
+];
+// Light-theme steps of the same eight hues (see chartColors above) — swap in
+// whenever the resolved theme is 'light' so series colors keep ≥3:1 contrast
+// against the light chart surface instead of the dark-tuned steps washing out.
+export const chartColorsLight = [
+  '#2a78d6', '#eb6834', '#1baf7a', '#eda100',
+  '#e87ba4', '#008300', '#4a3aa7', '#e34948',
 ];
 
 // Recharts tick/label font sizes — numeric (SVG props), not CSS px strings,
@@ -145,10 +177,10 @@ const tokens = {
   navy, slate, steel, silver, cloud, white,
   danger, warning, success, info, red, green, amber, blue, purple,
   dark,
-  fontFamily, fontMono, googleFontUrl, fontSize, fontWeight, lineHeight,
+  fontFamily, fontFamilyBody, fontMono, googleFontUrl, fontSize, fontWeight, lineHeight,
   space, radius, shadow, zIndex, breakpoints, typo, alpha, lerpColor, surface,
   sdStock, sdFlow, sdAux, sdConstant, sdTable,
-  chartColors, chartTick,
+  chartColors, chartColorsLight, chartTick,
 };
 
 export default tokens;

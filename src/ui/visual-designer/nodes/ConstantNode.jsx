@@ -3,6 +3,7 @@ import EditableLabel from './EditableLabel.jsx';
 import ReferenceModeBadge from './ReferenceModeBadge.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
+import { IconGhost } from '../../shared/Icon.jsx';
 
 export default function ConstantNode({ data, selected }) {
   const { C: d } = useTheme();
@@ -10,6 +11,7 @@ export default function ConstantNode({ data, selected }) {
 
   return (
     <div
+      className={data.pulse ? 'sd-node-pulse' : undefined}
       style={{
         position: 'relative',
         width: '76px', height: '76px', borderRadius: '50%',
@@ -33,13 +35,13 @@ export default function ConstantNode({ data, selected }) {
           title="Ghost variable — shares its value with the primary instance"
           style={{
             position: 'absolute', top: '-6px', right: '-6px', width: '16px', height: '16px',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '9px', lineHeight: 1,
+            display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1,
             background: d.surfaceAlt, border: `1px solid ${d.sdConstant.border}`, borderRadius: '50%', color: d.sdConstant.text,
           }}
-        >👻</div>
+        ><IconGhost size={10} /></div>
       )}
       <EditableLabel
-        value={data.name || NODE_LABELS.constant.singular} placeholder={NODE_LABELS.constant.singular} onCommit={data.onRename}
+        value={data.name || NODE_LABELS.constant.singular} placeholder={NODE_LABELS.constant.singular} onCommit={data.onRename} startEditing={data.startEditing} onEditingStarted={data.onEditingStarted}
         style={{ fontSize: '10px', color: d.sdConstant.text, fontWeight: 600, lineHeight: 1.2, cursor: 'text', maxWidth: '58px', wordBreak: 'break-word', overflowWrap: 'break-word' }}
       />
       <div style={{ fontSize: '12px', fontWeight: 'bold', color: d.text, marginTop: '2px' }}>{String(data.value ?? '')}</div>

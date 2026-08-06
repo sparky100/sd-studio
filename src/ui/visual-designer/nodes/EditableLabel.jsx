@@ -13,12 +13,28 @@ export function withSoftBreaks(text) {
 }
 
 // Double-click to rename in place. Enter/blur commits, Escape reverts.
-export default function EditableLabel({ value, onCommit, style, placeholder }) {
+// `startEditing`/`onEditingStarted` (R3) let a sibling outside this node's
+// own subtree — the Inspector panel's Rename button — remotely trigger the
+// same edit mode double-click already opens, since double-click alone is
+// an unreliable (and undiscoverable) touch gesture. VisualDesigner flips
+// `startEditing` true via node `data`, this effect consumes it and
+// immediately calls `onEditingStarted` to flip it back off — a one-shot
+// trigger, not a controlled/persistent prop, so it doesn't fight the
+// input's own local `editing` state on every subsequent render.
+export default function EditableLabel({ value, onCommit, style, placeholder, startEditing, onEditingStarted }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
   const inputRef = useRef(null);
 
   useEffect(() => { if (editing) { inputRef.current?.focus(); inputRef.current?.select(); } }, [editing]);
+
+  useEffect(() => {
+    if (!startEditing) return;
+    setDraft(value);
+    setEditing(true);
+    onEditingStarted?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startEditing]);
 
   function commit() {
     setEditing(false);

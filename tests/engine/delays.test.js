@@ -76,6 +76,18 @@ describe('SMOOTH', () => {
   });
 });
 
+describe('SMOOTH3', () => {
+  test('SMOOTH3 is identical to DELAY3 for same inputs — same three-stage cascade under a different name', () => {
+    const d3 = createDelay('DELAY3', 5, 3);
+    const sm3 = createDelay('SMOOTH3', 5, 3);
+    for (let i = 0; i < 30; i++) {
+      d3.setInput(10); sm3.setInput(10);
+      expect(d3.output()).toBeCloseTo(sm3.output(), 10);
+      d3.step(DT); sm3.step(DT);
+    }
+  });
+});
+
 describe('DELAY_FIXED', () => {
   test('output is the value that entered T time units ago', () => {
     // T=2, DT=0.5 → bufLen=4

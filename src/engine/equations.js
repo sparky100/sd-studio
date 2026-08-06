@@ -19,6 +19,27 @@ const TT = {
   LBRACKET: '[', RBRACKET: ']', EOF: 'EOF',
 };
 
+// ── Plain-language error text (R29) ─────────────────────────────────────────
+// Every parse-time error used to surface the tokenizer's internal type
+// constants verbatim (e.g. "Expected ')' but got 'EOF'", "Unexpected token
+// 'IDENT'") straight into EquationEditor.jsx's error display — decipherable
+// to whoever wrote the parser, not to a first-time user who just left off a
+// closing paren. These two helpers turn a token TYPE (what the parser
+// wanted) and a token INSTANCE (what it actually found) into a phrase, so
+// every throw site below can build a message a non-programmer can act on.
+const TOKEN_TYPE_LABEL = {
+  [TT.NUM]: 'a number', [TT.IDENT]: 'a name',
+  [TT.PLUS]: "'+'", [TT.MINUS]: "'-'", [TT.STAR]: "'*'", [TT.SLASH]: "'/'", [TT.CARET]: "'^'",
+  [TT.LPAREN]: "an opening '('", [TT.RPAREN]: "a closing ')'", [TT.COMMA]: "','",
+  [TT.LBRACKET]: "'['", [TT.RBRACKET]: "']'", [TT.EOF]: 'the end of the equation',
+};
+function describeExpected(type) { return TOKEN_TYPE_LABEL[type] || `'${type}'`; }
+function describeFound(t) {
+  if (t.type === TT.EOF) return 'nothing — the equation ends here';
+  if (t.type === TT.NUM) return `the number ${t.value}`;
+  return `'${t.value}'`;
+}
+
 // ── Tokeniser ─────────────────────────────────────────────────────────────────
 // Every token also carries start/end source-text offsets (the EOF sentinel
 // excepted) -- unused by the parser/evaluator themselves, but what makes
@@ -39,7 +60,7 @@ function tokenise(src) {
       let s = '';
       while (i < src.length && ((src[i] >= '0' && src[i] <= '9') || src[i] === '.')) s += src[i++];
       const v = parseFloat(s);
-      if (isNaN(v)) throw new Error(`Invalid number: '${s}'`);
+      if (isNaN(v)) throw new Error(`'${s}' isn't a valid number.`);
       tokens.push({ type: TT.NUM, value: v, start, end: i });
       continue;
     }
@@ -53,7 +74,7 @@ function tokenise(src) {
       let s = '';
       i++; // consume opening quote
       while (i < src.length && src[i] !== '"') s += src[i++];
-      if (i >= src.length) throw new Error(`Unterminated quoted name: '"${s}'`);
+      if (i >= src.length) throw new Error(`The quoted name "${s}" is missing its closing quote (").`);
       i++; // consume closing quote
       tokens.push({ type: TT.IDENT, value: s, start, end: i });
       continue;
@@ -85,7 +106,7 @@ function tokenise(src) {
       continue;
     }
 
-    throw new Error(`Unknown character '${c}' at position ${i}`);
+    throw new Error(`'${c}' isn't allowed here (position ${i + 1}). Equations can only use letters, numbers, quoted names, and + - * / ^ ( ) , [ ] < > =.`);
   }
   tokens.push({ type: TT.EOF, value: '', start: i, end: i });
   return tokens;
@@ -154,8 +175,69 @@ export const FUNCTION_CATALOG = [
     category: 'lookup', plainName: 'Table lookup',
     example: 'LOOKUP(Price_Sensitivity_Table, Price)',
     whenToUse: 'Use when a relationship is easier to sketch as a curve than write as a formula — pairs with a Table Function you\'ve defined.' },
+  // ── Phase 1 additions (math functions & SD idioms) ──────────────────────
+  { name: 'SQRT', signature: 'SQRT(x)', description: 'Square root',
+    category: 'math', plainName: 'Square root',
+    example: 'SQRT(Area)',
+    whenToUse: 'Use for genuinely square-root relationships (e.g. some diffusion/gravity-model forms). Negative input gives NaN, same as JavaScript\'s Math.sqrt.' },
+  { name: 'EXP', signature: 'EXP(x)', description: 'e raised to the power x',
+    category: 'math', plainName: 'Exponential',
+    example: 'EXP(-Decay_Rate * TIME)',
+    whenToUse: 'Use for continuous exponential growth/decay written directly rather than through a stock-and-flow structure.' },
+  { name: 'LN', signature: 'LN(x)', description: 'Natural logarithm (base e)',
+    category: 'math', plainName: 'Natural log',
+    example: 'LN(Ratio)',
+    vsRelated: 'vs LOG: LN is base-e (the usual choice for growth-rate/elasticity math); LOG is base-10.' },
+  { name: 'LOG', signature: 'LOG(x)', description: 'Base-10 logarithm',
+    category: 'math', plainName: 'Log (base 10)',
+    example: 'LOG(Magnitude)',
+    vsRelated: 'vs LN: LOG is base-10 (orders-of-magnitude comparisons); LN is base-e.' },
+  { name: 'SIN', signature: 'SIN(x)', description: 'Sine (x in radians)',
+    category: 'math', plainName: 'Sine',
+    example: 'SIN(2 * 3.14159 * TIME / Period)',
+    whenToUse: 'Use to model a smooth, repeating cycle — e.g. seasonality.' },
+  { name: 'COS', signature: 'COS(x)', description: 'Cosine (x in radians)',
+    category: 'math', plainName: 'Cosine',
+    example: 'COS(2 * 3.14159 * TIME / Period)',
+    whenToUse: 'Same use as SIN, just offset a quarter-cycle — pick whichever starting phase matches your data.' },
+  { name: 'TAN', signature: 'TAN(x)', description: 'Tangent (x in radians)',
+    category: 'math', plainName: 'Tangent',
+    example: 'TAN(Angle)',
+    whenToUse: 'Rare in SD models outside genuine geometry/angle calculations — SIN/COS cover almost every cyclical-behavior use case.' },
+  { name: 'MODULO', signature: 'MODULO(a, b)', description: 'Remainder of a divided by b',
+    category: 'math', plainName: 'Remainder (modulo)',
+    example: 'MODULO(TIME, 7)',
+    whenToUse: 'Use to detect a recurring point in a cycle — e.g. "every 7th time unit" for a weekly pattern.' },
+  { name: 'ROUND', signature: 'ROUND(x)', description: 'Round to the nearest whole number',
+    category: 'math', plainName: 'Round',
+    example: 'ROUND(Headcount)',
+    vsRelated: 'vs INTEGER: ROUND rounds to the nearest whole number (2.5 → 3); INTEGER truncates toward zero (2.9 → 2).' },
+  { name: 'INTEGER', signature: 'INTEGER(x)', description: 'Truncate toward zero',
+    category: 'math', plainName: 'Truncate to whole number',
+    example: 'INTEGER(Batches_Available)',
+    vsRelated: 'vs ROUND: INTEGER truncates toward zero (2.9 → 2, -2.9 → -2); ROUND rounds to nearest (2.9 → 3).' },
+  { name: 'XIDZ', signature: 'XIDZ(numerator, denominator, ifZero)', description: 'numerator / denominator, or ifZero when denominator is 0',
+    category: 'math', plainName: 'Safe division (with a fallback)',
+    example: 'XIDZ(Orders, Capacity, 0)',
+    vsRelated: 'vs ZIDZ: XIDZ lets you pick the fallback value; ZIDZ always falls back to 0 (XIDZ(a, b, 0) and ZIDZ(a, b) are equivalent). Use either instead of a bare \'/\' whenever the denominator could plausibly be 0 — a bare division throws and stops the run.' },
+  { name: 'ZIDZ', signature: 'ZIDZ(numerator, denominator)', description: 'numerator / denominator, or 0 when denominator is 0',
+    category: 'math', plainName: 'Safe division (fallback 0)',
+    example: 'ZIDZ(Filled_Orders, Total_Orders)',
+    vsRelated: 'vs XIDZ: ZIDZ always falls back to 0; XIDZ lets you choose the fallback. Use either instead of a bare \'/\' whenever the denominator could plausibly be 0.' },
+  { name: 'INITIAL', signature: 'INITIAL(x)', description: 'The value of x at time 0, held constant for the whole run',
+    category: 'delays', plainName: 'Capture starting value',
+    example: 'INITIAL(Population)',
+    whenToUse: 'Use to "freeze" a baseline at the start of the run even though the thing you\'re measuring keeps changing — e.g. comparing current headcount against the headcount you started with.' },
+  { name: 'SMOOTH3', signature: 'SMOOTH3(input, smoothTime)', description: 'Exponential smoothing (third-order)',
+    category: 'delays', plainName: 'Smoothed (3-stage) exponential smoothing',
+    example: 'SMOOTH3(Perceived_Demand, 3)',
+    vsRelated: 'Mathematically identical to DELAY3 — use SMOOTH3 when modeling perception/averaging that ramps up smoothly, DELAY3 when modeling a physical/informational lag with the same S-shaped response. vs SMOOTH: SMOOTH3 has a more realistic gradual ramp-up; same total smoothing time either way.' },
+  { name: 'PULSE_TRAIN', signature: 'PULSE_TRAIN(height, start, width, interval)', description: 'Repeating pulse of the given height and width, every interval',
+    category: 'test-inputs', plainName: 'Repeating pulse input',
+    example: 'PULSE_TRAIN(50, 5, 1, 10)',
+    vsRelated: 'vs PULSE: PULSE fires exactly once; PULSE_TRAIN repeats every interval time units — use it for a recurring shock (e.g. a periodic promotion) instead of chaining several PULSE calls together.' },
 ];
-const DELAY_FNS = new Set(['DELAY1', 'DELAY3', 'SMOOTH', 'DELAY_FIXED']);
+const DELAY_FNS = new Set(['DELAY1', 'DELAY3', 'SMOOTH', 'DELAY_FIXED', 'SMOOTH3']);
 const BUILTIN_FNS = new Set(FUNCTION_CATALOG.map(f => f.name));
 
 // UI-facing display names for FUNCTION_CATALOG's `category` field — keeps
@@ -166,6 +248,7 @@ export const FUNCTION_CATEGORY_LABELS = {
   logic: 'Logic & Comparison',
   randomness: 'Randomness',
   lookup: 'Lookup',
+  math: 'Math',
 };
 
 // UI-facing only (unlike FUNCTION_CATALOG, this does NOT drive the parser —
@@ -192,7 +275,7 @@ function createParser(tokens, variableNames) {
 
   function expect(type) {
     const t = next();
-    if (t.type !== type) throw new Error(`Expected '${type}' but got '${t.value || t.type}'`);
+    if (t.type !== type) throw new Error(`Expected ${describeExpected(type)} here, but found ${describeFound(t)}.`);
     return t;
   }
 
@@ -297,7 +380,7 @@ function createParser(tokens, variableNames) {
 
       if (peek().type === TT.LPAREN) {
         // Function call
-        if (!BUILTIN_FNS.has(name)) throw new Error(`Unknown function '${name}'`);
+        if (!BUILTIN_FNS.has(name)) throw new Error(`'${name}' isn't a known function. Check the spelling, or use "Insert Function" to pick one.`);
         next(); // consume '('
         const args = [];
         if (peek().type !== TT.RPAREN) {
@@ -309,7 +392,7 @@ function createParser(tokens, variableNames) {
       }
 
       if (name !== 'TIME' && name !== 'DATE' && !variableNames.has(name)) {
-        throw new Error(`Unknown variable '${name}'`);
+        throw new Error(`'${name}' isn't a variable in this model. Check the spelling, or use "Insert Variable" to pick one.`);
       }
 
       // Indexed reference into a subscripted (array) variable: Var[Element]
@@ -324,7 +407,7 @@ function createParser(tokens, variableNames) {
       return { type: 'Var', name };
     }
 
-    throw new Error(`Unexpected token '${t.value || t.type}'`);
+    throw new Error(`Expected a number, a name, or an opening '(' here, but found ${describeFound(t)}.`);
   }
 
   return { parseOr, getPos: () => pos };
@@ -341,7 +424,7 @@ export function parseEquation(expression, variableNames = new Set()) {
     const ast = parser.parseOr();
     const pos = parser.getPos();
     if (tokens[pos].type !== TT.EOF) {
-      throw new Error(`Unexpected token '${tokens[pos].value}' after expression`);
+      throw new Error(`The equation seems to end too early — found ${describeFound(tokens[pos])} left over after a complete expression. Check for a missing operator (+ - * /) or an extra ')'.`);
     }
     return { ok: true, ast };
   } catch (e) {
@@ -427,9 +510,9 @@ function evalNode(node, scope, rng) {
 
     case 'IndexedVar': {
       const arr = scope.__arrays?.[node.name];
-      if (arr === undefined) throw new Error(`'${node.name}' is not a subscripted variable`);
+      if (arr === undefined) throw new Error(`'${node.name}' isn't a subscripted variable, so it can't be indexed with [${node.index}].`);
       const v = arr[node.index];
-      if (v === undefined) throw new Error(`'${node.name}[${node.index}]' — no such element '${node.index}'`);
+      if (v === undefined) throw new Error(`'${node.name}' doesn't have an element named '${node.index}'.`);
       return Number(v);
     }
 
@@ -446,7 +529,7 @@ function evalNode(node, scope, rng) {
         case '+': return l + r;
         case '-': return l - r;
         case '*': return l * r;
-        case '/': if (r === 0) throw new Error('Division by zero'); return l / r;
+        case '/': if (r === 0) throw new Error('Division by zero — the value on the right of \'/\' worked out to 0 during this run. Guard it, e.g. IF_THEN_ELSE(denominator = 0, 0, numerator / denominator).'); return l / r;
         case '^': return Math.pow(l, r);
         case '<': return l < r ? 1 : 0;
         case '>': return l > r ? 1 : 0;
@@ -466,6 +549,19 @@ function evalNode(node, scope, rng) {
         // Return sentinel — integrator routes to delay registry
         const evArgs = args.map(a => { try { return evalNode(a, scope, rng); } catch (_) { return 0; } });
         return { __delayRef: true, fnName: name, args: evArgs };
+      }
+      if (name === 'INITIAL') {
+        // Return sentinel — integrator captures the value once (at the
+        // first evaluation this run) and freezes it from then on, same
+        // "resolved outside evalNode, in the integrator's per-run state"
+        // shape as the delay sentinel above. The argument is evaluated
+        // eagerly every call (wrapped in try/catch, defaulting to 0 on
+        // failure) even after it's already captured — wasteful but
+        // harmless, since only the first successful evaluation's result
+        // is ever used; mirrors how the delay sentinel above already
+        // tolerates a throwing argument rather than special-casing it.
+        const val = (() => { try { return evalNode(args[0], scope, rng); } catch (_) { return 0; } })();
+        return { __initialRef: true, value: val };
       }
       if (name === 'LOOKUP') {
         // LOOKUP(tableName, x) — first arg is a Var node naming a table
@@ -493,6 +589,22 @@ function evalNode(node, scope, rng) {
         case 'PULSE': return (TIME >= a[1] && TIME < a[1] + a[2]) ? a[0] : 0;
         case 'NORMAL': return rng ? sampleNormalInline(a[0], a[1], rng) : a[0];
         case 'UNIFORM': return rng ? sampleUniformInline(a[0], a[1], rng) : (a[0] + a[1]) / 2;
+        case 'SQRT': return Math.sqrt(a[0]);
+        case 'EXP': return Math.exp(a[0]);
+        case 'LN': return Math.log(a[0]);
+        case 'LOG': return Math.log10(a[0]);
+        case 'SIN': return Math.sin(a[0]);
+        case 'COS': return Math.cos(a[0]);
+        case 'TAN': return Math.tan(a[0]);
+        // Always-non-negative remainder (the SD/Vensim convention) rather
+        // than JS's own '%', which can return a negative result for a
+        // negative dividend (-1 % 3 === -1 in JS; MODULO(-1, 3) === 2 here).
+        case 'MODULO': return ((a[0] % a[1]) + a[1]) % a[1];
+        case 'ROUND': return Math.round(a[0]);
+        case 'INTEGER': return Math.trunc(a[0]);
+        case 'XIDZ': return a[1] === 0 ? a[2] : a[0] / a[1];
+        case 'ZIDZ': return a[1] === 0 ? 0 : a[0] / a[1];
+        case 'PULSE_TRAIN': return (TIME >= a[1] && ((TIME - a[1]) % a[3]) < a[2]) ? a[0] : 0;
         default: throw new Error(`Unknown function '${name}'`);
       }
     }

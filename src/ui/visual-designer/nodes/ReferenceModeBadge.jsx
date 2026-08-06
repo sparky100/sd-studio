@@ -1,4 +1,5 @@
 import { useTheme } from '../../shared/ThemeContext.jsx';
+import { IconTrendingUp } from '../../shared/Icon.jsx';
 
 function makeSparkline(points, color) {
   if (!points || points.length < 2) return null;
@@ -44,12 +45,12 @@ export default function ReferenceModeBadge({ referenceMode, evidenceById, onSele
       onClick={e => { e.stopPropagation(); onSelect(referenceMode.id); }}
       style={{
         position: 'absolute', top: '-6px', left: '-6px', width: '16px', height: '16px',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '9px', lineHeight: 1,
+        display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1,
         background: d.surfaceAlt, border: `1px solid ${d.accent}`, borderRadius: '50%', color: d.accent,
         cursor: 'pointer', overflow: 'hidden',
       }}
     >
-      {spark || '📈'}
+      {spark || <IconTrendingUp size={10} />}
     </div>
   );
 }

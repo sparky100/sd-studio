@@ -8,10 +8,11 @@ import ReferenceModeCurveEditor from '../shared/ReferenceModeCurveEditor.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
+import { IconTrash, IconSearch, IconPencil, IconMoreHorizontal } from '../shared/Icon.jsx';
 import { useState } from 'react';
 import { PatternChips, PatternSlotForm } from '../shared/EquationPatternPicker.jsx';
 
-export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, isMobile = false }) {
+export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, onRequestRename, onOpenMenu, isMobile = false }) {
   const { C: d } = useTheme();
   const [selectedPattern, setSelectedPattern] = useState(null);
 
@@ -27,17 +28,17 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
   const inStyle = { width: '100%', boxSizing: 'border-box', padding: '9px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, fontSize: t.fontSize.base, color: d.text, outline: 'none' };
 
   // Touch-friendly (>=36px tall) action button used in the header row below.
-  function ActionBtn({ label, danger, onClick }) {
+  function ActionBtn({ label, icon, danger, onClick }) {
     return (
       <button
         onClick={onClick} title={label} aria-label={label}
         style={{
-          padding: '7px 10px', minHeight: '44px', background: 'none',
+          padding: '7px 10px', minHeight: '44px', display: 'flex', alignItems: 'center', gap: '6px', background: 'none',
           border: `1px solid ${danger ? d.danger + '55' : d.border}`, borderRadius: t.radius.sm,
           color: danger ? d.danger : d.textMuted, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium,
           cursor: 'pointer', whiteSpace: 'nowrap',
         }}
-      >{label}</button>
+      >{icon}{label}</button>
     );
   }
 
@@ -186,7 +187,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.md }}>
           <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: d.accent, padding: '4px 8px', background: d.accent + '18', borderRadius: t.radius.sm }}>CAUSAL LINK</span>
           <div style={{ display: 'flex', gap: t.space.xs, alignItems: 'center' }}>
-            <ActionBtn label="🗑 Delete" danger onClick={deleteLink} />
+            <ActionBtn icon={<IconTrash size={13} />} label="Delete" danger onClick={deleteLink} />
             {onClose && (
               <button onClick={onClose} title="Close" aria-label="Close inspector" style={{ minWidth: '36px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.md, cursor: 'pointer', lineHeight: 1 }}>✕</button>
             )}
@@ -259,7 +260,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.md }}>
           <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: d.accent, padding: '4px 8px', background: d.accent + '18', borderRadius: t.radius.sm }}>REFERENCE MODE</span>
           <div style={{ display: 'flex', gap: t.space.xs, alignItems: 'center' }}>
-            <ActionBtn label="🗑 Delete" danger onClick={deleteRM} />
+            <ActionBtn icon={<IconTrash size={13} />} label="Delete" danger onClick={deleteRM} />
             {onClose && (
               <button onClick={onClose} title="Close" aria-label="Close inspector" style={{ minWidth: '36px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.md, cursor: 'pointer', lineHeight: 1 }}>✕</button>
             )}
@@ -325,11 +326,29 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.md }}>
         <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: typeColor, padding: '4px 8px', background: typeColor + '18', borderRadius: t.radius.sm }}>{typeLabel}</span>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.xs, alignItems: 'center' }}>
-          {/* Icons match SelectionToolbar.jsx's multi-select toolbar (⧉/🗑),
-              which established this icon set first — keep them in sync. */}
-          {onFocus && <ActionBtn label="🔍 Focus" onClick={() => onFocus(selectedId)} />}
+          {/* Icons match SelectionToolbar.jsx's multi-select toolbar (Icon.jsx's
+              IconTrash/⧉), which established this icon set first — keep them in sync. */}
+          {onFocus && <ActionBtn icon={<IconSearch size={13} />} label="Focus" onClick={() => onFocus(selectedId)} />}
+          {/* Rename (R3): triggers the same on-canvas EditableLabel edit mode
+              double-click already opens — see EditableLabel.jsx's
+              startEditing prop — rather than duplicating a second name
+              editor here next to the Name field below. */}
+          {onRequestRename && <ActionBtn icon={<IconPencil size={13} />} label="Rename" onClick={onRequestRename} />}
+          {/* More (R2): the node right-click menu ("Add ghost"/"Add ghost
+              here" has no other path at all) opened from a real button
+              instead of relying on long-press-to-contextmenu, which React
+              Flow's own pan/select handling often intercepts on touch before
+              it fires. Anchored under this button rather than at a
+              click/tap point, since a tap has no "cursor position" the way
+              a right-click does. */}
+          {onOpenMenu && (
+            <ActionBtn
+              icon={<IconMoreHorizontal size={13} />} label="More"
+              onClick={e => { const r = e.currentTarget.getBoundingClientRect(); onOpenMenu(r.left, r.bottom + 4); }}
+            />
+          )}
           {onDuplicate && <ActionBtn label="⧉ Duplicate" onClick={() => onDuplicate(selectedId, selectedType)} />}
-          {onDelete && <ActionBtn label="🗑 Delete" danger onClick={() => onDelete(selectedId, selectedType)} />}
+          {onDelete && <ActionBtn icon={<IconTrash size={13} />} label="Delete" danger onClick={() => onDelete(selectedId, selectedType)} />}
           {onClose && (
             <button
               onClick={onClose} title="Close" aria-label="Close inspector"

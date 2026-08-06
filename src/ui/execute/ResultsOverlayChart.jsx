@@ -46,7 +46,8 @@ export default function ResultsOverlayChart({
   model, seriesList, combinedChartData, showBaseline, baselineSeries,
   hiddenKeys, onToggleKey, result,
 }) {
-  const { C: d } = useTheme();
+  const { C: d, resolvedThemeId } = useTheme();
+  const chartPalette = resolvedThemeId === 'light' ? t.chartColorsLight : t.chartColors;
   const [normalized, setNormalized] = useState(false);
   const dateMode = isCalendarModeEnabled(model.experimentDefaults);
   const xLabel = dateMode
@@ -55,7 +56,7 @@ export default function ResultsOverlayChart({
       ? `Time (${model.experimentDefaults.timeUnit})`
       : 'Time';
 
-  const referenceDots = buildEmpiricalReferenceDots(model, result, colorForId);
+  const referenceDots = buildEmpiricalReferenceDots(model, result, id => colorForId(id, chartPalette));
 
   // ResultsChart renders one <Line> (and, via Recharts' auto-legend, one
   // legend entry) per entry in `series` — hiddenKeys alone only strikes

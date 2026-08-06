@@ -37,7 +37,7 @@ export function evaluateGoals(goals, result, model) {
 }
 
 // Inline goals editor + evaluation block, shown/hidden by ExecutePanel's
-// "🎯 Goals" toggle. `goalsEval` is the latest evaluateGoals() output for the
+// "Goals" toggle (RunControls.jsx). `goalsEval` is the latest evaluateGoals() output for the
 // current displayResult, computed by ExecutePanel (it needs model.goals from
 // the same model this panel edits, so evaluation stays a level up).
 export default function GoalsPanel({ model, onChange, goalsEval }) {

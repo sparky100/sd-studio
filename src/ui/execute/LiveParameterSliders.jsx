@@ -43,7 +43,7 @@ export default function LiveParameterSliders({ model, onRunWithOverrides }) {
       >
         <div>
           <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Live Parameter Sliders</div>
-          <p style={{ fontSize: '11px', color: d.textMuted, margin: `${t.space.xs} 0 0`, lineHeight: 1.4 }}>Adjust parameters to preview — click "💾 Save this run" to keep a result.</p>
+          <p style={{ fontSize: '11px', color: d.textMuted, margin: `${t.space.xs} 0 0`, lineHeight: 1.4 }}>Adjust parameters to preview — click "Save this run" to keep a result.</p>
         </div>
         <span style={{
           fontSize: '12px', fontWeight: t.fontWeight.bold, color: d.text, flexShrink: 0,

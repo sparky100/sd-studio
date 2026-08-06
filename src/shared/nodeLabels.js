@@ -29,14 +29,21 @@ export const NODE_LABELS = {
     hint: 'A fixed parameter',
     explanation: 'A constant is a fixed number you set once and it stays the same — a price, a percentage, a starting assumption — unless you go in and change it yourself.',
   },
+  // "Table Function" and "Subscript" — kept as raw SD jargon in earlier
+  // versions even though Stock/Auxiliary were already reframed as
+  // Amount/Calculation above, which broke the plain-language pattern
+  // exactly where a novice needs it most (see R13). "Lookup Curve"/"Group"
+  // match the terms' own `explanation` text below; the SD-standard term
+  // still appears there and in `hint` for anyone who already knows it.
   tableFunction: {
-    singular: 'Table Function', plural: 'Table Functions', article: 'a', badge: 'TABLE',
-    hint: 'A graphical lookup relationship',
-    explanation: 'A table function lets you describe a relationship with a hand-drawn curve instead of a formula. You give it a few points, and it fills in (and smooths between) the right output for any input in between.',
+    singular: 'Lookup Curve', plural: 'Lookup Curves', article: 'a', badge: 'LOOKUP',
+    hint: 'A graphical lookup relationship (also called a "table function")',
+    explanation: 'A lookup curve lets you describe a relationship with a hand-drawn curve instead of a formula. You give it a few points, and it fills in (and smooths between) the right output for any input in between.',
   },
   subscript: {
-    singular: 'Subscript', plural: 'Subscripts', article: 'a', badge: 'SUBSCRIPT', hint: null,
-    explanation: 'A subscript range lets one variable stand in for several similar things at once — like one "Region" variable covering North, South, East and West — instead of creating a separate variable for each one.',
+    singular: 'Group', plural: 'Groups', article: 'a', badge: 'GROUP',
+    hint: 'A set of similar items one variable stands in for (also called a "subscript")',
+    explanation: 'A group lets one variable stand in for several similar things at once — like one "Region" variable covering North, South, East and West — instead of creating a separate variable for each one.',
   },
   sector: {
     singular: 'Sector', plural: 'Sectors', article: 'a', badge: 'SECTOR', hint: null,

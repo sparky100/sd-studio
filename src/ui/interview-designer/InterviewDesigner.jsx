@@ -339,6 +339,14 @@ export default function InterviewDesigner({ model, onChange, userId, modelId }) 
             fontWeight: t.fontWeight.semibold, opacity: promoteStatus?.phase === 'promoting' ? 0.7 : 1,
           },
         }, promoteStatus?.phase === 'promoting' ? 'Promoting…' : '↑ Promote to model'),
+        // Interview only ever produces a structural skeleton — promoted
+        // stocks/flows get placeholder equations, never real ones (see
+        // strategyInterface.js) — so this is genuinely the next step, not
+        // optional polish, and worth stating up front rather than leaving
+        // a promoted-but-unfinished model to be discovered later.
+        React.createElement('div', { style: { fontSize: t.fontSize.xs, maxWidth: '360px', lineHeight: 1.4, color: d.textMuted } },
+          'Promoting adds the structure (stocks, flows, causal links) to the model — equations still need to be filled in afterward, in Table, Draw, or Define.',
+        ),
         promoteStatus?.phase === 'done' && React.createElement('div', {
           style: {
             fontSize: t.fontSize.sm, maxWidth: '360px', lineHeight: 1.4,

@@ -4,6 +4,7 @@ import TableCurveEditor from './TableCurveEditor.jsx';
 import { parseCsv } from '../shared/csvParse.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { IconFile } from '../shared/Icon.jsx';
 
 let idCounter = 0;
 function uid() { return `tf_${Date.now()}_${idCounter++}`; }
@@ -158,8 +159,8 @@ export default function TableFunctionsTab({ model, onChange, initialSelectedId }
         }, '+ Add row'),
         React.createElement('button', {
           onClick: () => csvRef.current?.click(),
-          style: { fontSize: t.fontSize.sm, color: d.accent, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: '4px 10px', cursor: 'pointer' },
-        }, '📄 Import CSV'),
+          style: { display: 'flex', alignItems: 'center', gap: 5, fontSize: t.fontSize.sm, color: d.accent, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: '4px 10px', cursor: 'pointer' },
+        }, React.createElement(IconFile, { size: 13 }), 'Import CSV'),
         React.createElement('input', {
           ref: csvRef, type: 'file', accept: '.csv',
           style: { display: 'none' },

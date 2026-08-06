@@ -2,6 +2,7 @@ import { Fragment, useState } from 'react';
 import ValidationPanel from '../shared/ValidationPanel.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { IconTarget, IconSave } from '../shared/Icon.jsx';
 
 // The top control row: run/cancel, validation summary, settings/goals
 // toggles (collapsed into a hamburger menu on mobile), the slider-run save
@@ -54,7 +55,7 @@ export default function RunControls({
                 <button
                   onClick={() => { onToggleGoals(); setShowMenu(false); }}
                   style={{ padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: showGoals ? d.accent + '18' : 'none', color: showGoals ? d.accent : d.text, cursor: 'pointer', fontSize: t.fontSize.xs, textAlign: 'left' }}
-                >🎯 Goals</button>
+                ><IconTarget size={12} style={{ marginRight: 4 }} />Goals</button>
               </div>
             )}
           </div>
@@ -68,7 +69,7 @@ export default function RunControls({
           <button
             onClick={onToggleGoals}
             style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: showGoals ? d.accent : 'none', color: showGoals ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs }}
-          >🎯 Goals</button>
+          ><IconTarget size={12} style={{ marginRight: 4 }} />Goals</button>
         </Fragment>
       )}
       {/* Save prompt for slider runs — distinct from "Run & Save" above:
@@ -81,7 +82,7 @@ export default function RunControls({
           onClick={onSaveRun}
           title="Slider previews aren't saved automatically — click to keep this result in Run History."
           style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.accent}44`, borderRadius: t.radius.md, background: d.accent + '14', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold }}
-        >💾 Save this preview</button>
+        ><IconSave size={12} style={{ marginRight: 4 }} />Save this preview</button>
       )}
       {runSaved === 'saved' && <span style={{ fontSize: t.fontSize.xs, color: d.success, fontWeight: t.fontWeight.medium }}>✓ Run saved</span>}
       {resolvedSeed !== null && <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>{`Seed: ${resolvedSeed}`}</span>}

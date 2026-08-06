@@ -23,19 +23,19 @@ describe('RunControls — Settings/Goals toggle layout', () => {
   test('desktop: Settings and Goals are directly visible', () => {
     renderControls(false);
     expect(screen.getByRole('button', { name: /⚙ Settings/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /🎯 Goals/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Goals/ })).toBeTruthy();
   });
 
   test('mobile: Settings/Goals are buried in the ☰ menu', () => {
     renderControls(true);
     expect(screen.queryByRole('button', { name: /⚙ Settings/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /🎯 Goals/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Goals/ })).toBeNull();
   });
 
   test('mobile: Settings/Goals appear once the ☰ menu is opened', () => {
     renderControls(true);
     fireEvent.click(screen.getByRole('button', { name: '☰' }));
     expect(screen.getByRole('button', { name: /⚙ Settings/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /🎯 Goals/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Goals/ })).toBeTruthy();
   });
 });

@@ -11,6 +11,7 @@ import { createVariable, VARIABLE_LIST_KEY } from '../shared/variableFactory.js'
 import { resolveNodesDelete } from '../visual-designer/VisualDesigner.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { IconTrash } from '../shared/Icon.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 
 // Plain-English type labels for the table's group headers and type filter —
@@ -167,9 +168,22 @@ const COLUMNS = [
 
 // Starting widths for the resizable columns (px). Kept in component state so
 // a user's drag adjustments survive re-renders, but aren't persisted to the
-// model. With table-layout: fixed the columns are honored exactly; when the
-// widths sum to less than the viewport the leftover space is distributed, so
-// the table always fills the available width.
+// model. table-layout:fixed only honors <col> widths as literal pixel
+// values when the <table> itself has an explicit pixel width — with
+// width:auto (what this used to be, on the theory that "the leftover space
+// gets distributed so the table fills the viewport") the browser instead
+// stretches the table to its container and scales every column
+// PROPORTIONALLY to fill it, discarding the literal px values entirely. In
+// practice that meant dragging a column wider visibly shrank every other
+// column to compensate, diluting (often to the point of imperceptible) the
+// very drag that just happened — the resize grip appeared to do nothing.
+// The table's width is now set explicitly to the sum of colWidths (see
+// render below) so a resize changes exactly the dragged column and nothing
+// else; the tradeoff is the table can now render narrower than a wide
+// panel (blank space to the right) instead of always stretching to fill
+// it — the same tradeoff every resizable-column table (spreadsheets,
+// AG-Grid, etc.) makes, and the only way literal widths and working resize
+// coexist.
 // Mobile gets narrower defaults so the table fits small viewports and only
 // requires a light horizontal scroll; the resize grip is also hidden there
 // because it would intercept touch scrolls on the header row.
@@ -455,8 +469,8 @@ function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEd
           <button
             onClick={onDelete}
             aria-label={`Delete ${row.name}`}
-            style={{ padding: '6px 12px', background: d.danger + '14', border: `1px solid ${d.danger}44`, borderRadius: t.radius.sm, color: d.danger, fontSize: '12px', cursor: 'pointer' }}
-          >🗑 Delete</button>
+            style={{ padding: '6px 12px', display: 'flex', alignItems: 'center', gap: '5px', background: d.danger + '14', border: `1px solid ${d.danger}44`, borderRadius: t.radius.sm, color: d.danger, fontSize: '12px', cursor: 'pointer' }}
+          ><IconTrash size={13} />Delete</button>
         </div>
       </div>
     </div>
@@ -500,6 +514,11 @@ export default function TableTab({ model, onChange }) {
   const addBtnRef = useRef(null);
 
   const rows = useMemo(() => buildRows(model), [model]);
+  // Sum of colWidths, given to <table>'s own width below — see the
+  // DEFAULT_COL_WIDTHS comment for why table-layout:fixed needs this to
+  // treat column widths as literal instead of proportionally redistributing
+  // them (which is what silently made resize not work before this).
+  const totalColWidth = useMemo(() => Object.values(colWidths).reduce((a, b) => a + b, 0), [colWidths]);
 
   // Re-apply default widths when the viewport crosses the mobile breakpoint
   // so a phone in portrait starts from the compact layout rather than
@@ -782,7 +801,7 @@ export default function TableTab({ model, onChange }) {
               </div>
             ) : (
               <div style={{ flex: 1, minHeight: 0, overflow: 'auto', overflowX: 'auto', overflowY: 'auto', WebkitOverflowScrolling: 'touch', border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
-                <table style={{ borderCollapse: 'collapse', minWidth: '100%', tableLayout: 'fixed', width: 'auto' }}>
+                <table style={{ borderCollapse: 'collapse', tableLayout: 'fixed', width: `${totalColWidth}px` }}>
                   <colgroup>
                     {COLUMNS.map(col => (
                       <col key={col.key} style={{ width: colWidths[col.key] }} />
@@ -860,8 +879,8 @@ export default function TableTab({ model, onChange }) {
                                     aria-label={`Delete ${row.name}`}
                                     title="Delete"
                                     onClick={() => tryDeleteVariable(row)}
-                                    style={{ flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '12px', padding: '2px 4px', borderRadius: t.radius.sm }}
-                                  >🗑</button>
+                                    style={{ flexShrink: 0, display: 'flex', background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, padding: '2px 4px', borderRadius: t.radius.sm }}
+                                  ><IconTrash size={13} /></button>
                                 </td>
                                 <td style={formulaTdStyle(editingId === row.id)}>
                                   <FormulaCell

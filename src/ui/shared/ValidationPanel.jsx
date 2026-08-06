@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import t from './tokens.js';
 import { useTheme } from './ThemeContext.jsx';
+import { IconCircleX, IconAlertTriangle, IconCheck } from './Icon.jsx';
 
 // `getItemLink`/`onGoTo` (both optional) let a caller make individual
 // messages clickable — getItemLink(message) resolves a message to a
@@ -20,7 +21,11 @@ export default function ValidationPanel({ errors = [], warnings = [], compact = 
 
   const bg     = { error: t.alpha(d.danger, 0.14), warning: t.alpha(d.warning, 0.14), ok: t.alpha(d.success, 0.14) }[status];
   const border = { error: d.danger,  warning: d.warning, ok: d.success  }[status];
-  const icon   = { error: '⛔',      warning: '⚠',       ok: '✓'        }[status];
+  // Themeable stroke icons, not the ⛔/⚠/✓ glyphs this used to hold — ⛔ in
+  // particular defaults to color-emoji presentation and rendered
+  // differently per OS/browser; a consistent icon set matters most exactly
+  // here, on the one banner that's a hard gate ("model cannot run").
+  const Icon   = { error: IconCircleX, warning: IconAlertTriangle, ok: IconCheck }[status];
   const text   = {
     error:   `${errors.length} error${errors.length !== 1 ? 's' : ''} — model cannot run`,
     warning: `${warnings.length} warning${warnings.length !== 1 ? 's' : ''} — review before running`,
@@ -50,7 +55,7 @@ export default function ValidationPanel({ errors = [], warnings = [], compact = 
         background: bg, border: `1px solid ${border}44`,
         fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium, color: border,
       },
-    }, `${icon} ${status === 'ok' ? 'Valid' : status === 'error' ? 'Errors' : 'Warnings'}`);
+    }, React.createElement(Icon, { size: 12 }), status === 'ok' ? 'Valid' : status === 'error' ? 'Errors' : 'Warnings');
   }
 
   const items = hasErrors ? errors : warnings;
@@ -69,7 +74,8 @@ export default function ValidationPanel({ errors = [], warnings = [], compact = 
       },
     },
       React.createElement('span', { style: { display: 'inline-block', transition: 'transform 0.15s', transform: expanded ? 'rotate(90deg)' : 'rotate(0deg)' } }, '▸'),
-      `${icon} ${text}`,
+      React.createElement(Icon, { size: 14 }),
+      text,
     ),
     expanded && React.createElement('ul', { style: { margin: '0 0 8px', paddingLeft: '24px', fontSize: t.fontSize.sm, color: itemColor } },
       ...items.map((item, i) => {

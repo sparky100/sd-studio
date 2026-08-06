@@ -11,6 +11,7 @@ export default function FlowNode({ data, selected }) {
 
   return (
     <div
+      className={data.pulse ? 'sd-node-pulse' : undefined}
       style={{
         position: 'relative',
         width: '84px', height: '84px', borderRadius: '50%',
@@ -29,7 +30,7 @@ export default function FlowNode({ data, selected }) {
       <Handle type="target" position={Position.Top} id="top" style={hs} />
       <div style={{ fontSize: '9px', fontWeight: 'bold', letterSpacing: '0.08em', color: d.sdFlow.text, textTransform: 'uppercase', marginBottom: '1px', opacity: 0.7 }}>{NODE_LABELS.flow.badge}</div>
       <EditableLabel
-        value={data.name || NODE_LABELS.flow.singular} placeholder={NODE_LABELS.flow.singular} onCommit={data.onRename}
+        value={data.name || NODE_LABELS.flow.singular} placeholder={NODE_LABELS.flow.singular} onCommit={data.onRename} startEditing={data.startEditing} onEditingStarted={data.onEditingStarted}
         // maxWidth keeps long names wrapping *inside* the circle instead of
         // overflowing past it — the connection handles paint on top of any
         // overflow, silently swallowing the first/last few characters.

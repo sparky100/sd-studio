@@ -324,6 +324,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const [paneMenu, setPaneMenu] = useState(null); // { x, y, flowPos }
   const [nodeMenu, setNodeMenu] = useState(null); // { x, y, nodeId, nodeType }
   const [edgeMenu, setEdgeMenu] = useState(null); // { x, y, edgeId } — causal-link edit popover
+  // One-shot trigger id (R3) for the Inspector's Rename button — see
+  // EditableLabel.jsx's startEditing/onEditingStarted for the consumer
+  // side. Not part of nodeMenu/edgeMenu's "open a floating menu" family;
+  // this drives an existing on-node input into edit mode directly.
+  const [renameTriggerId, setRenameTriggerId] = useState(null);
+  // One-shot "you placed this at an auto-computed spot, not a chosen one"
+  // cue (R5) — see addNode below and reactFlowMobile.css's sd-place-pulse.
+  const [pulseNodeId, setPulseNodeId] = useState(null);
   const [guidedOpen, setGuidedOpen] = useState(false); // single "+ Add" guided-creation modal (NodePalette)
   const [pendingDelete, setPendingDelete] = useState(null); // { ids, items, summary } | null — see onNodesDelete/onBeforeDelete
   // Multi-selection (Shift-drag box or Ctrl/Cmd-click, both built into React
@@ -827,6 +835,16 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     onChange(updated);
     // Select the new node
     setTimeout(() => { select(id, kind); }, 50);
+    // R5: no posOverride means this came from a palette/Variables-panel tap
+    // or click, not a drag-drop with a deliberately chosen spot — pulse it
+    // to invite a reposition instead of silently leaving it wherever
+    // autoPosition happened to land it. Cleared after the animation's own
+    // duration (see sd-place-pulse in reactFlowMobile.css) — one-shot, not
+    // a persistent style.
+    if (!posOverride) {
+      setPulseNodeId(id);
+      setTimeout(() => setPulseNodeId(current => (current === id ? null : current)), 1300);
+    }
   }
 
   // Adds a new ghost entry for variableId, offset (+30/+30, same convention
@@ -896,6 +914,31 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     onNodesDelete(selectedNodesLive.map(n => ({ id: n.id })));
     setSelectedNodeIds(new Set());
   }
+
+  // Ctrl/Cmd+D duplicate (R30/Part A) — the only prior paths were the
+  // right-click menu, InspectorPanel's Duplicate button, and
+  // SelectionToolbar's bulk button; Delete already has a keyboard path
+  // (React Flow's own deleteKeyCode) but Duplicate didn't. Mirrors
+  // whichever of the two selection models is active: a multi-selection
+  // (Shift-drag/Ctrl-click, selectedNodeIds) takes priority, falling back
+  // to the single Inspector-driven selection (selectedId/selectedType).
+  // preventDefault so this overrides the browser's own Ctrl+D
+  // (bookmark-page) binding. `model`/`onChange` are in the dependency
+  // array (not just the selection state) so this never captures a stale
+  // closure over an old model after an edit that didn't also change
+  // selection — duplicateNode/duplicateSelectedNodes both close over model.
+  useEffect(() => {
+    if (readOnly) return;
+    function onKey(e) {
+      if (e.key.toLowerCase() !== 'd' || !(e.ctrlKey || e.metaKey)) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || document.activeElement?.isContentEditable) return;
+      if (selectedNodeIds.size > 0) { e.preventDefault(); duplicateSelectedNodes(); }
+      else if (selectedId && selectedType) { e.preventDefault(); duplicateNode(selectedId, selectedType); }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [readOnly, selectedNodeIds, selectedId, selectedType, model, onChange]);
 
   // Sectors only exist on stock/flow/auxiliary/constant — table functions
   // and sticky-note annotations are silently skipped rather than erroring,
@@ -1024,7 +1067,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         data: n.type === 'annotation'
           ? { ...n.data, onTextChange: text => updateAnnotation(n.id, { text }), onColorChange: color => updateAnnotation(n.id, { color }) }
           : {
-              ...n.data, onRename: name => renameNode(realId, n.type, name), scrubValue: scrubValues[realId], scrubHistory: scrubHistory[realId] || [], scrubMin: globalRange[realId]?.min, scrubMax: globalRange[realId]?.max, readOnly,
+              ...n.data, onRename: name => renameNode(realId, n.type, name),
+              startEditing: n.id === renameTriggerId, onEditingStarted: () => setRenameTriggerId(null),
+              pulse: n.id === pulseNodeId,
+              scrubValue: scrubValues[realId], scrubHistory: scrubHistory[realId] || [], scrubMin: globalRange[realId]?.min, scrubMax: globalRange[realId]?.max, readOnly,
               referenceMode: (model.referenceModes || []).find(rm => rm.variableId === realId) || null,
               onSelectReferenceMode: rmId => { select(rmId, 'referenceMode'); },
               evidenceById: Object.fromEntries((model.evidence || []).map(e => [e.id, e])),
@@ -1213,6 +1259,18 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             markerEnd: PIPE_DEFAULT_MARKER_END,
           }}
           fitView fitViewOptions={{ padding: 0.2 }}
+          // @xyflow/react already defaults minZoom to 0.5 internally — so a
+          // pinch-zoom-to-illegible-labels floor already existed, just not
+          // as a value declared anywhere in this codebase (and therefore
+          // one version bump away from silently changing). Declaring the
+          // same value explicitly here (R4) makes it a deliberate product
+          // decision instead of an implicit library default, and pins it
+          // against a future @xyflow/react default change. zoomOnPinch/
+          // panOnDrag are also both true by default — untouched here since
+          // they already do the right thing. Real-device pinch/pan feel
+          // (does it fight page scroll etc.) still needs an actual tablet,
+          // not a resized desktop browser, to confirm.
+          minZoom={0.5}
           style={{ background: d.bg }}
         >
           <Background color={d.border} gap={20} variant="dots" />
@@ -1343,6 +1401,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
                 onDelete={(id) => { onNodesDelete([{ id }]); deselect(); }}
                 onSwitchToForms={onSwitchToForms}
                 onFocus={setFocusNodeId}
+                onRequestRename={() => setRenameTriggerId(selectedId)}
+                onOpenMenu={(x, y) => setNodeMenu({ x, y, nodeId: selectedId, nodeType: selectedType })}
                 isMobile
               />
             </div>
@@ -1374,7 +1434,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
                 aria-label="Resize inspector panel"
                 tabIndex={0}
                 title="Drag to resize (or use ← →)"
-                style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '6px', cursor: 'col-resize', zIndex: 5, touchAction: 'none' }}
+                // Purely an invisible hit target (the visible seam is the
+                // panel's own borderLeft, drawn by the parent) — widening it
+                // costs nothing visually, so it's sized for a comfortable
+                // touch drag rather than the 6px a mouse alone would need.
+                // Centered on the panel edge (-2px..+8px) so it doesn't eat
+                // into the resized panel's own content-click area.
+                style={{ position: 'absolute', left: '-2px', top: 0, bottom: 0, width: '10px', cursor: 'col-resize', zIndex: 5, touchAction: 'none' }}
               />
             )}
             <div style={{ width: `${inspectorWidth}px`, height: '100%', overflowY: 'auto' }}>
@@ -1385,6 +1451,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
                 onDelete={(id) => { onNodesDelete([{ id }]); deselect(); }}
                 onSwitchToForms={onSwitchToForms}
                 onFocus={setFocusNodeId}
+                onRequestRename={() => setRenameTriggerId(selectedId)}
+                onOpenMenu={(x, y) => setNodeMenu({ x, y, nodeId: selectedId, nodeType: selectedType })}
               />
             </div>
           </div>

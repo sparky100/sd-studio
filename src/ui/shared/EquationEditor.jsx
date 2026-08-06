@@ -242,6 +242,25 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [suggestState]);
 
+  // R10: the dropdown was always anchored top:100% (below the input) with
+  // no viewport awareness — fine near the top of a scrollable panel, but
+  // an equation field low in the Inspector (or, on a phone, one sitting
+  // right above the on-screen keyboard) could render it partly hidden with
+  // nothing to scroll it into view. Standard popover "flip" behavior: only
+  // above when there's genuinely more room there than below, so this never
+  // flips a field that's simply near the top of its container. 220px is a
+  // rough stand-in for the real dropdown height (maxHeight caps it there;
+  // measuring the actual rendered height would need a second layout pass
+  // after suggestRef mounts, not worth it for a threshold this coarse).
+  const [suggestAbove, setSuggestAbove] = useState(false);
+  useEffect(() => {
+    if (!suggestState || !inputRef.current) { setSuggestAbove(false); return; }
+    const rect = inputRef.current.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const spaceAbove = rect.top;
+    setSuggestAbove(spaceBelow < 220 && spaceAbove > spaceBelow);
+  }, [suggestState]);
+
   const borderColor =
     parseState === 'ok'    ? d.success :
     parseState === 'error' ? d.danger  : d.inputBorder;
@@ -456,10 +475,11 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
       suggestState && React.createElement('div', {
         ref: suggestRef,
         style: {
-          position: 'absolute', top: '100%', left: 0, right: 0, zIndex: t.zIndex.overlay,
+          position: 'absolute', left: 0, right: 0, zIndex: t.zIndex.overlay,
+          ...(suggestAbove ? { bottom: '100%', marginBottom: '2px' } : { top: '100%', marginTop: '2px' }),
           maxHeight: '200px', overflowY: 'auto', background: d.surfaceAlt,
           border: `1px solid ${d.border}`, borderRadius: t.radius.md,
-          boxShadow: t.shadow.lg, marginTop: '2px',
+          boxShadow: t.shadow.lg,
         },
       }, (() => {
         let idx = -1;

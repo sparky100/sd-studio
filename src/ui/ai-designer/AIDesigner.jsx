@@ -8,6 +8,7 @@ import { backfillGraphPositions } from '../visual-designer/autoLayout.js';
 import { restorePreservedFields } from './preservedFields.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { IconSparkles } from '../shared/Icon.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
@@ -263,7 +264,7 @@ export default function AIDesigner({ model, onChange }) {
               padding: '4px 10px', fontSize: t.fontSize.sm, borderRadius: t.radius.md,
               border: `1px solid ${d.border}`, background: 'transparent', color: d.textMuted, cursor: 'pointer',
             },
-          }, suggestLoading ? 'Thinking of ideas…' : '✨ Suggest tailored ideas'),
+          }, suggestLoading ? 'Thinking of ideas…' : React.createElement(React.Fragment, null, React.createElement(IconSparkles, { size: 12, style: { marginRight: 4 } }), 'Suggest tailored ideas')),
         ),
       ),
       React.createElement('form', { onSubmit: handleSubmit, style: { padding: t.space.md, borderTop: `1px solid ${d.border}`, display: 'flex', gap: t.space.sm } },
