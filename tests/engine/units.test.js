@@ -134,6 +134,42 @@ describe('inferUnits', () => {
     expect(mismatches).toEqual([]);
   });
 
+  test('SMOOTH3 passes through the input unit, same as DELAY3/SMOOTH', () => {
+    const { unit } = inferUnits(ast('SMOOTH3(rate, 5)', ['rate']), { rate: { people: 1, month: -1 } });
+    expect(unit).toEqual({ people: 1, month: -1 });
+  });
+
+  test('ROUND/INTEGER pass through the operand unit unchanged', () => {
+    expect(inferUnits(ast('ROUND(a)', ['a']), { a: { people: 1 } }).unit).toEqual({ people: 1 });
+    expect(inferUnits(ast('INTEGER(a)', ['a']), { a: { people: 1 } }).unit).toEqual({ people: 1 });
+  });
+
+  test('INITIAL passes through the operand unit unchanged', () => {
+    const { unit } = inferUnits(ast('INITIAL(Population)', ['Population']), { Population: { people: 1 } });
+    expect(unit).toEqual({ people: 1 });
+  });
+
+  test('PULSE_TRAIN takes its height arg\'s unit, like STEP/PULSE', () => {
+    const { unit } = inferUnits(ast('PULSE_TRAIN(height, 5, 1, 10)', ['height']), { height: { widgets: 1 } });
+    expect(unit).toEqual({ widgets: 1 });
+  });
+
+  test('XIDZ/ZIDZ carry the same numerator/denominator unit math as a bare \'/\' — not UNKNOWN just because they\'re function calls', () => {
+    const scope = { Orders: { orders: 1 }, Capacity: { orders: 1, month: -1 } };
+    const bare = inferUnits(ast('Orders / Capacity', ['Orders', 'Capacity']), scope).unit;
+    const xidz = inferUnits(ast('XIDZ(Orders, Capacity, 0)', ['Orders', 'Capacity']), scope).unit;
+    const zidz = inferUnits(ast('ZIDZ(Orders, Capacity)', ['Orders', 'Capacity']), scope).unit;
+    expect(xidz).toEqual(bare);
+    expect(zidz).toEqual(bare);
+  });
+
+  test('SQRT/EXP/LN/LOG/SIN/COS/TAN/MODULO are UNKNOWN — too complex to derive safely, matching RAMP', () => {
+    for (const fn of ['SQRT', 'EXP', 'LN', 'LOG', 'SIN', 'COS', 'TAN']) {
+      expect(inferUnits(ast(`${fn}(a)`, ['a']), { a: { people: 1 } }).unit).toBe(UNKNOWN);
+    }
+    expect(inferUnits(ast('MODULO(a, b)', ['a', 'b']), { a: { people: 1 }, b: { people: 1 } }).unit).toBe(UNKNOWN);
+  });
+
   test('a constant exponent scales the unit map', () => {
     const { unit } = inferUnits(ast('area ^ 2', ['area']), { area: { km: 1 } });
     expect(unit).toEqual({ km: 2 });

@@ -221,6 +221,22 @@ export function runModel(model, config) {
     return delayStates[key].output();
   }
 
+  // ── INITIAL() registry ──────────────────────────────────────────────────────
+  // A "captured yet" latch, not a `t === 0` check: RK4's own sub-stepping
+  // (k1/k2/k3/k4) calls evaluateAuxsAndFlows several times per outer step at
+  // different t values, but only the very first evaluation this run should
+  // ever be captured — a latch keyed by presence-in-object is correct
+  // regardless of integration method or how many times a given position gets
+  // evaluated, where a `t === 0` check would coincidentally also work today
+  // (only step 0's k1 sub-stage is ever at t===0) but relies on that
+  // coincidence rather than stating the actual invariant.
+  const initialStates = {}; // key → captured value
+
+  function getOrCreateInitial(key, freshValue) {
+    if (!(key in initialStates)) initialStates[key] = freshValue;
+    return initialStates[key];
+  }
+
   // ── Scope helpers ─────────────────────────────────────────────────────────────
   // Base scope: TIME, scalar constants, and bare bindings for non-subscripted
   // stocks only. Subscripted variables are never bound bare in the base scope —
@@ -325,6 +341,7 @@ export function runModel(model, config) {
     for (const s of stocks) if (s.subscript) arraysSnapshot[s.name] = stockVals[s.id] || {};
     scope.__arrays = arraysSnapshot;
     let delayIdx = 0;
+    let initialIdx = 0;
     const flowValues = {};
 
     for (const id of computeOrder) {
@@ -349,6 +366,9 @@ export function runModel(model, config) {
         if (result && typeof result === 'object' && result.__delayRef) {
           const key = `${kind}_${id}_${delayIdx++}`;
           value = getOrCreateDelay(key, result.fnName, result.args[0] ?? 0, result.args[1] ?? 1);
+        } else if (result && typeof result === 'object' && result.__initialRef) {
+          const key = `${kind}_${id}_init_${initialIdx++}`;
+          value = getOrCreateInitial(key, result.value);
         } else {
           value = typeof result === 'number' ? result : 0;
         }
@@ -362,6 +382,9 @@ export function runModel(model, config) {
           if (result && typeof result === 'object' && result.__delayRef) {
             const key = `${kind}_${id}_${element}_${delayIdx++}`;
             values[element] = getOrCreateDelay(key, result.fnName, result.args[0] ?? 0, result.args[1] ?? 1);
+          } else if (result && typeof result === 'object' && result.__initialRef) {
+            const key = `${kind}_${id}_${element}_init_${initialIdx++}`;
+            values[element] = getOrCreateInitial(key, result.value);
           } else {
             values[element] = typeof result === 'number' ? result : 0;
           }

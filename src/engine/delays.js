@@ -46,6 +46,7 @@ function createDelayState(fnName, initialInput, T, dt) {
     case 'SMOOTH':
       return createDelay1State(initialInput, T);
     case 'DELAY3':
+    case 'SMOOTH3': // same three-stage cascade as DELAY3 — SMOOTH3 is DELAY3 under a "perception/averaging" name, same relationship as SMOOTH/DELAY1 above
       return createDelay3State(initialInput, T);
     case 'DELAY_FIXED':
       return createDelayFixedState(initialInput, T, dt);

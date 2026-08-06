@@ -69,6 +69,48 @@ describe('Integrator — nonNegative clamp', () => {
   });
 });
 
+describe('Integrator — INITIAL()', () => {
+  function initialModel(integrationMethod, dt, stopTime) {
+    return buildModel({
+      stocks: [{ id: 's1', name: 'S', units: 'units', initialEquation: '100', nonNegative: false }],
+      flows: [{ id: 'f1', name: 'growth', units: 'units/time', equation: '0.1 * S', sourceStockId: null, destStockId: 's1', biflow: false }],
+      auxiliaries: [{ id: 'a1', name: 'baseline', units: 'units', equation: 'INITIAL(S)' }],
+      constants: [], tableFunctions: [], causalLinks: [], goals: [],
+      experimentDefaults: { stopTime, dt, integrationMethod, warmupPeriod: 0, seed: 42, stochasticTerms: false, outputVariables: ['s1', 'a1'] },
+    }, { stopTime, dt, integrationMethod, outputVariables: ['s1', 'a1'] });
+  }
+
+  test('Euler: baseline stays at S(0) for the whole run even though S keeps growing', () => {
+    const m = initialModel('euler', 0.5, 10);
+    const result = m.run();
+    expect(result.timeSeries['s1'].at(-1)).toBeGreaterThan(100); // S actually grew
+    for (const v of result.timeSeries['a1']) expect(v).toBe(100);
+  });
+
+  test('RK4: baseline is captured exactly once (not re-captured on a k2/k3/k4 sub-stage), stays at S(0) for the whole run', () => {
+    const m = initialModel('rk4', 0.1, 10);
+    const result = m.run();
+    expect(result.timeSeries['s1'].at(-1)).toBeGreaterThan(100);
+    for (const v of result.timeSeries['a1']) expect(v).toBe(100);
+  });
+
+  test('a second INITIAL() user (a different variable) captures its own independent value', () => {
+    const m = buildModel({
+      stocks: [{ id: 's1', name: 'S', units: '', initialEquation: '100', nonNegative: false }],
+      flows: [{ id: 'f1', name: 'growth', units: '', equation: '0.1 * S', sourceStockId: null, destStockId: 's1', biflow: false }],
+      auxiliaries: [
+        { id: 'a1', name: 'baseline', units: '', equation: 'INITIAL(S)' },
+        { id: 'a2', name: 'doubled_baseline', units: '', equation: 'INITIAL(S * 2)' },
+      ],
+      constants: [], tableFunctions: [], causalLinks: [], goals: [],
+      experimentDefaults: { stopTime: 5, dt: 0.5, integrationMethod: 'euler', warmupPeriod: 0, seed: 42, stochasticTerms: false, outputVariables: ['a1', 'a2'] },
+    }, { stopTime: 5, dt: 0.5, integrationMethod: 'euler', outputVariables: ['a1', 'a2'] });
+    const result = m.run();
+    expect(result.timeSeries['a1'][0]).toBe(100);
+    expect(result.timeSeries['a2'][0]).toBe(200);
+  });
+});
+
 describe('topologicalSort', () => {
   test('detects circular dependency', () => {
     const auxs = [
