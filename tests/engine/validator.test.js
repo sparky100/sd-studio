@@ -435,4 +435,25 @@ describe('validateModel', () => {
     const { warnings } = validateModel(m);
     expect(warnings.some(w => /W1[6-9]|W20/.test(w) && (w.includes('ev1') || w.includes('rm1')))).toBe(false);
   });
+
+  test('W21: two variables sharing a name → warning', () => {
+    const m = minimal();
+    m.auxiliaries.push({ id: 'a1', name: 'S', units: 'u', equation: '1' }); // collides with stock 'S'
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes("'S' is used by 2 variables"))).toBe(true);
+  });
+
+  test('W21: a three-way name collision reports the correct count', () => {
+    const m = minimal();
+    m.auxiliaries.push({ id: 'a1', name: 'dup', units: 'u', equation: '1' });
+    m.constants.push({ id: 'c1', name: 'dup', value: 1 });
+    m.tableFunctions.push({ id: 'tf1', name: 'dup', inputVariableId: null, xyData: [{ x: 0, y: 0 }, { x: 1, y: 1 }] });
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes("'dup' is used by 3 variables"))).toBe(true);
+  });
+
+  test('no duplicate names → no W21 warning', () => {
+    const { warnings } = validateModel(minimal());
+    expect(warnings.some(w => w.includes('is used by') && w.includes('variables'))).toBe(false);
+  });
 });

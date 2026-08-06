@@ -313,6 +313,26 @@ export function validateModel(modelJson) {
     if (missing.length > 0) warnings.push(`Constant '${c.name}': no value set for element(s) ${missing.join(', ')} — defaults to 0.`);
   }
 
+  // W21: duplicate variable name — nothing in the model enforces name
+  // uniqueness (see engine/variableUsage.js's isNameTaken/
+  // countVariablesNamed), and two variables sharing a name make every
+  // equation that references it ambiguous: parseEquation/scope[node.name]
+  // resolve to whichever matching variable happens to be looked up,
+  // silently, with no error at parse or run time. Defense-in-depth for
+  // models saved before renameVariableEverywhere started refusing to
+  // create this collision in the first place.
+  {
+    const nameCounts = new Map();
+    for (const v of [...stocks, ...flows, ...auxiliaries, ...constants, ...tableFunctions]) {
+      nameCounts.set(v.name, (nameCounts.get(v.name) || 0) + 1);
+    }
+    for (const [name, count] of nameCounts) {
+      if (count > 1) {
+        warnings.push(`'${name}' is used by ${count} variables — equations that reference it may resolve to the wrong one. Rename all but one to make it unique.`);
+      }
+    }
+  }
+
   // ── W7: Dimensional consistency (symbolic, not conversion — ADR-005) ─────────
   // A second pass over the AST already produced by parseEquation() above —
   // not a second equation grammar, see units.js. Warnings only; never blocks.

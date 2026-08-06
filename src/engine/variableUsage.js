@@ -158,13 +158,48 @@ function countVariablesNamed(model, name) {
   return n;
 }
 
+// Whether `name` already belongs to a DIFFERENT existing variable —
+// case-sensitive, exact match, exactly how equations.js resolves
+// identifiers elsewhere (findIdentifierSpans/scope[node.name] never
+// normalize case, and countVariablesNamed above already uses plain ===),
+// so "Rate" and "rate" are treated as distinct variables here too.
+// `excludeVariableId` lets a caller ask "is this name free for variable X
+// to take" without a false positive against X's own current record. UI
+// rename entry points (FormsEditor's CardNameField, TableTab's NameCell/
+// MobileCard) call this BEFORE committing so a colliding rename never
+// reaches renameVariableEverywhere in the first place — the same
+// pre-check-then-reject convention those components already use for an
+// empty name.
+export function isNameTaken(model, name, excludeVariableId) {
+  for (const kind of Object.keys(LIST_KEY)) {
+    for (const v of model[LIST_KEY[kind]] || []) {
+      if (v.id !== excludeVariableId && v.name === name) return true;
+    }
+  }
+  return false;
+}
+
 // Renames `variableId` to `newName` everywhere: its own record, plus every
 // equation (stocks/flows/auxiliaries) that references its OLD name —
 // including inside a LOOKUP(...) call if it's a table function. Id-based
 // references (tableFunction.inputVariableId, causalLinks, referenceModes,
 // goals) need no change — they track the id, never the name. A no-op
 // (returns `model` unchanged, same reference) if variableId doesn't
-// resolve or newName is empty/identical to the current name.
+// resolve, newName is empty/identical to the current name, or newName
+// already belongs to a different existing variable.
+//
+// That last case is not just a nicety: writing a rename through when the
+// new name collides with a different variable would silently create two
+// variables sharing a name (validator.js's W21 only catches this after the
+// fact), and the very next rename attempt on EITHER of them would then trip
+// the "OLD name ambiguous" guard just below and permanently freeze
+// propagation for it — referencing equations silently keep pointing at the
+// wrong (colliding) variable until some later, unrelated edit (e.g.
+// deleting the collider) turns the stale reference into a genuinely
+// unknown identifier and the equation errors out. Refusing the collision
+// outright, before it's ever written, is what actually closes that hole —
+// callers should pre-check via isNameTaken above so the UI can show an
+// inline error instead of a silent no-op.
 //
 // If the OLD name is ambiguous — shared by another variable too — text-match
 // propagation is skipped entirely: renameIdentifierInEquation can't tell
@@ -176,6 +211,7 @@ function countVariablesNamed(model, name) {
 export function renameVariableEverywhere(model, variableId, newName) {
   const target = findVariable(model, variableId);
   if (!target || !newName || newName === target.name) return model;
+  if (isNameTaken(model, newName, variableId)) return model;
   const oldName = target.name;
 
   let updated = {
