@@ -104,6 +104,7 @@ const ThemeContext = createContext({
   C:        PALETTES.dark,
   FONT:     fontFamily,
   themeId:  'dark',
+  resolvedThemeId: 'dark',
   setTheme: () => {},
 });
 
@@ -135,6 +136,11 @@ export function ThemeProvider({ themeId, onThemeChange, children }) {
     C:        paletteForId(resolvedId),
     FONT:     fontFamily,
     themeId,
+    // The resolved theme ('dark' | 'light' | 'high-contrast-dark') — unlike
+    // `themeId` above, this is never 'system', so consumers that need to
+    // branch on light-vs-dark (e.g. picking a chart color palette tuned for
+    // the actual surface) don't have to re-derive resolveThemeId themselves.
+    resolvedThemeId: resolvedId,
     setTheme: onThemeChange,
   };
 
@@ -144,6 +150,6 @@ export function ThemeProvider({ themeId, onThemeChange, children }) {
 export function useTheme() {
   const ctx = useContext(ThemeContext);
   // Safe fallback — components rendered outside a provider (e.g. unit tests) get dark palette
-  if (!ctx) return { C: PALETTES.dark, FONT: fontFamily, themeId: 'dark', setTheme: () => {} };
+  if (!ctx) return { C: PALETTES.dark, FONT: fontFamily, themeId: 'dark', resolvedThemeId: 'dark', setTheme: () => {} };
   return ctx;
 }

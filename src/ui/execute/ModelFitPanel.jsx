@@ -45,7 +45,8 @@ function MiniFitChart({ name, points, color, unit }) {
 }
 
 export default function ModelFitPanel({ model, result }) {
-  const { C: d } = useTheme();
+  const { C: d, resolvedThemeId } = useTheme();
+  const chartPalette = resolvedThemeId === 'light' ? t.chartColorsLight : t.chartColors;
   const fit = useMemo(() => (result ? compareEmpiricalData(model, result) : { comparisons: [], summary: null }), [model, result]);
 
   if (!result) {
@@ -111,7 +112,7 @@ export default function ModelFitPanel({ model, result }) {
             <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: t.space.xs }}>
               {c.name} {v?.units ? `(${v.units})` : ''}
             </div>
-            <MiniFitChart name={c.name} points={c.points} color={colorForId(c.variableId)} unit={v?.units} />
+            <MiniFitChart name={c.name} points={c.points} color={colorForId(c.variableId, chartPalette)} unit={v?.units} />
           </div>
         );
       })}

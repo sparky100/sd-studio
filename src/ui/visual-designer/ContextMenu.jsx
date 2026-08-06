@@ -53,8 +53,8 @@ export default function ContextMenu({ x, y, items, onClose }) {
             key={item.label}
             onClick={() => { item.onClick(); onClose(); }}
             style={{
-              display: 'block', width: '100%', textAlign: 'left', padding: '10px 14px', minHeight: '38px',
-              background: 'none', border: 'none', cursor: 'pointer',
+              display: 'flex', alignItems: 'center', width: '100%', textAlign: 'left', padding: '10px 14px', minHeight: '44px',
+              boxSizing: 'border-box', background: 'none', border: 'none', cursor: 'pointer',
               fontSize: t.fontSize.sm, color: item.danger ? d.danger : d.text,
             }}
           >{item.label}</button>

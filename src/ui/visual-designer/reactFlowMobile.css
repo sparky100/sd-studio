@@ -12,4 +12,26 @@
     width: 18px;
     height: 18px;
   }
+
+  /* Connection handles default to a 6px dot — fine for a mouse pointer,
+     nearly impossible to grab-and-drag a link out of on a touchscreen.
+     Bump the visible dot modestly and, separately, expand the actual hit
+     area with an invisible ::after rather than growing the dot itself —
+     a node can carry up to 4 handles (top/right/bottom/left), and the
+     smallest node shape (ConstantNode, 76px circle) still keeps adjacent
+     handle centers ~54px apart, so a 44px hit box per handle clears
+     without the two overlapping. ::after inherits `pointer-events` from
+     its handle (an inherited property), so it only becomes clickable
+     exactly when the real handle is connectable — no dead-zone or
+     stray-click risk introduced. */
+  .react-flow__handle {
+    width: 10px;
+    height: 10px;
+  }
+
+  .react-flow__handle::after {
+    content: '';
+    position: absolute;
+    inset: -17px;
+  }
 }

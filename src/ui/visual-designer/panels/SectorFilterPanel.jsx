@@ -1,5 +1,6 @@
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
+import { IconTag } from '../../shared/Icon.jsx';
 
 // Floating sector filter — hidden in read-only mode. Purely a canvas
 // display aid (dims non-member nodes); zero model/engine impact.
@@ -20,9 +21,9 @@ export default function SectorFilterPanel({ sectors, activeSectorId, onSelectSec
           flexShrink: 0,
           width: '44px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center',
           background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
-          color: d.textMuted, fontSize: '17px', cursor: 'pointer', boxShadow: t.shadow.sm,
+          color: d.textMuted, cursor: 'pointer', boxShadow: t.shadow.sm,
         }}
-      >🏷️</button>
+      ><IconTag size={18} /></button>
     );
   }
 

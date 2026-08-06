@@ -8,6 +8,7 @@ import ReferenceModeCurveEditor from '../shared/ReferenceModeCurveEditor.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
+import { IconTrash, IconSearch } from '../shared/Icon.jsx';
 import { useState } from 'react';
 import { PatternChips, PatternSlotForm } from '../shared/EquationPatternPicker.jsx';
 
@@ -27,17 +28,17 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
   const inStyle = { width: '100%', boxSizing: 'border-box', padding: '9px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, fontSize: t.fontSize.base, color: d.text, outline: 'none' };
 
   // Touch-friendly (>=36px tall) action button used in the header row below.
-  function ActionBtn({ label, danger, onClick }) {
+  function ActionBtn({ label, icon, danger, onClick }) {
     return (
       <button
         onClick={onClick} title={label} aria-label={label}
         style={{
-          padding: '7px 10px', minHeight: '44px', background: 'none',
+          padding: '7px 10px', minHeight: '44px', display: 'flex', alignItems: 'center', gap: '6px', background: 'none',
           border: `1px solid ${danger ? d.danger + '55' : d.border}`, borderRadius: t.radius.sm,
           color: danger ? d.danger : d.textMuted, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium,
           cursor: 'pointer', whiteSpace: 'nowrap',
         }}
-      >{label}</button>
+      >{icon}{label}</button>
     );
   }
 
@@ -186,7 +187,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.md }}>
           <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: d.accent, padding: '4px 8px', background: d.accent + '18', borderRadius: t.radius.sm }}>CAUSAL LINK</span>
           <div style={{ display: 'flex', gap: t.space.xs, alignItems: 'center' }}>
-            <ActionBtn label="🗑 Delete" danger onClick={deleteLink} />
+            <ActionBtn icon={<IconTrash size={13} />} label="Delete" danger onClick={deleteLink} />
             {onClose && (
               <button onClick={onClose} title="Close" aria-label="Close inspector" style={{ minWidth: '36px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.md, cursor: 'pointer', lineHeight: 1 }}>✕</button>
             )}
@@ -259,7 +260,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.md }}>
           <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: d.accent, padding: '4px 8px', background: d.accent + '18', borderRadius: t.radius.sm }}>REFERENCE MODE</span>
           <div style={{ display: 'flex', gap: t.space.xs, alignItems: 'center' }}>
-            <ActionBtn label="🗑 Delete" danger onClick={deleteRM} />
+            <ActionBtn icon={<IconTrash size={13} />} label="Delete" danger onClick={deleteRM} />
             {onClose && (
               <button onClick={onClose} title="Close" aria-label="Close inspector" style={{ minWidth: '36px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.md, cursor: 'pointer', lineHeight: 1 }}>✕</button>
             )}
@@ -325,11 +326,11 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.md }}>
         <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: typeColor, padding: '4px 8px', background: typeColor + '18', borderRadius: t.radius.sm }}>{typeLabel}</span>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.xs, alignItems: 'center' }}>
-          {/* Icons match SelectionToolbar.jsx's multi-select toolbar (⧉/🗑),
-              which established this icon set first — keep them in sync. */}
-          {onFocus && <ActionBtn label="🔍 Focus" onClick={() => onFocus(selectedId)} />}
+          {/* Icons match SelectionToolbar.jsx's multi-select toolbar (Icon.jsx's
+              IconTrash/⧉), which established this icon set first — keep them in sync. */}
+          {onFocus && <ActionBtn icon={<IconSearch size={13} />} label="Focus" onClick={() => onFocus(selectedId)} />}
           {onDuplicate && <ActionBtn label="⧉ Duplicate" onClick={() => onDuplicate(selectedId, selectedType)} />}
-          {onDelete && <ActionBtn label="🗑 Delete" danger onClick={() => onDelete(selectedId, selectedType)} />}
+          {onDelete && <ActionBtn icon={<IconTrash size={13} />} label="Delete" danger onClick={() => onDelete(selectedId, selectedType)} />}
           {onClose && (
             <button
               onClick={onClose} title="Close" aria-label="Close inspector"

@@ -12,6 +12,7 @@ import SectorSelector from './SectorSelector.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
+import { IconClipboard, IconFile } from '../shared/Icon.jsx';
 
 let idCounter = 0;
 function uid(prefix) { return `${prefix}_${Date.now()}_${idCounter++}`; }
@@ -215,7 +216,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
     if (items.length === 0) {
       return React.createElement('div', { style: { padding: t.space.lg } },
         React.createElement('div', { style: { background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.lg, padding: '40px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 } },
-          React.createElement('div', { style: { fontSize: '32px', lineHeight: 1 } }, '📋'),
+          React.createElement('div', { style: { color: d.textMuted } }, React.createElement(IconClipboard, { size: 32, strokeWidth: 1.5 })),
           React.createElement('div', { style: { fontSize: '14px', fontWeight: 600, color: d.text } }, `No ${(NODE_LABELS[TAB_KIND[activeTab]]?.plural || activeTab).toLowerCase()} yet`),
           React.createElement('div', { style: { fontSize: '13px', color: d.textMuted, lineHeight: 1.6, maxWidth: 380 } }, `Add ${NODE_LABELS[TAB_KIND[activeTab]]?.article || 'a'} ${(NODE_LABELS[TAB_KIND[activeTab]]?.singular || activeTab).toLowerCase()} to get started.`),
           React.createElement('button', {
@@ -446,7 +447,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
             ),
             React.createElement('div', { style: { display: 'flex', gap: t.space.sm, alignItems: 'center' } },
               React.createElement('button', { onClick: () => { const lastX = xyData.length > 0 ? xyData[xyData.length - 1].x + 1 : 0; handleUpdate(key, item.id, { xyData: [...xyData, { x: lastX, y: 0 }] }); }, style: { fontSize: t.fontSize.xs, color: d.accent, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '3px 8px', cursor: 'pointer' } }, '+ Add row'),
-              React.createElement('button', { onClick: () => csvRef.current?.click(), style: { fontSize: t.fontSize.xs, color: d.accent, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '3px 8px', cursor: 'pointer' } }, '📄 Import CSV'),
+              React.createElement('button', { onClick: () => csvRef.current?.click(), style: { display: 'flex', alignItems: 'center', gap: 5, fontSize: t.fontSize.xs, color: d.accent, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '3px 8px', cursor: 'pointer' } }, React.createElement(IconFile, { size: 12 }), 'Import CSV'),
               React.createElement('input', { ref: csvRef, type: 'file', accept: '.csv', style: { display: 'none' }, onChange: e => {
                 const file = e.target.files?.[0]; if (!file) return;
                 const reader = new FileReader();

@@ -11,6 +11,7 @@ import { createVariable, VARIABLE_LIST_KEY } from '../shared/variableFactory.js'
 import { resolveNodesDelete } from '../visual-designer/VisualDesigner.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { IconTrash } from '../shared/Icon.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 
 // Plain-English type labels for the table's group headers and type filter —
@@ -455,8 +456,8 @@ function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEd
           <button
             onClick={onDelete}
             aria-label={`Delete ${row.name}`}
-            style={{ padding: '6px 12px', background: d.danger + '14', border: `1px solid ${d.danger}44`, borderRadius: t.radius.sm, color: d.danger, fontSize: '12px', cursor: 'pointer' }}
-          >🗑 Delete</button>
+            style={{ padding: '6px 12px', display: 'flex', alignItems: 'center', gap: '5px', background: d.danger + '14', border: `1px solid ${d.danger}44`, borderRadius: t.radius.sm, color: d.danger, fontSize: '12px', cursor: 'pointer' }}
+          ><IconTrash size={13} />Delete</button>
         </div>
       </div>
     </div>
@@ -860,8 +861,8 @@ export default function TableTab({ model, onChange }) {
                                     aria-label={`Delete ${row.name}`}
                                     title="Delete"
                                     onClick={() => tryDeleteVariable(row)}
-                                    style={{ flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '12px', padding: '2px 4px', borderRadius: t.radius.sm }}
-                                  >🗑</button>
+                                    style={{ flexShrink: 0, display: 'flex', background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, padding: '2px 4px', borderRadius: t.radius.sm }}
+                                  ><IconTrash size={13} /></button>
                                 </td>
                                 <td style={formulaTdStyle(editingId === row.id)}>
                                   <FormulaCell

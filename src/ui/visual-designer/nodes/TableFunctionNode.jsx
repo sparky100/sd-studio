@@ -2,6 +2,7 @@ import { Handle, Position } from '@xyflow/react';
 import EditableLabel from './EditableLabel.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
+import { IconGhost, IconTrendingUp } from '../../shared/Icon.jsx';
 
 export default function TableFunctionNode({ data, selected }) {
   const { C: d } = useTheme();
@@ -26,15 +27,15 @@ export default function TableFunctionNode({ data, selected }) {
           title="Ghost variable — shares its table data with the primary instance"
           style={{
             position: 'absolute', top: '-6px', right: '-6px', width: '16px', height: '16px',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '9px', lineHeight: 1,
+            display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1,
             background: d.surfaceAlt, border: `1px solid ${d.sdTable.border}`, borderRadius: '50%', color: d.sdTable.text,
           }}
-        >👻</div>
+        ><IconGhost size={10} /></div>
       )}
       <Handle type="target" position={Position.Left} id="left" style={hs} />
       <Handle type="target" position={Position.Top} id="top" style={hs} />
       <div style={{ fontSize: '9px', fontWeight: 'bold', letterSpacing: '0.08em', color: d.sdTable.text, textTransform: 'uppercase', marginBottom: '1px', opacity: 0.7 }}>{NODE_LABELS.tableFunction.badge}</div>
-      <div style={{ fontSize: '14px', color: d.sdTable.text }}>📈</div>
+      <div style={{ display: 'flex', color: d.sdTable.text }}><IconTrendingUp size={14} /></div>
       <EditableLabel
         value={data.name || 'Table'} placeholder="Table" onCommit={data.onRename}
         style={{ fontSize: '10px', fontWeight: 600, color: d.text, lineHeight: 1.2, cursor: 'text' }}

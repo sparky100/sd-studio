@@ -19,6 +19,7 @@ import { useModelHistory } from './shared/useModelHistory.js';
 import TopBarActions from './shared/TopBarActions.jsx';
 import t from './shared/tokens.js';
 import { useTheme } from './shared/ThemeContext.jsx';
+import { IconLock } from './shared/Icon.jsx';
 
 // Bordered pill-style tab, matching DES Studio's tab treatment (as opposed
 // to this app's older underline-tab style, still used for the Table/Define/
@@ -304,8 +305,9 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
         style: {
           fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, letterSpacing: '0.06em', textTransform: 'uppercase',
           color: d.warning, border: `1px solid ${d.warning}`, borderRadius: t.radius.sm, padding: '2px 8px', flexShrink: 0,
+          display: 'inline-flex', alignItems: 'center', gap: '4px',
         },
-      }, '🔒 Locked'),
+      }, React.createElement(IconLock, { size: 11 }), 'Locked'),
 
       isDirty && React.createElement('span', { title: 'Unsaved changes', style: { width: '7px', height: '7px', borderRadius: '50%', background: d.warning, flexShrink: 0 } }),
 

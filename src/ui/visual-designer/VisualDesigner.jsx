@@ -1374,7 +1374,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
                 aria-label="Resize inspector panel"
                 tabIndex={0}
                 title="Drag to resize (or use ← →)"
-                style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '6px', cursor: 'col-resize', zIndex: 5, touchAction: 'none' }}
+                // Purely an invisible hit target (the visible seam is the
+                // panel's own borderLeft, drawn by the parent) — widening it
+                // costs nothing visually, so it's sized for a comfortable
+                // touch drag rather than the 6px a mouse alone would need.
+                // Centered on the panel edge (-2px..+8px) so it doesn't eat
+                // into the resized panel's own content-click area.
+                style={{ position: 'absolute', left: '-2px', top: 0, bottom: 0, width: '10px', cursor: 'col-resize', zIndex: 5, touchAction: 'none' }}
               />
             )}
             <div style={{ width: `${inspectorWidth}px`, height: '100%', overflowY: 'auto' }}>

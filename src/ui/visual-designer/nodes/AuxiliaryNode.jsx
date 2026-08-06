@@ -3,6 +3,7 @@ import EditableLabel from './EditableLabel.jsx';
 import ReferenceModeBadge from './ReferenceModeBadge.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
+import { IconGhost } from '../../shared/Icon.jsx';
 
 export default function AuxiliaryNode({ data, selected }) {
   const { C: d } = useTheme();
@@ -29,10 +30,10 @@ export default function AuxiliaryNode({ data, selected }) {
           title="Ghost variable — shares its equation and value with the primary instance"
           style={{
             position: 'absolute', top: '-6px', right: '-6px', width: '16px', height: '16px',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '9px', lineHeight: 1,
+            display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1,
             background: d.surfaceAlt, border: `1px solid ${d.sdAux.border}`, borderRadius: '50%', color: d.sdAux.text,
           }}
-        >👻</div>
+        ><IconGhost size={10} /></div>
       )}
       <Handle type="target" position={Position.Left} id="left" style={hs} />
       <Handle type="target" position={Position.Top} id="top" style={hs} />

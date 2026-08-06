@@ -11,8 +11,9 @@ import { colorForId } from './seriesColor.js';
 // pattern. `hiddenKeys` / `onChange` are shared with the Overlay chart's
 // legend-click-to-hide, so a variable hidden here stays hidden there too.
 export default function SeriesSelectList({ series, hiddenKeys, onChange }) {
-  const { C: d } = useTheme();
+  const { C: d, resolvedThemeId } = useTheme();
   const [filter, setFilter] = useState('');
+  const chartPalette = resolvedThemeId === 'light' ? t.chartColorsLight : t.chartColors;
 
   const filtered = filter
     ? series.filter(s => s.label.toLowerCase().includes(filter.toLowerCase()))
@@ -65,7 +66,7 @@ export default function SeriesSelectList({ series, hiddenKeys, onChange }) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', padding: `0 ${t.space.lg}` }}>
           {filtered.map(s => {
             const hidden = hiddenKeys.has(s.key);
-            const color = s.color ?? colorForId(s.colorKey ?? s.key);
+            const color = s.color ?? colorForId(s.colorKey ?? s.key, chartPalette);
             return (
               <label
                 key={s.key}

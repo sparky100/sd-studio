@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import t from './tokens.js';
 import { useTheme } from './ThemeContext.jsx';
 import { parseTimeSeriesCsv, timeSeriesToCsv } from './csvParse.js';
+import { IconFile, IconDownload } from './Icon.jsx';
 
 // Reusable inline editor for an array of {time, value} points.
 // Used for evidence dataPoints and reference-mode sketchData.
@@ -121,11 +122,11 @@ export default function DataPointsEditor({ points = [], onChange, label = 'Data 
         <button onClick={addRow} style={{ fontSize: t.fontSize.xs, color: d.accent, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '4px 8px', cursor: 'pointer' }}>
           + Add row
         </button>
-        <button onClick={() => csvRef.current?.click()} style={{ fontSize: t.fontSize.xs, color: d.accent, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '4px 8px', cursor: 'pointer' }}>
-          📄 Import CSV
+        <button onClick={() => csvRef.current?.click()} style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: t.fontSize.xs, color: d.accent, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '4px 8px', cursor: 'pointer' }}>
+          <IconFile size={12} />Import CSV
         </button>
-        <button onClick={handleExport} disabled={points.length === 0} style={{ fontSize: t.fontSize.xs, color: points.length ? d.accent : d.textMuted, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '4px 8px', cursor: points.length ? 'pointer' : 'default' }}>
-          ⬇ Export CSV
+        <button onClick={handleExport} disabled={points.length === 0} style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: t.fontSize.xs, color: points.length ? d.accent : d.textMuted, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '4px 8px', cursor: points.length ? 'pointer' : 'default' }}>
+          <IconDownload size={12} />Export CSV
         </button>
         <input
           ref={csvRef} type="file" accept=".csv"

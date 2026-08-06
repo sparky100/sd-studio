@@ -2,17 +2,21 @@ import { useState } from 'react';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
+import { IconTrendingUp, IconStickyNote } from '../../shared/Icon.jsx';
 
 // A function (not a module-scope constant) because sd* node colors are
 // theme-dependent — see docs/decisions and ThemeContext.jsx's sdNodeColors.
+// The four variable kinds use monochrome typographic glyphs (theme-colored
+// via the button's own `color`); tableFunction/annotation use themeable SVG
+// icons instead of color emoji for the same reason — see Icon.jsx's header.
 export function paletteItems(d) {
   return [
     { kind: 'stock',         label: NODE_LABELS.stock.singular,         icon: '▭',  color: d.sdStock.border,    hint: NODE_LABELS.stock.hint },
     { kind: 'flow',          label: NODE_LABELS.flow.singular,          icon: '▶',  color: d.sdFlow.border,     hint: NODE_LABELS.flow.hint },
     { kind: 'auxiliary',     label: NODE_LABELS.auxiliary.singular,     icon: '◯',  color: d.sdAux.border,      hint: NODE_LABELS.auxiliary.hint },
     { kind: 'constant',      label: NODE_LABELS.constant.singular,      icon: '⊙',  color: d.sdConstant.border, hint: NODE_LABELS.constant.hint },
-    { kind: 'tableFunction', label: NODE_LABELS.tableFunction.singular, icon: '📈', color: d.sdTable.border,    hint: NODE_LABELS.tableFunction.hint },
-    { kind: 'annotation',    label: 'Annotation',     icon: '📝', color: t.warning,           hint: 'A sticky note on the canvas' },
+    { kind: 'tableFunction', label: NODE_LABELS.tableFunction.singular, icon: <IconTrendingUp size={18} />, color: d.sdTable.border,    hint: NODE_LABELS.tableFunction.hint },
+    { kind: 'annotation',    label: 'Annotation',     icon: <IconStickyNote size={18} />, color: t.warning,           hint: 'A sticky note on the canvas' },
   ];
 }
 

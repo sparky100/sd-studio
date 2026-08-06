@@ -5,6 +5,7 @@ import { useTheme } from '../ThemeContext.jsx';
 import { colorForId } from './seriesColor.js';
 import { formatAxisTick, formatTooltipValue, formatDateTick } from './formatValue.js';
 import { exportChartAsPng } from './chartExport.js';
+import { IconDownload } from '../Icon.jsx';
 
 function stripBaselinePrefix(dataKey) {
   return typeof dataKey === 'string' && dataKey.startsWith('baseline_') ? dataKey.slice(9) : dataKey;
@@ -34,9 +35,10 @@ export default function ResultsChart({
   loading = false,
   dateMode = false,
 }) {
-  const { C: d } = useTheme();
+  const { C: d, resolvedThemeId } = useTheme();
   const containerRef = useRef(null);
   const [exporting, setExporting] = useState(false);
+  const chartPalette = resolvedThemeId === 'light' ? t.chartColorsLight : t.chartColors;
 
   const resolvedHeight = height ?? (mode === 'overlay' ? 320 : 120);
   const tickFontSize = mode === 'small-multiple' ? t.chartTick.small : t.chartTick.base;
@@ -80,8 +82,8 @@ export default function ResultsChart({
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: t.space.xs }}>
           <button
             onClick={handleExport} disabled={exporting}
-            style={{ padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: exporting ? 'default' : 'pointer', fontSize: t.fontSize.xs, color: d.text, opacity: exporting ? 0.6 : 1 }}
-          >{exporting ? 'Exporting…' : '⬇ PNG'}</button>
+            style={{ padding: '5px 12px', display: 'flex', alignItems: 'center', gap: '5px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: exporting ? 'default' : 'pointer', fontSize: t.fontSize.xs, color: d.text, opacity: exporting ? 0.6 : 1 }}
+          >{exporting ? 'Exporting…' : <><IconDownload size={12} />PNG</>}</button>
         </div>
       )}
       <div ref={containerRef}>
@@ -130,7 +132,7 @@ export default function ResultsChart({
               {series.map(s => (
                 <Line
                   key={s.key} type="monotone" dataKey={s.key} name={s.label}
-                  stroke={s.color ?? colorForId(s.colorKey ?? s.key)}
+                  stroke={s.color ?? colorForId(s.colorKey ?? s.key, chartPalette)}
                   strokeWidth={s.strokeWidth ?? 2} strokeDasharray={s.strokeDasharray}
                   dot={false} hide={hiddenKeys?.has(s.key)}
                 />
@@ -138,7 +140,7 @@ export default function ResultsChart({
               {baselineSeries?.map(s => (
                 <Line
                   key={`baseline_${s.key}`} type="monotone" dataKey={`baseline_${s.key}`} name={`${s.label} (baseline)`}
-                  stroke={s.color ?? colorForId(s.colorKey ?? s.key)}
+                  stroke={s.color ?? colorForId(s.colorKey ?? s.key, chartPalette)}
                   strokeWidth={2} strokeDasharray="6 3" opacity={0.7}
                   dot={false} hide={hiddenKeys?.has(s.key)}
                 />

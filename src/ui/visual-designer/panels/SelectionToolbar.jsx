@@ -2,6 +2,7 @@ import { createPortal } from 'react-dom';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { NODE_SHAPES, DEFAULT_SHAPE } from '../nodeShapes.js';
+import { IconTrash } from '../../shared/Icon.jsx';
 
 function nodeBounds(node) {
   const def = NODE_SHAPES[node.type] || DEFAULT_SHAPE;
@@ -28,8 +29,13 @@ export default function SelectionToolbar({ selectedNodes, reactFlowInstance, sec
 
   const topCenter = reactFlowInstance.flowToScreenPosition({ x: (left + right) / 2, y: top });
 
+  // minHeight 36px, not the full 44px touch-target convention: this is a
+  // dense floating toolbar hugging a selection box, and several of these
+  // sit in a row — 36px is the common "compact but still tappable" floor
+  // (matches most pro design-tool toolbars) without ballooning the pill's
+  // height relative to a small selection.
   const btnStyle = {
-    padding: '6px 10px', display: 'flex', alignItems: 'center', gap: '4px',
+    padding: '6px 10px', minHeight: '36px', boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: '4px',
     background: 'none', border: 'none', borderRadius: t.radius.sm,
     cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium, color: d.text, whiteSpace: 'nowrap',
   };
@@ -68,7 +74,7 @@ export default function SelectionToolbar({ selectedNodes, reactFlowInstance, sec
         </>
       )}
       <button style={btnStyle} onClick={onDuplicate} title="Duplicate selected nodes" aria-label="Duplicate selected nodes">⧉ Duplicate</button>
-      <button style={{ ...btnStyle, color: d.danger }} onClick={onDelete} title="Delete selected nodes" aria-label="Delete selected nodes">🗑 Delete</button>
+      <button style={{ ...btnStyle, color: d.danger }} onClick={onDelete} title="Delete selected nodes" aria-label="Delete selected nodes"><IconTrash size={14} /> Delete</button>
     </div>,
     document.body,
   );

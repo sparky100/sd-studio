@@ -2,13 +2,18 @@ import { useState, useMemo, useRef, useEffect } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
+import { IconTrendingUp, IconSearch } from '../shared/Icon.jsx';
 
 const SECTIONS = [
   { kind: 'stock',         label: NODE_LABELS.stock.plural,         icon: '▭',  colorKey: 'sdStock' },
   { kind: 'flow',          label: NODE_LABELS.flow.plural,          icon: '▶',  colorKey: 'sdFlow' },
   { kind: 'auxiliary',     label: NODE_LABELS.auxiliary.plural,     icon: '◯',  colorKey: 'sdAux' },
   { kind: 'constant',      label: NODE_LABELS.constant.plural,      icon: '⊙',  colorKey: 'sdConstant' },
-  { kind: 'tableFunction', label: NODE_LABELS.tableFunction.plural, icon: '📈', colorKey: 'sdTable' },
+  // The other four kinds use monochrome typographic glyphs (consistent,
+  // theme-colored via currentColor) — 📈 was the odd one out, a color emoji
+  // that renders differently per OS. IconTrendingUp keeps the same "this is
+  // the line-chart kind" meaning as a themeable stroke icon instead.
+  { kind: 'tableFunction', label: NODE_LABELS.tableFunction.plural, icon: <IconTrendingUp size={13} />, colorKey: 'sdTable' },
 ];
 
 const LIST_KEY = { stock: 'stocks', flow: 'flows', auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions' };
@@ -121,7 +126,12 @@ export default function VariableExplorer({
           aria-label="Resize variable explorer panel"
           tabIndex={0}
           title="Drag to resize (or use ← →)"
-          style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: '6px', cursor: 'col-resize', zIndex: 5, touchAction: 'none' }}
+          // Invisible hit target (the seam is the panel's own border) widened
+          // for touch — this handle is gated off on narrow phone widths above
+          // but still renders on a touch tablet at desktop-ish widths, where
+          // 6px is too thin to reliably grab. See the Inspector panel's
+          // mirrored handle in VisualDesigner.jsx for the same treatment.
+          style={{ position: 'absolute', right: '-2px', top: 0, bottom: 0, width: '10px', cursor: 'col-resize', zIndex: 5, touchAction: 'none' }}
         />
       )}
       {/* Header */}
@@ -237,9 +247,9 @@ export default function VariableExplorer({
                         aria-label={`Focus ${item.name} on canvas`}
                         style={{
                           flexShrink: 0, background: 'none', border: 'none', padding: 0, margin: 0,
-                          fontSize: t.fontSize.xs, color: d.accent, cursor: 'pointer', lineHeight: 1,
+                          display: 'flex', color: d.accent, cursor: 'pointer', lineHeight: 1,
                         }}
-                      >🔍</button>
+                      ><IconSearch size={12} /></button>
                     )}
                     {onSelect && hoveredId === `${sec.kind}:${item.id}` && !isMobile && (
                       <span style={{ flexShrink: 0, fontSize: t.fontSize.xs, color: d.accent, marginLeft: 'auto', paddingLeft: t.space.xs }}>›</span>

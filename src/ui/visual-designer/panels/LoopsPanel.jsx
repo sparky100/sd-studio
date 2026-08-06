@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
+import { IconLink } from '../../shared/Icon.jsx';
 
 // Floating loop/causal-link overlay — renders in both Design and Flow/Replay
 // (readOnly) so there's always a way to see the causal-link count and
@@ -35,9 +36,9 @@ export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks,
           flexShrink: 0,
           width: '44px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center',
           background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
-          color: d.textMuted, fontSize: '17px', cursor: 'pointer', boxShadow: t.shadow.sm,
+          color: d.textMuted, cursor: 'pointer', boxShadow: t.shadow.sm,
         }}
-      >🔗</button>
+      ><IconLink size={18} /></button>
     );
   }
 
