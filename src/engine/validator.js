@@ -7,6 +7,7 @@ import { parseUnitString, formatUnit, inferUnits } from './units.js';
 import { detectLoops } from './loops.js';
 import { labelFor } from '../shared/nodeLabels.js';
 import { isCalendarModeEnabled } from './calendarTime.js';
+import { getSubscripts, hasSubscripts, subscriptsEqual, subscriptsEqualOrdered, elementsOfSubscripts } from './subscriptUtils.js';
 
 export function validateModel(modelJson) {
   const errors = [];
@@ -35,7 +36,7 @@ export function validateModel(modelJson) {
   const rangeById = Object.fromEntries(subscriptRanges.map(r => [r.id, r]));
   const varsByName = {};
   for (const v of [...stocks, ...flows, ...auxiliaries, ...constants]) {
-    varsByName[v.name] = { subscript: v.subscript || null };
+    varsByName[v.name] = { subscripts: getSubscripts(v) };
   }
 
   function kindOf(v) {
@@ -130,45 +131,67 @@ export function validateModel(modelJson) {
   }
 
   // ── E7-E11: Subscript/array checks ────────────────────────────────────────────
-  // A subscripted variable's equation is evaluated once per element, using the
-  // same equation text for every element (see ADR-004). Within that equation:
-  //  - a bare (unbracketed) reference to another variable of the SAME range is
-  //    valid (elementwise)
-  //  - Var[Element] is valid anywhere, for any range, and must name a real element
-  //  - a bare reference to a variable of a DIFFERENT range, or to a subscripted
-  //    variable from a non-subscripted (scalar) equation, is not allowed —
-  //    it must be indexed explicitly
+  // A subscripted variable's equation is evaluated once per element (or, for
+  // 2+ dimensions, once per composite element — see subscriptUtils.js), using
+  // the same equation text for every element (see ADR-004). Within that equation:
+  //  - a bare (unbracketed) reference to another variable subscripted on
+  //    EXACTLY the same dimensions, in the same declared order, is valid
+  //    (elementwise) — the locked "strict, no auto-broadcast" semantics
+  //  - Var[ElementA, ElementB, ...] is valid anywhere, for any variable, and
+  //    must supply one index per dimension, each a real element of the
+  //    corresponding range (positional, by the target's own declared order)
+  //  - a bare reference to a variable subscripted on different dimensions (or
+  //    a different order), or to a subscripted variable from a
+  //    non-subscripted (scalar) equation, is not allowed — it must be
+  //    indexed explicitly
   for (const v of [...stocks, ...flows, ...auxiliaries, ...constants]) {
-    if (v.subscript && !rangeById[v.subscript]) {
-      errors.push(`${labelFor(kindOf(v))} '${v.name}': references unknown subscript range '${v.subscript}'.`);
+    for (const rangeId of getSubscripts(v)) {
+      if (!rangeById[rangeId]) {
+        errors.push(`${labelFor(kindOf(v))} '${v.name}': references unknown subscript range '${rangeId}'.`);
+      }
     }
   }
 
   for (const f of flows) {
-    if (!f.subscript) continue;
+    if (!hasSubscripts(f)) continue;
+    const fSubs = getSubscripts(f);
     for (const stockId of [f.sourceStockId, f.destStockId]) {
       if (!stockId) continue;
       const s = stocks.find(x => x.id === stockId);
-      if (s && s.subscript !== f.subscript) {
-        errors.push(`${labelFor('flow')} '${f.name}' (subscripted by '${rangeById[f.subscript]?.name ?? f.subscript}') connects to ${labelFor('stock').toLowerCase()} '${s.name}', which does not share the same subscript range.`);
+      if (s && !subscriptsEqual(getSubscripts(s), fSubs)) {
+        const label = fSubs.map(id => rangeById[id]?.name ?? id).join(', ');
+        errors.push(`${labelFor('flow')} '${f.name}' (subscripted by '${label}') connects to ${labelFor('stock').toLowerCase()} '${s.name}', which does not share the same subscript range.`);
       }
     }
   }
 
-  function checkEquationSubscripts(ast, ownerName, ownerRange) {
+  function checkEquationSubscripts(ast, ownerName, ownerSubscripts) {
     function walk(node) {
       if (!node) return;
       if (node.type === 'IndexedVar') {
         const target = varsByName[node.name];
-        const targetRange = target?.subscript ? rangeById[target.subscript] : null;
-        if (targetRange && !targetRange.elements.includes(node.index)) {
-          errors.push(`'${ownerName}': '${node.name}[${node.index}]' — '${node.index}' is not an element of subscript range '${targetRange.name}'.`);
+        const targetSubscripts = target?.subscripts || [];
+        const label = node.indices.join(', ');
+        if (targetSubscripts.length > 0) {
+          if (node.indices.length !== targetSubscripts.length) {
+            errors.push(`'${ownerName}': '${node.name}[${label}]' expects ${targetSubscripts.length} subscript(s) but got ${node.indices.length}.`);
+          } else {
+            for (let i = 0; i < targetSubscripts.length; i++) {
+              const range = rangeById[targetSubscripts[i]];
+              if (range && !range.elements.includes(node.indices[i])) {
+                errors.push(`'${ownerName}': '${node.name}[${label}]' — '${node.indices[i]}' is not an element of subscript range '${range.name}'.`);
+              }
+            }
+          }
         }
       }
       if (node.type === 'Var') {
         const target = varsByName[node.name];
-        if (target?.subscript && target.subscript !== ownerRange) {
-          errors.push(`'${ownerName}': '${node.name}' is subscripted and must be referenced as '${node.name}[Element]', not used bare, in this equation.`);
+        const targetSubscripts = target?.subscripts || [];
+        if (targetSubscripts.length > 0 && !subscriptsEqualOrdered(targetSubscripts, ownerSubscripts)) {
+          const n = targetSubscripts.length;
+          const placeholder = Array.from({ length: n }, (_, i) => `Element${n > 1 ? i + 1 : ''}`).join(', ');
+          errors.push(`'${ownerName}': '${node.name}' is subscripted and must be referenced as '${node.name}[${placeholder}]', not used bare, in this equation.`);
         }
       }
       if (node.left) walk(node.left);
@@ -179,14 +202,49 @@ export function validateModel(modelJson) {
     walk(ast);
   }
 
-  for (const s of stocks) if (parsedStockInitials[s.id]) checkEquationSubscripts(parsedStockInitials[s.id], s.name, s.subscript || null);
-  for (const f of flows) if (parsedFlows[f.id]) checkEquationSubscripts(parsedFlows[f.id], f.name, f.subscript || null);
-  for (const a of auxiliaries) if (parsedAuxs[a.id]) checkEquationSubscripts(parsedAuxs[a.id], a.name, a.subscript || null);
+  for (const s of stocks) if (parsedStockInitials[s.id]) checkEquationSubscripts(parsedStockInitials[s.id], s.name, getSubscripts(s));
+  for (const f of flows) if (parsedFlows[f.id]) checkEquationSubscripts(parsedFlows[f.id], f.name, getSubscripts(f));
+  for (const a of auxiliaries) if (parsedAuxs[a.id]) checkEquationSubscripts(parsedAuxs[a.id], a.name, getSubscripts(a));
+
+  // Except-clauses (per-element equation overrides) — legal only on
+  // subscripted stocks/flows/auxiliaries; each key must be a real composite
+  // element of the variable's own dimensions, and each override equation is
+  // held to the exact same parse/reference rules as the default equation
+  // (checkEquationSubscripts above), using the SAME owner subscripts — a
+  // bare same-context reference inside an override still resolves per the
+  // strict rule, it's just pinned to one composite element instead of
+  // iterating all of them.
+  for (const v of [...stocks, ...flows, ...auxiliaries]) {
+    const exceptions = v.exceptEquations;
+    if (!exceptions || Object.keys(exceptions).length === 0) continue;
+    const vSubs = getSubscripts(v);
+    if (vSubs.length === 0) {
+      errors.push(`${labelFor(kindOf(v))} '${v.name}': has per-element equation overrides but is not subscripted.`);
+      continue;
+    }
+    const validKeys = new Set(elementsOfSubscripts(vSubs, rangeById));
+    for (const [key, eqnText] of Object.entries(exceptions)) {
+      if (!validKeys.has(key)) {
+        errors.push(`${labelFor(kindOf(v))} '${v.name}': override for '${key}' does not match a real element of its subscript range(s).`);
+        continue;
+      }
+      if (!eqnText || eqnText.trim() === '') {
+        errors.push(`${labelFor(kindOf(v))} '${v.name}': override for '${key}' has an empty equation.`);
+        continue;
+      }
+      const result = parseEquation(eqnText, allNames);
+      if (!result.ok) {
+        errors.push(`${labelFor(kindOf(v))} '${v.name}': override for '${key}' — equation parse error — ${result.error}`);
+      } else {
+        checkEquationSubscripts(result.ast, `${v.name}[${key}]`, vSubs);
+      }
+    }
+  }
 
   // E11: table functions are scalar-only in this MVP
   for (const tf of tableFunctions) {
     const inputVar = [...stocks, ...flows, ...auxiliaries, ...constants].find(v => v.id === tf.inputVariableId);
-    if (inputVar?.subscript) {
+    if (hasSubscripts(inputVar)) {
       errors.push(`Table function '${tf.name}': input variable '${inputVar.name}' is subscripted — table functions do not yet support subscripted inputs.`);
     }
   }

@@ -118,6 +118,42 @@ describe('formatReferenceForEquation', () => {
     });
     expect(formatReferenceForEquation(m, 'f1', 'rate')).toBe('rate');
   });
+
+  test('one placeholder element per dimension for a 2-dimensional target (first real element of each range)', () => {
+    const m = model({
+      subscriptRanges: [
+        { id: 'region', name: 'Region', elements: ['East', 'West'] },
+        { id: 'product', name: 'Product', elements: ['Widget', 'Gadget'] },
+      ],
+      stocks: [{ id: 's1', name: 'Stock', subscripts: ['region', 'product'] }],
+      flows: [{ id: 'f1', name: 'growth' }], // unsubscripted
+    });
+    expect(formatReferenceForEquation(m, 'f1', 'Stock')).toBe('Stock[East, Widget]');
+  });
+
+  test('bare name when owner and target share the SAME dimensions in the SAME order', () => {
+    const m = model({
+      subscriptRanges: [
+        { id: 'region', name: 'Region', elements: ['East', 'West'] },
+        { id: 'product', name: 'Product', elements: ['Widget', 'Gadget'] },
+      ],
+      stocks: [{ id: 's1', name: 'Stock', subscripts: ['region', 'product'] }],
+      flows: [{ id: 'f1', name: 'growth', subscripts: ['region', 'product'] }],
+    });
+    expect(formatReferenceForEquation(m, 'f1', 'Stock')).toBe('Stock');
+  });
+
+  test('bracket (not bare) when owner and target share the same dimensions in a DIFFERENT order', () => {
+    const m = model({
+      subscriptRanges: [
+        { id: 'region', name: 'Region', elements: ['East', 'West'] },
+        { id: 'product', name: 'Product', elements: ['Widget', 'Gadget'] },
+      ],
+      stocks: [{ id: 's1', name: 'Stock', subscripts: ['region', 'product'] }],
+      flows: [{ id: 'f1', name: 'growth', subscripts: ['product', 'region'] }],
+    });
+    expect(formatReferenceForEquation(m, 'f1', 'Stock')).toBe('Stock[East, Widget]');
+  });
 });
 
 describe('autoFillSlots', () => {

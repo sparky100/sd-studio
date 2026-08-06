@@ -4,6 +4,7 @@
 
 import { XMLParser, XMLBuilder } from 'fast-xml-parser';
 import { labelFor, NODE_LABELS } from '../shared/nodeLabels.js';
+import { getSubscripts } from './subscriptUtils.js';
 
 const XMLNS = 'http://docs.oasis-open.org/xmile/ns/XMILE/v1.0';
 
@@ -58,6 +59,24 @@ export function modelJsonToXmile(modelJson) {
     stocks = [], flows = [], auxiliaries = [], constants = [], tableFunctions = [],
     graph = {}, experimentDefaults = {},
   } = modelJson;
+
+  // Multi-dimensional (2+ subscripts) or per-element equation overrides
+  // (exceptEquations) have no XMILE representation in this exporter — it
+  // never handled arrays/dimensions at all (see the file header), so this
+  // guard exists to fail loudly instead of silently emitting something that
+  // LOOKS like a scalar model but drops real structure (a subscripted
+  // constant's `.value` object would otherwise stringify to the literally
+  // useless "[object Object]"). Single-dimension (`subscripts.length === 1`
+  // / legacy `.subscript`) models are unaffected by this guard — that gap
+  // predates this check and stays open (a separate, pre-existing issue).
+  for (const v of [...stocks, ...flows, ...auxiliaries, ...constants]) {
+    if (getSubscripts(v).length > 1) {
+      throw new Error(`Cannot export to XMILE: '${v.name}' has ${getSubscripts(v).length} subscript dimensions — multi-dimensional export is not supported yet.`);
+    }
+    if (v.exceptEquations && Object.keys(v.exceptEquations).length > 0) {
+      throw new Error(`Cannot export to XMILE: '${v.name}' has per-element equation overrides — export of these is not supported yet.`);
+    }
+  }
 
   const inflowsByStock = {};   // stockId → [flowName]
   const outflowsByStock = {};  // stockId → [flowName]

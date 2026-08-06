@@ -102,6 +102,34 @@ describe('XMILE round-trip', () => {
   });
 });
 
+describe('XMILE export — multi-dimensional subscripts fail loudly (Phase 3)', () => {
+  test('rejects a variable with 2+ subscript dimensions', () => {
+    const m = richModel();
+    m.subscriptRanges = [{ id: 'region', name: 'Region', elements: ['East', 'West'] }, { id: 'product', name: 'Product', elements: ['Widget'] }];
+    m.stocks[0].subscripts = ['region', 'product'];
+    expect(() => modelJsonToXmile(m)).toThrow(/2 subscript dimensions/);
+  });
+
+  test('rejects a variable with a per-element equation override (exceptEquations)', () => {
+    const m = richModel();
+    m.subscriptRanges = [{ id: 'region', name: 'Region', elements: ['East', 'West'] }];
+    m.stocks[0].subscript = 'region';
+    m.stocks[0].exceptEquations = { East: '999' };
+    expect(() => modelJsonToXmile(m)).toThrow(/per-element equation overrides/);
+  });
+
+  test('a single-dimension subscripted model is unaffected by the multi-dim guard (pre-existing gap, not this check)', () => {
+    const m = richModel();
+    m.subscriptRanges = [{ id: 'region', name: 'Region', elements: ['East', 'West'] }];
+    m.stocks[0].subscript = 'region';
+    expect(() => modelJsonToXmile(m)).not.toThrow();
+  });
+
+  test('an ordinary scalar model is unaffected', () => {
+    expect(() => modelJsonToXmile(richModel())).not.toThrow();
+  });
+});
+
 describe('XMILE import — unsupported constructs fail loudly', () => {
   test('rejects a subscripted/array variable with a specific error', () => {
     const xml = `<?xml version="1.0"?><xmile version="1.0"><header><name>X</name></header><sim_specs><stop>10</stop><dt>1</dt></sim_specs><model><variables><stock name="S" dims="region"><eqn>0</eqn></stock></variables></model></xmile>`;

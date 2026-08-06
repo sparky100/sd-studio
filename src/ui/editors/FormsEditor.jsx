@@ -7,12 +7,14 @@ import { planVariableDelete } from '../../engine/variableUsage.js';
 import { LIST_KEY, VARIABLE_TABS, updateVariableField } from './variableFieldUpdate.js';
 import ConfirmDeleteDialog from '../shared/ConfirmDeleteDialog.jsx';
 import { resolveNodesDelete } from '../visual-designer/VisualDesigner.jsx';
-import SubscriptSelector from './SubscriptSelector.jsx';
+import SubscriptSelector, { subscriptFieldPatch } from './SubscriptSelector.jsx';
+import ExceptClauseEditor from './ExceptClauseEditor.jsx';
 import SectorSelector from './SectorSelector.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import { IconClipboard, IconFile } from '../shared/Icon.jsx';
+import { getSubscripts, hasSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
 
 let idCounter = 0;
 function uid(prefix) { return `${prefix}_${Date.now()}_${idCounter++}`; }
@@ -156,43 +158,67 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
     onChange(updateVariableField(model, key, id, patch));
   }
 
-  // Description/Subscript/Sector are shared across stocks/flows/auxiliaries/
-  // constants but were never wired into this unified form when it replaced
-  // the old per-type Tab components (StocksTab.jsx etc.) — those still
-  // reference SubscriptSelector/SectorSelector directly and are kept only
-  // as a record of the fields this form needs to keep supporting.
+  // getVariableNames's equation-context key differs from the tab's plural
+  // list key ('stocks' -> 'stock-initial', etc.) — used by both
+  // commonTrailingFields' except-clause editor below and elsewhere in this
+  // file wherever an EquationEditor needs the right autocomplete context.
+  const EQUATION_CONTEXT = { stocks: 'stock-initial', flows: 'flow', auxiliaries: 'auxiliary' };
+
+  // Description/Subscript/Except-clauses/Sector are shared across stocks/
+  // flows/auxiliaries/constants but were never wired into this unified form
+  // when it replaced the old per-type Tab components (StocksTab.jsx etc.) —
+  // those still reference SubscriptSelector/SectorSelector directly and are
+  // kept only as a record of the fields this form needs to keep supporting.
   // Subscript is omitted for constants here: unlike the other three types,
-  // a subscripted constant's value is one number per element rather than a
-  // single scalar, which needs its own value-shape editor — that's wired in
-  // separately, inline in the 'constants' case below, alongside
-  // handleConstantSubscriptChange.
+  // a subscripted constant's value is one number per (composite) element
+  // rather than a single scalar, which needs its own value-shape editor —
+  // that's wired in separately, inline in the 'constants' case below,
+  // alongside handleConstantSubscriptChange. Except-clauses (per-element
+  // equation overrides) don't apply to constants at all — a constant's
+  // per-element override IS its value map, there's no separate equation to
+  // override — so that section is stock/flow/auxiliary-only too.
   function commonTrailingFields(key, item, { subscript = true } = {}) {
     return [
       Field({ label: 'Description (optional)' },
         React.createElement('textarea', { value: item.description || '', rows: 4, onChange: e => handleUpdate(key, item.id, { description: e.target.value }), style: { ...inStyle, resize: 'vertical' } }),
       ),
-      subscript && React.createElement(SubscriptSelector, { model, value: item.subscript, onChange: v => handleUpdate(key, item.id, { subscript: v }) }),
+      subscript && React.createElement(SubscriptSelector, {
+        model, subscripts: getSubscripts(item),
+        onChange: rangeIds => handleUpdate(key, item.id, subscriptFieldPatch(rangeIds)),
+      }),
+      subscript && hasSubscripts(item) && React.createElement(ExceptClauseEditor, {
+        model, item, kind: EQUATION_CONTEXT[key],
+        onChange: patch => handleUpdate(key, item.id, patch),
+      }),
       React.createElement(SectorSelector, { model, value: item.sectorId, onChange: v => handleUpdate(key, item.id, { sectorId: v }) }),
     ];
   }
 
-  // Reshapes a constant's `value` between a plain number and a per-element
-  // { [elementName]: number } object as its subscript range is set/cleared —
-  // ported from the old ConstantsTab.jsx, which this form's constants case
-  // otherwise supersedes. Clearing the range keeps the first element's
-  // value as the new scalar rather than resetting to 0, so toggling the
-  // dropdown off and back on doesn't silently discard what was entered.
-  function handleConstantSubscriptChange(id, newRangeId) {
+  // Reshapes a constant's `value` between a plain number and a per-
+  // (composite) element { [elementKey]: number } object as its subscript
+  // dimensions are set/cleared/reordered — ported from the old
+  // ConstantsTab.jsx, which this form's constants case otherwise supersedes,
+  // and extended for N dimensions (Phase 3): the value map is keyed by the
+  // SAME '|'-joined composite keys elementsOfSubscripts produces everywhere
+  // else (integrator.js, ExceptClauseEditor), not by a single range's bare
+  // element names. Same behavior as the pre-Phase-3 single-dim version:
+  // every element is uniformly filled with the CURRENT scalar/uniform value
+  // on any dimension-list change (add/remove/reorder alike) — this never
+  // tried to preserve individual per-element entries across a shape change,
+  // only the overall "fill value," and clearing back to scalar keeps the
+  // first element's value as the new scalar rather than resetting to 0.
+  function handleConstantSubscriptChange(id, nextRangeIds) {
     const c = (model.constants || []).find(x => x.id === id);
     if (!c) return;
-    if (!newRangeId) {
+    if (nextRangeIds.length === 0) {
       const first = c.value && typeof c.value === 'object' ? Object.values(c.value)[0] : c.value;
-      handleUpdate('constants', id, { subscript: null, value: typeof first === 'number' ? first : 0 });
+      handleUpdate('constants', id, { ...subscriptFieldPatch([]), value: typeof first === 'number' ? first : 0 });
     } else {
-      const range = (model.subscriptRanges || []).find(r => r.id === newRangeId);
+      const rangeById = Object.fromEntries((model.subscriptRanges || []).map(r => [r.id, r]));
       const base = typeof c.value === 'number' ? c.value : 0;
-      const value = Object.fromEntries((range?.elements || []).map(e => [e, base]));
-      handleUpdate('constants', id, { subscript: newRangeId, value });
+      const keys = elementsOfSubscripts(nextRangeIds, rangeById);
+      const value = Object.fromEntries(keys.map(k => [k, base]));
+      handleUpdate('constants', id, { ...subscriptFieldPatch(nextRangeIds), value });
     }
   }
 
@@ -336,11 +362,14 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
         );
 
       case 'constants': {
-        const range = item.subscript ? (model.subscriptRanges || []).find(r => r.id === item.subscript) : null;
+        const itemSubs = getSubscripts(item);
+        const itemHasSubs = itemSubs.length > 0;
+        const rangeById = Object.fromEntries((model.subscriptRanges || []).map(r => [r.id, r]));
+        const compositeElements = itemHasSubs ? elementsOfSubscripts(itemSubs, rangeById) : [];
         return React.createElement('div', null,
           Field({ label: 'Units' }, React.createElement('input', { type: 'text', value: item.units || '', onChange: e => handleUpdate(key, item.id, { units: e.target.value }), style: inStyle })),
-          React.createElement(SubscriptSelector, { model, value: item.subscript, onChange: v => handleConstantSubscriptChange(item.id, v) }),
-          !item.subscript && React.createElement('div', { style: { display: 'flex', gap: t.space.sm, alignItems: 'center', marginBottom: t.space.md } },
+          React.createElement(SubscriptSelector, { model, subscripts: itemSubs, onChange: rangeIds => handleConstantSubscriptChange(item.id, rangeIds) }),
+          !itemHasSubs && React.createElement('div', { style: { display: 'flex', gap: t.space.sm, alignItems: 'center', marginBottom: t.space.md } },
             React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.text, cursor: 'pointer' } },
               React.createElement('input', { type: 'checkbox', checked: !!item.isBoolean, onChange: e => handleUpdate(key, item.id, { isBoolean: e.target.checked, value: e.target.checked ? 0 : (item.value ?? 0) }) }),
               'Boolean (on/off)',
@@ -350,16 +379,16 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
               'Display as %',
             ),
           ),
-          item.subscript
+          itemHasSubs
             ? Field({ label: 'Value per element' },
                 React.createElement('div', null,
-                  ...(range?.elements || []).map(e => React.createElement('div', {
-                    key: e, style: { display: 'flex', alignItems: 'center', gap: t.space.sm, marginBottom: t.space.xs },
+                  ...compositeElements.map(key2 => React.createElement('div', {
+                    key: key2, style: { display: 'flex', alignItems: 'center', gap: t.space.sm, marginBottom: t.space.xs },
                   },
-                    React.createElement('span', { style: { width: '100px', fontSize: t.fontSize.sm, color: d.textMuted, flexShrink: 0 } }, e),
+                    React.createElement('span', { style: { width: '140px', fontSize: t.fontSize.sm, color: d.textMuted, flexShrink: 0 } }, key2.split('|').join(', ')),
                     React.createElement('input', {
-                      type: 'number', step: 'any', value: item.value?.[e] ?? '',
-                      onChange: ev => handleUpdate(key, item.id, { value: { ...(item.value || {}), [e]: Number(ev.target.value) } }),
+                      type: 'number', step: 'any', value: item.value?.[key2] ?? '',
+                      onChange: ev => handleUpdate(key, item.id, { value: { ...(item.value || {}), [key2]: Number(ev.target.value) } }),
                       style: inStyle,
                     }),
                   )),
@@ -373,7 +402,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
                   ),
                 )
               : Field({ label: 'Value' }, React.createElement('input', { type: 'number', step: '0.01', value: item.value ?? '', onChange: e => handleUpdate(key, item.id, { value: Number(e.target.value) }), style: inStyle })),
-          !item.subscript && !item.isBoolean && React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: t.space.md, marginBottom: t.space.md } },
+          !itemHasSubs && !item.isBoolean && React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: t.space.md, marginBottom: t.space.md } },
             Field({ label: 'Min (optional)' }, React.createElement('input', { type: 'number', step: 'any', value: item.min ?? '', placeholder: 'None', onChange: e => handleUpdate(key, item.id, { min: e.target.value === '' ? null : Number(e.target.value) }), style: inStyle })),
             Field({ label: 'Max (optional)' }, React.createElement('input', { type: 'number', step: 'any', value: item.max ?? '', placeholder: 'None', onChange: e => handleUpdate(key, item.id, { max: e.target.value === '' ? null : Number(e.target.value) }), style: inStyle })),
           ),
@@ -468,7 +497,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
 
       case 'subscripts': {
         const usedBy = [...(model.stocks||[]), ...(model.flows||[]), ...(model.auxiliaries||[]), ...(model.constants||[])]
-          .filter(v => v.subscript === item.id);
+          .filter(v => getSubscripts(v).includes(item.id));
         return React.createElement('div', null,
           Field({ label: 'Elements (comma-separated)' },
             React.createElement('input', {

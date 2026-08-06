@@ -13,6 +13,7 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { IconTrash } from '../shared/Icon.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
+import { hasSubscripts } from '../../engine/subscriptUtils.js';
 
 // Plain-English type labels for the table's group headers and type filter —
 // deliberately not NODE_LABELS.*.singular (which says "Constant" instead of
@@ -128,7 +129,7 @@ function buildRows(model) {
         typeLabel: TYPE_LABEL[cfg.key],
         inputs,
         formulaText: text,
-        editable: cfg.eqField ? true : !item.subscript,
+        editable: cfg.eqField ? true : !hasSubscripts(item),
         status: backingStatus(backingLinks, cfg.backingTargetType, item.id),
       });
     }

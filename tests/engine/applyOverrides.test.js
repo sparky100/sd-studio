@@ -51,6 +51,19 @@ describe('applyOverrides', () => {
     expect(skipped).toEqual(['c2']);
     expect(model.constants.find(c => c.id === 'c2').value).toEqual({ East: 1, West: 2 });
   });
+
+  // Regression: a multi-dimensional (Phase 3) variable only ever sets the
+  // plural `subscripts` array, never the legacy singular `subscript` field —
+  // a guard that checked `.subscript` alone would have missed it entirely
+  // and let a multi-dim constant's per-element value map get silently
+  // clobbered by a single override number.
+  test('skips a multi-dimensional (subscripts array, no legacy subscript field) constant too', () => {
+    const m = baseModel();
+    m.constants.push({ id: 'c3', name: 'grid', value: { 'East|Widget': 1 }, subscripts: ['region', 'product'] });
+    const { model, skipped } = applyOverrides(m, { c3: 99 });
+    expect(skipped).toEqual(['c3']);
+    expect(model.constants.find(c => c.id === 'c3').value).toEqual({ 'East|Widget': 1 });
+  });
 });
 
 describe('listOverridableVariables', () => {
@@ -66,6 +79,13 @@ describe('listOverridableVariables', () => {
     const m = baseModel();
     m.constants.push({ id: 'c2', name: 'arr', value: { East: 1 }, subscript: 'region' });
     m.stocks.push({ id: 's2', name: 'S2', initialEquation: '5', subscript: 'region' });
+    const list = listOverridableVariables(m);
+    expect(list.map(v => v.id)).toEqual(['c1', 's1']);
+  });
+
+  test('excludes a multi-dimensional (subscripts array) constant too', () => {
+    const m = baseModel();
+    m.constants.push({ id: 'c3', name: 'grid', value: { 'East|Widget': 1 }, subscripts: ['region', 'product'] });
     const list = listOverridableVariables(m);
     expect(list.map(v => v.id)).toEqual(['c1', 's1']);
   });

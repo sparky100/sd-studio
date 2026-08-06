@@ -8,6 +8,7 @@ import ResultsChart from '../shared/charts/ResultsChart.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import { buildRow } from './chartRow.js';
 import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
+import { hasSubscripts } from '../../engine/subscriptUtils.js';
 
 // listOverridableVariables() returns lowercase semantic kinds ('constant' /
 // 'stock-initial') — format them for display here rather than in the engine.
@@ -15,13 +16,19 @@ function overrideKindLabel(kind) {
   return kind === 'stock-initial' ? `${NODE_LABELS.stock.singular} (initial)` : NODE_LABELS.constant.singular;
 }
 
-// Subscripted variables are excluded — sensitivity/scenario charting of array
-// outputs isn't supported yet (see docs/decisions/ADR-004-subscripts.md).
+// Subscripted variables (single- or multi-dimensional alike) are excluded —
+// sensitivity/scenario charting of array outputs isn't supported yet (see
+// docs/decisions/ADR-004-subscripts.md). hasSubscripts(), not a bare
+// `!v.subscript` check: a multi-dimensional variable only ever sets the
+// plural `subscripts` field, never the legacy singular one, so a bare
+// `.subscript` check would have silently let a multi-dim output slip
+// through here and reach buildOverlayChartData with an object value where
+// a number was expected.
 function outputCandidates(model) {
   return [
-    ...(model.stocks || []).filter(v => !v.subscript).map(v => ({ id: v.id, name: v.name, kind: NODE_LABELS.stock.singular, unit: v.units ?? v.outputUnits })),
-    ...(model.flows || []).filter(v => !v.subscript).map(v => ({ id: v.id, name: v.name, kind: NODE_LABELS.flow.singular, unit: v.units ?? v.outputUnits })),
-    ...(model.auxiliaries || []).filter(v => !v.subscript).map(v => ({ id: v.id, name: v.name, kind: NODE_LABELS.auxiliary.singular, unit: v.units ?? v.outputUnits })),
+    ...(model.stocks || []).filter(v => !hasSubscripts(v)).map(v => ({ id: v.id, name: v.name, kind: NODE_LABELS.stock.singular, unit: v.units ?? v.outputUnits })),
+    ...(model.flows || []).filter(v => !hasSubscripts(v)).map(v => ({ id: v.id, name: v.name, kind: NODE_LABELS.flow.singular, unit: v.units ?? v.outputUnits })),
+    ...(model.auxiliaries || []).filter(v => !hasSubscripts(v)).map(v => ({ id: v.id, name: v.name, kind: NODE_LABELS.auxiliary.singular, unit: v.units ?? v.outputUnits })),
   ];
 }
 
