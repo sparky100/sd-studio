@@ -49,12 +49,16 @@ const EDGE_TYPES = { causalLink: CausalLinkEdge, pipeFlow: PipeFlowEdge };
 // the full-set constant for anywhere that still needs it (e.g. tests).
 export const ALL_VISIBLE_TYPES = ['stock', 'flow', 'auxiliary', 'constant', 'tableFunction'];
 
-// markerUnits: 'userSpaceOnUse' keeps this a fixed 16x16 arrowhead no matter
+// markerUnits: 'userSpaceOnUse' keeps this a fixed-size arrowhead no matter
 // what strokeWidth the edge it terminates ends up with -- SVG's own default
 // ('strokeWidth') scales the marker proportionally to the referencing
 // edge's stroke width, which used to balloon into a huge arrowhead back
 // when pipe stroke width varied with flow rate (see computeFlowAnimation).
-export const PIPE_DEFAULT_MARKER_END = { type: MarkerType.ArrowClosed, color: PIPE_STROKE_COLOR, width: 16, height: 16, markerUnits: 'userSpaceOnUse' };
+// 22x22 (was 16x16) -- at 16px it was hard to tell whether a causal link's
+// thin (1.5px), floating-endpoint curve actually reached a node's
+// connection point versus just passing near it; sized up for both edge
+// kinds since pipes share this same marker.
+export const PIPE_DEFAULT_MARKER_END = { type: MarkerType.ArrowClosed, color: PIPE_STROKE_COLOR, width: 22, height: 22, markerUnits: 'userSpaceOnUse' };
 
 function autoPosition(kind, index) {
   const p = { stock: { y: 220, xBase: 100, xStep: 220 }, flow: { y: 220, xBase: 220, xStep: 220 }, auxiliary: { y: 420, xBase: 100, xStep: 180 }, constant: { y: 560, xBase: 100, xStep: 180 }, tableFunction: { y: 420, xBase: 300, xStep: 180 }, annotation: { y: 40, xBase: 100, xStep: 200 } }[kind] || { y: 300, xBase: 100, xStep: 180 };
@@ -324,6 +328,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const [paneMenu, setPaneMenu] = useState(null); // { x, y, flowPos }
   const [nodeMenu, setNodeMenu] = useState(null); // { x, y, nodeId, nodeType }
   const [edgeMenu, setEdgeMenu] = useState(null); // { x, y, edgeId } — causal-link edit popover
+  // Node id currently armed as the source of an in-progress "Add causal
+  // link…" action (node context menu) — the next node clicked completes the
+  // link. Before this existed, the only way to add a causal link back after
+  // deleting one was an undiscoverable drag-from-node-edge gesture (still
+  // works, unchanged) with no menu/button anywhere pointing at it.
+  const [linkingFromId, setLinkingFromId] = useState(null);
   // One-shot trigger id (R3) for the Inspector's Rename button — see
   // EditableLabel.jsx's startEditing/onEditingStarted for the consumer
   // side. Not part of nodeMenu/edgeMenu's "open a floating menu" family;
@@ -652,6 +662,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     return () => window.removeEventListener('keydown', onKey);
   }, [focusNodeId]);
 
+  // Escape cancels an in-progress "Add causal link…" pick
+  useEffect(() => {
+    if (!linkingFromId) return;
+    function onKey(e) { if (e.key === 'Escape') setLinkingFromId(null); }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [linkingFromId]);
+
   // Toggle node type visibility
   function toggleType(kind) {
     setVisibleTypes(prev => {
@@ -690,12 +708,18 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     onClearFocusVariable?.();
   }, [focusVariableId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const onNodeClick    = useCallback((_, node) => { select(resolveVariableId(node.id, model), getNodeType(node.id)); }, [model, select]);
+  const onNodeClick    = useCallback((_, node) => {
+    // While "Add causal link…" is armed, a node click completes (or, on the
+    // source node itself, cancels) the link instead of the ordinary select
+    // behavior — see completeCausalLink below.
+    if (linkingFromId) { completeCausalLink(linkingFromId, node.id); return; }
+    select(resolveVariableId(node.id, model), getNodeType(node.id));
+  }, [model, select, linkingFromId]); // eslint-disable-line react-hooks/exhaustive-deps
   // Also clears focus mode, same as the Escape-key handler above — tapping
   // empty canvas is the natural "back out" gesture on a touchscreen, where
   // there's no keyboard to press Escape on and the Auxiliaries panel's own
   // "Clear focus" button may be sitting collapsed off-screen.
-  const onPaneClick    = useCallback(() => { deselect(); setFocusNodeId(null); setPaneMenu(null); setNodeMenu(null); setEdgeMenu(null); setSelectedNodeIds(new Set()); setGuidedOpen(false); }, []);
+  const onPaneClick    = useCallback(() => { deselect(); setFocusNodeId(null); setPaneMenu(null); setNodeMenu(null); setEdgeMenu(null); setSelectedNodeIds(new Set()); setGuidedOpen(false); setLinkingFromId(null); }, []);
   const onSelectionChange = useCallback(({ nodes: selNodes }) => {
     setSelectedNodeIds(new Set(selNodes.map(n => n.id)));
   }, []);
@@ -809,6 +833,23 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
 
   function deleteCausalLink(linkId) {
     onChange({ ...model, causalLinks: (model.causalLinks || []).filter(l => l.id !== linkId) });
+  }
+
+  // Completes (or cancels) an "Add causal link…" pick started from the node
+  // context menu — see linkingFromId/onNodeClick above. Always creates a
+  // plain causal link, never a stock/flow pipe reassignment (unlike
+  // onConnect's drag-to-connect, which infers a pipe when the two ends are a
+  // compatible flow/stock pair) — the menu action is explicitly labeled
+  // "causal link", so it should never surprise someone by silently
+  // rerouting a flow's pipe instead.
+  function completeCausalLink(fromNodeId, toNodeId) {
+    setLinkingFromId(null);
+    if (fromNodeId === toNodeId) return; // clicked the source again — cancel
+    const resolvedSource = resolveVariableId(fromNodeId, model);
+    const resolvedTarget = resolveVariableId(toNodeId, model);
+    if (resolvedSource === resolvedTarget) return; // a ghost of its own primary — still a self-loop
+    if ((model.causalLinks || []).some(l => l.fromId === resolvedSource && l.toId === resolvedTarget)) return; // already linked
+    onChange({ ...model, causalLinks: [...(model.causalLinks || []), { id: uid('cl'), fromId: resolvedSource, toId: resolvedTarget, polarity: '+' }] });
   }
 
   // Opens the click-the-edge popover (CausalLinkEditPopover) — reuses the
@@ -1081,6 +1122,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           ...(focusNodeId && !focusNeighbors?.has(n.id) ? { opacity: 0.08, pointerEvents: 'none' } : {}),
           ...(hilited.has(n.id) ? { filter: 'brightness(0.7)' } : {}),
           ...(sectorFiltered.has(realId) ? { opacity: 0.25 } : {}),
+          // "Add causal link…" in progress — a ring on every other node
+          // marks them as valid click targets; the armed source itself gets
+          // a dimmer, non-interactive look instead so it reads as "already
+          // picked" rather than another target.
+          ...(linkingFromId && n.id !== linkingFromId ? { boxShadow: `0 0 0 3px ${d.accent}`, borderRadius: '8px', cursor: 'pointer' } : {}),
+          ...(linkingFromId && n.id === linkingFromId ? { opacity: 0.5 } : {}),
         },
       };
     });
@@ -1161,6 +1208,28 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               fontFamily: t.fontMono, fontVariantNumeric: 'tabular-nums', boxShadow: t.shadow.sm, pointerEvents: 'none',
             }}
           >{replayTimeBadge}</div>
+        )}
+
+        {/* "Add causal link…" in-progress banner — top-center so it doesn't
+            collide with the Variable Explorer (left) or the analysis/loops
+            overlay stack (right). Matches the ringed nodes in styledNodes
+            above; the Cancel button and Escape both back out the same way. */}
+        {linkingFromId && !readOnly && (
+          <div
+            style={{
+              position: 'absolute', top: '12px', left: '50%', transform: 'translateX(-50%)', zIndex: 20,
+              display: 'flex', alignItems: 'center', gap: t.space.sm,
+              background: d.surfaceAlt, border: `1px solid ${d.accent}`,
+              borderRadius: t.radius.md, padding: '6px 8px 6px 14px',
+              fontSize: t.fontSize.sm, color: d.text, boxShadow: t.shadow.sm,
+            }}
+          >
+            <span>Click a node to connect a causal link</span>
+            <button
+              onClick={() => setLinkingFromId(null)}
+              style={{ padding: '4px 10px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs }}
+            >Cancel (Esc)</button>
+          </div>
         )}
 
         {/* Guided variable creation — the "+ Add" button in NodePalette opens
@@ -1330,7 +1399,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         {!readOnly && nodeMenu && (() => {
           const isGhost = isGhostNodeId(nodeMenu.nodeId);
           const variableId = resolveVariableId(nodeMenu.nodeId, model);
-          const items = [{ label: 'Focus', onClick: () => setFocusNodeId(nodeMenu.nodeId) }];
+          const items = [
+            { label: 'Focus', onClick: () => setFocusNodeId(nodeMenu.nodeId) },
+            // Arms linkingFromId — the next node clicked completes the link
+            // (onNodeClick above). The only other way to add a causal link
+            // is an undiscoverable drag-from-node-edge gesture; this is the
+            // discoverable, click-based, touch-friendly equivalent.
+            { label: 'Add causal link…', onClick: () => setLinkingFromId(nodeMenu.nodeId) },
+          ];
           if (isGhost) {
             // "Add ghost" anchored at this ghost's own position — same
             // logic duplicateNode already special-cases for a ghost id.
