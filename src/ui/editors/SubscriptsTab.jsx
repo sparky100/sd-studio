@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import SplitPanel from './SplitPanel.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
 let idCounter = 0;
 function uid() { return `sub_${Date.now()}_${idCounter++}`; }
@@ -55,9 +56,9 @@ export default function SubscriptsTab({ model, onChange }) {
   return React.createElement(SplitPanel, {
     items: ranges.map(r => ({ id: r.id, label: r.name, sublabel: `${r.elements.length} element(s)` })),
     selectedId, onSelect: setSelectedId,
-    onAdd: handleAdd, addLabel: '+ Add Subscript Range',
+    onAdd: handleAdd, addLabel: `+ Add ${NODE_LABELS.subscript.singular}`,
     onDelete: handleDelete,
-    emptyMessage: 'Select a subscript range, or add one to model dimensioned variables (e.g. a stock "by region").',
+    emptyMessage: `Select ${NODE_LABELS.subscript.article} ${NODE_LABELS.subscript.singular.toLowerCase()}, or add one to give a variable several versions at once (e.g. an amount "by region").`,
   },
     selected && React.createElement('div', null,
       Field({ label: 'Name' }, React.createElement('input', { type: 'text', value: selected.name, onChange: e => update(selected.id, { name: e.target.value }), style: inStyle })),

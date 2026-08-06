@@ -915,6 +915,31 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     setSelectedNodeIds(new Set());
   }
 
+  // Ctrl/Cmd+D duplicate (R30/Part A) — the only prior paths were the
+  // right-click menu, InspectorPanel's Duplicate button, and
+  // SelectionToolbar's bulk button; Delete already has a keyboard path
+  // (React Flow's own deleteKeyCode) but Duplicate didn't. Mirrors
+  // whichever of the two selection models is active: a multi-selection
+  // (Shift-drag/Ctrl-click, selectedNodeIds) takes priority, falling back
+  // to the single Inspector-driven selection (selectedId/selectedType).
+  // preventDefault so this overrides the browser's own Ctrl+D
+  // (bookmark-page) binding. `model`/`onChange` are in the dependency
+  // array (not just the selection state) so this never captures a stale
+  // closure over an old model after an edit that didn't also change
+  // selection — duplicateNode/duplicateSelectedNodes both close over model.
+  useEffect(() => {
+    if (readOnly) return;
+    function onKey(e) {
+      if (e.key.toLowerCase() !== 'd' || !(e.ctrlKey || e.metaKey)) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || document.activeElement?.isContentEditable) return;
+      if (selectedNodeIds.size > 0) { e.preventDefault(); duplicateSelectedNodes(); }
+      else if (selectedId && selectedType) { e.preventDefault(); duplicateNode(selectedId, selectedType); }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [readOnly, selectedNodeIds, selectedId, selectedType, model, onChange]);
+
   // Sectors only exist on stock/flow/auxiliary/constant — table functions
   // and sticky-note annotations are silently skipped rather than erroring,
   // same as duplicateSelectedNodes only duplicating what duplicateNode

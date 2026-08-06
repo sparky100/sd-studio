@@ -233,7 +233,7 @@ export function HelpAssistant({ isOpen, onClose, currentTab, currentView }) {
     },
       React.createElement('div', null,
         React.createElement('div', { id: 'help-assistant-title', style: { fontSize: t.fontSize.base, fontWeight: t.fontWeight.bold, color: d.text } }, 'Help'),
-        React.createElement('div', { style: { fontSize: t.fontSize.xs, color: d.textMuted, marginTop: 2 } }, 'Ask about this model or how to use SD Studio'),
+        React.createElement('div', { style: { fontSize: t.fontSize.xs, color: d.textMuted, marginTop: 2 } }, 'Ask about this model or how to use Loop'),
       ),
       React.createElement('button', {
         type: 'button', 'aria-label': 'Close Help', onClick: onClose,

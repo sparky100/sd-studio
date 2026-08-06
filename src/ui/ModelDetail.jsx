@@ -404,8 +404,14 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
     // relationship between them — worth being explicit about once, rather
     // than leaving a first-time user to infer it. Shown at most once ever
     // (DismissibleHint's localStorage bookkeeping), any device/tab.
-    activeView === 'model' && React.createElement(DismissibleHint, { storageKey: 'tabsExplained' },
-      'Table, Draw, and Forms all edit the same model — pick whichever fits the task. Describe and Interview are AI-assisted ways to build one from scratch.',
+    // Tab label is "Define" (see the ['table','visual','forms','ai','interview']
+    // map below) — the copy used to say "Forms", the internal authoringMode
+    // key, not what's actually printed on the tab. Also no longer calls
+    // both AI tabs "from scratch": Describe greets with a summary of the
+    // current model and is explicitly built for editing it (AIDesigner.jsx),
+    // only Interview is a from-scratch guided elicitation.
+    activeView === 'model' && React.createElement(DismissibleHint, { storageKey: 'tabsExplainedV2' },
+      'Table, Draw, and Define all edit the same model — pick whichever fits the task. Describe drafts or edits the model from a plain-language description; Interview is a guided Q&A for building structure from scratch when you don\'t know it yet.',
     ),
 
     // R6: Draw's node sizes are fixed regardless of viewport, so a

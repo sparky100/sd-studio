@@ -85,7 +85,7 @@ export default function VariableExplorer({
     return (
       <div style={{ position: 'absolute', left: '12px', top: '12px', zIndex: 10, display: 'flex', flexDirection: 'column', gap: t.space.xs, pointerEvents: 'none' }}>
         <button
-          onClick={() => onCollapsedChange(false)} title={readOnly ? 'Show auxiliaries & constants' : 'Expand Variable Explorer'}
+          onClick={() => onCollapsedChange(false)} title={readOnly ? `Show ${NODE_LABELS.auxiliary.plural.toLowerCase()} & ${NODE_LABELS.constant.plural.toLowerCase()}` : 'Expand Variable Explorer'}
           style={{ width: '44px', height: '44px', background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, color: d.textMuted, fontSize: '15px', cursor: 'pointer', boxShadow: t.shadow.sm, pointerEvents: 'auto' }}
         >{readOnly ? '⊙' : '+'}</button>
       </div>

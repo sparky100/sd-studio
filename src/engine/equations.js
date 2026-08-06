@@ -19,6 +19,27 @@ const TT = {
   LBRACKET: '[', RBRACKET: ']', EOF: 'EOF',
 };
 
+// ── Plain-language error text (R29) ─────────────────────────────────────────
+// Every parse-time error used to surface the tokenizer's internal type
+// constants verbatim (e.g. "Expected ')' but got 'EOF'", "Unexpected token
+// 'IDENT'") straight into EquationEditor.jsx's error display — decipherable
+// to whoever wrote the parser, not to a first-time user who just left off a
+// closing paren. These two helpers turn a token TYPE (what the parser
+// wanted) and a token INSTANCE (what it actually found) into a phrase, so
+// every throw site below can build a message a non-programmer can act on.
+const TOKEN_TYPE_LABEL = {
+  [TT.NUM]: 'a number', [TT.IDENT]: 'a name',
+  [TT.PLUS]: "'+'", [TT.MINUS]: "'-'", [TT.STAR]: "'*'", [TT.SLASH]: "'/'", [TT.CARET]: "'^'",
+  [TT.LPAREN]: "an opening '('", [TT.RPAREN]: "a closing ')'", [TT.COMMA]: "','",
+  [TT.LBRACKET]: "'['", [TT.RBRACKET]: "']'", [TT.EOF]: 'the end of the equation',
+};
+function describeExpected(type) { return TOKEN_TYPE_LABEL[type] || `'${type}'`; }
+function describeFound(t) {
+  if (t.type === TT.EOF) return 'nothing — the equation ends here';
+  if (t.type === TT.NUM) return `the number ${t.value}`;
+  return `'${t.value}'`;
+}
+
 // ── Tokeniser ─────────────────────────────────────────────────────────────────
 // Every token also carries start/end source-text offsets (the EOF sentinel
 // excepted) -- unused by the parser/evaluator themselves, but what makes
@@ -39,7 +60,7 @@ function tokenise(src) {
       let s = '';
       while (i < src.length && ((src[i] >= '0' && src[i] <= '9') || src[i] === '.')) s += src[i++];
       const v = parseFloat(s);
-      if (isNaN(v)) throw new Error(`Invalid number: '${s}'`);
+      if (isNaN(v)) throw new Error(`'${s}' isn't a valid number.`);
       tokens.push({ type: TT.NUM, value: v, start, end: i });
       continue;
     }
@@ -53,7 +74,7 @@ function tokenise(src) {
       let s = '';
       i++; // consume opening quote
       while (i < src.length && src[i] !== '"') s += src[i++];
-      if (i >= src.length) throw new Error(`Unterminated quoted name: '"${s}'`);
+      if (i >= src.length) throw new Error(`The quoted name "${s}" is missing its closing quote (").`);
       i++; // consume closing quote
       tokens.push({ type: TT.IDENT, value: s, start, end: i });
       continue;
@@ -85,7 +106,7 @@ function tokenise(src) {
       continue;
     }
 
-    throw new Error(`Unknown character '${c}' at position ${i}`);
+    throw new Error(`'${c}' isn't allowed here (position ${i + 1}). Equations can only use letters, numbers, quoted names, and + - * / ^ ( ) , [ ] < > =.`);
   }
   tokens.push({ type: TT.EOF, value: '', start: i, end: i });
   return tokens;
@@ -192,7 +213,7 @@ function createParser(tokens, variableNames) {
 
   function expect(type) {
     const t = next();
-    if (t.type !== type) throw new Error(`Expected '${type}' but got '${t.value || t.type}'`);
+    if (t.type !== type) throw new Error(`Expected ${describeExpected(type)} here, but found ${describeFound(t)}.`);
     return t;
   }
 
@@ -297,7 +318,7 @@ function createParser(tokens, variableNames) {
 
       if (peek().type === TT.LPAREN) {
         // Function call
-        if (!BUILTIN_FNS.has(name)) throw new Error(`Unknown function '${name}'`);
+        if (!BUILTIN_FNS.has(name)) throw new Error(`'${name}' isn't a known function. Check the spelling, or use "Insert Function" to pick one.`);
         next(); // consume '('
         const args = [];
         if (peek().type !== TT.RPAREN) {
@@ -309,7 +330,7 @@ function createParser(tokens, variableNames) {
       }
 
       if (name !== 'TIME' && name !== 'DATE' && !variableNames.has(name)) {
-        throw new Error(`Unknown variable '${name}'`);
+        throw new Error(`'${name}' isn't a variable in this model. Check the spelling, or use "Insert Variable" to pick one.`);
       }
 
       // Indexed reference into a subscripted (array) variable: Var[Element]
@@ -324,7 +345,7 @@ function createParser(tokens, variableNames) {
       return { type: 'Var', name };
     }
 
-    throw new Error(`Unexpected token '${t.value || t.type}'`);
+    throw new Error(`Expected a number, a name, or an opening '(' here, but found ${describeFound(t)}.`);
   }
 
   return { parseOr, getPos: () => pos };
@@ -341,7 +362,7 @@ export function parseEquation(expression, variableNames = new Set()) {
     const ast = parser.parseOr();
     const pos = parser.getPos();
     if (tokens[pos].type !== TT.EOF) {
-      throw new Error(`Unexpected token '${tokens[pos].value}' after expression`);
+      throw new Error(`The equation seems to end too early — found ${describeFound(tokens[pos])} left over after a complete expression. Check for a missing operator (+ - * /) or an extra ')'.`);
     }
     return { ok: true, ast };
   } catch (e) {
@@ -427,9 +448,9 @@ function evalNode(node, scope, rng) {
 
     case 'IndexedVar': {
       const arr = scope.__arrays?.[node.name];
-      if (arr === undefined) throw new Error(`'${node.name}' is not a subscripted variable`);
+      if (arr === undefined) throw new Error(`'${node.name}' isn't a subscripted variable, so it can't be indexed with [${node.index}].`);
       const v = arr[node.index];
-      if (v === undefined) throw new Error(`'${node.name}[${node.index}]' — no such element '${node.index}'`);
+      if (v === undefined) throw new Error(`'${node.name}' doesn't have an element named '${node.index}'.`);
       return Number(v);
     }
 
@@ -446,7 +467,7 @@ function evalNode(node, scope, rng) {
         case '+': return l + r;
         case '-': return l - r;
         case '*': return l * r;
-        case '/': if (r === 0) throw new Error('Division by zero'); return l / r;
+        case '/': if (r === 0) throw new Error('Division by zero — the value on the right of \'/\' worked out to 0 during this run. Guard it, e.g. IF_THEN_ELSE(denominator = 0, 0, numerator / denominator).'); return l / r;
         case '^': return Math.pow(l, r);
         case '<': return l < r ? 1 : 0;
         case '>': return l > r ? 1 : 0;

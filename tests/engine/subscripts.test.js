@@ -28,7 +28,7 @@ describe('equations.js — IndexedVar (Var[Element] syntax)', () => {
 
   test('throws a descriptive error when the name is not a subscripted variable at all', () => {
     const r = parseEquation('Sales[East]', new Set(['Sales']));
-    expect(() => evaluateEquation(r.ast, { __arrays: {} })).toThrow(/not a subscripted variable/);
+    expect(() => evaluateEquation(r.ast, { __arrays: {} })).toThrow(/isn't a subscripted variable/);
   });
 
   test('getReferencedVariables includes the array name for dependency tracking', () => {
