@@ -200,4 +200,43 @@ describe('getFloatingCurvedPath', () => {
       expect(Math.sign(linkAtoB.labelY)).toBe(Math.sign(linkBtoA.labelY));
     });
   });
+
+  // Regression: PipeFlowEdge.jsx and CausalLinkEdge.jsx both call this same
+  // function. Once the bow side became a fixed property of the node pair
+  // (the fix above), a pipe and a causal link sharing a pair landed on the
+  // SAME canonical side by default — just at different bow magnitudes —
+  // reading as two nearly-parallel lines rather than a loop shape. opposeSide
+  // is how VisualDesigner.jsx's buildGraphFromModel tells a causal link "a
+  // pipe already occupies the canonical side for this pair, bow the other way".
+  describe('opposeSide flips the bow to the other physical side (for a causal link sharing a pair with a pipe)', () => {
+    test('opposeSide: true bows to the opposite side from the default (false) for the same source/target', () => {
+      // A horizontal chord through the origin (my = 0), same convention as
+      // the "bow direction is consistent" test above — isolates the
+      // perpendicular deviation in labelY's sign. A diagonal chord's own
+      // nonzero midpoint-y can dominate labelY's sign even when the
+      // underlying control point correctly reflects to the other side.
+      const withoutOppose = getFloatingCurvedPath(0, 0, 200, 0, 0, undefined, false);
+      const withOppose = getFloatingCurvedPath(0, 0, 200, 0, 0, undefined, true);
+      expect(Math.sign(withOppose.labelY)).toBe(-Math.sign(withoutOppose.labelY));
+    });
+
+    test('opposeSide leaves the path\'s start/end (and so the arrowhead direction) untouched — only the bow side changes', () => {
+      const { path } = getFloatingCurvedPath(0, 0, 200, 100, 0, undefined, true);
+      expect(path.startsWith('M0,0')).toBe(true);
+      expect(path.endsWith('200,100')).toBe(true);
+    });
+
+    test('opposeSide still bows consistently regardless of which end is source vs target, same as the non-opposed case', () => {
+      const forward = getFloatingCurvedPath(0, 0, 200, 100, 0, undefined, true);
+      const reversed = getFloatingCurvedPath(200, 100, 0, 0, 0, undefined, true);
+      const controlOf = ({ path }) => path.match(/Q([\d.-]+),([\d.-]+)/).slice(1, 3).map(Number);
+      expect(controlOf(forward)).toEqual(controlOf(reversed));
+    });
+
+    test('defaults to false (unopposed) when omitted, matching every existing caller\'s behavior', () => {
+      const omitted = getFloatingCurvedPath(0, 0, 200, 100);
+      const explicitFalse = getFloatingCurvedPath(0, 0, 200, 100, 0, undefined, false);
+      expect(omitted).toEqual(explicitFalse);
+    });
+  });
 });

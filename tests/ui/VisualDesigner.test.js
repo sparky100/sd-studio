@@ -66,6 +66,57 @@ describe('buildGraphFromModel', () => {
     expect(causalEdges).toHaveLength(1);
     expect(causalEdges[0]).toMatchObject({ id: 'cl1', source: 's1', target: 'f1' });
   });
+
+  // Regression: PipeFlowEdge.jsx and CausalLinkEdge.jsx both route through
+  // getFloatingCurvedPath (edgeGeometry.js), whose bow side is now a fixed
+  // property of the node pair. Without opposePipe, a pipe and a causal link
+  // sharing a pair would both land on that same canonical side — just at
+  // different bow magnitudes — reading as two nearly-parallel lines instead
+  // of a separated loop shape.
+  describe('causal-link edges flag opposePipe when a structural pipe shares their node pair', () => {
+    test('a causal link sharing its pair with a pipe gets opposePipe: true', () => {
+      const model = {
+        stocks: [{ id: 's1', name: 'Population', units: '', initialEquation: '1000' }],
+        flows: [{ id: 'f1', name: 'deaths', units: '', equation: 'Population * 0.02', sourceStockId: 's1', destStockId: null, biflow: false }],
+        auxiliaries: [], constants: [], tableFunctions: [],
+        causalLinks: [{ id: 'cl1', fromId: 's1', toId: 'f1', polarity: '+' }],
+        graph: { nodes: {}, edges: [] },
+        experimentDefaults: {},
+      };
+      const { edges } = buildGraphFromModel(model);
+      const causalEdge = edges.find(e => e.type === 'causalLink');
+      expect(causalEdge.data.opposePipe).toBe(true);
+    });
+
+    test('a causal link with no pipe between its pair (e.g. a constant feeding a flow) gets opposePipe: falsy', () => {
+      const model = {
+        stocks: [{ id: 's1', name: 'Population', units: '', initialEquation: '1000' }],
+        flows: [{ id: 'f1', name: 'deaths', units: '', equation: 'Population * rate', sourceStockId: 's1', destStockId: null, biflow: false }],
+        auxiliaries: [], constants: [{ id: 'c1', name: 'rate', value: 0.02 }], tableFunctions: [],
+        // c1 -> f1: no pipe exists between a constant and a flow.
+        causalLinks: [{ id: 'cl2', fromId: 'c1', toId: 'f1', polarity: '+' }],
+        graph: { nodes: {}, edges: [] },
+        experimentDefaults: {},
+      };
+      const { edges } = buildGraphFromModel(model);
+      const causalEdge = edges.find(e => e.type === 'causalLink' && e.id === 'cl2');
+      expect(causalEdge.data.opposePipe).toBeFalsy();
+    });
+
+    test('opposePipe is order-independent — a manually-drawn link in the reverse direction (f1 -> s1) still detects the s1<->f1 pipe', () => {
+      const model = {
+        stocks: [{ id: 's1', name: 'Population', units: '', initialEquation: '1000' }],
+        flows: [{ id: 'f1', name: 'deaths', units: '', equation: '0.02', sourceStockId: 's1', destStockId: null, biflow: false }],
+        auxiliaries: [], constants: [], tableFunctions: [],
+        causalLinks: [{ id: 'cl3', fromId: 'f1', toId: 's1', polarity: '+' }], // reverse of the pipe's own s1->f1 direction
+        graph: { nodes: {}, edges: [] },
+        experimentDefaults: {},
+      };
+      const { edges } = buildGraphFromModel(model);
+      const causalEdge = edges.find(e => e.type === 'causalLink');
+      expect(causalEdge.data.opposePipe).toBe(true);
+    });
+  });
 });
 
 describe('ALL_VISIBLE_TYPES', () => {

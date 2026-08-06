@@ -92,32 +92,41 @@ export function buildGraphFromModel(model) {
   (model.annotations    || []).forEach((an, i) => nodes.push({ id: an.id, type: 'annotation',    position: gn[an.id] || autoPosition('annotation',   i), data: { ...an } }));
 
   const backedCausalLinkIds = new Set((model.backingLinks || []).filter(bl => bl.targetType === 'causal_link').map(bl => bl.targetId));
+  // Every structural pipe's unordered node pair -- a causal link sharing a
+  // pair with a pipe (e.g. an outflow whose rate depends on its own source
+  // stock, the textbook balancing-loop case) needs to bow to the OPPOSITE
+  // side from that pipe, not just a consistent one. Both PipeFlowEdge.jsx
+  // and CausalLinkEdge.jsx route through the same getFloatingCurvedPath,
+  // whose bow side is now a fixed property of the node pair regardless of
+  // which end is source/target (see edgeGeometry.js) -- without this flag,
+  // a pipe and a causal link between the same pair would both pick that
+  // same canonical side and bow the same way, just by different amounts,
+  // reading as two nearly-parallel lines instead of a separated loop shape.
+  // A pair with NO pipe has nothing to avoid, so it just takes the
+  // canonical side directly.
+  const pipePairs = new Set(edges.filter(e => e.type === 'pipeFlow').map(e => [e.source, e.target].sort().join('|')));
   // Parallel-link index (0, 1, 2…) per unordered {fromId, toId} pair —
   // multiple causal links between the same two nodes (e.g. a +/- pair) fan
   // into visually distinct concentric arcs instead of stacking on top of
   // each other. See edgeGeometry.js's getFloatingCurvedPath.
   //
-  // A causal link sharing a node pair with a structural pipe (e.g. an
-  // outflow whose rate depends on its own source stock -- the textbook
-  // balancing-loop case) is NOT skipped here, even when it runs the exact
-  // same direction as that pipe: getFloatingCurvedPath's bow (edgeGeometry.js)
-  // is guaranteed non-zero regardless of parallelIndex specifically so a
-  // causal-link curve is always visually separated from a straight pipe
-  // between the same pair, "without needing to detect whether a pipe
-  // actually exists" (that function's own comment). An earlier version of
-  // this code suppressed same-direction pairs before that guarantee existed;
-  // once it did, the suppression was just silently hiding real, correctly-
-  // detected causal links (and their loops) whenever the pipe happened to
-  // run the same way -- exactly the case a user hit with an outflow
-  // (population -> deaths) depending on its own source stock. showCausalLinks
-  // (the 🔗 toggle) is the one and only on/off control now, applied
-  // uniformly below regardless of pipe direction.
+  // A causal link sharing a node pair with a structural pipe is NOT skipped
+  // here, even when it runs the exact same direction as that pipe:
+  // getFloatingCurvedPath's bow is guaranteed non-zero, so a causal-link
+  // curve is always visually distinguishable from a straight pipe between
+  // the same pair. An earlier version of this code suppressed same-direction
+  // pairs; that was just silently hiding real, correctly-detected causal
+  // links (and their loops) whenever the pipe happened to run the same way
+  // -- exactly the case a user hit with an outflow (population -> deaths)
+  // depending on its own source stock. showCausalLinks (the 🔗 toggle) is
+  // the one and only on/off control now, applied uniformly below regardless
+  // of pipe direction.
   const parallelIndexByPairKey = {};
   (model.causalLinks || []).forEach(l => {
     const pairKey = [l.fromId, l.toId].sort().join('|');
     const parallelIndex = parallelIndexByPairKey[pairKey] || 0;
     parallelIndexByPairKey[pairKey] = parallelIndex + 1;
-    edges.push({ id: l.id, source: l.fromId, target: l.toId, type: 'causalLink', reconnectable: true, data: { polarity: l.polarity, onTogglePolarity: null, unbacked: !backedCausalLinkIds.has(l.id), parallelIndex } });
+    edges.push({ id: l.id, source: l.fromId, target: l.toId, type: 'causalLink', reconnectable: true, data: { polarity: l.polarity, onTogglePolarity: null, unbacked: !backedCausalLinkIds.has(l.id), parallelIndex, opposePipe: pipePairs.has(pairKey) } });
   });
 
   // Ghost/shadow variables — extra placements of an already-built

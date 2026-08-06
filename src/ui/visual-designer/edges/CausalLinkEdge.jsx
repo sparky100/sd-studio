@@ -31,9 +31,12 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
     getFloatingEdgeParams(toFloatingNode(sourceNode), toFloatingNode(targetNode));
   // A causal link very often shares its node pair with a physical
   // stock-flow pipe (e.g. a flow's rate depending on its own destination
-  // stock) -- the consistent perpendicular bow keeps this curve visually
-  // distinct from that straight pipe instead of running parallel to it.
-  const { path: edgePath, labelX, labelY } = getFloatingCurvedPath(sourceX, sourceY, targetX, targetY, data?.parallelIndex || 0);
+  // stock) -- opposePipe (set once per link in VisualDesigner.jsx's
+  // buildGraphFromModel) bows this curve to the opposite canonical side
+  // from that pipe, so the two form a visually separated loop shape rather
+  // than both landing on the same side at different bow amounts (which
+  // PipeFlowEdge.jsx's own call to this same function would otherwise do).
+  const { path: edgePath, labelX, labelY } = getFloatingCurvedPath(sourceX, sourceY, targetX, targetY, data?.parallelIndex || 0, undefined, !!data?.opposePipe);
   const polarity = data?.polarity || '+';
   const unbacked = !!data?.unbacked;
 
