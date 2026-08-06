@@ -601,15 +601,21 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
               ),
             ),
       ),
-
-      showWelcome && React.createElement(WelcomeModal, {
-        onClose: () => setShowWelcome(false),
-        onCreateModel: openBlankModal,
-        onBrowseTemplates: () => setActiveTab('templates'),
-        onDownloadPromptPack: handleDownloadPromptPack,
-        onOpenHelp: () => setHelpSignal(s => s + 1),
-      }),
     ),
+
+    // Bug fix: this used to sit INSIDE the showCreate block above (before
+    // its true closing paren) instead of as its own sibling here, so it
+    // only ever rendered once showCreate was already true — i.e. only after
+    // clicking "+ New Model", stacked on top of that dialog, never on an
+    // ordinary page load. showWelcome is independent of showCreate; this
+    // must be a sibling, not nested inside it.
+    showWelcome && React.createElement(WelcomeModal, {
+      onClose: () => setShowWelcome(false),
+      onCreateModel: openBlankModal,
+      onBrowseTemplates: () => setActiveTab('templates'),
+      onDownloadPromptPack: handleDownloadPromptPack,
+      onOpenHelp: () => setHelpSignal(s => s + 1),
+    }),
 
   );
 }

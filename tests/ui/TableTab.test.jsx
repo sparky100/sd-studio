@@ -376,6 +376,100 @@ describe('TableTab', () => {
     expect(within(kRow).getByText('2 element(s)')).toBeTruthy();
   });
 
+  // Regression: the desktop table's Name column was static text with no
+  // editing UI at all — for every row, not just newly-added ones (a user
+  // only noticed via the add-row flow, since a fresh row's placeholder name
+  // is the first thing they'd want to change). Only the mobile card view
+  // ever got a Name input.
+  describe('Name cell editing (desktop)', () => {
+    // rowFor() locates a row by matching its Name cell's exact text, which
+    // stops matching the moment that cell becomes an <input> — so every test
+    // here grabs the row reference (or the span to click) BEFORE entering
+    // edit mode, then uses the page-wide (unscoped) "Name" label for the
+    // input itself, since only one row is ever in edit mode at a time.
+    test('clicking a Name cell turns it into a text input, pre-filled with the current name', () => {
+      render(<TableTab model={baseModel()} onChange={() => {}} />);
+      fireEvent.click(within(rowFor('reservoir')).getByText('reservoir'));
+      const input = screen.getByLabelText('Name');
+      expect(input.value).toBe('reservoir');
+    });
+
+    test('Enter commits the new name via renameVariableEverywhere (propagates to referencing equations)', () => {
+      const onChange = vi.fn();
+      render(<TableTab model={baseModel()} onChange={onChange} />);
+      fireEvent.click(within(rowFor('reservoir')).getByText('reservoir'));
+      const input = screen.getByLabelText('Name');
+      fireEvent.change(input, { target: { value: 'tank' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(onChange).toHaveBeenCalledTimes(1);
+      const updated = onChange.mock.calls[0][0];
+      expect(updated.stocks[0].name).toBe('tank');
+      // outflow's equation referenced "reservoir" — renamed everywhere, not just the stock's own field.
+      expect(updated.flows.find(f => f.id === 'f1').equation).toBe('tank * rate');
+    });
+
+    test('blurring the input (click away) commits, unlike the Formula cell\'s discard-on-click-away', () => {
+      const onChange = vi.fn();
+      render(<TableTab model={baseModel()} onChange={onChange} />);
+      fireEvent.click(within(rowFor('reservoir')).getByText('reservoir'));
+      const input = screen.getByLabelText('Name');
+      fireEvent.change(input, { target: { value: 'tank' } });
+      fireEvent.blur(input);
+      expect(onChange).toHaveBeenCalledTimes(1);
+      expect(onChange.mock.calls[0][0].stocks[0].name).toBe('tank');
+    });
+
+    test('Escape discards the draft and reverts to the committed name, without committing', () => {
+      const onChange = vi.fn();
+      render(<TableTab model={baseModel()} onChange={onChange} />);
+      fireEvent.click(within(rowFor('reservoir')).getByText('reservoir'));
+      const input = screen.getByLabelText('Name');
+      fireEvent.change(input, { target: { value: 'tank' } });
+      fireEvent.keyDown(input, { key: 'Escape' });
+      expect(onChange).not.toHaveBeenCalled();
+      expect(screen.queryByLabelText('Name')).toBeNull(); // closed
+      expect(within(rowFor('reservoir')).getByText('reservoir')).toBeTruthy(); // reverted
+    });
+
+    test('an empty name is rejected — reverts to the last committed name with an inline error, no commit', () => {
+      const onChange = vi.fn();
+      render(<TableTab model={baseModel()} onChange={onChange} />);
+      fireEvent.click(within(rowFor('reservoir')).getByText('reservoir'));
+      const input = screen.getByLabelText('Name');
+      fireEvent.change(input, { target: { value: '   ' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(onChange).not.toHaveBeenCalled();
+      expect(screen.getByText(/Name can't be empty/)).toBeTruthy();
+      expect(screen.getByLabelText('Name').value).toBe('reservoir');
+    });
+
+    test('F2 on a focused (not-yet-editing) Name cell starts editing, same convention as the Formula cell', () => {
+      render(<TableTab model={baseModel()} onChange={() => {}} />);
+      const nameSpan = within(rowFor('reservoir')).getByText('reservoir');
+      fireEvent.keyDown(nameSpan, { key: 'F2' });
+      expect(screen.getByLabelText('Name')).toBeTruthy();
+    });
+
+    // The exact bug report: add a row via the + Add menu, then rename it —
+    // this is what surfaced the desktop table never having name-editing at
+    // all, so it's worth its own explicit end-to-end case.
+    test('a freshly-added row\'s name is editable, same as any existing row', () => {
+      const onChange = vi.fn();
+      const { rerender } = render(<TableTab model={baseModel()} onChange={onChange} />);
+      fireEvent.click(screen.getByLabelText('Add variable'));
+      fireEvent.click(screen.getByRole('button', { name: 'Fixed value' })); // disambiguate from the type-filter <option> of the same text
+      const created = onChange.mock.calls[0][0];
+      const newConstant = created.constants[created.constants.length - 1];
+      rerender(<TableTab model={created} onChange={onChange} />);
+      fireEvent.click(within(rowFor(newConstant.name)).getByText(newConstant.name));
+      const input = screen.getByLabelText('Name');
+      fireEvent.change(input, { target: { value: 'Death Rate' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      const final = onChange.mock.calls[1][0];
+      expect(final.constants.find(c => c.id === newConstant.id).name).toBe('Death Rate');
+    });
+  });
+
   test('empty model shows an empty state instead of a table', () => {
     render(<TableTab model={{ stocks: [], flows: [], auxiliaries: [], constants: [] }} onChange={() => {}} />);
     expect(screen.getByText(/No variables yet/)).toBeTruthy();

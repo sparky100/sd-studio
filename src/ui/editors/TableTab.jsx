@@ -333,6 +333,82 @@ function FormulaCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit,
   );
 }
 
+// The Name cell — plain text until clicked (or F2 from a focused cell),
+// same entry-point convention as FormulaCell just below, but a plain
+// single-line text input rather than a staged equation editor: there's no
+// "Formula Mode" prefix to strip, and unlike a formula, a half-typed name
+// is safe to commit as-is (renameVariableEverywhere just updates one
+// string), so this commits on blur rather than discarding the draft the
+// way FormulaCell's click-away does.
+//   Enter    commit and close
+//   Escape   discard the draft and revert to the committed name
+//   blur     commit (clicking/tabbing away is not treated as cancel)
+//   F2       (from a focused cell) start editing
+// An empty name is rejected (updateVariableField's rename path silently
+// no-ops on one) — reverts to the last committed name with an inline error,
+// same guard MobileCard's commitName already uses.
+function NameCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit }) {
+  const { C: d } = useTheme();
+  const [draft, setDraft] = useState(row.name);
+  const [error, setError] = useState(false);
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    if (isEditing) { setDraft(row.name); setError(false); }
+  }, [isEditing]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function commit() {
+    if (draft.trim() === '') {
+      setError(true);
+      setDraft(row.name);
+      return;
+    }
+    setError(false);
+    if (draft !== row.name) onChange(updateVariableField(model, row.key, row.id, { name: draft }));
+    onStopEdit();
+  }
+
+  function cancel() {
+    setError(false);
+    setDraft(row.name);
+    onStopEdit();
+  }
+
+  if (!isEditing) {
+    return (
+      <span
+        tabIndex={0}
+        onClick={onStartEdit}
+        onKeyDown={e => { if (e.key === 'F2') { e.preventDefault(); onStartEdit(); } }}
+        title="Click to rename"
+        style={{ cursor: 'text', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1, outline: 'none' }}
+      >
+        {row.name}
+      </span>
+    );
+  }
+
+  return (
+    <span style={{ flex: 1, minWidth: 0 }}>
+      <input
+        ref={inputRef} type="text" autoFocus value={draft} aria-label="Name" aria-invalid={error || undefined}
+        onChange={e => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={e => {
+          if (e.key === 'Enter') { e.preventDefault(); commit(); }
+          else if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+        }}
+        style={{ width: '100%', boxSizing: 'border-box', padding: '3px 6px', border: `1px solid ${error ? d.danger : d.accent}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, outline: 'none' }}
+      />
+      {error && (
+        <div style={{ position: 'absolute', marginTop: 2, fontSize: t.fontSize.xs, color: d.danger, background: d.surface, padding: '2px 6px', borderRadius: t.radius.sm, boxShadow: t.shadow.sm, whiteSpace: 'nowrap', zIndex: t.zIndex.dropdown }}>
+          {`Name can't be empty — reverted to "${row.name}".`}
+        </div>
+      )}
+    </span>
+  );
+}
+
 // A single collapsible card for the mobile view. Header shows type, name,
 // and formula/value at a glance; expanding reveals editable fields plus the
 // static inputs/outputs/evidence metadata.
@@ -504,6 +580,7 @@ export default function TableTab({ model, onChange }) {
   const [sortDir, setSortDir] = useState('asc');
   const [collapsed, setCollapsed] = useState(() => new Set());
   const [editingId, setEditingId] = useState(null);
+  const [editingNameId, setEditingNameId] = useState(null); // desktop table's Name cell — independent of editingId (Formula/Value)
   const [expandedId, setExpandedId] = useState(null);
   const [colWidths, setColWidths] = useState(() => getDefaultWidths(isMobile));
   const [hoverCol, setHoverCol] = useState(null); // column whose resize grip is hovered
@@ -706,7 +783,7 @@ export default function TableTab({ model, onChange }) {
             <div style={{ fontSize: '18px', fontWeight: 700, color: d.text }}>Table</div>
             <div style={{ fontSize: '12px', color: d.textMuted, marginTop: '2px' }}>{sorted.length} of {rows.length} variable{rows.length !== 1 ? 's' : ''}</div>
             <p style={{ margin: `${t.space.xs} 0 0`, fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.5, maxWidth: '640px' }}>
-              Every Amount, Flow, Calculation, and Constant, grouped by type. Click a Formula/Value cell to edit it — Enter commits, Escape cancels, Tab moves to the next cell.
+              Every Amount, Flow, Calculation, and Constant, grouped by type. Click a Name or Formula/Value cell to edit it — Enter commits, Escape cancels, and Tab moves between Formula/Value cells.
             </p>
           </div>
 
@@ -874,7 +951,12 @@ export default function TableTab({ model, onChange }) {
                                     <span style={{ flexShrink: 0, fontSize: '10px', fontWeight: 600, color: rowColor, background: `${rowColor}18`, border: `1px solid ${rowColor}44`, borderRadius: 3, padding: '2px 7px', letterSpacing: '0.05em', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>
                                       {row.typeLabel}
                                     </span>
-                                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', flex: 1 }}>{row.name}</span>
+                                    <NameCell
+                                      row={row} model={model} onChange={onChange}
+                                      isEditing={editingNameId === row.id}
+                                      onStartEdit={() => setEditingNameId(row.id)}
+                                      onStopEdit={() => setEditingNameId(null)}
+                                    />
                                   </span>
                                   <button
                                     aria-label={`Delete ${row.name}`}
