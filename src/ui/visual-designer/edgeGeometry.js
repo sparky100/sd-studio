@@ -92,8 +92,26 @@ export function getFloatingCurvedPath(sourceX, sourceY, targetX, targetY, parall
   const bow = Math.min(bowRange.max, Math.max(bowRange.min, dist * 0.35)) + parallelIndex * PARALLEL_SPACING;
   const mx = (sourceX + targetX) / 2;
   const my = (sourceY + targetY) / 2;
-  const px = -dy / dist; // unit vector perpendicular to source->target,
-  const py = dx / dist;  // consistent rotational sense (always same side)
+  // The bow's SIDE is derived from a canonical (order-independent) direction
+  // for this node pair, not this edge's own source->target direction. Two
+  // causal links between the same two nodes running opposite ways (e.g. an
+  // equation-synced link, always created referenced-var -> owner, versus a
+  // manually-drawn one whose direction depends on click order) would
+  // otherwise bow to opposite physical sides -- one forms a clean loop
+  // shape with any parallel pipe, the other runs the curve back alongside
+  // it as two adjacent lines. Comparing (sourceX, sourceY) to
+  // (targetX, targetY) lexicographically picks a fixed reference regardless
+  // of which end is actually the source for this particular edge, so the
+  // same pair always bows the same way no matter which link between them
+  // (or which of several) is being drawn. This only ever affects which side
+  // the curve bows toward -- the path's actual start/end points (sourceX/Y,
+  // targetX/Y) are untouched, so the rendered arrowhead still points at the
+  // real target exactly as the link's own fromId/toId says.
+  const canonicalFlip = sourceX > targetX || (sourceX === targetX && sourceY > targetY);
+  const cdx = canonicalFlip ? -dx : dx;
+  const cdy = canonicalFlip ? -dy : dy;
+  const px = -cdy / dist; // unit vector perpendicular to the canonical direction,
+  const py = cdx / dist;  // consistent rotational sense (always same side, per pair)
   const cx = mx + px * bow;
   const cy = my + py * bow;
   const path = `M${sourceX},${sourceY} Q${cx},${cy} ${targetX},${targetY}`;
