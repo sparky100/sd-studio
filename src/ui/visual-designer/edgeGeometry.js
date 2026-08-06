@@ -84,7 +84,7 @@ export function getFloatingEdgeParams(sourceNode, targetNode) {
 // a long link between two far-apart nodes can still arc across unrelated
 // nodes in between. Full obstacle-avoidance routing (bundling, routing
 // around other nodes) is a much larger effort and out of scope here.
-export function getFloatingCurvedPath(sourceX, sourceY, targetX, targetY, parallelIndex = 0, bowRange = { min: 40, max: 100 }) {
+export function getFloatingCurvedPath(sourceX, sourceY, targetX, targetY, parallelIndex = 0, bowRange = { min: 40, max: 100 }, opposeSide = false) {
   const dx = targetX - sourceX;
   const dy = targetY - sourceY;
   const dist = Math.hypot(dx, dy) || 1;
@@ -107,9 +107,19 @@ export function getFloatingCurvedPath(sourceX, sourceY, targetX, targetY, parall
   // the curve bows toward -- the path's actual start/end points (sourceX/Y,
   // targetX/Y) are untouched, so the rendered arrowhead still points at the
   // real target exactly as the link's own fromId/toId says.
+  //
+  // opposeSide flips that canonical side -- both PipeFlowEdge.jsx and
+  // CausalLinkEdge.jsx call this same function, so a pipe and a causal link
+  // sharing a node pair would otherwise both land on the identical
+  // canonical side (just at different bow magnitudes), reading as two
+  // nearly-parallel lines rather than a separated loop shape. The pipe
+  // always takes the plain canonical side; the causal link opposes it
+  // (VisualDesigner.jsx's buildGraphFromModel sets opposePipe once per link
+  // by checking whether a pipe exists for that pair at all).
   const canonicalFlip = sourceX > targetX || (sourceX === targetX && sourceY > targetY);
-  const cdx = canonicalFlip ? -dx : dx;
-  const cdy = canonicalFlip ? -dy : dy;
+  const flip = opposeSide ? !canonicalFlip : canonicalFlip;
+  const cdx = flip ? -dx : dx;
+  const cdy = flip ? -dy : dy;
   const px = -cdy / dist; // unit vector perpendicular to the canonical direction,
   const py = cdx / dist;  // consistent rotational sense (always same side, per pair)
   const cx = mx + px * bow;
