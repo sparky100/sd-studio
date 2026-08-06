@@ -55,12 +55,21 @@ export function buildMonteCarloRuns(paramSpecs, model, config, nRuns, seed) {
 // don't let one poison the rest" spirit as gridValueRange's Number.isFinite
 // filter for the deterministic 2D heatmap.
 // percentiles: number[] in [0,100], e.g. [5, 25, 50, 75, 95].
-export function computePercentileBands(runResults, outputId, timeAxis, percentiles = [5, 25, 50, 75, 95]) {
+// element: optional composite-element key (see subscriptUtils.js) — when
+// outputId names a subscripted variable, each timestep's raw value is a
+// { [compositeKey]: number } map, not a number, so the ONE element the
+// caller wants a band for must be picked out before computing percentiles.
+// Omit (or pass null/undefined) for a scalar output, where the raw value is
+// already the number itself.
+export function computePercentileBands(runResults, outputId, timeAxis, percentiles = [5, 25, 50, 75, 95], element = null) {
   const ok = (runResults || []).filter(r => r.result);
   if (ok.length === 0 || !timeAxis) return [];
   return timeAxis.map((time, i) => {
     const vals = ok
-      .map(r => r.result.timeSeries[outputId]?.[i])
+      .map(r => {
+        const raw = r.result.timeSeries[outputId]?.[i];
+        return element ? raw?.[element] : raw;
+      })
       .filter(v => Number.isFinite(v))
       .sort((a, b) => a - b);
     const row = { time };

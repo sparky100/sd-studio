@@ -2,6 +2,7 @@ import { describe, test, expect } from 'vitest';
 import {
   linspace, buildOverlayChartData, build2DRuns, buildHeatmapGrid, gridValueRange,
   heatmapCellColor, HEATMAP_STATS, MAX_STEPS_2D, MAX_RUNS_MC, defaultMcRow, mcRowValid,
+  outputCandidates, outputElementCandidates, outputDisplayName,
 } from '../../src/ui/execute/SensitivityPanel.jsx';
 
 describe('linspace', () => {
@@ -41,6 +42,21 @@ describe('buildOverlayChartData', () => {
   test('returns an empty array when every run failed', () => {
     const data = buildOverlayChartData([{ label: 'x', error: 'nope' }], 'out');
     expect(data).toEqual([]);
+  });
+
+  test('with an element argument, picks that one composite element out of a subscripted output\'s per-timestep object', () => {
+    const subResults = [
+      { label: 'low', result: { timeAxis: [0, 1], timeSeries: { out: [{ East: 1, West: 5 }, { East: 2, West: 6 }] } } },
+      { label: 'high', result: { timeAxis: [0, 1], timeSeries: { out: [{ East: 10, West: 50 }, { East: 20, West: 60 }] } } },
+    ];
+    expect(buildOverlayChartData(subResults, 'out', undefined, 'East')).toEqual([
+      { time: 0, low: 1, high: 10 },
+      { time: 1, low: 2, high: 20 },
+    ]);
+    expect(buildOverlayChartData(subResults, 'out', undefined, 'West')).toEqual([
+      { time: 0, low: 5, high: 50 },
+      { time: 1, low: 6, high: 60 },
+    ]);
   });
 });
 
@@ -101,6 +117,20 @@ describe('buildHeatmapGrid', () => {
     expect(() => HEATMAP_STATS.max(longSeries)).not.toThrow();
     expect(HEATMAP_STATS.min(longSeries)).toBe(0);
     expect(HEATMAP_STATS.max(longSeries)).toBe(999);
+  });
+
+  test('with an element argument, picks that composite element out of a subscripted output before applying the stat', () => {
+    const subResults = [
+      { label: 'r00', result: { timeSeries: { out: [{ East: 1 }, { East: 2 }, { East: 3 }] } } },
+      { label: 'r01', result: { timeSeries: { out: [{ East: 4 }, { East: 5 }, { East: 6 }] } } },
+      { label: 'r10', error: 'validation error' },
+      { label: 'r11', result: { timeSeries: { out: [{ East: 7 }, { East: 8 }, { East: 9 }] } } },
+    ];
+    const grid = buildHeatmapGrid(subResults, 'out', 2, 2, HEATMAP_STATS.final, 'East');
+    expect(grid).toEqual([
+      [{ value: 3, label: 'r00' }, { value: null, label: 'r10', error: 'validation error' }],
+      [{ value: 6, label: 'r01' }, { value: 9, label: 'r11' }],
+    ]);
   });
 });
 
@@ -203,5 +233,75 @@ describe('mcRowValid', () => {
 
   test('a row with no parameter selected is never valid', () => {
     expect(mcRowValid({ id: '', kind: 'uniform', min: '1', max: '2' })).toBe(false);
+  });
+});
+
+describe('outputCandidates', () => {
+  test('includes both scalar and subscripted variables — subscripted outputs are selectable', () => {
+    const model = {
+      stocks: [
+        { id: 's1', name: 'Scalar Stock', units: 'u' },
+        { id: 's2', name: 'Sub Stock', units: 'u', subscript: 'region' },
+      ],
+      flows: [], auxiliaries: [],
+    };
+    const outputs = outputCandidates(model);
+    expect(outputs.map(o => o.id)).toEqual(['s1', 's2']);
+    expect(outputs[0].subscripts).toEqual([]);
+    expect(outputs[1].subscripts).toEqual(['region']);
+  });
+
+  test('a multi-dimensional (subscripts array) variable carries its full dimension list through', () => {
+    const model = { stocks: [{ id: 's1', name: 'Grid', units: 'u', subscripts: ['region', 'product'] }], flows: [], auxiliaries: [] };
+    expect(outputCandidates(model)[0].subscripts).toEqual(['region', 'product']);
+  });
+});
+
+describe('outputElementCandidates', () => {
+  const model = {
+    subscriptRanges: [
+      { id: 'region', name: 'Region', elements: ['East', 'West'] },
+      { id: 'product', name: 'Product', elements: ['Widget'] },
+    ],
+  };
+
+  test('a scalar output has no element candidates', () => {
+    const outputs = [{ id: 's1', subscripts: [] }];
+    expect(outputElementCandidates(model, outputs, 's1')).toEqual([]);
+  });
+
+  test('a single-dimension output lists its bare element names', () => {
+    const outputs = [{ id: 's1', subscripts: ['region'] }];
+    expect(outputElementCandidates(model, outputs, 's1')).toEqual(['East', 'West']);
+  });
+
+  test('a multi-dimensional output lists composite ("|"-joined) element keys', () => {
+    const outputs = [{ id: 's1', subscripts: ['region', 'product'] }];
+    expect(outputElementCandidates(model, outputs, 's1')).toEqual(['East|Widget', 'West|Widget']);
+  });
+
+  test('an unrecognised output id returns no candidates rather than throwing', () => {
+    expect(outputElementCandidates(model, [], 'nope')).toEqual([]);
+  });
+});
+
+describe('outputDisplayName', () => {
+  const outputs = [{ id: 's1', name: 'Population' }];
+
+  test('a scalar output (no element) is just its name', () => {
+    expect(outputDisplayName(outputs, 's1', '')).toBe('Population');
+    expect(outputDisplayName(outputs, 's1', null)).toBe('Population');
+  });
+
+  test('a single-dimension element appends [Element]', () => {
+    expect(outputDisplayName(outputs, 's1', 'East')).toBe('Population[East]');
+  });
+
+  test('a composite element appends comma-separated, not the raw "|" key', () => {
+    expect(outputDisplayName(outputs, 's1', 'East|Widget')).toBe('Population[East, Widget]');
+  });
+
+  test('falls back to the raw id when the output isn\'t found', () => {
+    expect(outputDisplayName([], 'unknown_id', '')).toBe('unknown_id');
   });
 });
