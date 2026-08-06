@@ -91,24 +91,29 @@ export function buildGraphFromModel(model) {
   (model.tableFunctions || []).forEach((tf, i) => nodes.push({ id: tf.id, type: 'tableFunction', position: gn[tf.id] || autoPosition('tableFunction', i), data: { ...tf } }));
   (model.annotations    || []).forEach((an, i) => nodes.push({ id: an.id, type: 'annotation',    position: gn[an.id] || autoPosition('annotation',   i), data: { ...an } }));
 
-  // Collect structural stock↔flow pipe pairs so we don't duplicate them with
-  // a causal link in the same direction. The pipe conveys the structural
-  // flow relationship (and is animated in replay mode); the causal link is
-  // redundant for stock→flow / flow→stock pairs.
-  const pipePairs = new Set(edges.filter(e => e.type === 'pipeFlow').map(e => `${e.source}->${e.target}`));
-
   const backedCausalLinkIds = new Set((model.backingLinks || []).filter(bl => bl.targetType === 'causal_link').map(bl => bl.targetId));
   // Parallel-link index (0, 1, 2…) per unordered {fromId, toId} pair —
   // multiple causal links between the same two nodes (e.g. a +/- pair) fan
   // into visually distinct concentric arcs instead of stacking on top of
   // each other. See edgeGeometry.js's getFloatingCurvedPath.
+  //
+  // A causal link sharing a node pair with a structural pipe (e.g. an
+  // outflow whose rate depends on its own source stock -- the textbook
+  // balancing-loop case) is NOT skipped here, even when it runs the exact
+  // same direction as that pipe: getFloatingCurvedPath's bow (edgeGeometry.js)
+  // is guaranteed non-zero regardless of parallelIndex specifically so a
+  // causal-link curve is always visually separated from a straight pipe
+  // between the same pair, "without needing to detect whether a pipe
+  // actually exists" (that function's own comment). An earlier version of
+  // this code suppressed same-direction pairs before that guarantee existed;
+  // once it did, the suppression was just silently hiding real, correctly-
+  // detected causal links (and their loops) whenever the pipe happened to
+  // run the same way -- exactly the case a user hit with an outflow
+  // (population -> deaths) depending on its own source stock. showCausalLinks
+  // (the 🔗 toggle) is the one and only on/off control now, applied
+  // uniformly below regardless of pipe direction.
   const parallelIndexByPairKey = {};
   (model.causalLinks || []).forEach(l => {
-    // Skip causal links that exactly overlap a structural pipe in the same
-    // direction (e.g. source stock → outflow). The pipe already shows the
-    // connection; drawing the causal link on top would hide it, especially
-    // in replay mode where causal links are hidden by default.
-    if (pipePairs.has(`${l.fromId}->${l.toId}`)) return;
     const pairKey = [l.fromId, l.toId].sort().join('|');
     const parallelIndex = parallelIndexByPairKey[pairKey] || 0;
     parallelIndexByPairKey[pairKey] = parallelIndex + 1;
