@@ -1,6 +1,7 @@
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
+import { listOverridableVariables } from '../../engine/applyOverrides.js';
 
 // Inline stop-time/dt/integration-method/warmup/seed/stochastic-terms/output-
 // variables settings block, shown/hidden by ExecutePanel's "⚙ Settings"
@@ -11,6 +12,10 @@ export default function RunSettingsPanel({ model, isMobile, onChange }) {
   function update(patch) { onChange({ ...model, experimentDefaults: { ...ed, ...patch } }); }
   const allOutputVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || [])];
   const outputVars = ed.outputVariables || [];
+  // Same constant list LiveParameterSliders.jsx shows — kept in sync so this
+  // checklist always matches what the sliders panel can possibly display.
+  const sliderParams = listOverridableVariables(model).filter(p => p.kind === 'constant');
+  const hiddenSliderParams = ed.hiddenSliderParams || [];
 
   return (
     <div style={{ maxWidth: '900px', margin: '0 auto 16px', padding: t.space.md, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
@@ -81,6 +86,30 @@ export default function RunSettingsPanel({ model, isMobile, onChange }) {
           ))}
         </div>
       </div>
+      {sliderParams.length > 0 && (
+        <div style={{ marginTop: t.space.md, borderTop: `1px solid ${d.border}22`, paddingTop: t.space.md }}>
+          <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, display: 'block', marginBottom: t.space.xs }}>Slider Parameters</span>
+          <p style={{ fontSize: '10px', color: d.textMuted, marginBottom: t.space.sm }}>Only checked parameters appear in Live Parameter Sliders. All are shown by default.</p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.xs }}>
+            {sliderParams.map(p => (
+              <label
+                key={p.id}
+                style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.text, cursor: 'pointer', padding: '2px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: !hiddenSliderParams.includes(p.id) ? d.accent + '14' : 'transparent' }}
+              >
+                <input
+                  type="checkbox"
+                  checked={!hiddenSliderParams.includes(p.id)}
+                  onChange={e => {
+                    const next = e.target.checked ? hiddenSliderParams.filter(id => id !== p.id) : [...hiddenSliderParams, p.id];
+                    update({ hiddenSliderParams: next });
+                  }}
+                />
+                {p.name}
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,20 +1,14 @@
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { expandSeries } from './resultsSeries.js';
+import { formatDisplayNumber } from '../shared/charts/formatValue.js';
 
 function formatNumber(v) {
-  if (typeof v !== 'number' || !Number.isFinite(v)) return '—';
-  const rounded = Math.round(v * 10) / 10;
-  // A genuinely nonzero value that rounds away to 0.0 at one decimal place
-  // (anything with |v| < 0.05 -- a per-capita rate or normalized unit,
-  // easily) would otherwise display as bare "0", reading as "nothing
-  // happened" rather than "small". Fall back to exponential notation for
-  // that case (and true 1e-6-style negligible values) instead of hiding it.
-  if (rounded === 0 && v !== 0) return v.toExponential(2);
-  // Same idea at the other extreme: a huge value is unreadable as a bare
-  // integer with a decimal place tacked on.
-  if (Math.abs(v) >= 10000) return v.toExponential(2);
-  return rounded;
+  // Magnitude-scaled precision (see formatDisplayNumber) means a value that's
+  // negligibly small — e.g. 7e-149 — just rounds to "0" instead of falling
+  // back to unreadable exponential notation for something that's zero in
+  // any practical sense. Exponential is reserved for genuinely huge values.
+  return formatDisplayNumber(v, { exponentialAbove: 10000 });
 }
 
 export default function ResultsMetricCards({ result, model }) {

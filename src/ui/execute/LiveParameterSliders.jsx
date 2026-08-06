@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { listOverridableVariables } from '../../engine/applyOverrides.js';
 import { computeSliderRange } from './sliderUtils.js';
+import { formatDisplayNumber } from '../shared/charts/formatValue.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
@@ -13,7 +14,8 @@ import { useMediaQuery } from '../shared/useMediaQuery.js';
 export default function LiveParameterSliders({ model, onRunWithOverrides }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
-  const params = listOverridableVariables(model).filter(p => p.kind === 'constant');
+  const hiddenParams = new Set(model.experimentDefaults?.hiddenSliderParams || []);
+  const params = listOverridableVariables(model).filter(p => p.kind === 'constant' && !hiddenParams.has(p.id));
   const [overrides, setOverrides] = useState(() => Object.fromEntries(params.map(p => [p.id, p.value])));
   const [collapsed, setCollapsed] = useState(false);
   const debounceRef = useRef(null);
@@ -73,7 +75,7 @@ export default function LiveParameterSliders({ model, onRunWithOverrides }) {
         }
         const range = computeSliderRange(p);
         const val = overrides[p.id] ?? p.value;
-        const displayVal = (model.constants || []).find(c => c.id === p.id)?.displayAsPercent ? `${(val * 100).toFixed(1)}%` : Number(val).toFixed(3);
+        const displayVal = (model.constants || []).find(c => c.id === p.id)?.displayAsPercent ? `${formatDisplayNumber(val * 100)}%` : formatDisplayNumber(Number(val));
         return (
           <div key={p.id} style={{ marginBottom: t.space.md }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, fontSize: t.fontSize.sm, color: d.text }}>

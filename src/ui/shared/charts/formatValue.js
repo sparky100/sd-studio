@@ -39,3 +39,20 @@ function round(v, decimals = 1) {
   const f = 10 ** decimals;
   return Math.round(v * f) / f;
 }
+
+// Shared on-screen number formatter for parameter sliders, metric cards and
+// stat rows: precision scales with magnitude (0 dp above 10, 1 dp from 1-10,
+// 2 dp below 1) so small values aren't over-precise and large ones aren't
+// under-precise, with comma grouping for readability. A genuinely nonzero
+// value that rounds away to "0" at that precision is negligible — show it
+// as plain 0, not exponential notation (which reads as "something is
+// happening" when nothing is). Exponential is reserved for magnitudes past
+// `exponentialAbove` (unset by default — callers with very large ranges,
+// e.g. simulation metrics, opt in explicitly).
+export function formatDisplayNumber(v, { exponentialAbove = Infinity } = {}) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return '—';
+  const abs = Math.abs(v);
+  if (abs > exponentialAbove) return v.toExponential(2);
+  const decimals = abs > 10 ? 0 : abs >= 1 ? 1 : 2;
+  return v.toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+}
