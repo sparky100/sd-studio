@@ -319,7 +319,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
           Field({ label: 'Units' },
             React.createElement('div', null,
               React.createElement('input', { type: 'text', value: item.units || '', onChange: e => handleUpdate(key, item.id, { units: e.target.value }), style: inStyle }),
-              !item.units && React.createElement('p', { style: { margin: '4px 0 0', fontSize: t.fontSize.xs, color: d.warning } }, 'Units are required.'),
+              !item.units && React.createElement('p', { style: { margin: '4px 0 0', fontSize: t.fontSize.xs, color: d.warning } }, 'Units are optional but recommended — filling them in helps catch equation mistakes.'),
             ),
           ),
           React.createElement(EquationEditor, {
