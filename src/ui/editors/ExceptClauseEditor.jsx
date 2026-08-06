@@ -58,7 +58,7 @@ export default function ExceptClauseEditor({ model, item, kind, onChange }) {
       ),
       React.createElement(EquationEditor, {
         value: overrides[key], onChange: v => setOverride(key, v),
-        variableNames, placeholder: item.equation || item.initialEquation || '',
+        variableNames, model, placeholder: item.equation || item.initialEquation || '',
       }),
     )),
     availableKeys.length > 0 && React.createElement('select', {

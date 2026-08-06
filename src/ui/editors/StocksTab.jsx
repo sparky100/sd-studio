@@ -63,6 +63,7 @@ export default function StocksTab({ model, onChange }) {
         label: 'Initial Value', value: selected.initialEquation,
         onChange: v => update(selected.id, { initialEquation: v }),
         variableNames: getVariableNames(model, 'stock-initial'),
+        model,
         placeholder: 'e.g. 100',
       }),
       Field({ label: '' },

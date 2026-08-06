@@ -326,6 +326,7 @@ function FormulaCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit,
         value={staged}
         onChange={setStaged}
         variableNames={getVariableNames(model, context, row.id)}
+        model={model}
         placeholder="Enter equation…"
         autoFocus
       />

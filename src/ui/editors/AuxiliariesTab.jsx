@@ -58,6 +58,7 @@ export default function AuxiliariesTab({ model, onChange }) {
         label: 'Equation', value: selected.equation,
         onChange: v => update(selected.id, { equation: v }),
         variableNames: getVariableNames(model, 'auxiliary', selectedId),
+        model,
         placeholder: 'e.g. birth_rate * Population',
       }),
       Field({ label: 'Description (optional)' },
