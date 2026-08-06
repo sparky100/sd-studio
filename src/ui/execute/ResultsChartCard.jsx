@@ -3,7 +3,7 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 import { formatDisplayNumber } from '../shared/charts/formatValue.js';
 
 function formatNumber(v) {
-  return formatDisplayNumber(v, { exponentialAbove: 10000 });
+  return formatDisplayNumber(v, { exponentialAbove: 100000 });
 }
 
 export default function ResultsChartCard({ title, color, sourceLabel, statItems, children }) {

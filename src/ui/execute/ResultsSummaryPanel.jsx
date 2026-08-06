@@ -17,7 +17,7 @@ import { formatDisplayNumber } from '../shared/charts/formatValue.js';
 const VIEW_OPTIONS = ['Overlay', 'Per variable', 'Table', 'Flow'];
 
 function formatNumber(v) {
-  return formatDisplayNumber(v, { exponentialAbove: 10000 });
+  return formatDisplayNumber(v, { exponentialAbove: 100000 });
 }
 
 export default function ResultsSummaryPanel({ model, run }) {
