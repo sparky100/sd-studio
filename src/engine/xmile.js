@@ -1,10 +1,17 @@
 // XMILE model interchange — scalar models only (no arrays/subscripts yet).
 // See docs/decisions/ADR-003-xmile-interchange.md for the mapping decisions.
 // Pure JS — no React, no DOM, no Supabase — runs in browser, Worker, and Node.
+//
+// Import equation text is passed through xmileDialect.js's
+// translateXmileEquation() before being stored — a Vensim/Stella-exported
+// file's equations aren't Loop syntax verbatim (IF/THEN/ELSE infix,
+// :AND:/:OR:/:NOT:, mixed-case function names, vendor-specific PULSE
+// argument order); see that file for exactly what is and isn't translated.
 
 import { XMLParser, XMLBuilder } from 'fast-xml-parser';
 import { labelFor, NODE_LABELS } from '../shared/nodeLabels.js';
 import { getSubscripts } from './subscriptUtils.js';
+import { translateXmileEquation } from './xmileDialect.js';
 
 const XMLNS = 'http://docs.oasis-open.org/xmile/ns/XMILE/v1.0';
 
@@ -208,12 +215,23 @@ export function xmileToModelJson(xmlString) {
   const nameToId = {};
   const nameToKind = {};
 
+  // Every equation-bearing field read below is dialect-translated with the
+  // SAME warnings array — a Vensim/Stella construct this importer can
+  // confidently rewrite (IF/THEN/ELSE, :AND:/:OR:/:NOT:, mixed-case
+  // built-ins, a well-documented vendor's PULSE shape) is transformed
+  // in place; anything it can't parse is left as-is with a warning, not
+  // dropped or guessed at. A no-dialect-markers file (including this app's
+  // own XMILE exports) round-trips byte-identical — see
+  // xmileDialect.js's translateXmileEquation for how that's guaranteed.
+  const vendor = text(xmile.header?.vendor);
+  function xeqn(raw) { return translateXmileEquation(raw, warnings, vendor); }
+
   const stocks = rawStocks.map(s => {
     const id = slugId(s['@_name'], 's', usedIds);
     nameToId[s['@_name']] = id; nameToKind[s['@_name']] = 'stock';
     return {
       id, name: s['@_name'], units: text(s.units) || '',
-      initialEquation: text(s.eqn) ?? '0',
+      initialEquation: xeqn(text(s.eqn) ?? '0'),
       nonNegative: s.non_negative !== undefined,
       description: text(s.doc) || '',
     };
@@ -243,7 +261,7 @@ export function xmileToModelJson(xmlString) {
   const auxiliaries = [];
   for (const a of rawAuxs) {
     if (gfNames.has(a['@_name'])) continue;
-    const eqn = text(a.eqn) ?? '0';
+    const eqn = xeqn(text(a.eqn) ?? '0');
     if (isNumericLiteral(eqn)) {
       const id = slugId(a['@_name'], 'c', usedIds);
       nameToId[a['@_name']] = id; nameToKind[a['@_name']] = 'constant';
@@ -266,7 +284,7 @@ export function xmileToModelJson(xmlString) {
   const flows = rawFlows.map(f => {
     const id = slugId(f['@_name'], 'f', usedIds);
     nameToId[f['@_name']] = id; nameToKind[f['@_name']] = 'flow';
-    return { id, name: f['@_name'], units: text(f.units) || '', equation: text(f.eqn) ?? '0', sourceStockId: null, destStockId: null, biflow: false };
+    return { id, name: f['@_name'], units: text(f.units) || '', equation: xeqn(text(f.eqn) ?? '0'), sourceStockId: null, destStockId: null, biflow: false };
   });
   const flowByName = Object.fromEntries(flows.map(f => [f.name, f]));
 
