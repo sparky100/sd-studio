@@ -309,7 +309,16 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
       // only fills in positions for whatever's still missing, same as
       // AIDesigner.jsx/InterviewDesigner.jsx.
       const withLinks = backfillGraphPositions({ ...modelJson, causalLinks: backfillCausalLinks(modelJson) });
-      if (warnings.length > 0) setImportError(`Imported with ${warnings.length} warning(s).`);
+      // The actual warning text matters here, not just a count — a dialect-
+      // translation warning (see xmileDialect.js) tells the user exactly
+      // what to go check (an assumed PULSE height, an equation that
+      // couldn't be translated at all and needs manual review), which a
+      // bare "N warnings" was silently throwing away.
+      if (warnings.length > 0) {
+        const shown = warnings.slice(0, 5).map(w => `• ${w}`).join('\n');
+        const more = warnings.length > 5 ? `\n…and ${warnings.length - 5} more.` : '';
+        setImportError(`Imported with ${warnings.length} warning(s):\n${shown}${more}`);
+      }
       await createFromJson(withLinks, 'visual', newName || withLinks.name || file.name.replace(/\.(xml|xmile|stmx)$/i, ''), newDesc || withLinks.description || '');
     } catch (err) {
       setImportError(err.message || 'Failed to import XMILE.');
@@ -561,7 +570,7 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
                 ),
               ),
 
-              importError && React.createElement('p', { style: { fontSize: 12, color: d.danger, textAlign: 'center' } }, importError),
+              importError && React.createElement('p', { style: { fontSize: 12, color: d.danger, textAlign: 'left', whiteSpace: 'pre-line' } }, importError),
 
               React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 10 } },
                 React.createElement('button', { type: 'button', onClick: () => setShowCreate(false), style: btnStyle }, 'Cancel'),

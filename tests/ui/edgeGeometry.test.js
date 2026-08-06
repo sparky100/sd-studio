@@ -133,4 +133,34 @@ describe('getFloatingCurvedPath', () => {
     expect(Number.isNaN(labelY)).toBe(false);
     expect(typeof path).toBe('string');
   });
+
+  // Regression: PipeFlowEdge.jsx used to pick one of 4 fixed cardinal exit
+  // sides based purely on whichever of dx/dy was larger — a target only
+  // slightly more vertical than horizontal from its source (a shallow
+  // diagonal, e.g. an outflow auto-layout placed a bit above its stock)
+  // still got snapped to a top/bottom exit, which made getBezierPath shoot
+  // the curve straight up before bending toward the actual target: a
+  // visibly wrong, exaggerated swoop. Floating border points + a direct
+  // curve have no such snapping threshold to get wrong, at any angle.
+  test('a shallow-diagonal target produces a curve that stays close to the straight chord (no cardinal-snap swoop)', () => {
+    // Mostly-rightward, slightly-upward — the exact shape of the reported
+    // bug (dx=333, dy=-341: dy is marginally LARGER, so the old cardinal
+    // model snapped this to a vertical top/bottom exit).
+    const { labelY } = getFloatingCurvedPath(0, 0, 333, -341, 0, { min: 10, max: 28 });
+    // The straight chord's midpoint is at y=-170.5; a swoop-free curve's
+    // label point should sit close to that, not swing far off it the way an
+    // artificial vertical exit would.
+    expect(Math.abs(labelY - -170.5)).toBeLessThan(30);
+  });
+
+  test('a custom bowRange overrides the default clamp — a pipe-sized range bows less than a causal-link-sized one for the same edge', () => {
+    const causalLinkSized = getFloatingCurvedPath(0, 0, 200, 0); // default range
+    const pipeSized = getFloatingCurvedPath(0, 0, 200, 0, 0, { min: 10, max: 28 });
+    expect(Math.abs(pipeSized.labelY)).toBeLessThan(Math.abs(causalLinkSized.labelY));
+  });
+
+  test('bowRange.min still applies for a very short edge — never collapses to a straight line', () => {
+    const { labelY } = getFloatingCurvedPath(0, 0, 20, 0, 0, { min: 10, max: 28 });
+    expect(Math.abs(labelY)).toBeGreaterThan(0);
+  });
 });

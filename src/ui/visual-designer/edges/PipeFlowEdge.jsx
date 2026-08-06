@@ -1,8 +1,17 @@
-import { BaseEdge, getBezierPath, useInternalNode } from '@xyflow/react';
+import { BaseEdge, useInternalNode } from '@xyflow/react';
 import { NODE_SHAPES, DEFAULT_SHAPE } from '../nodeShapes.js';
-import { pickCardinalSides, getCardinalHandlePoint } from '../edgeGeometry.js';
+import { getFloatingEdgeParams, getFloatingCurvedPath } from '../edgeGeometry.js';
 import { PIPE_STROKE_COLOR } from './pipeStyle.js';
 import './PipeFlowEdge.css';
+
+// A pipe's bow needs to be visibly gentler than a causal link's (see
+// getFloatingCurvedPath's default range) — a pipe is the stock/flow
+// "backbone," usually short and dense (several outflows fanning from one
+// stock), so a causal-link-sized bow would read as an unwarranted swerve
+// and could visually cross a neighboring pipe. Still nonzero (not a
+// perfectly straight line) to keep the same soft-curve aesthetic the rest
+// of the canvas (causal links) already uses.
+const PIPE_BOW_RANGE = { min: 10, max: 28 };
 
 // Dash pattern for the animated-dot overlay: a 1px dash with round linecaps
 // renders as a circular dot (diameter = strokeWidth). The "10" in these
@@ -24,7 +33,7 @@ function toNode(internalNode) {
   return {
     cx: internalNode.internals.positionAbsolute.x + width / 2,
     cy: internalNode.internals.positionAbsolute.y + height / 2,
-    width, height,
+    width, height, shape: def.shape,
   };
 }
 
@@ -32,14 +41,18 @@ function toNode(internalNode) {
 // EDGE_TYPES.pipeFlow in VisualDesigner.jsx). buildGraphFromModel still
 // stamps a fixed sourceHandle: 'right'/targetHandle: 'left' onto these edges
 // (kept for React Flow's own connection bookkeeping), but this component
-// ignores whatever React Flow would compute from that and picks its own
-// cardinal attachment side every render, from the nodes' live positions --
-// same "recompute from current node geometry" approach CausalLinkEdge uses
-// for causal links, just constrained to the 4 cardinal Handle positions
-// StockNode/FlowNode actually define (left/right/top/bottom) rather than a
-// fully floating perimeter point. Without this, a pipe whose target ends up
-// above/below its source (a manual drag, or revealing a hidden node type)
-// still exits/enters horizontally and swoops into an exaggerated S-curve.
+// ignores whatever React Flow would compute from that and recomputes its
+// own attachment points every render, from the nodes' live positions —
+// the same floating-border-point approach CausalLinkEdge uses (see
+// edgeGeometry.js's getFloatingEdgeParams/getFloatingCurvedPath), not the
+// 4-fixed-cardinal-side model this used before. That model snapped a pipe
+// to a top/bottom exit whenever a target was only *slightly* more vertical
+// than horizontal from its source (a very common case — e.g. an outflow
+// placed a bit above its stock by auto-layout), which then made
+// getBezierPath shoot the curve straight up/down before bending back
+// toward the actual target: a visibly wrong, exaggerated swoop. Floating
+// border points handle any angle directly, with no snapping threshold to
+// get wrong.
 export default function PipeFlowEdge({ id, source, target, style, markerEnd, data }) {
   const sourceNode = useInternalNode(source);
   const targetNode = useInternalNode(target);
@@ -48,10 +61,8 @@ export default function PipeFlowEdge({ id, source, target, style, markerEnd, dat
 
   const sN = toNode(sourceNode);
   const tN = toNode(targetNode);
-  const { sourceSide, targetSide } = pickCardinalSides({ x: sN.cx, y: sN.cy }, { x: tN.cx, y: tN.cy });
-  const sp = getCardinalHandlePoint(sN, sourceSide);
-  const tp = getCardinalHandlePoint(tN, targetSide);
-  const [path] = getBezierPath({ sourceX: sp.x, sourceY: sp.y, sourcePosition: sourceSide, targetX: tp.x, targetY: tp.y, targetPosition: targetSide });
+  const { sourceX, sourceY, targetX, targetY } = getFloatingEdgeParams(sN, tN);
+  const { path } = getFloatingCurvedPath(sourceX, sourceY, targetX, targetY, 0, PIPE_BOW_RANGE);
   const anim = data?.flowAnimation;
   const stopped = !anim || anim.normalized < STOPPED_THRESHOLD;
   const durationMs = anim ? MAX_DURATION_MS - anim.normalized * (MAX_DURATION_MS - MIN_DURATION_MS) : MAX_DURATION_MS;

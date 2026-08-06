@@ -8,7 +8,7 @@ import ResultsChart from '../shared/charts/ResultsChart.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import { buildRow } from './chartRow.js';
 import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
-import { hasSubscripts } from '../../engine/subscriptUtils.js';
+import { getSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
 
 // listOverridableVariables() returns lowercase semantic kinds ('constant' /
 // 'stock-initial') — format them for display here rather than in the engine.
@@ -16,20 +16,37 @@ function overrideKindLabel(kind) {
   return kind === 'stock-initial' ? `${NODE_LABELS.stock.singular} (initial)` : NODE_LABELS.constant.singular;
 }
 
-// Subscripted variables (single- or multi-dimensional alike) are excluded —
-// sensitivity/scenario charting of array outputs isn't supported yet (see
-// docs/decisions/ADR-004-subscripts.md). hasSubscripts(), not a bare
-// `!v.subscript` check: a multi-dimensional variable only ever sets the
-// plural `subscripts` field, never the legacy singular one, so a bare
-// `.subscript` check would have silently let a multi-dim output slip
-// through here and reach buildOverlayChartData with an object value where
-// a number was expected.
-function outputCandidates(model) {
+// Subscripted variables ARE selectable outputs — the caller must additionally
+// pick ONE composite element to chart (see outputElementCandidates below);
+// there's no single "the" value to plot for an array variable otherwise.
+// `subscripts` is carried through so the render logic can tell a scalar
+// output (subscripts.length === 0, no element picker needed) from a
+// subscripted one without re-deriving it from the model on every render.
+export function outputCandidates(model) {
   return [
-    ...(model.stocks || []).filter(v => !hasSubscripts(v)).map(v => ({ id: v.id, name: v.name, kind: NODE_LABELS.stock.singular, unit: v.units ?? v.outputUnits })),
-    ...(model.flows || []).filter(v => !hasSubscripts(v)).map(v => ({ id: v.id, name: v.name, kind: NODE_LABELS.flow.singular, unit: v.units ?? v.outputUnits })),
-    ...(model.auxiliaries || []).filter(v => !hasSubscripts(v)).map(v => ({ id: v.id, name: v.name, kind: NODE_LABELS.auxiliary.singular, unit: v.units ?? v.outputUnits })),
+    ...(model.stocks || []).map(v => ({ id: v.id, name: v.name, kind: NODE_LABELS.stock.singular, unit: v.units ?? v.outputUnits, subscripts: getSubscripts(v) })),
+    ...(model.flows || []).map(v => ({ id: v.id, name: v.name, kind: NODE_LABELS.flow.singular, unit: v.units ?? v.outputUnits, subscripts: getSubscripts(v) })),
+    ...(model.auxiliaries || []).map(v => ({ id: v.id, name: v.name, kind: NODE_LABELS.auxiliary.singular, unit: v.units ?? v.outputUnits, subscripts: getSubscripts(v) })),
   ];
+}
+
+// Composite element keys (see subscriptUtils.js) available for a subscripted
+// output — [] for a scalar output (no picker needed) or an unrecognised id.
+export function outputElementCandidates(model, outputs, outputId) {
+  const output = outputs.find(o => o.id === outputId);
+  if (!output || output.subscripts.length === 0) return [];
+  const rangeById = Object.fromEntries((model.subscriptRanges || []).map(r => [r.id, r]));
+  return elementsOfSubscripts(output.subscripts, rangeById);
+}
+
+// "Population" for a scalar output, "Population[East]" / "Population[East,
+// Widget]" for a subscripted one with an element chosen — the single place
+// every chart title/label/export-filename/AI-prompt outputName derives from,
+// so they can't drift out of sync with each other.
+export function outputDisplayName(outputs, outputId, element) {
+  const output = outputs.find(o => o.id === outputId);
+  const name = output?.name || outputId;
+  return element ? `${name}[${element.split('|').join(', ')}]` : name;
 }
 
 export function linspace(min, max, steps) {
@@ -81,16 +98,24 @@ export const HEATMAP_STATS = {
   max: vals => vals.reduce((a, b) => Math.max(a, b), -Infinity),
 };
 
+// element: optional composite-element key — see buildOverlayChartData's doc
+// comment below for why a subscripted outputId needs this to pick one series
+// out of the per-timestep { [compositeKey]: number } map.
+function seriesValsFor(result, outputId, element) {
+  const raw = result.timeSeries[outputId] || [];
+  return element ? raw.map(v => v?.[element]).filter(v => typeof v === 'number') : raw;
+}
+
 // Reshapes runBatch's order-preserving flat `results` (built by build2DRuns,
 // A outer / B inner) into a stepsB x stepsA grid: grid[ib][ia] = { value, label, error }.
-export function buildHeatmapGrid(results, outputId, stepsA, stepsB, statFn) {
+export function buildHeatmapGrid(results, outputId, stepsA, stepsB, statFn, element = null) {
   const grid = [];
   for (let ib = 0; ib < stepsB; ib++) {
     const row = [];
     for (let ia = 0; ia < stepsA; ia++) {
       const r = results[ia * stepsB + ib];
       if (!r || r.error) { row.push({ value: null, label: r?.label, error: r?.error }); continue; }
-      const vals = r.result.timeSeries[outputId] || [];
+      const vals = seriesValsFor(r.result, outputId, element);
       row.push({ value: vals.length ? statFn(vals) : null, label: r.label });
     }
     grid.push(row);
@@ -123,14 +148,19 @@ export function heatmapCellColor(value, gridMin, gridMax, theme) {
   return lerpColor(theme.surfaceAlt, theme.accent, (value - gridMin) / (gridMax - gridMin));
 }
 
-export function buildOverlayChartData(runResults, outputId, experimentDefaults) {
+// element: optional composite-element key (see subscriptUtils.js) — when
+// outputId names a subscripted variable, each timestep's raw value is a
+// { [compositeKey]: number } map, not a number, so the ONE element the
+// caller wants charted must be picked out first. Omit for a scalar output.
+export function buildOverlayChartData(runResults, outputId, experimentDefaults, element = null) {
   const ok = runResults.filter(r => r.result);
   if (ok.length === 0) return [];
   const timeAxis = ok[0].result.timeAxis;
   return timeAxis.map((time, i) => {
     const row = buildRow(time, experimentDefaults);
     for (const r of ok) {
-      const v = r.result.timeSeries[outputId]?.[i];
+      const raw = r.result.timeSeries[outputId]?.[i];
+      const v = element ? raw?.[element] : raw;
       row[r.label] = typeof v === 'number' ? Math.round(v * 10000) / 10000 : null;
     }
     return row;
@@ -173,6 +203,11 @@ export default function SensitivityPanel({ model, onResults }) {
   const canSweep2D = overridables.length >= 2;
   const [paramId, setParamId] = useState(overridables[0]?.id || '');
   const [outputId, setOutputId] = useState((model.experimentDefaults?.outputVariables || [])[0] || outputs[0]?.id || '');
+  // Which composite element of a SUBSCRIPTED output to chart — '' when the
+  // current output is scalar (no picker shown) or no element has been
+  // picked yet. Kept separate from outputId itself so switching outputs
+  // doesn't require re-deriving element state from a combined key.
+  const [outputElement, setOutputElement] = useState('');
   const [min, setMin] = useState('');
   const [max, setMax] = useState('');
   const [steps, setSteps] = useState(5);
@@ -199,6 +234,7 @@ export default function SensitivityPanel({ model, onResults }) {
   const param = overridables.find(v => v.id === paramId);
   const paramB = overridables.find(v => v.id === paramBId);
   const paramBCandidates = overridables.filter(v => v.id !== paramId);
+  const outputElementOptions = outputElementCandidates(model, outputs, outputId);
 
   function toggleKey(key) {
     setHiddenKeys(prev => {
@@ -207,6 +243,19 @@ export default function SensitivityPanel({ model, onResults }) {
       return next;
     });
   }
+
+  // The output changed to a subscripted variable — default to its first
+  // composite element (never leave the picker on a stale element key that
+  // belonged to the PREVIOUS output, and never leave it blank when a real
+  // choice is required to produce any data at all).
+  useEffect(() => {
+    if (outputElementOptions.length > 0 && !outputElementOptions.includes(outputElement)) {
+      setOutputElement(outputElementOptions[0]);
+    } else if (outputElementOptions.length === 0 && outputElement !== '') {
+      setOutputElement('');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outputId]);
 
   useEffect(() => {
     if (param && min === '' && max === '') {
@@ -305,7 +354,7 @@ export default function SensitivityPanel({ model, onResults }) {
 
   useEffect(() => {
     if (status !== 'complete' || !results) return;
-    const outputName = outputs.find(o => o.id === outputId)?.name || outputId;
+    const outputName = outputDisplayName(outputs, outputId, outputElement);
     if (mode === 'monteCarlo' && mcDims) {
       onResults?.({
         isMonteCarlo: true,
@@ -339,15 +388,15 @@ export default function SensitivityPanel({ model, onResults }) {
     );
   }
 
-  const chartData = status === 'complete' && results && mode !== 'monteCarlo' ? buildOverlayChartData(results, outputId, model.experimentDefaults) : [];
+  const chartData = status === 'complete' && results && mode !== 'monteCarlo' ? buildOverlayChartData(results, outputId, model.experimentDefaults, outputElement || null) : [];
   const okResults = results ? results.filter(r => r.result) : [];
   const failedResults = results ? results.filter(r => r.error) : [];
   const heatmapGrid = status === 'complete' && results && gridDims
-    ? buildHeatmapGrid(results, outputId, gridDims.stepsA, gridDims.stepsB, HEATMAP_STATS[statKey])
+    ? buildHeatmapGrid(results, outputId, gridDims.stepsA, gridDims.stepsB, HEATMAP_STATS[statKey], outputElement || null)
     : null;
   const heatmapRange = heatmapGrid ? gridValueRange(heatmapGrid) : { min: 0, max: 0 };
   const percentileBands = status === 'complete' && results && mode === 'monteCarlo' && mcDims
-    ? computePercentileBands(results, outputId, okResults[0]?.result?.timeAxis)
+    ? computePercentileBands(results, outputId, okResults[0]?.result?.timeAxis, undefined, outputElement || null)
     : null;
 
   const validMcRowCount = mcRows.filter(mcRowValid).length;
@@ -356,12 +405,15 @@ export default function SensitivityPanel({ model, onResults }) {
     : mode === 'monteCarlo'
       ? Math.max(2, Math.min(MAX_RUNS_MC, Number(mcNRuns) || 100))
       : Math.max(2, Math.min(10, Number(steps) || 5));
+  // A subscripted output needs an element chosen (outputElementOptions
+  // non-empty) before there's any single series to actually run/chart.
   const runDisabled = status === 'running' || !outputId
+    || (outputElementOptions.length > 0 && !outputElement)
     || (mode === 'single' && (min === '' || max === ''))
     || (mode === 'twoParam' && (min === '' || max === '' || minB === '' || maxB === ''))
     || (mode === 'monteCarlo' && validMcRowCount === 0);
 
-  const outputName = outputs.find(o => o.id === outputId)?.name || outputId;
+  const outputName = outputDisplayName(outputs, outputId, outputElement);
 
   return (
     <div style={{ padding: t.space.lg, display: 'flex', justifyContent: 'center' }}>
@@ -387,11 +439,21 @@ export default function SensitivityPanel({ model, onResults }) {
           ))}
         </div>
 
-        <div style={{ maxWidth: '300px', marginBottom: t.space.lg }}>
-          <span style={{ ...labelStyle, color: d.textMuted }}>Output to chart</span>
-          <select value={outputId} onChange={e => setOutputId(e.target.value)} style={selectStyle}>
-            {outputs.map(v => <option key={v.id} value={v.id}>{`${v.name} (${v.kind})`}</option>)}
-          </select>
+        <div style={{ display: 'flex', gap: t.space.md, flexWrap: 'wrap', marginBottom: t.space.lg }}>
+          <div style={{ maxWidth: '300px', flex: '1 1 260px' }}>
+            <span style={{ ...labelStyle, color: d.textMuted }}>Output to chart</span>
+            <select value={outputId} onChange={e => setOutputId(e.target.value)} style={selectStyle}>
+              {outputs.map(v => <option key={v.id} value={v.id}>{`${v.name} (${v.kind})${v.subscripts.length > 0 ? ' — subscripted' : ''}`}</option>)}
+            </select>
+          </div>
+          {outputElementOptions.length > 0 && (
+            <div style={{ maxWidth: '260px', flex: '1 1 200px' }}>
+              <span style={{ ...labelStyle, color: d.textMuted }}>Element</span>
+              <select value={outputElement} onChange={e => setOutputElement(e.target.value)} style={selectStyle}>
+                {outputElementOptions.map(key => <option key={key} value={key}>{key.split('|').join(', ')}</option>)}
+              </select>
+            </div>
+          )}
         </div>
 
         {mode !== 'monteCarlo' && (
@@ -616,10 +678,13 @@ export default function SensitivityPanel({ model, onResults }) {
                 </thead>
                 <tbody>
                   {okResults.map(r => {
-                    const vals = r.result.timeSeries[outputId] || [];
+                    const vals = seriesValsFor(r.result, outputId, outputElement || null);
                     const final = vals.at(-1);
-                    const lo = vals.length ? Math.min(...vals) : null;
-                    const hi = vals.length ? Math.max(...vals) : null;
+                    // Not Math.min/max(...vals) — same "blows V8's call-stack
+                    // limit past ~100k elements" risk HEATMAP_STATS.min/max
+                    // above already guards against for a long time series.
+                    const lo = vals.length ? vals.reduce((a, b) => Math.min(a, b), Infinity) : null;
+                    const hi = vals.length ? vals.reduce((a, b) => Math.max(a, b), -Infinity) : null;
                     return (
                       <tr key={r.label}>
                         <td style={{ ...sensTd, whiteSpace: 'nowrap' }}>{r.label}</td>

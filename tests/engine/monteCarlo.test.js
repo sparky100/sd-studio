@@ -122,4 +122,21 @@ describe('computePercentileBands', () => {
     const bands = computePercentileBands(runResults, 'out', timeAxis);
     expect(bands[1].p50).toBeNull();
   });
+
+  test('an element argument picks that composite element out of a subscripted output\'s per-timestep object', () => {
+    const runResults = [
+      { label: 'ok1', result: { timeAxis, timeSeries: { out: [{ East: 1, West: 10 }, { East: 1, West: 10 }, { East: 1, West: 10 }] } } },
+      { label: 'ok2', result: { timeAxis, timeSeries: { out: [{ East: 3, West: 30 }, { East: 3, West: 30 }, { East: 3, West: 30 }] } } },
+    ];
+    const eastBands = computePercentileBands(runResults, 'out', timeAxis, undefined, 'East');
+    expect(eastBands[0].p50).toBe(2);
+    const westBands = computePercentileBands(runResults, 'out', timeAxis, undefined, 'West');
+    expect(westBands[0].p50).toBe(20);
+  });
+
+  test('without an element argument, a subscripted output\'s object values are non-finite and excluded entirely (documents the scalar-only default, not a crash)', () => {
+    const runResults = [{ label: 'ok', result: { timeAxis, timeSeries: { out: [{ East: 1 }, { East: 1 }, { East: 1 }] } } }];
+    const bands = computePercentileBands(runResults, 'out', timeAxis);
+    expect(bands[0].p50).toBeNull();
+  });
 });

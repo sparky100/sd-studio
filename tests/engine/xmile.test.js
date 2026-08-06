@@ -130,6 +130,64 @@ describe('XMILE export — multi-dimensional subscripts fail loudly (Phase 3)', 
   });
 });
 
+describe('XMILE import — dialect translation end-to-end (Phase 4)', () => {
+  function xmlWithVendor(vendor, auxEqn) {
+    return `<?xml version="1.0"?><xmile version="1.0"><header><name>X</name>${vendor ? `<vendor>${vendor}</vendor>` : ''}</header><sim_specs><stop>10</stop><dt>1</dt></sim_specs><model><variables><aux name="a"><eqn>${auxEqn}</eqn></aux></variables></model></xmile>`;
+  }
+
+  test('a nested Vensim-style IF/THEN/ELSE auxiliary equation imports as valid, runnable Loop syntax', () => {
+    const xml = xmlWithVendor('Ventana Systems (Vensim)', 'IF Time &gt; 20 THEN 10 ELSE IF Time &gt; 10 THEN 5 ELSE 0');
+    const { model, warnings } = xmileToModelJson(xml);
+    const a = byName(model.auxiliaries, 'a');
+    expect(a.equation).toContain('IF_THEN_ELSE');
+    expect(warnings.some(w => /Could not translate/.test(w))).toBe(false);
+    const engine = buildModel({ ...model, experimentDefaults: { ...model.experimentDefaults, outputVariables: [a.id] } }, { stopTime: 5, dt: 1, integrationMethod: 'euler' });
+    const result = engine.run();
+    expect(result.timeSeries[a.id]).toEqual([0, 0, 0, 0, 0, 0]); // Time never exceeds 10 within the 5-step run
+  });
+
+  test(':AND:/:OR: rewriting imports as a runnable equation', () => {
+    const xml = xmlWithVendor('Ventana Systems (Vensim)', 'IF Time &gt; 2 :AND: Time &lt; 8 THEN 1 ELSE 0');
+    const { model } = xmileToModelJson(xml);
+    const a = byName(model.auxiliaries, 'a');
+    expect(a.equation).toMatch(/\bAND\b/);
+    const engine = buildModel({ ...model, experimentDefaults: { ...model.experimentDefaults, outputVariables: [a.id] } }, { stopTime: 10, dt: 1, integrationMethod: 'euler' });
+    const result = engine.run();
+    expect(result.timeSeries[a.id]).toEqual([0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0]);
+  });
+
+  test('a Vensim-header 2-argument PULSE is remapped and warns about the assumed height', () => {
+    const xml = xmlWithVendor('Ventana Systems (Vensim)', 'PULSE(3, 2)');
+    const { model, warnings } = xmileToModelJson(xml);
+    const a = byName(model.auxiliaries, 'a');
+    expect(a.equation).toBe('PULSE(1, 3, 2)');
+    expect(warnings.some(w => /assumed Vensim/i.test(w))).toBe(true);
+  });
+
+  test('a Stella-header 2-argument PULSE is left unchanged and warns, rather than guessing', () => {
+    const xml = xmlWithVendor('isee systems, inc. (Stella)', 'PULSE(3, 2)');
+    const { model, warnings } = xmileToModelJson(xml);
+    const a = byName(model.auxiliaries, 'a');
+    expect(a.equation).toBe('PULSE(3, 2)');
+    expect(warnings.some(w => /confident mapping/i.test(w))).toBe(true);
+  });
+
+  test('a file with no dialect markers at all (e.g. this app\'s own round-tripped export) imports with no dialect warnings', () => {
+    const xml = xmlWithVendor('Loop', 'rate * 2');
+    const { model, warnings } = xmileToModelJson(xml);
+    expect(byName(model.auxiliaries, 'a').equation).toBe('rate * 2');
+    expect(warnings).toEqual([]);
+  });
+
+  test('a genuinely untranslatable construct (WITH LOOKUP) imports as-is with a warning, not a hard failure', () => {
+    const xml = xmlWithVendor('Ventana Systems (Vensim)', 'WITH LOOKUP(Price, ((0,0),(10,5)))');
+    expect(() => xmileToModelJson(xml)).not.toThrow();
+    const { model, warnings } = xmileToModelJson(xml);
+    expect(byName(model.auxiliaries, 'a').equation).toBe('WITH LOOKUP(Price, ((0,0),(10,5)))');
+    expect(warnings.some(w => /Could not translate/.test(w))).toBe(true);
+  });
+});
+
 describe('XMILE import — unsupported constructs fail loudly', () => {
   test('rejects a subscripted/array variable with a specific error', () => {
     const xml = `<?xml version="1.0"?><xmile version="1.0"><header><name>X</name></header><sim_specs><stop>10</stop><dt>1</dt></sim_specs><model><variables><stock name="S" dims="region"><eqn>0</eqn></stock></variables></model></xmile>`;
