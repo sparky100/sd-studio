@@ -18,7 +18,11 @@ vi.mock('../../src/db/supabase.js', () => ({
   },
 }));
 
-import { getModels, createModel, getRuns, getModelVersions, createModelVersion, duplicateModel, getSharedModels, getCollaborators, inviteCollaborator, getPlatformConfig, setPlatformConfig, logAdminAction } from '../../src/db/models.js';
+import {
+  getModels, createModel, getRuns, getModelVersions, createModelVersion, duplicateModel, getSharedModels,
+  getCollaborators, inviteCollaborator, getPlatformConfig, setPlatformConfig, logAdminAction,
+  updateModel, updateModelField, SD_VERSION_CONFLICT, SD_UPDATE_DENIED, SD_MODEL_UNAVAILABLE,
+} from '../../src/db/models.js';
 import { supabase } from '../../src/db/supabase.js';
 
 describe('DB layer', () => {
@@ -145,6 +149,129 @@ describe('DB layer', () => {
     expect(supabase.from).toHaveBeenCalledWith('sd_model_versions');
     const insertArg = mockChain.insert.mock.calls[0][0];
     expect(insertArg).toEqual({ model_id: 'model-id', user_id: 'user-id', label: 'Before restructure', model_json: snapshot });
+  });
+});
+
+describe('updateModel / updateModelField (optimistic concurrency, ADR-023)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  test('adds an .eq("row_version", ...) filter when given an expected version', async () => {
+    const mockChain = {
+      update: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: { id: 'm1', row_version: 2 }, error: null }),
+    };
+    supabase.from.mockReturnValue(mockChain);
+    await updateModel('m1', { name: 'New name' }, 1);
+    expect(mockChain.eq).toHaveBeenCalledWith('id', 'm1');
+    expect(mockChain.eq).toHaveBeenCalledWith('row_version', 1);
+  });
+
+  test('omits the row_version filter when expectedVersion is null (deliberate unconditional write)', async () => {
+    const mockChain = {
+      update: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: { id: 'm1' }, error: null }),
+    };
+    supabase.from.mockReturnValue(mockChain);
+    await updateModel('m1', { name: 'New name' });
+    expect(mockChain.eq).toHaveBeenCalledTimes(1);
+    expect(mockChain.eq).toHaveBeenCalledWith('id', 'm1');
+  });
+
+  test('a stale version (row moved on) reports SD_VERSION_CONFLICT with the fresh row attached', async () => {
+    const mockChain = {
+      update: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      single: vi.fn()
+        .mockResolvedValueOnce({ data: null, error: { code: 'PGRST116', message: 'no rows' } }) // the update itself
+        .mockResolvedValueOnce({ data: { id: 'm1', row_version: 3, name: 'Their name' }, error: null }), // getModel re-read
+    };
+    supabase.from.mockReturnValue(mockChain);
+    const { data, error } = await updateModel('m1', { name: 'My name' }, 1);
+    expect(data).toBeNull();
+    expect(error.code).toBe(SD_VERSION_CONFLICT);
+    expect(error.latest).toEqual({ id: 'm1', row_version: 3, name: 'Their name' });
+  });
+
+  test('the same version on re-read (filters matched, still zero rows) reports SD_UPDATE_DENIED, not a conflict', async () => {
+    const mockChain = {
+      update: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      single: vi.fn()
+        .mockResolvedValueOnce({ data: null, error: { code: 'PGRST116', message: 'no rows' } })
+        .mockResolvedValueOnce({ data: { id: 'm1', row_version: 1 }, error: null }), // same version as expected
+    };
+    supabase.from.mockReturnValue(mockChain);
+    const { data, error } = await updateModel('m1', { name: 'My name' }, 1);
+    expect(data).toBeNull();
+    expect(error.code).toBe(SD_UPDATE_DENIED);
+  });
+
+  test('the row is gone on re-read reports SD_MODEL_UNAVAILABLE', async () => {
+    const mockChain = {
+      update: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      single: vi.fn()
+        .mockResolvedValueOnce({ data: null, error: { code: 'PGRST116', message: 'no rows' } })
+        .mockResolvedValueOnce({ data: null, error: { code: 'PGRST116', message: 'no rows' } }),
+    };
+    supabase.from.mockReturnValue(mockChain);
+    const { data, error } = await updateModel('m1', { name: 'My name' }, 1);
+    expect(data).toBeNull();
+    expect(error.code).toBe(SD_MODEL_UNAVAILABLE);
+  });
+
+  test('a non-PGRST116 error (e.g. the is_locked trigger raising) passes through untouched', async () => {
+    const mockChain = {
+      update: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: null, error: { code: 'P0001', message: 'sd_models: model is locked and cannot be edited' } }),
+    };
+    supabase.from.mockReturnValue(mockChain);
+    const { data, error } = await updateModel('m1', { name: 'My name' }, 1);
+    expect(data).toBeNull();
+    expect(error.code).toBe('P0001');
+  });
+
+  test('updateModelField retries once at the fresh version and returns the retry result', async () => {
+    const mockChain = {
+      update: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      single: vi.fn()
+        .mockResolvedValueOnce({ data: null, error: { code: 'PGRST116', message: 'no rows' } }) // 1st update attempt
+        .mockResolvedValueOnce({ data: { id: 'm1', row_version: 5, tags: ['old'] }, error: null }) // getModel re-read
+        .mockResolvedValueOnce({ data: { id: 'm1', row_version: 6, tags: ['new'] }, error: null }), // retry succeeds
+    };
+    supabase.from.mockReturnValue(mockChain);
+    const { data, error } = await updateModelField('m1', { tags: ['new'] }, 1);
+    expect(error).toBeNull();
+    expect(data).toEqual({ id: 'm1', row_version: 6, tags: ['new'] });
+    // the retry's row_version filter used the freshly-read version, not the original stale one
+    expect(mockChain.eq).toHaveBeenCalledWith('row_version', 5);
+  });
+
+  test('updateModelField does not retry on SD_UPDATE_DENIED — a permission error is not staleness', async () => {
+    const mockChain = {
+      update: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      single: vi.fn()
+        .mockResolvedValueOnce({ data: null, error: { code: 'PGRST116', message: 'no rows' } })
+        .mockResolvedValueOnce({ data: { id: 'm1', row_version: 1 }, error: null }), // same version -> denied
+    };
+    supabase.from.mockReturnValue(mockChain);
+    const { error } = await updateModelField('m1', { tags: ['new'] }, 1);
+    expect(error.code).toBe(SD_UPDATE_DENIED);
+    // exactly 2 single() resolutions consumed (the failed update + the re-read) — no 3rd retry call
+    expect(mockChain.single).toHaveBeenCalledTimes(2);
   });
 });
 

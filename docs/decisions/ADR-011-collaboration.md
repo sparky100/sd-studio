@@ -135,3 +135,15 @@ RLS *policy* correctness (as opposed to these function-level grant issues)
 still has not been exercised against real authenticated sessions with
 different roles — that remains a manual/staging verification task, as
 stated in the Trade-offs section above.
+
+## Addendum — the silent half of last-write-wins is closed (ADR-023)
+
+The Phase B trade-off above ("two editors could both load a model... and the
+second Save silently overwrites the first") is no longer fully accurate as
+written: `docs/decisions/ADR-023-optimistic-concurrency.md` adds optimistic
+concurrency control to `sd_models`, so a stale save now fails with an
+explicit, recoverable conflict instead of silently clobbering. Live
+simultaneous co-editing/presence/CRDT remains exactly as out of scope as
+this ADR always said — ADR-023 detects and resolves conflicts at save time,
+it does not prevent them from happening or add any notion of who else is
+currently editing.

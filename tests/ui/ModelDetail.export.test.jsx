@@ -19,9 +19,11 @@ vi.mock('../../src/ui/shared/ValidationPanel.jsx', () => ({ default: () => null 
 let mockModelJson;
 vi.mock('../../src/db/models.js', () => ({
   getModel: vi.fn(() => Promise.resolve({
-    data: { id: 'm1', name: 'Test Model', description: 'desc', is_public: true, is_locked: false, model_json: mockModelJson },
+    data: { id: 'm1', name: 'Test Model', description: 'desc', is_public: true, is_locked: false, model_json: mockModelJson, row_version: 1 },
   })),
   updateModel: vi.fn(() => Promise.resolve({})),
+  updateModelField: vi.fn(() => Promise.resolve({})),
+  createModelVersion: vi.fn(() => Promise.resolve({})),
   getCollaborators: vi.fn(() => Promise.resolve({ data: [] })),
   inviteCollaborator: vi.fn(() => Promise.resolve({})),
   updateCollaboratorRole: vi.fn(() => Promise.resolve({})),

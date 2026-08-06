@@ -9,6 +9,7 @@ vi.mock('../../src/db/models.js', () => ({
   deleteModel: vi.fn(() => Promise.resolve({})),
   duplicateModel: vi.fn(() => Promise.resolve({ data: {} })),
   updateModel: vi.fn(() => Promise.resolve({})),
+  updateModelField: vi.fn(() => Promise.resolve({ data: { row_version: 2 }, error: null })),
 }));
 
 vi.mock('../../src/llm/prompts.js', () => ({

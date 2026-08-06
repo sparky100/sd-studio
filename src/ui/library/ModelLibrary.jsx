@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { getModels, getSharedModels, createModel, deleteModel, duplicateModel, updateModel } from '../../db/models.js';
+import { getModels, getSharedModels, createModel, deleteModel, duplicateModel, updateModelField } from '../../db/models.js';
 import { referenceModels } from '../../data/referenceModels.js';
 import { validateModel } from '../../engine/validator.js';
 import { xmileToModelJson } from '../../engine/xmile.js';
@@ -289,22 +289,31 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
     if (data) {
       const links = backfillCausalLinks(data.model_json);
       if (links.length !== (data.model_json.causalLinks || []).length) {
-        await updateModel(data.id, { model_json: { ...data.model_json, causalLinks: links } });
+        // A fresh insert's row_version is 1 (column default) — practically
+        // no concurrent editor exists yet on a brand-new row, but this stays
+        // consistent with every other write in this file (ADR-023).
+        const { data: updated } = await updateModelField(data.id, { model_json: { ...data.model_json, causalLinks: links } }, data.row_version);
         data.model_json = { ...data.model_json, causalLinks: links };
+        if (updated) data.row_version = updated.row_version;
       }
       setModels(m => [data, ...m]);
     }
   }
 
   async function handleSaveTags(id, tags) {
+    const row = models.find(x => x.id === id);
     setModels(m => m.map(x => x.id === id ? { ...x, tags } : x));
-    await updateModel(id, { tags });
+    const { data, error } = await updateModelField(id, { tags }, row?.row_version);
+    if (error) { setModels(m => m.map(x => x.id === id ? { ...x, tags: row?.tags ?? [] } : x)); return; }
+    setModels(m => m.map(x => x.id === id ? { ...x, row_version: data.row_version } : x));
   }
 
   async function handleToggleLock(model) {
     const is_locked = !model.is_locked;
     setModels(m => m.map(x => x.id === model.id ? { ...x, is_locked } : x));
-    await updateModel(model.id, { is_locked });
+    const { data, error } = await updateModelField(model.id, { is_locked }, model.row_version);
+    if (error) { setModels(m => m.map(x => x.id === model.id ? { ...x, is_locked: model.is_locked } : x)); return; }
+    setModels(m => m.map(x => x.id === model.id ? { ...x, row_version: data.row_version } : x));
   }
 
   async function handleXmileImport(e) {
