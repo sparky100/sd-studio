@@ -1,15 +1,9 @@
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { formatDisplayNumber } from '../shared/charts/formatValue.js';
 
 function formatNumber(v) {
-  if (typeof v !== 'number' || !Number.isFinite(v)) return '—';
-  const rounded = Math.round(v * 10) / 10;
-  // See ResultsMetricCards.jsx's formatNumber for why: a genuinely nonzero
-  // value that rounds away to 0.0 at one decimal place (|v| < 0.05) would
-  // otherwise display as bare "0", reading as "nothing happened".
-  if (rounded === 0 && v !== 0) return v.toExponential(2);
-  if (Math.abs(v) >= 10000) return v.toExponential(2);
-  return rounded;
+  return formatDisplayNumber(v, { exponentialAbove: 10000 });
 }
 
 export default function ResultsChartCard({ title, color, sourceLabel, statItems, children }) {

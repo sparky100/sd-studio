@@ -12,13 +12,12 @@ import ResultsChartCard from './ResultsChartCard.jsx';
 import { expandSeries, buildChartData, computeDefaultHiddenKeys } from './resultsSeries.js';
 import { evaluateGoals } from './GoalsPanel.jsx';
 import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
+import { formatDisplayNumber } from '../shared/charts/formatValue.js';
 
 const VIEW_OPTIONS = ['Overlay', 'Per variable', 'Table', 'Flow'];
 
 function formatNumber(v) {
-  if (typeof v !== 'number' || !Number.isFinite(v)) return '—';
-  if (Math.abs(v) >= 10000 || (Math.abs(v) < 0.001 && v !== 0)) return v.toExponential(2);
-  return Math.round(v * 1000) / 1000;
+  return formatDisplayNumber(v, { exponentialAbove: 10000 });
 }
 
 export default function ResultsSummaryPanel({ model, run }) {
