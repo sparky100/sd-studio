@@ -44,6 +44,28 @@ describe('buildGraphFromModel', () => {
     expect(edges.length).toBeGreaterThan(0);
     expect(edges.every(e => e.type === 'pipeFlow')).toBe(true);
   });
+
+  // Regression: a causal link running the exact same direction as a
+  // structural pipe (e.g. an outflow whose rate depends on its own source
+  // stock -- the textbook balancing-loop case) used to be silently dropped
+  // from `edges` entirely, on the theory that it would draw right on top of
+  // the pipe. getFloatingCurvedPath's bow (edgeGeometry.js) is guaranteed
+  // non-zero regardless of pairing with a pipe, so that's no longer true --
+  // the causal link must render as its own edge, same as any other pair.
+  test('a causal link sharing a pipe\'s exact direction is NOT suppressed', () => {
+    const model = {
+      stocks: [{ id: 's1', name: 'Population', units: '', initialEquation: '1000' }],
+      flows: [{ id: 'f1', name: 'deaths', units: '', equation: 'Population * 0.02', sourceStockId: 's1', destStockId: null, biflow: false }],
+      auxiliaries: [], constants: [], tableFunctions: [],
+      causalLinks: [{ id: 'cl1', fromId: 's1', toId: 'f1', polarity: '+' }], // same direction as the s1->f1 pipe
+      graph: { nodes: {}, edges: [] },
+      experimentDefaults: {},
+    };
+    const { edges } = buildGraphFromModel(model);
+    const causalEdges = edges.filter(e => e.type === 'causalLink');
+    expect(causalEdges).toHaveLength(1);
+    expect(causalEdges[0]).toMatchObject({ id: 'cl1', source: 's1', target: 'f1' });
+  });
 });
 
 describe('ALL_VISIBLE_TYPES', () => {

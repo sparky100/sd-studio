@@ -168,9 +168,12 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
   const [search, setSearch] = useState('');
   const [activeTag, setActiveTag] = useState(null);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
-  // First-ever visit to the Library — the actual point of entry, unlike
-  // OverviewTab's StartChecklist (R12) which only ever shows INSIDE a model
-  // someone has already created. Lazy initializer so this is decided once,
+  // The first time this page load lands on the Library — the actual point
+  // of entry, unlike OverviewTab's StartChecklist (R12) which only ever
+  // shows INSIDE a model someone has already created. welcomeModalSeen()
+  // is page-load-scoped, not permanent (see WelcomeModal.jsx), so this
+  // reappears on every browser reload by design, not just someone's literal
+  // first-ever visit. Lazy initializer so this is decided once per mount,
   // not re-evaluated on every render.
   const [showWelcome, setShowWelcome] = useState(() => !welcomeModalSeen());
   // Bumped (not just toggled) each time WelcomeModal's "Get Help" card is
