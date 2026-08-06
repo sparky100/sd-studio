@@ -1,6 +1,6 @@
 import { EdgeLabelRenderer, useInternalNode } from '@xyflow/react';
 import { NODE_SHAPES, DEFAULT_SHAPE } from '../nodeShapes.js';
-import { getFloatingEdgeParams, getFloatingCurvedPath } from '../edgeGeometry.js';
+import { getFloatingEdgeParamsWithBow, getFloatingCurvedPath } from '../edgeGeometry.js';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 
@@ -27,16 +27,24 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
 
   if (!sourceNode || !targetNode) return null; // not mounted this frame (e.g. mid-delete)
 
-  const { sourceX, sourceY, targetX, targetY } =
-    getFloatingEdgeParams(toFloatingNode(sourceNode), toFloatingNode(targetNode));
   // A causal link very often shares its node pair with a physical
   // stock-flow pipe (e.g. a flow's rate depending on its own destination
   // stock) -- opposePipe (set once per link in VisualDesigner.jsx's
   // buildGraphFromModel) bows this curve to the opposite canonical side
   // from that pipe, so the two form a visually separated loop shape rather
   // than both landing on the same side at different bow amounts (which
-  // PipeFlowEdge.jsx's own call to this same function would otherwise do).
-  const { path: edgePath, labelX, labelY } = getFloatingCurvedPath(sourceX, sourceY, targetX, targetY, data?.parallelIndex || 0, undefined, !!data?.opposePipe);
+  // PipeFlowEdge.jsx's own call to this same math would otherwise do).
+  // getFloatingEdgeParamsWithBow (not the plain getFloatingEdgeParams) also
+  // attaches each end toward THIS curve's own control point rather than the
+  // other node's raw center -- without that, the pipe and this causal link
+  // would still both attach at the exact same point on the shared node,
+  // their arrowheads colliding with each other and with that node's own
+  // connection-point dot even after the mid-curve bow correctly separated.
+  const parallelIndex = data?.parallelIndex || 0;
+  const opposePipe = !!data?.opposePipe;
+  const { sourceX, sourceY, targetX, targetY } =
+    getFloatingEdgeParamsWithBow(toFloatingNode(sourceNode), toFloatingNode(targetNode), parallelIndex, undefined, opposePipe);
+  const { path: edgePath, labelX, labelY } = getFloatingCurvedPath(sourceX, sourceY, targetX, targetY, parallelIndex, undefined, opposePipe);
   const polarity = data?.polarity || '+';
   const unbacked = !!data?.unbacked;
 

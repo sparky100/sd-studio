@@ -1,6 +1,6 @@
 import { BaseEdge, useInternalNode } from '@xyflow/react';
 import { NODE_SHAPES, DEFAULT_SHAPE } from '../nodeShapes.js';
-import { getFloatingEdgeParams, getFloatingCurvedPath } from '../edgeGeometry.js';
+import { getFloatingEdgeParamsWithBow, getFloatingCurvedPath } from '../edgeGeometry.js';
 import { PIPE_STROKE_COLOR } from './pipeStyle.js';
 import './PipeFlowEdge.css';
 
@@ -61,7 +61,17 @@ export default function PipeFlowEdge({ id, source, target, style, markerEnd, dat
 
   const sN = toNode(sourceNode);
   const tN = toNode(targetNode);
-  const { sourceX, sourceY, targetX, targetY } = getFloatingEdgeParams(sN, tN);
+  // getFloatingEdgeParamsWithBow (not the plain getFloatingEdgeParams)
+  // attaches each end toward this pipe's OWN control point rather than the
+  // other node's raw center -- without that, a pipe and a causal link
+  // sharing a node pair would still both attach at the exact same point on
+  // the shared node even after CausalLinkEdge.jsx's curve correctly bows to
+  // the opposite side in the middle (opposePipe): their arrowheads would
+  // still collide with each other and with that node's own connection-point
+  // dot right where it matters most. The pipe itself always takes the plain
+  // canonical side (opposeSide omitted/false) -- only the causal link
+  // opposes it.
+  const { sourceX, sourceY, targetX, targetY } = getFloatingEdgeParamsWithBow(sN, tN, 0, PIPE_BOW_RANGE);
   const { path } = getFloatingCurvedPath(sourceX, sourceY, targetX, targetY, 0, PIPE_BOW_RANGE);
   const anim = data?.flowAnimation;
   const stopped = !anim || anim.normalized < STOPPED_THRESHOLD;
