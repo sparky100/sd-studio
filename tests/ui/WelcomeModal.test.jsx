@@ -1,9 +1,22 @@
 import { describe, test, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
-import WelcomeModal, { welcomeModalSeen, markWelcomeModalSeen } from '../../src/ui/library/WelcomeModal.jsx';
 
 afterEach(cleanup);
-beforeEach(() => localStorage.clear());
+
+// welcomeModalSeen/markWelcomeModalSeen are now backed by a plain
+// module-level variable (not localStorage) so the modal reappears on every
+// browser reload rather than being suppressed forever after the first time
+// — see WelcomeModal.jsx's doc comment. That means the usual
+// localStorage.clear()-per-test isolation no longer applies: a module-level
+// variable persists across every test in this file unless the module itself
+// is re-evaluated. vi.resetModules() + a fresh dynamic import in beforeEach
+// gives each test its own "page load", mirroring what a real browser reload
+// does to the flag.
+let WelcomeModal, welcomeModalSeen, markWelcomeModalSeen;
+beforeEach(async () => {
+  vi.resetModules();
+  ({ default: WelcomeModal, welcomeModalSeen, markWelcomeModalSeen } = await import('../../src/ui/library/WelcomeModal.jsx'));
+});
 
 function renderModal(overrides = {}) {
   const props = {
@@ -19,10 +32,21 @@ function renderModal(overrides = {}) {
 }
 
 describe('welcomeModalSeen / markWelcomeModalSeen', () => {
-  test('unseen until explicitly marked', () => {
+  test('unseen at the start of a fresh page load', () => {
     expect(welcomeModalSeen()).toBe(false);
+  });
+
+  test('marked seen within the same page load', () => {
     markWelcomeModalSeen();
     expect(welcomeModalSeen()).toBe(true);
+  });
+
+  test('a later "page load" (module re-evaluation) forgets it was seen — the whole point of the change', async () => {
+    markWelcomeModalSeen();
+    expect(welcomeModalSeen()).toBe(true);
+    vi.resetModules();
+    const fresh = await import('../../src/ui/library/WelcomeModal.jsx');
+    expect(fresh.welcomeModalSeen()).toBe(false);
   });
 });
 

@@ -1,25 +1,31 @@
 import { useEffect, useRef } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
-import { hintSeen, markSeen } from '../shared/DismissibleHint.jsx';
 import { IconPencil, IconFile, IconSparkles } from '../shared/Icon.jsx';
 
-// Shown once, the first time someone lands on the Model Library — the exact
-// "point of entry" gap flagged in the modeller-experience assessment: the
-// only other proactive nudge in the app (OverviewTab's StartChecklist) lives
-// INSIDE a model, so a brand-new user who hasn't created one yet never sees
-// it. Uses DismissibleHint.jsx's shared 'sd.hint.*' storage convention
-// (welcomeModalSeen/markWelcomeModalSeen below), not a separate one — this
-// is a richer one-time UI that doesn't fit DismissibleHint's own single-line
-// banner layout, exactly the case its own doc comment anticipates.
-const STORAGE_KEY = 'welcomeModal';
+// Shown the first time someone lands on the Model Library on a given page
+// load — the exact "point of entry" gap flagged in the modeller-experience
+// assessment: the only other proactive nudge in the app (OverviewTab's
+// StartChecklist) lives INSIDE a model, so a brand-new user who hasn't
+// created one yet never sees it.
+//
+// Deliberately NOT persisted to localStorage (unlike DismissibleHint.jsx's
+// usual 'sd.hint.*' convention, which this originally used) — by explicit
+// product decision, this should reappear on every browser reload, not stay
+// suppressed forever after the very first time. A plain module-level
+// variable is the right primitive for that: it survives ordinary
+// client-side navigation within the same page load (so going Library -> a
+// model -> back to Library doesn't re-show it mid-session), but resets to
+// false whenever the page is actually reloaded, since the module itself
+// gets re-evaluated fresh at that point.
+let seenThisPageLoad = false;
 
 export function welcomeModalSeen() {
-  return hintSeen(STORAGE_KEY);
+  return seenThisPageLoad;
 }
 
 export function markWelcomeModalSeen() {
-  markSeen(STORAGE_KEY);
+  seenThisPageLoad = true;
 }
 
 // Every card action closes the modal AND marks it seen — clicking any card
