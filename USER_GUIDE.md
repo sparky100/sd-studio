@@ -2,7 +2,7 @@
 
 *This guide is written for someone using Loop for the first time: an analyst, student, or team member trying to understand how something changes over time — inventory, population, cash, adoption, whatever it is. It assumes no background in "system dynamics" as a formal discipline. Every screen and button name below is the actual name in the app. Callout boxes marked ⚠️ point out places where the interface uses jargon or behaves in a way that isn't self-explanatory.*
 
-*Last updated: 2026-08-05.*
+*Last updated: 2026-08-06.*
 
 ---
 
@@ -22,7 +22,7 @@ Click **Create a Model** (or the **+ New Model** button once you have models). A
 - **Draw** (✏️) — start on a blank canvas and build it by hand, node by node.
 - **Use a template** (📋) — start from one of the built-in example models (§10 has more on picking one).
 - **Import JSON** — upload a `.json` file previously exported from Loop.
-- **Import XMILE** — upload a `.xml` / `.xmile` / `.stmx` file from another system-dynamics tool (Vensim, Stella, Insight Maker, …). Scalar models import cleanly; advanced XMILE features (arrays/subscripts, macros, conveyors, multi-module files) fail loudly with an error rather than silently dropping content.
+- **Import XMILE** — upload a `.xml` / `.xmile` / `.stmx` file from another system-dynamics tool (Vensim, Stella, Insight Maker, …). Loop automatically translates the other tool's equation dialect where it can — `IF...THEN...ELSE`, Vensim's `:AND:`/`:OR:`/`:NOT:` operators, mixed-case function names, and Vensim's two-argument `PULSE` — so a real third-party file, not just one previously exported from Loop, should come in usable. Anything it can't translate imports as-is with a warning rather than being silently dropped or failing the whole import; ⚠️ **check the warning list Loop shows after import** — it names exactly which equations need a manual look (e.g. an assumed pulse height to double-check, or a `WITH LOOKUP` curve that has to be rebuilt by hand, since Loop doesn't yet reconstruct a lookup table from that syntax). Arrays/subscripts, macros, conveyors, and multi-module files still fail loudly with an error rather than silently dropping content.
 - **Paste model** — paste model JSON straight from the clipboard.
 
 These import paths are the power-user route, not where a first-time user should start.
@@ -98,7 +98,7 @@ To wire a Flow to an Amount: draw it near the Amount and drag the pipe endpoint 
 Every Flow, Calculation, and Constant (except the plain-number kind) has an **equation** field — the formula that defines it. Under the equation box are three buttons:
 
 - **Insert Variable ▾** — every other variable in your model, click to insert its name.
-- **Insert Function ƒ(x) ▾** — built-in functions grouped by purpose (Delays & Smoothing, Test Inputs, Logic & Comparison, Randomness, Lookup), searchable, each with a plain-language name, an example, and — for the easily-confused delay functions — a note on when to use which one. Click the ▸ next to any function to expand its details before inserting.
+- **Insert Function ƒ(x) ▾** — built-in functions grouped by purpose (Math, Delays & Smoothing, Test Inputs, Logic & Comparison, Randomness, Lookup), searchable, each with a plain-language name, an example, and — for the easily-confused delay functions — a note on when to use which one. Click the ▸ next to any function to expand its details before inserting. **Math** covers the standard set: square root, exponential, natural/base-10 log, sine/cosine/tangent, remainder, round, truncate, and two safe-division helpers (`XIDZ`/`ZIDZ`) that return a fallback value instead of stopping the run when the denominator is zero — use one of those instead of a bare `/` whenever the bottom of a fraction could plausibly hit zero.
 - **Insert Operator ▾** — comparison and logic operators (`<`, `>=`, `AND`, `OR`, etc.).
 
 Amounts have an **Initial Value** field instead of an equation — the starting value the simulation begins with, which can itself be a formula (as long as it doesn't reference another Amount).
@@ -128,13 +128,15 @@ Once a run completes, a **Metrics** section shows a quick-read card per output v
 
 ## 9. Sensitivity & Scenarios
 
-**Sensitivity** answers "what if this one number were different?" — pick a Constant or an Amount's initial value, a range to sweep it across, and an output to watch; Loop runs the model repeatedly across that range and charts how the output responds. Use this to find out which inputs actually matter.
+**Sensitivity** answers "what if this one number were different?" A row of buttons at the top — **1 Parameter**, **2 Parameters**, **Monte Carlo** — picks which kind of sweep to run; only Constants and Amounts' initial values can be swept (Flows and Calculations are derived from other variables, so they can't be independently set).
 
-Tick **"Sweep a second parameter"** to vary two inputs at once. Loop runs every combination (each axis capped at 6 steps, so up to 36 runs) and shows the result as a colour-shaded heatmap — rows and columns are the two parameters' values, and cell shading follows the output's final (or min/max) value — alongside the usual overlay chart and table.
+- **1 Parameter** — pick one input, a min/max range, and a number of steps (up to 10); Loop runs the model once per step and charts how the output responds across the range. Use this to find out which inputs actually matter.
+- **2 Parameters** — pick a second input too (each axis capped at 6 steps, so up to 36 runs) and Loop shows the result as a colour-shaded heatmap — rows and columns are the two parameters' values, cell shading follows the output's final (or min/max) value — alongside the usual overlay chart and table.
+- **Monte Carlo** — pick one or more inputs and, for each, a distribution (**Uniform**, with a min/max, or **Normal**, with a mean/standard deviation) instead of a fixed range. Loop draws every listed parameter independently at random, for as many runs as you set (up to 300), and charts the result as a shaded confidence band: the wide band is the 5th–95th percentile, the darker inner band is 25th–75th, and the line is the median. Use this to answer "how uncertain is this output, given how uncertain these inputs really are?" rather than "what's the effect of one specific change" — it's genuine joint uncertainty analysis (every parameter varies on every run together), not a sweep with noise added. Set the **Seed** to reproduce the exact same set of runs later.
+
+⚠️ **A subscripted output needs an Element picked too.** If the variable you choose to chart varies by something (e.g. `Population` by Region), an **Element** dropdown appears next to the output selector — pick the one specific combination (e.g. `East`, or `East, Widget` for a variable that varies by two things at once) you want to sweep or run Monte Carlo against. There's no single number to plot for the variable as a whole, so a choice is required before you can run.
 
 **Scenarios** let you save a named set of overrides (e.g. "Aggressive growth": `growth_rate = 0.15`) and compare several side by side against your baseline run, without editing the model itself each time.
-
-Both only offer Constants and Amounts to override — Flows and Calculations are derived from other variables, so they can't be independently set.
 
 ## 10. Describe (AI) and Interview — the easier on-ramps
 
@@ -150,7 +152,7 @@ Both are reachable any time from the **Design** tab, not just at model creation 
 Everything below exists for larger or more rigorous models. None of it is required for a basic model, and several of these panels appear automatically once your model has any data for them — you didn't have to open a menu to trigger them.
 
 - **Table Functions** — one of the tabs along the top of the **Define** editor. Lets you define a relationship as a hand-drawn curve (a lookup table) instead of a formula. Skip it unless you have a specific non-formulaic relationship to capture.
-- **Subscripts** — one of the tabs along the top of the **Define** editor. Lets one variable stand in for several similar things at once (e.g. one "Region" variable covering North/South/East/West) instead of creating a separate variable for each. Only relevant once you have repeated structure.
+- **Subscripts** — one of the tabs along the top of the **Define** editor. Lets one variable stand in for several similar things at once (e.g. one "Region" variable covering North/South/East/West) instead of creating a separate variable for each. Only relevant once you have repeated structure. A variable can vary by more than one thing at a time (e.g. Region **and** Product) — pick each dimension in order on its edit form; order matters, since it's also the order Loop expects when you reference a specific combination as `Var[East, Widget]` elsewhere. A same-shape variable (varying by the exact same dimensions, in the exact same order) can be referenced bare inside another equation and it resolves per-combination automatically; anything else needs the explicit `Var[Element]` / `Var[ElementA, ElementB]` form. ⚠️ **Per-element overrides.** A subscripted Amount, Flow, or Calculation's edit form has an optional "Per-element overrides" section — every combination uses the same formula by default, but you can give one specific combination (e.g. just `East, Widget`) its own equation instead, without affecting the rest.
 - **Sectors** — one of the tabs along the top of the **Define** editor. Purely a color-coding tool to group related variables visually on a large diagram; has zero effect on how the model runs. On the canvas, the **Sectors** panel dims every node outside the sector you click.
 - ⚠️ **Analysis** pill (top-right of the canvas) — opens **Evidence & assumptions** and **Leverage points**. Evidence & assumptions shows which causal links are backed by cited evidence vs. bare assumptions vs. nothing at all; Leverage points audits your model against Donella Meadows' "places to intervene in a system" framework (numbers/parameters, delays, feedback loop strength, information flows, goals). Rigor/auditing tools for consulting-grade models, not something a first model needs.
 - ⚠️ **Reference Modes** — lets you attach a hand-sketched "this is the pattern I expect to see" curve to a variable, for comparing your simulation's actual behavior against expectations. The **Model Fit** run sub-tab compares your simulation output against these curves (or against empirical data points you've attached to a variable) and reports RMSE, MAE, MAPE, and R².
