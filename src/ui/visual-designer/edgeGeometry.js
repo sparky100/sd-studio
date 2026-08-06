@@ -50,17 +50,12 @@ export function getFloatingEdgeParams(sourceNode, targetNode) {
   return { sourceX: sourcePoint.x, sourceY: sourcePoint.y, targetX: targetPoint.x, targetY: targetPoint.y };
 }
 
-// A causal link very often shares its node pair with a physical stock-flow
-// pipe (e.g. a flow's rate depending on its own destination stock is the
-// textbook SIR reinforcing loop) -- a straight line between the same two
-// border points would then run exactly parallel to, or on top of, that
-// pipe. Bowing every causal-link curve consistently to one side (the
-// perpendicular direction from source to target, scaled to the edge's own
-// length so short and long edges both look proportionate) guarantees
-// visual separation from any straight connection between the same pair,
-// without needing to detect whether a pipe actually exists.
+// Shared by getFloatingCurvedPath and getFloatingEdgeParamsWithBow below --
+// this is the actual bow-side/bow-magnitude math, factored out so both "draw
+// the curve" and "figure out where it should attach" agree on the exact same
+// control point rather than two independently-tuned approximations of it.
 //
-// Note: `bow` below is the *control point's* perpendicular offset, not the
+// Note: `bow` is the *control point's* perpendicular offset, not the
 // rendered curve's. A quadratic bezier's actual peak deviation from the
 // straight chord (at t=0.5) is only half the control point's offset, so
 // the clamp range here is deliberately double the on-screen separation we
@@ -71,6 +66,48 @@ export function getFloatingEdgeParams(sourceNode, targetNode) {
 // concentric arcs on the same side, rather than every one of them bowing to
 // an identical offset and landing almost on top of each other -- see
 // VisualDesigner.jsx's buildGraphFromModel, which assigns it per pair.
+//
+// The bow's SIDE is derived from a canonical (order-independent) direction
+// for this node pair, not this edge's own source->target direction. Two
+// causal links between the same two nodes running opposite ways (e.g. an
+// equation-synced link, always created referenced-var -> owner, versus a
+// manually-drawn one whose direction depends on click order) would
+// otherwise bow to opposite physical sides. Comparing (sourceX, sourceY) to
+// (targetX, targetY) lexicographically picks a fixed reference regardless
+// of which end is actually the source for this particular edge.
+//
+// opposeSide flips that canonical side -- both PipeFlowEdge.jsx and
+// CausalLinkEdge.jsx route through this same math, so a pipe and a causal
+// link sharing a node pair would otherwise both land on the identical
+// canonical side (just at different bow magnitudes), reading as two
+// nearly-parallel lines rather than a separated loop shape. The pipe always
+// takes the plain canonical side; the causal link opposes it
+// (VisualDesigner.jsx's buildGraphFromModel sets opposePipe once per link by
+// checking whether a pipe exists for that pair at all).
+function computeBowControlPoint(sourceX, sourceY, targetX, targetY, parallelIndex, bowRange, opposeSide) {
+  const dx = targetX - sourceX;
+  const dy = targetY - sourceY;
+  const dist = Math.hypot(dx, dy) || 1;
+  const PARALLEL_SPACING = 28;
+  const bow = Math.min(bowRange.max, Math.max(bowRange.min, dist * 0.35)) + parallelIndex * PARALLEL_SPACING;
+  const mx = (sourceX + targetX) / 2;
+  const my = (sourceY + targetY) / 2;
+  const canonicalFlip = sourceX > targetX || (sourceX === targetX && sourceY > targetY);
+  const flip = opposeSide ? !canonicalFlip : canonicalFlip;
+  const cdx = flip ? -dx : dx;
+  const cdy = flip ? -dy : dy;
+  const px = -cdy / dist; // unit vector perpendicular to the canonical direction,
+  const py = cdx / dist;  // consistent rotational sense (always same side, per pair)
+  return { cx: mx + px * bow, cy: my + py * bow };
+}
+
+// A causal link very often shares its node pair with a physical stock-flow
+// pipe (e.g. a flow's rate depending on its own destination stock is the
+// textbook SIR reinforcing loop) -- a straight line between the same two
+// border points would then run exactly parallel to, or on top of, that
+// pipe. Bowing every causal-link curve consistently to one side guarantees
+// visual separation from any straight connection between the same pair,
+// without needing to detect whether a pipe actually exists.
 //
 // bowRange lets a caller other than a causal link (see PipeFlowEdge.jsx)
 // reuse this same "curve directly between the two floating border points,
@@ -85,49 +122,35 @@ export function getFloatingEdgeParams(sourceNode, targetNode) {
 // nodes in between. Full obstacle-avoidance routing (bundling, routing
 // around other nodes) is a much larger effort and out of scope here.
 export function getFloatingCurvedPath(sourceX, sourceY, targetX, targetY, parallelIndex = 0, bowRange = { min: 40, max: 100 }, opposeSide = false) {
-  const dx = targetX - sourceX;
-  const dy = targetY - sourceY;
-  const dist = Math.hypot(dx, dy) || 1;
-  const PARALLEL_SPACING = 28;
-  const bow = Math.min(bowRange.max, Math.max(bowRange.min, dist * 0.35)) + parallelIndex * PARALLEL_SPACING;
-  const mx = (sourceX + targetX) / 2;
-  const my = (sourceY + targetY) / 2;
-  // The bow's SIDE is derived from a canonical (order-independent) direction
-  // for this node pair, not this edge's own source->target direction. Two
-  // causal links between the same two nodes running opposite ways (e.g. an
-  // equation-synced link, always created referenced-var -> owner, versus a
-  // manually-drawn one whose direction depends on click order) would
-  // otherwise bow to opposite physical sides -- one forms a clean loop
-  // shape with any parallel pipe, the other runs the curve back alongside
-  // it as two adjacent lines. Comparing (sourceX, sourceY) to
-  // (targetX, targetY) lexicographically picks a fixed reference regardless
-  // of which end is actually the source for this particular edge, so the
-  // same pair always bows the same way no matter which link between them
-  // (or which of several) is being drawn. This only ever affects which side
-  // the curve bows toward -- the path's actual start/end points (sourceX/Y,
-  // targetX/Y) are untouched, so the rendered arrowhead still points at the
-  // real target exactly as the link's own fromId/toId says.
-  //
-  // opposeSide flips that canonical side -- both PipeFlowEdge.jsx and
-  // CausalLinkEdge.jsx call this same function, so a pipe and a causal link
-  // sharing a node pair would otherwise both land on the identical
-  // canonical side (just at different bow magnitudes), reading as two
-  // nearly-parallel lines rather than a separated loop shape. The pipe
-  // always takes the plain canonical side; the causal link opposes it
-  // (VisualDesigner.jsx's buildGraphFromModel sets opposePipe once per link
-  // by checking whether a pipe exists for that pair at all).
-  const canonicalFlip = sourceX > targetX || (sourceX === targetX && sourceY > targetY);
-  const flip = opposeSide ? !canonicalFlip : canonicalFlip;
-  const cdx = flip ? -dx : dx;
-  const cdy = flip ? -dy : dy;
-  const px = -cdy / dist; // unit vector perpendicular to the canonical direction,
-  const py = cdx / dist;  // consistent rotational sense (always same side, per pair)
-  const cx = mx + px * bow;
-  const cy = my + py * bow;
+  const { cx, cy } = computeBowControlPoint(sourceX, sourceY, targetX, targetY, parallelIndex, bowRange, opposeSide);
   const path = `M${sourceX},${sourceY} Q${cx},${cy} ${targetX},${targetY}`;
   // Point at t=0.5 on the quadratic bezier: B(0.5) = 0.25*P0 + 0.5*P1 + 0.25*P2.
   const labelX = 0.25 * sourceX + 0.5 * cx + 0.25 * targetX;
   const labelY = 0.25 * sourceY + 0.5 * cy + 0.25 * targetY;
   return { path, labelX, labelY };
+}
+
+// Regression: getFloatingEdgeParams attaches each end toward the OTHER
+// NODE'S RAW CENTER -- identical for every edge connecting the same two
+// nodes, regardless of how much any of those edges' curves bow apart in the
+// middle. A pipe and its causal link, even after bowing to opposite sides
+// (getFloatingCurvedPath's opposeSide), would still both attach at the same
+// point on a shared node -- their arrowheads collide with each other and
+// with that node's own connection-point dot exactly where it matters most.
+//
+// Two-pass fix: first get the plain straight-line attachment (the existing
+// getFloatingEdgeParams below) to establish a preliminary chord, derive
+// where THIS edge's own control point would land from it, then re-attach
+// each end toward that control point instead of the other node's center.
+// One pass is enough -- node radii are small relative to inter-node
+// distance, so the attachment angle only shifts a little, and it's a purely
+// cosmetic entry angle, not a value anything downstream depends on being
+// exact.
+export function getFloatingEdgeParamsWithBow(sourceNode, targetNode, parallelIndex = 0, bowRange = { min: 40, max: 100 }, opposeSide = false) {
+  const prelim = getFloatingEdgeParams(sourceNode, targetNode);
+  const { cx, cy } = computeBowControlPoint(prelim.sourceX, prelim.sourceY, prelim.targetX, prelim.targetY, parallelIndex, bowRange, opposeSide);
+  const sourcePoint = getNodeBorderPoint(sourceNode, { x: cx, y: cy });
+  const targetPoint = getNodeBorderPoint(targetNode, { x: cx, y: cy });
+  return { sourceX: sourcePoint.x, sourceY: sourcePoint.y, targetX: targetPoint.x, targetY: targetPoint.y };
 }
 

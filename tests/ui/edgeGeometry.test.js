@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { getRectBorderPoint, getCircleBorderPoint, getNodeBorderPoint, getFloatingEdgeParams, getFloatingCurvedPath } from '../../src/ui/visual-designer/edgeGeometry.js';
+import { getRectBorderPoint, getCircleBorderPoint, getNodeBorderPoint, getFloatingEdgeParams, getFloatingEdgeParamsWithBow, getFloatingCurvedPath } from '../../src/ui/visual-designer/edgeGeometry.js';
 
 describe('getRectBorderPoint', () => {
   const rect = { cx: 100, cy: 100, halfWidth: 50, halfHeight: 30 };
@@ -94,6 +94,54 @@ describe('getFloatingEdgeParams', () => {
   test('degenerate same-position nodes do not throw or produce NaN', () => {
     const node = { cx: 50, cy: 50, width: 64, height: 64, shape: 'circle' };
     const params = getFloatingEdgeParams(node, { ...node });
+    expect(Number.isNaN(params.sourceX)).toBe(false);
+    expect(Number.isNaN(params.targetX)).toBe(false);
+  });
+});
+
+// Regression: getFloatingEdgeParams (plain) attaches each end toward the
+// OTHER NODE'S RAW CENTER -- identical for every edge connecting the same
+// two nodes, no matter how differently their curves bow apart in the
+// middle. Live report: a pipe and its causal link, even after bowing to
+// opposite sides (opposePipe), still both attached at the same point on the
+// shared node -- their arrowheads collided with each other and with that
+// node's own connection-point dot. getFloatingEdgeParamsWithBow attaches
+// toward the edge's own control point instead, so two edges with different
+// bow directions naturally fan apart at their endpoints too.
+describe('getFloatingEdgeParamsWithBow', () => {
+  const a = { cx: 0, cy: 0, width: 140, height: 60, shape: 'rect' };
+  const b = { cx: 500, cy: 0, width: 64, height: 64, shape: 'circle' };
+
+  test('with no bow-side difference, still attaches close to the plain straight-line points (small angular correction only)', () => {
+    const plain = getFloatingEdgeParams(a, b);
+    const bowed = getFloatingEdgeParamsWithBow(a, b, 0, undefined, false);
+    // Same side of the node, not a wildly different attachment point --
+    // node radii are small relative to the 500px inter-node distance here.
+    expect(Math.abs(bowed.sourceX - plain.sourceX)).toBeLessThan(20);
+    expect(Math.abs(bowed.targetX - plain.targetX)).toBeLessThan(20);
+  });
+
+  test('a pipe (opposeSide: false/omitted) and its causal link (opposeSide: true) attach at DIFFERENT points on the shared node — the actual fix', () => {
+    const pipeAttach = getFloatingEdgeParamsWithBow(a, b, 0, { min: 10, max: 28 }, false);
+    const causalAttach = getFloatingEdgeParamsWithBow(a, b, 0, { min: 40, max: 100 }, true);
+    // Before this fix, both would land on the exact same point (the plain
+    // straight-line attachment) regardless of bow side or magnitude.
+    expect(pipeAttach.targetY).not.toBeCloseTo(causalAttach.targetY, 3);
+    expect(pipeAttach.sourceY).not.toBeCloseTo(causalAttach.sourceY, 3);
+  });
+
+  test('the two attachment points still land exactly on each node\'s actual border, not floating off it', () => {
+    const { sourceX, sourceY, targetX, targetY } = getFloatingEdgeParamsWithBow(a, b, 0, undefined, true);
+    // a is a 140x60 rect centered at (0,0) — border is at |x|<=70, |y|<=30.
+    expect(Math.abs(sourceX)).toBeLessThanOrEqual(70 + 1e-9);
+    expect(Math.abs(sourceY)).toBeLessThanOrEqual(30 + 1e-9);
+    // b is a 64-diameter circle centered at (500,0) — border is exactly 32 from center.
+    expect(Math.hypot(targetX - 500, targetY - 0)).toBeCloseTo(32, 6);
+  });
+
+  test('degenerate same-position nodes do not throw or produce NaN', () => {
+    const node = { cx: 50, cy: 50, width: 64, height: 64, shape: 'circle' };
+    const params = getFloatingEdgeParamsWithBow(node, { ...node });
     expect(Number.isNaN(params.sourceX)).toBe(false);
     expect(Number.isNaN(params.targetX)).toBe(false);
   });
