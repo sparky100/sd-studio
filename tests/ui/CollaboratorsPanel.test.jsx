@@ -8,7 +8,10 @@ vi.mock('../../src/db/models.js', () => ({
   updateCollaboratorRole: vi.fn(() => Promise.resolve({})),
   removeCollaborator: vi.fn(() => Promise.resolve({})),
   updateModel: vi.fn(() => Promise.resolve({})),
+  updateModelField: vi.fn(() => Promise.resolve({ data: { row_version: 2 }, error: null })),
 }));
+
+import { updateModelField } from '../../src/db/models.js';
 
 afterEach(() => {
   cleanup();
@@ -69,5 +72,16 @@ describe('CollaboratorsPanel export', () => {
     await waitFor(() => expect(screen.getByText('Export XMILE')).toBeTruthy());
     fireEvent.click(screen.getByText('Export XMILE'));
     expect(onExportXmile).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('CollaboratorsPanel visibility toggle (ADR-023 optimistic concurrency)', () => {
+  test('toggling visibility routes through updateModelField with the current rowVersion, and threads the fresh version back via onVersionChange', async () => {
+    const onVersionChange = vi.fn();
+    setup({ rowVersion: 7, onVersionChange });
+    await waitFor(() => expect(screen.getByText('Public')).toBeTruthy());
+    fireEvent.click(screen.getByText('Public'));
+    await waitFor(() => expect(updateModelField).toHaveBeenCalledWith('m1', { is_public: true }, 7));
+    await waitFor(() => expect(onVersionChange).toHaveBeenCalledWith(2));
   });
 });

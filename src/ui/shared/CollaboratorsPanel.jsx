@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { getCollaborators, inviteCollaborator, updateCollaboratorRole, removeCollaborator, updateModel } from '../../db/models.js';
+import { getCollaborators, inviteCollaborator, updateCollaboratorRole, removeCollaborator, updateModelField } from '../../db/models.js';
 import t from './tokens.js';
 import { useTheme } from './ThemeContext.jsx';
 
@@ -7,7 +7,7 @@ import { useTheme } from './ThemeContext.jsx';
 // (viewer/editor), and model export. Renders as a modal by default (pass
 // onClose); pass inline:true to render as plain content instead — used by
 // ModelDetail's "Access & Sharing" tab.
-export default function CollaboratorsPanel({ modelId, userId, onClose, inline = false, model, onChange, onExportXmile, onExportJson }) {
+export default function CollaboratorsPanel({ modelId, userId, onClose, inline = false, model, onChange, onExportXmile, onExportJson, rowVersion, onVersionChange }) {
   const { C: d } = useTheme();
   const [collaborators, setCollaborators] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -52,13 +52,18 @@ export default function CollaboratorsPanel({ modelId, userId, onClose, inline = 
     setSavingVisibility(true);
     const updated = { ...model, is_public: isPublic };
     onChange(updated);
-    const { error: err } = await updateModel(modelId, { is_public: isPublic });
+    // A narrow, single-field, absolute-value patch (ADR-023) — safe to
+    // retry once silently against the fresh row rather than a conflict
+    // dialog; see updateModelField's doc comment in db/models.js.
+    const { data, error: err } = await updateModelField(modelId, { is_public: isPublic }, rowVersion);
     setSavingVisibility(false);
     if (err) {
       // Revert local state on save failure.
       onChange(model);
       setError(err.message || 'Failed to update visibility.');
+      return;
     }
+    onVersionChange?.(data.row_version);
   }
 
   const inputStyle = { flex: 1, minWidth: '160px', boxSizing: 'border-box', padding: '9px 12px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.sm, color: d.text };

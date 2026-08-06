@@ -17,10 +17,16 @@ const EMPTY_MODEL_JSON = {
 
 // ── Models ────────────────────────────────────────────────────────────────────
 
+// Optimistic-concurrency error codes returned by updateModel/updateModelField
+// (see docs/decisions/ADR-023-optimistic-concurrency.md).
+export const SD_VERSION_CONFLICT  = 'SD_VERSION_CONFLICT';
+export const SD_UPDATE_DENIED     = 'SD_UPDATE_DENIED';
+export const SD_MODEL_UNAVAILABLE = 'SD_MODEL_UNAVAILABLE';
+
 export async function getModels(userId) {
   return supabase
     .from('sd_models')
-    .select('id, name, description, model_json, is_public, is_locked, tags, created_at, updated_at')
+    .select('id, name, description, model_json, is_public, is_locked, tags, created_at, updated_at, row_version')
     .eq('user_id', userId)
     .order('updated_at', { ascending: false });
 }
@@ -51,13 +57,46 @@ export async function createModelFromJson(userId, name, description, modelJson) 
     .single();
 }
 
-export async function updateModel(id, updates) {
-  return supabase
-    .from('sd_models')
-    .update({ ...updates, updated_at: new Date().toISOString() })
-    .eq('id', id)
-    .select()
-    .single();
+// Optimistic concurrency (ADR-023). Pass the row_version the caller last
+// read; the .eq('row_version', ...) filter makes this a compare-and-swap
+// enforced by Postgres, not just a client-side check. Omit expectedVersion
+// only for a deliberate unconditional write, or to tolerate a build briefly
+// running against a pre-008 database. (No client-side updated_at stamp here
+// — 001_sd_studio_tables.sql's sd_models_updated_at trigger unconditionally
+// overwrites it server-side on every update anyway.)
+export async function updateModel(id, updates, expectedVersion = null) {
+  let q = supabase.from('sd_models').update({ ...updates }).eq('id', id);
+  if (expectedVersion != null) q = q.eq('row_version', expectedVersion);
+  const { data, error } = await q.select().single();
+  if (!error) return { data, error: null };
+  if (error.code !== 'PGRST116' || expectedVersion == null) return { data: null, error };
+
+  // PGRST116 from an UPDATE means zero rows matched the filters. Three
+  // distinct causes; a re-read tells them apart. Getting this wrong matters:
+  // reporting an RLS denial as a version conflict would send the caller into
+  // an unwinnable retry loop (retrying at the "fresh" version still matches
+  // zero rows, forever, since the real problem is permission, not staleness).
+  const { data: latest, error: readErr } = await getModel(id);
+  if (readErr || !latest) {
+    return { data: null, error: { code: SD_MODEL_UNAVAILABLE, message: 'This model is no longer available — it may have been deleted, or your access removed.' } };
+  }
+  if (latest.row_version === expectedVersion) {
+    return { data: null, error: { code: SD_UPDATE_DENIED, message: 'You do not have permission to save changes to this model.', latest } };
+  }
+  return { data: null, error: { code: SD_VERSION_CONFLICT, message: 'This model was changed by someone else since you opened it.', latest } };
+}
+
+// Narrow, absolute-value field patches only (tags, lock flag, visibility
+// flag, a causal-links backfill on a just-created row). Reapplying the same
+// intended value on top of a freshly-read row is unambiguously correct for
+// these and can't discard anyone's *content* edits — which is why this
+// retries silently where a full-model save must not (see ModelDetail.jsx's
+// handleSave, which surfaces a real conflict-resolution choice instead).
+// Retries exactly once; a second conflict (or a denial) is returned as-is.
+export async function updateModelField(id, updates, expectedVersion = null) {
+  const first = await updateModel(id, updates, expectedVersion);
+  if (first.error?.code !== SD_VERSION_CONFLICT) return first;
+  return updateModel(id, updates, first.error.latest.row_version);
 }
 
 export async function deleteModel(id) {
@@ -90,7 +129,7 @@ export async function duplicateModel(modelId, userId) {
 export async function getSharedModels(userId) {
   return supabase
     .from('sd_models')
-    .select('id, name, description, model_json, is_public, is_locked, tags, created_at, updated_at, user_id')
+    .select('id, name, description, model_json, is_public, is_locked, tags, created_at, updated_at, user_id, row_version')
     .neq('user_id', userId)
     .order('updated_at', { ascending: false });
 }

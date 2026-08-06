@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useMediaQuery } from './shared/useMediaQuery.js';
-import { getModel, updateModel } from '../db/models.js';
+import { getModel, updateModel, updateModelField, createModelVersion } from '../db/models.js';
 import { validateModel } from '../engine/validator.js';
 import { modelJsonToXmile } from '../engine/xmile.js';
 import { findValidationMessageVariable } from './execute/errorVariableLink.js';
@@ -13,6 +13,7 @@ import ExecuteShell from './execute/ExecuteShell.jsx';
 import ResultsShell from './execute/ResultsShell.jsx';
 import VersionHistoryPanel from './shared/VersionHistoryPanel.jsx';
 import CollaboratorsPanel from './shared/CollaboratorsPanel.jsx';
+import SaveConflictDialog from './shared/SaveConflictDialog.jsx';
 import ValidationPanel from './shared/ValidationPanel.jsx';
 import OverviewTab from './overview/OverviewTab.jsx';
 import { useModelHistory } from './shared/useModelHistory.js';
@@ -77,6 +78,18 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const [rawModel, setRawModel]     = useState(null);
   const [savedModel, setSavedModel] = useState(null);
+  // Optimistic-concurrency token (ADR-023) — deliberately NOT folded into
+  // `model`/`model_json`. handleSave's destructure below (and
+  // VersionHistoryPanel.jsx's own, similar destructure) would otherwise bake
+  // an unlisted rowVersion straight into the persisted model_json blob and
+  // every saved checkpoint. It's a row-revision counter, not model content.
+  const [rowVersion, setRowVersion] = useState(null);
+  // { mine, latest } when handleSave hits SD_VERSION_CONFLICT — someone else
+  // saved this model since it was loaded. See handleConflictKeepMine/
+  // handleConflictTakeTheirs below and SaveConflictDialog.jsx.
+  const [conflict, setConflict]           = useState(null);
+  const [conflictBusy, setConflictBusy]   = useState(false);
+  const [conflictError, setConflictError] = useState('');
   const [activeView, setActiveView] = useState(initialModelView || 'model');
   // 'table' is Design's default landing view (a spreadsheet of every
   // variable) — Draw (the canvas, authoringMode 'visual') stays a click
@@ -109,6 +122,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
       const fullModel = { ...data.model_json, id: data.id, name: data.name, description: data.description, is_public: data.is_public, is_locked: data.is_locked };
       setRawModel(fullModel);
       setSavedModel(fullModel);
+      setRowVersion(data.row_version ?? null);
       historyHook.pushChange(fullModel);
       setLoading(false);
     });
@@ -157,13 +171,106 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
     setActiveView('model');
   }
 
+  // Shared by handleSave and handleConflictKeepMine — both ultimately write
+  // the same shape, just with a different expected row_version.
+  async function persistModel(m, expectedVersion) {
+    const { id, name, description, is_public, is_locked, ...model_json } = m;
+    return updateModel(modelId, { model_json, name, description, is_public }, expectedVersion);
+  }
+
   async function handleSave() {
     if (!isDirty || !model || model.is_locked) return;
     setSaving(true);
-    const { id, name, description, is_public, is_locked, ...model_json } = model;
-    await updateModel(modelId, { model_json, name, description, is_public });
-    setSavedModel(model);
+    const { data, error } = await persistModel(model, rowVersion);
     setSaving(false);
+    if (error?.code === 'SD_VERSION_CONFLICT') {
+      setConflict({ mine: model, latest: error.latest });
+      return;
+    }
+    if (error) {
+      window.alert(`Failed to save: ${error.message || 'unknown error'}`);
+      return;
+    }
+    setSavedModel(model);
+    setRowVersion(data.row_version);
+  }
+
+  // Checkpoints the model_json shape VersionHistoryPanel.jsx's own "Save
+  // version" already uses (see its handleSave) so a restore from either path
+  // behaves identically — is_public/is_locked stay baked into the blob for
+  // the in-memory side; explicitly added for the DB-row side, whose
+  // model_json column never carries them (they're separate sd_models columns).
+  function checkpointJsonFor(m, isDbRow) {
+    if (isDbRow) return { ...m.model_json, name: m.name, description: m.description, is_public: m.is_public, is_locked: m.is_locked };
+    const { id, name, description, ...model_json } = m;
+    return { ...model_json, name, description };
+  }
+
+  // "Keep mine": their about-to-be-overwritten save is checkpointed first —
+  // if that fails, abort without touching either side's data (silently
+  // proceeding here would be strictly worse than the old silent-LWW bug,
+  // since the user was explicitly told a backup would exist).
+  async function handleConflictKeepMine() {
+    setConflictBusy(true);
+    setConflictError('');
+    const { latest, mine } = conflict;
+    const backup = await createModelVersion(
+      modelId, userId,
+      `Conflict backup — server copy at ${new Date(latest.updated_at || Date.now()).toLocaleString()}`,
+      checkpointJsonFor(latest, true),
+    );
+    if (backup.error) {
+      setConflictBusy(false);
+      setConflictError('Could not save a backup of the other version — nothing was overwritten. Try again.');
+      return;
+    }
+    const { data, error } = await persistModel(mine, latest.row_version);
+    setConflictBusy(false);
+    if (error?.code === 'SD_VERSION_CONFLICT') {
+      // A third racer landed in the gap — re-open against the newer copy
+      // rather than failing outright.
+      setConflict({ mine, latest: error.latest });
+      return;
+    }
+    if (error) {
+      setConflictError(`Failed to save: ${error.message || 'unknown error'}`);
+      return;
+    }
+    setSavedModel(mine);
+    setRowVersion(data.row_version);
+    setConflict(null);
+  }
+
+  // "Discard mine": the user's own about-to-be-discarded edits are
+  // checkpointed first, same abort-on-failure rule as handleConflictKeepMine.
+  async function handleConflictTakeTheirs() {
+    setConflictBusy(true);
+    setConflictError('');
+    const { latest, mine } = conflict;
+    const backup = await createModelVersion(
+      modelId, userId,
+      'Conflict backup — your changes, replaced by the latest saved version',
+      checkpointJsonFor(mine, false),
+    );
+    if (backup.error) {
+      setConflictBusy(false);
+      setConflictError('Could not save a backup of your changes — nothing was replaced. Try again.');
+      return;
+    }
+    // Same flattened shape the mount-time loader builds (see the getModel
+    // effect above) — raw model_json alone would leave model.id/is_locked
+    // undefined and silently disable handleModelChange's lock guard.
+    const theirs = { ...latest.model_json, id: latest.id, name: latest.name, description: latest.description, is_public: latest.is_public, is_locked: latest.is_locked };
+    // Note: pushChange doesn't bump historyHook.restoreToken, so if the
+    // discarded local edits and `theirs` differ only in canvas node
+    // position, VisualDesigner won't visually resync until the next
+    // interaction — the same boundary ADR-006's own version-restore ships
+    // with today, not a new one introduced here.
+    historyHook.pushChange(theirs);
+    setSavedModel(theirs);
+    setRowVersion(latest.row_version);
+    setConflictBusy(false);
+    setConflict(null);
   }
 
   function handleExportXmile() {
@@ -209,10 +316,22 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
   async function handleNameBlur() {
     setEditingName(false);
     if (tempName.trim() && model && !model.is_locked && tempName !== model.name) {
-      const updated = { ...model, name: tempName.trim() };
+      const newName = tempName.trim();
+      const updated = { ...model, name: newName };
       historyHook.pushChange(updated);
-      await updateModel(modelId, { name: tempName.trim() });
-      setSavedModel(prev => prev ? { ...prev, name: tempName.trim() } : prev);
+      // A narrow, single-field, absolute-value patch — safe to retry once
+      // silently against the fresh row rather than surfacing a conflict
+      // dialog for a rename (see updateModelField's doc comment). A
+      // concurrent rename by someone else can still be overwritten here;
+      // that's an accepted, named exception, not an oversight — see
+      // docs/decisions/ADR-023-optimistic-concurrency.md.
+      const { data, error } = await updateModelField(modelId, { name: newName }, rowVersion);
+      if (error) {
+        window.alert(`Failed to save the name: ${error.message || 'unknown error'}`);
+        return; // leave the local rename in place — isDirty picks it up for the normal Save flow
+      }
+      setRowVersion(data.row_version);
+      setSavedModel(prev => prev ? { ...prev, name: newName } : prev);
     }
   }
 
@@ -449,8 +568,16 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
         onFocusVariable: handleFocusVariable,
       }),
       activeView === 'history' && React.createElement(ResultsShell, { modelId, model, userId }),
-      activeView === 'access' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(CollaboratorsPanel, { modelId, userId, model, onChange: handleModelChange, onExportXmile: handleExportXmile, onExportJson: handleExportJson, inline: true }))),
+      activeView === 'access' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(CollaboratorsPanel, { modelId, userId, model, onChange: handleModelChange, onExportXmile: handleExportXmile, onExportJson: handleExportJson, inline: true, rowVersion, onVersionChange: setRowVersion }))),
       activeView === 'versions' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(VersionHistoryPanel, { modelId, userId, model, onRestore: handleModelChange }))),
     ),
+
+    // ADR-023: someone else saved this model since it was loaded.
+    conflict && React.createElement(SaveConflictDialog, {
+      theirName: conflict.latest.name, theirUpdatedAt: conflict.latest.updated_at,
+      busy: conflictBusy, error: conflictError,
+      onKeepMine: handleConflictKeepMine, onTakeTheirs: handleConflictTakeTheirs,
+      onClose: () => setConflict(null),
+    }),
   );
 }
