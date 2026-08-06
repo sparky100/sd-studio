@@ -324,6 +324,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const [paneMenu, setPaneMenu] = useState(null); // { x, y, flowPos }
   const [nodeMenu, setNodeMenu] = useState(null); // { x, y, nodeId, nodeType }
   const [edgeMenu, setEdgeMenu] = useState(null); // { x, y, edgeId } — causal-link edit popover
+  // One-shot trigger id (R3) for the Inspector's Rename button — see
+  // EditableLabel.jsx's startEditing/onEditingStarted for the consumer
+  // side. Not part of nodeMenu/edgeMenu's "open a floating menu" family;
+  // this drives an existing on-node input into edit mode directly.
+  const [renameTriggerId, setRenameTriggerId] = useState(null);
+  // One-shot "you placed this at an auto-computed spot, not a chosen one"
+  // cue (R5) — see addNode below and reactFlowMobile.css's sd-place-pulse.
+  const [pulseNodeId, setPulseNodeId] = useState(null);
   const [guidedOpen, setGuidedOpen] = useState(false); // single "+ Add" guided-creation modal (NodePalette)
   const [pendingDelete, setPendingDelete] = useState(null); // { ids, items, summary } | null — see onNodesDelete/onBeforeDelete
   // Multi-selection (Shift-drag box or Ctrl/Cmd-click, both built into React
@@ -827,6 +835,16 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     onChange(updated);
     // Select the new node
     setTimeout(() => { select(id, kind); }, 50);
+    // R5: no posOverride means this came from a palette/Variables-panel tap
+    // or click, not a drag-drop with a deliberately chosen spot — pulse it
+    // to invite a reposition instead of silently leaving it wherever
+    // autoPosition happened to land it. Cleared after the animation's own
+    // duration (see sd-place-pulse in reactFlowMobile.css) — one-shot, not
+    // a persistent style.
+    if (!posOverride) {
+      setPulseNodeId(id);
+      setTimeout(() => setPulseNodeId(current => (current === id ? null : current)), 1300);
+    }
   }
 
   // Adds a new ghost entry for variableId, offset (+30/+30, same convention
@@ -1024,7 +1042,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         data: n.type === 'annotation'
           ? { ...n.data, onTextChange: text => updateAnnotation(n.id, { text }), onColorChange: color => updateAnnotation(n.id, { color }) }
           : {
-              ...n.data, onRename: name => renameNode(realId, n.type, name), scrubValue: scrubValues[realId], scrubHistory: scrubHistory[realId] || [], scrubMin: globalRange[realId]?.min, scrubMax: globalRange[realId]?.max, readOnly,
+              ...n.data, onRename: name => renameNode(realId, n.type, name),
+              startEditing: n.id === renameTriggerId, onEditingStarted: () => setRenameTriggerId(null),
+              pulse: n.id === pulseNodeId,
+              scrubValue: scrubValues[realId], scrubHistory: scrubHistory[realId] || [], scrubMin: globalRange[realId]?.min, scrubMax: globalRange[realId]?.max, readOnly,
               referenceMode: (model.referenceModes || []).find(rm => rm.variableId === realId) || null,
               onSelectReferenceMode: rmId => { select(rmId, 'referenceMode'); },
               evidenceById: Object.fromEntries((model.evidence || []).map(e => [e.id, e])),
@@ -1213,6 +1234,18 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             markerEnd: PIPE_DEFAULT_MARKER_END,
           }}
           fitView fitViewOptions={{ padding: 0.2 }}
+          // @xyflow/react already defaults minZoom to 0.5 internally — so a
+          // pinch-zoom-to-illegible-labels floor already existed, just not
+          // as a value declared anywhere in this codebase (and therefore
+          // one version bump away from silently changing). Declaring the
+          // same value explicitly here (R4) makes it a deliberate product
+          // decision instead of an implicit library default, and pins it
+          // against a future @xyflow/react default change. zoomOnPinch/
+          // panOnDrag are also both true by default — untouched here since
+          // they already do the right thing. Real-device pinch/pan feel
+          // (does it fight page scroll etc.) still needs an actual tablet,
+          // not a resized desktop browser, to confirm.
+          minZoom={0.5}
           style={{ background: d.bg }}
         >
           <Background color={d.border} gap={20} variant="dots" />
@@ -1343,6 +1376,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
                 onDelete={(id) => { onNodesDelete([{ id }]); deselect(); }}
                 onSwitchToForms={onSwitchToForms}
                 onFocus={setFocusNodeId}
+                onRequestRename={() => setRenameTriggerId(selectedId)}
+                onOpenMenu={(x, y) => setNodeMenu({ x, y, nodeId: selectedId, nodeType: selectedType })}
                 isMobile
               />
             </div>
@@ -1391,6 +1426,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
                 onDelete={(id) => { onNodesDelete([{ id }]); deselect(); }}
                 onSwitchToForms={onSwitchToForms}
                 onFocus={setFocusNodeId}
+                onRequestRename={() => setRenameTriggerId(selectedId)}
+                onOpenMenu={(x, y) => setNodeMenu({ x, y, nodeId: selectedId, nodeType: selectedType })}
               />
             </div>
           </div>

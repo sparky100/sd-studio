@@ -11,6 +11,7 @@ export default function AuxiliaryNode({ data, selected }) {
 
   return (
     <div
+      className={data.pulse ? 'sd-node-pulse' : undefined}
       style={{
         position: 'relative',
         width: '84px', height: '84px', borderRadius: '50%',
@@ -39,7 +40,7 @@ export default function AuxiliaryNode({ data, selected }) {
       <Handle type="target" position={Position.Top} id="top" style={hs} />
       <div style={{ fontSize: '9px', fontWeight: 'bold', letterSpacing: '0.08em', color: d.sdAux.text, textTransform: 'uppercase', marginBottom: '1px', opacity: 0.7 }}>{NODE_LABELS.auxiliary.badge}</div>
       <EditableLabel
-        value={data.name || NODE_LABELS.auxiliary.singular} placeholder={NODE_LABELS.auxiliary.singular} onCommit={data.onRename}
+        value={data.name || NODE_LABELS.auxiliary.singular} placeholder={NODE_LABELS.auxiliary.singular} onCommit={data.onRename} startEditing={data.startEditing} onEditingStarted={data.onEditingStarted}
         style={{ fontSize: '11px', fontWeight: 600, color: d.text, lineHeight: 1.2, cursor: 'text', maxWidth: '64px', wordBreak: 'break-word', overflowWrap: 'break-word' }}
       />
       {typeof data.scrubValue === 'number' && (

@@ -1,8 +1,13 @@
 /* React Flow's <Controls> buttons default to ~26px — below a comfortable
    touch target. <Controls> takes no per-button style prop, so a scoped
    stylesheet is the only lever. 640px matches tokens.js's
-   `breakpoints.mobile`; desktop is untouched. */
-@media (max-width: 640px) {
+   `breakpoints.mobile`; desktop (fine pointer, wide viewport) is untouched.
+   The second condition, `(pointer: coarse)`, is deliberately OR'd in
+   alongside the width check (R7) — a tablet or touch laptop sits at
+   desktop-ish widths and gets the desktop *layout*, but a finger is doing
+   the tapping, not a mouse, so it still needs these hit areas. Width alone
+   would silently miss that whole device class. */
+@media (max-width: 640px), (pointer: coarse) {
   .react-flow__controls-button {
     width: 44px;
     height: 44px;
@@ -34,4 +39,21 @@
     position: absolute;
     inset: -17px;
   }
+}
+
+/* Attention-pulse (R5) on a node placed by tapping/clicking a palette or
+   Variables-panel row rather than dragging it to a spot — that path (see
+   VisualDesigner.jsx's addNode) already auto-selects the new node, but a
+   selection outline alone doesn't read as "you may want to move this,
+   unlike a drag-placed node whose position you chose". Not gated to a
+   mobile media query — clicking instead of dragging loses placement
+   precision on desktop too, not just touch. Runs once, then leaves no
+   trace (no persistent style — that's what the ordinary `selected` state
+   already renders). */
+@keyframes sd-place-pulse {
+  0%   { outline: 3px solid rgba(6, 182, 212, 0.9); outline-offset: 5px; }
+  100% { outline: 3px solid rgba(6, 182, 212, 0);   outline-offset: 16px; }
+}
+.sd-node-pulse {
+  animation: sd-place-pulse 1.2s ease-out 1;
 }

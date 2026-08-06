@@ -20,6 +20,7 @@ import TopBarActions from './shared/TopBarActions.jsx';
 import t from './shared/tokens.js';
 import { useTheme } from './shared/ThemeContext.jsx';
 import { IconLock } from './shared/Icon.jsx';
+import DismissibleHint from './shared/DismissibleHint.jsx';
 
 // Bordered pill-style tab, matching DES Studio's tab treatment (as opposed
 // to this app's older underline-tab style, still used for the Table/Define/
@@ -397,6 +398,25 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
           },
         }, mode === 'table' ? 'Table' : mode === 'forms' ? 'Define' : mode === 'visual' ? 'Draw' : mode === 'ai' ? 'Describe' : 'Interview'),
       ),
+    ),
+
+    // R11: these five sub-tabs all edit the SAME model with no stated
+    // relationship between them — worth being explicit about once, rather
+    // than leaving a first-time user to infer it. Shown at most once ever
+    // (DismissibleHint's localStorage bookkeeping), any device/tab.
+    activeView === 'model' && React.createElement(DismissibleHint, { storageKey: 'tabsExplained' },
+      'Table, Draw, and Forms all edit the same model — pick whichever fits the task. Describe and Interview are AI-assisted ways to build one from scratch.',
+    ),
+
+    // R6: Draw's node sizes are fixed regardless of viewport, so a
+    // model with more than a handful of variables means heavy pan/zoom on
+    // a phone-width screen — Table (this app's default landing tab) is the
+    // better phone-first authoring surface for that. Gated to isMobile so
+    // it never shows on a tablet/desktop where Draw is comfortable, and to
+    // authoringMode === 'visual' so it only appears when actually relevant,
+    // not burning its one-time showing on a session that never opens Draw.
+    activeView === 'model' && authoringMode === 'visual' && isMobile && React.createElement(DismissibleHint, { storageKey: 'drawOnPhoneTable' },
+      'Draw works well for viewing structure on a small screen — for heavy editing, Table is usually faster here.',
     ),
 
     // ── Content area ───────────────────────────────────────────────────────

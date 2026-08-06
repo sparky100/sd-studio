@@ -155,6 +155,14 @@ export function IconTag(props) {
   </>, props);
 }
 
+export function IconMoreHorizontal(props) {
+  return base(<>
+    <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+    <circle cx="19" cy="12" r="1.5" fill="currentColor" />
+    <circle cx="5" cy="12" r="1.5" fill="currentColor" />
+  </>, props);
+}
+
 export function IconGhost(props) {
   return base(<>
     <path d="M9 10h.01" />

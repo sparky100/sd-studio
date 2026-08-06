@@ -24,6 +24,7 @@ export default function StockNode({ data, selected }) {
 
   return (
     <div
+      className={data.pulse ? 'sd-node-pulse' : undefined}
       style={{
         position: 'relative',
         width: '140px', minHeight: '60px',
@@ -43,7 +44,7 @@ export default function StockNode({ data, selected }) {
       <Handle type="target" position={Position.Top} id="top" style={hs} />
       <div style={{ fontSize: '9px', fontWeight: 'bold', letterSpacing: '0.08em', color: d.sdStock.text, textTransform: 'uppercase', marginBottom: '2px', opacity: 0.7 }}>{NODE_LABELS.stock.badge}</div>
       <EditableLabel
-        value={data.name || NODE_LABELS.stock.singular} placeholder={NODE_LABELS.stock.singular} onCommit={data.onRename}
+        value={data.name || NODE_LABELS.stock.singular} placeholder={NODE_LABELS.stock.singular} onCommit={data.onRename} startEditing={data.startEditing} onEditingStarted={data.onEditingStarted}
         style={{ fontWeight: 600, fontSize: '13px', textAlign: 'center', color: d.text, lineHeight: 1.2, cursor: 'text' }}
       />
       {data.units && <div style={{ fontSize: '10px', color: d.textMuted, marginTop: '2px' }}>{data.units}</div>}

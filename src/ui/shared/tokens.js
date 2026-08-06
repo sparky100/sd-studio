@@ -46,7 +46,19 @@ export const dark = {
 };
 
 // ── Typography ────────────────────────────────────────────────────────────────
-export const fontFamily = "'JetBrains Mono', 'Fira Code', monospace";
+// `fontFamily` used to be JetBrains Mono for the whole app — every prose
+// surface (descriptions, evidence/assumption text, Help Assistant, dialog
+// copy, panel chrome) inherited a monospace face never meant for long-form
+// reading, which reads worse than a proportional face at any size and gets
+// worse exactly as screens get smaller (R8). `fontMono` already existed as
+// its own token and most equation/formula/code call sites already
+// reference it by name rather than `fontFamily` (EquationEditor.jsx,
+// TableTab.jsx's formula cells, etc.) — so this split needed no call-site
+// migration, just diverging two tokens that happened to hold the same
+// value. System-ui stack: renders instantly (no webfont fetch/FOUT) and
+// matches the OS's own UI font on every platform.
+export const fontFamilyBody = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+export const fontFamily = fontFamilyBody;
 export const fontMono   = "'JetBrains Mono', 'Fira Code', monospace";
 export const googleFontUrl = 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap';
 export const fontSize = {
@@ -165,7 +177,7 @@ const tokens = {
   navy, slate, steel, silver, cloud, white,
   danger, warning, success, info, red, green, amber, blue, purple,
   dark,
-  fontFamily, fontMono, googleFontUrl, fontSize, fontWeight, lineHeight,
+  fontFamily, fontFamilyBody, fontMono, googleFontUrl, fontSize, fontWeight, lineHeight,
   space, radius, shadow, zIndex, breakpoints, typo, alpha, lerpColor, surface,
   sdStock, sdFlow, sdAux, sdConstant, sdTable,
   chartColors, chartColorsLight, chartTick,

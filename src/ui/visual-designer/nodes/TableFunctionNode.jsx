@@ -10,6 +10,7 @@ export default function TableFunctionNode({ data, selected }) {
 
   return (
     <div
+      className={data.pulse ? 'sd-node-pulse' : undefined}
       style={{
         position: 'relative',
         width: '76px', height: '76px', borderRadius: '50%',
@@ -37,7 +38,7 @@ export default function TableFunctionNode({ data, selected }) {
       <div style={{ fontSize: '9px', fontWeight: 'bold', letterSpacing: '0.08em', color: d.sdTable.text, textTransform: 'uppercase', marginBottom: '1px', opacity: 0.7 }}>{NODE_LABELS.tableFunction.badge}</div>
       <div style={{ display: 'flex', color: d.sdTable.text }}><IconTrendingUp size={14} /></div>
       <EditableLabel
-        value={data.name || 'Table'} placeholder="Table" onCommit={data.onRename}
+        value={data.name || 'Table'} placeholder="Table" onCommit={data.onRename} startEditing={data.startEditing} onEditingStarted={data.onEditingStarted}
         style={{ fontSize: '10px', fontWeight: 600, color: d.text, lineHeight: 1.2, cursor: 'text' }}
       />
       <Handle type="source" position={Position.Right} id="right" style={hs} />
