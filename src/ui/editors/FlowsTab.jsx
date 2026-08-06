@@ -62,6 +62,7 @@ export default function FlowsTab({ model, onChange }) {
         label: 'Equation', value: selected.equation,
         onChange: v => update(selected.id, { equation: v }),
         variableNames: getVariableNames(model, 'flow'),
+        model,
         placeholder: 'e.g. 0.1 * Population',
       }),
       Field({ label: `Source ${NODE_LABELS.stock.singular}` },

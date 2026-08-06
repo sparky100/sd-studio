@@ -4,6 +4,7 @@ import t from './tokens.js';
 import { useTheme } from './ThemeContext.jsx';
 import { classifyFormulaSpans, formulaSpanColor } from './formulaHighlight.js';
 import { PatternMenu, PatternSlotForm } from './EquationPatternPicker.jsx';
+import { getVariableTypes } from '../editors/variableNames.js';
 
 // Extract the partial identifier word at/just-before `pos` in `str`.
 function getPrefix(str, pos) {
@@ -416,10 +417,16 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
 
   const forEquation = name => BARE_IDENT_RE.test(name) ? name : `"${name}"`;
 
+  // name → object type ('stock'|'flow'|'auxiliary'|'constant'|'table'|'time'),
+  // so a referenced name highlights in the same color as its node on the
+  // canvas. `model` is optional (a couple of callers don't have one handy);
+  // those fall back to the generic single-color highlighting they always had.
+  const variableTypes = useMemo(() => (model ? getVariableTypes(model) : null), [model]);
+
   // Classified, theme-colored spans rendered under the (now transparent-text)
   // input. The input keeps its own text purely for caret/metrics fidelity;
   // the overlay supplies the visible color.
-  const hlSpans = disabled ? null : classifyFormulaSpans(value || '', variableNames);
+  const hlSpans = disabled ? null : classifyFormulaSpans(value || '', variableNames, variableTypes);
 
   return React.createElement('div', { style: { marginBottom: t.space.sm } },
     label && React.createElement('label', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs, color: d.textMuted } }, label),

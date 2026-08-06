@@ -1,3 +1,26 @@
+// getVariableTypes(model) → Map<string, 'stock'|'flow'|'auxiliary'|'constant'|'table'|'time'>
+// Maps every object name in the model to its object type, independent of
+// equation context — used by EquationEditor's syntax highlighter to color a
+// referenced name the same way its node is colored on the canvas (stock
+// blue, flow teal, auxiliary orange, etc.), so an equation shows what kind
+// of object each name is, not just that it's a valid one. A later name wins
+// on collision (there shouldn't be duplicate names across categories, but
+// stocks are listed first so they'd lose to a same-named flow/aux rather
+// than silently winning by insertion order).
+export function getVariableTypes(model) {
+  const { stocks = [], flows = [], auxiliaries = [], constants = [], tableFunctions = [] } = model;
+  const types = new Map();
+  const addAll = (arr, type) => { for (const item of arr) { if (item.name) types.set(item.name, type); } };
+  addAll(stocks, 'stock');
+  addAll(flows, 'flow');
+  addAll(auxiliaries, 'auxiliary');
+  addAll(constants, 'constant');
+  addAll(tableFunctions, 'table');
+  types.set('TIME', 'time');
+  if (model.experimentDefaults?.startDate) types.set('DATE', 'time');
+  return types;
+}
+
 // getVariableNames(model, context, excludeId?) → Set<string>
 // Returns the valid variable names for a given equation context.
 

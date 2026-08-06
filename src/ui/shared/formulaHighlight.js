@@ -87,20 +87,26 @@ export function tokenizeFormula(src) {
 const FUNCTION_NAMES = new Set(FUNCTION_CATALOG.map(f => f.name));
 
 // Tokenises `text` and classifies identifiers against `variableNames` and the
-// engine's function catalog. Returns spans of { type, text } ready for the
-// color map below — type ∈ var | fn | number | operator | punct | quoted |
-// space | unknown.
-export function classifyFormulaSpans(text, variableNames = new Set()) {
+// engine's function catalog. `variableTypes` (optional) is a Map<name,
+// 'stock'|'flow'|'auxiliary'|'constant'|'table'|'time'> — when a referenced
+// name has a known object type, the span carries that type instead of the
+// generic 'var', so the overlay can color it the same way the object is
+// colored on the canvas (see formulaSpanColor). Returns spans of { type,
+// text } ready for the color map below — type ∈ var | stock | flow |
+// auxiliary | constant | table | time | fn | number | operator | punct |
+// quoted | space | unknown.
+export function classifyFormulaSpans(text, variableNames = new Set(), variableTypes = null) {
   const spans = [];
+  const typeOf = name => (variableTypes && variableTypes.get(name)) || 'var';
   for (const tok of tokenizeFormula(text || '')) {
     if (tok.type === 'ident') {
       if (FUNCTION_NAMES.has(tok.text)) spans.push({ type: 'fn', text: tok.text });
-      else if (variableNames.has(tok.text)) spans.push({ type: 'var', text: tok.text });
+      else if (variableNames.has(tok.text)) spans.push({ type: typeOf(tok.text), text: tok.text });
       else spans.push({ type: 'unknown', text: tok.text });
     } else if (tok.type === 'quoted') {
       const inner = tok.text.endsWith('"') ? tok.text.slice(1, -1) : tok.text.slice(1);
       spans.push(variableNames.has(inner)
-        ? { type: 'var', text: tok.text }
+        ? { type: typeOf(inner), text: tok.text }
         : { type: 'unknown', text: tok.text });
     } else {
       spans.push(tok);
@@ -109,20 +115,28 @@ export function classifyFormulaSpans(text, variableNames = new Set()) {
   return spans;
 }
 
-// Theme-aware color for a span type. Uses the domain node colors where they
-// fit (variables read as the stock blue, functions as the table purple) so
-// the palette matches the rest of the design system rather than inventing
-// new literals here.
+// Theme-aware color for a span type. Object-type spans (stock/flow/
+// auxiliary/constant/table) use the exact same tokens as the canvas nodes,
+// so a name means the same color everywhere in the app: blue in an equation
+// is a stock reference for the same reason it's a stock box on the diagram.
+// 'var' is the fallback for a valid reference whose object type isn't known
+// (e.g. TIME/DATE, or a caller that didn't supply variableTypes).
 export function formulaSpanColor(d, type) {
   switch (type) {
-    case 'var':     return d.sdStock?.text || d.text;
-    case 'fn':      return d.sdTable?.text || d.text;
-    case 'number':  return d.accent;
-    case 'quoted':  return d.sdAux?.text || d.textMuted;
+    case 'stock':     return d.sdStock?.text || d.text;
+    case 'flow':      return d.sdFlow?.text || d.text;
+    case 'auxiliary': return d.sdAux?.text || d.text;
+    case 'constant':  return d.sdConstant?.text || d.text;
+    case 'table':     return d.sdTable?.text || d.text;
+    case 'time':
+    case 'var':       return d.sdStock?.text || d.text;
+    case 'fn':        return d.sdTable?.text || d.text;
+    case 'number':    return d.accent;
+    case 'quoted':    return d.sdAux?.text || d.textMuted;
     case 'operator':
     case 'punct':
-    case 'space':   return d.textMuted;
-    case 'unknown': return d.danger;
-    default:        return d.textMuted;
+    case 'space':     return d.textMuted;
+    case 'unknown':   return d.danger;
+    default:          return d.textMuted;
   }
 }
