@@ -9,6 +9,7 @@ import { buildPromptPackText } from '../../llm/prompts.js';
 import t from '../shared/tokens.js';
 import TopBarActions from '../shared/TopBarActions.jsx';
 import ValidationPanel from '../shared/ValidationPanel.jsx';
+import WelcomeModal, { welcomeModalSeen } from './WelcomeModal.jsx';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
@@ -167,6 +168,16 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
   const [search, setSearch] = useState('');
   const [activeTag, setActiveTag] = useState(null);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
+  // First-ever visit to the Library — the actual point of entry, unlike
+  // OverviewTab's StartChecklist (R12) which only ever shows INSIDE a model
+  // someone has already created. Lazy initializer so this is decided once,
+  // not re-evaluated on every render.
+  const [showWelcome, setShowWelcome] = useState(() => !welcomeModalSeen());
+  // Bumped (not just toggled) each time WelcomeModal's "Get Help" card is
+  // used — TopBarActions owns the actual open/closed help state internally
+  // and has no other way for a sibling like this modal to force it open;
+  // see TopBarActions.jsx's openHelpSignal doc comment.
+  const [helpSignal, setHelpSignal] = useState(0);
 
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName]   = useState('');
@@ -353,7 +364,7 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
       style: { background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, padding: `${t.space.md} ${t.space.xl}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' },
     },
       React.createElement('span', { style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.xl, color: d.accent, letterSpacing: '-0.02em' } }, 'Loop'),
-      React.createElement(TopBarActions, { userEmail, userId, isAdmin, onSignOut, currentView: 'library' }),
+      React.createElement(TopBarActions, { userEmail, userId, isAdmin, onSignOut, currentView: 'library', openHelpSignal: helpSignal }),
     ),
 
     React.createElement('main', { style: { maxWidth: '1100px', margin: '0 auto', padding: 'clamp(12px, 4vw, 24px)', boxSizing: 'border-box' } },
@@ -578,6 +589,14 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
               ),
             ),
       ),
+
+      showWelcome && React.createElement(WelcomeModal, {
+        onClose: () => setShowWelcome(false),
+        onCreateModel: openBlankModal,
+        onBrowseTemplates: () => setActiveTab('templates'),
+        onDownloadPromptPack: handleDownloadPromptPack,
+        onOpenHelp: () => setHelpSignal(s => s + 1),
+      }),
     ),
 
   );
