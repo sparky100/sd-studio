@@ -163,4 +163,41 @@ describe('getFloatingCurvedPath', () => {
     const { labelY } = getFloatingCurvedPath(0, 0, 20, 0, 0, { min: 10, max: 28 });
     expect(Math.abs(labelY)).toBeGreaterThan(0);
   });
+
+  // Regression: two causal links between the SAME pair of nodes running in
+  // OPPOSITE directions (e.g. an equation-synced link, always created
+  // referenced-var -> owner, versus a manually-drawn one whose direction
+  // depends on click order) used to bow to opposite physical sides, since
+  // the bow's rotational sense was derived from this edge's own
+  // source->target vector. One link would form a clean loop shape with any
+  // parallel pipe between the same pair; the other would bow the opposite
+  // way and run back alongside it as two adjacent lines instead of a loop.
+  // The bow side must depend only on the unordered node PAIR, not on which
+  // end happens to be source vs target for a particular link.
+  describe('bow side is independent of which end is source vs target (regression)', () => {
+    test('swapping source and target keeps the control point (and therefore the bow side) identical', () => {
+      const forward = getFloatingCurvedPath(0, 0, 200, 100, 0, { min: 10, max: 28 });
+      const reversed = getFloatingCurvedPath(200, 100, 0, 0, 0, { min: 10, max: 28 });
+      // The control point is the same physical point in space regardless of
+      // which end is source vs target — same side of the chord.
+      const controlOf = ({ path }) => path.match(/Q([\d.-]+),([\d.-]+)/).slice(1, 3).map(Number);
+      expect(controlOf(forward)).toEqual(controlOf(reversed));
+    });
+
+    test('the path\'s own start/end — and therefore the rendered arrowhead\'s direction — still follows the real source/target, unaffected by the canonical bow-side fix', () => {
+      const forward = getFloatingCurvedPath(0, 0, 200, 100);
+      const reversed = getFloatingCurvedPath(200, 100, 0, 0);
+      expect(forward.path.startsWith('M0,0')).toBe(true);
+      expect(forward.path.endsWith('200,100')).toBe(true);
+      expect(reversed.path.startsWith('M200,100')).toBe(true);
+      expect(reversed.path.endsWith('0,0')).toBe(true);
+    });
+
+    test('two links between the same pair, drawn in opposite directions, bow to the same side even with different parallelIndex values (a +/- pair fanning out)', () => {
+      const linkAtoB = getFloatingCurvedPath(0, 0, 300, 0, 0);
+      const linkBtoA = getFloatingCurvedPath(300, 0, 0, 0, 1); // second link of the pair, opposite direction, fanned one step out
+      // Same sign — both bow to the same physical side of the A-B chord.
+      expect(Math.sign(linkAtoB.labelY)).toBe(Math.sign(linkBtoA.labelY));
+    });
+  });
 });
