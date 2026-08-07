@@ -23,13 +23,18 @@ describe('ResultsSection (fill omitted/false) — unchanged collapsible behavior
     expect(screen.queryByText('content')).toBeNull();
   });
 
-  test('no flex/minHeight inline styles present on either wrapper (fill omitted)', () => {
+  // Non-fill sections get flexShrink:0 (so a flex ancestor can never
+  // silently squash them below their content's height — the root cause of
+  // the chart-overlapping-diagram bug) but must NOT get the fill-only
+  // flex-fill styles (display:flex/flexDirection/flexGrow/minHeight).
+  test('flexShrink:0 is set, but no other flex/minHeight styles (fill omitted)', () => {
     const { container } = render(<ResultsSection id="s1" label="Section"><div>content</div></ResultsSection>);
     const outer = container.firstChild;
-    expect(outer.style.flex).toBe('');
+    expect(outer.style.flexShrink).toBe('0');
+    expect(outer.style.flexGrow).toBe('');
     expect(outer.style.display).toBe('');
     const content = container.querySelector('#results-section-s1');
-    expect(content.style.flex).toBe('');
+    expect(content.style.flexGrow).toBe('');
     expect(content.style.minHeight).toBe('');
   });
 

@@ -9,15 +9,20 @@ beforeAll(() => {
   // this stub, ResponsiveContainer never receives real dimensions under
   // jsdom and so never mounts its own children — there's no chart DOM
   // (lines, axes, reference line) to assert against here, only the
-  // ResultsFlowReplay-owned JSX around it (the ResultsSection header,
-  // the normalize-toggle button, presence/absence of the section itself).
+  // ResultsFlowReplay-owned JSX around it (the section/column header, the
+  // normalize-toggle button, presence/absence of the chart panel).
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 });
 afterEach(cleanup);
 
-function setMobile(isMobile) {
+// ResultsFlowReplay checks two independent breakpoints (mobile: 640px,
+// tablet: 1024px) — a single boolean can't express "tablet but not
+// mobile" (641-1024px), which is exactly the range that distinguishes the
+// side-by-side desktop layout from the stacked fallback. Match on the
+// pixel value embedded in each query string instead.
+function setViewport({ isMobile = false, isTablet = false } = {}) {
   window.matchMedia = query => ({
-    matches: query.includes('max-width') ? isMobile : false,
+    matches: query.includes('640') ? isMobile : query.includes('1024') ? isTablet : false,
     media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
   });
 }
@@ -46,21 +51,20 @@ function baseProps(overrides = {}) {
 
 describe('ResultsFlowReplay — time-series chart section', () => {
   test('hidden entirely when chartData is empty', () => {
-    setMobile(false);
+    setViewport({ isMobile: false, isTablet: false });
     render(<ResultsFlowReplay {...baseProps({ chartData: [] })} />);
     expect(screen.queryByText('Time series')).toBeNull();
   });
 
-  test('present and open by default at desktop width', () => {
-    setMobile(false);
+  test('present at true desktop width (side-by-side column)', () => {
+    setViewport({ isMobile: false, isTablet: false });
     render(<ResultsFlowReplay {...baseProps()} />);
-    const header = screen.getByText('Time series');
-    expect(header).toBeTruthy();
+    expect(screen.getByText('Time series')).toBeTruthy();
     expect(screen.getByText('Normalize scales')).toBeTruthy();
   });
 
-  test('present but collapsed by default at mobile width', () => {
-    setMobile(true);
+  test('present but collapsed by default at mobile width (stacked fallback)', () => {
+    setViewport({ isMobile: true, isTablet: true });
     render(<ResultsFlowReplay {...baseProps()} />);
     expect(screen.getByText('Time series')).toBeTruthy();
     // Collapsed -- ResultsSection only renders children (including the
@@ -68,15 +72,15 @@ describe('ResultsFlowReplay — time-series chart section', () => {
     expect(screen.queryByText('Normalize scales')).toBeNull();
   });
 
-  test('clicking the section header expands it on mobile', () => {
-    setMobile(true);
+  test('clicking the section header expands it on mobile (stacked fallback)', () => {
+    setViewport({ isMobile: true, isTablet: true });
     render(<ResultsFlowReplay {...baseProps()} />);
     fireEvent.click(screen.getByText('Time series'));
     expect(screen.getByText('Normalize scales')).toBeTruthy();
   });
 
   test('normalize toggle swaps its own label between the two states', () => {
-    setMobile(false);
+    setViewport({ isMobile: false, isTablet: false });
     render(<ResultsFlowReplay {...baseProps()} />);
     const button = screen.getByText('Normalize scales');
     fireEvent.click(button);
@@ -86,7 +90,7 @@ describe('ResultsFlowReplay — time-series chart section', () => {
   });
 
   test('"Start at zero" toggle swaps its own label between the two states', () => {
-    setMobile(false);
+    setViewport({ isMobile: false, isTablet: false });
     render(<ResultsFlowReplay {...baseProps()} />);
     const button = screen.getByText('Start at zero');
     fireEvent.click(button);
@@ -95,20 +99,71 @@ describe('ResultsFlowReplay — time-series chart section', () => {
     expect(screen.getByText('Start at zero')).toBeTruthy();
   });
 
-  test('time-series content is centered with a max width, independent of the diagram', () => {
-    setMobile(false);
+  test('time-series content is still centered with a max width in the stacked fallback (true tablet)', () => {
+    setViewport({ isMobile: false, isTablet: true });
     render(<ResultsFlowReplay {...baseProps()} />);
-    // The button row's parent is the new centering wrapper (maxWidth/margin
-    // 'auto') -- the diagram above it deliberately stays full-width, this
-    // constraint is scoped to just the time-series content.
     const wrapper = screen.getByText('Normalize scales').closest('div').parentElement;
     expect(wrapper.style.maxWidth).toBe('900px');
     expect(wrapper.style.marginLeft).toBe('auto');
     expect(wrapper.style.marginRight).toBe('auto');
   });
 
+  test('no max-width centering wrapper in the side-by-side column (true desktop)', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    render(<ResultsFlowReplay {...baseProps()} />);
+    const wrapper = screen.getByText('Normalize scales').closest('div').parentElement;
+    expect(wrapper.style.maxWidth).toBe('');
+  });
+
   test('renders without crashing when there is no result yet', () => {
-    setMobile(false);
+    setViewport({ isMobile: false, isTablet: false });
     expect(() => render(<ResultsFlowReplay {...baseProps({ displayResult: null, chartData: [] })} />)).not.toThrow();
+  });
+});
+
+describe('ResultsFlowReplay — side-by-side layout (true desktop)', () => {
+  test('content row lays out as a row, not a column', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    const { container } = render(<ResultsFlowReplay {...baseProps()} />);
+    // The content row is the outer wrapper's first child (canvas div and
+    // chart column are its own children); TimeScrubber is the outer
+    // wrapper's second/last child, outside the row.
+    const outer = container.firstChild;
+    const contentRow = outer.children[0];
+    expect(contentRow.style.flexDirection).toBe('row');
+  });
+
+  test('collapsing the chart column returns its width to the canvas', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    const { container } = render(<ResultsFlowReplay {...baseProps()} />);
+    const outer = container.firstChild;
+    const contentRow = outer.children[0];
+    const canvasDiv = contentRow.children[0];
+    expect(canvasDiv.style.flex).toBe('2 1 0%');
+
+    fireEvent.click(screen.getByLabelText('Collapse time series panel'));
+    expect(canvasDiv.style.flex).toBe('1 1 0%');
+    expect(screen.queryByText('Normalize scales')).toBeNull();
+    expect(screen.getByLabelText('Show time series panel')).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText('Show time series panel'));
+    expect(canvasDiv.style.flex).toBe('2 1 0%');
+    expect(screen.getByText('Normalize scales')).toBeTruthy();
+  });
+
+  test('the side-by-side collapse button is absent in the stacked fallback (true tablet)', () => {
+    setViewport({ isMobile: false, isTablet: true });
+    render(<ResultsFlowReplay {...baseProps()} />);
+    expect(screen.queryByLabelText('Collapse time series panel')).toBeNull();
+  });
+});
+
+describe('ResultsFlowReplay — TimeScrubber never shrinks', () => {
+  test('TimeScrubber root has flexShrink:0', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    const { container } = render(<ResultsFlowReplay {...baseProps()} />);
+    const outer = container.firstChild;
+    const scrubber = outer.children[outer.children.length - 1];
+    expect(scrubber.style.flexShrink).toBe('0');
   });
 });
