@@ -122,4 +122,25 @@ describe('VariableExplorer interaction', () => {
     // The focus icon should not steal clicks from the row itself.
     expect(container.querySelector('[title="Focus on canvas"]')).toBeTruthy();
   });
+
+  test('the section-header icon toggles canvas visibility when onToggleType is provided', () => {
+    const onToggleType = vi.fn();
+    const { container } = render(<VariableExplorer {...baseProps} onToggleType={onToggleType} />);
+    fireEvent.click(container.querySelector('[title="Hide Calculations on canvas"]'));
+    expect(onToggleType).toHaveBeenCalledWith('auxiliary');
+  });
+
+  // Regression guard: VisualDesigner.jsx passes onToggleType={readOnly ?
+  // null : toggleType} so calc/constant nodes can never be pulled onto the
+  // Run-view canvas — the icon still renders there (READONLY_SECTIONS
+  // includes auxiliary/constant), so it must degrade to an inert label
+  // rather than throw when clicked with no handler.
+  test('the section-header icon is inert (no crash, plain label) when onToggleType is absent (readOnly)', () => {
+    const { container } = render(<VariableExplorer {...baseProps} readOnly onToggleType={null} />);
+    const icon = container.querySelector('[title="Calculations"]');
+    expect(icon).toBeTruthy();
+    expect(() => fireEvent.click(icon)).not.toThrow();
+    expect(container.querySelector('[title="Hide Calculations on canvas"]')).toBeNull();
+    expect(container.querySelector('[title="Show Calculations on canvas"]')).toBeNull();
+  });
 });

@@ -11,11 +11,15 @@ function formatNumber(v) {
   return formatDisplayNumber(v, { exponentialAbove: 100000 });
 }
 
-export default function ResultsMetricCards({ result, model }) {
+export default function ResultsMetricCards({ result, model, hiddenKeys }) {
   const { C: d } = useTheme();
   if (!result?.timeSeries || Object.keys(result.timeSeries).length === 0) return null;
 
-  const seriesList = expandSeries(result, model);
+  // Respect the same Output Variables setting (RunSettingsPanel.jsx) every
+  // other results view already filters by — this used to show a card for
+  // literally every recorded variable regardless of what the user actually
+  // asked to see.
+  const seriesList = expandSeries(result, model).filter(s => !hiddenKeys?.has(s.key));
 
   const metrics = seriesList.map(s => {
     const rawSeries = result.timeSeries[s.id];

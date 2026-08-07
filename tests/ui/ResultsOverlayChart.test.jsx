@@ -53,6 +53,19 @@ describe('ResultsOverlayChart', () => {
     expect(screen.getByText('Show absolute values')).toBeTruthy();
   });
 
+  test('the "Start at zero" toggle is present and swaps its own label', () => {
+    render(<ResultsOverlayChart
+      model={model} seriesList={seriesList} combinedChartData={combinedChartData}
+      showBaseline={false} baselineSeries={baselineSeries}
+      hiddenKeys={new Set()} onToggleKey={vi.fn()} result={result}
+    />);
+    const button = screen.getByText('Start at zero');
+    fireEvent.click(button);
+    expect(screen.getByText('Fit to data')).toBeTruthy();
+    fireEvent.click(screen.getByText('Fit to data'));
+    expect(screen.getByText('Start at zero')).toBeTruthy();
+  });
+
   test('normalization handles a flat series without crashing', () => {
     const flatSeries = [{ key: 'flat', id: 'flat', label: 'Flat', unit: 'x' }];
     const data = [{ time: 0, flat: 5 }, { time: 1, flat: 5 }];

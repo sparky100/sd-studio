@@ -285,7 +285,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           )}
 
           <ResultsSection id="live-metrics" label="Metrics" badge={seriesList.length} defaultOpen={true}>
-            <ResultsMetricCards result={displayResult} model={model} />
+            <ResultsMetricCards result={displayResult} model={model} hiddenKeys={hiddenKeys} />
           </ResultsSection>
 
           <ResultsSection id="live-charts" label="Results" defaultOpen={true}>

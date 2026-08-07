@@ -44,6 +44,21 @@ describe('Flow/Replay (readOnly) diagram defaults', () => {
     expect(screen.getAllByText(/^Calculations$/i).length + screen.getAllByText(/^Constants$/i).length).toBeGreaterThan(0);
   });
 
+  // Regression: the Calculations/Constants section-header icon used to
+  // toggle that kind onto the canvas even in readOnly (VisualDesigner.jsx
+  // passed onToggleType unconditionally) -- clicking it in Run view could
+  // pull calc/constant nodes onto the canvas, undoing the tidy stock/flow-
+  // only layout. It must now be an inert label there, not a canvas toggle.
+  test('the Calculations section icon cannot pull auxiliary nodes onto the canvas', () => {
+    setMobile(false);
+    const { container } = render(<VisualDesigner model={model} readOnly />);
+    const icon = container.querySelector('[title="Calculations"]');
+    expect(icon).toBeTruthy(); // inert label, not "Show Calculations on canvas"
+    expect(container.querySelector('[title="Show Calculations on canvas"]')).toBeNull();
+    expect(() => fireEvent.click(icon)).not.toThrow();
+    expect(container.textContent).not.toMatch(/CALC/); // still no auxiliary node on canvas
+  });
+
   test('the flow fed by a hidden auxiliary shows a hidden-dependency badge', () => {
     setMobile(false);
     render(<VisualDesigner model={model} readOnly />);

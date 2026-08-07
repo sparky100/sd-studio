@@ -85,6 +85,16 @@ describe('ResultsFlowReplay — time-series chart section', () => {
     expect(screen.getByText('Normalize scales')).toBeTruthy();
   });
 
+  test('"Start at zero" toggle swaps its own label between the two states', () => {
+    setMobile(false);
+    render(<ResultsFlowReplay {...baseProps()} />);
+    const button = screen.getByText('Start at zero');
+    fireEvent.click(button);
+    expect(screen.getByText('Fit to data')).toBeTruthy();
+    fireEvent.click(screen.getByText('Fit to data'));
+    expect(screen.getByText('Start at zero')).toBeTruthy();
+  });
+
   test('renders without crashing when there is no result yet', () => {
     setMobile(false);
     expect(() => render(<ResultsFlowReplay {...baseProps({ displayResult: null, chartData: [] })} />)).not.toThrow();

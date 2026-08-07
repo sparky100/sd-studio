@@ -1162,7 +1162,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             filterIds narrows it to just the focused node's hidden inputs
             while a focus is active (see focusedHiddenDepIds above). */}
         <VariableExplorer
-          model={model} visibleTypes={visibleTypes} onToggleType={toggleType}
+          model={model} visibleTypes={visibleTypes} onToggleType={readOnly ? null : toggleType}
           onSelect={readOnly ? null : (id, kind) => select(id, kind)}
           onAdd={readOnly ? null : addNode}
           scrubValues={scrubValues}

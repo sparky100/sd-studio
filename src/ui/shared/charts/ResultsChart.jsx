@@ -11,6 +11,25 @@ function stripBaselinePrefix(dataKey) {
   return typeof dataKey === 'string' && dataKey.startsWith('baseline_') ? dataKey.slice(9) : dataKey;
 }
 
+// Default y-axis domain when a caller doesn't pass yDomain — 10% padding on
+// each side of the actual rendered data (Recharts calls this with the real
+// dataMin/dataMax it already computed across every Line/Area/band, so band
+// edges are included for free) so a narrow-range series isn't force-zeroed
+// (Recharts' own domain default is [0, 'auto']) or drawn touching the plot's
+// top/bottom edge. A degenerate all-equal series (span === 0, e.g. a flat
+// constant line) falls back to a small fixed pad instead of a zero-height
+// domain. Recharts' domain-function signature is ([dataMin, dataMax],
+// allowDataOverflow) => [min, max] — a single destructured-tuple arg, not
+// two positional numbers (see node_modules/recharts/types/util/types.d.ts).
+export function paddedAutoDomain([dataMin, dataMax]) {
+  if (typeof dataMin !== 'number' || typeof dataMax !== 'number' || !Number.isFinite(dataMin) || !Number.isFinite(dataMax)) {
+    return [0, 'auto'];
+  }
+  const span = dataMax - dataMin;
+  const pad = span > 0 ? span * 0.1 : (Math.abs(dataMax) * 0.1 || 1);
+  return [dataMin - pad, dataMax + pad];
+}
+
 // Shared line-chart primitive for every results view (Overlay, Per-variable
 // grid, Scenario/Sensitivity comparisons, Run history).
 // Deliberately model-unaware — callers resolve `series`/`data` themselves
@@ -59,6 +78,12 @@ export default function ResultsChart({
   // units as xDomain/data's x-field). Omit for no marker — every existing
   // caller today.
   cursorX,
+  // y-axis domain override — [min, max], each element a number or a
+  // Recharts domain keyword ('auto', 'dataMin', 'dataMax'). Left undefined
+  // (the default) uses paddedAutoDomain above instead of Recharts' own
+  // zero-forcing default. Callers with a "Start at zero" toggle pass
+  // `[0, 'auto']` when it's on.
+  yDomain,
 }) {
   const { C: d, resolvedThemeId } = useTheme();
   const containerRef = useRef(null);
@@ -129,6 +154,7 @@ export default function ResultsChart({
               <YAxis
                 stroke={d.textMuted} tick={{ fontSize: tickFontSize, fill: d.textMuted }}
                 width={mode === 'small-multiple' ? 40 : undefined} tickFormatter={formatAxisTick}
+                domain={yDomain ?? paddedAutoDomain}
               />
               {showTooltip && (
                 <Tooltip
