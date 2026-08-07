@@ -150,7 +150,7 @@ export default function OverviewTab({ model, onChange }) {
           )}
           {!readOnly && (
             <div style={{ marginTop: t.space.xs, fontSize: t.fontSize.xs, color: d.textMuted }}>
-              Markdown is supported: # headers, **bold**, *italic*, `code`, lists.
+              Markdown is supported: # headers, **bold**, *italic*, `code`, lists, tables.
             </div>
           )}
         </div>
