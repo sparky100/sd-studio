@@ -174,6 +174,16 @@ describe('Integrator — non-finite guard', () => {
     }, { stopTime: 1, dt: 0.5, integrationMethod: 'euler', outputVariables: ['s1'] });
     expect(() => m.run()).toThrow(/'sqrt_flow' evaluated to NaN at TIME=0/);
   });
+
+  test("a stock's own initial equation evaluating to NaN is caught before the run starts, not silently seeded as NaN", () => {
+    const m = buildModel({
+      stocks: [{ id: 's1', name: 'S', units: '', initialEquation: 'SQRT(-4)', nonNegative: false }],
+      flows: [{ id: 'f1', name: 'inflow', units: '', equation: '1', sourceStockId: null, destStockId: 's1', biflow: false }],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [], goals: [],
+      experimentDefaults: { stopTime: 1, dt: 0.5, integrationMethod: 'euler', warmupPeriod: 0, seed: 42, stochasticTerms: false, outputVariables: ['s1'] },
+    }, { stopTime: 1, dt: 0.5, integrationMethod: 'euler', outputVariables: ['s1'] });
+    expect(() => m.run()).toThrow(/Stock 'S' initial equation evaluated to NaN/);
+  });
 });
 
 describe('Integrator — regression: "Predator-Prey with Delayed Feedback" model', () => {

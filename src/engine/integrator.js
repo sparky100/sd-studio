@@ -342,14 +342,27 @@ export function runModel(model, config) {
       const sSubs = getSubscripts(s);
       if (sSubs.length === 0) {
         const v = evaluateEquation(stockASTs[s.id].initial.default, initialScope, null);
-        stockValues[s.id] = typeof v === 'number' ? v : 0;
+        const value = typeof v === 'number' ? v : 0;
+        // typeof NaN is also 'number', so the check above can't catch a
+        // NaN initial value on its own — same non-finite guard as
+        // evaluateAuxsAndFlows, applied here too so a broken initial
+        // equation fails loudly at the start of the run instead of
+        // quietly seeding every downstream calculation with NaN.
+        if (!Number.isFinite(value)) {
+          throw new Error(`Stock '${s.name}' initial equation evaluated to ${value} — check for a division that can hit zero or a negative input to SQRT/LN.`);
+        }
+        stockValues[s.id] = value;
       } else {
         const out = {};
         for (const element of elementsOf(sSubs)) {
           const elementScope = buildElementScope(initialScope, initialArrays, sSubs, element);
           const ast = astForElement(stockASTs[s.id].initial, element);
           const v = evaluateEquation(ast, elementScope, null);
-          out[element] = typeof v === 'number' ? v : 0;
+          const value = typeof v === 'number' ? v : 0;
+          if (!Number.isFinite(value)) {
+            throw new Error(`Stock '${s.name}[${element}]' initial equation evaluated to ${value} — check for a division that can hit zero or a negative input to SQRT/LN.`);
+          }
+          out[element] = value;
         }
         stockValues[s.id] = out;
       }
