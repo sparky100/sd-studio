@@ -14,7 +14,18 @@ function summariseResults(results) {
     const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
     parts.push(`${id}: min=${min.toFixed(2)}, max=${max.toFixed(2)}, mean=${mean.toFixed(2)}, final=${final.toFixed(2)}`);
   }
-  return parts.join('; ');
+  let summary = parts.join('; ');
+  // result.warnings (e.g. "Stock 'X' clamped at zero (nonNegative)") is
+  // computed by the engine for every run but was previously dropped before
+  // ever reaching a prompt — every insight/narrative/recommendation call
+  // described a floor-clamped plateau as if it were unremarkable dynamics,
+  // with no signal that a boundary condition kicked in. Surfaced explicitly
+  // here, with an instruction, so the LLM treats it as a caveat rather than
+  // silently ignoring or smoothing over it.
+  if (results.warnings?.length) {
+    summary += `\nWarnings from this run — mention these explicitly if they affect your interpretation (e.g. a value plateauing at a clamp floor is not necessarily a stable equilibrium): ${results.warnings.join('; ')}`;
+  }
+  return summary;
 }
 
 export function modelSummary(model) {
