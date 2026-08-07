@@ -25,7 +25,7 @@ import AlignmentGuidesOverlay from './panels/AlignmentGuidesOverlay.jsx';
 import { computeAlignmentGuides } from './alignmentGuides.js';
 import { detectLoops } from '../../engine/loops.js';
 import { detectArchetypeHints } from '../../engine/archetypes.js';
-import { computeAutoLayout } from './autoLayout.js';
+import { computeAutoLayout, relayoutKinds } from './autoLayout.js';
 import { renameVariableEverywhere, planVariableDelete } from '../../engine/variableUsage.js';
 import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable, buildInstancesByVariableId, resolveNearestInstancePair } from './ghosts.js';
 import { VARIABLE_LIST_KEY, createVariable } from '../shared/variableFactory.js';
@@ -53,11 +53,11 @@ export const ALL_VISIBLE_TYPES = ['stock', 'flow', 'auxiliary', 'constant', 'tab
 // what strokeWidth the edge it terminates ends up with -- SVG's own default
 // ('strokeWidth') scales the marker proportionally to the referencing
 // edge's stroke width, which used to balloon into a huge arrowhead back
-// when pipe stroke width varied with flow rate (see computeFlowAnimation).
-// 22x22 (was 16x16) -- at 16px it was hard to tell whether a causal link's
-// thin (1.5px), floating-endpoint curve actually reached a node's
-// connection point versus just passing near it; sized up for both edge
-// kinds since pipes share this same marker.
+// when pipe stroke width varied with flow rate (a since-removed animated-
+// flow-rate feature). 22x22 (was 16x16) -- at 16px it was hard to tell
+// whether a causal link's thin (1.5px), floating-endpoint curve actually
+// reached a node's connection point versus just passing near it; sized up
+// for both edge kinds since pipes share this same marker.
 export const PIPE_DEFAULT_MARKER_END = { type: MarkerType.ArrowClosed, color: PIPE_STROKE_COLOR, width: 22, height: 22, markerUnits: 'userSpaceOnUse' };
 
 function autoPosition(kind, index) {
@@ -137,6 +137,20 @@ export function buildGraphFromModel(model) {
   return { nodes, edges };
 }
 
+// Read-only Flow/Replay always shows just stocks+flows (see visibleTypes'
+// default below), but their stored graph.nodes positions may have been
+// computed as part of a much bigger auto-layout that also included
+// auxiliaries/constants — with those hidden, the stock/flow subset alone
+// can read as scattered, with gaps where the now-invisible nodes used to
+// justify the spacing (reported bug). relayoutKinds recomputes a layout
+// scoped to just stocks+flows, purely for this view's rendering — it never
+// writes into model.graph.nodes, so the Design canvas's own saved
+// positions (and non-readOnly rendering here) are untouched.
+function buildGraphForRender(model, readOnly) {
+  const built = buildGraphFromModel(model);
+  return readOnly ? relayoutKinds(built, ['stock', 'flow']) : built;
+}
+
 // Scrubbed value per node id at a given recorded time-step index — powers
 // the value badge on Stock/Flow/Auxiliary nodes in the "Replay" tab.
 // Subscripted (array) outputs are skipped (a per-element value can't be
@@ -170,20 +184,6 @@ export function computeScrubHistory(simulationResult, scrubIndex, windowSize = 4
     if (slice.length >= 2) history[id] = slice;
   }
   return history;
-}
-
-// Maps a flow's current scrub-rate reading + its run-wide range to the pipe
-// edge's animated-dot parameters (PipeFlowEdge.jsx). Pure, mirrors the old
-// normalized-width calculation's exact clamp/maxAbs-fallback behavior, just
-// producing {normalized, reverse} instead of a stroke-width number. Returns
-// null when there's no live scrub value for this flow -- PipeFlowEdge then
-// renders a plain static pipe (Design view, which has no simulationResult,
-// always takes this path).
-export function computeFlowAnimation(rawValue, range) {
-  if (typeof rawValue !== 'number') return null;
-  const maxAbs = range ? Math.max(Math.abs(range.min || 0), Math.abs(range.max || 0)) : 1;
-  const normalized = Math.min(1, Math.abs(rawValue) / (maxAbs || 1));
-  return { normalized, reverse: rawValue < 0 };
 }
 
 // Node ids to dim when a sector filter is active — every variable that is
@@ -330,7 +330,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const items = paletteItems(d);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const isTablet = useMediaQuery(`(max-width: ${t.breakpoints.tablet}px)`);
-  const initial = useMemo(() => buildGraphFromModel(model), []); // eslint-disable-line
+  const initial = useMemo(() => buildGraphForRender(model, readOnly), []); // eslint-disable-line
   const [nodes, setNodes, onNodesChange] = useNodesState(initial.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
   const [selectedId,   setSelectedId]   = useState(null);
@@ -554,7 +554,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // the canvas instead of only in model.graph.nodes.
   const sk = structureKey(model);
   useEffect(() => {
-    const { nodes: n, edges: e } = buildGraphFromModel(model);
+    const { nodes: n, edges: e } = buildGraphForRender(model, readOnly);
     setNodes(n); setEdges(e);
   }, [sk, historyRestoreToken]); // eslint-disable-line
 
@@ -1099,15 +1099,6 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       ? { ...e, data: { ...e.data, onTogglePolarity: togglePolarity, onOpenEditor: readOnly ? null : openEdgeEditor } }
       : e);
 
-  // Attaches each pipe edge's animated-dot parameters (PipeFlowEdge reads
-  // data.flowAnimation itself) based on the current scrub flow rate.
-  // Applied in-edges so React Flow receives updated data each render via
-  // the edges prop, same pattern the old style-based version used.
-  const styledEdges = edgesWithH.map(e => {
-    if (e.type === 'causalLink') return e;
-    const flow = (model.flows || []).find(f => f.id === e.source || f.id === e.target);
-    return { ...e, data: { ...e.data, flowAnimation: flow ? computeFlowAnimation(scrubValues[flow.id], globalRange[flow.id]) : null } };
-  });
   const causalLinkCount = edges.filter(e => e.type === 'causalLink').length;
   const styledNodes = nodes
     .filter(n => focusNodeId || visibleNodeIds.has(n.id))
@@ -1315,7 +1306,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         </div>
 
         <ReactFlow
-          nodes={styledNodes} edges={styledEdges}
+          nodes={styledNodes} edges={edgesWithH}
           nodeTypes={NODE_TYPES} edgeTypes={EDGE_TYPES}
           onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect}
           onNodeClick={onNodeClick} onPaneClick={onPaneClick} onNodeDrag={onNodeDrag} onNodeDragStop={onNodeDragStop} onNodesDelete={onNodesDelete}

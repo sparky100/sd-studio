@@ -295,6 +295,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
               scrubIndex={scrubIndex} onScrubIndexChange={setScrubIndex}
               playing={playing} onPlayingChange={setPlaying}
               showSparklines={showSparklines} onShowSparklinesChange={setShowSparklines}
+              seriesList={seriesList} chartData={chartData} hiddenKeys={hiddenKeys} onToggleKey={toggleSeriesKey}
             />
           ) : !hasData ? (
             <div style={{ height: 320, display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px dashed ${d.border}`, borderRadius: t.radius.md, color: d.textMuted, fontSize: t.fontSize.sm }}>

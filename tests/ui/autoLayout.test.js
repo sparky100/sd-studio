@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'vitest';
-import { computeAutoLayout, backfillGraphPositions } from '../../src/ui/visual-designer/autoLayout.js';
+import { computeAutoLayout, backfillGraphPositions, relayoutKinds } from '../../src/ui/visual-designer/autoLayout.js';
+import { toGhostNodeId } from '../../src/ui/visual-designer/ghosts.js';
 
 describe('computeAutoLayout', () => {
   test('returns a position for every node', () => {
@@ -188,5 +189,68 @@ describe('backfillGraphPositions', () => {
     const model = { stocks: [], flows: [], auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [], graph: { nodes: {} } };
     expect(() => backfillGraphPositions(model)).not.toThrow();
     expect(backfillGraphPositions(model)).toBe(model);
+  });
+});
+
+describe('relayoutKinds', () => {
+  // Regression guard for the reported bug: a stock/flow subset left at
+  // whatever scattered position a full-type (stock+flow+aux+constant)
+  // layout gave it must get a fresh position once relayoutKinds runs,
+  // not fall back to the stale one it was passed.
+  test('recomputes positions for the targeted kinds, not whatever was passed in', () => {
+    const nodes = [
+      { id: 's1', type: 'stock', position: { x: 999, y: 999 } },
+      { id: 'f1', type: 'flow', position: { x: 999, y: 999 } },
+    ];
+    const edges = [{ id: 'e1', source: 's1', target: 'f1', type: 'pipeFlow' }];
+    const { nodes: result } = relayoutKinds({ nodes, edges }, ['stock', 'flow']);
+    const s1 = result.find(n => n.id === 's1');
+    const f1 = result.find(n => n.id === 'f1');
+    expect(s1.position).not.toEqual({ x: 999, y: 999 });
+    expect(f1.position).not.toEqual({ x: 999, y: 999 });
+  });
+
+  test('leaves non-targeted-kind nodes completely untouched (same position, same object)', () => {
+    const nodes = [
+      { id: 's1', type: 'stock', position: { x: 999, y: 999 } },
+      { id: 'f1', type: 'flow', position: { x: 999, y: 999 } },
+      { id: 'a1', type: 'auxiliary', position: { x: 5, y: 5 } },
+    ];
+    const edges = [{ id: 'e1', source: 's1', target: 'f1', type: 'pipeFlow' }];
+    const { nodes: result, edges: resultEdges } = relayoutKinds({ nodes, edges }, ['stock', 'flow']);
+    const a1 = result.find(n => n.id === 'a1');
+    expect(a1).toBe(nodes[2]); // same object reference -- untouched
+    expect(a1.position).toEqual({ x: 5, y: 5 });
+    expect(resultEdges).toBe(edges); // edges are never modified
+  });
+
+  test('excludes ghost nodes from the layout input', () => {
+    const nodes = [
+      { id: 's1', type: 'stock', position: { x: 0, y: 0 } },
+      { id: 'f1', type: 'flow', position: { x: 0, y: 0 } },
+      { id: toGhostNodeId('g1'), type: 'auxiliary', position: { x: 50, y: 50 } },
+    ];
+    const edges = [{ id: 'e1', source: 's1', target: 'f1', type: 'pipeFlow' }];
+    expect(() => relayoutKinds({ nodes, edges }, ['stock', 'flow', 'auxiliary'])).not.toThrow();
+    const { nodes: result } = relayoutKinds({ nodes, edges }, ['stock', 'flow', 'auxiliary']);
+    const ghost = result.find(n => n.id === toGhostNodeId('g1'));
+    expect(ghost.position).toEqual({ x: 50, y: 50 }); // untouched -- excluded from layout input
+  });
+
+  test('is deterministic for the same input', () => {
+    const nodes = [
+      { id: 's1', type: 'stock', position: { x: 999, y: 999 } },
+      { id: 'f1', type: 'flow', position: { x: 999, y: 999 } },
+    ];
+    const edges = [{ id: 'e1', source: 's1', target: 'f1', type: 'pipeFlow' }];
+    expect(relayoutKinds({ nodes, edges }, ['stock', 'flow'])).toEqual(relayoutKinds({ nodes, edges }, ['stock', 'flow']));
+  });
+
+  test('no nodes matching the given kinds is a no-op, same nodes/edges references returned', () => {
+    const nodes = [{ id: 's1', type: 'stock', position: { x: 1, y: 1 } }];
+    const edges = [];
+    const result = relayoutKinds({ nodes, edges }, ['tableFunction']);
+    expect(result.nodes).toBe(nodes);
+    expect(result.edges).toBe(edges);
   });
 });

@@ -1,8 +1,6 @@
 import { BaseEdge, useInternalNode } from '@xyflow/react';
 import { NODE_SHAPES, DEFAULT_SHAPE } from '../nodeShapes.js';
 import { getFloatingEdgeParamsWithBow, getFloatingCurvedPath } from '../edgeGeometry.js';
-import { PIPE_STROKE_COLOR } from './pipeStyle.js';
-import './PipeFlowEdge.css';
 
 // A pipe's bow needs to be visibly gentler than a causal link's (see
 // getFloatingCurvedPath's default range) — a pipe is the stock/flow
@@ -12,19 +10,6 @@ import './PipeFlowEdge.css';
 // perfectly straight line) to keep the same soft-curve aesthetic the rest
 // of the canvas (causal links) already uses.
 const PIPE_BOW_RANGE = { min: 10, max: 28 };
-
-// Dash pattern for the animated-dot overlay: a 1px dash with round linecaps
-// renders as a circular dot (diameter = strokeWidth). The "10" in these
-// numbers must match PipeFlowEdge.css's @keyframes stroke-dashoffset, or
-// the loop visibly jumps at the seam.
-const DOT_DASH = '1 9';
-// Rate -> dot travel speed. Near-max flow rate (normalized 1) is fastest;
-// just above the stopped threshold is slowest but still visibly moving.
-const MIN_DURATION_MS = 260;
-const MAX_DURATION_MS = 2200;
-// Below this, treat the flow as stopped: hide the dots entirely rather than
-// crawl-animate a negligible rate.
-const STOPPED_THRESHOLD = 0.03;
 
 function toNode(internalNode) {
   const def = NODE_SHAPES[internalNode.type] || DEFAULT_SHAPE;
@@ -53,7 +38,7 @@ function toNode(internalNode) {
 // toward the actual target: a visibly wrong, exaggerated swoop. Floating
 // border points handle any angle directly, with no snapping threshold to
 // get wrong.
-export default function PipeFlowEdge({ id, source, target, style, markerEnd, data }) {
+export default function PipeFlowEdge({ id, source, target, style, markerEnd }) {
   const sourceNode = useInternalNode(source);
   const targetNode = useInternalNode(target);
 
@@ -73,25 +58,6 @@ export default function PipeFlowEdge({ id, source, target, style, markerEnd, dat
   // opposes it.
   const { sourceX, sourceY, targetX, targetY } = getFloatingEdgeParamsWithBow(sN, tN, 0, PIPE_BOW_RANGE);
   const { path } = getFloatingCurvedPath(sourceX, sourceY, targetX, targetY, 0, PIPE_BOW_RANGE);
-  const anim = data?.flowAnimation;
-  const stopped = !anim || anim.normalized < STOPPED_THRESHOLD;
-  const durationMs = anim ? MAX_DURATION_MS - anim.normalized * (MAX_DURATION_MS - MIN_DURATION_MS) : MAX_DURATION_MS;
 
-  return (
-    <>
-      <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} />
-      {!stopped && (
-        <path
-          d={path} fill="none" strokeLinecap="round" pointerEvents="none"
-          className={`sd-pipe-flow-dots${anim.reverse ? ' sd-pipe-flow-reverse' : ''}`}
-          style={{
-            stroke: style?.stroke || PIPE_STROKE_COLOR,
-            strokeWidth: 4,
-            strokeDasharray: DOT_DASH,
-            animationDuration: `${durationMs}ms`,
-          }}
-        />
-      )}
-    </>
-  );
+  return <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} />;
 }
