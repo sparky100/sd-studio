@@ -46,7 +46,7 @@ vi.mock('../../src/ui/execute/GoalsPanel.jsx', () => ({ default: () => null, eva
 vi.mock('../../src/ui/execute/LiveParameterSliders.jsx', () => ({ default: () => <div>LIVE_SLIDERS</div> }));
 vi.mock('../../src/ui/execute/ResultsOverlayChart.jsx', () => ({ default: () => null }));
 vi.mock('../../src/ui/execute/ResultsPerVariableGrid.jsx', () => ({ default: () => null }));
-vi.mock('../../src/ui/execute/ResultsFlowReplay.jsx', () => ({ default: () => null }));
+vi.mock('../../src/ui/execute/ResultsFlowReplay.jsx', () => ({ default: () => <div>FLOW_REPLAY</div> }));
 vi.mock('../../src/ui/execute/ResultsMetricCards.jsx', () => ({ default: () => <div>METRIC_CARDS</div> }));
 vi.mock('../../src/ui/execute/ResultsTable.jsx', () => ({ default: () => null }));
 vi.mock('../../src/ui/execute/ResultsSection.jsx', () => ({ default: ({ label, children }) => <div>{label}{children}</div> }));
@@ -67,28 +67,37 @@ describe('ExecutePanel — root height/scroll (Flow-canvas fill fix)', () => {
   // ExecutePanel's own root div (not mocked here, unlike its children) is
   // the scroll owner for the 'run' tab now -- height:'100%' resolves
   // against ExecuteShell.jsx's bounded wrapper, and overflowY switches
-  // per-view (and, within Flow view, per-breakpoint -- see the root
-  // style's own comment: clipping only pays for itself in the side-by-side
-  // desktop layout, so mobile/tablet Flow view stays scrollable). `view`
-  // defaults to 'Overlay' (ExecutePanel.jsx's own initial state) and
-  // RunControls is mocked to a trivial stub with no view switcher here, so
-  // only the default (non-Flow) branch is covered here -- the Flow branch
-  // (including its isTablet override) is covered by
-  // ResultsSummaryPanel.test.jsx's equivalent tests (a full, unmocked
-  // render where clicking "Flow" is just clicking a real button) plus a
-  // manual/`run`-skill check, since unmocking RunControls just to flip
-  // `view` would make this test fragile against an unrelated component's
-  // internals.
-  test('root always has height:100%, and overflowY:auto in the default (non-Flow) view', () => {
+  // per-view (and, within Flow view, per-breakpoint -- clipping only pays
+  // for itself in the side-by-side desktop layout, so mobile/tablet Flow
+  // view stays scrollable instead — see the root style's own comment).
+  // `view` now defaults to 'Flow' (ExecutePanel.jsx's own initial state),
+  // which conveniently means both branches are directly testable here
+  // without needing RunControls' (mocked, view-switcher-less) stub to
+  // flip `view` at all.
+  test('root has height:100% and overflowY:hidden in the default (Flow) view on desktop', () => {
     const { container } = render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} />);
     const root = container.firstChild;
     expect(root.style.height).toBe('100%');
-    expect(root.style.overflowY).toBe('auto');
+    expect(root.style.overflowY).toBe('hidden');
+  });
+
+  test('overflowY stays auto in the default (Flow) view once the tablet breakpoint is hit', () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = query => ({
+      matches: true, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
+    });
+    try {
+      const { container } = render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} />);
+      const root = container.firstChild;
+      expect(root.style.overflowY).toBe('auto');
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
   });
 });
 
 describe('ExecutePanel — zen mode hides RunControls, LiveParameterSliders, and Metrics', () => {
-  test('all three disappear when zenMode is true, but the Results section itself stays', async () => {
+  test('all three disappear when zenMode is true, but the Flow canvas itself stays', async () => {
     const { rerender } = render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} zenMode={false} onZenModeChange={() => {}} />);
     expect(screen.getByText('NO_BASELINE')).toBeTruthy();
     expect(screen.getByText('LIVE_SLIDERS')).toBeTruthy();
@@ -101,8 +110,10 @@ describe('ExecutePanel — zen mode hides RunControls, LiveParameterSliders, and
     expect(screen.queryByText('LIVE_SLIDERS')).toBeNull();
     expect(screen.queryByText('METRIC_CARDS')).toBeNull();
     expect(screen.queryByText('Metrics')).toBeNull();
-    // Zen mode hides chrome, not the results view itself.
-    expect(screen.getByText('Results')).toBeTruthy();
+    // Zen mode hides chrome, not the results view itself -- default view is
+    // Flow, so that's ResultsFlowReplay (mocked), not a "Results" section
+    // label (Flow renders as a direct child, no ResultsSection wrapper).
+    expect(screen.getByText('FLOW_REPLAY')).toBeTruthy();
   });
 });
 

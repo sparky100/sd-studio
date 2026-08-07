@@ -65,20 +65,24 @@ describe('ResultsSummaryPanel', () => {
   // Regression: the Overlay view used to be a bespoke ResultsChartCard +
   // raw ResultsChart combo that never got the "Start at zero"/"Normalize
   // scales" toggles the Run tab's equivalent (ResultsOverlayChart) has —
-  // now reuses that same shared component.
+  // now reuses that same shared component. Explicitly switches to Overlay
+  // first -- Flow view (the default now) happens to have its own toggle
+  // buttons with the exact same labels, which would let this test pass
+  // for the wrong reason otherwise.
   test('Overlay view has the same Start-at-zero/Normalize-scales toggles as the Run tab', () => {
     render(<ResultsSummaryPanel model={modelSnapshot} run={run} />);
+    fireEvent.click(screen.getByText('Overlay'));
     expect(screen.getByText('Start at zero')).toBeTruthy();
     expect(screen.getByText('Normalize scales')).toBeTruthy();
   });
 
-  test('root height/overflowY: auto by default, hidden when Flow view is active', () => {
+  test('root height/overflowY: hidden by default (Flow view), auto once switched to a non-Flow view', () => {
     const { container } = render(<ResultsSummaryPanel model={modelSnapshot} run={run} />);
     const root = container.firstChild;
     expect(root.style.height).toBe('100%');
-    expect(root.style.overflowY).toBe('auto');
-    fireEvent.click(screen.getByText('Flow'));
     expect(root.style.overflowY).toBe('hidden');
+    fireEvent.click(screen.getByText('Overlay'));
+    expect(root.style.overflowY).toBe('auto');
   });
 
   // Regression: clipping (rather than scrolling) in Flow view only pays
@@ -95,8 +99,8 @@ describe('ResultsSummaryPanel', () => {
       matches: true, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
     });
     try {
+      // Flow is already the default view -- no click needed to get there.
       const { container } = render(<ResultsSummaryPanel model={modelSnapshot} run={run} />);
-      fireEvent.click(screen.getByText('Flow'));
       const root = container.firstChild;
       expect(root.style.overflowY).toBe('auto');
     } finally {
@@ -104,20 +108,38 @@ describe('ResultsSummaryPanel', () => {
     }
   });
 
-  test('Flow view has no "Results" collapsible header, and hides Model changes', () => {
+  test('Flow view (the default) has no "Results" collapsible header, and hides Model changes', () => {
     render(<ResultsSummaryPanel model={modelSnapshot} run={run} />);
-    expect(screen.getByText('Model changes')).toBeTruthy();
-    fireEvent.click(screen.getByText('Flow'));
+    // Flow is already the default view.
     expect(screen.queryByText('Results')).toBeNull();
     expect(screen.queryByText('Model changes')).toBeNull();
     // View tabs remain reachable (not nested inside the now-absent section).
     expect(screen.getByText('Overlay')).toBeTruthy();
     fireEvent.click(screen.getByText('Overlay'));
     expect(screen.getByText('Model changes')).toBeTruthy();
+    fireEvent.click(screen.getByText('Flow'));
+    expect(screen.queryByText('Model changes')).toBeNull();
+  });
+
+  // A run with no model_snapshot (older runs saved before snapshots
+  // existed) can't offer Flow at all -- falls back to Overlay instead of
+  // defaulting to a view with nothing to draw.
+  test('falls back to Overlay by default when the run has no model_snapshot', () => {
+    const runWithoutSnapshot = { ...run, model_snapshot: null };
+    const { container } = render(<ResultsSummaryPanel model={modelSnapshot} run={runWithoutSnapshot} />);
+    expect(screen.queryByText('Flow')).toBeNull(); // not even offered
+    // Overlay (a non-Flow view) is showing: the collapsible "Results"
+    // section wrapper is present, and the root isn't clipped the way Flow
+    // view's root would be.
+    expect(screen.getByText('Results')).toBeTruthy();
+    expect(container.firstChild.style.overflowY).toBe('auto');
   });
 
   test('zen mode hides Run details, Metrics, Goals and Model changes, but keeps the view tabs', () => {
     const { rerender } = render(<ResultsSummaryPanel model={modelSnapshot} run={run} zenMode={false} onZenModeChange={() => {}} />);
+    // Switch off the Flow default so Model changes (view-gated) has
+    // something to assert on before zen mode hides it.
+    fireEvent.click(screen.getByText('Overlay'));
     expect(screen.getByText('Run details')).toBeTruthy();
     expect(screen.getByText('Goals')).toBeTruthy();
     expect(screen.getByText('Model changes')).toBeTruthy();

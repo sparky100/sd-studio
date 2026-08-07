@@ -26,7 +26,11 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
   // root style's overflowY comment below for why this gates the
   // hidden-overflow trick.
   const isTablet = useMediaQuery(`(max-width: ${t.breakpoints.tablet}px)`);
-  const [view, setView] = useState('Overlay');
+  // Flow (the diagram) is the default landing view, matching the Run tab --
+  // but only when this run actually has a model_snapshot to draw (older
+  // runs saved before snapshots existed don't, and Flow isn't even offered
+  // as an option then -- see the view-switcher's fallback list below).
+  const [view, setView] = useState(() => (run?.model_snapshot ? 'Flow' : 'Overlay'));
   const [hiddenKeys, setHiddenKeys] = useState(new Set());
   const [showSeriesPanel, setShowSeriesPanel] = useState(false);
   const [showModelDiff, setShowModelDiff] = useState(false);
@@ -52,7 +56,7 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
   const seriesForChart = useMemo(() => outputIds.map(id => ({ key: id, id, label: getName(id), unit: getUnit(id) })), [outputIds, allVars]);
 
   useEffect(() => {
-    setView('Overlay');
+    setView(run?.model_snapshot ? 'Flow' : 'Overlay');
     setScrubIndex(0);
     setPlaying(false);
     setShowSeriesPanel(false);
