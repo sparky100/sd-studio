@@ -33,6 +33,7 @@ export default function ResultsFlowReplay({
   model, displayResult, scrubIndex, onScrubIndexChange, playing, onPlayingChange,
   showSparklines, onShowSparklinesChange,
   seriesList, chartData, hiddenKeys, onToggleKey,
+  zenMode, onZenModeChange,
 }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -165,6 +166,16 @@ export default function ResultsFlowReplay({
     window.removeEventListener('pointerup', onChartResizeEnd);
     window.removeEventListener('pointercancel', onChartResizeEnd);
   }, [onChartResizeMove, onChartResizeEnd]);
+
+  // Escape exits zen mode — only listens while it's actually active, and
+  // cleans up on toggle-off/unmount, mirroring VisualDesigner.jsx's own
+  // active-only listener pattern elsewhere in this feature.
+  useEffect(() => {
+    if (!zenMode) return;
+    function onKey(e) { if (e.key === 'Escape') onZenModeChange?.(false); }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [zenMode, onZenModeChange]);
   function onChartResizeKeyDown(e) {
     // Mirrors the drag direction: Left grows, Right shrinks.
     if (e.key === 'ArrowLeft') { e.preventDefault(); adjustChartWidth(20); }
@@ -186,11 +197,34 @@ export default function ResultsFlowReplay({
             flex-basis below, so the canvas just takes whatever's left; in
             column mode (isTablet) this is the only row-mode-agnostic value
             that still behaves exactly like the original flex:1 did. */}
-        <div style={{ flex: '1 1 0%', minWidth: 0, minHeight: 0 }}>
+        <div style={{ flex: '1 1 0%', minWidth: 0, minHeight: 0, position: 'relative' }}>
           <VisualDesigner
             model={model} readOnly simulationResult={displayResult} scrubIndex={scrubIndex} showSparklines={showSparklines}
             replayTimeBadge={timeBadge}
           />
+          {/* Zen mode toggle — bottom-right of the canvas is the one corner
+              not already claimed by VariableExplorer's collapse icon
+              (top-left) or the Causal Links/Loops panel (top-right), and
+              sitting just above TimeScrubber (a sibling outside this canvas
+              wrapper, so it can never overlap it). Gated on !isMobile:
+              mobile already falls back to a stacked layout and has no
+              physical Escape key, so a single small tap target is a worse
+              trade there than the space it'd reclaim. onZenModeChange is
+              optional so this component still works standalone (e.g. in
+              isolation tests) without it. */}
+          {!isMobile && onZenModeChange && (
+            <button
+              onClick={() => onZenModeChange(!zenMode)}
+              aria-pressed={zenMode}
+              title={zenMode ? 'Exit zen mode (Esc)' : 'Zen mode — hide all chrome'}
+              style={{
+                position: 'absolute', right: '12px', bottom: '12px', zIndex: 10,
+                width: '44px', height: '44px', background: d.surfaceAlt, border: `1px solid ${d.border}`,
+                borderRadius: t.radius.md, color: d.textMuted, fontSize: '18px', cursor: 'pointer',
+                boxShadow: t.shadow.sm,
+              }}
+            >{zenMode ? '✕' : '⛶'}</button>
+          )}
         </div>
 
         {/* Stacked fallback (<=1024px) — same shape as before this layout

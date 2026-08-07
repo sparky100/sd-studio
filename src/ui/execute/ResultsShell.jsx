@@ -25,7 +25,7 @@ function SubTab({ label, active, onClick, d }) {
   );
 }
 
-export default function ResultsShell({ modelId, model, userId }) {
+export default function ResultsShell({ modelId, model, userId, zenMode, onZenModeChange }) {
   const { C: d } = useTheme();
   const [tab, setTab] = useState('summary');
   const [runs, setRuns] = useState([]);
@@ -69,29 +69,37 @@ export default function ResultsShell({ modelId, model, userId }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, paddingLeft: t.space.lg, flexShrink: 0, flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex' }}>
-          {SUB_TABS.map(tb => (
-            <SubTab key={tb.key} label={tb.label} active={tab === tb.key} onClick={() => setTab(tb.key)} d={d} />
-          ))}
-        </div>
-        {tab === 'summary' && runs.length > 0 && (
-          <div style={{ paddingRight: t.space.lg, paddingTop: t.space.sm, paddingBottom: t.space.sm }}>
-            <select
-              value={selectedRunId || ''}
-              onChange={e => handleSelectRun(e.target.value)}
-              style={{ padding: '6px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, color: d.text, fontSize: t.fontSize.base, minWidth: '220px' }}
-            >
-              {runs.map(r => (
-                <option key={r.id} value={r.id}>{r.run_label || 'Untitled run'} · {new Date(r.run_at).toLocaleString()}</option>
-              ))}
-            </select>
+      {!zenMode && (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, paddingLeft: t.space.lg, flexShrink: 0, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex' }}>
+            {SUB_TABS.map(tb => (
+              <SubTab key={tb.key} label={tb.label} active={tab === tb.key} onClick={() => setTab(tb.key)} d={d} />
+            ))}
           </div>
-        )}
-      </div>
-      <div style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', minHeight: 0, background: d.bg }}>
+          {tab === 'summary' && runs.length > 0 && (
+            <div style={{ paddingRight: t.space.lg, paddingTop: t.space.sm, paddingBottom: t.space.sm }}>
+              <select
+                value={selectedRunId || ''}
+                onChange={e => handleSelectRun(e.target.value)}
+                style={{ padding: '6px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, color: d.text, fontSize: t.fontSize.base, minWidth: '220px' }}
+              >
+                {runs.map(r => (
+                  <option key={r.id} value={r.id}>{r.run_label || 'Untitled run'} · {new Date(r.run_at).toLocaleString()}</option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+      )}
+      {/* overflowY: 'summary' clips instead of scrolling here so
+          ResultsSummaryPanel's own root can be the scroll owner instead
+          (mirrors ExecuteShell.jsx's identical fix for the Run tab's Flow
+          view) -- its Flow view needs a real bounded, non-scrolling
+          ancestor for its canvas to fill via flex. 'history' (a run list)
+          keeps scrolling unconditionally, exactly as before. */}
+      <div style={{ flex: 1, overflowY: tab === 'summary' ? 'hidden' : 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', minHeight: 0, background: d.bg }}>
         {tab === 'summary' && (
-          <ResultsSummaryPanel model={model} run={selectedRun} />
+          <ResultsSummaryPanel model={model} run={selectedRun} zenMode={zenMode} onZenModeChange={onZenModeChange} />
         )}
         {tab === 'history' && (
           <HistoryPanel modelId={modelId} model={model} onSelectRun={handleSelectRun} />

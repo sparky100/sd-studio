@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeAll, beforeEach, afterEach } from 'vitest';
+import { describe, test, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import ResultsFlowReplay from '../../src/ui/execute/ResultsFlowReplay.jsx';
 
@@ -213,6 +213,65 @@ describe('ResultsFlowReplay — side-by-side layout (true desktop)', () => {
     setViewport({ isMobile: false, isTablet: true });
     render(<ResultsFlowReplay {...baseProps()} />);
     expect(screen.queryByLabelText('Collapse time series panel')).toBeNull();
+  });
+});
+
+describe('ResultsFlowReplay — zen mode toggle', () => {
+  test('button is absent when onZenModeChange is not passed (component used standalone)', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    render(<ResultsFlowReplay {...baseProps()} />);
+    expect(screen.queryByTitle('Zen mode — hide all chrome')).toBeNull();
+  });
+
+  test('button renders and calls onZenModeChange(true) when not in zen mode', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    const onZenModeChange = vi.fn();
+    render(<ResultsFlowReplay {...baseProps({ zenMode: false, onZenModeChange })} />);
+    const button = screen.getByTitle('Zen mode — hide all chrome');
+    fireEvent.click(button);
+    expect(onZenModeChange).toHaveBeenCalledWith(true);
+  });
+
+  test('glyph and title swap once zenMode is true, and clicking calls onZenModeChange(false)', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    const onZenModeChange = vi.fn();
+    render(<ResultsFlowReplay {...baseProps({ zenMode: true, onZenModeChange })} />);
+    const button = screen.getByTitle('Exit zen mode (Esc)');
+    expect(button.textContent).toBe('✕');
+    fireEvent.click(button);
+    expect(onZenModeChange).toHaveBeenCalledWith(false);
+  });
+
+  test('button is absent on mobile even when onZenModeChange is passed', () => {
+    setViewport({ isMobile: true, isTablet: true });
+    const onZenModeChange = vi.fn();
+    render(<ResultsFlowReplay {...baseProps({ zenMode: false, onZenModeChange })} />);
+    expect(screen.queryByTitle('Zen mode — hide all chrome')).toBeNull();
+  });
+
+  test('Escape calls onZenModeChange(false) while zenMode is true', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    const onZenModeChange = vi.fn();
+    render(<ResultsFlowReplay {...baseProps({ zenMode: true, onZenModeChange })} />);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onZenModeChange).toHaveBeenCalledWith(false);
+  });
+
+  test('Escape listener is not attached (no-op) while zenMode is false', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    const onZenModeChange = vi.fn();
+    render(<ResultsFlowReplay {...baseProps({ zenMode: false, onZenModeChange })} />);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onZenModeChange).not.toHaveBeenCalled();
+  });
+
+  test('listener is cleaned up after zenMode toggles back off (rerender)', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    const onZenModeChange = vi.fn();
+    const { rerender } = render(<ResultsFlowReplay {...baseProps({ zenMode: true, onZenModeChange })} />);
+    rerender(<ResultsFlowReplay {...baseProps({ zenMode: false, onZenModeChange })} />);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onZenModeChange).not.toHaveBeenCalled();
   });
 });
 

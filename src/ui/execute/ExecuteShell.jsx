@@ -20,7 +20,7 @@ function SubTab({ label, active, onClick, d }) {
     <button
       onClick={onClick}
       style={{
-        padding: '10px 16px', minHeight: '40px', boxSizing: 'border-box', border: 'none', background: 'none', cursor: 'pointer',
+        padding: '8px 16px', minHeight: '36px', boxSizing: 'border-box', border: 'none', background: 'none', cursor: 'pointer',
         fontSize: t.fontSize.sm, fontWeight: active ? t.fontWeight.semibold : t.fontWeight.normal,
         color: active ? d.accent : d.textMuted,
         borderBottom: active ? `2px solid ${d.accent}` : '2px solid transparent',
@@ -37,7 +37,7 @@ function SubTab({ label, active, onClick, d }) {
 // (scrubbing, sparklines) now renders directly on the Draw canvas instead of
 // a separate tab, so the result needs to be visible there too, not just in
 // this shell. See docs/decisions/ADR-010-canvas-replay.md.
-export default function ExecuteShell({ model, modelId, validationErrors, userId, onChange, simulationResult, onResult, onFocusVariable }) {
+export default function ExecuteShell({ model, modelId, validationErrors, userId, onChange, simulationResult, onResult, onFocusVariable, zenMode, onZenModeChange }) {
   const { C: d } = useTheme();
   const [tab, setTab] = useState('run');
   const [sensitivityResults, setSensitivityResults] = useState(null);
@@ -45,11 +45,13 @@ export default function ExecuteShell({ model, modelId, validationErrors, userId,
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      <div style={{ display: 'flex', background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, paddingLeft: t.space.lg, flexShrink: 0, overflowX: 'auto' }}>
-        {TABS.map(tb => (
-          <SubTab key={tb.key} label={tb.label} active={tab === tb.key} onClick={() => setTab(tb.key)} d={d} />
-        ))}
-      </div>
+      {!zenMode && (
+        <div style={{ display: 'flex', background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, paddingLeft: t.space.lg, flexShrink: 0, overflowX: 'auto' }}>
+          {TABS.map(tb => (
+            <SubTab key={tb.key} label={tb.label} active={tab === tb.key} onClick={() => setTab(tb.key)} d={d} />
+          ))}
+        </div>
+      )}
       {/* overflowY: 'run' clips instead of scrolling here so ExecutePanel's
           own root can be the scroll owner instead (see its `height:'100%'`
           + conditional `overflowY`) -- Flow view needs a real bounded,
@@ -58,7 +60,7 @@ export default function ExecuteShell({ model, modelId, validationErrors, userId,
           sub-tabs are untouched -- they still rely on this wrapper for
           their own scrolling, exactly as before. */}
       <div style={{ flex: 1, overflowY: tab === 'run' ? 'hidden' : 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', minHeight: 0, background: d.bg }}>
-        {tab === 'run' && <ExecutePanel model={model} validationErrors={validationErrors} userId={userId} onResult={onResult} simulationResult={simulationResult} onChange={onChange} onFocusVariable={onFocusVariable} />}
+        {tab === 'run' && <ExecutePanel model={model} validationErrors={validationErrors} userId={userId} onResult={onResult} simulationResult={simulationResult} onChange={onChange} onFocusVariable={onFocusVariable} zenMode={zenMode} onZenModeChange={onZenModeChange} />}
         {tab === 'sensitivity' && <SensitivityPanel model={model} onResults={setSensitivityResults} />}
         {tab === 'scenarios' && <ScenarioPanel model={model} modelId={modelId} userId={userId} onResults={setAllRunResults} />}
         {tab === 'fit' && <ModelFitPanel model={model} result={simulationResult} />}

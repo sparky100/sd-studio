@@ -43,13 +43,13 @@ vi.mock('../../src/ui/execute/RunControls.jsx', () => ({
 }));
 vi.mock('../../src/ui/execute/RunSettingsPanel.jsx', () => ({ default: () => null }));
 vi.mock('../../src/ui/execute/GoalsPanel.jsx', () => ({ default: () => null, evaluateGoals: () => [] }));
-vi.mock('../../src/ui/execute/LiveParameterSliders.jsx', () => ({ default: () => null }));
+vi.mock('../../src/ui/execute/LiveParameterSliders.jsx', () => ({ default: () => <div>LIVE_SLIDERS</div> }));
 vi.mock('../../src/ui/execute/ResultsOverlayChart.jsx', () => ({ default: () => null }));
 vi.mock('../../src/ui/execute/ResultsPerVariableGrid.jsx', () => ({ default: () => null }));
 vi.mock('../../src/ui/execute/ResultsFlowReplay.jsx', () => ({ default: () => null }));
-vi.mock('../../src/ui/execute/ResultsMetricCards.jsx', () => ({ default: () => null }));
+vi.mock('../../src/ui/execute/ResultsMetricCards.jsx', () => ({ default: () => <div>METRIC_CARDS</div> }));
 vi.mock('../../src/ui/execute/ResultsTable.jsx', () => ({ default: () => null }));
-vi.mock('../../src/ui/execute/ResultsSection.jsx', () => ({ default: ({ children }) => <div>{children}</div> }));
+vi.mock('../../src/ui/execute/ResultsSection.jsx', () => ({ default: ({ label, children }) => <div>{label}{children}</div> }));
 
 const { default: ExecutePanel } = await import('../../src/ui/execute/ExecutePanel.jsx');
 
@@ -79,6 +79,25 @@ describe('ExecutePanel — root height/scroll (Flow-canvas fill fix)', () => {
     const root = container.firstChild;
     expect(root.style.height).toBe('100%');
     expect(root.style.overflowY).toBe('auto');
+  });
+});
+
+describe('ExecutePanel — zen mode hides RunControls, LiveParameterSliders, and Metrics', () => {
+  test('all three disappear when zenMode is true, but the Results section itself stays', async () => {
+    const { rerender } = render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} zenMode={false} onZenModeChange={() => {}} />);
+    expect(screen.getByText('NO_BASELINE')).toBeTruthy();
+    expect(screen.getByText('LIVE_SLIDERS')).toBeTruthy();
+    act(() => { screen.getByText('Run').click(); });
+    await waitFor(() => expect(screen.getByText('METRIC_CARDS')).toBeTruthy());
+    expect(screen.getByText('Metrics')).toBeTruthy();
+
+    rerender(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} zenMode onZenModeChange={() => {}} />);
+    expect(screen.queryByText('NO_BASELINE')).toBeNull();
+    expect(screen.queryByText('LIVE_SLIDERS')).toBeNull();
+    expect(screen.queryByText('METRIC_CARDS')).toBeNull();
+    expect(screen.queryByText('Metrics')).toBeNull();
+    // Zen mode hides chrome, not the results view itself.
+    expect(screen.getByText('Results')).toBeTruthy();
   });
 });
 

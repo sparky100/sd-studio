@@ -33,7 +33,7 @@ const VIEW_OPTIONS = ['Overlay', 'Per variable', 'Table', 'Flow'];
 // data (displayResult, seriesList, chartData, goalsEval, …) that these pieces
 // need, since most of it depends on `result` from useSimulation() plus
 // `simulationResult` from the parent.
-export default function ExecutePanel({ model, validationErrors = [], userId, onResult, simulationResult, onChange, onFocusVariable }) {
+export default function ExecutePanel({ model, validationErrors = [], userId, onResult, simulationResult, onChange, onFocusVariable, zenMode, onZenModeChange }) {
   const { C: d } = useTheme();
   const { run, cancel, status, result, error } = useSimulation();
   const [resolvedSeed, setResolvedSeed] = useState(null);
@@ -227,18 +227,20 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     // itself. Non-Flow views (Overlay/Per variable/Table) keep scrolling
     // exactly as before, just from this box instead of ExecuteShell's --
     // Flow view gets no outer scroll at all, matching Design.
-    <div style={{ padding: t.space.lg, fontFamily: t.fontFamily, display: 'flex', flexDirection: 'column', minHeight: 0, boxSizing: 'border-box', height: '100%', overflowY: view === 'Flow' ? 'hidden' : 'auto' }}>
-      <RunControls
-        status={status} onRun={() => handleRun()} onCancel={cancel} validationErrors={validationErrors}
-        isMobile={isMobile}
-        showSettings={showSettings} onToggleSettings={() => setShowSettings(s => !s)}
-        showGoals={showGoals} onToggleGoals={() => setShowGoals(s => !s)}
-        canSaveRun={isSliderRun.current && status === 'complete' && !!displayResult} onSaveRun={saveSliderRun}
-        runSaved={runSaved}
-        resolvedSeed={resolvedSeed}
-        hasBaseline={!!baselineRef} showBaseline={showBaseline} onShowBaselineChange={setShowBaseline}
-        showViewToggle={showResults && hasData} view={view} onViewChange={setView} viewOptions={VIEW_OPTIONS}
-      />
+    <div style={{ padding: t.space.md, fontFamily: t.fontFamily, display: 'flex', flexDirection: 'column', minHeight: 0, boxSizing: 'border-box', height: '100%', overflowY: view === 'Flow' ? 'hidden' : 'auto' }}>
+      {!zenMode && (
+        <RunControls
+          status={status} onRun={() => handleRun()} onCancel={cancel} validationErrors={validationErrors}
+          isMobile={isMobile}
+          showSettings={showSettings} onToggleSettings={() => setShowSettings(s => !s)}
+          showGoals={showGoals} onToggleGoals={() => setShowGoals(s => !s)}
+          canSaveRun={isSliderRun.current && status === 'complete' && !!displayResult} onSaveRun={saveSliderRun}
+          runSaved={runSaved}
+          resolvedSeed={resolvedSeed}
+          hasBaseline={!!baselineRef} showBaseline={showBaseline} onShowBaselineChange={setShowBaseline}
+          showViewToggle={showResults && hasData} view={view} onViewChange={setView} viewOptions={VIEW_OPTIONS}
+        />
+      )}
 
       {/* Error banner — links straight to the impacted variable when the
           message names one findErrorVariable can actually resolve in this
@@ -272,7 +274,9 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           one triggers a debounced re-run whose output appears below) rather
           than after them — a control belongs next to what it controls, not
           on the far side of a scroll from it. */}
-      <LiveParameterSliders model={model} onRunWithOverrides={overrides => handleRun(overrides)} />
+      {!zenMode && (
+        <LiveParameterSliders model={model} onRunWithOverrides={overrides => handleRun(overrides)} />
+      )}
 
       {/* Results: chart / per-variable / table / diagram */}
       {showResults && (
@@ -292,11 +296,18 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
             </p>
           )}
 
-          <ResultsSection id="live-metrics" label="Metrics" badge={seriesList.length} defaultOpen={true}>
-            <ResultsMetricCards result={displayResult} model={model} hiddenKeys={hiddenKeys} />
-          </ResultsSection>
+          {!zenMode && (
+            <ResultsSection id="live-metrics" label="Metrics" badge={seriesList.length} defaultOpen={true}>
+              <ResultsMetricCards result={displayResult} model={model} hiddenKeys={hiddenKeys} />
+            </ResultsSection>
+          )}
 
-          <ResultsSection id="live-charts" label="Results" defaultOpen={true} fill={view === 'Flow'}>
+          {/* Flow renders as a direct child, not wrapped in a ResultsSection
+              — its own root already provides the flex:1/minHeight:0 fill
+              this container wants, and a "RESULTS" header row with no
+              collapse affordance (Flow's canvas is never meant to be
+              hidden this way) was just dead chrome above the canvas. Every
+              other view keeps the collapsible "Results" section as before. */}
           {view === 'Flow' ? (
             <ResultsFlowReplay
               model={model} displayResult={displayResult}
@@ -304,24 +315,28 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
               playing={playing} onPlayingChange={setPlaying}
               showSparklines={showSparklines} onShowSparklinesChange={setShowSparklines}
               seriesList={seriesList} chartData={chartData} hiddenKeys={hiddenKeys} onToggleKey={toggleSeriesKey}
+              zenMode={zenMode} onZenModeChange={onZenModeChange}
             />
-          ) : !hasData ? (
-            <div style={{ height: 320, display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px dashed ${d.border}`, borderRadius: t.radius.md, color: d.textMuted, fontSize: t.fontSize.sm }}>
-              No output variables declared.
-            </div>
-          ) : view === 'Overlay' ? (
-            <ResultsOverlayChart model={model} seriesList={seriesList} combinedChartData={combinedChartData} showBaseline={showBaseline} baselineSeries={baselineSeries} hiddenKeys={hiddenKeys} onToggleKey={toggleSeriesKey} result={displayResult} />
-          ) : view === 'Per variable' ? (
-            <ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={hiddenKeys} />
           ) : (
-            <ResultsTable result={displayResult} model={model} hiddenKeys={hiddenKeys} />
+            <ResultsSection id="live-charts" label="Results" defaultOpen={true}>
+              {!hasData ? (
+                <div style={{ height: 320, display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px dashed ${d.border}`, borderRadius: t.radius.md, color: d.textMuted, fontSize: t.fontSize.sm }}>
+                  No output variables declared.
+                </div>
+              ) : view === 'Overlay' ? (
+                <ResultsOverlayChart model={model} seriesList={seriesList} combinedChartData={combinedChartData} showBaseline={showBaseline} baselineSeries={baselineSeries} hiddenKeys={hiddenKeys} onToggleKey={toggleSeriesKey} result={displayResult} />
+              ) : view === 'Per variable' ? (
+                <ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={hiddenKeys} />
+              ) : (
+                <ResultsTable result={displayResult} model={model} hiddenKeys={hiddenKeys} />
+              )}
+              {displayResult && (
+                <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm }}>
+                  {`${displayResult.meta?.integrationMethod?.toUpperCase()} · DT=${displayResult.meta?.dt} · ${displayResult.meta?.stepsRecorded} steps · Seed: ${displayResult.meta?.seed} · ${displayResult.meta?.wallClockMs}ms`}
+                </p>
+              )}
+            </ResultsSection>
           )}
-          {displayResult && view !== 'Flow' && (
-            <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm }}>
-              {`${displayResult.meta?.integrationMethod?.toUpperCase()} · DT=${displayResult.meta?.dt} · ${displayResult.meta?.stepsRecorded} steps · Seed: ${displayResult.meta?.seed} · ${displayResult.meta?.wallClockMs}ms`}
-            </p>
-          )}
-          </ResultsSection>
         </div>
       )}
     </div>
