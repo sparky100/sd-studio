@@ -42,3 +42,14 @@ describe('ExecuteShell — content wrapper overflowY (Run-canvas fill fix)', () 
     expect(wrapper.style.overflowY).toBe('hidden');
   });
 });
+
+describe('ExecuteShell — zen mode hides the sub-tab row', () => {
+  test('sub-tab row is present by default and hidden when zenMode is true', () => {
+    const { rerender } = render(<ExecuteShell model={model()} zenMode={false} onZenModeChange={() => {}} />);
+    expect(screen.getByText('Sensitivity')).toBeTruthy();
+    rerender(<ExecuteShell model={model()} zenMode onZenModeChange={() => {}} />);
+    expect(screen.queryByText('Sensitivity')).toBeNull();
+    // The active panel itself keeps rendering — zen mode hides chrome, not content.
+    expect(screen.getByText('RUN_PANEL')).toBeTruthy();
+  });
+});

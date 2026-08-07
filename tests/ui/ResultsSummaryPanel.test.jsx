@@ -61,4 +61,52 @@ describe('ResultsSummaryPanel', () => {
     fireEvent.click(screen.getByText('Overlay'));
     expect(screen.getByText(/Series/)).toBeTruthy();
   });
+
+  // Regression: the Overlay view used to be a bespoke ResultsChartCard +
+  // raw ResultsChart combo that never got the "Start at zero"/"Normalize
+  // scales" toggles the Run tab's equivalent (ResultsOverlayChart) has —
+  // now reuses that same shared component.
+  test('Overlay view has the same Start-at-zero/Normalize-scales toggles as the Run tab', () => {
+    render(<ResultsSummaryPanel model={modelSnapshot} run={run} />);
+    expect(screen.getByText('Start at zero')).toBeTruthy();
+    expect(screen.getByText('Normalize scales')).toBeTruthy();
+  });
+
+  test('root height/overflowY: auto by default, hidden when Flow view is active', () => {
+    const { container } = render(<ResultsSummaryPanel model={modelSnapshot} run={run} />);
+    const root = container.firstChild;
+    expect(root.style.height).toBe('100%');
+    expect(root.style.overflowY).toBe('auto');
+    fireEvent.click(screen.getByText('Flow'));
+    expect(root.style.overflowY).toBe('hidden');
+  });
+
+  test('Flow view has no "Results" collapsible header, and hides Model changes', () => {
+    render(<ResultsSummaryPanel model={modelSnapshot} run={run} />);
+    expect(screen.getByText('Model changes')).toBeTruthy();
+    fireEvent.click(screen.getByText('Flow'));
+    expect(screen.queryByText('Results')).toBeNull();
+    expect(screen.queryByText('Model changes')).toBeNull();
+    // View tabs remain reachable (not nested inside the now-absent section).
+    expect(screen.getByText('Overlay')).toBeTruthy();
+    fireEvent.click(screen.getByText('Overlay'));
+    expect(screen.getByText('Model changes')).toBeTruthy();
+  });
+
+  test('zen mode hides Run details, Metrics, Goals and Model changes, but keeps the view tabs', () => {
+    const { rerender } = render(<ResultsSummaryPanel model={modelSnapshot} run={run} zenMode={false} onZenModeChange={() => {}} />);
+    expect(screen.getByText('Run details')).toBeTruthy();
+    expect(screen.getByText('Goals')).toBeTruthy();
+    expect(screen.getByText('Model changes')).toBeTruthy();
+
+    rerender(<ResultsSummaryPanel model={modelSnapshot} run={run} zenMode onZenModeChange={() => {}} />);
+    expect(screen.queryByText('Run details')).toBeNull();
+    expect(screen.queryByText('Goals')).toBeNull();
+    expect(screen.queryByText('Model changes')).toBeNull();
+    // The two "Metrics" instances (section header + card labels) collapse
+    // to zero -- getByText would throw on >1 match, so assert via queryAll.
+    expect(screen.queryAllByText('Metrics').length).toBe(0);
+    // View tabs (and the Results/charts section itself) stay reachable.
+    expect(screen.getByText('Overlay')).toBeTruthy();
+  });
 });

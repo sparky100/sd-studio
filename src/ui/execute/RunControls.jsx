@@ -22,7 +22,7 @@ export default function RunControls({
   const [showMenu, setShowMenu] = useState(false);
 
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.lg, marginBottom: t.space.lg }}>
+    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.lg, marginBottom: t.space.md }}>
       <button
         onClick={status === 'running' ? onCancel : onRun}
         disabled={validationErrors.length > 0 && status !== 'running'}

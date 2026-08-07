@@ -91,6 +91,17 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
   const [conflictBusy, setConflictBusy]   = useState(false);
   const [conflictError, setConflictError] = useState('');
   const [activeView, setActiveView] = useState(initialModelView || 'model');
+  // Zen mode — hides the app bar/title row/pill tabs and the active
+  // shell's own sub-tab row + toolbar, leaving just the Flow canvas (plus
+  // a floating exit affordance, see ResultsFlowReplay.jsx). Named
+  // "zenMode" rather than "focus mode" -- VisualDesigner.jsx already has
+  // an unrelated concept called focus (focusNodeId, hidden-dependency
+  // highlighting) and reusing the word would collide when grepping later.
+  // Session-only (no localStorage persistence) -- unlike the chart-resize
+  // width, this hides the Save button/validation context too, which is a
+  // worse thing to have silently re-activate on a fresh page load than a
+  // remembered pixel width.
+  const [zenMode, setZenMode] = useState(false);
   // 'table' is Design's default landing view (a spreadsheet of every
   // variable) — Draw (the canvas, authoringMode 'visual') stays a click
   // away for structural/loop work. initialAuthoringMode overrides this,
@@ -366,8 +377,9 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
 
     // ── Row 1: app bar (wordmark + account cluster) — same furniture as
     // ModelLibrary's header, so it persists whether or not a model is open,
-    // matching DES Studio's pattern of always showing this row. ──────────
-    React.createElement('header', {
+    // matching DES Studio's pattern of always showing this row. Hidden in
+    // zen mode along with rows 2/3 below. ────────────────────────────────
+    !zenMode && React.createElement('header', {
       style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md, padding: `${t.space.sm} ${t.space.lg}`, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, flexShrink: 0, overflowX: 'auto' },
     },
       React.createElement('button', {
@@ -391,7 +403,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
     ),
 
     // ── Row 2: back / title / visibility badge / undo-redo / export / save ─
-    React.createElement('div', {
+    !zenMode && React.createElement('div', {
       style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, padding: `${t.space.sm} ${t.space.lg}`, borderBottom: `1px solid ${d.border}`, flexShrink: 0 },
     },
       React.createElement('button', {
@@ -491,7 +503,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
     ),
 
     // ── Row 3: pill-style view tabs ──────────────────────────────────────
-    React.createElement('div', {
+    !zenMode && React.createElement('div', {
       style: { display: 'flex', gap: isMobile ? t.space.xs : t.space.sm, padding: `${t.space.sm} ${t.space.lg}`, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, flexShrink: 0, overflowX: 'auto', WebkitOverflowScrolling: 'touch' },
     },
       ...TABS.map(tb => React.createElement(PillTab, {
@@ -566,8 +578,9 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
         model, modelId, validationErrors, userId, onChange: handleModelChange,
         simulationResult, onResult: setSimulationResult,
         onFocusVariable: handleFocusVariable,
+        zenMode, onZenModeChange: setZenMode,
       }),
-      activeView === 'history' && React.createElement(ResultsShell, { modelId, model, userId }),
+      activeView === 'history' && React.createElement(ResultsShell, { modelId, model, userId, zenMode, onZenModeChange: setZenMode }),
       activeView === 'access' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(CollaboratorsPanel, { modelId, userId, model, onChange: handleModelChange, onExportXmile: handleExportXmile, onExportJson: handleExportJson, inline: true, rowVersion, onVersionChange: setRowVersion }))),
       activeView === 'versions' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(VersionHistoryPanel, { modelId, userId, model, onRestore: handleModelChange }))),
     ),

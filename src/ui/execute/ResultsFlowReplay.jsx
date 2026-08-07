@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import VisualDesigner from '../visual-designer/VisualDesigner.jsx';
 import TimeScrubber from './TimeScrubber.jsx';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
@@ -9,21 +9,31 @@ import { useMediaQuery } from '../shared/useMediaQuery.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
+const CHART_WIDTH_MIN = 280; // legibility floor for the legend/axis labels
+const CHART_WIDTH_MAX = 700; // don't let it swallow the canvas
+const CHART_WIDTH_DEFAULT = 420; // roughly the ~1/3 split this layout started at
+
 // The "Flow" results view — the model diagram in read-only replay mode, with
-// a floating time badge, a collapsible time-series chart, and a scrubber to
-// step through the recorded run. See docs/decisions/ADR-010-canvas-replay.md.
+// a floating time badge, a collapsible/resizable time-series chart, and a
+// scrubber to step through the recorded run. See
+// docs/decisions/ADR-010-canvas-replay.md.
 //
 // Layout: on desktop (>1024px, !isTablet) the diagram and chart sit
-// side-by-side (~2:1) so they never compete for the same vertical space —
-// collapsing the chart column lets the diagram reclaim that width. Below
-// that width there isn't room for a legible chart column, so it falls back
-// to the diagram full-width with the chart stacked underneath (same shape
-// as before this layout existed). TimeScrubber always spans full width
+// side-by-side so they never compete for the same vertical space —
+// collapsing the chart column lets the diagram reclaim that width, and
+// dragging its left edge resizes it (same drag/keyboard/localStorage-
+// persistence pattern as VisualDesigner.jsx's Variable Explorer panel,
+// mirrored — not reused directly, since that one's handle sits on its
+// panel's right edge and grows on rightward drag; this one's is on the
+// left and grows on leftward drag). Below 1024px there isn't room for a
+// legible chart column, so it falls back to the diagram full-width with
+// the chart stacked underneath. TimeScrubber always spans full width
 // under both, driving whichever layout is showing.
 export default function ResultsFlowReplay({
   model, displayResult, scrubIndex, onScrubIndexChange, playing, onPlayingChange,
   showSparklines, onShowSparklinesChange,
   seriesList, chartData, hiddenKeys, onToggleKey,
+  zenMode, onZenModeChange,
 }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -34,6 +44,13 @@ export default function ResultsFlowReplay({
   // onCollapsedChange naming convention (not its position:absolute
   // positioning, which doesn't apply to a real flex sibling like this).
   const [chartOpen, setChartOpen] = useState(true);
+  const [chartWidth, setChartWidth] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem('sd.flowChartWidth'));
+      if (saved >= CHART_WIDTH_MIN && saved <= CHART_WIDTH_MAX) return saved;
+    } catch { /* ignore */ }
+    return CHART_WIDTH_DEFAULT;
+  });
 
   const timeBadge = displayResult
     ? `t = ${Math.round((displayResult.timeAxis?.[scrubIndex] ?? 0) * 1000) / 1000}`
@@ -112,14 +129,102 @@ export default function ResultsFlowReplay({
 
   const sideBySide = !isTablet && hasChartData;
 
+  // Drag-to-resize the chart column — same window-pointer-listener pattern
+  // as VisualDesigner.jsx's onExplorerResizeMove/End/Start (see its own
+  // comment for why onResizeMove/End are useCallback'd with an empty dep
+  // array: unmounting mid-drag after any re-render must remove the SAME
+  // listener identity that was actually attached, or it leaks on window
+  // forever). Sign is inverted vs. that panel's: this handle sits on the
+  // chart column's LEFT edge, so dragging LEFT (decreasing clientX) grows
+  // the column.
+  const chartResizeRef = useRef(null); // { startX, startWidth }
+  const onChartResizeMove = useCallback((e) => {
+    const r = chartResizeRef.current;
+    if (!r) return;
+    const next = Math.min(CHART_WIDTH_MAX, Math.max(CHART_WIDTH_MIN, r.startWidth - (e.clientX - r.startX)));
+    setChartWidth(next);
+  }, []);
+  const onChartResizeEnd = useCallback(() => {
+    if (!chartResizeRef.current) return;
+    chartResizeRef.current = null;
+    window.removeEventListener('pointermove', onChartResizeMove);
+    window.removeEventListener('pointerup', onChartResizeEnd);
+    window.removeEventListener('pointercancel', onChartResizeEnd);
+    setChartWidth(w => { try { localStorage.setItem('sd.flowChartWidth', String(w)); } catch { /* ignore */ } return w; });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  function onChartResizeStart(e) {
+    e.preventDefault();
+    chartResizeRef.current = { startX: e.clientX, startWidth: chartWidth };
+    window.addEventListener('pointermove', onChartResizeMove);
+    window.addEventListener('pointerup', onChartResizeEnd);
+    window.addEventListener('pointercancel', onChartResizeEnd);
+  }
+  // Unmount-safety net — same rationale as VisualDesigner.jsx's equivalent.
+  useEffect(() => () => {
+    window.removeEventListener('pointermove', onChartResizeMove);
+    window.removeEventListener('pointerup', onChartResizeEnd);
+    window.removeEventListener('pointercancel', onChartResizeEnd);
+  }, [onChartResizeMove, onChartResizeEnd]);
+
+  // Escape exits zen mode — only listens while it's actually active, and
+  // cleans up on toggle-off/unmount, mirroring VisualDesigner.jsx's own
+  // active-only listener pattern elsewhere in this feature.
+  useEffect(() => {
+    if (!zenMode) return;
+    function onKey(e) { if (e.key === 'Escape') onZenModeChange?.(false); }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [zenMode, onZenModeChange]);
+  function onChartResizeKeyDown(e) {
+    // Mirrors the drag direction: Left grows, Right shrinks.
+    if (e.key === 'ArrowLeft') { e.preventDefault(); adjustChartWidth(20); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); adjustChartWidth(-20); }
+  }
+  function adjustChartWidth(delta) {
+    setChartWidth(w => {
+      const next = Math.min(CHART_WIDTH_MAX, Math.max(CHART_WIDTH_MIN, w + delta));
+      try { localStorage.setItem('sd.flowChartWidth', String(next)); } catch { /* ignore */ }
+      return next;
+    });
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, border: `1px solid ${d.border}`, borderRadius: t.radius.md, position: 'relative' }}>
       <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex', flexDirection: isTablet ? 'column' : 'row' }}>
-        <div style={{ flex: (sideBySide && chartOpen) ? '2 1 0%' : '1 1 0%', minWidth: 0, minHeight: 0 }}>
+        {/* flex:'1 1 0%' always — in row mode the chart column (open or
+            collapsed) carves out its own fixed pixel width via its own
+            flex-basis below, so the canvas just takes whatever's left; in
+            column mode (isTablet) this is the only row-mode-agnostic value
+            that still behaves exactly like the original flex:1 did. */}
+        <div style={{ flex: '1 1 0%', minWidth: 0, minHeight: 0, position: 'relative' }}>
           <VisualDesigner
             model={model} readOnly simulationResult={displayResult} scrubIndex={scrubIndex} showSparklines={showSparklines}
             replayTimeBadge={timeBadge}
           />
+          {/* Zen mode toggle — bottom-right of the canvas is the one corner
+              not already claimed by VariableExplorer's collapse icon
+              (top-left) or the Causal Links/Loops panel (top-right), and
+              sitting just above TimeScrubber (a sibling outside this canvas
+              wrapper, so it can never overlap it). Gated on !isMobile:
+              mobile already falls back to a stacked layout and has no
+              physical Escape key, so a single small tap target is a worse
+              trade there than the space it'd reclaim. onZenModeChange is
+              optional so this component still works standalone (e.g. in
+              isolation tests) without it. */}
+          {!isMobile && onZenModeChange && (
+            <button
+              onClick={() => onZenModeChange(!zenMode)}
+              aria-pressed={zenMode}
+              title={zenMode ? 'Exit zen mode (Esc)' : 'Zen mode — hide all chrome'}
+              style={{
+                position: 'absolute', right: '12px', bottom: '12px', zIndex: 10,
+                width: '44px', height: '44px', background: d.surfaceAlt, border: `1px solid ${d.border}`,
+                borderRadius: t.radius.md, color: d.textMuted, fontSize: '18px', cursor: 'pointer',
+                boxShadow: t.shadow.sm,
+              }}
+            >{zenMode ? '✕' : '⛶'}</button>
+          )}
         </div>
 
         {/* Stacked fallback (<=1024px) — same shape as before this layout
@@ -134,10 +239,24 @@ export default function ResultsFlowReplay({
         )}
 
         {/* Side-by-side column (>1024px) — collapsing it returns its width
-            to the diagram (canvas div's flex ratio above), not just an idle
-            column with an unused header. */}
+            to the diagram; dragging its left edge (or ← →  once focused)
+            resizes it between CHART_WIDTH_MIN/MAX, persisted across
+            sessions. */}
         {sideBySide && (chartOpen ? (
-          <div style={{ flex: '1 1 0%', minWidth: '280px', minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'auto', borderLeft: `1px solid ${d.border}`, padding: t.space.md, boxSizing: 'border-box' }}>
+          <div style={{ flex: `0 0 ${chartWidth}px`, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'auto', borderLeft: `1px solid ${d.border}`, padding: t.space.md, boxSizing: 'border-box', position: 'relative' }}>
+            <div
+              onPointerDown={onChartResizeStart}
+              onKeyDown={onChartResizeKeyDown}
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize time series panel"
+              tabIndex={0}
+              title="Drag to resize (or use ← →)"
+              // Invisible hit target (the seam is the column's own border,
+              // same convention as VariableExplorer.jsx's handle) widened
+              // for touch.
+              style={{ position: 'absolute', left: '-2px', top: 0, bottom: 0, width: '10px', cursor: 'col-resize', zIndex: 5, touchAction: 'none' }}
+            />
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: t.space.sm, flexShrink: 0 }}>
               <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.08em', color: d.accent, textTransform: 'uppercase' }}>Time series</span>
               <button

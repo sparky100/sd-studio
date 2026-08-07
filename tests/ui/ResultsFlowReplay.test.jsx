@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeAll, afterEach } from 'vitest';
+import { describe, test, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import ResultsFlowReplay from '../../src/ui/execute/ResultsFlowReplay.jsx';
 
@@ -14,6 +14,9 @@ beforeAll(() => {
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 });
 afterEach(cleanup);
+// Chart column width persists to localStorage — clear between tests so
+// one test's resize doesn't leak into the next's "default width" assumption.
+beforeEach(() => localStorage.clear());
 
 // ResultsFlowReplay checks two independent breakpoints (mobile: 640px,
 // tablet: 1024px) — a single boolean can't express "tablet but not
@@ -133,28 +136,142 @@ describe('ResultsFlowReplay — side-by-side layout (true desktop)', () => {
     expect(contentRow.style.flexDirection).toBe('row');
   });
 
-  test('collapsing the chart column returns its width to the canvas', () => {
+  test('collapsing the chart column shrinks it to a fixed 44px strip (canvas reclaims the rest via its own flex:1)', () => {
     setViewport({ isMobile: false, isTablet: false });
     const { container } = render(<ResultsFlowReplay {...baseProps()} />);
     const outer = container.firstChild;
     const contentRow = outer.children[0];
-    const canvasDiv = contentRow.children[0];
-    expect(canvasDiv.style.flex).toBe('2 1 0%');
+    // Canvas is always flex:'1 1 0%' now -- it's the chart column's own
+    // fixed-pixel flex-basis (open: chartWidth, collapsed: 44px) that
+    // determines how much room the canvas actually gets.
+    expect(contentRow.children[0].style.flex).toBe('1 1 0%');
+    expect(contentRow.children[1].style.flex).toBe('0 0 420px'); // CHART_WIDTH_DEFAULT
 
     fireEvent.click(screen.getByLabelText('Collapse time series panel'));
-    expect(canvasDiv.style.flex).toBe('1 1 0%');
+    expect(contentRow.children[1].style.flex).toBe('0 0 44px');
     expect(screen.queryByText('Normalize scales')).toBeNull();
     expect(screen.getByLabelText('Show time series panel')).toBeTruthy();
 
     fireEvent.click(screen.getByLabelText('Show time series panel'));
-    expect(canvasDiv.style.flex).toBe('2 1 0%');
+    expect(contentRow.children[1].style.flex).toBe('0 0 420px');
     expect(screen.getByText('Normalize scales')).toBeTruthy();
+  });
+
+  test('the resize handle grows the chart column via ArrowLeft and shrinks via ArrowRight', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    const { container } = render(<ResultsFlowReplay {...baseProps()} />);
+    const outer = container.firstChild;
+    const contentRow = outer.children[0];
+    const handle = screen.getByLabelText('Resize time series panel');
+
+    fireEvent.keyDown(handle, { key: 'ArrowLeft' });
+    expect(contentRow.children[1].style.flex).toBe('0 0 440px');
+
+    fireEvent.keyDown(handle, { key: 'ArrowRight' });
+    expect(contentRow.children[1].style.flex).toBe('0 0 420px');
+  });
+
+  test('the resize handle clamps to CHART_WIDTH_MIN/MAX', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    const { container } = render(<ResultsFlowReplay {...baseProps()} />);
+    const outer = container.firstChild;
+    const contentRow = outer.children[0];
+    const handle = screen.getByLabelText('Resize time series panel');
+
+    for (let i = 0; i < 20; i++) fireEvent.keyDown(handle, { key: 'ArrowRight' }); // shrink well past the floor
+    expect(contentRow.children[1].style.flex).toBe('0 0 280px');
+
+    for (let i = 0; i < 30; i++) fireEvent.keyDown(handle, { key: 'ArrowLeft' }); // grow well past the ceiling
+    expect(contentRow.children[1].style.flex).toBe('0 0 700px');
+  });
+
+  test('a resized width persists to localStorage and survives remount', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    const { container, unmount } = render(<ResultsFlowReplay {...baseProps()} />);
+    fireEvent.keyDown(screen.getByLabelText('Resize time series panel'), { key: 'ArrowLeft' });
+    unmount();
+
+    const { container: container2 } = render(<ResultsFlowReplay {...baseProps()} />);
+    const contentRow2 = container2.firstChild.children[0];
+    expect(contentRow2.children[1].style.flex).toBe('0 0 440px');
+  });
+
+  test('no resize handle in the stacked fallback (true tablet)', () => {
+    setViewport({ isMobile: false, isTablet: true });
+    render(<ResultsFlowReplay {...baseProps()} />);
+    expect(screen.queryByLabelText('Resize time series panel')).toBeNull();
+  });
+
+  test('no resize handle once the chart column is collapsed', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    render(<ResultsFlowReplay {...baseProps()} />);
+    fireEvent.click(screen.getByLabelText('Collapse time series panel'));
+    expect(screen.queryByLabelText('Resize time series panel')).toBeNull();
   });
 
   test('the side-by-side collapse button is absent in the stacked fallback (true tablet)', () => {
     setViewport({ isMobile: false, isTablet: true });
     render(<ResultsFlowReplay {...baseProps()} />);
     expect(screen.queryByLabelText('Collapse time series panel')).toBeNull();
+  });
+});
+
+describe('ResultsFlowReplay — zen mode toggle', () => {
+  test('button is absent when onZenModeChange is not passed (component used standalone)', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    render(<ResultsFlowReplay {...baseProps()} />);
+    expect(screen.queryByTitle('Zen mode — hide all chrome')).toBeNull();
+  });
+
+  test('button renders and calls onZenModeChange(true) when not in zen mode', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    const onZenModeChange = vi.fn();
+    render(<ResultsFlowReplay {...baseProps({ zenMode: false, onZenModeChange })} />);
+    const button = screen.getByTitle('Zen mode — hide all chrome');
+    fireEvent.click(button);
+    expect(onZenModeChange).toHaveBeenCalledWith(true);
+  });
+
+  test('glyph and title swap once zenMode is true, and clicking calls onZenModeChange(false)', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    const onZenModeChange = vi.fn();
+    render(<ResultsFlowReplay {...baseProps({ zenMode: true, onZenModeChange })} />);
+    const button = screen.getByTitle('Exit zen mode (Esc)');
+    expect(button.textContent).toBe('✕');
+    fireEvent.click(button);
+    expect(onZenModeChange).toHaveBeenCalledWith(false);
+  });
+
+  test('button is absent on mobile even when onZenModeChange is passed', () => {
+    setViewport({ isMobile: true, isTablet: true });
+    const onZenModeChange = vi.fn();
+    render(<ResultsFlowReplay {...baseProps({ zenMode: false, onZenModeChange })} />);
+    expect(screen.queryByTitle('Zen mode — hide all chrome')).toBeNull();
+  });
+
+  test('Escape calls onZenModeChange(false) while zenMode is true', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    const onZenModeChange = vi.fn();
+    render(<ResultsFlowReplay {...baseProps({ zenMode: true, onZenModeChange })} />);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onZenModeChange).toHaveBeenCalledWith(false);
+  });
+
+  test('Escape listener is not attached (no-op) while zenMode is false', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    const onZenModeChange = vi.fn();
+    render(<ResultsFlowReplay {...baseProps({ zenMode: false, onZenModeChange })} />);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onZenModeChange).not.toHaveBeenCalled();
+  });
+
+  test('listener is cleaned up after zenMode toggles back off (rerender)', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    const onZenModeChange = vi.fn();
+    const { rerender } = render(<ResultsFlowReplay {...baseProps({ zenMode: true, onZenModeChange })} />);
+    rerender(<ResultsFlowReplay {...baseProps({ zenMode: false, onZenModeChange })} />);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onZenModeChange).not.toHaveBeenCalled();
   });
 });
 

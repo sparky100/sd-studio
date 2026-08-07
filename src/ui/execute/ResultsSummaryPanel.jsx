@@ -1,17 +1,15 @@
 import { useState, useEffect, useMemo } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
-import ResultsChart from '../shared/charts/ResultsChart.jsx';
 import SeriesSelectList from '../shared/charts/SeriesSelectList.jsx';
 import ResultsTable from './ResultsTable.jsx';
 import ResultsPerVariableGrid from './ResultsPerVariableGrid.jsx';
 import ResultsFlowReplay from './ResultsFlowReplay.jsx';
 import ResultsMetricCards from './ResultsMetricCards.jsx';
 import ResultsSection from './ResultsSection.jsx';
-import ResultsChartCard from './ResultsChartCard.jsx';
+import ResultsOverlayChart from './ResultsOverlayChart.jsx';
 import { expandSeries, buildChartData, computeDefaultHiddenKeys } from './resultsSeries.js';
 import { evaluateGoals } from './GoalsPanel.jsx';
-import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
 import { formatDisplayNumber } from '../shared/charts/formatValue.js';
 
 const VIEW_OPTIONS = ['Overlay', 'Per variable', 'Table', 'Flow'];
@@ -20,7 +18,7 @@ function formatNumber(v) {
   return formatDisplayNumber(v, { exponentialAbove: 100000 });
 }
 
-export default function ResultsSummaryPanel({ model, run }) {
+export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChange }) {
   const { C: d } = useTheme();
   const [view, setView] = useState('Overlay');
   const [hiddenKeys, setHiddenKeys] = useState(new Set());
@@ -109,30 +107,42 @@ export default function ResultsSummaryPanel({ model, run }) {
   }
 
   return (
-    <div style={{ padding: `${t.space.lg} clamp(16px, 4vw, 48px)`, display: 'flex', flexDirection: 'column', gap: t.space.lg }}>
+    // height:'100%' + this component being the scroll owner (overflowY
+    // below) is what lets Flow view's canvas fill the viewport, mirroring
+    // ExecutePanel.jsx's identical fix for the Run tab -- ResultsShell.jsx's
+    // wrapper is now bounded and non-scrolling for the 'summary' tab
+    // specifically, so this root needs to both resolve a real height
+    // against it AND decide whether to scroll itself. Non-Flow views keep
+    // scrolling exactly as before, just from this box instead of
+    // ResultsShell's -- Flow view gets no outer scroll at all.
+    <div style={{ padding: `${t.space.lg} clamp(16px, 4vw, 48px)`, display: 'flex', flexDirection: 'column', gap: t.space.lg, height: '100%', minHeight: 0, boxSizing: 'border-box', overflowY: view === 'Flow' ? 'hidden' : 'auto' }}>
 
       {/* Run metadata */}
-      <ResultsSection id="metadata" label="Run details" defaultOpen={true}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: t.space.md }}>
-          <MetadataItem label="Label" value={run.run_label || 'Untitled run'} />
-          <MetadataItem label="Method" value={(cfg.integrationMethod || 'rk4').toUpperCase()} />
-          <MetadataItem label="DT" value={String(cfg.dt ?? '—')} />
-          <MetadataItem label="Stop time" value={String(cfg.stopTime ?? '—')} />
-          <MetadataItem label="Seed" value={String(run.base_seed ?? '—')} />
-          <MetadataItem label="Warmup" value={String(cfg.warmupPeriod ?? '0')} />
-          <MetadataItem label="Stochastic" value={cfg.stochasticTerms ? 'Yes' : 'No'} />
-          <MetadataItem label="Engine" value={`v${run.engine_version}`} />
-          <MetadataItem label="Run at" value={new Date(run.run_at).toLocaleString()} spanAll />
-        </div>
-      </ResultsSection>
+      {!zenMode && (
+        <ResultsSection id="metadata" label="Run details" defaultOpen={true}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: t.space.md }}>
+            <MetadataItem label="Label" value={run.run_label || 'Untitled run'} />
+            <MetadataItem label="Method" value={(cfg.integrationMethod || 'rk4').toUpperCase()} />
+            <MetadataItem label="DT" value={String(cfg.dt ?? '—')} />
+            <MetadataItem label="Stop time" value={String(cfg.stopTime ?? '—')} />
+            <MetadataItem label="Seed" value={String(run.base_seed ?? '—')} />
+            <MetadataItem label="Warmup" value={String(cfg.warmupPeriod ?? '0')} />
+            <MetadataItem label="Stochastic" value={cfg.stochasticTerms ? 'Yes' : 'No'} />
+            <MetadataItem label="Engine" value={`v${run.engine_version}`} />
+            <MetadataItem label="Run at" value={new Date(run.run_at).toLocaleString()} spanAll />
+          </div>
+        </ResultsSection>
+      )}
 
       {/* Metrics */}
-      <ResultsSection id="metrics" label="Metrics" badge={outputIds.length} defaultOpen={true}>
-        <ResultsMetricCards result={result} model={snapshot} hiddenKeys={hiddenKeys} />
-      </ResultsSection>
+      {!zenMode && (
+        <ResultsSection id="metrics" label="Metrics" badge={outputIds.length} defaultOpen={true}>
+          <ResultsMetricCards result={result} model={snapshot} hiddenKeys={hiddenKeys} />
+        </ResultsSection>
+      )}
 
       {/* Goals */}
-      {snapshot?.goals?.length > 0 && (
+      {!zenMode && snapshot?.goals?.length > 0 && (
         <ResultsSection id="goals" label="Goals" badge={goalsEval.filter(g => g.evaluated).length} defaultOpen={true}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: t.space.sm }}>
             {goalsEval.map(g => {
@@ -150,9 +160,14 @@ export default function ResultsSummaryPanel({ model, run }) {
         </ResultsSection>
       )}
 
-      {/* Charts / tables */}
-      <ResultsSection id="charts" label="Results" defaultOpen={true}>
-        <div style={{ display: 'flex', gap: t.space.md, marginBottom: t.space.md, borderBottom: `1px solid ${d.border}` }}>
+      {/* Charts / tables — the view tabs live outside the collapsible
+          "Results" section (unlike before) so they're still reachable
+          regardless of which branch below is showing; Flow bypasses that
+          section entirely (its own root already provides the flex fill a
+          "RESULTS" header with no collapse affordance was just adding dead
+          chrome above, same fix as ExecutePanel.jsx's Run tab). */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: t.space.md, ...(view === 'Flow' ? { flex: 1, minHeight: 0 } : {}) }}>
+        <div style={{ display: 'flex', gap: t.space.md, borderBottom: `1px solid ${d.border}`, flexShrink: 0 }}>
           {(run.model_snapshot ? VIEW_OPTIONS : ['Overlay', 'Table']).map(v => (
             <button
               key={v}
@@ -165,16 +180,6 @@ export default function ResultsSummaryPanel({ model, run }) {
             >{v}</button>
           ))}
         </div>
-
-        {(view === 'Overlay' || view === 'Per variable' || view === 'Table') && outputIds.length > 0 && (
-          <button
-            onClick={() => setShowSeriesPanel(s => !s)}
-            style={{ marginBottom: t.space.sm, padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
-          >{`Series${showSeriesPanel ? ' ▴' : ' ▾'}`}</button>
-        )}
-        {showSeriesPanel && (
-          <SeriesSelectList series={seriesForChart} hiddenKeys={hiddenKeys} onChange={setHiddenKeys} />
-        )}
 
         {view === 'Flow' ? (
           <ResultsFlowReplay
@@ -190,41 +195,45 @@ export default function ResultsSummaryPanel({ model, run }) {
             chartData={chartData}
             hiddenKeys={hiddenKeys}
             onToggleKey={toggleSeriesKey}
+            zenMode={zenMode}
+            onZenModeChange={onZenModeChange}
           />
-        ) : view === 'Table' ? (
-          <ResultsTable result={result} model={snapshot} hiddenKeys={hiddenKeys} />
-        ) : view === 'Per variable' ? (
-          <ResultsPerVariableGrid model={snapshot} seriesList={seriesForChart} chartData={chartData} hiddenKeys={hiddenKeys} />
         ) : (
-          <ResultsChartCard
-            title="Overlay"
-            color={d.accent}
-            sourceLabel={isCalendarModeEnabled(cfg) ? 'Calendar time' : cfg?.timeUnit && cfg.timeUnit !== 'unitless' ? `Time (${cfg.timeUnit})` : 'Time'}
-            statItems={[
-              { label: 'Variables', value: outputIds.length },
-              { label: 'Steps', value: result?.timeAxis?.length || 0 },
-            ]}
-          >
-            {chartData.length > 0 && (
-              <ResultsChart
-                mode="overlay"
-                data={chartData}
-                series={seriesForChart.filter(s => !hiddenKeys.has(s.key))}
-                height={320}
+          <ResultsSection id="charts" label="Results" defaultOpen={true}>
+            {outputIds.length > 0 && (
+              <button
+                onClick={() => setShowSeriesPanel(s => !s)}
+                style={{ marginBottom: t.space.sm, padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
+              >{`Series${showSeriesPanel ? ' ▴' : ' ▾'}`}</button>
+            )}
+            {showSeriesPanel && (
+              <SeriesSelectList series={seriesForChart} hiddenKeys={hiddenKeys} onChange={setHiddenKeys} />
+            )}
+
+            {view === 'Table' ? (
+              <ResultsTable result={result} model={snapshot} hiddenKeys={hiddenKeys} />
+            ) : view === 'Per variable' ? (
+              <ResultsPerVariableGrid model={snapshot} seriesList={seriesForChart} chartData={chartData} hiddenKeys={hiddenKeys} />
+            ) : (
+              <ResultsOverlayChart
+                model={snapshot}
+                seriesList={seriesForChart}
+                combinedChartData={chartData}
+                showBaseline={false}
+                baselineSeries={[]}
                 hiddenKeys={hiddenKeys}
                 onToggleKey={toggleSeriesKey}
-                xLabel={isCalendarModeEnabled(cfg) ? 'Date' : (cfg?.timeUnit && cfg.timeUnit !== 'unitless' ? `Time (${cfg.timeUnit})` : undefined)}
-                dateMode={isCalendarModeEnabled(cfg)}
-                brush
-                exportFilename={`${(run.run_label || 'run').replace(/[^a-z0-9]+/gi, '_').toLowerCase()}.png`}
+                result={result}
               />
             )}
-          </ResultsChartCard>
+          </ResultsSection>
         )}
-      </ResultsSection>
+      </div>
 
-      {/* Model changes */}
-      {run.model_snapshot && (
+      {/* Model changes — hidden in Flow view: a full-height canvas leaves
+          no sensible place for trailing content below it, and the diff is
+          one click away via any other view. */}
+      {!zenMode && run.model_snapshot && view !== 'Flow' && (
         <ResultsSection id="diff" label="Model changes" defaultOpen={false}>
           <button
             onClick={() => setShowModelDiff(s => !s)}
