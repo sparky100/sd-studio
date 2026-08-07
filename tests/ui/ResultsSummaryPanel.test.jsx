@@ -81,6 +81,29 @@ describe('ResultsSummaryPanel', () => {
     expect(root.style.overflowY).toBe('hidden');
   });
 
+  // Regression: clipping (rather than scrolling) in Flow view only pays
+  // for itself in the side-by-side desktop layout, where it lets the
+  // canvas fill the exact remaining height via flex. On a phone/tablet
+  // (the stacked fallback), Run details/Metrics/Goals above plus the
+  // stacked canvas/time-series/table below can add up to more than the
+  // viewport, and clipping made whatever didn't fit permanently
+  // unreachable -- reported as "doesn't let me scroll down if metrics are
+  // showing".
+  test('overflowY stays auto in Flow view once the tablet breakpoint is hit (mobile/tablet scrolls instead of clipping)', () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = query => ({
+      matches: true, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
+    });
+    try {
+      const { container } = render(<ResultsSummaryPanel model={modelSnapshot} run={run} />);
+      fireEvent.click(screen.getByText('Flow'));
+      const root = container.firstChild;
+      expect(root.style.overflowY).toBe('auto');
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
+
   test('Flow view has no "Results" collapsible header, and hides Model changes', () => {
     render(<ResultsSummaryPanel model={modelSnapshot} run={run} />);
     expect(screen.getByText('Model changes')).toBeTruthy();

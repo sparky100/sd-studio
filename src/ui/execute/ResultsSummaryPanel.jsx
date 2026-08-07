@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { useMediaQuery } from '../shared/useMediaQuery.js';
 import SeriesSelectList from '../shared/charts/SeriesSelectList.jsx';
 import ResultsTable from './ResultsTable.jsx';
 import ResultsPerVariableGrid from './ResultsPerVariableGrid.jsx';
@@ -20,6 +21,11 @@ function formatNumber(v) {
 
 export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChange }) {
   const { C: d } = useTheme();
+  // Matches ResultsFlowReplay.jsx's own breakpoint for switching from the
+  // side-by-side canvas/chart layout to its stacked fallback -- see the
+  // root style's overflowY comment below for why this gates the
+  // hidden-overflow trick.
+  const isTablet = useMediaQuery(`(max-width: ${t.breakpoints.tablet}px)`);
   const [view, setView] = useState('Overlay');
   const [hiddenKeys, setHiddenKeys] = useState(new Set());
   const [showSeriesPanel, setShowSeriesPanel] = useState(false);
@@ -114,8 +120,13 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
     // specifically, so this root needs to both resolve a real height
     // against it AND decide whether to scroll itself. Non-Flow views keep
     // scrolling exactly as before, just from this box instead of
-    // ResultsShell's -- Flow view gets no outer scroll at all.
-    <div style={{ padding: `${t.space.lg} clamp(16px, 4vw, 48px)`, display: 'flex', flexDirection: 'column', gap: t.space.lg, height: '100%', minHeight: 0, boxSizing: 'border-box', overflowY: view === 'Flow' ? 'hidden' : 'auto' }}>
+    // ResultsShell's -- Flow view gets no outer scroll at all, but ONLY in
+    // the side-by-side (!isTablet) layout, same reasoning as ExecutePanel.jsx:
+    // in the stacked fallback, Run details/Metrics/Goals above plus the
+    // stacked canvas/time-series/table below can exceed a phone's viewport,
+    // and clipping instead of scrolling made whatever didn't fit
+    // permanently unreachable.
+    <div style={{ padding: `${t.space.lg} clamp(16px, 4vw, 48px)`, display: 'flex', flexDirection: 'column', gap: t.space.lg, height: '100%', minHeight: 0, boxSizing: 'border-box', overflowY: (view === 'Flow' && !isTablet) ? 'hidden' : 'auto' }}>
 
       {/* Run metadata */}
       {!zenMode && (
