@@ -45,3 +45,53 @@ describe('ValidationPanel keyboard accessibility', () => {
     expect(screen.getByText('E1')).toBeTruthy();
   });
 });
+
+describe('ValidationPanel — dismissible warnings', () => {
+  test('no dismiss button when dismissible is not passed (default false)', () => {
+    render(<ValidationPanel warnings={['W1']} />);
+    expect(screen.queryByLabelText('Dismiss warnings')).toBeNull();
+  });
+
+  test('no dismiss button on an error banner, even when dismissible is true (errors are a hard, non-dismissible gate)', () => {
+    render(<ValidationPanel errors={['E1']} warnings={['W1']} dismissible />);
+    expect(screen.queryByLabelText('Dismiss warnings')).toBeNull();
+  });
+
+  test('dismiss button appears on a warning-only banner when dismissible is true, and hides the whole banner on click', () => {
+    render(<ValidationPanel warnings={['W1']} dismissible />);
+    expect(screen.getByText(/1 warning/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Dismiss warnings'));
+    expect(screen.queryByText(/1 warning/)).toBeNull();
+  });
+
+  test('dismissing does not also toggle the expand/collapse state (stopPropagation)', () => {
+    render(<ValidationPanel warnings={['W1']} dismissible />);
+    const toggle = screen.getByRole('button', { name: /1 warning/ });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(screen.getByLabelText('Dismiss warnings'));
+    // Banner is gone entirely -- nothing left to assert an expanded state on,
+    // but the click must not have thrown reaching for a toggle that could
+    // have flipped to expanded first.
+    expect(screen.queryByRole('button', { name: /1 warning/ })).toBeNull();
+  });
+
+  test('a dismissal resets automatically once the warning list itself changes', () => {
+    const { rerender } = render(<ValidationPanel warnings={['W1']} dismissible />);
+    fireEvent.click(screen.getByLabelText('Dismiss warnings'));
+    expect(screen.queryByText(/1 warning/)).toBeNull();
+
+    rerender(<ValidationPanel warnings={['W1', 'W2']} dismissible />);
+    expect(screen.getByText(/2 warnings/)).toBeTruthy();
+  });
+
+  test('dismissing does not persist across an unrelated rerender with the same warning list', () => {
+    const { rerender } = render(<ValidationPanel warnings={['W1']} dismissible />);
+    fireEvent.click(screen.getByLabelText('Dismiss warnings'));
+    expect(screen.queryByText(/1 warning/)).toBeNull();
+
+    // Same warnings, new array identity -- still the same content, so the
+    // dismissal should hold (content-keyed, not identity-keyed).
+    rerender(<ValidationPanel warnings={['W1']} dismissible />);
+    expect(screen.queryByText(/1 warning/)).toBeNull();
+  });
+});

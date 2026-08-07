@@ -216,6 +216,91 @@ describe('ResultsFlowReplay — side-by-side layout (true desktop)', () => {
   });
 });
 
+describe('ResultsFlowReplay — table under the graph', () => {
+  test('renders under the graph in the side-by-side column (true desktop)', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    render(<ResultsFlowReplay {...baseProps()} />);
+    expect(screen.getByRole('table')).toBeTruthy();
+  });
+
+  test('renders under the graph in the stacked fallback (true tablet)', () => {
+    setViewport({ isMobile: false, isTablet: true });
+    render(<ResultsFlowReplay {...baseProps()} />);
+    expect(screen.getByRole('table')).toBeTruthy();
+  });
+
+  test('only shows rows revealed so far (scrubIndex), matching the chart', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    render(<ResultsFlowReplay {...baseProps({ scrubIndex: 1 })} />); // timeAxis has 3 points
+    // Header row + 2 revealed rows (time 0, 1) -- not the 3rd (time 2) yet.
+    expect(screen.getAllByRole('row').length).toBe(3);
+  });
+
+  test('shows every row once scrubbed to the end', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    render(<ResultsFlowReplay {...baseProps({ scrubIndex: 2 })} />);
+    expect(screen.getAllByRole('row').length).toBe(4); // header + all 3 rows
+  });
+
+  test('no table when there is no result yet', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    render(<ResultsFlowReplay {...baseProps({ displayResult: null, chartData: [] })} />);
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+});
+
+describe('ResultsFlowReplay — chart/table split (side-by-side only)', () => {
+  test('defaults to a 50/50 split', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    const { container } = render(<ResultsFlowReplay {...baseProps()} />);
+    const splitArea = screen.getByLabelText('Resize chart/table split').parentElement;
+    expect(splitArea.children[1].style.flex).toBe('0 0 50%'); // chart panel
+  });
+
+  test('the resize handle grows the chart via ArrowDown and shrinks via ArrowUp', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    render(<ResultsFlowReplay {...baseProps()} />);
+    const handle = screen.getByLabelText('Resize chart/table split');
+    const splitArea = handle.parentElement;
+
+    fireEvent.keyDown(handle, { key: 'ArrowDown' });
+    expect(splitArea.children[1].style.flex).toBe('0 0 55%');
+
+    fireEvent.keyDown(handle, { key: 'ArrowUp' });
+    expect(splitArea.children[1].style.flex).toBe('0 0 50%');
+  });
+
+  test('the resize handle clamps to SPLIT_MIN/MAX', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    render(<ResultsFlowReplay {...baseProps()} />);
+    const handle = screen.getByLabelText('Resize chart/table split');
+    const splitArea = handle.parentElement;
+
+    for (let i = 0; i < 20; i++) fireEvent.keyDown(handle, { key: 'ArrowUp' });
+    expect(splitArea.children[1].style.flex).toBe('0 0 15%');
+
+    for (let i = 0; i < 20; i++) fireEvent.keyDown(handle, { key: 'ArrowDown' });
+    expect(splitArea.children[1].style.flex).toBe('0 0 85%');
+  });
+
+  test('a resized split persists to localStorage and survives remount', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    const { unmount } = render(<ResultsFlowReplay {...baseProps()} />);
+    fireEvent.keyDown(screen.getByLabelText('Resize chart/table split'), { key: 'ArrowDown' });
+    unmount();
+
+    render(<ResultsFlowReplay {...baseProps()} />);
+    const splitArea2 = screen.getByLabelText('Resize chart/table split').parentElement;
+    expect(splitArea2.children[1].style.flex).toBe('0 0 55%');
+  });
+
+  test('no split resize handle in the stacked fallback (true tablet)', () => {
+    setViewport({ isMobile: false, isTablet: true });
+    render(<ResultsFlowReplay {...baseProps()} />);
+    expect(screen.queryByLabelText('Resize chart/table split')).toBeNull();
+  });
+});
+
 describe('ResultsFlowReplay — zen mode toggle', () => {
   test('button is absent when onZenModeChange is not passed (component used standalone)', () => {
     setViewport({ isMobile: false, isTablet: false });

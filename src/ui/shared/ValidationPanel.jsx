@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import t from './tokens.js';
 import { useTheme } from './ThemeContext.jsx';
 import { IconCircleX, IconAlertTriangle, IconCheck } from './Icon.jsx';
@@ -11,13 +11,28 @@ import { IconCircleX, IconAlertTriangle, IconCheck } from './Icon.jsx';
 // findValidationMessageVariable) so this stays a plain, model-agnostic
 // display component — RunControls.jsx's compact usage passes neither and
 // is unaffected.
-export default function ValidationPanel({ errors = [], warnings = [], compact = false, getItemLink, onGoTo }) {
+//
+// `dismissible` (opt-in, default false) adds a ✕ that hides the banner —
+// but ONLY while status is 'warning', never 'error': an error means the
+// model literally cannot run, so that gate must stay a hard, always-visible
+// one (matches the Run/Results zen-mode rule that the validation banner is
+// the one thing zen mode never hides). Dismissal is local, content-keyed
+// state, not a prop the caller tracks — it resets automatically the moment
+// the actual warning list changes (new/fixed warnings), so a stale dismiss
+// can never hide a *different* problem than the one the user saw and
+// intentionally cleared.
+export default function ValidationPanel({ errors = [], warnings = [], compact = false, dismissible = false, getItemLink, onGoTo }) {
   const { C: d } = useTheme();
   const [expanded, setExpanded] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
 
   const hasErrors   = errors.length   > 0;
   const hasWarnings = warnings.length > 0;
   const status = hasErrors ? 'error' : hasWarnings ? 'warning' : 'ok';
+
+  useEffect(() => { setDismissed(false); }, [JSON.stringify(warnings)]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (dismissible && status === 'warning' && dismissed) return null;
 
   const bg     = { error: t.alpha(d.danger, 0.14), warning: t.alpha(d.warning, 0.14), ok: t.alpha(d.success, 0.14) }[status];
   const border = { error: d.danger,  warning: d.warning, ok: d.success  }[status];
@@ -75,7 +90,15 @@ export default function ValidationPanel({ errors = [], warnings = [], compact = 
     },
       React.createElement('span', { style: { display: 'inline-block', transition: 'transform 0.15s', transform: expanded ? 'rotate(90deg)' : 'rotate(0deg)' } }, '▸'),
       React.createElement(Icon, { size: 14 }),
-      text,
+      React.createElement('span', { style: { flex: 1 } }, text),
+      dismissible && status === 'warning' && React.createElement('button', {
+        onClick: (e) => { e.stopPropagation(); setDismissed(true); },
+        'aria-label': 'Dismiss warnings', title: 'Dismiss until the warnings change',
+        style: {
+          background: 'none', border: 'none', padding: '2px 4px', margin: 0, cursor: 'pointer',
+          color: border, fontSize: t.fontSize.sm, lineHeight: 1, flexShrink: 0,
+        },
+      }, '✕'),
     ),
     expanded && React.createElement('ul', { style: { margin: '0 0 8px', paddingLeft: '24px', fontSize: t.fontSize.sm, color: itemColor } },
       ...items.map((item, i) => {
