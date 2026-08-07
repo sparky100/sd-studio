@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeAll, afterEach } from 'vitest';
+import { describe, test, expect, beforeAll, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
 
@@ -96,6 +96,24 @@ describe('Flow/Replay (readOnly) diagram defaults', () => {
     setMobile(false);
     const { container } = render(<VisualDesigner model={model} />);
     expect(container.querySelector('.react-flow__controls-interactive')).toBeTruthy();
+  });
+
+  // Regression guard for the "scattered stock/flow layout" bug: a model
+  // whose graph.nodes has the stock/flow backbone at deliberately far-apart
+  // positions (as if the Design canvas last auto-laid-out with
+  // auxiliaries/constants also visible) must still render without ever
+  // calling onChange — the relayout that fixes the on-screen positions is
+  // purely a rendering-time override (VisualDesigner.jsx's
+  // buildGraphForRender/relayoutKinds), never a write back into the model.
+  test('a scattered stock/flow layout never triggers onChange (relayout is render-only, not persisted)', () => {
+    setMobile(false);
+    const scatteredModel = {
+      ...model,
+      graph: { nodes: { s1: { x: 0, y: 0 }, f1: { x: 4000, y: 4000 } }, edges: [] },
+    };
+    const onChange = vi.fn();
+    render(<VisualDesigner model={scatteredModel} readOnly onChange={onChange} />);
+    expect(onChange).not.toHaveBeenCalled();
   });
 });
 

@@ -1,10 +1,13 @@
 // Wraps dagre to compute an automatic layout for the canvas graph.
 // Purely cosmetic — writes back into model.graph.nodes, the same field
 // manual dragging already updates (onNodeDragStop in VisualDesigner.jsx).
-// See docs/decisions/ADR-008-auto-layout-and-annotations.md.
+// See docs/decisions/ADR-008-auto-layout-and-annotations.md. relayoutKinds
+// below is the one exception: it never touches model.graph.nodes at all —
+// see its own comment.
 
 import dagre from 'dagre';
 import { NODE_SHAPES, DEFAULT_SHAPE } from './nodeShapes.js';
+import { isGhostNodeId } from './ghosts.js';
 
 // Per-kind layout dimensions — circles route their diameter, rects their
 // width/height. Nodes without a `kind` fall back to DEFAULT_SHAPE (the
@@ -106,4 +109,42 @@ export function backfillGraphPositions(model) {
   const filled = { ...existing };
   for (const v of missing) if (positions[v.id]) filled[v.id] = positions[v.id];
   return { ...model, graph: { ...(model.graph || {}), nodes: filled } };
+}
+
+// Recomputes positions for just the nodes whose `type` is in `kinds`,
+// leaving every other node (a different kind, an annotation, a ghost)
+// exactly as it was — same object reference, so callers doing a shallow
+// diff/memoization on individual nodes see no change for anything untouched.
+// `edges` is returned unchanged.
+//
+// Unlike every other function in this file, this one takes/returns React
+// Flow's own {nodes, edges} shape (buildGraphFromModel's output) instead of
+// a model — and deliberately has no `model`/`onChange` parameter at all.
+// That's not an oversight: it's what makes "this never writes into
+// model.graph.nodes" a property of the function's signature, not just its
+// current implementation. It exists for VisualDesigner.jsx's read-only
+// Flow/Replay canvas: that view always shows just stocks+flows, but their
+// stored positions (model.graph.nodes) may have been computed as part of a
+// much bigger layout that also included auxiliaries/constants -- with those
+// hidden, the stock/flow subset alone can look scattered, with gaps where
+// the now-invisible nodes used to justify the spacing. Recomputing a
+// layout scoped to only the visible kinds fixes that, purely for rendering
+// -- the Design canvas's own saved positions are never touched.
+//
+// Ghost nodes are excluded from the layout input, same rationale as
+// VisualDesigner.jsx's handleAutoLayout: they have no pipe edges of their
+// own (extra placements of a variable, not physical connections), so
+// dagre would place them arbitrarily.
+export function relayoutKinds({ nodes, edges }, kinds) {
+  const layoutNodes = nodes
+    .filter(n => !isGhostNodeId(n.id) && kinds.includes(n.type))
+    .map(n => ({ id: n.id, kind: n.type }));
+  if (layoutNodes.length === 0) return { nodes, edges };
+
+  const layoutEdges = edges.map(e => ({ source: e.source, target: e.target, weight: e.type === 'causalLink' ? 1 : 3 }));
+  const positions = computeAutoLayout(layoutNodes, layoutEdges);
+  return {
+    nodes: nodes.map(n => (positions[n.id] ? { ...n, position: positions[n.id] } : n)),
+    edges,
+  };
 }

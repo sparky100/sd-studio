@@ -74,3 +74,44 @@ describe('ResultsChart bands prop (Monte Carlo confidence bands)', () => {
     )).not.toThrow();
   });
 });
+
+// xDomain/cursorX — added for ResultsFlowReplay.jsx's "growing chart" (see
+// docs plan: a chart revealing only part of a run as the user scrubs, with
+// the axis staying fixed rather than rescaling to the truncated data).
+const seriesData = [
+  { time: 0, s1: 1 },
+  { time: 1, s1: 2 },
+  { time: 2, s1: 3 },
+];
+
+describe('ResultsChart xDomain/cursorX props', () => {
+  // Recharts' ResponsiveContainer never receives real dimensions under
+  // jsdom (no live ResizeObserver), so it never mounts its children at all
+  // — there's no DOM to assert a rendered <ReferenceLine>/<XAxis domain>
+  // against here, same constraint the existing bands tests above work
+  // around by asserting not.toThrow()/placeholder-text only, never actual
+  // chart internals.
+  test('renders without crashing when xDomain is provided', () => {
+    expect(() => render(
+      <ResultsChart mode="overlay" data={seriesData} series={[{ key: 's1', label: 'S1' }]} xDomain={[0, 10]} />
+    )).not.toThrow();
+  });
+
+  test('renders without crashing when both xDomain and cursorX are provided', () => {
+    expect(() => render(
+      <ResultsChart mode="overlay" data={seriesData} series={[{ key: 's1', label: 'S1' }]} xDomain={[0, 10]} cursorX={1} />
+    )).not.toThrow();
+  });
+
+  test('cursorX of 0 (a valid time) does not get treated as falsy/omitted', () => {
+    expect(() => render(
+      <ResultsChart mode="overlay" data={seriesData} series={[{ key: 's1', label: 'S1' }]} xDomain={[0, 10]} cursorX={0} />
+    )).not.toThrow();
+  });
+
+  test('every existing caller (no xDomain/cursorX passed) renders unaffected', () => {
+    expect(() => render(
+      <ResultsChart mode="overlay" data={seriesData} series={[{ key: 's1', label: 'S1' }]} />
+    )).not.toThrow();
+  });
+});

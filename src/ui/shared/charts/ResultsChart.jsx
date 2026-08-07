@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { LineChart, Line, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Brush, ResponsiveContainer, ReferenceDot } from 'recharts';
+import { LineChart, Line, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Brush, ResponsiveContainer, ReferenceDot, ReferenceLine } from 'recharts';
 import t from '../tokens.js';
 import { useTheme } from '../ThemeContext.jsx';
 import { colorForId } from './seriesColor.js';
@@ -47,6 +47,18 @@ export default function ResultsChart({
   emptyMessage = 'No data to display.',
   loading = false,
   dateMode = false,
+  // Fixes the x-axis range regardless of how many rows are in `data` —
+  // [min, max], same units/x-field as `data`'s own rows (dateMode ? 'date'
+  // : 'time'). Used by ResultsFlowReplay.jsx so a chart revealing only
+  // part of a run (up to the current scrub position) doesn't rescale/jump
+  // its axis as more points arrive; the line just visibly grows within a
+  // fixed range. Left undefined (the default) keeps every other caller's
+  // existing implicit 'category' axis behavior unchanged.
+  xDomain,
+  // Draws a vertical "current position" marker at this x-value (same
+  // units as xDomain/data's x-field). Omit for no marker — every existing
+  // caller today.
+  cursorX,
 }) {
   const { C: d, resolvedThemeId } = useTheme();
   const containerRef = useRef(null);
@@ -112,6 +124,7 @@ export default function ResultsChart({
                 dataKey={xKey} stroke={d.textMuted} tick={{ fontSize: tickFontSize, fill: d.textMuted }}
                 tickFormatter={dateMode ? formatDateTick : undefined}
                 label={xLabel ? { value: xLabel, position: 'insideBottomRight', offset: mode === 'overlay' ? -5 : -3, fontSize: tickFontSize, fill: d.textMuted } : undefined}
+                type={xDomain ? 'number' : undefined} domain={xDomain}
               />
               <YAxis
                 stroke={d.textMuted} tick={{ fontSize: tickFontSize, fill: d.textMuted }}
@@ -197,6 +210,7 @@ export default function ResultsChart({
                   label={dot.label ? { value: dot.label, position: 'top', fontSize: 10, fill: d.textMuted } : false}
                 />
               ))}
+              {cursorX != null && <ReferenceLine x={cursorX} stroke={d.accent} strokeDasharray="4 3" ifOverflow="extendDomain" />}
               {brush && <Brush dataKey={xKey} tickFormatter={dateMode ? formatDateTick : undefined} height={20} stroke={d.accent} fill={d.surfaceAlt} travellerWidth={8} />}
             </LineChart>
           </ResponsiveContainer>

@@ -186,6 +186,10 @@ export default function ResultsSummaryPanel({ model, run }) {
             onPlayingChange={setPlaying}
             showSparklines={showSparklines}
             onShowSparklinesChange={setShowSparklines}
+            seriesList={seriesForChart}
+            chartData={chartData}
+            hiddenKeys={hiddenKeys}
+            onToggleKey={toggleSeriesKey}
           />
         ) : view === 'Table' ? (
           <ResultsTable result={result} model={snapshot} hiddenKeys={hiddenKeys} />
