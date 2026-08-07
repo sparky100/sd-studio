@@ -194,16 +194,19 @@ export default function VariableExplorer({
           return (
             <div key={sec.kind}>
               {/* Section header — the icon toggles this kind's canvas
-                  visibility; the rest of the row toggles this section's
+                  visibility (author-only — readOnly/Run view passes no
+                  onToggleType so calc/constant nodes can never be pulled
+                  onto that canvas, keeping it to just the stock/flow
+                  backbone); the rest of the row toggles this section's
                   expand/collapse, independently. */}
               <div
                 style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, padding: '6px 10px', borderBottom: `1px solid ${d.border}22`, cursor: 'pointer' }}
                 onClick={() => toggleExpand(sec.kind)}
               >
                 <span
-                  onClick={e => { e.stopPropagation(); onToggleType(sec.kind); }}
-                  title={isVisible ? `Hide ${sec.label} on canvas` : `Show ${sec.label} on canvas`}
-                  style={{ fontSize: '13px', opacity: isVisible ? 1 : 0.3, cursor: 'pointer' }}
+                  onClick={onToggleType ? (e => { e.stopPropagation(); onToggleType(sec.kind); }) : undefined}
+                  title={onToggleType ? (isVisible ? `Hide ${sec.label} on canvas` : `Show ${sec.label} on canvas`) : sec.label}
+                  style={{ fontSize: '13px', opacity: isVisible ? 1 : 0.3, cursor: onToggleType ? 'pointer' : 'default' }}
                 >{sec.icon}</span>
                 <span style={{ flex: 1, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, letterSpacing: '0.03em' }}>{sec.label}</span>
                 <span style={{ fontSize: '10px', color: d.textMuted }}>{items.length}</span>
