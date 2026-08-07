@@ -20,7 +20,14 @@ export default function ResultsSection({ id, label, badge, defaultOpen = true, f
   return (
     <div style={{
       background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, overflow: 'hidden',
-      ...(fill ? { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 } : {}),
+      // Non-fill sections must never be silently squashed below their own
+      // content's height by a flex ancestor running short on room (that's
+      // exactly what let a fixed-pixel-height chart overflow/overlap
+      // whatever was above it — see ResultsFlowReplay.jsx's stacked
+      // fallback). fill sections deliberately keep the default shrink
+      // behavior (flex:1 already implies flex-shrink:1) since that's what
+      // lets the canvas shrink to fit a tight window.
+      ...(fill ? { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 } : { flexShrink: 0 }),
     }}>
       <button
         type="button"

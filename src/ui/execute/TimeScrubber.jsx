@@ -107,7 +107,12 @@ export default function TimeScrubber({ result, index, onIndexChange, playing, on
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? t.space.xs : 0, padding: t.space.md, background: d.surfaceAlt, borderTop: `2px solid ${d.accent}44`, boxShadow: `0 -2px 8px ${d.border}44` }}>
+    // flexShrink:0 — defensive: as a flex child of ResultsFlowReplay.jsx's
+    // outer column, this must never be compressed below its natural height
+    // by a too-short ancestor (the same bug class that let the time-series
+    // chart overflow/overlap the diagram — see ResultsSection.jsx's own
+    // flexShrink:0 fix).
+    <div style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? t.space.xs : 0, padding: t.space.md, background: d.surfaceAlt, borderTop: `2px solid ${d.accent}44`, boxShadow: `0 -2px 8px ${d.border}44`, flexShrink: 0 }}>
       {rows}
     </div>
   );
