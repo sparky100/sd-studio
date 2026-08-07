@@ -95,6 +95,18 @@ describe('ResultsFlowReplay — time-series chart section', () => {
     expect(screen.getByText('Start at zero')).toBeTruthy();
   });
 
+  test('time-series content is centered with a max width, independent of the diagram', () => {
+    setMobile(false);
+    render(<ResultsFlowReplay {...baseProps()} />);
+    // The button row's parent is the new centering wrapper (maxWidth/margin
+    // 'auto') -- the diagram above it deliberately stays full-width, this
+    // constraint is scoped to just the time-series content.
+    const wrapper = screen.getByText('Normalize scales').closest('div').parentElement;
+    expect(wrapper.style.maxWidth).toBe('900px');
+    expect(wrapper.style.marginLeft).toBe('auto');
+    expect(wrapper.style.marginRight).toBe('auto');
+  });
+
   test('renders without crashing when there is no result yet', () => {
     setMobile(false);
     expect(() => render(<ResultsFlowReplay {...baseProps({ displayResult: null, chartData: [] })} />)).not.toThrow();

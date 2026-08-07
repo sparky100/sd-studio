@@ -1,0 +1,44 @@
+import { describe, test, expect, vi, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+
+// Mock every sub-tab panel — this file only tests ExecuteShell's own
+// tab-switching and the content wrapper's overflowY behavior (the "Run
+// tab canvas fill" fix), not any panel's internals.
+vi.mock('../../src/ui/execute/ExecutePanel.jsx', () => ({ default: () => <div>RUN_PANEL</div> }));
+vi.mock('../../src/ui/execute/SensitivityPanel.jsx', () => ({ default: () => <div>SENSITIVITY_PANEL</div> }));
+vi.mock('../../src/ui/execute/ScenarioPanel.jsx', () => ({ default: () => <div>SCENARIOS_PANEL</div> }));
+vi.mock('../../src/ui/execute/AIInsightsPanel.jsx', () => ({ default: () => <div>AI_PANEL</div> }));
+vi.mock('../../src/ui/execute/ModelFitPanel.jsx', () => ({ default: () => <div>FIT_PANEL</div> }));
+
+const { default: ExecuteShell } = await import('../../src/ui/execute/ExecuteShell.jsx');
+
+afterEach(cleanup);
+
+function model() {
+  return { id: 'm1', name: 'Test', stocks: [], flows: [], auxiliaries: [], constants: [] };
+}
+
+describe('ExecuteShell — content wrapper overflowY (Run-canvas fill fix)', () => {
+  test('overflowY is hidden on the default "run" tab', () => {
+    const { container } = render(<ExecuteShell model={model()} />);
+    expect(screen.getByText('RUN_PANEL')).toBeTruthy();
+    const wrapper = screen.getByText('RUN_PANEL').parentElement;
+    expect(wrapper.style.overflowY).toBe('hidden');
+  });
+
+  test('overflowY reverts to auto after switching to another sub-tab', () => {
+    const { container } = render(<ExecuteShell model={model()} />);
+    fireEvent.click(screen.getByText('Sensitivity'));
+    expect(screen.getByText('SENSITIVITY_PANEL')).toBeTruthy();
+    const wrapper = screen.getByText('SENSITIVITY_PANEL').parentElement;
+    expect(wrapper.style.overflowY).toBe('auto');
+  });
+
+  test('switching back to Run restores overflowY:hidden', () => {
+    render(<ExecuteShell model={model()} />);
+    fireEvent.click(screen.getByText('Sensitivity'));
+    fireEvent.click(screen.getByText('Run'));
+    const wrapper = screen.getByText('RUN_PANEL').parentElement;
+    expect(wrapper.style.overflowY).toBe('hidden');
+  });
+});

@@ -74,32 +74,37 @@ export default function ResultsFlowReplay({
       </div>
       {hasChartData && (
         <ResultsSection id="flow-replay-timeseries" label="Time series" defaultOpen={!isMobile}>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: t.space.xs, marginBottom: t.space.xs }}>
-            <button
-              onClick={() => setStartAtZero(z => !z)}
-              aria-pressed={startAtZero}
-              style={{ padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: startAtZero ? d.accent : 'none', color: startAtZero ? d.accentText : d.text, cursor: 'pointer', fontSize: t.fontSize.xs }}
-            >{startAtZero ? 'Fit to data' : 'Start at zero'}</button>
-            <button
-              onClick={() => setNormalized(n => !n)}
-              aria-pressed={normalized}
-              style={{ padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: normalized ? d.accent : 'none', color: normalized ? d.accentText : d.text, cursor: 'pointer', fontSize: t.fontSize.xs }}
-            >{normalized ? 'Show absolute values' : 'Normalize scales'}</button>
+          {/* Centered/width-capped like the Overlay view's chart, unlike the
+              diagram above which genuinely wants full width — a full-bleed-
+              width line chart doesn't read as well as one with margins. */}
+          <div style={{ maxWidth: '900px', margin: '0 auto', width: '100%' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: t.space.xs, marginBottom: t.space.xs }}>
+              <button
+                onClick={() => setStartAtZero(z => !z)}
+                aria-pressed={startAtZero}
+                style={{ padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: startAtZero ? d.accent : 'none', color: startAtZero ? d.accentText : d.text, cursor: 'pointer', fontSize: t.fontSize.xs }}
+              >{startAtZero ? 'Fit to data' : 'Start at zero'}</button>
+              <button
+                onClick={() => setNormalized(n => !n)}
+                aria-pressed={normalized}
+                style={{ padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: normalized ? d.accent : 'none', color: normalized ? d.accentText : d.text, cursor: 'pointer', fontSize: t.fontSize.xs }}
+              >{normalized ? 'Show absolute values' : 'Normalize scales'}</button>
+            </div>
+            <ResultsChart
+              mode="overlay"
+              data={revealedData}
+              series={series}
+              xDomain={xDomain}
+              cursorX={cursorX}
+              hiddenKeys={hiddenKeys}
+              onToggleKey={onToggleKey}
+              height={isMobile ? 160 : isTablet ? 220 : 280}
+              showLegend={!isMobile}
+              xLabel={dateMode ? 'Date' : 'Time'}
+              dateMode={dateMode}
+              yDomain={startAtZero ? [0, 'auto'] : undefined}
+            />
           </div>
-          <ResultsChart
-            mode="overlay"
-            data={revealedData}
-            series={series}
-            xDomain={xDomain}
-            cursorX={cursorX}
-            hiddenKeys={hiddenKeys}
-            onToggleKey={onToggleKey}
-            height={isMobile ? 160 : isTablet ? 220 : 280}
-            showLegend={!isMobile}
-            xLabel={dateMode ? 'Date' : 'Time'}
-            dateMode={dateMode}
-            yDomain={startAtZero ? [0, 'auto'] : undefined}
-          />
         </ResultsSection>
       )}
       <TimeScrubber

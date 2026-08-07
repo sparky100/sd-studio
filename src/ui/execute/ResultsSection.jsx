@@ -2,29 +2,46 @@ import { useState } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
-export default function ResultsSection({ id, label, badge, defaultOpen = true, children }) {
+// fill: opt-in, default false -- makes this section stretch to fill its
+// flex parent's remaining height instead of sizing to its own content
+// (both wrapper divs become flex columns with flex:1/minHeight:0), and
+// forces it permanently open (no collapse toggle, no chevron) so a canvas
+// living inside can never be idly hidden by clicking the header -- the
+// Design tab's canvas has no equivalent collapse affordance, so this
+// matches that rather than introducing a new footgun. Every other section
+// (fill omitted/false) is completely unaffected -- no new styles, same
+// collapsible behavior as before. See ExecutePanel.jsx's "Results" section
+// (fill={view === 'Flow'}) for the one call site that uses this.
+export default function ResultsSection({ id, label, badge, defaultOpen = true, fill = false, children }) {
   const { C: d } = useTheme();
   const [isOpen, setIsOpen] = useState(defaultOpen);
+  const open = fill ? true : isOpen;
 
   return (
-    <div style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, overflow: 'hidden' }}>
+    <div style={{
+      background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, overflow: 'hidden',
+      ...(fill ? { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 } : {}),
+    }}>
       <button
         type="button"
-        aria-expanded={isOpen}
+        aria-expanded={open}
         aria-controls={`results-section-${id}`}
-        onClick={() => setIsOpen(v => !v)}
+        onClick={fill ? undefined : () => setIsOpen(v => !v)}
         style={{
           width: '100%',
           display: 'flex', alignItems: 'center', gap: t.space.sm,
           padding: `${t.space.sm} ${t.space.md}`,
-          background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left',
+          background: 'none', border: 'none', cursor: fill ? 'default' : 'pointer', textAlign: 'left',
+          flexShrink: 0,
         }}
       >
-        <span style={{
-          fontSize: '9px', color: d.textMuted, lineHeight: 1,
-          transition: 'transform 160ms ease',
-          transform: isOpen ? 'rotate(90deg)' : 'rotate(0deg)',
-        }}>▶</span>
+        {!fill && (
+          <span style={{
+            fontSize: '9px', color: d.textMuted, lineHeight: 1,
+            transition: 'transform 160ms ease',
+            transform: isOpen ? 'rotate(90deg)' : 'rotate(0deg)',
+          }}>▶</span>
+        )}
         <span style={{ flex: 1, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.08em', color: d.accent, textTransform: 'uppercase' }}>{label}</span>
         {badge != null && badge > 0 && (
           <span style={{
@@ -34,8 +51,14 @@ export default function ResultsSection({ id, label, badge, defaultOpen = true, c
           }}>{badge}</span>
         )}
       </button>
-      {isOpen && (
-        <div id={`results-section-${id}`} style={{ padding: `0 ${t.space.md} ${t.space.md}` }}>
+      {open && (
+        <div
+          id={`results-section-${id}`}
+          style={{
+            padding: `0 ${t.space.md} ${t.space.md}`,
+            ...(fill ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } : {}),
+          }}
+        >
           {children}
         </div>
       )}

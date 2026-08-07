@@ -63,6 +63,25 @@ function model() {
   };
 }
 
+describe('ExecutePanel — root height/scroll (Flow-canvas fill fix)', () => {
+  // ExecutePanel's own root div (not mocked here, unlike its children) is
+  // the scroll owner for the 'run' tab now -- height:'100%' resolves
+  // against ExecuteShell.jsx's bounded wrapper, and overflowY switches
+  // per-view. `view` defaults to 'Overlay' (ExecutePanel.jsx's own initial
+  // state) and RunControls is mocked to a trivial stub with no view
+  // switcher here, so only the default (non-Flow) branch is covered --
+  // the Flow branch is covered by ResultsSection.test.jsx's `fill` prop
+  // tests plus a manual/`run`-skill check, since unmocking RunControls
+  // just to flip `view` would make this test fragile against an unrelated
+  // component's internals.
+  test('root always has height:100%, and overflowY:auto in the default (non-Flow) view', () => {
+    const { container } = render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} />);
+    const root = container.firstChild;
+    expect(root.style.height).toBe('100%');
+    expect(root.style.overflowY).toBe('auto');
+  });
+});
+
 describe('ExecutePanel — baseline availability (regression)', () => {
   // baselineRef used to be a plain useRef, mutated inside a useEffect when a
   // run completed. Mutating a ref doesn't itself schedule a re-render, so

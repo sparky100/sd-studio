@@ -50,7 +50,14 @@ export default function ExecuteShell({ model, modelId, validationErrors, userId,
           <SubTab key={tb.key} label={tb.label} active={tab === tb.key} onClick={() => setTab(tb.key)} d={d} />
         ))}
       </div>
-      <div style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', minHeight: 0, background: d.bg }}>
+      {/* overflowY: 'run' clips instead of scrolling here so ExecutePanel's
+          own root can be the scroll owner instead (see its `height:'100%'`
+          + conditional `overflowY`) -- Flow view needs a real bounded,
+          non-scrolling ancestor for its canvas to fill via flex, matching
+          how the Design tab's canvas fills the viewport. The other 4
+          sub-tabs are untouched -- they still rely on this wrapper for
+          their own scrolling, exactly as before. */}
+      <div style={{ flex: 1, overflowY: tab === 'run' ? 'hidden' : 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', minHeight: 0, background: d.bg }}>
         {tab === 'run' && <ExecutePanel model={model} validationErrors={validationErrors} userId={userId} onResult={onResult} simulationResult={simulationResult} onChange={onChange} onFocusVariable={onFocusVariable} />}
         {tab === 'sensitivity' && <SensitivityPanel model={model} onResults={setSensitivityResults} />}
         {tab === 'scenarios' && <ScenarioPanel model={model} modelId={modelId} userId={userId} onResults={setAllRunResults} />}

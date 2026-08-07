@@ -219,7 +219,15 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const goalsEval = displayResult && model.goals ? evaluateGoals(model.goals, displayResult, model) : [];
 
   return (
-    <div style={{ padding: t.space.lg, fontFamily: t.fontFamily, display: 'flex', flexDirection: 'column', minHeight: 0, boxSizing: 'border-box' }}>
+    // height:'100%' + this component being the scroll owner (overflowY
+    // below) is what lets Flow view's canvas fill the viewport like the
+    // Design tab's does -- ExecuteShell.jsx's wrapper is now bounded and
+    // non-scrolling for the 'run' tab specifically, so this root needs to
+    // both resolve a real height against it AND decide whether to scroll
+    // itself. Non-Flow views (Overlay/Per variable/Table) keep scrolling
+    // exactly as before, just from this box instead of ExecuteShell's --
+    // Flow view gets no outer scroll at all, matching Design.
+    <div style={{ padding: t.space.lg, fontFamily: t.fontFamily, display: 'flex', flexDirection: 'column', minHeight: 0, boxSizing: 'border-box', height: '100%', overflowY: view === 'Flow' ? 'hidden' : 'auto' }}>
       <RunControls
         status={status} onRun={() => handleRun()} onCancel={cancel} validationErrors={validationErrors}
         isMobile={isMobile}
@@ -288,7 +296,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
             <ResultsMetricCards result={displayResult} model={model} hiddenKeys={hiddenKeys} />
           </ResultsSection>
 
-          <ResultsSection id="live-charts" label="Results" defaultOpen={true}>
+          <ResultsSection id="live-charts" label="Results" defaultOpen={true} fill={view === 'Flow'}>
           {view === 'Flow' ? (
             <ResultsFlowReplay
               model={model} displayResult={displayResult}
