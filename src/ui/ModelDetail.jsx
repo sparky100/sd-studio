@@ -496,7 +496,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
       style: { padding: `${t.space.xs} ${t.space.lg}`, flexShrink: 0 },
     },
       React.createElement(ValidationPanel, {
-        errors: validationErrors, warnings: validationWarnings,
+        errors: validationErrors, warnings: validationWarnings, dismissible: true,
         getItemLink: msg => findValidationMessageVariable(model, msg)?.id ?? null,
         onGoTo: handleFocusVariable,
       }),
