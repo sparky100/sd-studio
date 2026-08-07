@@ -20,21 +20,6 @@ export function formatAxisTick(v) {
   return String(round(v));
 }
 
-// Full-precision tooltip value, with an optional unit suffix.
-export function formatTooltipValue(v, unit) {
-  // A confidence-band Area's tooltip value is a [low, high] pair (Recharts'
-  // "range area" convention — see ResultsChart.jsx's bands prop), not a
-  // single number — format it as a range instead of falling through to the
-  // array's default (unhelpful) toString join.
-  if (Array.isArray(v)) {
-    const [lo, hi] = v;
-    return `${formatTooltipValue(lo, unit)} – ${formatTooltipValue(hi, unit)}`;
-  }
-  if (typeof v !== 'number' || !Number.isFinite(v)) return v ?? '—';
-  const formatted = round(v, 4);
-  return unit ? `${formatted} ${unit}` : String(formatted);
-}
-
 function round(v, decimals = 1) {
   const f = 10 ** decimals;
   return Math.round(v * f) / f;
@@ -55,4 +40,22 @@ export function formatDisplayNumber(v, { exponentialAbove = Infinity } = {}) {
   if (abs > exponentialAbove) return v.toExponential(2);
   const decimals = abs > 10 ? 0 : abs >= 1 ? 1 : 2;
   return v.toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+}
+
+// Chart tooltip value, with an optional unit suffix. Uses the same
+// magnitude-scaled precision as formatDisplayNumber (metric cards, sliders,
+// stat rows) so a value doesn't read differently depending on whether it's
+// seen in a tooltip or a metric card.
+export function formatTooltipValue(v, unit) {
+  // A confidence-band Area's tooltip value is a [low, high] pair (Recharts'
+  // "range area" convention — see ResultsChart.jsx's bands prop), not a
+  // single number — format it as a range instead of falling through to the
+  // array's default (unhelpful) toString join.
+  if (Array.isArray(v)) {
+    const [lo, hi] = v;
+    return `${formatTooltipValue(lo, unit)} – ${formatTooltipValue(hi, unit)}`;
+  }
+  if (typeof v !== 'number' || !Number.isFinite(v)) return v ?? '—';
+  const formatted = formatDisplayNumber(v, { exponentialAbove: 100000 });
+  return unit ? `${formatted} ${unit}` : formatted;
 }
