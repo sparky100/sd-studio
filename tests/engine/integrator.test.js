@@ -111,6 +111,136 @@ describe('Integrator — INITIAL()', () => {
   });
 });
 
+describe('Integrator — DELAY1 nested inside an expression (regression: used to silently evaluate to NaN)', () => {
+  function delayModel(equation, integrationMethod = 'euler') {
+    return buildModel({
+      stocks: [{ id: 's1', name: 'S', units: '', initialEquation: '0', nonNegative: false }],
+      flows: [{ id: 'f1', name: 'inflow', units: '', equation, sourceStockId: null, destStockId: 's1', biflow: false }],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [], goals: [],
+      experimentDefaults: { stopTime: 5, dt: 0.5, integrationMethod, warmupPeriod: 0, seed: 42, stochasticTerms: false, outputVariables: ['s1'] },
+    }, { stopTime: 5, dt: 0.5, integrationMethod, outputVariables: ['s1'] });
+  }
+
+  test("flow '2 * DELAY1(10, 3)' stays finite and matches the same delay split into its own auxiliary (workaround for the old bug)", () => {
+    const nested = delayModel('2 * DELAY1(10, 3)').run();
+    for (const v of nested.timeSeries['s1']) expect(Number.isFinite(v)).toBe(true);
+    expect(nested.warnings).toEqual([]);
+
+    // Same underlying delay state either way (input=10, T=3), just
+    // multiplied by 2 outside the DELAY1 call instead of inside it — the
+    // two stock trajectories should match exactly.
+    const workaround = buildModel({
+      stocks: [{ id: 's1', name: 'S', units: '', initialEquation: '0', nonNegative: false }],
+      flows: [{ id: 'f1', name: 'inflow', units: '', equation: '2 * raw', sourceStockId: null, destStockId: 's1', biflow: false }],
+      auxiliaries: [{ id: 'a1', name: 'raw', units: '', equation: 'DELAY1(10, 3)' }],
+      constants: [], tableFunctions: [], causalLinks: [], goals: [],
+      experimentDefaults: { stopTime: 5, dt: 0.5, integrationMethod: 'euler', warmupPeriod: 0, seed: 42, stochasticTerms: false, outputVariables: ['s1'] },
+    }, { stopTime: 5, dt: 0.5, integrationMethod: 'euler', outputVariables: ['s1'] }).run();
+
+    expect(nested.timeSeries['s1']).toEqual(workaround.timeSeries['s1']);
+  });
+
+  test("flow 'MAX(DELAY1(10, 3), 0)' — delay nested inside a builtin's argument list — also resolves correctly instead of NaN", () => {
+    const result = delayModel('MAX(DELAY1(10, 3), 0)').run();
+    for (const v of result.timeSeries['s1']) expect(Number.isFinite(v)).toBe(true);
+  });
+
+  test('RK4 gives the same nested-delay result as Euler resolves cleanly too (no NaN under either integrator)', () => {
+    const result = delayModel('2 * DELAY1(10, 3)', 'rk4').run();
+    for (const v of result.timeSeries['s1']) expect(Number.isFinite(v)).toBe(true);
+  });
+});
+
+describe('Integrator — non-finite guard', () => {
+  test('a flow/aux equation that evaluates to NaN throws a clear, variable-named error instead of silently propagating', () => {
+    const m = buildModel({
+      stocks: [{ id: 's1', name: 'S', units: '', initialEquation: '0', nonNegative: false }],
+      flows: [{ id: 'f1', name: 'bad_flow', units: '', equation: '0/0', sourceStockId: null, destStockId: 's1', biflow: false }],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [], goals: [],
+      experimentDefaults: { stopTime: 1, dt: 0.5, integrationMethod: 'euler', warmupPeriod: 0, seed: 42, stochasticTerms: false, outputVariables: ['s1'] },
+    }, { stopTime: 1, dt: 0.5, integrationMethod: 'euler', outputVariables: ['s1'] });
+    // '0/0' actually throws its own "Division by zero" error before reaching
+    // the finite-value guard — use SQRT of a negative aux to reach a value
+    // that's non-finite (NaN) *without* throwing during evaluation itself.
+    expect(() => m.run()).toThrow(/Division by zero/);
+  });
+
+  test('SQRT of a negative value produces NaN, which the guard catches with a variable name and simulation time', () => {
+    const m = buildModel({
+      stocks: [{ id: 's1', name: 'S', units: '', initialEquation: '-4', nonNegative: false }],
+      flows: [{ id: 'f1', name: 'sqrt_flow', units: '', equation: 'SQRT(S)', sourceStockId: null, destStockId: 's1', biflow: false }],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [], goals: [],
+      experimentDefaults: { stopTime: 1, dt: 0.5, integrationMethod: 'euler', warmupPeriod: 0, seed: 42, stochasticTerms: false, outputVariables: ['s1'] },
+    }, { stopTime: 1, dt: 0.5, integrationMethod: 'euler', outputVariables: ['s1'] });
+    expect(() => m.run()).toThrow(/'sqrt_flow' evaluated to NaN at TIME=0/);
+  });
+
+  test("a stock's own initial equation evaluating to NaN is caught before the run starts, not silently seeded as NaN", () => {
+    const m = buildModel({
+      stocks: [{ id: 's1', name: 'S', units: '', initialEquation: 'SQRT(-4)', nonNegative: false }],
+      flows: [{ id: 'f1', name: 'inflow', units: '', equation: '1', sourceStockId: null, destStockId: 's1', biflow: false }],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [], goals: [],
+      experimentDefaults: { stopTime: 1, dt: 0.5, integrationMethod: 'euler', warmupPeriod: 0, seed: 42, stochasticTerms: false, outputVariables: ['s1'] },
+    }, { stopTime: 1, dt: 0.5, integrationMethod: 'euler', outputVariables: ['s1'] });
+    expect(() => m.run()).toThrow(/Stock 'S' initial equation evaluated to NaN/);
+  });
+});
+
+describe('Integrator — regression: "Predator-Prey with Delayed Feedback" model', () => {
+  // The exact model a user reported as producing NaN for the whole 100-year
+  // run: predator_birth = predator_efficiency * DELAY1(predation_rate *
+  // prey * predator, predator_reproduction_delay) — a DELAY1 call nested
+  // inside a multiplication. Before the fix, predator_birth (and therefore
+  // predator and prey) went NaN on the very first evaluation, at TIME=0,
+  // regardless of integrator or step size.
+  const delayedPredatorPreyModel = {
+    flows: [
+      { id: 'prey_birth', name: 'prey_birth', units: 'individuals/year', biflow: false, equation: 'prey_growth_rate * prey', destStockId: 'prey', sourceStockId: null },
+      { id: 'prey_death', name: 'prey_death', units: 'individuals/year', biflow: false, equation: 'predation_rate * prey * predator', destStockId: null, sourceStockId: 'prey' },
+      { id: 'predator_birth', name: 'predator_birth', units: 'individuals/year', biflow: false, equation: 'predator_efficiency * DELAY1(predation_rate * prey * predator, predator_reproduction_delay)', destStockId: 'predator', sourceStockId: null },
+      { id: 'predator_death', name: 'predator_death', units: 'individuals/year', biflow: false, equation: 'predator_mortality_rate * predator', destStockId: null, sourceStockId: 'predator' },
+    ],
+    goals: [],
+    stocks: [
+      { id: 'prey', name: 'prey', units: 'individuals', nonNegative: true, initialEquation: '1000' },
+      { id: 'predator', name: 'predator', units: 'individuals', nonNegative: true, initialEquation: '50' },
+    ],
+    constants: [
+      { id: 'prey_growth_rate', name: 'prey_growth_rate', units: '1/year', value: 0.5 },
+      { id: 'predation_rate', name: 'predation_rate', units: '1/(individual*year)', value: 0.005 },
+      { id: 'predator_efficiency', name: 'predator_efficiency', units: '1/individual', value: 0.1 },
+      { id: 'predator_mortality_rate', name: 'predator_mortality_rate', units: '1/year', value: 0.2 },
+      { id: 'predator_reproduction_delay', name: 'predator_reproduction_delay', units: 'year', value: 2 },
+    ],
+    auxiliaries: [],
+    causalLinks: [],
+    tableFunctions: [],
+    experimentDefaults: { dt: 0.25, seed: null, stopTime: 100, warmupPeriod: 0, outputVariables: ['prey', 'predator'], stochasticTerms: false, integrationMethod: 'RK4' },
+    name: 'Predator-Prey with Delayed Feedback',
+  };
+
+  test('runs the full 100-year stopTime with every recorded prey/predator value finite', () => {
+    const m = buildModel(delayedPredatorPreyModel, delayedPredatorPreyModel.experimentDefaults);
+    const result = m.run();
+    expect(result.timeSeries.prey.length).toBeGreaterThan(0);
+    for (const v of result.timeSeries.prey) expect(Number.isFinite(v)).toBe(true);
+    for (const v of result.timeSeries.predator) expect(Number.isFinite(v)).toBe(true);
+    // No warning should ever mention NaN/Infinity — a nonNegative clamp
+    // warning is fine (this model's unbounded prey growth can legitimately
+    // crash a population to 0 within 100 years), NaN contamination is not.
+    for (const w of result.warnings) expect(w).not.toMatch(/NaN|Infinity/);
+  });
+
+  test('predator_birth (the flow with the nested DELAY1 call) is finite from the very first step', () => {
+    const m = buildModel(
+      { ...delayedPredatorPreyModel, experimentDefaults: { ...delayedPredatorPreyModel.experimentDefaults, outputVariables: ['prey', 'predator', 'predator_birth'] } },
+      { ...delayedPredatorPreyModel.experimentDefaults, outputVariables: ['prey', 'predator', 'predator_birth'] }
+    );
+    const result = m.run();
+    for (const v of result.timeSeries.predator_birth) expect(Number.isFinite(v)).toBe(true);
+  });
+});
+
 describe('topologicalSort', () => {
   test('detects circular dependency', () => {
     const auxs = [

@@ -20,7 +20,7 @@
 // default equation with every except-clause equation, since either can
 // introduce a real dependency edge.
 
-import { evaluateEquation, getComputeDependencies, parseEquation, getDelayTimeConstants } from './equations.js';
+import { evaluateEquation, getComputeDependencies, parseEquation, getDelayTimeConstants, usesDelayOrInitial } from './equations.js';
 import { createDelay } from './delays.js';
 import { interpolateTable } from './tableInterpolation.js';
 import { wholeDayCountForTime } from './calendarTime.js';
@@ -233,9 +233,20 @@ export function runModel(model, config) {
   } catch (e) {
     throw e; // cycle detected — propagate
   }
+  // needsResolver: does this variable's equation (default OR any
+  // except-clause override) contain a DELAY/SMOOTH/INITIAL call anywhere?
+  // Computed once here, not per step — evaluateAuxsAndFlows uses it to skip
+  // building a `resolvers` object (closures, allocated fresh) for equations
+  // that will never call resolveDelay/resolveInitial, since that function
+  // runs on the hottest path in the engine (every id, every RK4 sub-stage).
+  function needsResolverFor(ast) {
+    if (usesDelayOrInitial(ast.default)) return true;
+    if (ast.exceptions) for (const ex of Object.values(ast.exceptions)) if (usesDelayOrInitial(ex)) return true;
+    return false;
+  }
   const computeById = {};
-  for (const a of auxiliaries) computeById[a.id] = { kind: 'aux', ref: a, ast: auxASTs[a.id] };
-  for (const f of flows) computeById[f.id] = { kind: 'flow', ref: f, ast: flowASTs[f.id] };
+  for (const a of auxiliaries) computeById[a.id] = { kind: 'aux', ref: a, ast: auxASTs[a.id], needsResolver: needsResolverFor(auxASTs[a.id]) };
+  for (const f of flows) computeById[f.id] = { kind: 'flow', ref: f, ast: flowASTs[f.id], needsResolver: needsResolverFor(flowASTs[f.id]) };
   for (const tf of tableFunctions) computeById[tf.id] = { kind: 'tableFunction', ref: tf };
 
   // ── PRNG ─────────────────────────────────────────────────────────────────────
@@ -331,14 +342,27 @@ export function runModel(model, config) {
       const sSubs = getSubscripts(s);
       if (sSubs.length === 0) {
         const v = evaluateEquation(stockASTs[s.id].initial.default, initialScope, null);
-        stockValues[s.id] = typeof v === 'number' ? v : 0;
+        const value = typeof v === 'number' ? v : 0;
+        // typeof NaN is also 'number', so the check above can't catch a
+        // NaN initial value on its own — same non-finite guard as
+        // evaluateAuxsAndFlows, applied here too so a broken initial
+        // equation fails loudly at the start of the run instead of
+        // quietly seeding every downstream calculation with NaN.
+        if (!Number.isFinite(value)) {
+          throw new Error(`Stock '${s.name}' initial equation evaluated to ${value} — check for a division that can hit zero or a negative input to SQRT/LN.`);
+        }
+        stockValues[s.id] = value;
       } else {
         const out = {};
         for (const element of elementsOf(sSubs)) {
           const elementScope = buildElementScope(initialScope, initialArrays, sSubs, element);
           const ast = astForElement(stockASTs[s.id].initial, element);
           const v = evaluateEquation(ast, elementScope, null);
-          out[element] = typeof v === 'number' ? v : 0;
+          const value = typeof v === 'number' ? v : 0;
+          if (!Number.isFinite(value)) {
+            throw new Error(`Stock '${s.name}[${element}]' initial equation evaluated to ${value} — check for a division that can hit zero or a negative input to SQRT/LN.`);
+          }
+          out[element] = value;
         }
         stockValues[s.id] = out;
       }
@@ -393,7 +417,7 @@ export function runModel(model, config) {
     for (const id of computeOrder) {
       const entry = computeById[id];
       if (!entry) continue;
-      const { kind, ref, ast } = entry; // ast: { default, exceptions? } — see parseWithExceptions
+      const { kind, ref, ast, needsResolver } = entry; // ast: { default, exceptions? } — see parseWithExceptions
 
       if (kind === 'tableFunction') {
         // Table functions (scalar-only in this MVP — see ADR-004): no
@@ -406,18 +430,29 @@ export function runModel(model, config) {
 
       // aux or flow — same evaluation shape either way; flows additionally
       // record their value into flowValues (computeNetRates needs it).
+      //
+      // `resolvers` resolves DELAY1/DELAY3/SMOOTH/SMOOTH3/DELAY_FIXED and
+      // INITIAL calls to their actual numeric value *from inside evalNode*,
+      // so they compose correctly no matter where they sit in the equation
+      // (e.g. `rate * DELAY1(...)`, `MAX(DELAY1(...), 0)`) — not just when
+      // the call is the entire equation. delayIdx/initialIdx give each
+      // call-site within this id's equation a stable, distinct key across
+      // repeated evaluations (RK4's k1..k4 sub-stages all re-evaluate the
+      // same AST, so the same call site must always land on the same key).
       const refSubs = getSubscripts(ref);
       if (refSubs.length === 0) {
-        const result = evaluateEquation(ast.default, scope, rng);
-        let value;
-        if (result && typeof result === 'object' && result.__delayRef) {
-          const key = `${kind}_${id}_${delayIdx++}`;
-          value = getOrCreateDelay(key, result.fnName, result.args[0] ?? 0, result.args[1] ?? 1);
-        } else if (result && typeof result === 'object' && result.__initialRef) {
-          const key = `${kind}_${id}_init_${initialIdx++}`;
-          value = getOrCreateInitial(key, result.value);
-        } else {
-          value = typeof result === 'number' ? result : 0;
+        // Skip building a resolvers object at all for the common case (no
+        // delay/INITIAL call anywhere in this equation) — avoids an
+        // allocation + two closures on every id, every RK4 sub-stage.
+        const resolvers = needsResolver ? {
+          resolveDelay: (fnName, dArgs) =>
+            getOrCreateDelay(`${kind}_${id}_${delayIdx++}`, fnName, dArgs[0] ?? 0, dArgs[1] ?? 1),
+          resolveInitial: (val) => getOrCreateInitial(`${kind}_${id}_init_${initialIdx++}`, val),
+        } : null;
+        const result = evaluateEquation(ast.default, scope, rng, resolvers);
+        const value = typeof result === 'number' ? result : 0;
+        if (!Number.isFinite(value)) {
+          throw new Error(`Variable '${ref.name}' evaluated to ${value} at TIME=${t} — check for a DELAY/SMOOTH/INITIAL call nested inside a larger expression, a division that can hit zero, or a negative input to SQRT/LN.`);
         }
         scope[ref.name] = value;
         if (kind === 'flow') flowValues[id] = value;
@@ -426,16 +461,17 @@ export function runModel(model, config) {
         for (const element of elementsOf(refSubs)) {
           const elementScope = buildElementScope(scope, arraysSnapshot, refSubs, element);
           const elementAst = astForElement(ast, element);
-          const result = evaluateEquation(elementAst, elementScope, rng);
-          if (result && typeof result === 'object' && result.__delayRef) {
-            const key = `${kind}_${id}_${element}_${delayIdx++}`;
-            values[element] = getOrCreateDelay(key, result.fnName, result.args[0] ?? 0, result.args[1] ?? 1);
-          } else if (result && typeof result === 'object' && result.__initialRef) {
-            const key = `${kind}_${id}_${element}_init_${initialIdx++}`;
-            values[element] = getOrCreateInitial(key, result.value);
-          } else {
-            values[element] = typeof result === 'number' ? result : 0;
+          const resolvers = needsResolver ? {
+            resolveDelay: (fnName, dArgs) =>
+              getOrCreateDelay(`${kind}_${id}_${element}_${delayIdx++}`, fnName, dArgs[0] ?? 0, dArgs[1] ?? 1),
+            resolveInitial: (val) => getOrCreateInitial(`${kind}_${id}_${element}_init_${initialIdx++}`, val),
+          } : null;
+          const result = evaluateEquation(elementAst, elementScope, rng, resolvers);
+          const value = typeof result === 'number' ? result : 0;
+          if (!Number.isFinite(value)) {
+            throw new Error(`Variable '${ref.name}[${element}]' evaluated to ${value} at TIME=${t} — check for a DELAY/SMOOTH/INITIAL call nested inside a larger expression, a division that can hit zero, or a negative input to SQRT/LN.`);
           }
+          values[element] = value;
         }
         arraysSnapshot[ref.name] = values;
         if (kind === 'flow') flowValues[id] = values;

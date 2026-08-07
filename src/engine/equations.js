@@ -4,7 +4,7 @@
 //
 // Exports:
 //   parseEquation(expression, variableNames) → { ok: true, ast } | { ok: false, error }
-//   evaluateEquation(ast, scope, rng) → number
+//   evaluateEquation(ast, scope, rng, resolvers) → number
 //   getReferencedVariables(ast) → Set<string>
 //   getComputeDependencies(ast) → Set<string>
 //   getDelayTimeConstants(ast) → number[]
@@ -499,11 +499,21 @@ function sampleUniformInline(min, max, rng) {
 }
 
 // ── Public: evaluateEquation ──────────────────────────────────────────────────
-export function evaluateEquation(ast, scope = {}, rng = null) {
-  return evalNode(ast, scope, rng);
+// `resolvers`, when supplied, is { resolveDelay(fnName, args) -> number,
+// resolveInitial(value) -> number } — the integrator's hook for turning a
+// DELAY1/DELAY3/SMOOTH/SMOOTH3/DELAY_FIXED or INITIAL call into its actual
+// numeric value *in place*, so it composes correctly no matter where in the
+// expression it appears (nested in arithmetic, passed to MAX/IF_THEN_ELSE,
+// etc.) instead of only working when the call is the entire equation. When
+// omitted, a delay/INITIAL call still returns its old sentinel object
+// (`{__delayRef...}` / `{__initialRef...}`) for backward compatibility with
+// callers that don't need delay resolution (e.g. a stock's own initial
+// equation, evaluated before any delay state exists).
+export function evaluateEquation(ast, scope = {}, rng = null, resolvers = null) {
+  return evalNode(ast, scope, rng, resolvers);
 }
 
-function evalNode(node, scope, rng) {
+function evalNode(node, scope, rng, resolvers) {
   switch (node.type) {
     case 'Num':
       return node.value;
@@ -525,14 +535,14 @@ function evalNode(node, scope, rng) {
     }
 
     case 'Unary':
-      return -evalNode(node.operand, scope, rng);
+      return -evalNode(node.operand, scope, rng, resolvers);
 
     case 'Not':
-      return evalNode(node.operand, scope, rng) === 0 ? 1 : 0;
+      return evalNode(node.operand, scope, rng, resolvers) === 0 ? 1 : 0;
 
     case 'BinOp': {
-      const l = evalNode(node.left, scope, rng);
-      const r = evalNode(node.right, scope, rng);
+      const l = evalNode(node.left, scope, rng, resolvers);
+      const r = evalNode(node.right, scope, rng, resolvers);
       switch (node.op) {
         case '+': return l + r;
         case '-': return l - r;
@@ -554,21 +564,23 @@ function evalNode(node, scope, rng) {
     case 'Call': {
       const { name, args } = node;
       if (DELAY_FNS.has(name)) {
-        // Return sentinel — integrator routes to delay registry
-        const evArgs = args.map(a => { try { return evalNode(a, scope, rng); } catch (_) { return 0; } });
+        const evArgs = args.map(a => { try { return evalNode(a, scope, rng, resolvers); } catch (_) { return 0; } });
+        if (resolvers?.resolveDelay) return resolvers.resolveDelay(name, evArgs);
+        // No resolver supplied — return sentinel (backward-compat path;
+        // integrator routes this to the delay registry when it's the
+        // whole equation).
         return { __delayRef: true, fnName: name, args: evArgs };
       }
       if (name === 'INITIAL') {
-        // Return sentinel — integrator captures the value once (at the
-        // first evaluation this run) and freezes it from then on, same
-        // "resolved outside evalNode, in the integrator's per-run state"
-        // shape as the delay sentinel above. The argument is evaluated
-        // eagerly every call (wrapped in try/catch, defaulting to 0 on
-        // failure) even after it's already captured — wasteful but
-        // harmless, since only the first successful evaluation's result
-        // is ever used; mirrors how the delay sentinel above already
-        // tolerates a throwing argument rather than special-casing it.
-        const val = (() => { try { return evalNode(args[0], scope, rng); } catch (_) { return 0; } })();
+        // The argument is evaluated eagerly every call (wrapped in
+        // try/catch, defaulting to 0 on failure) even after it's already
+        // captured — wasteful but harmless, since only the first
+        // successful evaluation's result is ever used; mirrors how the
+        // delay branch above already tolerates a throwing argument rather
+        // than special-casing it.
+        const val = (() => { try { return evalNode(args[0], scope, rng, resolvers); } catch (_) { return 0; } })();
+        if (resolvers?.resolveInitial) return resolvers.resolveInitial(val);
+        // No resolver supplied — return sentinel (backward-compat path).
         return { __initialRef: true, value: val };
       }
       if (name === 'LOOKUP') {
@@ -582,10 +594,10 @@ function evalNode(node, scope, rng) {
         const tableFns = scope.__tableFunctions;
         const tf = tableFns?.[tfName];
         if (!tf) throw new Error(`LOOKUP: unknown table function '${tfName}'.`);
-        const x = evalNode(args[1], scope, rng);
+        const x = evalNode(args[1], scope, rng, resolvers);
         return interpolateTable(tf, x);
       }
-      const a = args.map(arg => evalNode(arg, scope, rng));
+      const a = args.map(arg => evalNode(arg, scope, rng, resolvers));
       const TIME = scope.TIME ?? 0;
       switch (name) {
         case 'MAX': return Math.max(a[0], a[1]);
@@ -682,4 +694,24 @@ export function getDelayTimeConstants(ast) {
   }
   walk(ast);
   return constants;
+}
+
+// ── Helper: does this equation contain a DELAY1/DELAY3/SMOOTH/SMOOTH3/
+// DELAY_FIXED or INITIAL call anywhere? ─────────────────────────────────────
+// Lets the integrator skip building a `resolvers` object (two closures,
+// allocated fresh) for the vast majority of flow/aux equations that never
+// touch a delay or INITIAL — evaluateAuxsAndFlows runs this per equation per
+// RK4 sub-stage, so that allocation is on the hottest path in the engine.
+// Computed once per equation at model-build time, not per simulation step.
+export function usesDelayOrInitial(ast) {
+  function walk(node) {
+    if (!node) return false;
+    if (node.type === 'Call' && (DELAY_FNS.has(node.name) || node.name === 'INITIAL')) return true;
+    if (node.left && walk(node.left)) return true;
+    if (node.right && walk(node.right)) return true;
+    if (node.operand && walk(node.operand)) return true;
+    if (node.args && node.args.some(walk)) return true;
+    return false;
+  }
+  return walk(ast);
 }
