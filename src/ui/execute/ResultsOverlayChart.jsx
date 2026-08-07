@@ -49,6 +49,7 @@ export default function ResultsOverlayChart({
   const { C: d, resolvedThemeId } = useTheme();
   const chartPalette = resolvedThemeId === 'light' ? t.chartColorsLight : t.chartColors;
   const [normalized, setNormalized] = useState(false);
+  const [startAtZero, setStartAtZero] = useState(false);
   const dateMode = isCalendarModeEnabled(model.experimentDefaults);
   const xLabel = dateMode
     ? 'Date'
@@ -81,7 +82,12 @@ export default function ResultsOverlayChart({
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: t.space.xs }}>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: t.space.xs, marginBottom: t.space.xs }}>
+        <button
+          onClick={() => setStartAtZero(z => !z)}
+          aria-pressed={startAtZero}
+          style={{ padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: startAtZero ? d.accent : 'none', color: startAtZero ? d.accentText : d.text, cursor: 'pointer', fontSize: t.fontSize.xs }}
+        >{startAtZero ? 'Fit to data' : 'Start at zero'}</button>
         <button
           onClick={() => setNormalized(n => !n)}
           aria-pressed={normalized}
@@ -98,6 +104,7 @@ export default function ResultsOverlayChart({
         onToggleKey={onToggleKey}
         xLabel={xLabel}
         dateMode={dateMode}
+        yDomain={startAtZero ? [0, 'auto'] : undefined}
         brush
         exportFilename={`${model.name || 'model'}_overlay.png`}
       />

@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeAll, afterEach } from 'vitest';
 import { render, cleanup } from '@testing-library/react';
-import ResultsChart from '../../src/ui/shared/charts/ResultsChart.jsx';
+import ResultsChart, { paddedAutoDomain } from '../../src/ui/shared/charts/ResultsChart.jsx';
 
 beforeAll(() => {
   // Recharts' ResponsiveContainer uses ResizeObserver; jsdom doesn't have it.
@@ -112,6 +112,64 @@ describe('ResultsChart xDomain/cursorX props', () => {
   test('every existing caller (no xDomain/cursorX passed) renders unaffected', () => {
     expect(() => render(
       <ResultsChart mode="overlay" data={seriesData} series={[{ key: 's1', label: 'S1' }]} />
+    )).not.toThrow();
+  });
+});
+
+describe('paddedAutoDomain (default y-axis domain — not force-zeroed)', () => {
+  // A narrow, far-from-zero range (e.g. temperature 15.0-16.2) is the
+  // reported bug: Recharts' own default domain is [0, 'auto'], which would
+  // waste almost the whole chart. paddedAutoDomain must not include 0
+  // unless the data actually spans down to it.
+  test('does not force zero into the domain for a narrow, far-from-zero range', () => {
+    const [min, max] = paddedAutoDomain([15.0, 16.2]);
+    expect(min).toBeGreaterThan(0);
+    expect(min).toBeLessThan(15.0); // padded below the real min
+    expect(max).toBeGreaterThan(16.2); // padded above the real max
+  });
+
+  test('pads by 10% of the span on each side', () => {
+    const [min, max] = paddedAutoDomain([0, 10]);
+    expect(min).toBeCloseTo(-1); // 10 * 0.1
+    expect(max).toBeCloseTo(11);
+  });
+
+  test('a degenerate all-equal series (zero span) gets a small fixed pad, not a zero-height domain', () => {
+    const [min, max] = paddedAutoDomain([5, 5]);
+    expect(min).toBeLessThan(5);
+    expect(max).toBeGreaterThan(5);
+  });
+
+  // Math.abs(dataMax) * 0.1 || 1 -- a flat series at exactly 0 falls back to
+  // the literal `1` pad (0.1 * 0 is falsy) rather than a zero-height domain.
+  test('a flat series at exactly 0 still gets a nonzero pad', () => {
+    const [min, max] = paddedAutoDomain([0, 0]);
+    expect(min).toBeLessThan(0);
+    expect(max).toBeGreaterThan(0);
+  });
+
+  test('an all-negative series is not clamped up toward zero', () => {
+    const [min, max] = paddedAutoDomain([-1.3, -0.7]);
+    expect(max).toBeLessThan(0); // still fits the data's own negative range
+    expect(min).toBeLessThan(-1.3);
+  });
+
+  test('non-finite/missing input falls back to Recharts-default-shaped [0, "auto"]', () => {
+    expect(paddedAutoDomain([undefined, undefined])).toEqual([0, 'auto']);
+    expect(paddedAutoDomain([NaN, NaN])).toEqual([0, 'auto']);
+  });
+});
+
+describe('ResultsChart yDomain prop', () => {
+  test('renders without crashing with no yDomain (uses the new padded-auto default)', () => {
+    expect(() => render(
+      <ResultsChart mode="overlay" data={seriesData} series={[{ key: 's1', label: 'S1' }]} />
+    )).not.toThrow();
+  });
+
+  test('renders without crashing with an explicit yDomain (e.g. a "Start at zero" toggle)', () => {
+    expect(() => render(
+      <ResultsChart mode="overlay" data={seriesData} series={[{ key: 's1', label: 'S1' }]} yDomain={[0, 'auto']} />
     )).not.toThrow();
   });
 });

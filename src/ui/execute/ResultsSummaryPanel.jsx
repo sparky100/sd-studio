@@ -128,7 +128,7 @@ export default function ResultsSummaryPanel({ model, run }) {
 
       {/* Metrics */}
       <ResultsSection id="metrics" label="Metrics" badge={outputIds.length} defaultOpen={true}>
-        <ResultsMetricCards result={result} model={snapshot} />
+        <ResultsMetricCards result={result} model={snapshot} hiddenKeys={hiddenKeys} />
       </ResultsSection>
 
       {/* Goals */}

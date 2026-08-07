@@ -22,6 +22,7 @@ export default function ResultsFlowReplay({
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const isTablet = useMediaQuery(`(max-width: ${t.breakpoints.tablet}px)`);
   const [normalized, setNormalized] = useState(false);
+  const [startAtZero, setStartAtZero] = useState(false);
 
   const timeBadge = displayResult
     ? `t = ${Math.round((displayResult.timeAxis?.[scrubIndex] ?? 0) * 1000) / 1000}`
@@ -73,7 +74,12 @@ export default function ResultsFlowReplay({
       </div>
       {hasChartData && (
         <ResultsSection id="flow-replay-timeseries" label="Time series" defaultOpen={!isMobile}>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: t.space.xs }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: t.space.xs, marginBottom: t.space.xs }}>
+            <button
+              onClick={() => setStartAtZero(z => !z)}
+              aria-pressed={startAtZero}
+              style={{ padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: startAtZero ? d.accent : 'none', color: startAtZero ? d.accentText : d.text, cursor: 'pointer', fontSize: t.fontSize.xs }}
+            >{startAtZero ? 'Fit to data' : 'Start at zero'}</button>
             <button
               onClick={() => setNormalized(n => !n)}
               aria-pressed={normalized}
@@ -92,6 +98,7 @@ export default function ResultsFlowReplay({
             showLegend={!isMobile}
             xLabel={dateMode ? 'Date' : 'Time'}
             dateMode={dateMode}
+            yDomain={startAtZero ? [0, 'auto'] : undefined}
           />
         </ResultsSection>
       )}

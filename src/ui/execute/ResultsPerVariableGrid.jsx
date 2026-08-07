@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
 import { lineStyle } from './resultsSeries.js';
 import t from '../shared/tokens.js';
@@ -13,6 +14,7 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const isTablet = useMediaQuery(`(max-width: ${t.breakpoints.tablet}px)`);
+  const [startAtZero, setStartAtZero] = useState(false);
   const dateMode = isCalendarModeEnabled(model.experimentDefaults);
   const xLabel = dateMode
     ? 'Date'
@@ -41,25 +43,35 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
   const chartHeight = isMobile ? 140 : isTablet ? 170 : 220;
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: gridColumns, gap: t.space.lg }}>
-      {visible.map(s => {
-        const seriesData = chartData.map(row => ({ time: row.time, date: row.date, [s.key]: row[s.key] }));
-        return (
-          <div key={s.key} style={{ background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md }}>
-            <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: t.space.sm }}>{s.label}</div>
-            <ResultsChart
-              mode="small-multiple"
-              data={seriesData}
-              series={[{ key: s.key, label: s.label, unit: s.unit, ...lineStyle(s.id, model) }]}
-              syncId="pervar-grid"
-              showLegend={false}
-              xLabel={xLabel}
-              dateMode={dateMode}
-              height={chartHeight}
-            />
-          </div>
-        );
-      })}
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: t.space.sm }}>
+        <button
+          onClick={() => setStartAtZero(z => !z)}
+          aria-pressed={startAtZero}
+          style={{ padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: startAtZero ? d.accent : 'none', color: startAtZero ? d.accentText : d.text, cursor: 'pointer', fontSize: t.fontSize.xs }}
+        >{startAtZero ? 'Fit to data' : 'Start at zero'}</button>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: gridColumns, gap: t.space.lg }}>
+        {visible.map(s => {
+          const seriesData = chartData.map(row => ({ time: row.time, date: row.date, [s.key]: row[s.key] }));
+          return (
+            <div key={s.key} style={{ background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md }}>
+              <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: t.space.sm }}>{s.label}</div>
+              <ResultsChart
+                mode="small-multiple"
+                data={seriesData}
+                series={[{ key: s.key, label: s.label, unit: s.unit, ...lineStyle(s.id, model) }]}
+                syncId="pervar-grid"
+                showLegend={false}
+                xLabel={xLabel}
+                dateMode={dateMode}
+                height={chartHeight}
+                yDomain={startAtZero ? [0, 'auto'] : undefined}
+              />
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

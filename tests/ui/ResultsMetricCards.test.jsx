@@ -50,3 +50,35 @@ describe('ResultsMetricCards', () => {
     expect(screen.getAllByText('999').length).toBeGreaterThan(0); // peak (and, incidentally, last)
   });
 });
+
+describe('ResultsMetricCards hiddenKeys (Output Variables setting)', () => {
+  function twoVarModel() {
+    return {
+      stocks: [
+        { id: 's1', name: 'Population', units: 'people' },
+        { id: 's2', name: 'Reservoir', units: 'liters' },
+      ],
+      flows: [], auxiliaries: [],
+    };
+  }
+
+  test('a variable present in hiddenKeys gets no card', () => {
+    const result = { timeSeries: { s1: [10, 20, 30], s2: [1, 2, 3] } };
+    render(<ResultsMetricCards result={result} model={twoVarModel()} hiddenKeys={new Set(['s2'])} />);
+    expect(screen.getByText(/Population/)).toBeTruthy();
+    expect(screen.queryByText(/Reservoir/)).toBeNull();
+  });
+
+  test('omitting hiddenKeys entirely still shows every variable (backward compatible)', () => {
+    const result = { timeSeries: { s1: [10, 20, 30], s2: [1, 2, 3] } };
+    render(<ResultsMetricCards result={result} model={twoVarModel()} />);
+    expect(screen.getByText(/Population/)).toBeTruthy();
+    expect(screen.getByText(/Reservoir/)).toBeTruthy();
+  });
+
+  test('hiding every variable renders nothing (same as no data)', () => {
+    const result = { timeSeries: { s1: [10, 20, 30] } };
+    const { container } = render(<ResultsMetricCards result={result} model={model()} hiddenKeys={new Set(['s1'])} />);
+    expect(container.firstChild).toBeNull();
+  });
+});
