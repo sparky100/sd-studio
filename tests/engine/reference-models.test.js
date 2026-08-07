@@ -22,7 +22,11 @@ describe('Reference models run without throwing', () => {
       expect(outputKeys.length).toBeGreaterThan(0);
       for (const vals of Object.values(result.timeSeries)) {
         expect(vals.length).toBeGreaterThan(0);
-        for (const v of vals) expect(typeof v).toBe('number');
+        // Number.isFinite, not just `typeof v === 'number'` — NaN's typeof
+        // is also 'number' in JS, so a bare typeof check can't catch a
+        // silently NaN-poisoned run (see the nested-DELAY1 regression in
+        // integrator.test.js for a case this used to miss).
+        for (const v of vals) expect(Number.isFinite(v)).toBe(true);
       }
     });
   }

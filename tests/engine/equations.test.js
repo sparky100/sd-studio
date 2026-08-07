@@ -97,6 +97,35 @@ describe('parseEquation', () => {
     expect(result).toMatchObject({ __delayRef: true, fnName: 'DELAY1' });
   });
 
+  test("'2 * DELAY1(x, 5)' with a resolver resolves in place instead of leaking the sentinel into arithmetic (regression: nested delay calls used to evaluate to NaN)", () => {
+    const r = parseEquation('2 * DELAY1(x, 5)', new Set(['x']));
+    expect(r.ok).toBe(true);
+    const resolvers = {
+      resolveDelay: (fnName, args) => {
+        expect(fnName).toBe('DELAY1');
+        expect(args).toEqual([1, 5]);
+        return 7;
+      },
+    };
+    const result = evaluateEquation(r.ast, { x: 1 }, null, resolvers);
+    expect(result).toBe(14);
+  });
+
+  test("'MAX(DELAY1(x, 5), 0)' with a resolver composes correctly even nested inside another builtin's argument list", () => {
+    const r = parseEquation('MAX(DELAY1(x, 5), 0)', new Set(['x']));
+    expect(r.ok).toBe(true);
+    const resolvers = { resolveDelay: () => -3 };
+    const result = evaluateEquation(r.ast, { x: 1 }, null, resolvers);
+    expect(result).toBe(0);
+  });
+
+  test("without a resolver, '2 * DELAY1(x, 5)' still leaks the sentinel into arithmetic as NaN — documents the pre-fix behavior callers must supply a resolver to avoid", () => {
+    const r = parseEquation('2 * DELAY1(x, 5)', new Set(['x']));
+    expect(r.ok).toBe(true);
+    const result = evaluateEquation(r.ast, { x: 1 });
+    expect(result).toBeNaN();
+  });
+
   describe('quoted identifiers (variable names with spaces)', () => {
     test('a bare name with a space fails to parse as two adjacent tokens', () => {
       const r = parseEquation('Growth Rate * 2', new Set(['Growth Rate']));
@@ -303,6 +332,17 @@ describe('evaluateEquation', () => {
     test('SMOOTH3(x, 3) also returns a delay sentinel — same family as DELAY3, resolved by the integrator', () => {
       const r = evaluateEquation(p('SMOOTH3(x, 3)', new Set(['x'])), { x: 10 });
       expect(r).toMatchObject({ __delayRef: true, fnName: 'SMOOTH3', args: [10, 3] });
+    });
+
+    test('3 + INITIAL(x) with a resolver resolves in place instead of leaking the sentinel into arithmetic', () => {
+      const resolvers = {
+        resolveInitial: (val) => {
+          expect(val).toBe(42);
+          return 100;
+        },
+      };
+      const r = evaluateEquation(p('3 + INITIAL(x)', new Set(['x'])), { x: 42 }, null, resolvers);
+      expect(r).toBe(103);
     });
   });
 });
