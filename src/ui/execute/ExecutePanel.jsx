@@ -42,6 +42,11 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const [showSettings, setShowSettings] = useState(false);
   const [showGoals, setShowGoals] = useState(false);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
+  // Matches ResultsFlowReplay.jsx's own breakpoint for switching from the
+  // side-by-side canvas/chart layout to its stacked fallback -- the
+  // hidden-overflow trick below only pays for itself in side-by-side mode
+  // (see the comment above the root style).
+  const isTablet = useMediaQuery(`(max-width: ${t.breakpoints.tablet}px)`);
   const isSliderRun = useRef(false);
   const sliderOverridesRef = useRef(null); // stores current slider overrides for scenario save
   // Stores the last non-slider run for comparison — real state, not a plain
@@ -226,8 +231,18 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     // both resolve a real height against it AND decide whether to scroll
     // itself. Non-Flow views (Overlay/Per variable/Table) keep scrolling
     // exactly as before, just from this box instead of ExecuteShell's --
-    // Flow view gets no outer scroll at all, matching Design.
-    <div style={{ padding: t.space.md, fontFamily: t.fontFamily, display: 'flex', flexDirection: 'column', minHeight: 0, boxSizing: 'border-box', height: '100%', overflowY: view === 'Flow' ? 'hidden' : 'auto' }}>
+    // Flow view gets no outer scroll at all, matching Design, but ONLY in
+    // the side-by-side (!isTablet) layout -- that's the one case where a
+    // non-scrolling ancestor actually buys something (the canvas filling
+    // exact remaining height via flex). In the stacked fallback (isTablet,
+    // includes mobile), all of Run's chrome above (RunControls, Live
+    // Parameter Sliders, Metrics — especially once expanded) plus the
+    // stacked canvas/time-series/table can easily add up to more than a
+    // phone's viewport height; clipping instead of scrolling there made
+    // whatever didn't fit permanently unreachable (reported: "doesn't let
+    // me scroll down if metrics are showing"). Regular document scroll is
+    // the right trade-off on a screen too small for the fill trick anyway.
+    <div style={{ padding: t.space.md, fontFamily: t.fontFamily, display: 'flex', flexDirection: 'column', minHeight: 0, boxSizing: 'border-box', height: '100%', overflowY: (view === 'Flow' && !isTablet) ? 'hidden' : 'auto' }}>
       {!zenMode && (
         <RunControls
           status={status} onRun={() => handleRun()} onCancel={cancel} validationErrors={validationErrors}

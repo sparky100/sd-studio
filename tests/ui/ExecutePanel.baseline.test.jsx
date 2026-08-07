@@ -67,13 +67,18 @@ describe('ExecutePanel — root height/scroll (Flow-canvas fill fix)', () => {
   // ExecutePanel's own root div (not mocked here, unlike its children) is
   // the scroll owner for the 'run' tab now -- height:'100%' resolves
   // against ExecuteShell.jsx's bounded wrapper, and overflowY switches
-  // per-view. `view` defaults to 'Overlay' (ExecutePanel.jsx's own initial
-  // state) and RunControls is mocked to a trivial stub with no view
-  // switcher here, so only the default (non-Flow) branch is covered --
-  // the Flow branch is covered by ResultsSection.test.jsx's `fill` prop
-  // tests plus a manual/`run`-skill check, since unmocking RunControls
-  // just to flip `view` would make this test fragile against an unrelated
-  // component's internals.
+  // per-view (and, within Flow view, per-breakpoint -- see the root
+  // style's own comment: clipping only pays for itself in the side-by-side
+  // desktop layout, so mobile/tablet Flow view stays scrollable). `view`
+  // defaults to 'Overlay' (ExecutePanel.jsx's own initial state) and
+  // RunControls is mocked to a trivial stub with no view switcher here, so
+  // only the default (non-Flow) branch is covered here -- the Flow branch
+  // (including its isTablet override) is covered by
+  // ResultsSummaryPanel.test.jsx's equivalent tests (a full, unmocked
+  // render where clicking "Flow" is just clicking a real button) plus a
+  // manual/`run`-skill check, since unmocking RunControls just to flip
+  // `view` would make this test fragile against an unrelated component's
+  // internals.
   test('root always has height:100%, and overflowY:auto in the default (non-Flow) view', () => {
     const { container } = render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} />);
     const root = container.firstChild;
