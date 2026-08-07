@@ -66,6 +66,23 @@ describe('buildNarrativePrompt', () => {
     expect(p).toContain('min=0.00');
     expect(p).toContain('max=999.00');
   });
+
+  // Regression: result.warnings (e.g. a nonNegative clamp firing) is
+  // produced by the engine for every run but was previously dropped before
+  // ever reaching a prompt — an LLM asked to interpret a run where a stock
+  // got floor-clamped had no signal that happened, and would describe the
+  // resulting plateau as if it were unremarkable dynamics.
+  test('includes result.warnings when present, with an instruction to account for them', () => {
+    const resultsWithWarning = { ...results, warnings: ["Stock 'Susceptible' clamped at zero (nonNegative)"] };
+    const p = buildNarrativePrompt(model, {}, resultsWithWarning);
+    expect(p).toContain("Stock 'Susceptible' clamped at zero (nonNegative)");
+    expect(p).toMatch(/mention these explicitly/i);
+  });
+
+  test('omits the warnings line entirely when there are none', () => {
+    const p = buildNarrativePrompt(model, {}, { ...results, warnings: [] });
+    expect(p).not.toMatch(/Warnings from this run/);
+  });
 });
 
 describe('buildReportRecommendationsPrompt', () => {

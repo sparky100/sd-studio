@@ -31,6 +31,25 @@ describe('findErrorVariable', () => {
     expect(findErrorVariable(model, "Unknown variable 'lookup_curve'")).toEqual({ id: 'tf1', kind: 'tableFunction', name: 'lookup_curve' });
   });
 
+  // Regression: the non-finite (NaN/Infinity) guard's error messages weren't
+  // in PATTERNS at all when first added, so the error banner's "Go to
+  // <kind> '<name>'" deep link silently never appeared for exactly the
+  // errors that guard exists to surface.
+  test("the non-finite guard's flow/aux message links to the failing variable", () => {
+    expect(findErrorVariable(model, "Variable 'disposal' evaluated to NaN at TIME=0 — check for a DELAY/SMOOTH/INITIAL call nested inside a larger expression, a division that can hit zero, or a negative input to SQRT/LN."))
+      .toEqual({ id: 'f1', kind: 'flow', name: 'disposal' });
+  });
+
+  test("the non-finite guard's message for a subscripted element strips the [element] suffix before matching", () => {
+    expect(findErrorVariable(model, "Variable 'disposal[East]' evaluated to Infinity at TIME=2.5 — check for a DELAY/SMOOTH/INITIAL call nested inside a larger expression, a division that can hit zero, or a negative input to SQRT/LN."))
+      .toEqual({ id: 'f1', kind: 'flow', name: 'disposal' });
+  });
+
+  test("the non-finite guard's stock-initial-equation message links to the failing stock", () => {
+    expect(findErrorVariable(model, "Stock 'deferred_backlog' initial equation evaluated to NaN — check for a division that can hit zero or a negative input to SQRT/LN."))
+      .toEqual({ id: 's1', kind: 'stock', name: 'deferred_backlog' });
+  });
+
   test('a quoted token that is not a real variable name does not link (e.g. an operator or token type)', () => {
     expect(findErrorVariable(model, "Unknown operator '+'")).toBeNull();
     expect(findErrorVariable(model, "Unexpected character 'c' in units")).toBeNull();

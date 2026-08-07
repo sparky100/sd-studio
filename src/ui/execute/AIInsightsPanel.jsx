@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { callLLM } from '../../llm/apiClient.js';
 import { buildNarrativePrompt, buildLoopAnalysisPrompt, buildSensitivityPrompt, buildComparisonPrompt, buildResultsQueryPrompt } from '../../llm/prompts.js';
 import { detectLoops } from '../../engine/loops.js';
@@ -39,6 +39,17 @@ export default function AIInsightsPanel({ model, result, sensitivityResults = nu
   const [compareA, setCompareA] = useState(0);
   const [compareB, setCompareB] = useState(1);
 
+  // A previously generated insight describes a specific run's numbers — if
+  // the user re-runs the simulation (a new `result` flows in), that old
+  // text no longer matches what's on screen but nothing about it visually
+  // says so. Clear it so each tab goes back to its "Generate…" prompt
+  // instead of silently displaying a stale narrative next to fresh numbers.
+  useEffect(() => {
+    setTexts({});
+    setErrors({});
+    setQaHistory([]);
+  }, [result]);
+
   const loops = detectLoops(model);
   const hasLoops = loops.reinforcing.length + loops.balancing.length > 0;
 
@@ -70,7 +81,13 @@ export default function AIInsightsPanel({ model, result, sensitivityResults = nu
     }
   }
 
-  const config = model.experimentDefaults || {};
+  // result.meta is the config the engine actually ran with (stopTime, dt,
+  // integrationMethod, ...) — prefer it over model.experimentDefaults,
+  // which reflects the model's CURRENT settings and can have since drifted
+  // from what produced this result (a scenario/slider run with parameter
+  // overrides, or the user tweaking settings after running). Falling back
+  // to experimentDefaults only covers the "no result yet" case.
+  const config = result?.meta || model.experimentDefaults || {};
   const btnStyle = { marginBottom: t.space.md, padding: '6px 14px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.sm, color: d.text };
   const selectStyle = { padding: '7px 8px', minHeight: '34px', maxWidth: '100%', width: 'min(220px, 100%)', border: `1px solid ${d.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.sm, background: d.inputBg, color: d.text };
 

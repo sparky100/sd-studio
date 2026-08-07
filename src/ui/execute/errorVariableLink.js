@@ -22,6 +22,15 @@ const PATTERNS = [
   // that isn't itself proof of a real variable; the model lookup below is
   // what actually validates it.
   /^([^:]+): equation parse error —/,
+  // integrator.js's non-finite (NaN/Infinity) guard: "Variable 'name' [or
+  // 'name[element]' for a subscripted variable] evaluated to NaN at
+  // TIME=... — check for ...". The optional [element] suffix is stripped
+  // ([^'[]+ stops before it) so the captured candidate is the bare
+  // variable name the model lookup below expects.
+  /^Variable '([^'[]+)(?:\[[^\]]*\])?' evaluated to /,
+  // integrator.js's non-finite guard for a stock's own initial equation:
+  // "Stock 'name' [or 'name[element]'] initial equation evaluated to ...".
+  /^Stock '([^'[]+)(?:\[[^\]]*\])?' initial equation evaluated to /,
 ];
 
 // validator.js's messages almost always lead with the variable/item the
