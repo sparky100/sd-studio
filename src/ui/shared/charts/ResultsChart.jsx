@@ -127,16 +127,32 @@ export default function ResultsChart({
   const xKey = dateMode ? 'date' : 'time';
 
   return (
-    <div>
+    // display:flex/height:'100%'/minHeight:0 here (and on containerRef
+    // below) exist for exactly one reason: when a caller passes
+    // height="100%" instead of a pixel number (ResultsFlowReplay.jsx's
+    // side-by-side chart/table split, so the chart fills whatever share
+    // of the column the split gives it), Recharts' ResponsiveContainer
+    // sets height:100% on ITS OWN root div, which needs every ancestor up
+    // to a genuinely definite (non-auto) height for that percentage to
+    // resolve — otherwise it collapses to 0 and the chart silently renders
+    // nothing. Plain unstyled block divs (what this used to be) don't
+    // propagate a flex ancestor's resolved size to their own children;
+    // only an explicit height:100% at each level does. Harmless for every
+    // other (pixel-height) caller: with no definite ancestor to resolve
+    // against, height:100% here just computes as 'auto', and flex:1 on an
+    // auto-sized flex container has no free space to grow into, so this
+    // div still just shrink-wraps around ResponsiveContainer's own
+    // explicit pixel height exactly as before.
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
       {exportFilename && !loading && !isEmpty && (
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: t.space.xs }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: t.space.xs, flexShrink: 0 }}>
           <button
             onClick={handleExport} disabled={exporting}
             style={{ padding: '5px 12px', display: 'flex', alignItems: 'center', gap: '5px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: exporting ? 'default' : 'pointer', fontSize: t.fontSize.xs, color: d.text, opacity: exporting ? 0.6 : 1 }}
           >{exporting ? 'Exporting…' : <><IconDownload size={12} />PNG</>}</button>
         </div>
       )}
-      <div ref={containerRef}>
+      <div ref={containerRef} style={{ flex: 1, minHeight: 0 }}>
         {loading ? (
           <div style={placeholderStyle}>Loading…</div>
         ) : isEmpty ? (
