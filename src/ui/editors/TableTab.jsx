@@ -10,9 +10,11 @@ import { createVariable, VARIABLE_LIST_KEY } from '../shared/variableFactory.js'
 import { resolveNodesDelete } from '../visual-designer/VisualDesigner.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
-import { IconTrash } from '../shared/Icon.jsx';
+import { IconTrash, IconDownload } from '../shared/Icon.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { hasSubscripts } from '../../engine/subscriptUtils.js';
+import { downloadText } from '../shared/downloadText.js';
+import { buildDefinitionsCsv } from '../../reports/csvExport.js';
 
 // Plain-English type labels for the table's group headers and type filter —
 // deliberately not NODE_LABELS.*.singular (which says "Constant" instead of
@@ -145,6 +147,14 @@ function buildRows(model) {
         outflows,
         formulaText: text,
         editable: cfg.eqField ? true : !hasSubscripts(item),
+        // Not shown as columns in this desktop table (only in the mobile
+        // card/Define's forms) but exported by the CSV button below —
+        // item.min/item.max are simply undefined on stocks/flows/
+        // auxiliaries, which have no such fields at all.
+        units: item.units,
+        description: item.description,
+        min: item.min,
+        max: item.max,
       });
     }
   }
@@ -733,6 +743,18 @@ export default function TableTab({ model, onChange }) {
     setPendingDelete({ ids: [row.id], items, summary });
   }
 
+  // Exports `sorted` (filtered by nameFilter/typeFilter and in the current
+  // sort order), not the full `rows` — unlike the Results table's CSV
+  // (always a full dump regardless of on-screen filters), this table's
+  // filters are a "find what I'm looking at" search, so the export should
+  // match what's currently on screen. "definitions" (not "table") in the
+  // filename avoids confusion with the Run/Results tabs' own CSV export.
+  function handleExportCsv() {
+    const csv = buildDefinitionsCsv(sorted);
+    const safeName = (model.name || 'model').replace(/[^a-z0-9]+/gi, '_').toLowerCase();
+    downloadText(csv, `${safeName}_definitions.csv`, 'text/csv');
+  }
+
   // Column resize — drag the grip at a header's right edge. Window-level
   // pointer listeners follow the pointer (mouse OR touch/pen) anywhere on the
   // page, so the drag doesn't drop when the cursor leaves the header row —
@@ -875,6 +897,16 @@ export default function TableTab({ model, onChange }) {
               onClick={() => setCollapsed(new Set())}
               style={{ padding: '4px 8px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' }}
             >Expand all</button>
+            {/* Same icon+label style as the Results table's own "Download
+                CSV" button (ResultsTable.jsx) — a recognizable, already-
+                learned affordance, deliberately distinct from the plain
+                secondary Collapse/Expand buttons above so it doesn't read
+                as another view-state toggle. Exports whatever's currently
+                filtered/sorted (see handleExportCsv). */}
+            <button
+              onClick={handleExportCsv}
+              style={{ padding: '5px 12px', display: 'flex', alignItems: 'center', gap: '5px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
+            ><IconDownload size={13} />Download CSV</button>
           </div>
 
           <div style={{ padding: `0 ${t.space.md} ${t.space.md}`, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>

@@ -1,6 +1,7 @@
-// Pure formatting function — builds a CSV string from a simulation result.
+// Pure formatting functions — build CSV strings from simulation results
+// (buildResultsCsv) and from model-definition rows (buildDefinitionsCsv).
 // No React, no DOM — the download trigger (Blob + anchor) lives in the UI
-// component that calls this, consistent with reportGenerator.js's split
+// component that calls these, consistent with reportGenerator.js's split
 // between pure formatting and browser-only output triggering.
 
 import { dateForTime, isCalendarModeEnabled } from '../engine/calendarTime.js';
@@ -15,7 +16,7 @@ function getVariable(id, model) {
   return all.find(v => v.id === id);
 }
 
-function csvField(value) {
+export function csvField(value) {
   const s = value === null || value === undefined ? '' : String(value);
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
@@ -60,4 +61,33 @@ export function buildResultsCsv(result, model, timeUnit) {
     return cells.map(csvField).join(',');
   });
   return [header, ...rows].join('\n');
+}
+
+// Builds a CSV of the Table (Design) tab's flattened variable rows
+// (stocks/flows/auxiliaries/constants). `rows` is shaped like TableTab's
+// own buildRows() output: { name, typeLabel, formulaText, inflows,
+// outflows, influences, dependents, units, description, min, max } — this
+// function only formats whatever it's given; filtering (e.g. TableTab's
+// name/type filter) and sorting are entirely the caller's responsibility.
+//
+// Inflows/Outflows are two separate columns rather than one merged list —
+// unlike the on-screen "In: a, b · Out: c" cell (a space-saving affordance),
+// a CSV has no such constraint, and merging both directions would lose
+// directional information a spreadsheet user could otherwise filter/sort
+// on. Missing values (e.g. Min/Max on non-constant kinds, which have no
+// such fields at all) render as a blank cell, not a placeholder like '—' —
+// same precedent buildResultsCsv already sets, since a CSV consumer
+// (Excel/pandas) shouldn't have to know to strip a placeholder string.
+export function buildDefinitionsCsv(rows) {
+  const header = [
+    'Name', 'Type', 'Formula / Initial', 'Inflows', 'Outflows',
+    'Influences (Outputs)', 'Dependents (Inputs)', 'Units', 'Description', 'Min', 'Max',
+  ];
+  const lines = rows.map(row => [
+    row.name, row.typeLabel, row.formulaText,
+    row.inflows.join(', '), row.outflows.join(', '),
+    row.influences.join(', '), row.dependents.join(', '),
+    row.units, row.description, row.min, row.max,
+  ].map(csvField).join(','));
+  return [header.map(csvField).join(','), ...lines].join('\n');
 }

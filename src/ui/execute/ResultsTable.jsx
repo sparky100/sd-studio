@@ -2,16 +2,7 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { buildResultsCsv, expandOutputColumns } from '../../reports/csvExport.js';
 import { IconDownload } from '../shared/Icon.jsx';
-
-function downloadText(text, filename, mimeType) {
-  const blob = new Blob([text], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
+import { downloadText } from '../shared/downloadText.js';
 
 export default function ResultsTable({ result, model, hiddenKeys }) {
   const { C: d } = useTheme();

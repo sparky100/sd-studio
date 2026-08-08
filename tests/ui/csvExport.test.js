@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { buildResultsCsv } from '../../src/reports/csvExport.js';
+import { buildResultsCsv, buildDefinitionsCsv } from '../../src/reports/csvExport.js';
 
 function model() {
   return {
@@ -83,5 +83,62 @@ describe('buildResultsCsv', () => {
       const lines = buildResultsCsv(result(), m).split('\n');
       expect(lines[0]).toBe('time,Inventory,Shipment Rate');
     });
+  });
+});
+
+// Row shape mirrors TableTab.jsx's buildRows() output — see that file's
+// own comment for how dependents/influences/inflows/outflows are derived;
+// buildDefinitionsCsv only formats whatever row array it's handed.
+function stockRow(overrides = {}) {
+  return {
+    name: 'Inventory', typeLabel: 'Amount', formulaText: '100',
+    inflows: ['Shipment Rate'], outflows: ['Sale Rate'],
+    influences: ['Sale Rate'], dependents: [],
+    units: 'units', description: 'Stock on hand', min: undefined, max: undefined,
+    ...overrides,
+  };
+}
+
+describe('buildDefinitionsCsv', () => {
+  test('header row lists all eleven columns in order', () => {
+    const csv = buildDefinitionsCsv([]);
+    expect(csv.split('\n')[0]).toBe(
+      'Name,Type,Formula / Initial,Inflows,Outflows,Influences (Outputs),Dependents (Inputs),Units,Description,Min,Max',
+    );
+  });
+
+  test('empty rows array produces just the header line', () => {
+    expect(buildDefinitionsCsv([])).toBe(
+      'Name,Type,Formula / Initial,Inflows,Outflows,Influences (Outputs),Dependents (Inputs),Units,Description,Min,Max',
+    );
+  });
+
+  test('a row round-trips with inflows/outflows/dependents/influences joined and columns in order', () => {
+    const csv = buildDefinitionsCsv([stockRow({
+      dependents: ['Capacity', 'Rate'],
+    })]);
+    const [, row] = csv.split('\n');
+    expect(row).toBe('Inventory,Amount,100,Shipment Rate,Sale Rate,Sale Rate,"Capacity, Rate",units,Stock on hand,,');
+  });
+
+  test('a constant with min/max set produces non-blank Min/Max cells', () => {
+    const csv = buildDefinitionsCsv([stockRow({
+      name: 'Cap', typeLabel: 'Fixed value', formulaText: '200',
+      inflows: [], outflows: [], influences: [], min: 0, max: 500,
+    })]);
+    const [, row] = csv.split('\n');
+    expect(row).toBe('Cap,Fixed value,200,,,,,units,Stock on hand,0,500');
+  });
+
+  test('a stock/flow/auxiliary row (no min/max fields at all) produces blank Min/Max cells', () => {
+    const csv = buildDefinitionsCsv([stockRow()]); // min/max left undefined
+    const [, row] = csv.split('\n');
+    expect(row.endsWith(',,')).toBe(true); // trailing Min,Max both blank
+  });
+
+  test('quotes a name containing a comma', () => {
+    const csv = buildDefinitionsCsv([stockRow({ name: 'A, B', inflows: [], outflows: [], influences: [], dependents: [] })]);
+    const [, row] = csv.split('\n');
+    expect(row.startsWith('"A, B",')).toBe(true);
   });
 });
