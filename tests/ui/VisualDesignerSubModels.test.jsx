@@ -1,0 +1,126 @@
+import { describe, test, expect, beforeAll, afterEach, vi } from 'vitest';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
+
+// See docs/decisions/ADR-024-sub-models.md. Render-level smoke tests
+// complementing the pure-function coverage in VisualDesigner.test.js
+// (buildGraphFromModel) and ghosts.test.js (collapse-aware instance
+// resolution) — this file exercises the actual SubModelNode component and
+// the collapse toggle's readOnly-exception behavior.
+
+beforeAll(() => {
+  global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+});
+afterEach(cleanup);
+
+function setMobile(isMobile) {
+  window.matchMedia = query => ({
+    matches: query.includes('max-width') ? isMobile : false,
+    media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
+  });
+}
+
+function modelWithSubModel(overrides = {}) {
+  return {
+    stocks: [{ id: 's1', name: 'reservoir', units: '', initialEquation: '100', subModelId: 'sm1' }],
+    flows: [], auxiliaries: [{ id: 'a1', name: 'rate', units: '', equation: '0.1', subModelId: 'sm1' }], constants: [],
+    tableFunctions: [], causalLinks: [],
+    subModels: [{ id: 'sm1', name: 'Production', color: '#3498DB', headlineVariableId: 's1' }],
+    graph: { nodes: { s1: { x: 0, y: 0 }, a1: { x: 200, y: 0 } }, subModelLayout: { sm1: { collapsed: false } } },
+    experimentDefaults: {},
+    ...overrides,
+  };
+}
+
+describe('SubModelNode — Design view', () => {
+  test('an expanded sub-model renders its name and member count', () => {
+    setMobile(false);
+    render(<VisualDesigner model={modelWithSubModel()} onChange={() => {}} />);
+    // getAllByText, not getByText — "Production" also appears as a chip in
+    // the SectorFilterPanel (sub-models double as the filter list too, see
+    // ADR-024's "upgrade sectors" migration), so the canvas container's own
+    // header label is one of (at least) two matches.
+    expect(screen.getAllByText('Production').length).toBeGreaterThan(0);
+    expect(screen.getByText('2')).toBeTruthy(); // member count badge
+  });
+
+  test('clicking the fold toggle persists collapsed:true via onChange, not local-only state', () => {
+    setMobile(false);
+    const onChange = vi.fn();
+    render(<VisualDesigner model={modelWithSubModel()} onChange={onChange} />);
+    fireEvent.click(screen.getByTitle('Collapse sub-model'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const patch = onChange.mock.calls[0][0];
+    expect(patch.graph.subModelLayout.sm1.collapsed).toBe(true);
+  });
+
+  test('a collapsed sub-model shows the small labeled box instead of its members', () => {
+    setMobile(false);
+    const collapsedModel = modelWithSubModel({ graph: { nodes: { s1: { x: 0, y: 0 }, a1: { x: 200, y: 0 } }, subModelLayout: { sm1: { collapsed: true } } } });
+    const { container } = render(<VisualDesigner model={collapsedModel} onChange={() => {}} />);
+    expect(screen.getByTitle('Expand sub-model')).toBeTruthy();
+    expect(screen.getByText(/2 variables/)).toBeTruthy();
+    // Members are hidden — React Flow doesn't render a DOM node for a
+    // hidden node at all, so their AMOUNT/CALC badges shouldn't appear.
+    expect(container.textContent).not.toMatch(/AMOUNT/);
+  });
+});
+
+describe('SubModelNode — Run view headline sparkline (ADR-024 §5)', () => {
+  test('a collapsed sub-model in readOnly mode with simulationResult shows its headline value', () => {
+    setMobile(false);
+    const collapsedModel = modelWithSubModel({ graph: { nodes: { s1: { x: 0, y: 0 }, a1: { x: 200, y: 0 } }, subModelLayout: { sm1: { collapsed: true } } } });
+    const simulationResult = { timeAxis: [0, 1, 2], timeSeries: { s1: [100, 150, 200] } };
+    render(
+      <VisualDesigner
+        model={collapsedModel} onChange={() => {}} readOnly
+        simulationResult={simulationResult} scrubIndex={2} showSparklines
+      />,
+    );
+    // headlineVariableId is 's1', whose value at scrubIndex 2 is 200 —
+    // reuses computeScrubValues, the exact mechanism StockNode's own value
+    // badge already reads.
+    expect(screen.getByText('200')).toBeTruthy();
+  });
+
+  test('a collapsed sub-model with no headlineVariableId falls back to name + count, no crash', () => {
+    setMobile(false);
+    const noHeadline = modelWithSubModel({
+      subModels: [{ id: 'sm1', name: 'Production', color: '#3498DB', headlineVariableId: null }],
+      graph: { nodes: { s1: { x: 0, y: 0 }, a1: { x: 200, y: 0 } }, subModelLayout: { sm1: { collapsed: true } } },
+    });
+    const simulationResult = { timeAxis: [0, 1], timeSeries: { s1: [100, 150] } };
+    expect(() => render(
+      <VisualDesigner model={noHeadline} onChange={() => {}} readOnly simulationResult={simulationResult} scrubIndex={1} showSparklines />,
+    )).not.toThrow();
+    expect(screen.getByText(/2 variables/)).toBeTruthy();
+  });
+});
+
+describe('SubModelNode — readOnly (Run/Flow-replay) collapse exception', () => {
+  // ADR-024: collapse is a view action, not a model edit — it must stay
+  // interactive in readOnly mode even though every other node affordance
+  // (rename, drag, delete, connect) is disabled there.
+  test('the fold toggle still works in readOnly mode and still calls onChange', () => {
+    setMobile(false);
+    const onChange = vi.fn();
+    render(<VisualDesigner model={modelWithSubModel()} onChange={onChange} readOnly />);
+    fireEvent.click(screen.getByTitle('Collapse sub-model'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0][0].graph.subModelLayout.sm1.collapsed).toBe(true);
+  });
+
+  test('rename is disabled in readOnly mode (onRename is null)', () => {
+    setMobile(false);
+    const onChange = vi.fn();
+    render(<VisualDesigner model={modelWithSubModel()} onChange={onChange} readOnly />);
+    const [label] = screen.getAllByText('Production'); // see the getAllByText note above
+    fireEvent.doubleClick(label);
+    // No editable <input> should appear — EditableLabel only enters edit
+    // mode when it has something to commit to; with onRename null here it
+    // still flips local `editing` state, but the commit is a safe no-op.
+    // The behavior under test is that no exception is thrown and onChange
+    // is never called as a result of the double-click alone.
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});

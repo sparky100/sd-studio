@@ -173,9 +173,9 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
     else if (key === 'tableFunctions') item = { id: uid('tf'), name: 'New Table Function', inputVariableId: null, outputUnits: '', xyData: [{x:0,y:0},{x:1,y:1}], interpolation: 'linear' };
     else if (key === 'subscripts') item = { id: uid('s'), name: 'New Range', elements: ['Element1', 'Element2'] };
     else if (key === 'sectors') {
-      const used = new Set((model.sectors || []).map(s => s.color));
-      const color = SWATCHES.find(c => !used.has(c)) || SWATCHES[(model.sectors || []).length % SWATCHES.length];
-      item = { id: uid('sec'), name: 'New Sector', color };
+      const used = new Set((model.subModels || []).map(s => s.color));
+      const color = SWATCHES.find(c => !used.has(c)) || SWATCHES[(model.subModels || []).length % SWATCHES.length];
+      item = { id: uid('sm'), name: 'New Sub-model', color, headlineVariableId: null };
     }
     onChange({ ...model, [LIST_KEY[key]]: [...list, item] });
     setExpandedIds(prev => new Set([...prev, item.id]));
@@ -192,6 +192,22 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
       const hasAnything = items.length > 0 || Object.values(summary).some(n => n > 0);
       if (hasAnything) { setPendingDelete({ ids: [id], items, summary }); return; }
       onChange(resolveNodesDelete(model, [id]));
+      return;
+    }
+    // A sub-model is an organizational grouping, not an ownership
+    // relationship (ADR-024, same stance resolveNodesDelete's own subModel
+    // branch takes) — deleting it ungroups every member (clears their
+    // subModelId) and drops its graph.subModelLayout entry, rather than
+    // leaving a dangling reference behind for the validator to flag.
+    if (key === 'sectors') {
+      const clearSubModelId = list => (list || []).map(v => v.subModelId === id ? { ...v, subModelId: null } : v);
+      onChange({
+        ...model,
+        stocks: clearSubModelId(model.stocks), flows: clearSubModelId(model.flows),
+        auxiliaries: clearSubModelId(model.auxiliaries), constants: clearSubModelId(model.constants),
+        subModels: (model.subModels || []).filter(sm => sm.id !== id),
+        graph: { ...(model.graph || {}), subModelLayout: Object.fromEntries(Object.entries(model.graph?.subModelLayout || {}).filter(([k]) => k !== id)) },
+      });
       return;
     }
     onChange({ ...model, [LIST_KEY[key]]: (model[LIST_KEY[key]] || []).filter(v => v.id !== id) });
@@ -250,7 +266,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
         model, item, kind: EQUATION_CONTEXT[key],
         onChange: patch => handleUpdate(key, item.id, patch),
       }),
-      React.createElement(SectorSelector, { model, value: item.sectorId, onChange: v => handleUpdate(key, item.id, { sectorId: v }) }),
+      React.createElement(SectorSelector, { model, value: item.subModelId, onChange: v => handleUpdate(key, item.id, { subModelId: v }) }),
     ];
   }
 
@@ -574,7 +590,9 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
         );
       }
 
-      case 'sectors':
+      case 'sectors': {
+        const members = [...(model.stocks||[]), ...(model.flows||[]), ...(model.auxiliaries||[]), ...(model.constants||[])]
+          .filter(v => v.subModelId === item.id);
         return React.createElement('div', null,
           Field({ label: 'Color' },
             React.createElement('div', { style: { display: 'flex', gap: t.space.xs, flexWrap: 'wrap' } },
@@ -584,12 +602,24 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
               })),
             ),
           ),
-          (() => {
-            const count = [...(model.stocks||[]), ...(model.flows||[]), ...(model.auxiliaries||[]), ...(model.constants||[])]
-              .filter(v => v.sectorId === item.id).length;
-            return React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, `${count} variable(s) in this sector`);
-          })(),
+          // Headline variable (ADR-024) — which member's value+sparkline
+          // represents this sub-model when its container is collapsed in
+          // Run view. Scoped to current members only, so it can never point
+          // outside the sub-model (the validator's W8b warning covers a
+          // hand-edited/imported model that manages to violate this).
+          Field({ label: 'Headline variable (shown when collapsed in Run view)' },
+            React.createElement('select', {
+              value: item.headlineVariableId || '',
+              onChange: e => handleUpdate(key, item.id, { headlineVariableId: e.target.value || null }),
+              style: inStyle, disabled: members.length === 0,
+            },
+              React.createElement('option', { value: '' }, members.length === 0 ? '(no members yet)' : '(none)'),
+              ...members.map(v => React.createElement('option', { key: v.id, value: v.id }, v.name)),
+            ),
+          ),
+          React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, `${members.length} variable(s) in this sub-model — assign more from each variable's own Sub-model field.`),
         );
+      }
 
       default:
         return null;

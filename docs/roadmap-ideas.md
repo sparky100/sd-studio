@@ -45,16 +45,30 @@ algorithm at render time).
 
 ## Sectors v2 — true collapsible sub-models
 
-Current `sectorId` tagging supports filter/dim only. A future version
-could add:
+**Status: ✅ Implemented** as "sub-models" — see
+`docs/decisions/ADR-024-sub-models.md`. Sectors upgraded in place to
+`subModels`/`subModelId`; canvas containers auto-fit their members and
+collapse to a small box (Figma-"Group"-style auto-fit, not `parentId`/
+`extent:'parent'` node-nesting — see the ADR's Trade-offs for why that
+fuller containment model is a documented but not-yet-taken follow-up);
+collapse state is shared between Design and Run/Flow-replay, with a
+headline-variable sparkline shown when collapsed in Run view; duplicating
+a sub-model stamps out an independent copy with internal wiring remapped
+and boundary links left untouched.
 
-- `parentId`-based React Flow grouping (nodes move together, collapse
-  into a single summary node)
-- Sector-local variables (scoped name resolution)
-- Sector-level visibility in the output chart (multi-select sectors)
-
-The existing `sectorId` field and `sectors` registry are the
-foundation — no schema migration would be needed to add `parentId`.
+Deliberately **not** built in this v1 (named in the ADR as future upgrade
+paths, not foreclosed):
+- Live-linked template/instance reuse (Simulink referenced-subsystem /
+  AnyLogic composite-agent style) — today's duplicate is a one-time
+  stamp-out, never a synced template.
+- Cross-model sub-model library/sharing.
+- Drag-to-join-a-container gesture (membership is set via multi-select
+  "Add to sub-model…" or a variable's own editor field only).
+- True `parentId`/`extent:'parent'` containment where dragging the
+  container carries its members with it.
+- Sector-local variables (scoped name resolution) and sub-model-scoped
+  output-chart visibility — not attempted.
+- Nested sub-models (a sub-model containing sub-sectors) — flat list only.
 
 ## Model-quality linter
 

@@ -45,9 +45,15 @@ export const NODE_LABELS = {
     hint: 'A set of similar items one variable stands in for (also called a "subscript")',
     explanation: 'A group lets one variable stand in for several similar things at once — like one "Region" variable covering North, South, East and West — instead of creating a separate variable for each one.',
   },
+  // Key name kept as 'sector' (not renamed to 'subModel') — it's referenced
+  // by this exact string in several places (FormsEditor.jsx's TAB_KIND,
+  // InspectorPanel's kind-keyed lookups) and renaming the key itself would
+  // touch every one of those call sites for no behavioral benefit; only the
+  // user-facing text below changed as part of the sectors → sub-models
+  // upgrade (ADR-024).
   sector: {
-    singular: 'Sector', plural: 'Sectors', article: 'a', badge: 'SECTOR', hint: null,
-    explanation: 'A sector is a color you assign to group related parts of a large model together, purely to make the diagram easier to read. It has no effect on how the model actually runs.',
+    singular: 'Sub-model', plural: 'Sub-models', article: 'a', badge: 'SUB-MODEL', hint: null,
+    explanation: 'A sub-model groups related parts of a large model into a named, colored, collapsible container on the Draw canvas — purely organizational, with no effect on how the model actually runs. Collapse it to a small box in Design or Run view once you’re done working on its internals.',
   },
 };
 

@@ -1,0 +1,209 @@
+# ADR-024: Sub-Models — Collapsible Containers, Upgrading Sectors
+
+**Status:** Accepted
+**Date:** 2026-08-08
+
+## Context
+
+`docs/decisions/ADR-007-sectors.md` gave the Visual Designer a flat
+`sectors: [{id,name,color}]` registry plus an optional `sectorId` on each
+stock/flow/auxiliary/constant — a color tag a filter panel could dim/
+highlight by. It explicitly evaluated `@xyflow/react`'s native `parentId`/
+`extent:'parent'` grouping and declined it as too large a rendering-risk
+lift for that MVP, naming it "the documented upgrade path, not something
+this ADR forecloses." `docs/roadmap-ideas.md`'s "Sectors v2 — true
+collapsible sub-models" sketched exactly this follow-up: spatial grouping,
+collapse into a summary node, no schema migration needed since
+`sectorId`/`sectors` were already the foundation.
+
+This ADR executes that upgrade. Large models need a way to organize and
+de-clutter both while building (Design view) and while reviewing a run
+(Run/Flow-replay view) — and those two views already share one canvas
+component (`VisualDesigner.jsx`, mounted `readOnly` for Flow/Replay), so
+collapsing a sub-model in one is, by construction, the same feature as
+collapsing it in the other.
+
+**Cross-app research grounding**, used to choose the interaction model
+rather than to copy any single app wholesale:
+- **Stella/iThink "modules"** — a module input is literally a *ghost* of a
+  variable at another hierarchy level. This codebase already has ghosts
+  (`src/ui/visual-designer/ghosts.js`, ADR-015) — the strongest signal that
+  a sub-model's boundary-crossing edges should extend that machinery, not
+  invent a parallel one.
+- **draw.io/diagrams.net containers** — the right interaction model for
+  *canvas-level* collapse: a fold toggle shrinks a container to a small
+  labeled box, and edges crossing the boundary reroute to the container
+  itself rather than vanishing. Figma's frames (which only collapse in the
+  *layers panel*, never on canvas) are the wrong analog for what was asked.
+- **Simulink referenced subsystems / AnyLogic composite agents** — the
+  *harder* tier of reuse: a template whose edits propagate live to every
+  instance, shareable across models. Deliberately **not** built here (see
+  Trade-offs below) — named as the future upgrade path, the same way
+  ADR-007 named `parentId` as its own.
+- **Vensim "views are windows onto one flat model, not structural forks"**
+  — the justification for making collapse a pure view-state flag, never a
+  data fork: the underlying `causalLinks`/`flows` arrays are completely
+  unaffected by collapse state.
+
+## Decision
+
+### Schema: `sectors` → `subModels`, additive and backward-compatible
+
+```js
+subModels: [{ id, name, color, headlineVariableId: null }]  // was: sectors
+```
+Each stock/flow/auxiliary/constant's `sectorId` becomes `subModelId` —
+same optional-field mechanics ADR-007 already established (absent = no
+membership, disappears for free when the variable is deleted). Table
+functions and annotations stay excluded, same rationale ADR-007 gave for
+table functions being tightly coupled to one owner variable.
+
+Migration is a light, additive, client-side normalizer
+(`src/engine/modelNormalize.js`'s `normalizeSubModels`), run once on model
+load, **not** a Supabase SQL migration (`model_json` is `jsonb` with no
+schema enforcement). The legacy `sectors`/`sectorId` fields are left in
+place, untouched, for one deprecation window — read as a fallback
+throughout (validator, `computeSectorFiltered`), never written again once
+`subModels` exists.
+
+`headlineVariableId` lives on the registry entry (a modeling choice, same
+weight as name/color) — the member whose value/sparkline represents the
+sub-model when its container is collapsed in Run view.
+
+### Canvas containment: auto-fit "Group," not `parentId`/`extent:'parent'`
+
+Sub-model containers are a new `subModel` React Flow node type
+(`SubModelNode.jsx`), but **deliberately do not adopt `parentId`/
+`extent:'parent'` node-nesting** — the very upgrade path ADR-007 named.
+During implementation, adopting it would have meant converting every
+member's stored position to parent-relative and retrofitting that through
+`alignmentGuides.js`, `autoLayout.js`, `duplicateNode`'s offset logic, and
+this file's own ghost/pipe placement — a materially larger, higher-risk
+lift than collapse/reuse actually needed, discovered by tracing exactly the
+same "one shape assumed everywhere" risk ADR-015 had already flagged for
+`graph.nodes` itself.
+
+Instead, a container's bounds are **computed live from its members' own
+absolute positions** every render (`buildSubModelContainers` in
+`VisualDesigner.jsx`) — Figma's "Group" semantics (bounds auto-adjust to
+content) rather than its "Frame" semantics (an independently-sized/
+draggable container). Persisted state is just
+`model.graph.subModelLayout[id].collapsed` (a boolean) — no stored x/y/
+width/height, following `graph.ghosts`'s precedent of keeping stored state
+minimal and letting render-time functions do the resolution.
+
+**Consequence, stated plainly**: dragging the container itself does not
+carry its members with it in this v1 — only individual member drags are
+supported; the container simply re-fits around wherever they end up next
+render. See Trade-offs.
+
+### Collapse/expand and boundary-edge rerouting
+
+Collapsing hides members (`hidden: true` on their React Flow node, not a
+delete — positions are never lost) and shrinks the container to a small
+labeled box (draw.io's fold-to-a-box pattern). Boundary-crossing edges
+reroute to the container: `ghosts.js` gained
+`buildCollapsedContainerMap(model)` (a pure `variableId → containerNodeId`
+lookup for every member of a *collapsed* sub-model) and
+`buildInstancesByVariableId` now accepts it as an optional third argument,
+redirecting a hidden member's one instance to its container's center/id.
+This is a direct extension of the exact "which physical node does this
+edge visually terminate at" resolution ADR-015 built for ghosts — not a
+parallel system.
+
+Both causal-link **and pipe** edges are rerouted through this (pipes were
+excluded from *ghost*-instance resolution in ADR-015 specifically because
+of ghost-ambiguity, which doesn't apply here — a stock/flow has at most one
+instance either way, so `resolveNearestInstancePair`'s exactly-one-instance
+fast path is what always actually runs). This is safe because
+`PipeFlowEdge.jsx` and `CausalLinkEdge.jsx` both ignore their stored
+`sourceHandle`/`targetHandle` and recompute attachment points from live
+node bounds every render — confirmed by reading `PipeFlowEdge.jsx` before
+relying on it. Two members of the same collapsed sub-model wired to each
+other both redirect to that one container id and are filtered out
+(`source === target`) — internal wiring is invisible while collapsed, same
+as draw.io's folded-container behavior.
+
+### Run view: collapse state is shared with Design, not independent
+
+`graph.subModelLayout[id].collapsed` is one persisted value read by both
+Design and Run/Flow-replay — not duplicated as separate per-view flags. A
+user who collapses "Finance" while building the model wants it collapsed
+when reviewing a run too; the opposite (independent state) would mean
+every run replay starts from a re-expanded, cluttered canvas regardless of
+how carefully the model was organized. The fold toggle is the one
+interactive affordance carved out of `readOnly`'s otherwise-blanket
+interaction lockout (collapse is a view action, not a model edit) — the
+same fine-grained-exception pattern `showInteractive={!readOnly &&
+!structureView}` already used for Structure view.
+
+### Headline sparkline
+
+No new computation. `computeScrubValues`/`computeScrubHistory` already run
+once per render and get threaded onto every node's `data.scrubValue`/
+`data.scrubHistory`; a collapsed `SubModelNode` reads
+`scrubValues[headlineVariableId]`/`scrubHistory[headlineVariableId]` the
+same way `StockNode.jsx`'s own value badge/sparkline already does. Design
+view has no `simulationResult`, so the collapsed box naturally falls back
+to name + member count there, with no extra branching.
+
+### Reuse, v1 scope: grouping and collapse only
+
+Confirmed with the user before implementation: **v1 ships the collapsible
+container, not instance-based reuse.** No live-linked template/instance
+system, no cross-model library. `duplicateNode`/`duplicateSelectedNodes`
+(`VisualDesigner.jsx`) still clone each selected node independently without
+remapping internal edges between the duplicated set — a real, pre-existing
+gap (duplicating two connected nodes today silently produces two
+disconnected copies) that a future pass should fix alongside adding
+sub-model-aware duplicate/stamp-out, not fixed in this ADR.
+
+### Zero engine/validator-blocking impact
+
+Restated verbatim from ADR-007: organizational grouping has zero effect on
+simulation correctness. `src/engine/` never reads `subModels`/
+`subModelId`/`graph.subModelLayout` — confirmed by
+`tests/engine/subModelEngineIsolation.test.js`, which runs the same model
+with and without those fields populated and asserts bit-identical output.
+`validator.js` gains only cosmetic warnings (W8, renamed from its sector
+wording; W8b for a dangling/misplaced `headlineVariableId`) — never a
+blocking error.
+
+## Consequences
+
+**Good:**
+- Sub-models are a straightforward extension of a concept the app already
+  understood (sectors) and reuse a proven cross-app precedent (ghost
+  resolution) rather than introducing new resolution machinery.
+- No new parallel bookkeeping structure for membership — `subModelId`
+  disappears for free on variable delete, exactly as `sectorId` already did.
+- Collapse/expand works identically in Design and Run view for free,
+  because it's genuinely one feature on one shared component, not two.
+- The engine boundary is unchanged and provably so (a dedicated isolation
+  test, not just code review).
+
+**Trade-offs:**
+- **No live-linked template/instance reuse.** Duplicating a sub-model (once
+  built) produces a fully independent copy; editing one never propagates to
+  another. Simulink's referenced-subsystem model and AnyLogic's composite
+  agents are the named future upgrade path, the same way ADR-007 named
+  `parentId` as its own.
+- **No cross-model library/sharing.** Sub-models exist only within the
+  model that defines them.
+- **No drag-to-join-a-container gesture.** Membership changes only via
+  multi-select "Add to sub-model…" (`SelectionToolbar.jsx`) or a variable's
+  own editor field. A drop-target-on-drag gesture is a natural v2 addition.
+- **The container itself isn't draggable as a unit.** Only individual
+  members are; the container re-fits around them. Adding true
+  `parentId`/`extent:'parent'` containment (with "drag moves everyone") is
+  the documented upgrade path, contingent on doing the parent-relative-
+  coordinate work across `alignmentGuides.js`/`autoLayout.js`/duplicate as
+  its own dedicated effort — not something this ADR forecloses.
+- **Run-view collapse state is shared with Design, not independently
+  overridable per view.** A deliberate simplicity choice; if usage shows
+  real demand for "always start Run view fully collapsed regardless of how
+  I left Design," that's a small additive follow-up (a
+  `runViewDefaultCollapsed` flag, or an ephemeral local override), not a
+  redesign.
+- **No nested sub-models** (a sub-model can't contain sub-sectors) — flat
+  list only, same "single dimension" scope-down ADR-007 chose for sectors.

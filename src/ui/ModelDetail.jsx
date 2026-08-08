@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useMediaQuery } from './shared/useMediaQuery.js';
 import { getModel, updateModel, updateModelField, createModelVersion } from '../db/models.js';
 import { validateModel } from '../engine/validator.js';
+import { normalizeSubModels } from '../engine/modelNormalize.js';
 import { modelJsonToXmile } from '../engine/xmile.js';
 import { findValidationMessageVariable } from './execute/errorVariableLink.js';
 import FormsEditor from './editors/FormsEditor.jsx';
@@ -130,7 +131,11 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
     setLoading(true);
     getModel(modelId).then(({ data, error }) => {
       if (error || !data) { setLoadError('Failed to load model.'); setLoading(false); return; }
-      const fullModel = { ...data.model_json, id: data.id, name: data.name, description: data.description, is_public: data.is_public, is_locked: data.is_locked };
+      // normalizeSubModels: one-time additive migration of legacy
+      // sectors/sectorId to subModels/subModelId (ADR-024) — every other
+      // file downstream of `model` state only ever has to know the new
+      // field names.
+      const fullModel = normalizeSubModels({ ...data.model_json, id: data.id, name: data.name, description: data.description, is_public: data.is_public, is_locked: data.is_locked });
       setRawModel(fullModel);
       setSavedModel(fullModel);
       setRowVersion(data.row_version ?? null);
@@ -271,7 +276,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
     // Same flattened shape the mount-time loader builds (see the getModel
     // effect above) — raw model_json alone would leave model.id/is_locked
     // undefined and silently disable handleModelChange's lock guard.
-    const theirs = { ...latest.model_json, id: latest.id, name: latest.name, description: latest.description, is_public: latest.is_public, is_locked: latest.is_locked };
+    const theirs = normalizeSubModels({ ...latest.model_json, id: latest.id, name: latest.name, description: latest.description, is_public: latest.is_public, is_locked: latest.is_locked });
     // Note: pushChange doesn't bump historyHook.restoreToken, so if the
     // discarded local edits and `theirs` differ only in canvas node
     // position, VisualDesigner won't visually resync until the next

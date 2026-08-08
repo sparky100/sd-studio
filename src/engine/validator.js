@@ -353,12 +353,41 @@ export function validateModel(modelJson) {
     for (const a of auxiliaries) if (parsedAuxs[a.id]) reportMismatches(parsedAuxs[a.id], `${labelFor('auxiliary')} '${a.name}'`);
   }
 
-  // ── W8: Unknown sector reference (cosmetic only — never blocks) ──────────────
+  // ── W8: Unknown sub-model reference (cosmetic only — never blocks) ───────────
+  // Reads subModelId/subModels (see docs/decisions/ADR-024-sub-models.md);
+  // falls back to the legacy sectorId/sectors names for a modelJson that
+  // hasn't been through normalizeSubModels yet (e.g. a raw test fixture).
+  // See docs/decisions/ADR-007-sectors.md for why this can never block a run
+  // — organizational grouping has zero effect on simulation correctness.
   {
-    const sectorIds = new Set((modelJson.sectors || []).map(s => s.id));
+    const subModels = modelJson.subModels || modelJson.sectors || [];
+    const subModelIds = new Set(subModels.map(s => s.id));
     for (const v of [...stocks, ...flows, ...auxiliaries, ...constants]) {
-      if (v.sectorId && !sectorIds.has(v.sectorId)) {
-        warnings.push(`'${v.name}': references a sector that no longer exists.`);
+      const subModelId = v.subModelId ?? v.sectorId;
+      if (subModelId && !subModelIds.has(subModelId)) {
+        warnings.push(`'${v.name}': references a sub-model that no longer exists.`);
+      }
+    }
+  }
+
+  // ── W8b: Dangling/misplaced headline variable (cosmetic only — never blocks) ─
+  // A sub-model's headlineVariableId (the variable whose sparkline+value
+  // represents it when collapsed in Run view — ADR-024) may point at a
+  // deleted variable, or at one that's since been moved out of the
+  // sub-model. Neither can affect simulation correctness, only the
+  // collapsed-container display, so this is a warning like W8, not an error.
+  {
+    const allVars = [...stocks, ...flows, ...auxiliaries, ...constants];
+    const allVarIds = new Set(allVars.map(v => v.id));
+    for (const sm of (modelJson.subModels || [])) {
+      if (!sm.headlineVariableId) continue;
+      if (!allVarIds.has(sm.headlineVariableId)) {
+        warnings.push(`Sub-model '${sm.name}': headline variable no longer exists.`);
+        continue;
+      }
+      const headlineVar = allVars.find(v => v.id === sm.headlineVariableId);
+      if ((headlineVar.subModelId ?? headlineVar.sectorId) !== sm.id) {
+        warnings.push(`Sub-model '${sm.name}': headline variable '${headlineVar.name}' is no longer a member of this sub-model.`);
       }
     }
   }

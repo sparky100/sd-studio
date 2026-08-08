@@ -153,6 +153,12 @@ describe('computeSectorFiltered', () => {
     expect(result.has('s1')).toBe(false);
     expect(result.has('f1')).toBe(false);
   });
+
+  test('reads subModelId in preference to the legacy sectorId when both are present (ADR-024)', () => {
+    const m = { stocks: [{ id: 's1', name: 'S', sectorId: 'prod', subModelId: 'hr' }], flows: [], auxiliaries: [], constants: [] };
+    expect(computeSectorFiltered(m, 'hr').has('s1')).toBe(false); // matches the NEW field — not dimmed
+    expect(computeSectorFiltered(m, 'prod').has('s1')).toBe(true); // legacy field alone no longer wins
+  });
 });
 
 describe('computeScrubValues', () => {
@@ -335,5 +341,95 @@ describe('resolveNodesDelete', () => {
     const result = resolveNodesDelete(model, ['a1']);
     expect(result.causalLinks).toEqual([]);
     expect(result.backingLinks).toEqual([]);
+  });
+
+  // ADR-024: a sub-model container is an organizational grouping, not an
+  // ownership relationship — deleting it ungroups members rather than
+  // cascading their deletion.
+  test('deleting a sub-model container ungroups its members and removes the registry + layout entries, but keeps the members', () => {
+    const model = {
+      ...modelWithGhost,
+      subModels: [{ id: 'sm1', name: 'Production', color: '#3498DB', headlineVariableId: 'a1' }],
+      graph: { ...modelWithGhost.graph, subModelLayout: { sm1: { collapsed: false } } },
+    };
+    model.auxiliaries = [{ ...model.auxiliaries[0], subModelId: 'sm1' }];
+    model.constants = [{ ...model.constants[0], subModelId: 'sm1' }];
+    const result = resolveNodesDelete(model, ['subModel:sm1']);
+    expect(result.subModels).toEqual([]);
+    expect(result.graph.subModelLayout).toEqual({});
+    expect(result.auxiliaries.find(a => a.id === 'a1')).toBeDefined(); // member survives
+    expect(result.auxiliaries.find(a => a.id === 'a1').subModelId).toBeNull(); // but ungrouped
+    expect(result.constants.find(c => c.id === 'c1').subModelId).toBeNull();
+  });
+});
+
+describe('buildGraphFromModel — sub-model containers (ADR-024)', () => {
+  function modelWithSubModel(overrides = {}) {
+    return {
+      stocks: [{ id: 's1', name: 'S', subModelId: 'sm1' }],
+      flows: [], auxiliaries: [{ id: 'a1', name: 'A', subModelId: 'sm1' }], constants: [],
+      subModels: [{ id: 'sm1', name: 'Production', color: '#3498DB', headlineVariableId: null }],
+      graph: { nodes: { s1: { x: 100, y: 100 }, a1: { x: 300, y: 100 } }, subModelLayout: {} },
+      ...overrides,
+    };
+  }
+
+  test('a sub-model with members gets a container node preceding its members in the array', () => {
+    const { nodes } = buildGraphFromModel(modelWithSubModel());
+    const containerIndex = nodes.findIndex(n => n.id === 'subModel:sm1');
+    const s1Index = nodes.findIndex(n => n.id === 's1');
+    const a1Index = nodes.findIndex(n => n.id === 'a1');
+    expect(containerIndex).toBeGreaterThanOrEqual(0);
+    expect(containerIndex).toBeLessThan(s1Index);
+    expect(containerIndex).toBeLessThan(a1Index);
+  });
+
+  test('the container is not draggable and its bounds enclose its members plus padding', () => {
+    const { nodes } = buildGraphFromModel(modelWithSubModel());
+    const container = nodes.find(n => n.id === 'subModel:sm1');
+    expect(container.draggable).toBe(false);
+    expect(container.position.x).toBeLessThan(100); // left of s1
+    expect(container.style.width).toBeGreaterThan(0);
+    expect(container.style.height).toBeGreaterThan(0);
+  });
+
+  test('a sub-model with zero members produces no container node (degrades to flat) but the registry entry is untouched', () => {
+    const model = modelWithSubModel({ stocks: [{ id: 's1', name: 'S' }], auxiliaries: [{ id: 'a1', name: 'A' }] });
+    const { nodes } = buildGraphFromModel(model);
+    expect(nodes.find(n => n.id === 'subModel:sm1')).toBeUndefined();
+    expect(nodes.find(n => n.id === 's1').hidden).toBeUndefined();
+  });
+
+  test('a model with subModelId set but no subModels registry entry at all degrades to flat rendering without crashing', () => {
+    const model = { stocks: [{ id: 's1', name: 'S', subModelId: 'sm_gone' }], flows: [], auxiliaries: [], constants: [], graph: { nodes: {} } };
+    expect(() => buildGraphFromModel(model)).not.toThrow();
+    const { nodes } = buildGraphFromModel(model);
+    expect(nodes.find(n => n.id === 'subModel:sm_gone')).toBeUndefined();
+  });
+
+  test('collapsing a sub-model hides its members and shrinks the container to the fixed collapsed size', () => {
+    const model = modelWithSubModel({ graph: { nodes: { s1: { x: 100, y: 100 }, a1: { x: 300, y: 100 } }, subModelLayout: { sm1: { collapsed: true } } } });
+    const { nodes } = buildGraphFromModel(model);
+    const container = nodes.find(n => n.id === 'subModel:sm1');
+    const s1 = nodes.find(n => n.id === 's1');
+    const a1 = nodes.find(n => n.id === 'a1');
+    expect(container.data.collapsed).toBe(true);
+    expect(container.style).toBeUndefined(); // collapsed size comes from SubModelNode's own fixed rendering, not a stored width/height
+    expect(s1.hidden).toBe(true);
+    expect(a1.hidden).toBe(true);
+  });
+
+  test('a variable outside the collapsed sub-model is never hidden', () => {
+    const model = modelWithSubModel({
+      stocks: [{ id: 's1', name: 'S', subModelId: 'sm1' }, { id: 's2', name: 'Outside' }],
+      graph: { nodes: { s1: { x: 100, y: 100 }, a1: { x: 300, y: 100 }, s2: { x: 500, y: 100 } }, subModelLayout: { sm1: { collapsed: true } } },
+    });
+    const { nodes } = buildGraphFromModel(model);
+    expect(nodes.find(n => n.id === 's2').hidden).toBeUndefined();
+  });
+
+  test('the container node carries memberCount', () => {
+    const { nodes } = buildGraphFromModel(modelWithSubModel());
+    expect(nodes.find(n => n.id === 'subModel:sm1').data.memberCount).toBe(2);
   });
 });
