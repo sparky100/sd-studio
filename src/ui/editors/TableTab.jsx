@@ -10,11 +10,12 @@ import { createVariable, VARIABLE_LIST_KEY } from '../shared/variableFactory.js'
 import { resolveNodesDelete } from '../visual-designer/VisualDesigner.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
-import { IconTrash, IconDownload } from '../shared/Icon.jsx';
+import { IconTrash, IconDownload, IconClipboard, IconFile } from '../shared/Icon.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { hasSubscripts } from '../../engine/subscriptUtils.js';
 import { downloadText } from '../shared/downloadText.js';
 import { buildDefinitionsCsv } from '../../reports/csvExport.js';
+import { importDefinitionsCsv } from './definitionsCsvImport.js';
 
 // Plain-English type labels for the table's group headers and type filter —
 // deliberately not NODE_LABELS.*.singular (which says "Constant" instead of
@@ -644,9 +645,12 @@ export default function TableTab({ model, onChange }) {
   const [draggingCol, setDraggingCol] = useState(null); // column currently being resized
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState(null); // { ids, items, summary } | null
+  const [importSummary, setImportSummary] = useState(null); // { ok, text } | null -- result of the last CSV import
+  const [copied, setCopied] = useState(false); // brief "Copied!" confirmation after the clipboard button
   const dragRef = useRef(null); // active column-resize drag: { key, startX, startWidth, moved }
   const suppressSortRef = useRef(false); // set after a drag so the header click doesn't sort
   const addBtnRef = useRef(null);
+  const importInputRef = useRef(null);
 
   const rows = useMemo(() => buildRows(model), [model]);
   // Sum of colWidths, given to <table>'s own width below — see the
@@ -753,6 +757,49 @@ export default function TableTab({ model, onChange }) {
     const csv = buildDefinitionsCsv(sorted);
     const safeName = (model.name || 'model').replace(/[^a-z0-9]+/gi, '_').toLowerCase();
     downloadText(csv, `${safeName}_definitions.csv`, 'text/csv');
+  }
+
+  // Same csv/rows as the download button, just to the clipboard instead of
+  // a file — for pasting straight into an already-open spreadsheet.
+  // navigator.clipboard.writeText is unavailable in some contexts (e.g.
+  // non-secure origins, jsdom without a stub) — falls back to a visible
+  // failure message rather than throwing silently.
+  function handleCopyCsv() {
+    const csv = buildDefinitionsCsv(sorted);
+    if (!navigator.clipboard?.writeText) { setImportSummary({ ok: false, text: 'Clipboard is unavailable in this browser.' }); return; }
+    navigator.clipboard.writeText(csv).then(
+      () => { setCopied(true); setTimeout(() => setCopied(false), 1500); },
+      () => setImportSummary({ ok: false, text: 'Copy failed.' }),
+    );
+  }
+
+  // Bulk create/update from a CSV file — see definitionsCsvImport.js's own
+  // header comment for the exact matching/column rules (name-matched,
+  // Inflows/Outflows/Influences/Dependents columns ignored, never renames).
+  // Same hidden-file-input + FileReader pattern already used by
+  // TableFunctionsTab.jsx's own "Import CSV" button.
+  function handleImportFile(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      const text = ev.target?.result;
+      if (typeof text !== 'string') { setImportSummary({ ok: false, text: 'Failed to read file.' }); return; }
+      const result = importDefinitionsCsv(model, text);
+      if (result.error) { setImportSummary({ ok: false, text: result.error }); return; }
+      if (result.model !== model) onChange(result.model);
+      const parts = [];
+      if (result.created.length) parts.push(`${result.created.length} created`);
+      if (result.updated.length) parts.push(`${result.updated.length} updated`);
+      if (result.skipped.length) parts.push(`${result.skipped.length} skipped`);
+      const reasons = result.skipped.length
+        ? ' — ' + result.skipped.slice(0, 5).map(s => `row ${s.row}: ${s.reason}`).join('; ')
+          + (result.skipped.length > 5 ? `; +${result.skipped.length - 5} more` : '')
+        : '';
+      setImportSummary({ ok: result.skipped.length === 0, text: (parts.length ? parts.join(', ') : 'Nothing to import.') + reasons });
+    };
+    reader.readAsText(file);
+    e.target.value = ''; // lets re-selecting the exact same file re-trigger onChange
   }
 
   // Column resize — drag the grip at a header's right edge. Window-level
@@ -907,6 +954,28 @@ export default function TableTab({ model, onChange }) {
               onClick={handleExportCsv}
               style={{ padding: '5px 12px', display: 'flex', alignItems: 'center', gap: '5px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
             ><IconDownload size={13} />Download CSV</button>
+            <button
+              onClick={handleCopyCsv}
+              style={{ padding: '5px 12px', display: 'flex', alignItems: 'center', gap: '5px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
+            ><IconClipboard size={13} />{copied ? 'Copied!' : 'Copy CSV'}</button>
+            {/* Same TableFunctionsTab.jsx "Import CSV" convention: a hidden
+                file input triggered by this button, read via FileReader.
+                See definitionsCsvImport.js for the create/update/skip rules
+                (matched by Name, never renames, ignores the computed
+                Inflows/Outflows/Influences/Dependents columns). */}
+            <button
+              onClick={() => importInputRef.current?.click()}
+              style={{ padding: '5px 12px', display: 'flex', alignItems: 'center', gap: '5px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
+            ><IconFile size={13} />Import CSV</button>
+            <input
+              ref={importInputRef} type="file" accept=".csv" style={{ display: 'none' }}
+              onChange={handleImportFile}
+            />
+            {importSummary && (
+              <span style={{ fontSize: t.fontSize.xs, color: importSummary.ok ? d.success : d.danger, flexBasis: '100%' }}>
+                {importSummary.text}
+              </span>
+            )}
           </div>
 
           <div style={{ padding: `0 ${t.space.md} ${t.space.md}`, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>

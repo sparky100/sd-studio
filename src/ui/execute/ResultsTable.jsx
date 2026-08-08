@@ -1,11 +1,13 @@
+import { useState } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { buildResultsCsv, expandOutputColumns } from '../../reports/csvExport.js';
-import { IconDownload } from '../shared/Icon.jsx';
+import { IconDownload, IconClipboard } from '../shared/Icon.jsx';
 import { downloadText } from '../shared/downloadText.js';
 
 export default function ResultsTable({ result, model, hiddenKeys }) {
   const { C: d } = useTheme();
+  const [copyStatus, setCopyStatus] = useState(null); // 'copied' | 'failed' | null
   if (!result || !result.timeAxis || result.timeAxis.length === 0) return null;
   const allColumns = expandOutputColumns(result, model);
   // Same curation as Overlay/Per variable (see resultsSeries.js's
@@ -32,9 +34,26 @@ export default function ResultsTable({ result, model, hiddenKeys }) {
     downloadText(csv, `${safeName}_results.csv`, 'text/csv');
   }
 
+  // Same CSV the download button produces, straight to the clipboard for
+  // pasting into an already-open spreadsheet instead of a file round-trip.
+  function handleCopy() {
+    const timeUnit = model?.experimentDefaults?.timeUnit;
+    const csv = buildResultsCsv(result, model, timeUnit);
+    if (!navigator.clipboard?.writeText) { setCopyStatus('failed'); return; }
+    navigator.clipboard.writeText(csv).then(
+      () => { setCopyStatus('copied'); setTimeout(() => setCopyStatus(null), 1500); },
+      () => setCopyStatus('failed'),
+    );
+  }
+
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: t.space.sm }}>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: t.space.sm, marginBottom: t.space.sm }}>
+        {copyStatus === 'failed' && <span style={{ fontSize: t.fontSize.xs, color: d.danger }}>Clipboard unavailable</span>}
+        <button
+          onClick={handleCopy}
+          style={{ padding: '5px 12px', display: 'flex', alignItems: 'center', gap: '5px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
+        ><IconClipboard size={13} />{copyStatus === 'copied' ? 'Copied!' : 'Copy CSV'}</button>
         <button
           onClick={handleDownload}
           style={{ padding: '5px 12px', display: 'flex', alignItems: 'center', gap: '5px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}

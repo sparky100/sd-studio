@@ -797,3 +797,61 @@ describe('TableTab CSV export', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 });
+
+describe('TableTab CSV copy', () => {
+  let writeText;
+  beforeEach(() => {
+    writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  });
+
+  test('copies the same CSV the download button would produce, and shows a brief confirmation', async () => {
+    render(<TableTab model={baseModel()} onChange={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: /Copy CSV/ }));
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText.mock.calls[0][0]).toMatch(/^Name,Type,/);
+    expect(await screen.findByRole('button', { name: /Copied!/ })).toBeTruthy();
+  });
+
+  test('shows a failure message when the clipboard API is unavailable', () => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    render(<TableTab model={baseModel()} onChange={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: /Copy CSV/ }));
+    expect(screen.getByText(/Clipboard is unavailable/)).toBeTruthy();
+  });
+});
+
+describe('TableTab CSV import', () => {
+  const HEADER = 'Name,Type,Formula / Initial,Inflows,Outflows,Influences (Outputs),Dependents (Inputs),Units,Description,Min,Max';
+
+  function importFile(text) {
+    const file = new File([text], 'defs.csv', { type: 'text/csv' });
+    const input = document.querySelector('input[type="file"][accept=".csv"]');
+    fireEvent.change(input, { target: { files: [file] } });
+  }
+
+  test('creates a new variable and reports a summary, calling onChange once', async () => {
+    const onChange = vi.fn();
+    render(<TableTab model={baseModel()} onChange={onChange} />);
+    importFile(`${HEADER}\nSignal,Calculation,rate * 2,,,,,,,,`);
+    await screen.findByText(/1 created/);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0][0].auxiliaries.some(a => a.name === 'Signal')).toBe(true);
+  });
+
+  test('updates an existing variable matched by name, without touching onChange for a no-op field', async () => {
+    const onChange = vi.fn();
+    render(<TableTab model={baseModel()} onChange={onChange} />);
+    importFile(`${HEADER}\nkappa,Fixed value,42,,,,,,,,`);
+    await screen.findByText(/1 updated/);
+    expect(onChange.mock.calls[0][0].constants.find(c => c.name === 'kappa').value).toBe(42);
+  });
+
+  test('a header row without a Name column shows an error and never calls onChange', async () => {
+    const onChange = vi.fn();
+    render(<TableTab model={baseModel()} onChange={onChange} />);
+    importFile('Foo,Bar\n1,2');
+    await screen.findByText(/No "Name" column/);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
