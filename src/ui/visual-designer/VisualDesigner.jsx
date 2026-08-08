@@ -725,10 +725,37 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // manual positions back -- relayoutKinds only ever overwrote the local
   // React Flow node state, never model.graph.nodes itself.
   const sk = structureKey(model);
+  // Queues a fit-to-view for the effect below, but only when THIS effect's
+  // rebuild was actually triggered by structureView flipping (not by an
+  // ordinary sk/historyRestoreToken-driven model edit, which shouldn't yank
+  // the viewport). Comparing against a ref rather than adding structureView
+  // as this effect's sole trigger keeps it in the same single rebuild path
+  // as every other case above.
+  const prevStructureViewRef = useRef(structureView);
+  const pendingStructureFitRef = useRef(false);
   useEffect(() => {
     const { nodes: n, edges: e } = buildGraphForRender(model, readOnly || structureView);
     setNodes(n); setEdges(e);
+    if (prevStructureViewRef.current !== structureView) {
+      pendingStructureFitRef.current = true;
+      prevStructureViewRef.current = structureView;
+    }
   }, [sk, historyRestoreToken, structureView]); // eslint-disable-line
+
+  // Runs the queued fit-to-view once `nodes` actually reflects the new
+  // layout (relayouted for Structure view on, or the restored manual
+  // layout for off) -- setNodes above is async, and React Flow's own
+  // internal store only has the new positions once its child effect (which
+  // runs before this parent effect, in the same commit) has synced the
+  // updated `nodes` prop, so fitView here sees correct bounds either way.
+  // Guarded by the pending flag so this doesn't fire on every ordinary node
+  // change (e.g. every frame of a drag, via onNodesChange) -- only right
+  // after a structureView flip.
+  useEffect(() => {
+    if (!pendingStructureFitRef.current) return;
+    pendingStructureFitRef.current = false;
+    rfInstance?.fitView({ padding: 0.2, duration: 300 });
+  }, [nodes, rfInstance]);
 
   const loops    = useMemo(() => detectLoops(model), [model]);
   const allLoops = [...loops.reinforcing, ...loops.balancing];
