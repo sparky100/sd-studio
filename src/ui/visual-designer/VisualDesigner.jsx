@@ -134,8 +134,14 @@ function buildSubModelContainers(model, gn) {
   return containerNodes;
 }
 
-export function buildGraphFromModel(model) {
+export function buildGraphFromModel(model, { useStructureNodes = false } = {}) {
   const gn = model.graph?.nodes || {};
+  // Amounts+Flows view's own persisted layout (see ADR/plan for
+  // graph.structureNodes) -- only stocks/flows ever read from this; every
+  // other kind below (auxiliaries, constants, table functions, annotations,
+  // sub-model containers) always reads gn, since they never appear in that
+  // view and have no structure-specific position of their own.
+  const sn = useStructureNodes ? (model.graph?.structureNodes || {}) : gn;
   const nodes = [], edges = [];
   const subModelLayout = model.graph?.subModelLayout || {};
   // Only a variable in a COLLAPSED sub-model is hidden — one whose
@@ -152,7 +158,7 @@ export function buildGraphFromModel(model) {
   // anything (see buildSubModelContainers above).
   nodes.push(...buildSubModelContainers(model, gn));
 
-  (model.stocks || []).forEach((s, i) => nodes.push({ id: s.id, type: 'stock', position: gn[s.id] || autoPosition('stock', i), data: { ...s }, ...hiddenIfCollapsed(s.subModelId) }));
+  (model.stocks || []).forEach((s, i) => nodes.push({ id: s.id, type: 'stock', position: sn[s.id] || autoPosition('stock', i), data: { ...s }, ...hiddenIfCollapsed(s.subModelId) }));
 
   (model.flows || []).forEach((f, i) => {
     const stocks = model.stocks || [];
@@ -160,11 +166,11 @@ export function buildGraphFromModel(model) {
     const di = f.destStockId   ? stocks.findIndex(s => s.id === f.destStockId)   : -1;
     let def;
     if (si >= 0 && di >= 0) {
-      const sp = gn[f.sourceStockId] || autoPosition('stock', si);
-      const dp = gn[f.destStockId]   || autoPosition('stock', di);
+      const sp = sn[f.sourceStockId] || autoPosition('stock', si);
+      const dp = sn[f.destStockId]   || autoPosition('stock', di);
       def = { x: (sp.x + dp.x) / 2, y: (sp.y + dp.y) / 2 - 60 };
     } else { def = autoPosition('flow', i); }
-    nodes.push({ id: f.id, type: 'flow', position: gn[f.id] || def, data: { ...f }, ...hiddenIfCollapsed(f.subModelId) });
+    nodes.push({ id: f.id, type: 'flow', position: sn[f.id] || def, data: { ...f }, ...hiddenIfCollapsed(f.subModelId) });
     if (f.sourceStockId) edges.push({ id: `e-${f.sourceStockId}-${f.id}`, source: f.sourceStockId, target: f.id, sourceHandle: 'right', targetHandle: 'left', type: 'pipeFlow' });
     if (f.destStockId)   edges.push({ id: `e-${f.id}-${f.destStockId}`, source: f.id, target: f.destStockId, sourceHandle: 'right', targetHandle: 'left', type: 'pipeFlow' });
   });
@@ -220,20 +226,43 @@ export function buildGraphFromModel(model) {
   return { nodes, edges };
 }
 
-// Read-only Flow/Replay always shows just stocks+flows (see visibleTypes'
-// default below), but their stored graph.nodes positions may have been
-// computed as part of a much bigger auto-layout that also included
-// auxiliaries/constants — with those hidden, the stock/flow subset alone
-// can read as scattered, with gaps where the now-invisible nodes used to
-// justify the spacing (reported bug). relayoutKinds recomputes a layout
-// scoped to just stocks+flows, purely for this view's rendering — it never
-// writes into model.graph.nodes, so the Design canvas's own saved
-// positions are untouched. Design's own "Structure view" toggle (see
-// structureView state below) reuses this exact same ephemeral relayout, so
-// this now takes a plain boolean rather than the readOnly flag itself.
+// Amounts+Flows view (Design mode's view switcher, and read-only
+// Flow/Replay's canvas, which always shows this view) has its own
+// persisted layout, model.graph.structureNodes — shared identically
+// between both. buildGraphFromModel already reads it for stocks/flows when
+// useStructureLayout is true; the one remaining gap is a model that's
+// never had this view opened (structureNodes empty/absent), which falls
+// back to an ephemeral relayoutKinds computation purely for this render —
+// it never writes into model.graph.structureNodes (or model.graph.nodes),
+// so nothing is persisted until seedStructureLayout below actually seeds
+// it (Design mode only — read-only has no onChange to persist through, so
+// it keeps recomputing this fallback on every render for a model that's
+// simply never been visited in Design's Amounts+Flows view).
 function buildGraphForRender(model, useStructureLayout) {
+  const built = buildGraphFromModel(model, { useStructureNodes: useStructureLayout });
+  if (!useStructureLayout) return built;
+  const hasSeededLayout = Object.keys(model.graph?.structureNodes || {}).length > 0;
+  return hasSeededLayout ? built : relayoutKinds(built, STRUCTURE_VIEW_KINDS);
+}
+
+// Returns the one-time auto-tidied stock+flow position map to seed
+// model.graph.structureNodes with, or null if there's nothing to seed
+// (already seeded, or the model has no stock/flow yet). Reuses
+// relayoutKinds' exact dagre computation so the persisted seed is
+// pixel-identical to whatever the ephemeral fallback above would already
+// have shown for this model -- switching to Amounts+Flows view the first
+// time never visibly "jumps" at the moment it seeds. Exported for direct
+// unit testing; deliberately model-aware (unlike relayoutKinds/
+// computeAutoLayout, which stay pure) since it has to decide WHETHER to
+// seed by reading model.graph itself.
+export function seedStructureLayout(model) {
+  if (Object.keys(model.graph?.structureNodes || {}).length > 0) return null;
   const built = buildGraphFromModel(model);
-  return useStructureLayout ? relayoutKinds(built, ['stock', 'flow']) : built;
+  if (!built.nodes.some(n => STRUCTURE_VIEW_KINDS.includes(n.type))) return null;
+  const { nodes: relayouted } = relayoutKinds(built, STRUCTURE_VIEW_KINDS);
+  return Object.fromEntries(
+    relayouted.filter(n => STRUCTURE_VIEW_KINDS.includes(n.type)).map(n => [n.id, n.position]),
+  );
 }
 
 // Scrubbed value per node id at a given recorded time-step index — powers
@@ -277,6 +306,16 @@ export function computeScrubHistory(simulationResult, scrubIndex, windowSize = 4
 // the legacy sectorId for a modelJson that hasn't been through
 // normalizeSubModels yet (e.g. a raw test fixture) — see
 // docs/decisions/ADR-024-sub-models.md and ADR-007-sectors.md.
+// Which graph.* map a dragged primary node's position should persist into,
+// given its kind and whether Amounts+Flows view is active. Ghosts never
+// reach this -- onNodeDragStop's isGhostNodeId branch handles those via
+// graph.ghosts before this is consulted. Exported for direct unit testing,
+// same rationale as resolveReconnect/resolveNodesDelete below (no test in
+// this suite simulates a real React Flow drag gesture).
+export function structurePositionMapKey(nodeType, structureView) {
+  return structureView && STRUCTURE_VIEW_KINDS.includes(nodeType) ? 'structureNodes' : 'nodes';
+}
+
 export function computeSectorFiltered(model, activeSectorId) {
   if (!activeSectorId) return new Set();
   const all = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
@@ -380,6 +419,11 @@ export function resolveNodesDelete(model, ids) {
       graph: {
         ...(u.graph || {}),
         nodes: Object.fromEntries(Object.entries(u.graph?.nodes || {}).filter(([k]) => k !== id)),
+        // Amounts+Flows view's own position map — same cleanup as graph.nodes
+        // above (a no-op for non-stock/flow ids, which never had an entry
+        // here in the first place, same as that filter doesn't check kind
+        // either).
+        structureNodes: Object.fromEntries(Object.entries(u.graph?.structureNodes || {}).filter(([k]) => k !== id)),
         // Deleting the primary must never leave a ghost pointing at a
         // variable that no longer exists — strip every ghost entry for it too.
         ghosts: cascadeDeleteGhostsForVariable(u, id),
@@ -439,30 +483,33 @@ function CollapseToggle({ open, onClick, label, icon }) {
   );
 }
 
-// Always-visible pill toggle for the ephemeral Structure view mode --
-// visually similar to CollapseToggle but with a persistent active/inactive
-// look (CollapseToggle has no such state; it's a pure expand/collapse
-// affordance, not a mode switch). Design-only: readOnly Flow/Replay already
-// always renders this exact stock+flow-only ephemeral-relayout view
-// unconditionally, so the caller gates this out there.
-function StructureViewToggle({ active, onClick }) {
+// Two-segment switcher between Design view (the full canvas, every
+// variable kind, model.graph.nodes) and Amounts + Flows view (stocks +
+// flows only, with their own persisted layout, model.graph.structureNodes
+// -- shared with read-only Flow/Replay's canvas, which always shows this
+// view). Design-only: readOnly Flow/Replay already always renders Amounts
+// + Flows unconditionally, so the caller gates this whole control out
+// there -- there's nothing to switch between.
+function ViewSwitcher({ active, onSelectDesign, onSelectAmountsFlows }) {
   const { C: d } = useTheme();
+  const segStyle = isActive => ({
+    padding: '8px 10px', minHeight: '36px', border: 'none',
+    background: isActive ? d.accent : 'transparent',
+    color: isActive ? d.surface : d.textMuted,
+    fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, cursor: 'pointer',
+  });
   return (
-    <button
-      onClick={onClick} aria-pressed={active}
-      title={active
-        ? 'Exit Structure view — show all variable kinds again'
-        : 'Structure view — Amounts + Flows only, auto-tidied, with the causal-link overlay on'}
+    <div
+      role="group" aria-label="Canvas view"
       style={{
-        flexShrink: 0, display: 'flex', alignItems: 'center', gap: '6px',
-        padding: '8px 10px', minHeight: '36px',
-        background: active ? d.accent : d.surfaceAlt,
-        border: `1px solid ${active ? d.accent : d.border}`, borderRadius: t.radius.md,
-        color: active ? d.surface : d.textMuted,
-        fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold,
-        cursor: 'pointer', boxShadow: t.shadow.sm,
+        display: 'flex', flexShrink: 0, background: d.surfaceAlt,
+        border: `1px solid ${d.border}`, borderRadius: t.radius.md,
+        boxShadow: t.shadow.sm, overflow: 'hidden',
       }}
-    >Structure</button>
+    >
+      <button onClick={onSelectDesign} aria-pressed={!active} title="Design view — full canvas, all variable kinds" style={segStyle(!active)}>Design</button>
+      <button onClick={onSelectAmountsFlows} aria-pressed={active} title="Amounts + Flows view — stocks and flows only, with their own layout shared with Run/Replay" style={segStyle(active)}>Amounts + Flows</button>
+    </div>
   );
 }
 
@@ -972,8 +1019,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       onChange({ ...model, graph: { ...(model.graph || {}), ghosts: setGhostPosition(model, entryId, { x: node.position.x, y: node.position.y }) } });
       return;
     }
-    onChange({ ...model, graph: { ...(model.graph || {}), nodes: { ...(model.graph?.nodes || {}), [node.id]: { x: node.position.x, y: node.position.y } } } });
-  }, [model, onChange]);
+    // Amounts+Flows view has its own persisted layout — a stock/flow drag
+    // while it's active must land in graph.structureNodes, never
+    // graph.nodes (which would silently corrupt Design view's own manual
+    // layout with a position the user only meant for the other view).
+    const mapKey = structurePositionMapKey(node.type, structureView);
+    onChange({ ...model, graph: { ...(model.graph || {}), [mapKey]: { ...(model.graph?.[mapKey] || {}), [node.id]: { x: node.position.x, y: node.position.y } } } });
+  }, [model, onChange, structureView]);
 
   // Recomputed on every drag frame — a pure visual aid (dashed guide lines)
   // that also snaps the node's live position to a nearby alignment within a
@@ -1112,6 +1164,16 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     let updated = { ...model, [listKey]: [...existing, variable] };
     // Store initial position in graph
     updated.graph = { ...(updated.graph || {}), nodes: { ...(updated.graph?.nodes || {}), [id]: pos } };
+    // Keep graph.structureNodes in lockstep for a stock/flow, but ONLY once
+    // Amounts+Flows view has already been seeded on this model (a non-empty
+    // structureNodes) -- seeding unconditionally here would mean it's
+    // essentially never empty by the time a user first opens that view
+    // (virtually every model creates its stocks/flows through this exact
+    // path), silently defeating seedStructureLayout's "auto-tidy once when
+    // empty" behavior.
+    if ((kind === 'stock' || kind === 'flow') && Object.keys(model.graph?.structureNodes || {}).length > 0) {
+      updated.graph = { ...updated.graph, structureNodes: { ...(updated.graph.structureNodes || {}), [id]: pos } };
+    }
     onChange(updated);
     // Select the new node
     setTimeout(() => { select(id, kind); }, 50);
@@ -1170,6 +1232,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     const newPos = { x: origPos.x + 30, y: origPos.y + 30 };
     let updated = { ...model, [listKey]: [...(model[listKey] || []), clone] };
     updated.graph = { ...(updated.graph || {}), nodes: { ...(updated.graph?.nodes || {}), [newId]: newPos } };
+    // Same "already seeded" gate as addNode above.
+    if ((kind === 'stock' || kind === 'flow') && Object.keys(model.graph?.structureNodes || {}).length > 0) {
+      updated.graph = { ...updated.graph, structureNodes: { ...(updated.graph.structureNodes || {}), [newId]: newPos } };
+    }
     onChange(updated);
     setTimeout(() => { select(newId, kind); }, 50);
   }
@@ -1224,8 +1290,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       return idMap.has(stockId) ? idMap.get(stockId) : null;
     }
 
+    // Same "already seeded" gate as addNode/duplicateNode -- see their
+    // comments. Populated only for stock/flow clones.
+    const structureAlreadySeeded = Object.keys(model.graph?.structureNodes || {}).length > 0;
     const listAdditions = {}; // listKey -> [clone, ...]
     const graphNodesPatch = {};
+    const graphStructureNodesPatch = {};
     for (const { listKey, kind, origItem, newId } of picked) {
       let clone = kind === 'annotation' ? { ...origItem, id: newId } : { ...origItem, id: newId, name: `${origItem.name} copy` };
       if (kind === 'flow') {
@@ -1237,13 +1307,17 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       (listAdditions[listKey] ||= []).push(clone);
       const origPos = model.graph?.nodes?.[origItem.id] || autoPosition(kind, 0);
       graphNodesPatch[newId] = { x: origPos.x + 30, y: origPos.y + 30 };
+      if ((kind === 'stock' || kind === 'flow') && structureAlreadySeeded) {
+        const origStructurePos = model.graph?.structureNodes?.[origItem.id] || autoPosition(kind, 0);
+        graphStructureNodesPatch[newId] = { x: origStructurePos.x + 30, y: origStructurePos.y + 30 };
+      }
     }
 
     const newCausalLinks = (model.causalLinks || [])
       .filter(l => idMap.has(l.fromId) && idMap.has(l.toId))
       .map(l => ({ ...l, id: uid('cl'), fromId: idMap.get(l.fromId), toId: idMap.get(l.toId) }));
 
-    return { idMap, listAdditions, graphNodesPatch, newCausalLinks };
+    return { idMap, listAdditions, graphNodesPatch, graphStructureNodesPatch, newCausalLinks };
   }
 
   // Applies a buildDuplicateSetPatch result to the model via onChange — the
@@ -1255,7 +1329,11 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       updated[listKey] = [...(updated[listKey] || []), ...additions];
     }
     updated.causalLinks = [...(updated.causalLinks || []), ...patch.newCausalLinks];
-    updated.graph = { ...(updated.graph || {}), nodes: { ...(updated.graph?.nodes || {}), ...patch.graphNodesPatch } };
+    updated.graph = {
+      ...(updated.graph || {}),
+      nodes: { ...(updated.graph?.nodes || {}), ...patch.graphNodesPatch },
+      structureNodes: { ...(updated.graph?.structureNodes || {}), ...patch.graphStructureNodesPatch },
+    };
     onChange(updated);
   }
 
@@ -1293,6 +1371,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     updated.graph = {
       ...(updated.graph || {}),
       nodes: { ...(updated.graph?.nodes || {}), ...patch.graphNodesPatch },
+      structureNodes: { ...(updated.graph?.structureNodes || {}), ...patch.graphStructureNodesPatch },
       subModelLayout: { ...(updated.graph?.subModelLayout || {}), [newSubModelId]: { collapsed: false } },
     };
     onChange(updated);
@@ -1458,13 +1537,36 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     onChange({ ...model, annotations: (model.annotations || []).map(an => an.id === id ? { ...an, ...patch } : an) });
   }
 
+  // Switching INTO Amounts+Flows view seeds model.graph.structureNodes the
+  // first time this model has never had it opened (seedStructureLayout
+  // returns null if it's already seeded, or there's no stock/flow yet) --
+  // see that function's own comment. onChange (if the seed produced
+  // anything) and setStructureView land in the same click handler/render,
+  // so the existing rebuild+fit-to-view effects above pick up the freshly
+  // seeded layout and fit to it in one motion, same as an ordinary flip.
+  function handleSwitchToAmountsFlowsView() {
+    const seeded = seedStructureLayout(model);
+    if (seeded && onChange) {
+      onChange({ ...model, graph: { ...(model.graph || {}), structureNodes: seeded } });
+    }
+    setStructureView(true);
+  }
+
   // onlyKinds: optional array of node types (e.g. ['stock', 'flow']) to
   // restrict layout to — every other node keeps its current position
   // untouched. computeAutoLayout only ever writes positions for the node
   // ids it's given, and its edge loop already no-ops on edges touching an
   // excluded node (autoLayout.js's g.hasNode guard), so filtering the node
   // list here is the only change needed.
-  function handleAutoLayout(onlyKinds) {
+  //
+  // mapKey: which graph.* position map this writes into — 'nodes' (Design
+  // view, the default) or 'structureNodes' (Amounts+Flows view's own
+  // layout). Without this, "Auto-layout Amounts+Flows" clicked from inside
+  // Amounts+Flows view would silently retidy the WRONG map (graph.nodes),
+  // an invisible no-op on the canvas actually being looked at — the same
+  // "dead click" class of bug already fixed for VariableExplorer's kind
+  // icons (see onToggleType below).
+  function handleAutoLayout(onlyKinds, mapKey = 'nodes') {
     // Ghost nodes have no pipe edges of their own (they're extra placements
     // of a variable, not physically connected), so feeding them into dagre
     // would place them arbitrarily, likely stacked at the origin — exclude
@@ -1484,11 +1586,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       nodes.filter(n => !isGhostNodeId(n.id) && (!onlyKinds || onlyKinds.includes(n.type))).map(n => ({ id: n.id, kind: n.type })),
       edges.map(e => ({ source: e.source, target: e.target, weight: e.type === 'causalLink' ? 1 : 3 })),
     );
-    onChange({ ...model, graph: { ...(model.graph || {}), nodes: { ...(model.graph?.nodes || {}), ...positions } } });
+    onChange({ ...model, graph: { ...(model.graph || {}), [mapKey]: { ...(model.graph?.[mapKey] || {}), ...positions } } });
     setNodes(ns => ns.map(n => (positions[n.id] ? { ...n, position: positions[n.id] } : n)));
   }
 
-  const handleAutoLayoutAmountsFlows = () => handleAutoLayout(['stock', 'flow']);
+  // Targets whichever map is actually being rendered right now -- graph.nodes
+  // in Design view, graph.structureNodes while Amounts+Flows view is active
+  // (see handleAutoLayout's mapKey comment above).
+  const handleAutoLayoutAmountsFlows = () => handleAutoLayout(STRUCTURE_VIEW_KINDS, structureView ? 'structureNodes' : 'nodes');
 
   const visibleNodeIds = new Set([
     // Sub-model containers, like annotations, always show regardless of the
@@ -1723,11 +1828,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               icon={inspectorOpen ? '›' : '‹'}
             />
           )}
-          {/* Design-only: Flow/Replay already always renders this exact
-              stock+flow-only, auto-tidied, causal-links-on view
-              unconditionally, so the toggle would be redundant there. */}
+          {/* Design-only: Flow/Replay already always renders Amounts + Flows
+              unconditionally, so this switcher would be redundant there. */}
           {!readOnly && (
-            <StructureViewToggle active={structureView} onClick={() => setStructureView(v => !v)} />
+            <ViewSwitcher active={structureView} onSelectDesign={() => setStructureView(false)} onSelectAmountsFlows={handleSwitchToAmountsFlowsView} />
           )}
           {/* Auto-synced causal links can pile up fast on a model with more
               than a few cross-referencing equations, so this checkbox is
@@ -1781,15 +1885,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           onInit={setRfInstance}
           onPaneContextMenu={onPaneContextMenu} onNodeContextMenu={onNodeContextMenu}
           onReconnect={onReconnect} onDragOver={onDragOver} onDrop={onDrop}
-          // Structure view is preview-only, like readOnly's canvas -- nodes
-          // stay selectable/clickable (Inspector editing, running the sim,
-          // etc. all stay live) but not draggable, so a drag can never
-          // silently persist a hybrid auto+manual position that surprises
-          // the user once they toggle back off. onNodeDrag/onNodeDragStop
-          // need no extra guard for this -- React Flow doesn't fire either
-          // when nodesDraggable is false, so the onChange-persisting path
-          // in onNodeDragStop is unreachable here by construction.
-          nodesDraggable={!readOnly && !structureView}
+          // Amounts+Flows view has its own persisted layout now (same as
+          // Design view), so it's fully draggable in Design mode too --
+          // onNodeDragStop already routes the drag to the right map (see
+          // structurePositionMapKey). Only readOnly Flow/Replay stays
+          // non-draggable: its canvas is look-only regardless of which
+          // view it's rendering.
+          nodesDraggable={!readOnly}
           // markerEnd puts an arrowhead on every edge that doesn't override
           // it — PipeFlowEdge.jsx forwards it onto the pipe's <BaseEdge>,
           // and CausalLinkEdge.jsx forwards it onto its own path, so both
@@ -1834,12 +1936,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             // readOnly} prop above (that prop only syncs on change, not every
             // render). Left at its default (visible) in read-only Flow/Replay,
             // a viewer could click it and start dragging nodes or drawing new
-            // causal links in a view that's supposed to be look-only. Same
-            // reasoning applies to Design's own Structure view -- without
-            // this, its padlock button could independently re-enable
-            // dragging even though nodesDraggable={!readOnly &&
-            // !structureView} above says it shouldn't be.
-            showInteractive={!readOnly && !structureView}
+            // causal links in a view that's supposed to be look-only.
+            showInteractive={!readOnly}
             style={{ background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md }}
           />
           {!isMobile && !readOnly && (

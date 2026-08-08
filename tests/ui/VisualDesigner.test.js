@@ -39,6 +39,35 @@ describe('buildGraphFromModel', () => {
     expect(s1.position.y).toBe(150);
   });
 
+  // Amounts+Flows view's own position map (graph.structureNodes) -- only
+  // stocks/flows read from it when opted in; every other kind (an
+  // auxiliary here) always stays on graph.nodes regardless, since it never
+  // appears in that view.
+  test('useStructureNodes: true reads stock/flow positions from graph.structureNodes, but an auxiliary still reads graph.nodes', () => {
+    const modelWithBoth = {
+      ...baseModel,
+      graph: {
+        nodes: { s1: { x: 10, y: 10 }, a1: { x: 999, y: 999 } },
+        structureNodes: { s1: { x: 300, y: 150 } },
+        edges: [],
+      },
+    };
+    const { nodes } = buildGraphFromModel(modelWithBoth, { useStructureNodes: true });
+    const s1 = nodes.find(n => n.id === 's1');
+    const a1 = nodes.find(n => n.id === 'a1');
+    expect(s1.position).toEqual({ x: 300, y: 150 }); // from graph.structureNodes
+    expect(a1.position).toEqual({ x: 999, y: 999 }); // still from graph.nodes
+  });
+
+  test('useStructureNodes defaults to false — every existing single-arg call is unaffected', () => {
+    const modelWithBoth = {
+      ...baseModel,
+      graph: { nodes: { s1: { x: 10, y: 10 } }, structureNodes: { s1: { x: 300, y: 150 } }, edges: [] },
+    };
+    const { nodes } = buildGraphFromModel(modelWithBoth);
+    expect(nodes.find(n => n.id === 's1').position).toEqual({ x: 10, y: 10 });
+  });
+
   test('stock<->flow pipe edges are tagged type: pipeFlow', () => {
     const { edges } = buildGraphFromModel(baseModel);
     expect(edges.length).toBeGreaterThan(0);
@@ -278,6 +307,22 @@ describe('resolveNodesDelete', () => {
   test('deleting a primary with no ghosts leaves graph.ghosts empty (no crash on an absent/empty array)', () => {
     const result = resolveNodesDelete(modelWithGhost, ['c1']);
     expect(result.graph.ghosts).toEqual(modelWithGhost.graph.ghosts); // untouched — c1 has no ghost
+  });
+
+  // Amounts+Flows view's own position map (graph.structureNodes) must get
+  // the same cascade-clean-up graph.nodes already gets — otherwise a
+  // deleted stock/flow's id leaks as a stale orphaned entry forever.
+  test('deleting a stock also removes its graph.structureNodes entry, leaving unrelated entries untouched', () => {
+    const withStructureNodes = {
+      ...modelWithGhost,
+      graph: { ...modelWithGhost.graph, structureNodes: { s1: { x: 10, y: 20 }, f1: { x: 210, y: 20 } } },
+    };
+    const result = resolveNodesDelete(withStructureNodes, ['s1']);
+    expect(result.graph.structureNodes).toEqual({ f1: { x: 210, y: 20 } });
+  });
+
+  test('deleting a variable with no graph.structureNodes entry (e.g. Amounts+Flows view never opened) does not throw', () => {
+    expect(() => resolveNodesDelete(modelWithGhost, ['a1'])).not.toThrow();
   });
 
   test('deleting a ghost node removes only that ghost entry — the variable, its primary position, and causal links are untouched', () => {

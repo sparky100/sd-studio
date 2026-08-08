@@ -113,14 +113,14 @@ describe('Flow/Replay (readOnly) diagram defaults', () => {
     expect(container.querySelector('.react-flow__controls-interactive')).toBeTruthy();
   });
 
-  // Regression guard for the "scattered stock/flow layout" bug: a model
-  // whose graph.nodes has the stock/flow backbone at deliberately far-apart
-  // positions (as if the Design canvas last auto-laid-out with
-  // auxiliaries/constants also visible) must still render without ever
-  // calling onChange — the relayout that fixes the on-screen positions is
-  // purely a rendering-time override (VisualDesigner.jsx's
-  // buildGraphForRender/relayoutKinds), never a write back into the model.
-  test('a scattered stock/flow layout never triggers onChange (relayout is render-only, not persisted)', () => {
+  // Regression guard for the "scattered stock/flow layout" bug, now
+  // reinterpreted for the persisted Amounts+Flows view: a model that's
+  // NEVER had that view opened in Design mode has no graph.structureNodes
+  // at all, and readOnly has no onChange to seed one through -- it must
+  // fall back to the exact same ephemeral relayout as before (never
+  // persisted, never calling onChange), same as when graph.nodes itself
+  // used to be scattered under the old always-relayout behavior.
+  test('readOnly falls back to ephemeral relayout when graph.structureNodes is absent, never calling onChange', () => {
     setMobile(false);
     const scatteredModel = {
       ...model,
@@ -129,6 +129,23 @@ describe('Flow/Replay (readOnly) diagram defaults', () => {
     const onChange = vi.fn();
     render(<VisualDesigner model={scatteredModel} readOnly onChange={onChange} />);
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  // Once Amounts+Flows view HAS been seeded (via Design mode, on some prior
+  // visit), readOnly renders those exact persisted positions rather than
+  // recomputing a fresh relayout -- proves the two canvases genuinely share
+  // one layout, not just the same ephemeral fallback by coincidence.
+  test('readOnly renders the persisted graph.structureNodes positions exactly, not a fresh relayout', () => {
+    setMobile(false);
+    const seededModel = {
+      ...model,
+      graph: { nodes: {}, structureNodes: { s1: { x: 50, y: 60 }, f1: { x: 300, y: 60 } } },
+    };
+    const { container } = render(<VisualDesigner model={seededModel} readOnly />);
+    const stockNode = container.querySelector('.react-flow__node[data-id="s1"]');
+    const flowNode = container.querySelector('.react-flow__node[data-id="f1"]');
+    expect(stockNode.style.transform).toContain('translate(50px,60px)');
+    expect(flowNode.style.transform).toContain('translate(300px,60px)');
   });
 });
 
