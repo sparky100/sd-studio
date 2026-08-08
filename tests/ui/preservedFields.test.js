@@ -49,4 +49,41 @@ describe('restorePreservedFields', () => {
     expect(candidate).toEqual(candidateCopy);
     expect(sourceModel).toEqual(sourceCopy);
   });
+
+  // subModels (ADR-024) is deliberately NOT in PRESERVED_FIELDS — see
+  // restorePreservedFields' own comment. It's conditionally restored only
+  // when the source model already has real sub-models to protect.
+  describe('subModels (conditional, not in PRESERVED_FIELDS)', () => {
+    const sourceWithSubModels = { ...sourceModel, subModels: [{ id: 'sm1', name: 'Production', color: '#3498DB', headlineVariableId: 's1' }] };
+
+    test('editing a model that already has sub-models: the source registry wins over whatever the LLM returned', () => {
+      const candidate = { stocks: [{ id: 's1' }], subModels: [{ id: 'fake', name: 'Hallucinated' }] };
+      const restored = restorePreservedFields(candidate, sourceWithSubModels);
+      expect(restored.subModels).toEqual(sourceWithSubModels.subModels);
+    });
+
+    test('editing a model that already has sub-models: still restored even if the LLM dropped the field entirely', () => {
+      const candidate = { stocks: [{ id: 's1' }] };
+      const restored = restorePreservedFields(candidate, sourceWithSubModels);
+      expect(restored.subModels).toEqual(sourceWithSubModels.subModels);
+    });
+
+    test('generating a brand-new model (source has no sub-models yet): the LLM\'s own freshly-proposed subModels survives untouched', () => {
+      const candidate = { stocks: [{ id: 's1' }], subModels: [{ id: 'new1', name: 'Proposed by AI', headlineVariableId: 's1' }] };
+      const restored = restorePreservedFields(candidate, sourceModel); // sourceModel has no subModels key at all
+      expect(restored.subModels).toEqual(candidate.subModels);
+    });
+
+    test('source has an explicit empty subModels array: still does not overwrite the candidate\'s proposal', () => {
+      const candidate = { stocks: [{ id: 's1' }], subModels: [{ id: 'new1', name: 'Proposed by AI' }] };
+      const restored = restorePreservedFields(candidate, { ...sourceModel, subModels: [] });
+      expect(restored.subModels).toEqual(candidate.subModels);
+    });
+
+    test('simple model, no sub-models proposed either side: stays an empty array, not restored to undefined', () => {
+      const candidate = { stocks: [{ id: 's1' }], subModels: [] };
+      const restored = restorePreservedFields(candidate, sourceModel);
+      expect(restored.subModels).toEqual([]);
+    });
+  });
 });

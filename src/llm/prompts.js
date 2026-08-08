@@ -136,12 +136,13 @@ export function buildAIDesignerPrompt(userMessage, currentModel, conversationHis
   const schema = `{
   name: string,
   description: string,
-  stocks: [{id, name, units, initialEquation, nonNegative, description}],
-  flows: [{id, name, units, equation, sourceStockId, destStockId, biflow}],
-  auxiliaries: [{id, name, units, equation, description}],
-  constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent}],
+  stocks: [{id, name, units, initialEquation, nonNegative, description, subModelId}],
+  flows: [{id, name, units, equation, sourceStockId, destStockId, biflow, subModelId}],
+  auxiliaries: [{id, name, units, equation, description, subModelId}],
+  constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent, subModelId}],
   tableFunctions: [],
   causalLinks: [{id, fromId, toId, polarity}],
+  subModels: [{id, name, color, headlineVariableId}],
   ${backingDataSchema}
   goals: [],
   graph: {nodes: {}, edges: []},
@@ -182,6 +183,7 @@ Equation grammar (applies to every "equation" and "initialEquation" field):
         constants: currentModel.constants,
         tableFunctions: currentModel.tableFunctions,
         causalLinks: currentModel.causalLinks,
+        subModels: currentModel.subModels,
         goals: currentModel.goals,
         experimentDefaults: currentModel.experimentDefaults,
       }, null, 2)
@@ -196,7 +198,7 @@ ${currentModelJson}
 EDITING RULES:
 - Preserve every existing stock, flow, auxiliary, constant, and equation exactly as-is, UNLESS the user's request implies changing, removing, or renaming it.
 - Apply only the change the user is asking for on top of the existing structure.
-- Return the COMPLETE updated model — include unaffected existing elements verbatim, not just the new/changed ones.
+- Return the COMPLETE updated model — include unaffected existing elements verbatim, not just the new/changed ones. This includes each stock/flow/auxiliary/constant's "subModelId" (which sub-model container it belongs to, if any) — preserve it exactly as shown in "Current model" unless the user's request specifically asks you to regroup, rename, or remove a sub-model.
 - The model may also carry "referenceModes", "evidence", "assumptions", and "backingLinks" data (behavior-over-time trends and evidence/assumption tracking, captured elsewhere in the app) not shown in "Current model" above — the app preserves that data automatically across your edit, so don't worry about reproducing it yourself (see CRITICAL RULES below).`
     : `You are a Loop model generator. The user will describe a system in natural language. You must respond ONLY with a valid Loop model JSON matching the schema below. No preamble, no explanation, no markdown fences.`;
 
@@ -212,6 +214,7 @@ CRITICAL RULES:
 - "fromId" and "toId" in causalLinks must reference existing variable "id" values.
 - "outputVariables" in experimentDefaults must list the ids of all stocks.
 - Equations may ONLY use the grammar and functions documented above. Never use a function or operator not in that list (e.g. no "IF(...)", no "==", no "&&"/"||").
+- Sub-models ("subModels" + each variable's "subModelId") are a purely organizational grouping for the Draw canvas — a named, colored container the user can collapse, with zero effect on simulation. For a COMPLEX model — roughly more than 15-20 combined stocks/flows/auxiliaries/constants, or one that naturally decomposes into describable subsystems (e.g. "Production", "Finance", "HR", "Supply", "Demand") — propose 2 or more subModels and assign the relevant "subModelId" to each variable that belongs to one, rather than leaving everything flat. For a small/simple model, return "subModels" as an empty array and omit "subModelId" (or leave it null) on every variable — don't force groupings onto a handful of variables. Every non-null "subModelId" must reference the "id" of an entry you also included in "subModels" in the same response. Optionally set a sub-model's "headlineVariableId" to the id of its single most representative member (the value shown when that container is collapsed while reviewing a run) — leave it null if no one variable stands out.
 ${allowBackingData ? `- Always return "referenceModes" as an empty array — these are behavior-over-time trend sketches, populated by human curation inside the app, not by this prompt.
 - You MAY populate "evidence" and "assumptions" to back your model's structure, subject to a hard distinction between the two:
   - "evidence" entries are for claims you can ground in a genuine, identifiable source — a real dataset, publication, or named expert judgment. Put that source in the "source" field (e.g. "WHO obesity prevalence report 2023", "domain expert judgment"). NEVER fabricate a citation or invent a source that doesn't exist. If you cannot name a real source for a claim, do not create an evidence record for it — model it as an assumption instead.

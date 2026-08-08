@@ -2,9 +2,12 @@ import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { IconTag } from '../../shared/Icon.jsx';
 
-// Floating sector filter — hidden in read-only mode. Purely a canvas
-// display aid (dims non-member nodes); zero model/engine impact.
-// See docs/decisions/ADR-007-sectors.md.
+// Floating sub-model filter — hidden in read-only mode. Purely a canvas
+// display aid (dims non-member nodes); zero model/engine impact. The
+// `sectors` prop is the model's `subModels` registry (still named `sectors`
+// here since it's the same param/component name ADR-007 established — see
+// docs/decisions/ADR-024-sub-models.md, which upgrades ADR-007-sectors.md's
+// original color-tag-only concept; only the user-facing text changed).
 //
 // `collapsed`/`onCollapsedChange` mirror LoopsPanel's toggle-button pattern —
 // defaults collapsed on phones (set by the caller).
@@ -16,7 +19,7 @@ export default function SectorFilterPanel({ sectors, activeSectorId, onSelectSec
   if (collapsed) {
     return (
       <button
-        onClick={() => onCollapsedChange(false)} title="Sectors"
+        onClick={() => onCollapsedChange(false)} title="Sub-models"
         style={{
           flexShrink: 0,
           width: '44px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -36,7 +39,7 @@ export default function SectorFilterPanel({ sectors, activeSectorId, onSelectSec
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, marginBottom: t.space.xs }}>
-        <div style={{ flex: 1, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Sectors</div>
+        <div style={{ flex: 1, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Sub-models</div>
         {onCollapsedChange && (
           <button
             onClick={() => onCollapsedChange(true)} title="Collapse"
