@@ -181,11 +181,12 @@ The canonical model_json has these top-level fields:
   id,           // UUID
   name,         // string
   description,  // string — used in AI prompts and run records
-  stocks,       // Stock[] — {id, name, units, initialEquation, nonNegative, description}
-  flows,        // Flow[] — {id, name, units, equation, sourceStockId, destStockId, biflow}
-  auxiliaries,  // Auxiliary[] — {id, name, units, equation, description}
-  constants,    // Constant[] — {id, name, units, value, min, max, description}
+  stocks,       // Stock[] — {id, name, units, initialEquation, nonNegative, description, subModelId}
+  flows,        // Flow[] — {id, name, units, equation, sourceStockId, destStockId, biflow, subModelId}
+  auxiliaries,  // Auxiliary[] — {id, name, units, equation, description, subModelId}
+  constants,    // Constant[] — {id, name, units, value, min, max, description, subModelId}
   tableFunctions, // TableFunction[] — {id, name, inputVariableId, outputUnits, xyData, interpolation}
+  subModels,    // SubModel[] — {id, name, color, headlineVariableId} — named/colored canvas-container registry a stock/flow/auxiliary/constant opts into via its own subModelId; headlineVariableId is the member whose value+sparkline represents the group when its container is collapsed in Run view. Purely organizational — the engine never reads subModelId/subModels. Upgrades ADR-007-sectors.md's sectors/sectorId (kept, read-only, as a backward-compat fallback — see ADR-024-sub-models.md and src/engine/modelNormalize.js)
   causalLinks,  // CausalLink[] — {id, fromId, toId, polarity ('+' or '-'), delay ('none'|'short'|'long'), confidence (0-1, builder's confidence the link exists as specified — NOT evidence-backing strength, see backingLinks)}
   referenceModes, // ReferenceMode[] — {id, variableId, description, trendSketch, sketchData:[{time,value}], evidenceId} — behavior-over-time trend attached to a stock/flow/auxiliary/constant; sketchData stores hand-drawn points, evidenceId optionally links to empirical data
   evidence,     // Evidence[] — {id, type ('data'|'literature'|'expert_judgment'|'anecdote'), description, source, strength (0-1), dateCaptured, lastVerified, dataPoints:[{time,value}]} — dataPoints stores inline empirical time-series observations
@@ -193,7 +194,7 @@ The canonical model_json has these top-level fields:
   backingLinks, // BackingLink[] — {id, recordType ('evidence'|'assumption'), recordId, targetType ('stock'|'flow'|'variable'|'causal_link'|'reference_mode'|'feedback_loop'), targetId} — generic polymorphic connector between an evidence/assumption record and any target element; see ADR-017. NOT named "annotations" — that field already means the unrelated sticky-note canvas nodes (ADR-008)
   backingLinkSettings, // object — {staleEvidenceMonths} — per-model evidence-staleness threshold, defaults to 12 if absent
   goals,        // Goal[] — {id, label, metric, target, operator}
-  graph,        // object — Visual Designer layout only, no model logic
+  graph,        // object — Visual Designer layout only, no model logic. {nodes:{[id]:{x,y}}, ghosts:[{id,variableId,x,y}] (ADR-015), subModelLayout:{[subModelId]:{collapsed}} (ADR-024)}
   experimentDefaults // {stopTime, dt, integrationMethod, timeUnit, startDate, warmupPeriod, seed, stochasticTerms, outputVariables}
 }
 ```

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { getModels, getSharedModels, createModel, deleteModel, duplicateModel, updateModelField } from '../../db/models.js';
 import { referenceModels } from '../../data/referenceModels.js';
 import { validateModel } from '../../engine/validator.js';
+import { normalizeSubModels } from '../../engine/modelNormalize.js';
 import { xmileToModelJson } from '../../engine/xmile.js';
 import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
 import { backfillGraphPositions } from '../visual-designer/autoLayout.js';
@@ -247,8 +248,16 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
 
   async function createFromJson(modelJson, mode, name, description) {
     setCreating(true);
+    // normalizeSubModels here (not just relying on ModelDetail.jsx's
+    // load-time normalization) so a freshly imported model — JSON paste/
+    // upload, an XMILE import (see the '.xmile' import handler above,
+    // which also routes through here), or a reference template — is
+    // migrated at the point of creation rather than only the next time
+    // someone happens to open it. ModelDetail.jsx's own normalization
+    // stays in place as a second, redundant safety net (normalizeSubModels
+    // is idempotent — see modelNormalize.js), not replaced by this.
     const modelJsonToCreate = modelJson
-      ? { ...modelJson, causalLinks: backfillCausalLinks(modelJson) }
+      ? { ...normalizeSubModels(modelJson), causalLinks: backfillCausalLinks(modelJson) }
       : undefined;
     const { data } = await createModel(userId, name.trim(), (description || '').trim(), modelJsonToCreate);
     setCreating(false);

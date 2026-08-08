@@ -23,7 +23,7 @@ describe('buildAIDesignerPrompt (in-app Describe tab, no options)', () => {
 describe('Boolean & percent-display constants', () => {
   test('constants schema documents isBoolean and displayAsPercent', () => {
     const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
-    expect(p).toContain('constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent}]');
+    expect(p).toContain('constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent, subModelId}]');
   });
 
   test('grammar rules explain how a boolean switch behaves in equations', () => {
@@ -73,5 +73,37 @@ describe('buildPromptPackText (external LLM round-trip)', () => {
   test('intro text warns the user to review sources before trusting them', () => {
     const p = buildPromptPackText();
     expect(p).toContain('review those fields');
+  });
+});
+
+// ADR-024 — the LLM is told the subModels/subModelId schema and instructed
+// to propose groupings for a complex model, matching the same schema/
+// instruction on both the in-app prompt and the exported prompt pack (both
+// built from buildAIDesignerPrompt, so one check per surface is enough to
+// catch a drift between them).
+describe('Sub-models (ADR-024)', () => {
+  test('schema block documents subModels and each variable kind\'s subModelId', () => {
+    const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
+    expect(p).toContain('subModels: [{id, name, color, headlineVariableId}]');
+    expect(p).toContain('stocks: [{id, name, units, initialEquation, nonNegative, description, subModelId}]');
+    expect(p).toContain('flows: [{id, name, units, equation, sourceStockId, destStockId, biflow, subModelId}]');
+    expect(p).toContain('auxiliaries: [{id, name, units, equation, description, subModelId}]');
+  });
+
+  test('instructs the LLM to propose sub-model groupings for a complex model, and stay flat for a simple one', () => {
+    const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
+    expect(p).toContain('more than 15-20 combined stocks/flows/auxiliaries/constants');
+    expect(p).toContain('return "subModels" as an empty array');
+  });
+
+  test('the exported prompt pack carries the same sub-models schema and instruction', () => {
+    const p = buildPromptPackText();
+    expect(p).toContain('subModels: [{id, name, color, headlineVariableId}]');
+    expect(p).toContain('more than 15-20 combined stocks/flows/auxiliaries/constants');
+  });
+
+  test('editing an existing model tells the LLM to preserve subModelId as-is unless asked to regroup', () => {
+    const p = buildAIDesignerPrompt('Add a new flow', { stocks: [{ id: 's1', name: 'water' }], flows: [], auxiliaries: [], constants: [] }, []);
+    expect(p).toContain('preserve it exactly as shown in "Current model" unless the user\'s request specifically asks you to regroup');
   });
 });
