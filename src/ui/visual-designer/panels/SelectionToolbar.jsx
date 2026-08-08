@@ -63,10 +63,10 @@ export default function SelectionToolbar({ selectedNodes, reactFlowInstance, sec
               onAssignSector(v || null);
               e.target.value = '__placeholder__'; // reset — this is a one-shot action, not a persistent selection
             }}
-            title="Assign selected nodes to a sector" aria-label="Assign selected nodes to a sector"
+            title="Add selected nodes to a sub-model — also groups them under its container on canvas" aria-label="Add selected nodes to a sub-model"
             style={{ ...btnStyle, padding: '5px 6px', border: `1px solid ${d.border}`, background: d.surfaceAlt, cursor: 'pointer' }}
           >
-            <option value="__placeholder__" disabled>Set sector…</option>
+            <option value="__placeholder__" disabled>Add to sub-model…</option>
             <option value="">(none)</option>
             {sectors.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>

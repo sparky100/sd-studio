@@ -87,7 +87,7 @@ export default function FlowsTab({ model, onChange }) {
         React.createElement('textarea', { value: selected.description || '', rows: 4, onChange: e => update(selected.id, { description: e.target.value }), style: { ...inStyle, resize: 'vertical' } }),
       ),
       React.createElement(SubscriptSelector, { model, value: selected.subscript, onChange: v => update(selected.id, { subscript: v }) }),
-      React.createElement(SectorSelector, { model, value: selected.sectorId, onChange: v => update(selected.id, { sectorId: v }) }),
+      React.createElement(SectorSelector, { model, value: selected.subModelId, onChange: v => update(selected.id, { subModelId: v }) }),
     ),
   );
 }

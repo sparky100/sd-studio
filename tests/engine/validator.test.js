@@ -145,20 +145,45 @@ describe('validateModel', () => {
     expect(warnings.some(w => /incompatible units/.test(w))).toBe(false);
   });
 
-  test('W8: a variable referencing a deleted sector → warning', () => {
+  test('W8: a variable referencing a deleted sub-model → warning (legacy sectors/sectorId fixture)', () => {
+    // Exercises the legacy-field fallback (see ADR-024) — a raw fixture
+    // using the pre-migration field names must still be validated correctly.
     const m = minimal();
     m.sectors = [{ id: 'sec1', name: 'Production', color: '#3498DB' }];
     m.stocks[0].sectorId = 'sec_gone';
     const { warnings } = validateModel(m);
-    expect(warnings.some(w => /references a sector that no longer exists/.test(w))).toBe(true);
+    expect(warnings.some(w => /references a sub-model that no longer exists/.test(w))).toBe(true);
   });
 
-  test('W8: a valid sector reference produces no warning', () => {
+  test('W8: a valid sub-model reference produces no warning', () => {
     const m = minimal();
-    m.sectors = [{ id: 'sec1', name: 'Production', color: '#3498DB' }];
-    m.stocks[0].sectorId = 'sec1';
+    m.subModels = [{ id: 'sm1', name: 'Production', color: '#3498DB', headlineVariableId: null }];
+    m.stocks[0].subModelId = 'sm1';
     const { warnings } = validateModel(m);
-    expect(warnings.some(w => /sector/.test(w))).toBe(false);
+    expect(warnings.some(w => /sub-model/.test(w))).toBe(false);
+  });
+
+  test('W8b: a sub-model with a headline variable pointing at a deleted variable → warning', () => {
+    const m = minimal();
+    m.subModels = [{ id: 'sm1', name: 'Production', color: '#3498DB', headlineVariableId: 'gone' }];
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => /headline variable no longer exists/.test(w))).toBe(true);
+  });
+
+  test('W8b: a sub-model with a headline variable that has moved out of it → warning', () => {
+    const m = minimal();
+    m.subModels = [{ id: 'sm1', name: 'Production', color: '#3498DB', headlineVariableId: 's1' }];
+    m.stocks[0].subModelId = 'sm2'; // s1 is no longer a member of sm1
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => /no longer a member of this sub-model/.test(w))).toBe(true);
+  });
+
+  test('W8b: a valid headline variable produces no warning', () => {
+    const m = minimal();
+    m.subModels = [{ id: 'sm1', name: 'Production', color: '#3498DB', headlineVariableId: 's1' }];
+    m.stocks[0].subModelId = 'sm1';
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => /headline/.test(w))).toBe(false);
   });
 
   test("W9: a constant named 'AND' → reserved-word warning", () => {

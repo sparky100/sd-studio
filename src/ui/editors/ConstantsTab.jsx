@@ -86,7 +86,7 @@ export default function ConstantsTab({ model, onChange }) {
       Field({ label: 'Description (optional)' },
         React.createElement('textarea', { value: selected.description || '', rows: 4, onChange: e => update(selected.id, { description: e.target.value }), style: { ...inStyle, resize: 'vertical' } }),
       ),
-      React.createElement(SectorSelector, { model, value: selected.sectorId, onChange: v => update(selected.id, { sectorId: v }) }),
+      React.createElement(SectorSelector, { model, value: selected.subModelId, onChange: v => update(selected.id, { subModelId: v }) }),
     ),
   );
 }

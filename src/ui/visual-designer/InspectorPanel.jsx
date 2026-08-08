@@ -449,7 +449,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
       )}
 
       {/* Every stock/flow/auxiliary/constant row carries description/
-          sectorId fields, editable here as well as from Define →
+          subModelId fields, editable here as well as from Define →
           FormsEditor.jsx, so a quick canvas edit doesn't need a tab switch.
           Table functions and annotations don't have these fields in the
           data model, so this is intentionally gated to the same four types
@@ -469,7 +469,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
         )}
 
       {(selectedType === 'stock' || selectedType === 'flow' || selectedType === 'auxiliary' || selectedType === 'constant') &&
-        <SectorSelector model={model} value={item.sectorId} onChange={v => updateItem({ sectorId: v })} />
+        <SectorSelector model={model} value={item.subModelId} onChange={v => updateItem({ subModelId: v })} />
       }
 
       {(selectedType === 'stock' || selectedType === 'flow' || selectedType === 'auxiliary' || selectedType === 'constant') &&

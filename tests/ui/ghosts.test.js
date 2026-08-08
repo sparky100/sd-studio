@@ -12,6 +12,7 @@ import {
   cascadeDeleteGhostsForVariable,
   setGhostPosition,
   buildInstancesByVariableId,
+  buildCollapsedContainerMap,
   resolveNearestInstancePair,
 } from '../../src/ui/visual-designer/ghosts.js';
 
@@ -215,6 +216,62 @@ describe('buildInstancesByVariableId', () => {
     const nodes = [{ id: 'an1', type: 'annotation', position: { x: 0, y: 0 } }];
     const map = buildInstancesByVariableId(nodes, model);
     expect(map.size).toBe(0);
+  });
+
+  test('sub-model containers are skipped for their own entry (no variableId)', () => {
+    const model = { ...baseModel, graph: { nodes: {}, ghosts: [] } };
+    const nodes = [{ id: 'subModel:sm1', type: 'subModel', position: { x: 0, y: 0 } }];
+    const map = buildInstancesByVariableId(nodes, model);
+    expect(map.size).toBe(0);
+  });
+
+  test('a member hidden by a collapsed sub-model redirects to the container center/id (ADR-024)', () => {
+    const model = { ...baseModel, graph: { nodes: {}, ghosts: [] } };
+    const nodes = [
+      { id: 'subModel:sm1', type: 'subModel', position: { x: 100, y: 100 }, measured: { width: 200, height: 100 } },
+      { id: 'a1', type: 'auxiliary', position: { x: 999, y: 999 }, hidden: true }, // its own position is irrelevant once collapsed
+    ];
+    const containerIdByVariableId = new Map([['a1', 'subModel:sm1']]);
+    const map = buildInstancesByVariableId(nodes, model, containerIdByVariableId);
+    expect(map.get('a1')).toEqual([{ nodeId: 'subModel:sm1', cx: 200, cy: 150 }]); // container center: 100+200/2, 100+100/2
+  });
+
+  test('zero-collapse invariant: an undefined/empty containerIdByVariableId reproduces the exact pre-ADR-024 behavior', () => {
+    const model = { ...baseModel, graph: { nodes: {}, ghosts: [] } };
+    const nodes = [{ id: 'a1', type: 'auxiliary', position: { x: 0, y: 0 } }];
+    expect(buildInstancesByVariableId(nodes, model)).toEqual(buildInstancesByVariableId(nodes, model, new Map()));
+    expect(buildInstancesByVariableId(nodes, model).get('a1')).toEqual([{ nodeId: 'a1', cx: 42, cy: 42 }]);
+  });
+});
+
+describe('buildCollapsedContainerMap', () => {
+  test('no sub-models → empty map', () => {
+    expect(buildCollapsedContainerMap({}).size).toBe(0);
+  });
+
+  test('a sub-model with members but not collapsed → empty map', () => {
+    const model = {
+      stocks: [{ id: 's1', subModelId: 'sm1' }],
+      subModels: [{ id: 'sm1', name: 'Production' }],
+      graph: { subModelLayout: { sm1: { collapsed: false } } },
+    };
+    expect(buildCollapsedContainerMap(model).size).toBe(0);
+  });
+
+  test('a collapsed sub-model maps every member id to its container node id', () => {
+    const model = {
+      stocks: [{ id: 's1', subModelId: 'sm1' }],
+      flows: [{ id: 'f1', subModelId: 'sm1' }],
+      auxiliaries: [{ id: 'a1', subModelId: 'other' }], // different sub-model — not collapsed
+      constants: [{ id: 'c1' }], // no sub-model at all
+      subModels: [{ id: 'sm1', name: 'Production' }, { id: 'other', name: 'Other' }],
+      graph: { subModelLayout: { sm1: { collapsed: true }, other: { collapsed: false } } },
+    };
+    const map = buildCollapsedContainerMap(model);
+    expect(map.get('s1')).toBe('subModel:sm1');
+    expect(map.get('f1')).toBe('subModel:sm1');
+    expect(map.has('a1')).toBe(false);
+    expect(map.has('c1')).toBe(false);
   });
 });
 

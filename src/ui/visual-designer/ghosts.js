@@ -129,19 +129,57 @@ function nodeCenter(node) {
   return { cx: node.position.x + width / 2, cy: node.position.y + height / 2 };
 }
 
+// Sub-model collapse — Map<variableId, containerNodeId> for every variable
+// currently belonging to a COLLAPSED sub-model (see
+// docs/decisions/ADR-024-sub-models.md). Pure function of the model alone
+// (membership + collapsed flag), not of live canvas state — unlike ghost
+// resolution, there's no ambiguity to resolve here, just a lookup, so this
+// doesn't need the live `nodes` array the way buildInstancesByVariableId
+// below does.
+const SUBMODEL_MEMBER_LIST_KEYS = ['stocks', 'flows', 'auxiliaries', 'constants'];
+export function buildCollapsedContainerMap(model) {
+  const map = new Map();
+  const layout = model.graph?.subModelLayout || {};
+  const collapsedIds = new Set((model.subModels || []).filter(sm => layout[sm.id]?.collapsed).map(sm => sm.id));
+  if (collapsedIds.size === 0) return map;
+  for (const key of SUBMODEL_MEMBER_LIST_KEYS) {
+    for (const v of (model[key] || [])) {
+      if (v.subModelId && collapsedIds.has(v.subModelId)) map.set(v.id, `subModel:${v.subModelId}`);
+    }
+  }
+  return map;
+}
+
 // From a live array of React Flow nodes (primary + ghost, as currently held
 // in component state — NOT model.graph, which is only as fresh as the last
 // drag-stop), builds Map<variableId, Array<{nodeId, cx, cy}>> of every
-// physical placement's center point. Annotations carry no variableId and
-// are skipped.
-export function buildInstancesByVariableId(nodes, model) {
+// physical placement's center point. Annotations and sub-model containers
+// carry no variableId and are skipped for their OWN entry.
+//
+// containerIdByVariableId (optional, from buildCollapsedContainerMap above)
+// redirects a variable currently inside a COLLAPSED sub-model to its
+// container's center/id instead of its own (now-hidden) position — the same
+// "which physical node does this edge visually terminate at" resolution
+// ADR-015 built for ghosts, extended with one more case (ADR-024). Omitting
+// it (or passing a model with no collapsed sub-models) reproduces the exact
+// pre-ADR-024 behavior — the same zero-ghost/zero-collapse invariant
+// ADR-015 required of the original function.
+export function buildInstancesByVariableId(nodes, model, containerIdByVariableId) {
+  const nodeById = containerIdByVariableId && containerIdByVariableId.size > 0 ? new Map(nodes.map(n => [n.id, n])) : null;
   const map = new Map();
   for (const node of nodes) {
-    if (node.type === 'annotation') continue;
+    if (node.type === 'annotation' || node.type === 'subModel') continue;
     const variableId = resolveVariableId(node.id, model);
-    const { cx, cy } = nodeCenter(node);
+    let nodeId = node.id;
+    let centerSource = node;
+    const containerNodeId = nodeById && containerIdByVariableId.get(variableId);
+    if (containerNodeId && nodeById.has(containerNodeId)) {
+      nodeId = containerNodeId;
+      centerSource = nodeById.get(containerNodeId);
+    }
+    const { cx, cy } = nodeCenter(centerSource);
     const list = map.get(variableId) || [];
-    list.push({ nodeId: node.id, cx, cy });
+    list.push({ nodeId, cx, cy });
     map.set(variableId, list);
   }
   return map;

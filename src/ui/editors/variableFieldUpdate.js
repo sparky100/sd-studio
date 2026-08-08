@@ -7,14 +7,18 @@ import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
 import { renameVariableEverywhere } from '../../engine/variableUsage.js';
 
 // Bridges each tab's plural list-key to the model's actual array field.
+// The 'sectors' tab key is UI-only vocabulary carried over from before
+// ADR-024 — it still maps to the model's 'subModels' array (the sectors →
+// sub-models upgrade), same as NODE_LABELS.sector's display text changing
+// without its object key changing (see shared/nodeLabels.js's comment).
 export const LIST_KEY = {
   stocks: 'stocks', flows: 'flows', auxiliaries: 'auxiliaries',
   constants: 'constants', tableFunctions: 'tableFunctions',
-  subscripts: 'subscriptRanges', sectors: 'sectors',
+  subscripts: 'subscriptRanges', sectors: 'subModels',
 };
 
 // Tabs whose items are real model variables (as opposed to subscript
-// ranges/sectors, which also have a `.name` field but aren't scanned by
+// ranges/sub-models, which also have a `.name` field but aren't scanned by
 // variableUsage.js) — renaming one of these needs renameVariableEverywhere
 // below, not a bare patch merge, or every equation referencing the old name
 // silently orphans.

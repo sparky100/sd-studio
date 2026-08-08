@@ -27,8 +27,10 @@ import { detectLoops } from '../../engine/loops.js';
 import { detectArchetypeHints } from '../../engine/archetypes.js';
 import { computeAutoLayout, relayoutKinds } from './autoLayout.js';
 import { renameVariableEverywhere, planVariableDelete } from '../../engine/variableUsage.js';
-import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable, buildInstancesByVariableId, resolveNearestInstancePair } from './ghosts.js';
+import SubModelNode from './nodes/SubModelNode.jsx';
+import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable, buildInstancesByVariableId, buildCollapsedContainerMap, resolveNearestInstancePair } from './ghosts.js';
 import { VARIABLE_LIST_KEY, createVariable } from '../shared/variableFactory.js';
+import { NODE_SHAPES, DEFAULT_SHAPE } from './nodeShapes.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
@@ -41,7 +43,17 @@ const NODE_TYPES = {
   constant: ConstantNode,
   tableFunction: TableFunctionNode,
   annotation: AnnotationNode,
+  subModel: SubModelNode,
 };
+// Kind → member-list key, restricted to the four kinds that can belong to a
+// sub-model (table functions and annotations are excluded — same rationale
+// ADR-007 gave for table functions being tightly coupled to one owner
+// variable; annotations aren't variables at all). See ADR-024-sub-models.md.
+const SUBMODEL_MEMBER_KINDS = { stocks: 'stock', flows: 'flow', auxiliaries: 'auxiliary', constants: 'constant' };
+// Visual padding/header allowance around a sub-model container's auto-fit
+// bounding box — see buildSubModelContainers below.
+const SUBMODEL_PADDING = 24;
+const SUBMODEL_HEADER_HEIGHT = 28;
 const EDGE_TYPES = { causalLink: CausalLinkEdge, pipeFlow: PipeFlowEdge };
 
 // Both Design and Flow/Replay (readOnly) start on a reduced default rather
@@ -68,11 +80,79 @@ function autoPosition(kind, index) {
   return { x: p.xBase + index * p.xStep, y: p.y };
 }
 
+// Sub-model containers — a named, colored visual boundary around a group's
+// member stocks/flows/auxiliaries/constants (ADR-024, "Sectors v2" from
+// docs/roadmap-ideas.md). Bounds are computed live from members' own
+// positions every call, Figma-"Group" style (auto-fits to content) rather
+// than React Flow's parentId/extent:'parent' node-nesting (a real
+// upgrade path, deliberately not taken in this v1 — see ADR-024's
+// Trade-offs: adopting parentId would mean converting every position a
+// member node carries to parent-relative, and retrofitting that through
+// alignmentGuides.js, autoLayout.js, duplicateNode, and this function's own
+// ghost/pipe placement logic was a materially larger, riskier lift than
+// what collapse/reuse actually needed). One consequence worth being
+// explicit about: dragging the container itself does not carry its members
+// along — only individual member drags are supported in v1; the container
+// simply re-fits around wherever they end up.
+function buildSubModelContainers(model, gn) {
+  const membersBySubModel = new Map(); // subModelId -> [{id, kind}]
+  for (const [listKey, kind] of Object.entries(SUBMODEL_MEMBER_KINDS)) {
+    for (const v of (model[listKey] || [])) {
+      if (!v.subModelId) continue;
+      const list = membersBySubModel.get(v.subModelId) || [];
+      list.push({ id: v.id, kind });
+      membersBySubModel.set(v.subModelId, list);
+    }
+  }
+  const layout = model.graph?.subModelLayout || {};
+  const containerNodes = [];
+  for (const sm of (model.subModels || [])) {
+    const members = membersBySubModel.get(sm.id) || [];
+    if (members.length === 0) continue; // nothing to bound — the registry entry itself persists regardless (ADR-007's "sector can be empty" precedent)
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (const m of members) {
+      const pos = gn[m.id] || autoPosition(m.kind, 0);
+      const shape = NODE_SHAPES[m.kind] || DEFAULT_SHAPE;
+      const w = shape.shape === 'circle' ? shape.diameter : shape.width;
+      const h = shape.shape === 'circle' ? shape.diameter : shape.height;
+      left = Math.min(left, pos.x); top = Math.min(top, pos.y);
+      right = Math.max(right, pos.x + w); bottom = Math.max(bottom, pos.y + h);
+    }
+    const collapsed = !!layout[sm.id]?.collapsed;
+    const containerNodeId = `subModel:${sm.id}`;
+    containerNodes.push({
+      id: containerNodeId, type: 'subModel',
+      // Not React-Flow-draggable as its own node — see the function
+      // comment above. Still selectable (clicking it opens the Inspector
+      // on the sub-model) and its header handles rename/collapse locally.
+      draggable: false,
+      position: collapsed ? { x: left, y: top - SUBMODEL_HEADER_HEIGHT } : { x: left - SUBMODEL_PADDING, y: top - SUBMODEL_PADDING - SUBMODEL_HEADER_HEIGHT },
+      style: collapsed ? undefined : { width: (right - left) + SUBMODEL_PADDING * 2, height: (bottom - top) + SUBMODEL_PADDING * 2 + SUBMODEL_HEADER_HEIGHT },
+      data: { ...sm, collapsed, memberCount: members.length },
+    });
+  }
+  return containerNodes;
+}
+
 export function buildGraphFromModel(model) {
   const gn = model.graph?.nodes || {};
   const nodes = [], edges = [];
+  const subModelLayout = model.graph?.subModelLayout || {};
+  // Only a variable in a COLLAPSED sub-model is hidden — one whose
+  // sub-model has never been given a container (no members / not grouped)
+  // is unaffected.
+  const collapsedSubModelIds = new Set((model.subModels || []).filter(sm => subModelLayout[sm.id]?.collapsed).map(sm => sm.id));
+  function hiddenIfCollapsed(subModelId) {
+    return subModelId && collapsedSubModelIds.has(subModelId) ? { hidden: true } : {};
+  }
 
-  (model.stocks || []).forEach((s, i) => nodes.push({ id: s.id, type: 'stock', position: gn[s.id] || autoPosition('stock', i), data: { ...s } }));
+  // Containers are pushed first so they render BEHIND every member below —
+  // React Flow draws later array entries on top, and this is the only
+  // z-ordering mechanism needed since containers aren't parented to
+  // anything (see buildSubModelContainers above).
+  nodes.push(...buildSubModelContainers(model, gn));
+
+  (model.stocks || []).forEach((s, i) => nodes.push({ id: s.id, type: 'stock', position: gn[s.id] || autoPosition('stock', i), data: { ...s }, ...hiddenIfCollapsed(s.subModelId) }));
 
   (model.flows || []).forEach((f, i) => {
     const stocks = model.stocks || [];
@@ -84,13 +164,13 @@ export function buildGraphFromModel(model) {
       const dp = gn[f.destStockId]   || autoPosition('stock', di);
       def = { x: (sp.x + dp.x) / 2, y: (sp.y + dp.y) / 2 - 60 };
     } else { def = autoPosition('flow', i); }
-    nodes.push({ id: f.id, type: 'flow', position: gn[f.id] || def, data: { ...f } });
+    nodes.push({ id: f.id, type: 'flow', position: gn[f.id] || def, data: { ...f }, ...hiddenIfCollapsed(f.subModelId) });
     if (f.sourceStockId) edges.push({ id: `e-${f.sourceStockId}-${f.id}`, source: f.sourceStockId, target: f.id, sourceHandle: 'right', targetHandle: 'left', type: 'pipeFlow' });
     if (f.destStockId)   edges.push({ id: `e-${f.id}-${f.destStockId}`, source: f.id, target: f.destStockId, sourceHandle: 'right', targetHandle: 'left', type: 'pipeFlow' });
   });
 
-  (model.auxiliaries    || []).forEach((a, i)  => nodes.push({ id: a.id,  type: 'auxiliary',     position: gn[a.id]  || autoPosition('auxiliary',    i), data: { ...a }  }));
-  (model.constants      || []).forEach((c, i)  => nodes.push({ id: c.id,  type: 'constant',      position: gn[c.id]  || autoPosition('constant',     i), data: { ...c }  }));
+  (model.auxiliaries    || []).forEach((a, i)  => nodes.push({ id: a.id,  type: 'auxiliary',     position: gn[a.id]  || autoPosition('auxiliary',    i), data: { ...a }, ...hiddenIfCollapsed(a.subModelId)  }));
+  (model.constants      || []).forEach((c, i)  => nodes.push({ id: c.id,  type: 'constant',      position: gn[c.id]  || autoPosition('constant',     i), data: { ...c }, ...hiddenIfCollapsed(c.subModelId)  }));
   (model.tableFunctions || []).forEach((tf, i) => nodes.push({ id: tf.id, type: 'tableFunction', position: gn[tf.id] || autoPosition('tableFunction', i), data: { ...tf } }));
   (model.annotations    || []).forEach((an, i) => nodes.push({ id: an.id, type: 'annotation',    position: gn[an.id] || autoPosition('annotation',   i), data: { ...an } }));
 
@@ -191,13 +271,16 @@ export function computeScrubHistory(simulationResult, scrubIndex, windowSize = 4
   return history;
 }
 
-// Node ids to dim when a sector filter is active — every variable that is
-// NOT a member of activeSectorId. Purely a canvas display aid; the engine
-// never reads sectorId. See docs/decisions/ADR-007-sectors.md.
+// Node ids to dim when a sub-model filter is active — every variable that
+// is NOT a member of activeSectorId. Purely a canvas display aid; the
+// engine never reads subModelId/sectorId. Reads subModelId, falling back to
+// the legacy sectorId for a modelJson that hasn't been through
+// normalizeSubModels yet (e.g. a raw test fixture) — see
+// docs/decisions/ADR-024-sub-models.md and ADR-007-sectors.md.
 export function computeSectorFiltered(model, activeSectorId) {
   if (!activeSectorId) return new Set();
   const all = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
-  return new Set(all.filter(v => v.sectorId !== activeSectorId).map(v => v.id));
+  return new Set(all.filter(v => (v.subModelId ?? v.sectorId) !== activeSectorId).map(v => v.id));
 }
 
 // React Flow calls onReconnect(oldEdge, newConnection) as two positional
@@ -260,6 +343,22 @@ export function resolveNodesDelete(model, ids) {
       u = { ...u, graph: { ...(u.graph || {}), ghosts: removeGhostEntry(u, ghostEntryIdFromNodeId(id)) } };
       continue;
     }
+    // A sub-model container is an organizational grouping, not an ownership
+    // relationship (ADR-024, extending ADR-007's own "deleting a variable
+    // takes its sector membership with it, never the reverse" stance):
+    // deleting it removes the subModels registry entry + its
+    // graph.subModelLayout entry, and UNGROUPS every member (clears their
+    // subModelId) rather than cascading their deletion.
+    if (typeof id === 'string' && id.startsWith('subModel:')) {
+      const subModelId = id.slice('subModel:'.length);
+      const clearSubModelId = list => (list || []).map(v => v.subModelId === subModelId ? { ...v, subModelId: null } : v);
+      u = { ...u,
+        stocks: clearSubModelId(u.stocks), flows: clearSubModelId(u.flows), auxiliaries: clearSubModelId(u.auxiliaries), constants: clearSubModelId(u.constants),
+        subModels: (u.subModels || []).filter(sm => sm.id !== subModelId),
+        graph: { ...(u.graph || {}), subModelLayout: Object.fromEntries(Object.entries(u.graph?.subModelLayout || {}).filter(([k]) => k !== subModelId)) },
+      };
+      continue;
+    }
     // Collect the ids of the causal links and reference modes this variable
     // drags down with it, so backing links aimed at THOSE (not just at the
     // variable itself) are cascaded too — otherwise deleteLink/deleteRM
@@ -306,6 +405,16 @@ function structureKey(model) {
     // neither an id/name/value already covered above, so without this the
     // rebuild never fires and the canvas silently drifts from model.graph.ghosts.
     ...(model.graph?.ghosts || []).map(g => `g:${g.id}:${g.variableId}`),
+    // Sub-model membership/registry/collapse state (ADR-024) — same
+    // rationale as the ghost row above: subModelId doesn't change any
+    // id/name/value already covered, and collapsed state lives in
+    // graph.subModelLayout (not a variable field at all), so without these
+    // rows toggling collapse or regrouping a variable would never retrigger
+    // this rebuild and the canvas would silently drift from
+    // model.subModels/model.graph.subModelLayout.
+    ...[...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])].map(v => `smm:${v.id}:${v.subModelId || ''}`),
+    ...(model.subModels || []).map(sm => `smr:${sm.id}:${sm.name}:${sm.color}:${sm.headlineVariableId || ''}`),
+    ...Object.entries(model.graph?.subModelLayout || {}).map(([id, l]) => `sml:${id}:${l.collapsed ? 1 : 0}`),
   ].join('|');
 }
 
@@ -633,10 +742,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     ...patternHighlightLoops.flatMap(l => l.nodeIds),
   ]);
 
-  // Sector filter — dims every node that isn't a member of the active
-  // sector. Purely a canvas display aid, zero model/engine impact.
-  // See docs/decisions/ADR-007-sectors.md.
-  const sectors = model.sectors || [];
+  // Sub-model filter — dims every node that isn't a member of the active
+  // sub-model. Purely a canvas display aid, zero model/engine impact.
+  // See docs/decisions/ADR-024-sub-models.md / ADR-007-sectors.md.
+  const sectors = model.subModels || model.sectors || [];
   const sectorFiltered = useMemo(() => computeSectorFiltered(model, activeSectorId), [model, activeSectorId]);
   const scrubValues  = useMemo(() => computeScrubValues(simulationResult, scrubIndex), [simulationResult, scrubIndex]);
   // Skip the windowing/slicing work entirely when sparklines are off (the
@@ -676,22 +785,42 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // ghost's edges visually track an in-progress drag in real time, the
   // same way the alignment-guide overlay already works off live `nodes`.
   // See ghosts.js / docs/decisions/ADR-015-ghost-shadow-variables.md.
+  // Collapsed sub-models (ADR-024) — Map<variableId, containerNodeId> for
+  // every variable currently hidden inside a collapsed container, folded
+  // into the exact same instance-resolution machinery ghosts use directly
+  // below (see buildInstancesByVariableId's containerIdByVariableId param).
+  const collapsedContainerMap = useMemo(() => buildCollapsedContainerMap(model), [model.subModels, model.graph?.subModelLayout, model.stocks, model.flows, model.auxiliaries, model.constants]);
+  const anySubModelCollapsed = collapsedContainerMap.size > 0;
   const ghostInstancesByVariableId = useMemo(
-    () => buildInstancesByVariableId(nodes, model),
-    [nodes, model.graph?.ghosts], // eslint-disable-line react-hooks/exhaustive-deps
+    () => buildInstancesByVariableId(nodes, model, collapsedContainerMap),
+    [nodes, model.graph?.ghosts, collapsedContainerMap], // eslint-disable-line react-hooks/exhaustive-deps
   );
-  // Only causal-link edges are remapped — pipe edges (type !== 'causalLink')
-  // are physical, cardinality-1, and deliberately fixed-handle (out of
-  // scope for ghosting, see ADR-015), so they must pass through exactly as
-  // buildGraphFromModel already set them.
+  // Causal-link edges are remapped for both ghosts (ADR-015) and collapsed
+  // sub-models (ADR-024). Pipe edges join the remap here too for the
+  // collapsed-sub-model case only — a stock/flow is never ghostable (ADR-015
+  // excluded pipes specifically because of ghost-instance AMBIGUITY, which
+  // doesn't apply here: a stock/flow has at most one instance in this map
+  // either way, itself or — while its sub-model is collapsed — its
+  // container, so resolveNearestInstancePair's exactly-one-instance fast
+  // path is always what actually runs for a pipe). PipeFlowEdge.jsx already
+  // ignores its stored sourceHandle/targetHandle and recomputes attachment
+  // points from the live node bounds every render, so redirecting a pipe's
+  // source/target id to a container (which has no <Handle> of its own) is
+  // safe — confirmed by reading PipeFlowEdge.jsx before relying on it here.
   const ghostAwareEdges = useMemo(() => {
-    if (!(model.graph?.ghosts?.length > 0)) return edges;
-    return edges.map(e => {
-      if (e.type !== 'causalLink') return e;
-      const { sourceNodeId, targetNodeId } = resolveNearestInstancePair(e.source, e.target, ghostInstancesByVariableId);
-      return sourceNodeId === e.source && targetNodeId === e.target ? e : { ...e, source: sourceNodeId, target: targetNodeId };
-    });
-  }, [edges, ghostInstancesByVariableId, model.graph?.ghosts]);
+    if (!(model.graph?.ghosts?.length > 0) && !anySubModelCollapsed) return edges;
+    return edges
+      .map(e => {
+        if (e.type !== 'causalLink' && e.type !== 'pipeFlow') return e;
+        const { sourceNodeId, targetNodeId } = resolveNearestInstancePair(e.source, e.target, ghostInstancesByVariableId);
+        return sourceNodeId === e.source && targetNodeId === e.target ? e : { ...e, source: sourceNodeId, target: targetNodeId };
+      })
+      // Two members of the same collapsed sub-model wired to each other
+      // both redirect to that one container id — internal wiring is
+      // invisible while collapsed (draw.io's folded-container behavior),
+      // same treatment as a literal self-loop never rendering.
+      .filter(e => e.source !== e.target);
+  }, [edges, ghostInstancesByVariableId, model.graph?.ghosts, anySubModelCollapsed]);
 
   // Hidden-dependency badge data: for each on-canvas node, the causal-link
   // sources whose kind is currently off-canvas (auxiliary/constant hidden by
@@ -763,6 +892,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
 
   function getNodeType(id) {
     if (isGhostNodeId(id)) id = resolveVariableId(id, model);
+    if (typeof id === 'string' && id.startsWith('subModel:')) return 'subModel';
     if ((model.stocks        || []).find(x => x.id === id)) return 'stock';
     if ((model.flows         || []).find(x => x.id === id)) return 'flow';
     if ((model.auxiliaries   || []).find(x => x.id === id)) return 'auxiliary';
@@ -1063,13 +1193,45 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     return () => window.removeEventListener('keydown', onKey);
   }, [readOnly, selectedNodeIds, selectedId, selectedType, model, onChange]);
 
-  // Sectors only exist on stock/flow/auxiliary/constant — table functions
-  // and sticky-note annotations are silently skipped rather than erroring,
-  // same as duplicateSelectedNodes only duplicating what duplicateNode
-  // actually supports. A ghost node resolves to its underlying variable's
-  // real id first, since sectorId belongs to the variable, not the ghost
-  // placement.
-  function assignSelectedToSector(sectorId) {
+  // Ctrl+Home / Ctrl+End collapse/expand the selected sub-model (draw.io's
+  // own binding for the same action — ADR-024). Deliberately NOT gated on
+  // readOnly, unlike every other keyboard shortcut in this file: collapsing
+  // is a view action that must keep working in Run/Flow-replay (see
+  // toggleSubModelCollapsed's own comment).
+  useEffect(() => {
+    function onKey(e) {
+      if (e.key !== 'Home' && e.key !== 'End') return;
+      if (!(e.ctrlKey || e.metaKey)) return;
+      if (selectedType !== 'subModel' || !selectedId) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || document.activeElement?.isContentEditable) return;
+      const subModelId = selectedId.slice('subModel:'.length);
+      const layout = model.graph?.subModelLayout || {};
+      const isCollapsed = !!layout[subModelId]?.collapsed;
+      // Home collapses, End expands — idempotent either way (pressing
+      // Ctrl+Home on an already-collapsed sub-model is a no-op, not a
+      // toggle), matching draw.io's own non-toggling binding.
+      if ((e.key === 'Home' && !isCollapsed) || (e.key === 'End' && isCollapsed)) {
+        e.preventDefault();
+        toggleSubModelCollapsed(subModelId);
+      }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedId, selectedType, model, onChange]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Sub-models only exist on stock/flow/auxiliary/constant — table
+  // functions and sticky-note annotations are silently skipped rather than
+  // erroring, same as duplicateSelectedNodes only duplicating what
+  // duplicateNode actually supports (ADR-024, ADR-007's own rationale for
+  // table functions carried forward). A ghost node resolves to its
+  // underlying variable's real id first, since subModelId belongs to the
+  // variable, not the ghost placement. This is also, deliberately, the ONE
+  // path that groups a selection into a sub-model's container — assigning
+  // subModelId here is all buildSubModelContainers needs to draw a boundary
+  // around them (see VisualDesigner's SelectionToolbar "Add to sub-model…"
+  // picker), there's no separate "group" step.
+  function assignSelectedToSector(subModelId) {
     const idsByListKey = {};
     for (const n of selectedNodesLive) {
       const listKey = VARIABLE_LIST_KEY[n.type];
@@ -1079,9 +1241,24 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     }
     let updated = { ...model };
     for (const [listKey, idSet] of Object.entries(idsByListKey)) {
-      updated[listKey] = (updated[listKey] || []).map(v => idSet.has(v.id) ? { ...v, sectorId } : v);
+      updated[listKey] = (updated[listKey] || []).map(v => idSet.has(v.id) ? { ...v, subModelId } : v);
     }
     onChange(updated);
+  }
+
+  // Toggles a sub-model's collapsed state — a view action, persisted in
+  // graph.subModelLayout (shared between Design and Run/Replay, see
+  // ADR-024's "Run View Mechanics" section) rather than local component
+  // state, so it's the one interactive affordance that stays live even in
+  // readOnly mode (see the SubModelNode data wiring below).
+  function toggleSubModelCollapsed(subModelId) {
+    const layout = model.graph?.subModelLayout || {};
+    const current = !!layout[subModelId]?.collapsed;
+    onChange({ ...model, graph: { ...(model.graph || {}), subModelLayout: { ...layout, [subModelId]: { ...layout[subModelId], collapsed: !current } } } });
+  }
+
+  function renameSubModel(subModelId, newName) {
+    onChange({ ...model, subModels: (model.subModels || []).map(sm => sm.id === subModelId ? { ...sm, name: newName } : sm) });
   }
 
   function onPaneContextMenu(event) {
@@ -1154,7 +1331,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const handleAutoLayoutAmountsFlows = () => handleAutoLayout(['stock', 'flow']);
 
   const visibleNodeIds = new Set([
-    ...nodes.filter(n => effectiveVisibleTypes.has(n.type) || n.type === 'annotation').map(n => n.id),
+    // Sub-model containers, like annotations, always show regardless of the
+    // stock/flow/auxiliary/constant visibility toggles — they're
+    // organizational chrome, not a variable kind (ADR-024).
+    ...nodes.filter(n => effectiveVisibleTypes.has(n.type) || n.type === 'annotation' || n.type === 'subModel').map(n => n.id),
   ]);
   // Live selected-node objects (position, measured size) re-derived from
   // `nodes` every render — see selectedNodeIds comment above.
@@ -1180,7 +1360,26 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         ...n,
         data: n.type === 'annotation'
           ? { ...n.data, onTextChange: text => updateAnnotation(n.id, { text }), onColorChange: color => updateAnnotation(n.id, { color }) }
-          : {
+          : n.type === 'subModel'
+            ? {
+                ...n.data,
+                // A view action, not a model edit — stays live even in
+                // readOnly mode (Run/Flow-replay), unlike every other
+                // interactive callback threaded onto a node below. See
+                // ADR-024's Run View Mechanics.
+                onToggleCollapsed: () => toggleSubModelCollapsed(n.data.id),
+                onRename: readOnly ? null : (name => renameSubModel(n.data.id, name)),
+                startEditing: n.id === renameTriggerId, onEditingStarted: () => setRenameTriggerId(null),
+                // Headline sparkline (ADR-024) — reuses the exact same
+                // scrubValues/scrubHistory every other node's value badge
+                // already reads below; empty in Design view (no
+                // simulationResult), so the collapsed box naturally falls
+                // back to name + member count with no extra branching.
+                headlineScrubValue: n.data.headlineVariableId ? scrubValues[n.data.headlineVariableId] : undefined,
+                headlineScrubHistory: n.data.headlineVariableId ? (scrubHistory[n.data.headlineVariableId] || []) : [],
+                headlineVariableName: n.data.headlineVariableId ? nameOf(n.data.headlineVariableId) : null,
+              }
+            : {
               ...n.data, onRename: name => renameNode(realId, n.type, name),
               startEditing: n.id === renameTriggerId, onEditingStarted: () => setRenameTriggerId(null),
               pulse: n.id === pulseNodeId,
@@ -1192,6 +1391,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               onFocusHiddenDeps: () => setFocusNodeId(n.id),
             },
         style: {
+          // Sub-model containers carry their computed {width,height} in
+          // n.style (buildSubModelContainers) — every other node type sizes
+          // itself from its own component's inline CSS instead, so this
+          // spread was previously a no-op for them and is only load-bearing
+          // here.
+          ...n.style,
           ...(focusNodeId && !focusNeighbors?.has(n.id) ? { opacity: 0.08, pointerEvents: 'none' } : {}),
           ...(hilited.has(n.id) ? { filter: 'brightness(0.7)' } : {}),
           ...(sectorFiltered.has(realId) ? { opacity: 0.25 } : {}),
