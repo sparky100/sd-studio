@@ -48,6 +48,9 @@ const EDGE_TYPES = { causalLink: CausalLinkEdge, pipeFlow: PipeFlowEdge };
 // than this full set (see visibleTypes below) -- ALL_VISIBLE_TYPES remains
 // the full-set constant for anywhere that still needs it (e.g. tests).
 export const ALL_VISIBLE_TYPES = ['stock', 'flow', 'auxiliary', 'constant', 'tableFunction'];
+// The subset Structure view forces visibleTypes down to (see
+// effectiveVisibleTypes below) -- same set relayoutKinds is scoped to.
+const STRUCTURE_VIEW_KINDS = ['stock', 'flow'];
 
 // markerUnits: 'userSpaceOnUse' keeps this a fixed-size arrowhead no matter
 // what strokeWidth the edge it terminates ends up with -- SVG's own default
@@ -145,10 +148,12 @@ export function buildGraphFromModel(model) {
 // justify the spacing (reported bug). relayoutKinds recomputes a layout
 // scoped to just stocks+flows, purely for this view's rendering — it never
 // writes into model.graph.nodes, so the Design canvas's own saved
-// positions (and non-readOnly rendering here) are untouched.
-function buildGraphForRender(model, readOnly) {
+// positions are untouched. Design's own "Structure view" toggle (see
+// structureView state below) reuses this exact same ephemeral relayout, so
+// this now takes a plain boolean rather than the readOnly flag itself.
+function buildGraphForRender(model, useStructureLayout) {
   const built = buildGraphFromModel(model);
-  return readOnly ? relayoutKinds(built, ['stock', 'flow']) : built;
+  return useStructureLayout ? relayoutKinds(built, ['stock', 'flow']) : built;
 }
 
 // Scrubbed value per node id at a given recorded time-step index — powers
@@ -325,12 +330,39 @@ function CollapseToggle({ open, onClick, label, icon }) {
   );
 }
 
+// Always-visible pill toggle for the ephemeral Structure view mode --
+// visually similar to CollapseToggle but with a persistent active/inactive
+// look (CollapseToggle has no such state; it's a pure expand/collapse
+// affordance, not a mode switch). Design-only: readOnly Flow/Replay already
+// always renders this exact stock+flow-only ephemeral-relayout view
+// unconditionally, so the caller gates this out there.
+function StructureViewToggle({ active, onClick }) {
+  const { C: d } = useTheme();
+  return (
+    <button
+      onClick={onClick} aria-pressed={active}
+      title={active
+        ? 'Exit Structure view — show all variable kinds again'
+        : 'Structure view — Amounts + Flows only, auto-tidied, with the causal-link overlay on'}
+      style={{
+        flexShrink: 0, display: 'flex', alignItems: 'center', gap: '6px',
+        padding: '8px 10px', minHeight: '36px',
+        background: active ? d.accent : d.surfaceAlt,
+        border: `1px solid ${active ? d.accent : d.border}`, borderRadius: t.radius.md,
+        color: active ? d.surface : d.textMuted,
+        fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold,
+        cursor: 'pointer', boxShadow: t.shadow.sm,
+      }}
+    >Structure</button>
+  );
+}
+
 export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const isTablet = useMediaQuery(`(max-width: ${t.breakpoints.tablet}px)`);
-  const initial = useMemo(() => buildGraphForRender(model, readOnly), []); // eslint-disable-line
+  const initial = useMemo(() => buildGraphForRender(model, readOnly), []); // eslint-disable-line -- structureView is always false at mount
   const [nodes, setNodes, onNodesChange] = useNodesState(initial.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
   const [selectedId,   setSelectedId]   = useState(null);
@@ -529,6 +561,30 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // live value via scrubValues -- no need to also draw them as canvas nodes
   // for that. VariableExplorer's per-icon toggle widens this back out.
   const [visibleTypes, setVisibleTypes] = useState(() => new Set(['stock', 'flow']));
+  // Ephemeral "Structure view" -- Design-mode-only toggle that shows just
+  // the Amounts+Flows backbone with an auto-tidied layout and causal links
+  // visible, the same rendering readOnly Flow/Replay's canvas always uses
+  // (see buildGraphForRender/relayoutKinds above), without ever leaving
+  // Design mode: Inspector editing, add/delete, VariableExplorer, running
+  // the sim, and undo/redo all stay fully live. Local UI state only --
+  // never written into model.graph.nodes, never touches onChange, never
+  // enters undo/redo -- same category as visibleTypes/activeSectorId.
+  // effectiveVisibleTypes/effectiveShowCausalLinks below layer this on top
+  // of visibleTypes/showCausalLinks purely at render time, so turning it
+  // off falls straight back to whatever those already were -- no snapshot/
+  // restore bookkeeping needed.
+  const [structureView, setStructureView] = useState(false);
+  // Structure view forces both of these to a fixed value purely at render
+  // time (never mutating visibleTypes/showCausalLinks themselves), so
+  // turning it off falls straight back to whatever the user already had --
+  // an override rather than an AND, since ANDing against a narrower
+  // visibleTypes (e.g. a user who'd also hidden flows) would incorrectly
+  // show less than "Amounts + Flows" while Structure view is on. Declared
+  // here (not down by visibleNodeIds) so hiddenDepsByNodeId below — which
+  // needs to know what's actually rendered on canvas right now, not the
+  // raw preference — can use it too.
+  const effectiveVisibleTypes = structureView ? new Set(STRUCTURE_VIEW_KINDS) : visibleTypes;
+  const effectiveShowCausalLinks = structureView || showCausalLinks;
 
   function deselect() { setSelectedId(null); setSelectedType(null); }
 
@@ -551,12 +607,19 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // its own. historyRestoreToken (bumped only inside undo/redo, see
   // useModelHistory.js) forces the rebuild specifically when the user
   // navigates history, so a reverted node position is actually reflected on
-  // the canvas instead of only in model.graph.nodes.
+  // the canvas instead of only in model.graph.nodes. structureView is also
+  // a dependency here (not a separate effect) -- toggling it needs exactly
+  // the same rebuild-from-model-then-conditionally-relayout this effect
+  // already does, and relayoutKinds is a cheap, pure dagre call over just
+  // stock+flow nodes, so there's no cost concern to recomputing it on every
+  // flip. Turning structureView off relies on this same rebuild to bring
+  // manual positions back -- relayoutKinds only ever overwrote the local
+  // React Flow node state, never model.graph.nodes itself.
   const sk = structureKey(model);
   useEffect(() => {
-    const { nodes: n, edges: e } = buildGraphForRender(model, readOnly);
+    const { nodes: n, edges: e } = buildGraphForRender(model, readOnly || structureView);
     setNodes(n); setEdges(e);
-  }, [sk, historyRestoreToken]); // eslint-disable-line
+  }, [sk, historyRestoreToken, structureView]); // eslint-disable-line
 
   const loops    = useMemo(() => detectLoops(model), [model]);
   const allLoops = [...loops.reinforcing, ...loops.balancing];
@@ -633,11 +696,16 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // Hidden-dependency badge data: for each on-canvas node, the causal-link
   // sources whose kind is currently off-canvas (auxiliary/constant hidden by
   // visibleTypes, the default in both Design and Flow/Replay — see
-  // visibleTypes above). This is the passive "something feeds this, tap to
-  // see what" indicator that stands in for permanently drawing those links
-  // once causal links/auxiliary nodes are hidden by default. Built off
-  // ghostAwareEdges (not raw edges) so a ghost instance's badge reflects its
-  // own nearest-instance dependency, same as the edges it's standing in for.
+  // visibleTypes above — or forced off-canvas by Structure view). This is
+  // the passive "something feeds this, tap to see what" indicator that
+  // stands in for permanently drawing those links once causal links/
+  // auxiliary nodes are hidden by default. Built off ghostAwareEdges (not
+  // raw edges) so a ghost instance's badge reflects its own
+  // nearest-instance dependency, same as the edges it's standing in for.
+  // Uses effectiveVisibleTypes (not the raw preference) — this badge must
+  // track what's actually rendered on canvas right now, since an aux node
+  // hidden only by Structure view's temporary override still has no link
+  // drawn to it and should still be flagged as hidden.
   const nodeTypeById = useMemo(() => {
     const map = new Map();
     for (const n of nodes) map.set(n.id, n.type);
@@ -649,7 +717,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       if (e.type !== 'causalLink') continue;
       const sourceType = nodeTypeById.get(e.source);
       if (sourceType !== 'auxiliary' && sourceType !== 'constant') continue;
-      if (visibleTypes.has(sourceType)) continue; // already shown on canvas — no need to flag it as hidden
+      if (effectiveVisibleTypes.has(sourceType)) continue; // already shown on canvas — no need to flag it as hidden
       const realId = resolveVariableId(e.source, model);
       const item = (model.auxiliaries || []).find(v => v.id === realId) || (model.constants || []).find(v => v.id === realId);
       if (!item) continue;
@@ -658,7 +726,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       map.set(e.target, list);
     }
     return map;
-  }, [ghostAwareEdges, nodeTypeById, visibleTypes, model]);
+  }, [ghostAwareEdges, nodeTypeById, effectiveVisibleTypes, model]);
   // While a node is focused (via its hidden-deps badge, the right-click
   // "Focus" menu item, or InspectorPanel's onFocus), narrow
   // VariableExplorer down to just that node's hidden inputs instead of the
@@ -1086,13 +1154,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const handleAutoLayoutAmountsFlows = () => handleAutoLayout(['stock', 'flow']);
 
   const visibleNodeIds = new Set([
-    ...nodes.filter(n => visibleTypes.has(n.type) || n.type === 'annotation').map(n => n.id),
+    ...nodes.filter(n => effectiveVisibleTypes.has(n.type) || n.type === 'annotation').map(n => n.id),
   ]);
   // Live selected-node objects (position, measured size) re-derived from
   // `nodes` every render — see selectedNodeIds comment above.
   const selectedNodesLive = nodes.filter(n => selectedNodeIds.has(n.id));
   const edgesWithH = ghostAwareEdges
-    .filter(e => showCausalLinks || e.type !== 'causalLink')
+    .filter(e => effectiveShowCausalLinks || e.type !== 'causalLink')
     .filter(e => !focusNodeId || focusNeighbors?.has(e.source) && focusNeighbors?.has(e.target))
     .filter(e => focusNodeId || (visibleNodeIds.has(e.source) && visibleNodeIds.has(e.target)))
     .map(e => e.type === 'causalLink'
@@ -1162,7 +1230,25 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             filterIds narrows it to just the focused node's hidden inputs
             while a focus is active (see focusedHiddenDepIds above). */}
         <VariableExplorer
-          model={model} visibleTypes={visibleTypes} onToggleType={readOnly ? null : toggleType}
+          // Deliberately the raw visibleTypes here, not effectiveVisibleTypes
+          // -- this drives each kind icon's on/off look AND tooltip ("Hide
+          // X on canvas" / "Show X on canvas"), which must stay truthful to
+          // what clicking it will actually do (toggle the real preference).
+          // Showing the Structure-view-overridden value instead would make
+          // an aux icon read "Show Calculations on canvas" while the real
+          // preference (and the canvas, once Structure view is later
+          // exited) is already showing it -- a click would then silently
+          // hide it, the opposite of what the tooltip promised.
+          model={model} visibleTypes={visibleTypes}
+          // Every kind's icon is a dead click on the canvas while Structure
+          // view forces it down to Amounts+Flows -- rather than add a new
+          // "disabled but distinguishable from readOnly's inert icon"
+          // visual state to VariableExplorer, clicking any icon here
+          // implicitly exits Structure view too, so the click always has
+          // the immediate, visible effect the tooltip promised (every
+          // kind's prior state reappears correctly, since visibleTypes was
+          // never touched while Structure view was on).
+          onToggleType={readOnly ? null : (kind => { toggleType(kind); if (structureView) setStructureView(false); })}
           onSelect={readOnly ? null : (id, kind) => select(id, kind)}
           onAdd={readOnly ? null : addNode}
           scrubValues={scrubValues}
@@ -1272,6 +1358,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               icon={inspectorOpen ? '›' : '‹'}
             />
           )}
+          {/* Design-only: Flow/Replay already always renders this exact
+              stock+flow-only, auto-tidied, causal-links-on view
+              unconditionally, so the toggle would be redundant there. */}
+          {!readOnly && (
+            <StructureViewToggle active={structureView} onClick={() => setStructureView(v => !v)} />
+          )}
           {/* Auto-synced causal links can pile up fast on a model with more
               than a few cross-referencing equations, so this checkbox is
               the escape hatch: switch the whole overlay off to read the
@@ -1280,7 +1372,16 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               Inspector, which is hidden there. */}
           <LoopsPanel
             allLoops={allLoops} causalLinkCount={causalLinkCount}
-            showCausalLinks={showCausalLinks} onToggleShowCausalLinks={setShowCausalLinks}
+            // Unlike VariableExplorer's onToggleType (a flip of hidden Set
+            // membership, so it must see the raw, un-overridden value to
+            // stay truthful), this checkbox's onChange hands back the
+            // exact new boolean the user just clicked to -- so passing the
+            // *effective* value here is safe and, unlike the Set case,
+            // desirable: it keeps the checkbox and the loops list in sync
+            // with what Structure view is actually showing on canvas
+            // instead of looking unchecked/empty while edges render.
+            showCausalLinks={effectiveShowCausalLinks}
+            onToggleShowCausalLinks={value => { setShowCausalLinks(value); if (structureView) setStructureView(false); }}
             onHoverLoop={readOnly ? null : setHoveredLoopId}
             onSelectLoop={readOnly ? null : (stableId => select(stableId, 'feedbackLoop'))}
             selectedLoopId={selectedType === 'feedbackLoop' ? selectedId : null}
@@ -1315,7 +1416,15 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           onInit={setRfInstance}
           onPaneContextMenu={onPaneContextMenu} onNodeContextMenu={onNodeContextMenu}
           onReconnect={onReconnect} onDragOver={onDragOver} onDrop={onDrop}
-          nodesDraggable={!readOnly}
+          // Structure view is preview-only, like readOnly's canvas -- nodes
+          // stay selectable/clickable (Inspector editing, running the sim,
+          // etc. all stay live) but not draggable, so a drag can never
+          // silently persist a hybrid auto+manual position that surprises
+          // the user once they toggle back off. onNodeDrag/onNodeDragStop
+          // need no extra guard for this -- React Flow doesn't fire either
+          // when nodesDraggable is false, so the onChange-persisting path
+          // in onNodeDragStop is unreachable here by construction.
+          nodesDraggable={!readOnly && !structureView}
           // markerEnd puts an arrowhead on every edge that doesn't override
           // it — PipeFlowEdge.jsx forwards it onto the pipe's <BaseEdge>,
           // and CausalLinkEdge.jsx forwards it onto its own path, so both
@@ -1360,8 +1469,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             // readOnly} prop above (that prop only syncs on change, not every
             // render). Left at its default (visible) in read-only Flow/Replay,
             // a viewer could click it and start dragging nodes or drawing new
-            // causal links in a view that's supposed to be look-only.
-            showInteractive={!readOnly}
+            // causal links in a view that's supposed to be look-only. Same
+            // reasoning applies to Design's own Structure view -- without
+            // this, its padlock button could independently re-enable
+            // dragging even though nodesDraggable={!readOnly &&
+            // !structureView} above says it shouldn't be.
+            showInteractive={!readOnly && !structureView}
             style={{ background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md }}
           />
           {!isMobile && !readOnly && (
