@@ -1,6 +1,12 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import TableTab from '../../src/ui/editors/TableTab.jsx';
+import { downloadText } from '../../src/ui/shared/downloadText.js';
+
+// Intercepting at this module boundary (rather than jsdom's Blob/anchor
+// mechanics) is only possible because downloadText is its own shared
+// module — see downloadText.js's own comment for why it was extracted.
+vi.mock('../../src/ui/shared/downloadText.js', () => ({ downloadText: vi.fn() }));
 
 // jsdom in this environment has no native PointerEvent constructor — without
 // one, @testing-library's fireEvent.pointerDown/Move/Up fall back to a plain
@@ -755,5 +761,97 @@ describe('TableTab', () => {
       fireEvent.click(amountBtn);
       expect(onChange).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('TableTab CSV export', () => {
+  beforeEach(() => { downloadText.mockClear(); });
+
+  // Names are checked as each row's own leading Name field (not anywhere in
+  // the CSV text) — a flow row's own Dependents/Influences cells can
+  // legitimately still *mention* other variables' names (e.g. "outflow"
+  // depends on "reservoir"), which would false-negative a plain substring
+  // check even though only flow rows were exported.
+  function rowNames(csv) {
+    return csv.split('\n').slice(1).map(line => line.split(',')[0]);
+  }
+
+  test('exports only the currently type-filtered rows', () => {
+    render(<TableTab model={baseModel()} onChange={() => {}} />);
+    fireEvent.change(screen.getByDisplayValue('All types'), { target: { value: 'flows' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+    expect(downloadText).toHaveBeenCalledTimes(1);
+    const [csv, filename, mimeType] = downloadText.mock.calls[0];
+    expect(csv).toMatch(/^Name,Type,/);
+    expect(rowNames(csv).sort()).toEqual(['inflow', 'outflow']);
+    expect(filename).toMatch(/_definitions\.csv$/);
+    expect(mimeType).toBe('text/csv');
+  });
+
+  test('exports every row when no filter is applied, and never mutates the model', () => {
+    const onChange = vi.fn();
+    render(<TableTab model={baseModel()} onChange={onChange} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+    const [csv] = downloadText.mock.calls[0];
+    expect(rowNames(csv).sort()).toEqual(['inflow', 'kappa', 'outflow', 'rate', 'reservoir']);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('TableTab CSV copy', () => {
+  let writeText;
+  beforeEach(() => {
+    writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  });
+
+  test('copies the same CSV the download button would produce, and shows a brief confirmation', async () => {
+    render(<TableTab model={baseModel()} onChange={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: /Copy CSV/ }));
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText.mock.calls[0][0]).toMatch(/^Name,Type,/);
+    expect(await screen.findByRole('button', { name: /Copied!/ })).toBeTruthy();
+  });
+
+  test('shows a failure message when the clipboard API is unavailable', () => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    render(<TableTab model={baseModel()} onChange={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: /Copy CSV/ }));
+    expect(screen.getByText(/Clipboard is unavailable/)).toBeTruthy();
+  });
+});
+
+describe('TableTab CSV import', () => {
+  const HEADER = 'Name,Type,Formula / Initial,Inflows,Outflows,Influences (Outputs),Dependents (Inputs),Units,Description,Min,Max';
+
+  function importFile(text) {
+    const file = new File([text], 'defs.csv', { type: 'text/csv' });
+    const input = document.querySelector('input[type="file"][accept=".csv"]');
+    fireEvent.change(input, { target: { files: [file] } });
+  }
+
+  test('creates a new variable and reports a summary, calling onChange once', async () => {
+    const onChange = vi.fn();
+    render(<TableTab model={baseModel()} onChange={onChange} />);
+    importFile(`${HEADER}\nSignal,Calculation,rate * 2,,,,,,,,`);
+    await screen.findByText(/1 created/);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0][0].auxiliaries.some(a => a.name === 'Signal')).toBe(true);
+  });
+
+  test('updates an existing variable matched by name, without touching onChange for a no-op field', async () => {
+    const onChange = vi.fn();
+    render(<TableTab model={baseModel()} onChange={onChange} />);
+    importFile(`${HEADER}\nkappa,Fixed value,42,,,,,,,,`);
+    await screen.findByText(/1 updated/);
+    expect(onChange.mock.calls[0][0].constants.find(c => c.name === 'kappa').value).toBe(42);
+  });
+
+  test('a header row without a Name column shows an error and never calls onChange', async () => {
+    const onChange = vi.fn();
+    render(<TableTab model={baseModel()} onChange={onChange} />);
+    importFile('Foo,Bar\n1,2');
+    await screen.findByText(/No "Name" column/);
+    expect(onChange).not.toHaveBeenCalled();
   });
 });

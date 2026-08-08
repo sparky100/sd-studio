@@ -160,6 +160,48 @@ describe('paddedAutoDomain (default y-axis domain — not force-zeroed)', () => 
   });
 });
 
+// Regression: with height="100%" (ResultsFlowReplay.jsx's side-by-side
+// chart/table split), Recharts' ResponsiveContainer sets height:100% on
+// its own root div — which needs every ancestor up to a genuinely
+// definite (non-auto) height to resolve, or it silently collapses to 0
+// and the chart renders nothing (confirmed in a real browser: without
+// this fix, a flex-resolved 270px-tall parent still measured 18px/0 for
+// these wrapper divs). jsdom has no real layout engine (ResizeObserver is
+// stubbed, getBoundingClientRect always 0), so this can only assert the
+// styles that make that resolution possible, not the resulting pixel
+// height itself.
+describe('ResultsChart root/containerRef height propagation (blank-chart-on-100%-height fix)', () => {
+  test('root is a flex column with height:100%/minHeight:0, and containerRef is flex:1/minHeight:0', () => {
+    const { container } = render(
+      <ResultsChart mode="overlay" data={seriesData} series={[{ key: 's1', label: 'S1' }]} height="100%" />
+    );
+    const root = container.firstChild;
+    expect(root.style.display).toBe('flex');
+    expect(root.style.flexDirection).toBe('column');
+    expect(root.style.height).toBe('100%');
+    expect(root.style.minHeight).toBe('0'); // jsdom serializes numeric 0 as '0', not '0px'
+    const containerRefDiv = root.lastChild;
+    expect(containerRefDiv.style.flex).toBe('1 1 0%'); // shorthand `flex: 1` expands on serialization
+    expect(containerRefDiv.style.minHeight).toBe('0');
+  });
+
+  test('the PNG export button row has flexShrink:0 so it never gets squeezed by the chart below it', () => {
+    const { container } = render(
+      <ResultsChart mode="overlay" data={seriesData} series={[{ key: 's1', label: 'S1' }]} height="100%" exportFilename="chart" />
+    );
+    const root = container.firstChild;
+    const pngRow = root.firstChild;
+    expect(pngRow.textContent).toContain('PNG');
+    expect(pngRow.style.flexShrink).toBe('0');
+  });
+
+  test('a plain pixel height still renders fine (existing callers unaffected)', () => {
+    expect(() => render(
+      <ResultsChart mode="overlay" data={seriesData} series={[{ key: 's1', label: 'S1' }]} height={320} />
+    )).not.toThrow();
+  });
+});
+
 describe('ResultsChart yDomain prop', () => {
   test('renders without crashing with no yDomain (uses the new padded-auto default)', () => {
     expect(() => render(

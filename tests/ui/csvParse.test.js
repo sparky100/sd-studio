@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'vitest';
-import { parseCsv, parseTimeSeriesCsv, timeSeriesToCsv } from '../../src/ui/shared/csvParse.js';
+import { parseCsv, parseTimeSeriesCsv, timeSeriesToCsv, parseCsvTable } from '../../src/ui/shared/csvParse.js';
+import { csvField } from '../../src/reports/csvExport.js';
 
 describe('csvParse', () => {
   test('parses comma-separated rows', () => {
@@ -30,5 +31,44 @@ describe('csvParse', () => {
   test('exports time series to CSV', () => {
     expect(timeSeriesToCsv([{ time: 0, value: 1 }, { time: 1, value: 2 }]))
       .toBe('time,value\n0,1\n1,2');
+  });
+});
+
+describe('parseCsvTable', () => {
+  test('empty input returns no rows', () => {
+    expect(parseCsvTable('')).toEqual([]);
+    expect(parseCsvTable(null)).toEqual([]);
+  });
+
+  test('parses plain unquoted rows, with and without a trailing newline', () => {
+    expect(parseCsvTable('a,b\nc,d')).toEqual([['a', 'b'], ['c', 'd']]);
+    expect(parseCsvTable('a,b\nc,d\n')).toEqual([['a', 'b'], ['c', 'd']]);
+  });
+
+  test('a quoted field containing the delimiter is kept as one cell', () => {
+    expect(parseCsvTable('"a, b",c')).toEqual([['a, b', 'c']]);
+  });
+
+  test('a quoted field containing an embedded newline is kept as one cell, not a row break', () => {
+    expect(parseCsvTable('"a\nb",c\nd,e')).toEqual([['a\nb', 'c'], ['d', 'e']]);
+  });
+
+  test('an escaped double-quote ("") unescapes to a single quote', () => {
+    expect(parseCsvTable('"a""b",c')).toEqual([['a"b', 'c']]);
+  });
+
+  test('CRLF line endings are normalized the same as LF', () => {
+    expect(parseCsvTable('a,b\r\nc,d\r\n')).toEqual([['a', 'b'], ['c', 'd']]);
+  });
+
+  // The whole point of this parser: round-trip csvField()'s own quoting —
+  // buildDefinitionsCsv (src/reports/csvExport.js) quotes fields with this
+  // exact function, and a bulk-CSV-import feature needs to read that back
+  // correctly, unlike parseCsv above (a plain .split(delimiter), which
+  // would incorrectly split a quoted "a, b" into two columns).
+  test('round-trips a row built with csvField, including a comma and a quote', () => {
+    const row = ['Widget, Deluxe', 'Amount', 'a "special" formula'];
+    const line = row.map(csvField).join(',');
+    expect(parseCsvTable(line)).toEqual([row]);
   });
 });

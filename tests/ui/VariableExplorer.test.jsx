@@ -144,3 +144,45 @@ describe('VariableExplorer interaction', () => {
     expect(container.querySelector('[title="Show Calculations on canvas"]')).toBeNull();
   });
 });
+
+// Run/Flow replay (readOnly): a persistent value column replaces the
+// hover-only tooltip Design mode uses — Design tried a column too and
+// dropped it because full equations made it too wide, but readOnly rows
+// are almost always short live replay numbers.
+describe('VariableExplorer readOnly value column', () => {
+  test('shows the value without hovering, unlike Design mode', () => {
+    render(<VariableExplorer {...baseProps} readOnly onToggleType={null} />);
+    fireEvent.click(screen.getByText('Calculations'));
+    // No mouseEnter here -- the value must already be visible.
+    expect(screen.getByTestId('variable-value').textContent).toBe('0.1 * population');
+  });
+
+  test('prefers the live scrubValues number over the raw equation when both are available', () => {
+    render(<VariableExplorer {...baseProps} readOnly onToggleType={null} scrubValues={{ a1: 4.2 }} />);
+    fireEvent.click(screen.getByText('Calculations'));
+    expect(screen.getByTestId('variable-value').textContent).toBe('4'); // Math.round(4.2)
+  });
+
+  test('shows an em dash placeholder, not a blank cell, when there is no value at all', () => {
+    const props = { ...baseProps, model: { ...baseProps.model, auxiliaries: [{ id: 'a2', name: 'no_formula_yet', equation: '' }] } };
+    render(<VariableExplorer {...props} readOnly onToggleType={null} />);
+    fireEvent.click(screen.getByText('Calculations'));
+    expect(screen.getByTestId('variable-value').textContent).toBe('—');
+  });
+
+  test('no persistent value column outside readOnly (Design mode) -- hover tooltip is unaffected', () => {
+    render(<VariableExplorer {...baseProps} readOnly={false} onSelect={vi.fn()} />);
+    fireEvent.click(screen.getByText('Calculations'));
+    // Not hovering: no floating tooltip, and no persistent value column either.
+    expect(screen.queryByTestId('formula-tooltip')).toBeNull();
+    expect(screen.queryByTestId('variable-value')).toBeNull();
+  });
+
+  test('readOnly hover no longer shows the old floating tooltip (redundant with the column)', () => {
+    render(<VariableExplorer {...baseProps} readOnly onToggleType={null} />);
+    fireEvent.click(screen.getByText('Calculations'));
+    const row = screen.getByText('birth_rate').closest('div');
+    fireEvent.mouseEnter(row);
+    expect(screen.queryByTestId('formula-tooltip')).toBeNull();
+  });
+});

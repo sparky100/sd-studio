@@ -243,6 +243,26 @@ export default function VariableExplorer({
                     }}
                   >
                     <span style={{ flex: 1, minWidth: 0, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</span>
+                    {/* Run/Flow replay only: a persistent value column instead
+                        of relying on hover — Design mode tried this and
+                        dropped it because a column wide enough for a full
+                        equation ate too much of the panel, but readOnly rows
+                        are almost always a short live replay number
+                        (auxiliaries/constants recorded during the run), so a
+                        narrow, ellipsis-truncated column (full text still
+                        available via the native title tooltip) works where
+                        it didn't for Design's raw equations. */}
+                    {readOnly && (
+                      <span
+                        data-testid="variable-value"
+                        title={val || undefined}
+                        style={{
+                          flexShrink: 0, maxWidth: '90px', fontSize: t.fontSize.xs, fontFamily: t.fontMono,
+                          color: val ? d.text : d.textMuted, overflow: 'hidden', textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap', textAlign: 'right',
+                        }}
+                      >{val || '—'}</span>
+                    )}
                     {onFocusOnCanvas && hoveredId === `${sec.kind}:${item.id}` && !isMobile && (
                       <button
                         onClick={e => { e.stopPropagation(); onFocusOnCanvas(item.id, sec.kind); }}
@@ -257,7 +277,10 @@ export default function VariableExplorer({
                     {onSelect && hoveredId === `${sec.kind}:${item.id}` && !isMobile && (
                       <span style={{ flexShrink: 0, fontSize: t.fontSize.xs, color: d.accent, marginLeft: 'auto', paddingLeft: t.space.xs }}>›</span>
                     )}
-                    {hoveredId === `${sec.kind}:${item.id}` && val && (
+                    {/* Design mode only — readOnly rows show the value in
+                        their own persistent column above instead, making
+                        this floating tooltip redundant there. */}
+                    {!readOnly && hoveredId === `${sec.kind}:${item.id}` && val && (
                       <div
                         data-testid="formula-tooltip"
                         style={{
