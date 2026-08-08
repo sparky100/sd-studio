@@ -2,7 +2,7 @@ import { useState, useMemo, useRef, useEffect } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
-import { IconTrendingUp, IconSearch } from '../shared/Icon.jsx';
+import { IconTrendingUp, IconSearch, IconChevronsRight } from '../shared/Icon.jsx';
 
 const SECTIONS = [
   { kind: 'stock',         label: NODE_LABELS.stock.plural,         icon: '▭',  colorKey: 'sdStock' },
@@ -86,8 +86,12 @@ export default function VariableExplorer({
       <div style={{ position: 'absolute', left: '12px', top: '12px', zIndex: 10, display: 'flex', flexDirection: 'column', gap: t.space.xs, pointerEvents: 'none' }}>
         <button
           onClick={() => onCollapsedChange(false)} title={readOnly ? `Show ${NODE_LABELS.auxiliary.plural.toLowerCase()} & ${NODE_LABELS.constant.plural.toLowerCase()}` : 'Expand Variable Explorer'}
-          style={{ width: '44px', height: '44px', background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, color: d.textMuted, fontSize: '15px', cursor: 'pointer', boxShadow: t.shadow.sm, pointerEvents: 'auto' }}
-        >{readOnly ? '⊙' : '+'}</button>
+          style={{
+            width: '44px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+            background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
+            color: d.textMuted, fontSize: '15px', cursor: 'pointer', boxShadow: t.shadow.sm, pointerEvents: 'auto',
+          }}
+        >{readOnly ? '⊙' : <IconChevronsRight size={18} />}</button>
       </div>
     );
   }
