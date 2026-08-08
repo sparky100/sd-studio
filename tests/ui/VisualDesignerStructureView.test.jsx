@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeAll, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
-import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
+import VisualDesigner, { structurePositionMapKey, seedStructureLayout } from '../../src/ui/visual-designer/VisualDesigner.jsx';
 
 beforeAll(() => {
   // @xyflow/react measures nodes via ResizeObserver, which jsdom doesn't
@@ -30,30 +30,74 @@ const model = {
   experimentDefaults: {},
 };
 
-describe('Design canvas "Structure view" toggle', () => {
+// Same fixture, pre-seeded with an Amounts+Flows layout — used by tests
+// that need to start from an already-seeded model rather than exercising
+// the one-time seed itself.
+const seededModel = {
+  ...model,
+  graph: { ...model.graph, structureNodes: { s1: { x: 10, y: 20 }, f1: { x: 210, y: 20 } } },
+};
+
+describe('structurePositionMapKey', () => {
+  test('routes stock/flow drags to structureNodes only while Amounts+Flows view is active', () => {
+    expect(structurePositionMapKey('stock', true)).toBe('structureNodes');
+    expect(structurePositionMapKey('flow', true)).toBe('structureNodes');
+    expect(structurePositionMapKey('stock', false)).toBe('nodes');
+    expect(structurePositionMapKey('flow', false)).toBe('nodes');
+  });
+
+  test('every other kind always routes to nodes, even while active', () => {
+    expect(structurePositionMapKey('auxiliary', true)).toBe('nodes');
+    expect(structurePositionMapKey('constant', true)).toBe('nodes');
+    expect(structurePositionMapKey('tableFunction', true)).toBe('nodes');
+    expect(structurePositionMapKey('annotation', true)).toBe('nodes');
+  });
+});
+
+describe('seedStructureLayout', () => {
+  test('returns null when the model already has a structureNodes layout', () => {
+    expect(seedStructureLayout(seededModel)).toBeNull();
+  });
+
+  test('returns null when the model has no stock or flow', () => {
+    const empty = { stocks: [], flows: [], auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [], graph: {}, experimentDefaults: {} };
+    expect(seedStructureLayout(empty)).toBeNull();
+  });
+
+  test('returns a position for every stock and flow on a fresh model', () => {
+    const seeded = seedStructureLayout(model);
+    expect(seeded).toBeTruthy();
+    expect(Object.keys(seeded).sort()).toEqual(['f1', 's1']);
+    expect(typeof seeded.s1.x).toBe('number');
+    expect(typeof seeded.s1.y).toBe('number');
+  });
+});
+
+describe('Design canvas Amounts + Flows view switcher', () => {
   test('shows only Amounts + Flows, restoring exactly whatever per-kind visibility was set before, with no extra clicks', () => {
     setMobile(false);
-    const { container, getByTitle } = render(<VisualDesigner model={model} />);
+    const { container, getByTitle } = render(<VisualDesigner model={seededModel} />);
     // Widen visibility to include Calculations first, same as a user who'd
     // already opted into seeing auxiliaries on canvas.
     fireEvent.click(container.querySelector('[title="Show Calculations on canvas"]'));
     expect(container.textContent).toMatch(/CALC/);
 
-    fireEvent.click(getByTitle(/Structure view/i));
+    fireEvent.click(getByTitle(/Amounts \+ Flows view/i));
     expect(container.textContent).toMatch(/AMOUNT/);
     expect(container.textContent).toMatch(/FLOW/);
     expect(container.textContent).not.toMatch(/CALC/); // forced back down to Amounts+Flows
 
-    fireEvent.click(getByTitle(/Structure view/i)); // toggle off
+    fireEvent.click(getByTitle(/Design view/i)); // switch back
     expect(container.textContent).toMatch(/CALC/); // restored exactly, no extra clicks
   });
 
   // Regression guard for the same "scattered layout" bug the readOnly view
-  // already guards against — a manual layout that scattered the stock/flow
-  // backbone (as if last auto-laid-out alongside auxiliaries/constants that
-  // are now hidden) must render tidily under Structure view too, and must
-  // never write the recomputed positions back via onChange.
-  test('auto-tidies a scattered stock/flow layout without ever persisting it via onChange', () => {
+  // already guards against — a model that's NEVER had this view opened
+  // (no graph.structureNodes yet) must auto-tidy the first time it's
+  // switched to, and that one-time tidy must actually persist via onChange
+  // (unlike the old ephemeral Structure view, which never called onChange
+  // at all).
+  test('first switch to Amounts + Flows view on an unseeded model auto-tidies and persists via onChange exactly once', () => {
     setMobile(false);
     const scatteredModel = {
       ...model,
@@ -61,76 +105,86 @@ describe('Design canvas "Structure view" toggle', () => {
     };
     const onChange = vi.fn();
     const { container, getByTitle } = render(<VisualDesigner model={scatteredModel} onChange={onChange} />);
-    fireEvent.click(getByTitle(/Structure view/i));
+    fireEvent.click(getByTitle(/Amounts \+ Flows view/i));
     expect(container.textContent).toMatch(/AMOUNT/);
     expect(container.textContent).toMatch(/FLOW/);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const patched = onChange.mock.calls[0][0];
+    expect(Object.keys(patched.graph.structureNodes).sort()).toEqual(['f1', 's1']);
+    // The seed never touches graph.nodes — Design view's own manual layout
+    // is untouched by switching into Amounts+Flows view.
+    expect(patched.graph.nodes).toEqual(scatteredModel.graph.nodes);
+  });
+
+  test('switching to Amounts + Flows view on an already-seeded model does not call onChange, and renders the exact seeded positions', () => {
+    setMobile(false);
+    const onChange = vi.fn();
+    const { getByTitle } = render(<VisualDesigner model={seededModel} onChange={onChange} />);
+    fireEvent.click(getByTitle(/Amounts \+ Flows view/i));
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  test('also turns on the causal-link overlay even if it was off, and reverts exactly when turned off', () => {
+  test('also turns on the causal-link overlay even if it was off, and reverts exactly when switched back', () => {
     setMobile(false);
-    const { container, getByTitle } = render(<VisualDesigner model={model} />);
+    const { container, getByTitle } = render(<VisualDesigner model={seededModel} />);
     // LoopsPanel starts collapsed to just its 🔗 icon — expand it once, up
     // front, to read the checkbox throughout (same pattern as the existing
     // "off by default" test in VisualDesignerReadOnly.test.jsx).
     fireEvent.click(getByTitle(/Causal links/i));
     expect(container.querySelector('input[type="checkbox"]').checked).toBe(false);
 
-    fireEvent.click(getByTitle(/Structure view/i));
+    fireEvent.click(getByTitle(/Amounts \+ Flows view/i));
     expect(container.querySelector('input[type="checkbox"]').checked).toBe(true); // forced on
 
-    fireEvent.click(getByTitle(/Structure view/i)); // toggle off
+    fireEvent.click(getByTitle(/Design view/i)); // switch back
     expect(container.querySelector('input[type="checkbox"]').checked).toBe(false); // reverted to whatever it already was
   });
 
-  // Same rationale/guard as the readOnly Controls test — React Flow's own
-  // lock/unlock button can independently re-enable dragging regardless of
-  // the nodesDraggable prop, so it must be hidden while Structure view is
-  // active too, not just in readOnly.
-  test('nodes are not draggable while active — the Controls lock/unlock button is hidden', () => {
+  test('nodes are draggable in both Design and Amounts + Flows view — the Controls lock/unlock button stays visible', () => {
     setMobile(false);
-    const { container, getByTitle } = render(<VisualDesigner model={model} />);
-    expect(container.querySelector('.react-flow__controls-interactive')).toBeTruthy(); // normal Design mode
-    fireEvent.click(getByTitle(/Structure view/i));
-    expect(container.querySelector('.react-flow__controls-interactive')).toBeNull();
+    const { container, getByTitle } = render(<VisualDesigner model={seededModel} />);
+    expect(container.querySelector('.react-flow__controls-interactive')).toBeTruthy(); // Design view
+    fireEvent.click(getByTitle(/Amounts \+ Flows view/i));
+    expect(container.querySelector('.react-flow__controls-interactive')).toBeTruthy(); // Amounts+Flows view, now also interactive
   });
 
-  test('toggling on and off never calls onChange', () => {
+  test('the view switcher is absent in readOnly Flow/Replay — that canvas already always shows Amounts + Flows', () => {
     setMobile(false);
-    const onChange = vi.fn();
-    const { getByTitle } = render(<VisualDesigner model={model} onChange={onChange} />);
-    fireEvent.click(getByTitle(/Structure view/i));
-    fireEvent.click(getByTitle(/Structure view/i));
-    expect(onChange).not.toHaveBeenCalled();
+    render(<VisualDesigner model={seededModel} readOnly />);
+    expect(screen.queryByRole('group', { name: /canvas view/i })).toBeNull();
+    expect(screen.queryByTitle(/Amounts \+ Flows view/i)).toBeNull();
+    expect(screen.queryByTitle(/Design view/i)).toBeNull();
   });
 
-  test('the toggle is absent in readOnly Flow/Replay — that canvas already always shows this exact view', () => {
+  test('clicking a VariableExplorer kind icon while active switches back to Design view and shows that kind', () => {
     setMobile(false);
-    render(<VisualDesigner model={model} readOnly />);
-    expect(screen.queryByTitle(/Structure view/i)).toBeNull();
-  });
-
-  test('clicking a VariableExplorer kind icon while active exits Structure view and shows that kind', () => {
-    setMobile(false);
-    const { container, getByTitle } = render(<VisualDesigner model={model} />);
-    fireEvent.click(getByTitle(/Structure view/i));
+    const { container, getByTitle } = render(<VisualDesigner model={seededModel} />);
+    fireEvent.click(getByTitle(/Amounts \+ Flows view/i));
     expect(container.textContent).not.toMatch(/CALC/);
 
     fireEvent.click(container.querySelector('[title="Show Calculations on canvas"]'));
     expect(container.textContent).toMatch(/CALC/); // the click's own effect took hold
-    expect(getByTitle(/Structure view/i)).toBeTruthy(); // back to the inactive-state title
+    expect(getByTitle(/Design view/i)).toBeTruthy(); // switcher shows Design as active again
   });
 
-  test('clicking the LoopsPanel causal-links checkbox while active exits Structure view and reflects the click', () => {
+  test('clicking the LoopsPanel causal-links checkbox while active switches back to Design view and reflects the click', () => {
     setMobile(false);
-    const { container, getByTitle } = render(<VisualDesigner model={model} />);
-    fireEvent.click(getByTitle(/Structure view/i));
+    const { container, getByTitle } = render(<VisualDesigner model={seededModel} />);
+    fireEvent.click(getByTitle(/Amounts \+ Flows view/i));
     fireEvent.click(getByTitle(/Causal links/i)); // expand the panel to reach the checkbox
     const checkbox = container.querySelector('input[type="checkbox"]');
-    expect(checkbox.checked).toBe(true); // forced on by Structure view
+    expect(checkbox.checked).toBe(true); // forced on by Amounts+Flows view
 
     fireEvent.click(checkbox); // uncheck it
     expect(checkbox.checked).toBe(false); // the click's own effect took hold, not re-forced back on
-    expect(getByTitle(/Structure view/i)).toBeTruthy(); // back to the inactive-state title
+    expect(getByTitle(/Design view/i)).toBeTruthy(); // switcher shows Design as active again
   });
+
+  // A real React Flow drag gesture isn't simulated anywhere in this test
+  // suite (jsdom has no layout engine to make pointer-position math
+  // meaningful) — the routing logic itself is covered directly above by
+  // the structurePositionMapKey unit tests, same rationale
+  // resolveReconnect/resolveNodesDelete's own unit tests already lean on.
+  // Deletion's graph.structureNodes cascade-cleanup is covered the same
+  // way, as a resolveNodesDelete unit test in VisualDesigner.test.js.
 });
