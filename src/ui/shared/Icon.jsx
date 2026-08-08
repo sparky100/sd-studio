@@ -177,3 +177,14 @@ export function IconStickyNote(props) {
     <path d="M15 3v6h6" />
   </>, props);
 }
+
+// Used for VariableExplorer's collapsed "expand panel" button — deliberately
+// not a "+" (that glyph is already claimed by NodePalette's "Add a variable"
+// button right next to it; a chevrons icon reads as "open/expand" instead of
+// "add").
+export function IconChevronsRight(props) {
+  return base(<>
+    <path d="m6 17 5-5-5-5" />
+    <path d="m13 17 5-5-5-5" />
+  </>, props);
+}
