@@ -1131,6 +1131,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       addGhostAtOffset(variableId, kind, origPos);
       return;
     }
+    // A sub-model container's "Duplicate" stamps out an independent copy
+    // of the whole group — see duplicateSubModel below (ADR-024 §4).
+    if (kind === 'subModel') { duplicateSubModel(id); return; }
     const listKey = VARIABLE_LIST_KEY[kind];
     const item = (model[listKey] || []).find(x => x.id === id);
     if (!item) return;
@@ -1142,6 +1145,131 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     updated.graph = { ...(updated.graph || {}), nodes: { ...(updated.graph?.nodes || {}), [newId]: newPos } };
     onChange(updated);
     setTimeout(() => { select(newId, kind); }, 50);
+  }
+
+  // ── Batched duplicate with internal edge remapping (ADR-024 §4) ──────────
+  // Clones every entry in `entries` ({id, type}, live-node shape) in ONE
+  // model patch, remapping causal links AND flow/stock pipe endpoints
+  // between members of the duplicated set to the new ids — a real,
+  // pre-existing gap this closes: the old per-node duplicateNode loop never
+  // looked at causalLinks/flows at all, so duplicating two connected nodes
+  // silently produced two disconnected copies. A boundary-crossing link —
+  // exactly one end inside the duplicated set — is left pointed at the
+  // ORIGINAL untouched, which is what makes a duplicate an independent copy
+  // rather than a graft; that falls out naturally below from requiring
+  // BOTH ends to be in idMap, no special-casing needed.
+  //
+  // subModelIdRemap (optional Map<oldSubModelId, newSubModelId>) rewrites a
+  // clone's subModelId when its group is ALSO being duplicated as a whole
+  // (duplicateSubModel below passes one); omitted, a clone simply keeps
+  // pointing at whatever sub-model the original was already in — an
+  // ordinary multi-select duplicate that happens to include grouped
+  // variables joins them into the SAME existing group, not a new one.
+  //
+  // Table functions and annotations ARE included (same kinds ordinary
+  // duplicateNode already supports) — only ghosts and sub-model containers
+  // are excluded, since both have entirely different duplicate semantics
+  // handled elsewhere. Returns null if there was nothing to duplicate.
+  function buildDuplicateSetPatch(entries, subModelIdRemap) {
+    const primaryEntries = entries.filter(n => !isGhostNodeId(n.id) && n.type !== 'subModel');
+    if (primaryEntries.length === 0) return null;
+
+    const idMap = new Map(); // old variable id -> new id
+    const picked = []; // { listKey, kind, origItem, newId }
+    for (const n of primaryEntries) {
+      const listKey = VARIABLE_LIST_KEY[n.type];
+      if (!listKey) continue; // defensive — every real kind has one
+      const origItem = (model[listKey] || []).find(x => x.id === n.id);
+      if (!origItem) continue;
+      const newId = uid(n.type[0]);
+      idMap.set(n.id, newId);
+      picked.push({ listKey, kind: n.type, origItem, newId });
+    }
+    if (picked.length === 0) return null;
+
+    // A cloned flow's stock endpoint only survives if that stock is ALSO
+    // in the duplicated set — otherwise it's left null rather than guessed
+    // (an internal pipe can't meaningfully point outside the copy without
+    // user intent), same "don't guess" posture ADR-015 took for
+    // stock/flow ghosting.
+    function remapFlowEndpoint(stockId) {
+      if (!stockId) return stockId;
+      return idMap.has(stockId) ? idMap.get(stockId) : null;
+    }
+
+    const listAdditions = {}; // listKey -> [clone, ...]
+    const graphNodesPatch = {};
+    for (const { listKey, kind, origItem, newId } of picked) {
+      let clone = kind === 'annotation' ? { ...origItem, id: newId } : { ...origItem, id: newId, name: `${origItem.name} copy` };
+      if (kind === 'flow') {
+        clone = { ...clone, sourceStockId: remapFlowEndpoint(clone.sourceStockId), destStockId: remapFlowEndpoint(clone.destStockId) };
+      }
+      if (clone.subModelId && subModelIdRemap?.has(clone.subModelId)) {
+        clone = { ...clone, subModelId: subModelIdRemap.get(clone.subModelId) };
+      }
+      (listAdditions[listKey] ||= []).push(clone);
+      const origPos = model.graph?.nodes?.[origItem.id] || autoPosition(kind, 0);
+      graphNodesPatch[newId] = { x: origPos.x + 30, y: origPos.y + 30 };
+    }
+
+    const newCausalLinks = (model.causalLinks || [])
+      .filter(l => idMap.has(l.fromId) && idMap.has(l.toId))
+      .map(l => ({ ...l, id: uid('cl'), fromId: idMap.get(l.fromId), toId: idMap.get(l.toId) }));
+
+    return { idMap, listAdditions, graphNodesPatch, newCausalLinks };
+  }
+
+  // Applies a buildDuplicateSetPatch result to the model via onChange — the
+  // plain multi-select duplicate path (no sub-model involved).
+  function applyDuplicateSetPatch(patch) {
+    if (!patch) return;
+    let updated = { ...model };
+    for (const [listKey, additions] of Object.entries(patch.listAdditions)) {
+      updated[listKey] = [...(updated[listKey] || []), ...additions];
+    }
+    updated.causalLinks = [...(updated.causalLinks || []), ...patch.newCausalLinks];
+    updated.graph = { ...(updated.graph || {}), nodes: { ...(updated.graph?.nodes || {}), ...patch.graphNodesPatch } };
+    onChange(updated);
+  }
+
+  // "Duplicate sub-model" — stamps out an independent copy of a whole
+  // container: every member plus a fresh subModels registry entry and
+  // graph.subModelLayout entry, with internal wiring preserved and boundary
+  // links left pointed at the original (ADR-024 §4). The copy always starts
+  // expanded regardless of the source's collapse state — a freshly
+  // duplicated group collapsed-and-invisible would just look like nothing
+  // happened.
+  function duplicateSubModel(containerNodeId) {
+    const subModelId = containerNodeId.slice('subModel:'.length);
+    const sm = (model.subModels || []).find(s => s.id === subModelId);
+    if (!sm) return;
+    const memberEntries = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])]
+      .filter(v => v.subModelId === subModelId)
+      .map(v => ({ id: v.id, type: getNodeType(v.id) }));
+    if (memberEntries.length === 0) return; // nothing to copy
+
+    const newSubModelId = uid('sm');
+    const patch = buildDuplicateSetPatch(memberEntries, new Map([[subModelId, newSubModelId]]));
+    if (!patch) return;
+
+    const newSubModel = {
+      ...sm, id: newSubModelId, name: `${sm.name} copy`,
+      headlineVariableId: sm.headlineVariableId && patch.idMap.has(sm.headlineVariableId) ? patch.idMap.get(sm.headlineVariableId) : null,
+    };
+
+    let updated = { ...model };
+    for (const [listKey, additions] of Object.entries(patch.listAdditions)) {
+      updated[listKey] = [...(updated[listKey] || []), ...additions];
+    }
+    updated.causalLinks = [...(updated.causalLinks || []), ...patch.newCausalLinks];
+    updated.subModels = [...(updated.subModels || []), newSubModel];
+    updated.graph = {
+      ...(updated.graph || {}),
+      nodes: { ...(updated.graph?.nodes || {}), ...patch.graphNodesPatch },
+      subModelLayout: { ...(updated.graph?.subModelLayout || {}), [newSubModelId]: { collapsed: false } },
+    };
+    onChange(updated);
+    setTimeout(() => { select(`subModel:${newSubModelId}`, 'subModel'); }, 50);
   }
 
   // Equations reference other variables by NAME, not id (see equations.js),
@@ -1159,7 +1287,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // Same duplicateNode/onNodesDelete logic the single-node context menu
   // uses, just applied to every currently-selected node.
   function duplicateSelectedNodes() {
-    for (const n of selectedNodesLive) duplicateNode(n.id, n.type);
+    // Ghosts and sub-model containers have their own duplicate semantics
+    // (see duplicateNode) and don't participate in buildDuplicateSetPatch's
+    // batching, so they still go through the single-node path individually.
+    const ghostsAndContainers = selectedNodesLive.filter(n => isGhostNodeId(n.id) || n.type === 'subModel');
+    for (const n of ghostsAndContainers) duplicateNode(n.id, n.type);
+    applyDuplicateSetPatch(buildDuplicateSetPatch(selectedNodesLive, null));
     setSelectedNodeIds(new Set());
   }
 
@@ -1735,7 +1868,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             // logic duplicateNode already special-cases for a ghost id.
             items.push({ label: 'Add ghost', onClick: () => duplicateNode(nodeMenu.nodeId, nodeMenu.nodeType) });
           } else {
-            items.push({ label: 'Duplicate', onClick: () => duplicateNode(nodeMenu.nodeId, nodeMenu.nodeType) });
+            items.push({
+              label: nodeMenu.nodeType === 'subModel' ? 'Duplicate sub-model' : 'Duplicate',
+              onClick: () => duplicateNode(nodeMenu.nodeId, nodeMenu.nodeType),
+            });
             // Only auxiliaries/constants/table functions are ghostable in
             // v1 — see ghosts.js's ghostableKind and
             // docs/decisions/ADR-015-ghost-shadow-variables.md.
@@ -1745,7 +1881,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           }
           items.push('divider');
           items.push({
-            label: isGhost ? 'Delete ghost' : 'Delete', danger: true,
+            label: isGhost ? 'Delete ghost' : nodeMenu.nodeType === 'subModel' ? 'Ungroup & delete sub-model' : 'Delete', danger: true,
             onClick: () => onNodesDelete([{ id: nodeMenu.nodeId }]),
           });
           return <ContextMenu x={nodeMenu.x} y={nodeMenu.y} onClose={() => setNodeMenu(null)} items={items} />;
