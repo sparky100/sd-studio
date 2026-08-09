@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import TableTab from '../../src/ui/editors/TableTab.jsx';
@@ -43,6 +44,20 @@ function baseModel() {
     causalLinks: [],
     backingLinks: [{ id: 'bl1', recordType: 'evidence', recordId: 'ev1', targetType: 'variable', targetId: 'a1' }],
   };
+}
+
+// TableTab is a controlled component -- a test that renders it once with a
+// static model prop and a bare vi.fn() onChange (as every other test in
+// this file does) can't reproduce the actual bug this regression test is
+// for: the real app re-renders TableTab with the UPDATED model after every
+// onChange, and it's specifically THAT re-render — feeding the new,
+// round-tripped model value back into the input's `value` prop — that
+// used to erase an in-progress "-"/decimal-point keystroke. This wrapper
+// closes that loop so the test exercises the same feedback cycle the real
+// app does.
+function ControlledTableTab({ initialModel, onChangeSpy }) {
+  const [model, setModel] = useState(initialModel);
+  return <TableTab model={model} onChange={m => { onChangeSpy(m); setModel(m); }} />;
 }
 
 function tbody() {
@@ -349,7 +364,7 @@ describe('TableTab', () => {
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange.mock.calls[0][0].auxiliaries[0].equation).toBe('0.2');
     // The next editable row after rate (auxiliary) is kappa (constant).
-    expect(within(rowFor('kappa')).getByRole('spinbutton')).toBeTruthy();
+    expect(within(rowFor('kappa')).getByRole('textbox')).toBeTruthy();
   });
 
   test('a constant\'s Formula/Value cell is a live-committing number input, same as Define', () => {
@@ -357,7 +372,7 @@ describe('TableTab', () => {
     render(<TableTab model={baseModel()} onChange={onChange} />);
     const kRow = rowFor('kappa');
     fireEvent.click(within(kRow).getByText('5'));
-    const input = within(kRow).getByRole('spinbutton');
+    const input = within(kRow).getByRole('textbox');
     fireEvent.change(input, { target: { value: '9' } });
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange.mock.calls[0][0].constants[0].value).toBe(9);
@@ -373,11 +388,53 @@ describe('TableTab', () => {
     render(<TableTab model={baseModel()} onChange={onChange} />);
     const kRow = rowFor('kappa');
     fireEvent.click(within(kRow).getByText('5'));
-    const input = within(kRow).getByRole('spinbutton');
+    const input = within(kRow).getByRole('textbox');
     fireEvent.change(input, { target: { value: '9' } }); // live-commits value: 9
     fireEvent.keyDown(input, { key: 'Tab' }); // must only move focus, not commit anything else
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange.mock.calls[0][0].constants[0]).toEqual({ id: 'c1', name: 'kappa', value: 9 });
+  });
+
+  // Regression: the constant Value input used to bind its displayed value
+  // straight to String(model value) (row.formulaText), so every keystroke's
+  // round trip through Number(text) -> back to a string on the next render
+  // silently erased whatever the model's string form didn't preserve — a
+  // trailing "." (Number("3.") stringifies back to "3") or a lone leading
+  // "-" (Number("-") is NaN). Real (non-integer) and negative values could
+  // never actually be typed. Uses ControlledTableTab, not a bare model prop
+  // + vi.fn(), specifically to exercise the re-render this bug depended on.
+  test('typing a decimal value for a constant is not erased mid-entry (regression)', () => {
+    const onChange = vi.fn();
+    render(<ControlledTableTab initialModel={baseModel()} onChangeSpy={onChange} />);
+    fireEvent.click(within(rowFor('kappa')).getByText('5'));
+    const input = within(rowFor('kappa')).getByRole('textbox');
+    fireEvent.change(input, { target: { value: '3' } });
+    fireEvent.change(input, { target: { value: '3.' } }); // the trailing "." must survive this render
+    expect(input.value).toBe('3.');
+    fireEvent.change(input, { target: { value: '3.5' } });
+    expect(input.value).toBe('3.5');
+    expect(onChange.mock.calls.at(-1)[0].constants[0].value).toBe(3.5);
+  });
+
+  test('typing a negative value for a constant is not erased mid-entry (regression)', () => {
+    const onChange = vi.fn();
+    render(<ControlledTableTab initialModel={baseModel()} onChangeSpy={onChange} />);
+    fireEvent.click(within(rowFor('kappa')).getByText('5'));
+    const input = within(rowFor('kappa')).getByRole('textbox');
+    fireEvent.change(input, { target: { value: '-' } }); // Number('-') is NaN — must not be discarded from the field
+    expect(input.value).toBe('-');
+    fireEvent.change(input, { target: { value: '-4' } });
+    expect(input.value).toBe('-4');
+    expect(onChange.mock.calls.at(-1)[0].constants[0].value).toBe(-4);
+  });
+
+  test('an incomplete constant value (e.g. a lone "-") is never committed to the model', () => {
+    const onChange = vi.fn();
+    render(<ControlledTableTab initialModel={baseModel()} onChangeSpy={onChange} />);
+    fireEvent.click(within(rowFor('kappa')).getByText('5'));
+    const input = within(rowFor('kappa')).getByRole('textbox');
+    fireEvent.change(input, { target: { value: '-' } });
+    expect(onChange).not.toHaveBeenCalled(); // NaN never written
   });
 
   test('a subscripted constant is not inline-editable', () => {
@@ -390,7 +447,7 @@ describe('TableTab', () => {
     const kRow = rowFor('kappa');
     fireEvent.click(within(kRow).getByText('2 element(s)'));
     expect(within(kRow).queryByRole('textbox')).toBeNull();
-    expect(within(kRow).queryByRole('spinbutton')).toBeNull();
+    expect(within(kRow).queryByRole('textbox')).toBeNull();
     expect(within(kRow).getByText('2 element(s)')).toBeTruthy();
   });
 

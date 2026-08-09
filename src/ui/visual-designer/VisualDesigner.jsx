@@ -490,8 +490,40 @@ function CollapseToggle({ open, onClick, label, icon }) {
 // view). Design-only: readOnly Flow/Replay already always renders Amounts
 // + Flows unconditionally, so the caller gates this whole control out
 // there -- there's nothing to switch between.
-function ViewSwitcher({ active, onSelectDesign, onSelectAmountsFlows }) {
+//
+// isMobile collapses this to a single compact button rather than the full
+// two-segment control (regression: this stack is anchored top-right, and
+// the Variable Explorer panel's own mobile width -- min(220px, 78vw),
+// capped at 220px on anything wider than a ~280px-wide screen -- already
+// reaches to x=232 from the left. A ~220px-wide two-segment "Design" /
+// "Amounts + Flows" control anchored from the right overlaps that well
+// before the two panels' available gap opens up -- on a common ~390-430px
+// phone there's only ~130-165px of clear space, nowhere near enough for
+// the full labels, and the overlap lands squarely on the explorer's own
+// close button, making it unreachable. Every other control already in
+// this stack (LoopsPanel, SectorFilterPanel, AnalysisPanel) sidesteps
+// exactly this by defaulting collapsed to icon width on any screen size;
+// this is the same fix applied here, specifically for mobile where the
+// available gap is actually tight. The compact button's label is
+// whichever view is CURRENTLY active (title spells out what tapping
+// does), so it still communicates state at a glance without needing two
+// visible segments.
+function ViewSwitcher({ active, onSelectDesign, onSelectAmountsFlows, isMobile }) {
   const { C: d } = useTheme();
+  if (isMobile) {
+    return (
+      <button
+        onClick={active ? onSelectDesign : onSelectAmountsFlows}
+        title={active ? 'Amounts + Flows view is active — tap to switch to Design view' : 'Design view is active — tap to switch to Amounts + Flows view'}
+        style={{
+          flexShrink: 0, padding: '8px 10px', minHeight: '36px', whiteSpace: 'nowrap',
+          background: d.accent, border: 'none', borderRadius: t.radius.md,
+          color: d.surface, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold,
+          cursor: 'pointer', boxShadow: t.shadow.sm,
+        }}
+      >{active ? 'A+F' : 'Design'}</button>
+    );
+  }
   const segStyle = isActive => ({
     padding: '8px 10px', minHeight: '36px', border: 'none',
     background: isActive ? d.accent : 'transparent',
@@ -1613,6 +1645,23 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       : e);
 
   const causalLinkCount = edges.filter(e => e.type === 'causalLink').length;
+  // Flat list of every individual causal link (not loops -- a discovered
+  // cycle among links), for LoopsPanel's own "Links" list: tapping a
+  // specific link's curve on a crowded canvas (many overlapping/crossing
+  // causal links, common once a model has more than a handful of cross-
+  // referencing equations) is unreliable on a phone even with the edge's
+  // own widened hit-target (CausalLinkEdge.jsx) -- a scrollable list with a
+  // direct delete button sidesteps needing to hit the right curve at all.
+  // Derived straight from model.causalLinks (not the rendered/filtered
+  // edges above), so every link is manageable here regardless of the
+  // current view's visibility filters.
+  const causalLinksList = useMemo(() => {
+    const backedIds = new Set((model.backingLinks || []).filter(bl => bl.targetType === 'causal_link').map(bl => bl.targetId));
+    return (model.causalLinks || []).map(l => ({
+      id: l.id, polarity: l.polarity || '+', unbacked: !backedIds.has(l.id),
+      fromName: nameOf(l.fromId), toName: nameOf(l.toId),
+    }));
+  }, [model.causalLinks, model.backingLinks, nameOf]);
   const styledNodes = nodes
     .filter(n => focusNodeId || visibleNodeIds.has(n.id))
     .map(n => {
@@ -1831,7 +1880,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           {/* Design-only: Flow/Replay already always renders Amounts + Flows
               unconditionally, so this switcher would be redundant there. */}
           {!readOnly && (
-            <ViewSwitcher active={structureView} onSelectDesign={() => setStructureView(false)} onSelectAmountsFlows={handleSwitchToAmountsFlowsView} />
+            <ViewSwitcher active={structureView} onSelectDesign={() => setStructureView(false)} onSelectAmountsFlows={handleSwitchToAmountsFlowsView} isMobile={isMobile} />
           )}
           {/* Auto-synced causal links can pile up fast on a model with more
               than a few cross-referencing equations, so this checkbox is
@@ -1858,6 +1907,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             archetypeHints={archetypeHints}
             onHoverPattern={readOnly ? null : setHoveredPatternLoopIds}
             nameOf={nameOf}
+            causalLinks={causalLinksList}
+            onDeleteLink={readOnly ? null : deleteCausalLink}
           />
           {!readOnly && (
             <SectorFilterPanel

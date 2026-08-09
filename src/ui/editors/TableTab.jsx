@@ -260,6 +260,10 @@ function FormulaCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit,
   // `staged`. `field` is null for them on purpose, so commitRef/
   // commitAndMoveRef (below) know there's nothing to stage-and-write.
   const field = row.key === 'stocks' ? 'initialEquation' : row.key === 'constants' ? null : 'equation';
+  // A constant's raw, exactly-as-typed input text — see the input's own
+  // comment below for why this can't just be row.formulaText (a
+  // String(model value) round-trip).
+  const [constantText, setConstantText] = useState('');
 
   // The document-level listeners below are registered once per edit session;
   // refs keep them calling the latest staged/model/row values.
@@ -298,7 +302,9 @@ function FormulaCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit,
   // "=" prefix marks it as Formula Mode. (A stop→start cycle on the same row
   // must not resurrect a stale draft from the previous session.)
   useEffect(() => {
-    if (isEditing) setStaged('=' + row.formulaText);
+    if (!isEditing) return;
+    if (row.key === 'constants') setConstantText(row.formulaText);
+    else setStaged('=' + row.formulaText);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isEditing]);
 
@@ -350,8 +356,32 @@ function FormulaCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit,
   if (row.key === 'constants') {
     return (
       <input
-        ref={wrapRef} type="number" step="0.01" autoFocus value={row.formulaText}
-        onChange={e => onChange(updateVariableField(model, row.key, row.id, { value: Number(e.target.value) }))}
+        ref={wrapRef} type="text" inputMode="decimal" autoFocus value={constantText}
+        // type="text" + inputMode="decimal", not type="number": a native
+        // number input sanitizes its OWN value the moment it's set
+        // programmatically (which is exactly what happens on every
+        // controlled-component re-render) to whatever the browser
+        // considers a complete, valid floating-point number -- an
+        // in-progress "-" or a trailing "." (both incomplete, both needed
+        // mid-entry to reach a negative or non-integer value) get silently
+        // discarded right back down to "", regardless of anything this
+        // component does. Plain text has no such sanitization, so
+        // constantText (kept local, not derived from row.formulaText /
+        // String(model value) -- see its own declaration above) survives
+        // every keystroke untouched; inputMode="decimal" still gets mobile
+        // browsers to show a numeric-with-decimal-point keyboard. Still
+        // live-commits on every keystroke (no formula to stage, see field
+        // above) whenever the typed text is a complete finite number; an
+        // in-progress "-", "3.", or "" is left displayed as-is and simply
+        // not written to the model yet.
+        onChange={e => {
+          const text = e.target.value;
+          setConstantText(text);
+          const n = Number(text);
+          if (text.trim() !== '' && Number.isFinite(n)) {
+            onChange(updateVariableField(model, row.key, row.id, { value: n }));
+          }
+        }}
         onKeyDown={e => { if (e.key === 'Enter') onStopEdit(); }}
         style={{ width: '100%', boxSizing: 'border-box', padding: '6px 8px', border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.base, outline: 'none' }}
       />
