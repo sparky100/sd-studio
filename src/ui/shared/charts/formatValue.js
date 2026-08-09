@@ -1,4 +1,5 @@
-// Shared number/unit formatting for chart axes and tooltips.
+// Shared number/unit formatting for chart axes, tooltips, and canvas node
+// badges.
 
 import dayjs from 'dayjs';
 
@@ -58,4 +59,18 @@ export function formatTooltipValue(v, unit) {
   if (typeof v !== 'number' || !Number.isFinite(v)) return v ?? '—';
   const formatted = formatDisplayNumber(v, { exponentialAbove: 100000 });
   return unit ? `${formatted} ${unit}` : formatted;
+}
+
+// Compact display of a constant's value on its canvas node badge. A value
+// that fits the badge (~9 bold digits inside the 76px circle) renders
+// exactly as typed; anything longer switches to exponential notation so the
+// number can't spill past the circle's border — the same overflow the
+// long-*name* case already solved via grow-to-fit, closed here for the value
+// line. Returns null for non-scalar/non-finite values so the caller can
+// omit the badge line entirely (a subscripted constant's per-element object
+// would otherwise render as "[object Object]").
+export function formatConstantBadgeValue(value, { maxChars = 9 } = {}) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  const s = String(value);
+  return s.length <= maxChars ? s : value.toExponential(2);
 }

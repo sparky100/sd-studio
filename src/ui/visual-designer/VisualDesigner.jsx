@@ -145,7 +145,7 @@ function buildSubModelContainers(model, gn, measuredSizeByNodeId = null) {
   return containerNodes;
 }
 
-export function buildGraphFromModel(model, { useStructureNodes = false, measuredSizeByNodeId = null } = {}) {
+export function buildGraphFromModel(model, { useStructureNodes = false, measuredSizeByNodeId = null, flattenSubModels = false } = {}) {
   const gn = model.graph?.nodes || {};
   // Amounts+Flows view's own persisted layout (see ADR/plan for
   // graph.structureNodes) -- only stocks/flows ever read from this; every
@@ -158,7 +158,13 @@ export function buildGraphFromModel(model, { useStructureNodes = false, measured
   // Only a variable in a COLLAPSED sub-model is hidden — one whose
   // sub-model has never been given a container (no members / not grouped)
   // is unaffected.
-  const collapsedSubModelIds = new Set((model.subModels || []).filter(sm => subModelLayout[sm.id]?.collapsed).map(sm => sm.id));
+  // flattenSubModels is a pure render-time override (see the view-pref
+  // comment in the component): no containers, no hidden members — every
+  // sub-model is treated as expanded and flat, regardless of each one's
+  // graph.subModelLayout fold state.
+  const collapsedSubModelIds = flattenSubModels
+    ? new Set()
+    : new Set((model.subModels || []).filter(sm => subModelLayout[sm.id]?.collapsed).map(sm => sm.id));
   function hiddenIfCollapsed(subModelId) {
     return subModelId && collapsedSubModelIds.has(subModelId) ? { hidden: true } : {};
   }
@@ -166,8 +172,9 @@ export function buildGraphFromModel(model, { useStructureNodes = false, measured
   // Containers are pushed first so they render BEHIND every member below —
   // React Flow draws later array entries on top, and this is the only
   // z-ordering mechanism needed since containers aren't parented to
-  // anything (see buildSubModelContainers above).
-  nodes.push(...buildSubModelContainers(model, gn, measuredSizeByNodeId));
+  // anything (see buildSubModelContainers above). Flattened view skips them
+  // entirely — members render ungrouped on the bare canvas.
+  if (!flattenSubModels) nodes.push(...buildSubModelContainers(model, gn, measuredSizeByNodeId));
 
   (model.stocks || []).forEach((s, i) => nodes.push({ id: s.id, type: 'stock', position: sn[s.id] || autoPosition('stock', i), data: { ...s }, ...hiddenIfCollapsed(s.subModelId) }));
 
@@ -249,8 +256,8 @@ export function buildGraphFromModel(model, { useStructureNodes = false, measured
 // it (Design mode only — read-only has no onChange to persist through, so
 // it keeps recomputing this fallback on every render for a model that's
 // simply never been visited in Design's Amounts+Flows view).
-function buildGraphForRender(model, useStructureLayout, measuredSizeByNodeId) {
-  const built = buildGraphFromModel(model, { useStructureNodes: useStructureLayout, measuredSizeByNodeId });
+function buildGraphForRender(model, useStructureLayout, measuredSizeByNodeId, flattenSubModels = false) {
+  const built = buildGraphFromModel(model, { useStructureNodes: useStructureLayout, measuredSizeByNodeId, flattenSubModels });
   if (!useStructureLayout) return built;
   const hasSeededLayout = Object.keys(model.graph?.structureNodes || {}).length > 0;
   return hasSeededLayout ? built : relayoutKinds(built, STRUCTURE_VIEW_KINDS);
@@ -579,6 +586,7 @@ function loadViewPrefs(modelId) {
       showCausalLinks: !!parsed.showCausalLinks,
       visibleTypes: Array.isArray(parsed.visibleTypes) ? new Set(parsed.visibleTypes) : null,
       structureView: !!parsed.structureView,
+      flattenSubModels: !!parsed.flattenSubModels,
     };
   } catch { return null; }
 }
@@ -588,14 +596,15 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const items = paletteItems(d);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const isTablet = useMediaQuery(`(max-width: ${t.breakpoints.tablet}px)`);
-  // Restored once at mount (each of loadViewPrefs' four call sites in this
-  // component -- here and the three useState initializers below -- only
+  // Restored once at mount (each of loadViewPrefs' five call sites in this
+  // component -- here and the four useState initializers below -- only
   // ever runs on the very first render, same as any lazy useState
   // initializer/empty-deps useMemo) so a model whose last-used view had
-  // Amounts+Flows/causal-links/wider visibleTypes renders that correctly
+  // Amounts+Flows/causal-links/wider visibleTypes/flattened sub-models
+  // renders that correctly
   // from the very first paint, not a flash of today's plain defaults that
   // then snaps over once a later effect catches up.
-  const initial = useMemo(() => buildGraphForRender(model, readOnly || !!loadViewPrefs(model.id)?.structureView), []); // eslint-disable-line
+  const initial = useMemo(() => buildGraphForRender(model, readOnly || !!loadViewPrefs(model.id)?.structureView, null, !!loadViewPrefs(model.id)?.flattenSubModels), []); // eslint-disable-line
   const [nodes, setNodes, onNodesChange] = useNodesState(initial.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
   const [selectedId,   setSelectedId]   = useState(null);
@@ -799,13 +808,15 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // otherwise the documented stock+flow-only default.
   const [visibleTypes, setVisibleTypes] = useState(() => loadViewPrefs(model.id)?.visibleTypes || new Set(['stock', 'flow']));
   // Ephemeral "Structure view" -- Design-mode-only toggle that shows just
-  // the Amounts+Flows backbone with an auto-tidied layout and causal links
-  // visible, the same rendering readOnly Flow/Replay's canvas always uses
-  // (see buildGraphForRender/relayoutKinds above), without ever leaving
-  // Design mode: Inspector editing, add/delete, VariableExplorer, running
-  // the sim, and undo/redo all stay fully live. Local UI state only --
-  // never written into model.graph.nodes, never touches onChange, never
-  // enters undo/redo -- same category as visibleTypes/activeSectorId.
+  // the Amounts+Flows backbone with an auto-tidied layout, the same
+  // rendering readOnly Flow/Replay's canvas always uses (see
+  // buildGraphForRender/relayoutKinds above), without ever leaving Design
+  // mode: Inspector editing, add/delete, VariableExplorer, running the sim,
+  // and undo/redo all stay fully live. Causal links are NOT forced on here
+  // (they follow showCausalLinks in every view) -- the checkbox works in
+  // place. Local UI state only -- never written into model.graph.nodes,
+  // never touches onChange, never enters undo/redo -- same category as
+  // visibleTypes/activeSectorId.
   // effectiveVisibleTypes/effectiveShowCausalLinks below layer this on top
   // of visibleTypes/showCausalLinks purely at render time, so turning it
   // off falls straight back to whatever those already were -- no snapshot/
@@ -816,21 +827,42 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // back to Design from another tab) lands back on whichever view was
   // last used here, not always defaulting back to Design.
   const [structureView, setStructureView] = useState(() => loadViewPrefs(model.id)?.structureView ?? false);
-  // Structure view forces both of these to a fixed value purely at render
-  // time (never mutating visibleTypes/showCausalLinks themselves), so
-  // turning it off falls straight back to whatever the user already had --
-  // an override rather than an AND, since ANDing against a narrower
-  // visibleTypes (e.g. a user who'd also hidden flows) would incorrectly
-  // show less than "Amounts + Flows" while Structure view is on. Declared
-  // here (not down by visibleNodeIds) so hiddenDepsByNodeId below — which
-  // needs to know what's actually rendered on canvas right now, not the
-  // raw preference — can use it too.
+  // "Flatten sub-models" — a render-time override (same category as
+  // structureView/visibleTypes/activeSectorId) that expands every sub-model
+  // and strips the colored containers: members render ungrouped on the bare
+  // canvas, and boundary-crossing links draw straight to the member nodes
+  // instead of rerouting to a container box (see collapsedContainerMap
+  // below, which is emptied in this mode). The model itself is untouched —
+  // each sub-model's graph.subModelLayout fold state is preserved and simply
+  // ignored while the toggle is on, so turning it off falls straight back to
+  // the colored boxes and whatever was folded. Toggled from the Sub-models
+  // panel (SectorFilterPanel) in Design mode; the preference persists per
+  // model.id in this browser's view prefs like the other toggles, and still
+  // applies in readOnly Run/Replay, where the panel is hidden.
+  const [flattenSubModels, setFlattenSubModels] = useState(() => loadViewPrefs(model.id)?.flattenSubModels ?? false);
+  // Structure view forces visibleTypes to the stock+flow backbone purely at
+  // render time (never mutating visibleTypes itself), so turning it off
+  // falls straight back to whatever the user already had -- an override
+  // rather than an AND, since ANDing against a narrower visibleTypes (e.g.
+  // a user who'd also hidden flows) would incorrectly show less than
+  // "Amounts + Flows" while Structure view is on. Declared here (not down
+  // by visibleNodeIds) so hiddenDepsByNodeId below — which needs to know
+  // what's actually rendered on canvas right now, not the raw preference —
+  // can use it too.
+  //
+  // Causal links, by contrast, are NOT overridden: they follow the user's
+  // actual showCausalLinks preference in every view (Design, Structure, and
+  // readOnly Flow/Replay alike), so the LoopsPanel checkbox always means
+  // exactly "links on/off" and never silently forces a setting. Toggling it
+  // in Structure view just hides/shows the overlay there -- it stays in
+  // Structure view.
   const effectiveVisibleTypes = structureView ? new Set(STRUCTURE_VIEW_KINDS) : visibleTypes;
-  const effectiveShowCausalLinks = structureView || showCausalLinks;
+  const effectiveShowCausalLinks = showCausalLinks;
 
-  // Persists the three view prefs above to this browser's localStorage,
+  // Persists the four view prefs above to this browser's localStorage,
   // keyed per model.id (see loadViewPrefs) -- every toggle (a kind-icon
-  // click, the causal-links checkbox, the Design/Amounts+Flows switcher)
+  // click, the causal-links checkbox, the Design/Amounts+Flows switcher,
+  // the Sub-models panel's flatten checkbox)
   // re-fires this, so the very next click after any of them already has
   // it saved; no explicit "remember this" action needed. A model with no
   // id yet (never saved) skips this silently, same as loadViewPrefs does
@@ -839,9 +871,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     const key = viewPrefsKey(model.id);
     if (!key) return;
     try {
-      localStorage.setItem(key, JSON.stringify({ showCausalLinks, visibleTypes: Array.from(visibleTypes), structureView }));
+      localStorage.setItem(key, JSON.stringify({ showCausalLinks, visibleTypes: Array.from(visibleTypes), structureView, flattenSubModels }));
     } catch { /* ignore */ }
-  }, [model.id, showCausalLinks, visibleTypes, structureView]);
+  }, [model.id, showCausalLinks, visibleTypes, structureView, flattenSubModels]);
 
   // Belt-and-suspenders re-sync if this same component instance ever ends
   // up rendering a DIFFERENT model.id without unmounting first (today's
@@ -857,6 +889,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     setShowCausalLinks(prefs?.showCausalLinks ?? false);
     setVisibleTypes(prefs?.visibleTypes || new Set(['stock', 'flow']));
     setStructureView(prefs?.structureView ?? false);
+    setFlattenSubModels(prefs?.flattenSubModels ?? false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model.id]);
 
@@ -907,13 +940,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // which passes no third argument) -- same "first paint" gap every
     // other measurement-aware call site already accepts.
     const measuredSizeByNodeId = new Map(nodes.filter(n => n.measured).map(n => [n.id, n.measured]));
-    const { nodes: n, edges: e } = buildGraphForRender(model, readOnly || structureView, measuredSizeByNodeId);
+    const { nodes: n, edges: e } = buildGraphForRender(model, readOnly || structureView, measuredSizeByNodeId, flattenSubModels);
     setNodes(n); setEdges(e);
     if (prevStructureViewRef.current !== structureView) {
       pendingStructureFitRef.current = true;
       prevStructureViewRef.current = structureView;
     }
-  }, [sk, historyRestoreToken, structureView]); // eslint-disable-line
+  }, [sk, historyRestoreToken, structureView, flattenSubModels]); // eslint-disable-line
 
   // Runs the queued fit-to-view once `nodes` actually reflects the new
   // layout (relayouted for Structure view on, or the restored manual
@@ -989,7 +1022,11 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // every variable currently hidden inside a collapsed container, folded
   // into the exact same instance-resolution machinery ghosts use directly
   // below (see buildInstancesByVariableId's containerIdByVariableId param).
-  const collapsedContainerMap = useMemo(() => buildCollapsedContainerMap(model), [model.subModels, model.graph?.subModelLayout, model.stocks, model.flows, model.auxiliaries, model.constants]);
+  // Flattened view empties this map — the containers (and their hidden
+  // members) don't exist in that render, so collapsed-aware ghost/collapse
+  // edge rerouting must be skipped too: links keep their real member-node
+  // endpoints (see ghostAwareEdges below).
+  const collapsedContainerMap = useMemo(() => (flattenSubModels ? new Map() : buildCollapsedContainerMap(model)), [flattenSubModels, model.subModels, model.graph?.subModelLayout, model.stocks, model.flows, model.auxiliaries, model.constants]);
   const anySubModelCollapsed = collapsedContainerMap.size > 0;
   const ghostInstancesByVariableId = useMemo(
     () => buildInstancesByVariableId(nodes, model, collapsedContainerMap),
@@ -1989,16 +2026,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               Inspector, which is hidden there. */}
           <LoopsPanel
             allLoops={allLoops} causalLinkCount={causalLinkCount}
-            // Unlike VariableExplorer's onToggleType (a flip of hidden Set
-            // membership, so it must see the raw, un-overridden value to
-            // stay truthful), this checkbox's onChange hands back the
-            // exact new boolean the user just clicked to -- so passing the
-            // *effective* value here is safe and, unlike the Set case,
-            // desirable: it keeps the checkbox and the loops list in sync
-            // with what Structure view is actually showing on canvas
-            // instead of looking unchecked/empty while edges render.
+            // showCausalLinks is the raw preference in every view -- causal
+            // links are never forced on (see effectiveShowCausalLinks above),
+            // so the checkbox truthfully reflects what's rendered and toggles
+            // it in place, Structure view included, without dragging the
+            // canvas back to Design view.
             showCausalLinks={effectiveShowCausalLinks}
-            onToggleShowCausalLinks={value => { setShowCausalLinks(value); if (structureView) setStructureView(false); }}
+            onToggleShowCausalLinks={setShowCausalLinks}
             onHoverLoop={readOnly ? null : setHoveredLoopId}
             onSelectLoop={readOnly ? null : (stableId => select(stableId, 'feedbackLoop'))}
             selectedLoopId={selectedType === 'feedbackLoop' ? selectedId : null}
@@ -2013,6 +2047,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             <SectorFilterPanel
               sectors={sectors} activeSectorId={activeSectorId} onSelectSector={setActiveSectorId}
               collapsed={sectorPanelCollapsed} onCollapsedChange={setSectorPanelCollapsed}
+              flattenSubModels={flattenSubModels} onToggleFlattenSubModels={setFlattenSubModels}
             />
           )}
           {/* Coverage + leverage audits share one "Analysis" pill (see

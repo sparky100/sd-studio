@@ -497,4 +497,31 @@ describe('buildGraphFromModel — sub-model containers (ADR-024)', () => {
     const { nodes } = buildGraphFromModel(modelWithSubModel());
     expect(nodes.find(n => n.id === 'subModel:sm1').data.memberCount).toBe(2);
   });
+
+  test('flattenSubModels removes every container node and keeps collapsed members visible', () => {
+    const model = modelWithSubModel({ graph: { nodes: { s1: { x: 100, y: 100 }, a1: { x: 300, y: 100 } }, subModelLayout: { sm1: { collapsed: true } } } });
+    const { nodes } = buildGraphFromModel(model, { flattenSubModels: true });
+    expect(nodes.find(n => n.id === 'subModel:sm1')).toBeUndefined();
+    // The collapsed flag is ignored in flattened view — neither member is hidden.
+    expect(nodes.find(n => n.id === 's1').hidden).toBeUndefined();
+    expect(nodes.find(n => n.id === 'a1').hidden).toBeUndefined();
+  });
+
+  test('flattenSubModels is a pure view override — the fold state in subModelLayout is untouched', () => {
+    const model = modelWithSubModel({ graph: { nodes: { s1: { x: 100, y: 100 }, a1: { x: 300, y: 100 } }, subModelLayout: { sm1: { collapsed: true } } } });
+    buildGraphFromModel(model, { flattenSubModels: true });
+    expect(model.graph.subModelLayout.sm1.collapsed).toBe(true);
+  });
+
+  test('flattenSubModels on an expanded model leaves the members flat too (no container, no hidden flags)', () => {
+    const { nodes } = buildGraphFromModel(modelWithSubModel(), { flattenSubModels: true });
+    expect(nodes.find(n => n.id === 'subModel:sm1')).toBeUndefined();
+    expect(nodes.find(n => n.id === 's1').hidden).toBeUndefined();
+    expect(nodes.find(n => n.id === 'a1').hidden).toBeUndefined();
+  });
+
+  test('omitting flattenSubModels produces byte-identical output to today', () => {
+    const model = modelWithSubModel({ graph: { nodes: { s1: { x: 100, y: 100 }, a1: { x: 300, y: 100 } }, subModelLayout: { sm1: { collapsed: true } } } });
+    expect(buildGraphFromModel(model, { flattenSubModels: false })).toEqual(buildGraphFromModel(model));
+  });
 });

@@ -124,3 +124,33 @@ describe('SubModelNode — readOnly (Run/Flow-replay) collapse exception', () =>
     expect(onChange).not.toHaveBeenCalled();
   });
 });
+
+describe('Flatten sub-models toggle (SectorFilterPanel)', () => {
+  test('checking Flatten sub-models expands a collapsed sub-model and removes the colored container', () => {
+    setMobile(false);
+    const collapsedModel = modelWithSubModel({ graph: { nodes: { s1: { x: 0, y: 0 }, a1: { x: 200, y: 0 } }, subModelLayout: { sm1: { collapsed: true } } } });
+    const { container } = render(<VisualDesigner model={collapsedModel} onChange={() => {}} />);
+    expect(screen.getByText(/2 variables/)).toBeTruthy(); // collapsed box is showing
+    expect(container.textContent).not.toMatch(/AMOUNT/);   // members hidden
+    fireEvent.click(screen.getByLabelText('Flatten sub-models'));
+    expect(screen.queryByText(/2 variables/)).toBeNull();  // container gone — members flat
+    expect(container.textContent).toMatch(/AMOUNT/);       // members now visible
+  });
+
+  test('unchecking Flatten sub-models restores the colored container and its fold state', () => {
+    setMobile(false);
+    const collapsedModel = modelWithSubModel({ graph: { nodes: { s1: { x: 0, y: 0 }, a1: { x: 200, y: 0 } }, subModelLayout: { sm1: { collapsed: true } } } });
+    const { container } = render(<VisualDesigner model={collapsedModel} onChange={() => {}} />);
+    fireEvent.click(screen.getByLabelText('Flatten sub-models'));
+    expect(screen.queryByText(/2 variables/)).toBeNull();
+    fireEvent.click(screen.getByLabelText('Flatten sub-models'));
+    expect(screen.getByText(/2 variables/)).toBeTruthy(); // still collapsed:true — the model was never touched
+    expect(container.textContent).not.toMatch(/AMOUNT/);
+  });
+
+  test('the flatten toggle is hidden in readOnly mode (panel is design-only)', () => {
+    setMobile(false);
+    render(<VisualDesigner model={modelWithSubModel()} onChange={() => {}} readOnly />);
+    expect(screen.queryByLabelText('Flatten sub-models')).toBeNull();
+  });
+});

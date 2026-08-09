@@ -160,7 +160,25 @@ describe('VariableExplorer readOnly value column', () => {
   test('prefers the live scrubValues number over the raw equation when both are available', () => {
     render(<VariableExplorer {...baseProps} readOnly onToggleType={null} scrubValues={{ a1: 4.2 }} />);
     fireEvent.click(screen.getByText('Calculations'));
-    expect(screen.getByTestId('variable-value').textContent).toBe('4'); // Math.round(4.2)
+    expect(screen.getByTestId('variable-value').textContent).toBe('4.2'); // 1 dp in 1-10 range
+  });
+
+  test('fractional live values below 1 are shown with 2 dp, not rounded to a hidden 0', () => {
+    render(<VariableExplorer {...baseProps} readOnly onToggleType={null} scrubValues={{ a1: 0.4 }} />);
+    fireEvent.click(screen.getByText('Calculations'));
+    expect(screen.getByTestId('variable-value').textContent).toBe('0.40');
+  });
+
+  test('negative fractional live values are shown too (not swallowed by falsy 0)', () => {
+    render(<VariableExplorer {...baseProps} readOnly onToggleType={null} scrubValues={{ a1: -0.25 }} />);
+    fireEvent.click(screen.getByText('Calculations'));
+    expect(screen.getByTestId('variable-value').textContent).toBe('-0.25');
+  });
+
+  test('a live value of exactly 0 renders as 0.00, never the placeholder dash', () => {
+    render(<VariableExplorer {...baseProps} readOnly onToggleType={null} scrubValues={{ a1: 0 }} />);
+    fireEvent.click(screen.getByText('Calculations'));
+    expect(screen.getByTestId('variable-value').textContent).toBe('0.00');
   });
 
   test('shows an em dash placeholder, not a blank cell, when there is no value at all', () => {

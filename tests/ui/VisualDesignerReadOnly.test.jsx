@@ -160,4 +160,21 @@ describe('Design view causal-links default', () => {
       unmount();
     }
   });
+
+  // The Run/Replay canvas shares the per-model view prefs with Design, so
+  // it should reflect the user's actual causal-link setting — never forced
+  // on just because the model was last viewed in Amounts+Flows (Structure)
+  // view in Design. Regression for the old `structureView || showCausalLinks`
+  // override, which made the checkbox read checked and clickable-but-useless
+  // whenever the structureView pref was true.
+  test('readOnly Flow/Replay follows the shared causal-links pref, not a forced-on Structure-view override', () => {
+    setMobile(false);
+    localStorage.setItem('sd.viewPrefs.structurePrefTest', JSON.stringify({ structureView: true, showCausalLinks: false, visibleTypes: ['stock', 'flow'] }));
+    const withId = { ...model, id: 'structurePrefTest' };
+    const { getByTitle, container } = render(<VisualDesigner model={withId} readOnly />);
+    fireEvent.click(getByTitle(/Causal links/i)); // expand the panel
+    expect(container.querySelector('input[type="checkbox"]').checked).toBe(false); // not forced on
+    expect(container.querySelectorAll('.react-flow__edge-causalLink').length).toBe(0);
+    localStorage.removeItem('sd.viewPrefs.structurePrefTest');
+  });
 });

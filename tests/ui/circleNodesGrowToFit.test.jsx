@@ -77,4 +77,31 @@ describe('Circle-shaped nodes grow to fit a long name instead of overflowing', (
       showAllKinds(container);
     }).not.toThrow();
   });
+
+  // Regression: the constant value line rendered `String(value)` with no
+  // width cap, so a value longer than ~9 digits spilled past the 76px
+  // circle's border (the long-name case was fixed by grow-to-fit; the value
+  // line had its own overflow). Long values now compact to exponential
+  // notation on the badge, with the full precision + units in a tooltip.
+  test('a long constant value compacts to exponential notation on the badge, full value stays in its tooltip', () => {
+    const bigModel = { ...model, constants: [{ id: 'c1', name: 'cap', units: 'people', value: 1234567890123 }] };
+    const { container } = render(<VisualDesigner model={bigModel} />);
+    showAllKinds(container);
+    const node = circleWrapper(container, 'c1');
+    expect(node).toBeTruthy();
+    expect(node.textContent).toContain('1.23e+12');
+    expect(node.textContent).not.toContain('1234567890123');
+    const valueLine = node.querySelector('div[title^="="]');
+    expect(valueLine).toBeTruthy();
+    expect(valueLine.title).toContain('1234567890123');
+    expect(valueLine.title).toContain('people');
+  });
+
+  test('a subscripted constant (value is a per-element object) omits the value badge entirely instead of rendering "[object Object]"', () => {
+    const subModel = { ...model, constants: [{ id: 'c1', name: 'cap', units: '', value: { North: 1, South: 2 } }] };
+    const { container } = render(<VisualDesigner model={subModel} />);
+    showAllKinds(container);
+    const node = circleWrapper(container, 'c1');
+    expect(node.textContent).not.toContain('[object Object]');
+  });
 });

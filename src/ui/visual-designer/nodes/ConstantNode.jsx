@@ -2,12 +2,14 @@ import { Handle, Position } from '@xyflow/react';
 import EditableLabel from './EditableLabel.jsx';
 import ReferenceModeBadge from './ReferenceModeBadge.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
+import { formatConstantBadgeValue } from '../../shared/charts/formatValue.js';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
 import { IconGhost } from '../../shared/Icon.jsx';
 
 export default function ConstantNode({ data, selected }) {
   const { C: d } = useTheme();
   const hs = { background: d.sdConstant.border };
+  const badgeValue = formatConstantBadgeValue(data.value);
 
   return (
     <div
@@ -28,7 +30,7 @@ export default function ConstantNode({ data, selected }) {
       opacity: data.isGhost ? 0.85 : 1,
       transition: 'border-color 0.15s, box-shadow 0.15s',
     }}
-    title={data.description || `= ${data.value ?? ''}`}
+    title={data.description || (typeof data.value === 'number' ? `= ${data.value}` : undefined)}
     >
       <ReferenceModeBadge referenceMode={data.referenceMode} evidenceById={data.evidenceById} onSelect={data.onSelectReferenceMode} />
       <div style={{ fontSize: '9px', fontWeight: 'bold', letterSpacing: '0.08em', color: d.sdConstant.text, textTransform: 'uppercase', marginBottom: '1px', opacity: 0.7 }}>{NODE_LABELS.constant.badge}</div>
@@ -53,7 +55,24 @@ export default function ConstantNode({ data, selected }) {
           display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', textOverflow: 'ellipsis',
         }}
       />
-      <div style={{ fontSize: '12px', fontWeight: 'bold', color: d.text, marginTop: '2px' }}>{String(data.value ?? '')}</div>
+      {/* Long values are compacted via formatConstantBadgeValue (raw as
+          typed while they fit, exponential past ~9 chars) and capped with a
+          single-line ellipsis as a hard safety net, so a big number can
+          never spill past the circle's border the way the old fixed-name
+          circle used to. The full precision plus units stay one hover away
+          in this line's own tooltip -- the canvas badge is at-a-glance
+          reading, the Inspector is where you edit the real value. Non-scalar
+          values (e.g. a subscripted constant's per-element object) omit the
+          line entirely rather than render "[object Object]". */}
+      {badgeValue !== null && (
+        <div
+          title={`= ${data.value}${data.units ? ` ${data.units}` : ''}`}
+          style={{
+            fontSize: '12px', fontWeight: 'bold', color: d.text, marginTop: '2px',
+            maxWidth: '100%', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+          }}
+        >{badgeValue}</div>
+      )}
       <Handle type="source" position={Position.Top} id="top" style={hs} />
       <Handle type="source" position={Position.Right} id="right" style={hs} />
     </div>

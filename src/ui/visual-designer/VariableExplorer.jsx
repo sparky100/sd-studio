@@ -3,6 +3,7 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import { IconTrendingUp, IconSearch, IconChevronsRight } from '../shared/Icon.jsx';
+import { formatDisplayNumber } from '../shared/charts/formatValue.js';
 
 const SECTIONS = [
   { kind: 'stock',         label: NODE_LABELS.stock.plural,         icon: '▭',  colorKey: 'sdStock' },
@@ -19,8 +20,14 @@ const SECTIONS = [
 const LIST_KEY = { stock: 'stocks', flow: 'flows', auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions' };
 
 function itemValue(item, kind, scrubValues) {
-  if (scrubValues && scrubValues[item.id] !== undefined) return Math.round(scrubValues[item.id]);
-  if (kind === 'constant') return String(item.value ?? '');
+  // A live replay value is a number scaled to the variable's own magnitude,
+  // so it must NOT be integer-rounded (Math.round turned every fractional
+  // value into 0, which the readOnly column then hid behind its "—"
+  // placeholder). formatDisplayNumber is the same magnitude-scaled formatter
+  // the metric cards/sliders use: 0 dp above 10, 1 dp 1-10, 2 dp below 1,
+  // commas for readability, "—" for non-finite.
+  if (scrubValues && scrubValues[item.id] !== undefined) return formatDisplayNumber(scrubValues[item.id]);
+  if (kind === 'constant') return typeof item.value === 'number' && Number.isFinite(item.value) ? String(item.value) : '';
   if (kind === 'stock') return item.initialEquation || '';
   if (kind === 'flow' || kind === 'auxiliary') return item.equation || '';
   if (kind === 'tableFunction') return item.interpolation || '';
@@ -262,7 +269,7 @@ export default function VariableExplorer({
                         title={val || undefined}
                         style={{
                           flexShrink: 0, maxWidth: '90px', fontSize: t.fontSize.xs, fontFamily: t.fontMono,
-                          color: val ? d.text : d.textMuted, overflow: 'hidden', textOverflow: 'ellipsis',
+                          color: val && val !== '—' ? d.text : d.textMuted, overflow: 'hidden', textOverflow: 'ellipsis',
                           whiteSpace: 'nowrap', textAlign: 'right',
                         }}
                       >{val || '—'}</span>

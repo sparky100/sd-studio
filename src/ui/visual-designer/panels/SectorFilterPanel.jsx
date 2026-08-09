@@ -11,7 +11,7 @@ import { IconTag } from '../../shared/Icon.jsx';
 //
 // `collapsed`/`onCollapsedChange` mirror LoopsPanel's toggle-button pattern —
 // defaults collapsed on phones (set by the caller).
-export default function SectorFilterPanel({ sectors, activeSectorId, onSelectSector, collapsed, onCollapsedChange }) {
+export default function SectorFilterPanel({ sectors, activeSectorId, onSelectSector, collapsed, onCollapsedChange, flattenSubModels = false, onToggleFlattenSubModels = null }) {
   const { C: d } = useTheme();
 
   if (sectors.length === 0) return null;
@@ -68,6 +68,17 @@ export default function SectorFilterPanel({ sectors, activeSectorId, onSelectSec
           onClick={() => onSelectSector(null)}
           style={{ marginTop: '4px', width: '100%', padding: '3px 6px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.xs, cursor: 'pointer' }}
         >Clear filter</button>
+      )}
+      {onToggleFlattenSubModels && (
+        <div style={{ borderTop: `1px solid ${d.border}`, marginTop: t.space.xs, paddingTop: t.space.xs }}>
+          <label
+            title="Expand every sub-model and hide its colored container — members render flat on the canvas. Turning this off restores the colored boxes and each sub-model's own fold state."
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}
+          >
+            <input type="checkbox" checked={flattenSubModels} onChange={e => onToggleFlattenSubModels(e.target.checked)} />
+            <span style={{ fontSize: t.fontSize.xs, color: d.text }}>Flatten sub-models</span>
+          </label>
+        </div>
       )}
     </div>
   );
