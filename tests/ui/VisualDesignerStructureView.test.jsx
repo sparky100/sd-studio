@@ -187,4 +187,31 @@ describe('Design canvas Amounts + Flows view switcher', () => {
   // resolveReconnect/resolveNodesDelete's own unit tests already lean on.
   // Deletion's graph.structureNodes cascade-cleanup is covered the same
   // way, as a resolveNodesDelete unit test in VisualDesigner.test.js.
+
+  // Regression: the full two-segment "Design" / "Amounts + Flows" control
+  // is ~220px wide, anchored top-right — on a mobile-width viewport the
+  // Variable Explorer panel's own width (min(220px, 78vw), capped at 220px
+  // on anything past a ~280px-wide screen) already reaches to x=232 from
+  // the left, leaving nowhere near enough room on a typical ~390-430px
+  // phone. The switcher ended up rendered right on top of the explorer's
+  // own close button, making it untappable. On mobile this collapses to a
+  // single compact button instead (see ViewSwitcher's own comment).
+  test('collapses to a single compact button on mobile, so it no longer overlaps the Variable Explorer panel', () => {
+    setMobile(true);
+    const { getByTitle, queryByRole } = render(<VisualDesigner model={seededModel} />);
+    // The full two-segment control (and its group role) must not be
+    // rendered at all on mobile — only ever the single compact button.
+    expect(queryByRole('group', { name: /canvas view/i })).toBeNull();
+    // Variable Explorer starts collapsed on mobile — expand it (the actual
+    // state the user's report was in) and confirm its own close affordance
+    // is still reachable, the control the switcher used to sit on top of.
+    fireEvent.click(getByTitle('Expand Variable Explorer'));
+    expect(getByTitle('Collapse')).toBeTruthy();
+
+    const toggle = getByTitle(/Design view is active/i);
+    expect(toggle.textContent).toBe('Design');
+    fireEvent.click(toggle);
+    const toggledOn = getByTitle(/Amounts \+ Flows view is active/i);
+    expect(toggledOn.textContent).toBe('A+F');
+  });
 });
