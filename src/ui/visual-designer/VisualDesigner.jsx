@@ -1645,6 +1645,23 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       : e);
 
   const causalLinkCount = edges.filter(e => e.type === 'causalLink').length;
+  // Flat list of every individual causal link (not loops -- a discovered
+  // cycle among links), for LoopsPanel's own "Links" list: tapping a
+  // specific link's curve on a crowded canvas (many overlapping/crossing
+  // causal links, common once a model has more than a handful of cross-
+  // referencing equations) is unreliable on a phone even with the edge's
+  // own widened hit-target (CausalLinkEdge.jsx) -- a scrollable list with a
+  // direct delete button sidesteps needing to hit the right curve at all.
+  // Derived straight from model.causalLinks (not the rendered/filtered
+  // edges above), so every link is manageable here regardless of the
+  // current view's visibility filters.
+  const causalLinksList = useMemo(() => {
+    const backedIds = new Set((model.backingLinks || []).filter(bl => bl.targetType === 'causal_link').map(bl => bl.targetId));
+    return (model.causalLinks || []).map(l => ({
+      id: l.id, polarity: l.polarity || '+', unbacked: !backedIds.has(l.id),
+      fromName: nameOf(l.fromId), toName: nameOf(l.toId),
+    }));
+  }, [model.causalLinks, model.backingLinks, nameOf]);
   const styledNodes = nodes
     .filter(n => focusNodeId || visibleNodeIds.has(n.id))
     .map(n => {
@@ -1890,6 +1907,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             archetypeHints={archetypeHints}
             onHoverPattern={readOnly ? null : setHoveredPatternLoopIds}
             nameOf={nameOf}
+            causalLinks={causalLinksList}
+            onDeleteLink={readOnly ? null : deleteCausalLink}
           />
           {!readOnly && (
             <SectorFilterPanel

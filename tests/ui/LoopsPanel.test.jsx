@@ -68,4 +68,49 @@ describe('LoopsPanel', () => {
     expect(screen.getByText(/known system archetypes/)).toBeTruthy();
     expect(screen.getByText('Limits to Growth')).toBeTruthy();
   });
+
+  describe('individual causal links list', () => {
+    const causalLinks = [
+      { id: 'cl1', polarity: '+', unbacked: false, fromName: 'births', toName: 'Population' },
+      { id: 'cl2', polarity: '-', unbacked: true, fromName: 'deaths', toName: 'Population' },
+    ];
+
+    test('lists every individual link, not just loops', () => {
+      render(<LoopsPanel {...baseProps} nameOf={nameOf} causalLinks={causalLinks} onDeleteLink={vi.fn()} />);
+      expect(screen.getByText('Links')).toBeTruthy();
+      expect(screen.getByText('births → Population')).toBeTruthy();
+      expect(screen.getByText('deaths → Population')).toBeTruthy();
+    });
+
+    test('an unbacked link shows the same "no evidence" tooltip the canvas edge uses', () => {
+      render(<LoopsPanel {...baseProps} causalLinks={causalLinks} onDeleteLink={vi.fn()} />);
+      const row = screen.getByText('deaths → Population').closest('div');
+      expect(row.title).toBe('No evidence or assumption backs this link yet');
+    });
+
+    test('clicking a link\'s delete button calls onDeleteLink with that link\'s id, not the others', () => {
+      const onDeleteLink = vi.fn();
+      render(<LoopsPanel {...baseProps} causalLinks={causalLinks} onDeleteLink={onDeleteLink} />);
+      fireEvent.click(screen.getByTitle('Delete link: deaths → Population'));
+      expect(onDeleteLink).toHaveBeenCalledTimes(1);
+      expect(onDeleteLink).toHaveBeenCalledWith('cl2');
+    });
+
+    test('delete buttons are absent when onDeleteLink is not provided (read-only)', () => {
+      render(<LoopsPanel {...baseProps} causalLinks={causalLinks} />);
+      expect(screen.getByText('births → Population')).toBeTruthy(); // list still shows
+      expect(screen.queryByTitle(/Delete link/)).toBeNull();
+    });
+
+    test('the Links list is absent entirely when there are no causal links', () => {
+      render(<LoopsPanel {...baseProps} causalLinks={[]} onDeleteLink={vi.fn()} />);
+      expect(screen.queryByText('Links')).toBeNull();
+    });
+
+    test('the Links list is hidden while showCausalLinks is off, same as Loops', () => {
+      render(<LoopsPanel {...baseProps} showCausalLinks={false} causalLinks={causalLinks} onDeleteLink={vi.fn()} />);
+      expect(screen.queryByText('Links')).toBeNull();
+      expect(screen.queryByText('births → Population')).toBeNull();
+    });
+  });
 });

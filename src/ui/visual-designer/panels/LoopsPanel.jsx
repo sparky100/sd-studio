@@ -22,7 +22,7 @@ import { IconLink } from '../../shared/Icon.jsx';
 // system-archetype candidates — hedged questions to check, never a
 // diagnosis. Collapsed by default (own local state, not lifted) since it's
 // secondary to the loop list itself.
-export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks, onToggleShowCausalLinks, onHoverLoop, onSelectLoop, selectedLoopId, collapsed, onCollapsedChange, archetypeHints = [], onHoverPattern, nameOf }) {
+export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks, onToggleShowCausalLinks, onHoverLoop, onSelectLoop, selectedLoopId, collapsed, onCollapsedChange, archetypeHints = [], onHoverPattern, nameOf, causalLinks = [], onDeleteLink }) {
   const { C: d } = useTheme();
   const [patternsOpen, setPatternsOpen] = useState(false);
 
@@ -66,8 +66,57 @@ export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks,
       </div>
       {showCausalLinks && causalLinkCount > 0 && (
         <div style={{ fontSize: '10px', color: d.textMuted, lineHeight: 1.4, marginBottom: t.space.xs }}>
-          Tap a link's <span style={{ color: d.success, fontWeight: t.fontWeight.bold }}>+</span>/<span style={{ color: d.danger, fontWeight: t.fontWeight.bold }}>−</span> badge to say whether it increases or decreases the target.
+          Tap a link's <span style={{ color: d.success, fontWeight: t.fontWeight.bold }}>+</span>/<span style={{ color: d.danger, fontWeight: t.fontWeight.bold }}>−</span> badge to say whether it increases or decreases the target
+          {onDeleteLink && ', or delete it below'}.
         </div>
+      )}
+      {/* Every individual causal link, flat (not the discovered loops
+          below) — the direct way to find and delete a specific link
+          without needing to tap its exact curve on canvas, which gets
+          unreliable once more than a few links cross/overlap (especially
+          on a phone). Always rendered whenever there's anything to show,
+          same as Loops below -- no separate collapse step, since finding
+          one to delete is the whole point of it being here. */}
+      {showCausalLinks && causalLinks.length > 0 && (
+        <>
+          <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, margin: `${t.space.xs} 0`, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Links</div>
+          <div style={{ maxHeight: '30vh', overflowY: 'auto', marginBottom: t.space.xs }}>
+            {causalLinks.map(link => (
+              <div
+                key={link.id}
+                title={link.unbacked ? 'No evidence or assumption backs this link yet' : undefined}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: '6px',
+                  padding: '3px 4px 3px 8px', borderRadius: t.radius.sm, marginBottom: '2px',
+                  border: `1px solid ${d.border}`,
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: '11px', fontWeight: 'bold', flexShrink: 0,
+                    color: link.polarity === '+' ? d.success : d.danger,
+                  }}
+                >{link.polarity === '+' ? '+' : '−'}</span>
+                <span style={{ flex: 1, minWidth: 0, fontSize: t.fontSize.xs, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {link.fromName} → {link.toName}
+                </span>
+                {onDeleteLink && (
+                  <button
+                    onClick={() => onDeleteLink(link.id)}
+                    title={`Delete link: ${link.fromName} → ${link.toName}`}
+                    aria-label={`Delete causal link from ${link.fromName} to ${link.toName}`}
+                    style={{
+                      flexShrink: 0, minWidth: '28px', minHeight: '28px', padding: 0,
+                      display: 'flex', alignItems: 'center', justifyContent: 'center',
+                      background: 'none', border: 'none', borderRadius: t.radius.sm,
+                      color: d.textMuted, fontSize: '13px', cursor: 'pointer', lineHeight: 1,
+                    }}
+                  >✕</button>
+                )}
+              </div>
+            ))}
+          </div>
+        </>
       )}
       {showCausalLinks && allLoops.length > 0 && (
         <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, margin: `${t.space.xs} 0`, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Loops</div>
