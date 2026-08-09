@@ -556,12 +556,46 @@ function ViewSwitcher({ active, onSelectDesign, onSelectAmountsFlows, isMobile }
   );
 }
 
+// Per-model "how I like to look at this" view preferences -- the causal-
+// link overlay on/off, which kinds are shown on canvas, and (Design mode
+// only; benign to restore in readOnly too, which already forces this on
+// regardless) the Design vs Amounts+Flows view. Local to this browser/
+// device only, in localStorage next to explorerWidth/inspectorWidth above
+// -- deliberately NOT part of the model itself: toggling "let me peek at
+// Calculations for a second" shouldn't mark the model dirty, need a Save
+// click, enter undo/redo, or change what a collaborator sees by default.
+// Keyed per model.id (unlike explorerWidth/inspectorWidth's single global
+// key) so different models remember different preferences. A model with
+// no id yet (never saved) can't be meaningfully keyed -- reads/writes are
+// both no-ops in that case, falling back to today's plain defaults.
+function viewPrefsKey(modelId) { return modelId ? `sd.viewPrefs.${modelId}` : null; }
+function loadViewPrefs(modelId) {
+  const key = viewPrefsKey(modelId);
+  if (!key) return null;
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key));
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      showCausalLinks: !!parsed.showCausalLinks,
+      visibleTypes: Array.isArray(parsed.visibleTypes) ? new Set(parsed.visibleTypes) : null,
+      structureView: !!parsed.structureView,
+    };
+  } catch { return null; }
+}
+
 export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const isTablet = useMediaQuery(`(max-width: ${t.breakpoints.tablet}px)`);
-  const initial = useMemo(() => buildGraphForRender(model, readOnly), []); // eslint-disable-line -- structureView is always false at mount
+  // Restored once at mount (each of loadViewPrefs' four call sites in this
+  // component -- here and the three useState initializers below -- only
+  // ever runs on the very first render, same as any lazy useState
+  // initializer/empty-deps useMemo) so a model whose last-used view had
+  // Amounts+Flows/causal-links/wider visibleTypes renders that correctly
+  // from the very first paint, not a flash of today's plain defaults that
+  // then snaps over once a later effect catches up.
+  const initial = useMemo(() => buildGraphForRender(model, readOnly || !!loadViewPrefs(model.id)?.structureView), []); // eslint-disable-line
   const [nodes, setNodes, onNodesChange] = useNodesState(initial.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
   const [selectedId,   setSelectedId]   = useState(null);
@@ -749,8 +783,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // matching the SD-tool convention this is based on (Vensim/Stella/Insight
   // Maker: causal/polarity overlays are opt-in, never the default view).
   // LoopsPanel (the 🔗 toggle for this) renders in both modes, so there's
-  // always a way to widen back out.
-  const [showCausalLinks, setShowCausalLinks] = useState(false);
+  // always a way to widen back out. Restored from this model's saved view
+  // prefs if there are any (see loadViewPrefs above) -- otherwise the
+  // documented off-by-default.
+  const [showCausalLinks, setShowCausalLinks] = useState(() => loadViewPrefs(model.id)?.showCausalLinks ?? false);
   const [focusNodeId, setFocusNodeId] = useState(null);
   // Both Design and Flow/Replay default to just the stock-flow backbone --
   // on a model with dozens of auxiliaries/constants/table functions,
@@ -759,7 +795,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // (readOnly mode included, see below), which already shows each one's
   // live value via scrubValues -- no need to also draw them as canvas nodes
   // for that. VariableExplorer's per-icon toggle widens this back out.
-  const [visibleTypes, setVisibleTypes] = useState(() => new Set(['stock', 'flow']));
+  // Restored from this model's saved view prefs if there are any --
+  // otherwise the documented stock+flow-only default.
+  const [visibleTypes, setVisibleTypes] = useState(() => loadViewPrefs(model.id)?.visibleTypes || new Set(['stock', 'flow']));
   // Ephemeral "Structure view" -- Design-mode-only toggle that shows just
   // the Amounts+Flows backbone with an auto-tidied layout and causal links
   // visible, the same rendering readOnly Flow/Replay's canvas always uses
@@ -771,8 +809,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // effectiveVisibleTypes/effectiveShowCausalLinks below layer this on top
   // of visibleTypes/showCausalLinks purely at render time, so turning it
   // off falls straight back to whatever those already were -- no snapshot/
-  // restore bookkeeping needed.
-  const [structureView, setStructureView] = useState(false);
+  // restore bookkeeping needed. "Local UI state" means never part of the
+  // MODEL (model.graph.nodes/onChange/undo-redo) -- it's still restored
+  // from this browser's saved view prefs for this model.id, same as
+  // showCausalLinks/visibleTypes above, so reopening a model (or coming
+  // back to Design from another tab) lands back on whichever view was
+  // last used here, not always defaulting back to Design.
+  const [structureView, setStructureView] = useState(() => loadViewPrefs(model.id)?.structureView ?? false);
   // Structure view forces both of these to a fixed value purely at render
   // time (never mutating visibleTypes/showCausalLinks themselves), so
   // turning it off falls straight back to whatever the user already had --
@@ -784,6 +827,38 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // raw preference — can use it too.
   const effectiveVisibleTypes = structureView ? new Set(STRUCTURE_VIEW_KINDS) : visibleTypes;
   const effectiveShowCausalLinks = structureView || showCausalLinks;
+
+  // Persists the three view prefs above to this browser's localStorage,
+  // keyed per model.id (see loadViewPrefs) -- every toggle (a kind-icon
+  // click, the causal-links checkbox, the Design/Amounts+Flows switcher)
+  // re-fires this, so the very next click after any of them already has
+  // it saved; no explicit "remember this" action needed. A model with no
+  // id yet (never saved) skips this silently, same as loadViewPrefs does
+  // on read.
+  useEffect(() => {
+    const key = viewPrefsKey(model.id);
+    if (!key) return;
+    try {
+      localStorage.setItem(key, JSON.stringify({ showCausalLinks, visibleTypes: Array.from(visibleTypes), structureView }));
+    } catch { /* ignore */ }
+  }, [model.id, showCausalLinks, visibleTypes, structureView]);
+
+  // Belt-and-suspenders re-sync if this same component instance ever ends
+  // up rendering a DIFFERENT model.id without unmounting first (today's
+  // two call sites -- ModelDetail.jsx's Design tab and
+  // ResultsFlowReplay.jsx's Run/Results tabs -- each mount their own
+  // VisualDesigner fresh per model, so the lazy useState initializers
+  // above already cover the normal case; this only matters if that ever
+  // changes). Reapplies whatever's saved for the new model.id, or falls
+  // back to the plain defaults if nothing's saved for it yet -- never
+  // leaves a previous model's view prefs bleeding into a new one.
+  useEffect(() => {
+    const prefs = loadViewPrefs(model.id);
+    setShowCausalLinks(prefs?.showCausalLinks ?? false);
+    setVisibleTypes(prefs?.visibleTypes || new Set(['stock', 'flow']));
+    setStructureView(prefs?.structureView ?? false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [model.id]);
 
   function deselect() { setSelectedId(null); setSelectedType(null); }
 
