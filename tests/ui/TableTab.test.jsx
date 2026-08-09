@@ -110,6 +110,44 @@ describe('TableTab', () => {
     expect(cells).toHaveLength(5); // Name, Formula/Initial, Inflows/Outflows, Influences, Dependents
   });
 
+  // Regression guard for the "Adequ…"/"Fractio…"/"Ratio o…" truncation
+  // bug: data cells used to combine whiteSpace:'nowrap' with an ellipsis,
+  // hiding the rest of a long name (or a long comma-joined Influences/
+  // Dependents list) behind a single-line cutoff. The table's own
+  // table-layout:fixed + explicit per-column <col> widths make wrapping
+  // safe -- a long cell just grows its row taller, it can't bleed into a
+  // neighbouring cell.
+  test('a long variable name wraps across multiple lines instead of truncating with an ellipsis', () => {
+    const longName = 'Adequacy of the Ecosystem to Support Continued Growth';
+    const model = { ...baseModel(), auxiliaries: [{ id: 'a2', name: longName, units: '', equation: '0.1' }] };
+    render(<TableTab model={model} onChange={() => {}} />);
+    const nameCell = within(rowFor(longName)).getAllByRole('cell')[0];
+    expect(nameCell.textContent).toContain(longName); // full name present, not "Adequ…"
+    expect(nameCell.style.whiteSpace).not.toBe('nowrap');
+  });
+
+  test('a long comma-joined Influences list wraps instead of truncating', () => {
+    // Equations reference other variables by NAME, not id.
+    const model = {
+      ...baseModel(),
+      auxiliaries: [
+        { id: 'a2', name: 'demand_signal', units: '', equation: 'upstream_supplier_lead_time_adjustment + downstream_retailer_backlog_pressure + seasonal_demand_multiplier_factor' },
+        { id: 'a3', name: 'upstream_supplier_lead_time_adjustment', units: '', equation: '0.1' },
+        { id: 'a4', name: 'downstream_retailer_backlog_pressure', units: '', equation: '0.2' },
+        { id: 'a5', name: 'seasonal_demand_multiplier_factor', units: '', equation: '0.3' },
+      ],
+    };
+    render(<TableTab model={model} onChange={() => {}} />);
+    // The Dependents (Inputs) column is the last cell -- a2 depends on
+    // a3/a4/a5, whose full names should all be present, comma-joined.
+    const cells = within(rowFor('demand_signal')).getAllByRole('cell');
+    const dependentsCell = cells[cells.length - 1];
+    expect(dependentsCell.textContent).toContain('upstream_supplier_lead_time_adjustment');
+    expect(dependentsCell.textContent).toContain('downstream_retailer_backlog_pressure');
+    expect(dependentsCell.textContent).toContain('seasonal_demand_multiplier_factor');
+    expect(dependentsCell.style.whiteSpace).not.toBe('nowrap');
+  });
+
   test('column order puts Formula/Initial directly after the frozen Name column', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     const headers = screen.getAllByRole('columnheader').map(th => th.textContent.replace(/[▲▼]/g, '').trim());
@@ -134,8 +172,8 @@ describe('TableTab', () => {
     firePointer(handle, 'pointermove', { clientX: 150 });
     firePointer(handle, 'pointerup', { clientX: 150 });
     const nameCol = screen.getByRole('table').querySelector('colgroup col');
-    expect(parseInt(nameCol.style.width, 10)).toBe(250);
-    expect(parseInt(nameHeader.style.width, 10)).toBe(250);
+    expect(parseInt(nameCol.style.width, 10)).toBe(310); // default 260 + 50px drag
+    expect(parseInt(nameHeader.style.width, 10)).toBe(310);
   });
 
   test('resize drag is clamped to the min/max column width', () => {

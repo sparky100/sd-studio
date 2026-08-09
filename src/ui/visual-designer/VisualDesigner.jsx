@@ -94,7 +94,17 @@ function autoPosition(kind, index) {
 // explicit about: dragging the container itself does not carry its members
 // along — only individual member drags are supported in v1; the container
 // simply re-fits around wherever they end up.
-function buildSubModelContainers(model, gn) {
+// measuredSizeByNodeId (optional Map<id, {width,height}>): live React Flow
+// measured sizes, when available, override the fixed NODE_SHAPES fallback
+// per member below -- a member grown taller than its kind's default (a
+// long wrapped name) is otherwise invisible to this bounding-box math,
+// which would then clip a container around a member that's actually
+// poking out past it. Falls back to exactly today's behavior (NODE_SHAPES/
+// DEFAULT_SHAPE) when a member has no entry yet -- same "first paint, not
+// yet measured" gap every other measurement-aware call site in this file
+// already accepts (PipeFlowEdge.jsx, CausalLinkEdge.jsx, SelectionToolbar.jsx,
+// alignmentGuides.js, ghosts.js).
+function buildSubModelContainers(model, gn, measuredSizeByNodeId = null) {
   const membersBySubModel = new Map(); // subModelId -> [{id, kind}]
   for (const [listKey, kind] of Object.entries(SUBMODEL_MEMBER_KINDS)) {
     for (const v of (model[listKey] || [])) {
@@ -112,9 +122,10 @@ function buildSubModelContainers(model, gn) {
     let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
     for (const m of members) {
       const pos = gn[m.id] || autoPosition(m.kind, 0);
+      const measured = measuredSizeByNodeId?.get(m.id);
       const shape = NODE_SHAPES[m.kind] || DEFAULT_SHAPE;
-      const w = shape.shape === 'circle' ? shape.diameter : shape.width;
-      const h = shape.shape === 'circle' ? shape.diameter : shape.height;
+      const w = measured?.width  ?? (shape.shape === 'circle' ? shape.diameter : shape.width);
+      const h = measured?.height ?? (shape.shape === 'circle' ? shape.diameter : shape.height);
       left = Math.min(left, pos.x); top = Math.min(top, pos.y);
       right = Math.max(right, pos.x + w); bottom = Math.max(bottom, pos.y + h);
     }
@@ -134,7 +145,7 @@ function buildSubModelContainers(model, gn) {
   return containerNodes;
 }
 
-export function buildGraphFromModel(model, { useStructureNodes = false } = {}) {
+export function buildGraphFromModel(model, { useStructureNodes = false, measuredSizeByNodeId = null } = {}) {
   const gn = model.graph?.nodes || {};
   // Amounts+Flows view's own persisted layout (see ADR/plan for
   // graph.structureNodes) -- only stocks/flows ever read from this; every
@@ -156,7 +167,7 @@ export function buildGraphFromModel(model, { useStructureNodes = false } = {}) {
   // React Flow draws later array entries on top, and this is the only
   // z-ordering mechanism needed since containers aren't parented to
   // anything (see buildSubModelContainers above).
-  nodes.push(...buildSubModelContainers(model, gn));
+  nodes.push(...buildSubModelContainers(model, gn, measuredSizeByNodeId));
 
   (model.stocks || []).forEach((s, i) => nodes.push({ id: s.id, type: 'stock', position: sn[s.id] || autoPosition('stock', i), data: { ...s }, ...hiddenIfCollapsed(s.subModelId) }));
 
@@ -238,8 +249,8 @@ export function buildGraphFromModel(model, { useStructureNodes = false } = {}) {
 // it (Design mode only — read-only has no onChange to persist through, so
 // it keeps recomputing this fallback on every render for a model that's
 // simply never been visited in Design's Amounts+Flows view).
-function buildGraphForRender(model, useStructureLayout) {
-  const built = buildGraphFromModel(model, { useStructureNodes: useStructureLayout });
+function buildGraphForRender(model, useStructureLayout, measuredSizeByNodeId) {
+  const built = buildGraphFromModel(model, { useStructureNodes: useStructureLayout, measuredSizeByNodeId });
   if (!useStructureLayout) return built;
   const hasSeededLayout = Object.keys(model.graph?.structureNodes || {}).length > 0;
   return hasSeededLayout ? built : relayoutKinds(built, STRUCTURE_VIEW_KINDS);
@@ -813,7 +824,15 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const prevStructureViewRef = useRef(structureView);
   const pendingStructureFitRef = useRef(false);
   useEffect(() => {
-    const { nodes: n, edges: e } = buildGraphForRender(model, readOnly || structureView);
+    // Live-measured sizes from the previous render's nodes -- lets
+    // buildSubModelContainers (via buildGraphFromModel) fully enclose a
+    // member that's grown taller than its kind's default to fit a long
+    // wrapped name, instead of clipping it to the fixed NODE_SHAPES box.
+    // Nothing to source from at mount (see the initial useMemo below,
+    // which passes no third argument) -- same "first paint" gap every
+    // other measurement-aware call site already accepts.
+    const measuredSizeByNodeId = new Map(nodes.filter(n => n.measured).map(n => [n.id, n.measured]));
+    const { nodes: n, edges: e } = buildGraphForRender(model, readOnly || structureView, measuredSizeByNodeId);
     setNodes(n); setEdges(e);
     if (prevStructureViewRef.current !== structureView) {
       pendingStructureFitRef.current = true;
@@ -1615,7 +1634,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // the base, non-ghost-aware list, so causal links always carry real
     // variable ids (fromId/toId), never a ghost id.
     const positions = computeAutoLayout(
-      nodes.filter(n => !isGhostNodeId(n.id) && (!onlyKinds || onlyKinds.includes(n.type))).map(n => ({ id: n.id, kind: n.type })),
+      nodes.filter(n => !isGhostNodeId(n.id) && (!onlyKinds || onlyKinds.includes(n.type)))
+        // size: a node already rendered taller than its kind's default (a
+        // long wrapped name) carries that real size through to dagre, so
+        // it's spaced from its neighbors using its actual footprint
+        // instead of the old fixed default -- see autoLayout.js's nodeDim.
+        .map(n => ({ id: n.id, kind: n.type, size: n.measured ? { width: n.measured.width, height: n.measured.height } : undefined })),
       edges.map(e => ({ source: e.source, target: e.target, weight: e.type === 'causalLink' ? 1 : 3 })),
     );
     onChange({ ...model, graph: { ...(model.graph || {}), [mapKey]: { ...(model.graph?.[mapKey] || {}), ...positions } } });

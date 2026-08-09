@@ -55,6 +55,26 @@ describe('getCircleBorderPoint', () => {
     expect(p).toEqual({ x: 200, y: 200 });
     expect(Number.isNaN(p.x)).toBe(false);
   });
+
+  // A circle-shaped node that's grown taller than wide (a long variable
+  // name wrapped onto more lines) is really an ellipse -- these attach
+  // along each of its own two axes, not a stale uniform radius.
+  test('a non-square ellipse (grown oval) attaches along its own taller/narrower axis', () => {
+    const ellipse = { cx: 200, cy: 200, radiusX: 42, radiusY: 80 }; // 84-wide, 160-tall oval
+    const down = getCircleBorderPoint(ellipse, { x: 200, y: 1000 }); // straight down (tall axis)
+    expect(down.x).toBeCloseTo(200, 9);
+    expect(down.y).toBeCloseTo(200 + 80, 9); // the real, taller boundary
+    const right = getCircleBorderPoint(ellipse, { x: 1000, y: 200 }); // straight right (narrow axis)
+    expect(right.x).toBeCloseTo(200 + 42, 9);
+    expect(right.y).toBeCloseTo(200, 9);
+  });
+
+  test('reduces to exactly the legacy circle formula when radiusX === radiusY', () => {
+    const target = { x: 500, y: 350 };
+    const viaRadiusXY = getCircleBorderPoint({ cx: 0, cy: 0, radiusX: 32, radiusY: 32 }, target);
+    const viaLegacyRadius = getCircleBorderPoint({ cx: 0, cy: 0, radius: 32 }, target);
+    expect(viaRadiusXY).toEqual(viaLegacyRadius);
+  });
 });
 
 describe('getNodeBorderPoint', () => {
@@ -68,6 +88,13 @@ describe('getNodeBorderPoint', () => {
     const p = getNodeBorderPoint(node, { x: 1000, y: 0 });
     expect(p.x).toBeCloseTo(32, 9);
     expect(p.y).toBeCloseTo(0, 9);
+  });
+
+  test('a grown (non-square) circle-shape node attaches along its own taller boundary, not a stale square radius', () => {
+    const node = { cx: 0, cy: 0, width: 84, height: 160, shape: 'circle' };
+    const p = getNodeBorderPoint(node, { x: 0, y: 1000 }); // straight down, toward the tall axis
+    expect(p.y).toBeCloseTo(80, 9); // half of 160, not half of 84
+    expect(p.x).toBeCloseTo(0, 9);
   });
 });
 

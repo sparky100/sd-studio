@@ -13,7 +13,9 @@ export default function TableFunctionNode({ data, selected }) {
       className={data.pulse ? 'sd-node-pulse' : undefined}
       style={{
         position: 'relative',
-        width: '76px', height: '76px', borderRadius: '50%',
+        // minHeight, not a fixed height -- see FlowNode.jsx's matching
+        // comment.
+        width: '76px', minHeight: '76px', borderRadius: '50%',
         border: `2px ${data.isGhost ? 'dashed' : 'solid'} ${selected ? d.sdTable.border : d.sdTable.border + '60'}`,
         background: d.sdTable.fill,
         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
@@ -39,7 +41,18 @@ export default function TableFunctionNode({ data, selected }) {
       <div style={{ display: 'flex', color: d.sdTable.text }}><IconTrendingUp size={14} /></div>
       <EditableLabel
         value={data.name || 'Table'} placeholder="Table" onCommit={data.onRename} startEditing={data.startEditing} onEditingStarted={data.onEditingStarted}
-        style={{ fontSize: '10px', fontWeight: 600, color: d.text, lineHeight: 1.2, cursor: 'text' }}
+        // Unlike the other three circle kinds, this label previously had
+        // no maxWidth/wordBreak at all -- a long name just overflowed
+        // horizontally with no wrap. Added here to match Constant's 58px
+        // (the closer sibling by diameter -- 76px, same as this node --
+        // rather than Flow/Auxiliary's 64px, which belongs to the larger
+        // 84px circles). WebkitLineClamp caps growth at 3 lines, same as
+        // the other three (see FlowNode.jsx's matching comment).
+        style={{
+          fontSize: '10px', fontWeight: 600, color: d.text, lineHeight: 1.2, cursor: 'text',
+          maxWidth: '58px', wordBreak: 'break-word', overflowWrap: 'break-word',
+          display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', textOverflow: 'ellipsis',
+        }}
       />
       <Handle type="source" position={Position.Right} id="right" style={hs} />
       <Handle type="source" position={Position.Bottom} id="bottom" style={hs} />

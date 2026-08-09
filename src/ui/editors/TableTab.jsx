@@ -227,8 +227,8 @@ const COLUMNS = [
 // Mobile gets narrower defaults so the table fits small viewports and only
 // requires a light horizontal scroll; the resize grip is also hidden there
 // because it would intercept touch scrolls on the header row.
-const DEFAULT_COL_WIDTHS = { name: 200, formula: 300, flows: 180, influences: 240, dependents: 240 };
-const MOBILE_COL_WIDTHS = { name: 140, formula: 260, flows: 130, influences: 160, dependents: 160 };
+const DEFAULT_COL_WIDTHS = { name: 260, formula: 300, flows: 180, influences: 240, dependents: 240 };
+const MOBILE_COL_WIDTHS = { name: 170, formula: 260, flows: 130, influences: 160, dependents: 160 };
 const MIN_COL_WIDTH = 80;
 const MAX_COL_WIDTH = 900;
 function getDefaultWidths(isMobile) { return isMobile ? { ...MOBILE_COL_WIDTHS } : { ...DEFAULT_COL_WIDTHS }; }
@@ -905,13 +905,19 @@ export default function TableTab({ model, onChange }) {
   // the table scrolls horizontally, and its header also stays pinned at the
   // top (the sticky corner cell), so it needs the highest z-index.
   const nameThStyle = { ...thStyle, left: 0, zIndex: 3, borderRight: `1px solid ${d.border}` };
-  // Data cells truncate with ellipsis (overflow is otherwise visible, which
-  // would smear long formulas over neighbouring cells under table-layout:
-  // fixed). The Formula cell opts back into visible overflow while it's being
-  // edited so the autocomplete dropdown isn't clipped.
+  // Data cells wrap onto multiple lines rather than truncating -- safe
+  // under this table's table-layout:fixed (each column has an explicit,
+  // resizable <col style={{width}}>, set up in the <colgroup> below), so a
+  // long name or a long comma-joined Inflows/Influences/Dependents list
+  // just grows the row taller instead of bleeding into a neighbouring
+  // cell or hiding information behind an ellipsis. wordBreak is a
+  // defensive clip for an unbreakable long token (a name with no spaces),
+  // same idiom the canvas nodes use for the same reason. The Formula
+  // cell opts back into visible overflow while it's being edited so the
+  // autocomplete dropdown isn't clipped.
   const tdStyle = {
     padding: '7px 10px', borderBottom: `1px solid ${d.border}22`, color: d.text, fontSize: t.fontSize.sm,
-    verticalAlign: 'top', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+    verticalAlign: 'top', overflow: 'hidden', wordBreak: 'break-word',
   };
   const nameTdStyle = {
     ...tdStyle, position: 'sticky', left: 0, zIndex: 1, background: d.bg,

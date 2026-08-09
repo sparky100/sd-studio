@@ -13,20 +13,36 @@ import { isGhostNodeId } from './ghosts.js';
 // width/height. Nodes without a `kind` fall back to DEFAULT_SHAPE (the
 // 140x60 stock box), so every pre-existing caller/test that passes bare
 // {id} nodes keeps laying out exactly as before.
-function nodeDim(kind) {
+//
+// sizeOverride ({width,height}, optional): a live-measured size that wins
+// over the fixed per-kind table when the caller actually has one -- e.g.
+// VisualDesigner.jsx's handleAutoLayout, which runs against already-
+// rendered React Flow nodes with `.measured` populated once a node has
+// grown taller than its kind's default to fit a long wrapped name.
+// Without this, dagre would space that node from its neighbors assuming
+// the old small default size, and the taller node could then visually
+// overlap whatever's next to it once actually rendered. Falls back to the
+// existing fixed-per-kind lookup exactly as before when omitted -- every
+// pre-existing caller (backfillGraphPositions, relayoutKinds,
+// seedStructureLayout, and every existing test) passes no override and
+// keeps today's behavior bit-for-bit.
+export function nodeDim(kind, sizeOverride) {
+  if (sizeOverride?.width && sizeOverride?.height) return { width: sizeOverride.width, height: sizeOverride.height };
   const def = NODE_SHAPES[kind] || DEFAULT_SHAPE;
   return def.shape === 'circle'
     ? { width: def.diameter, height: def.diameter }
     : { width: def.width, height: def.height };
 }
 
-// nodes: [{id, kind?}], edges: [{source, target, weight?}] — same shape
-// buildGraphFromModel produces, plus an optional per-edge `weight` (defaults
-// to 1, dagre's own default) that VisualDesigner.jsx uses to keep the
-// stock-flow backbone dominant even once causal links are included in the
-// graph — see VisualDesigner.jsx's handleAutoLayout. Returns { [id]: {x, y}
-// }. Never throws on an empty, disconnected, or cyclic graph — dagre lays
-// out disconnected components independently, and always breaks cycles
+// nodes: [{id, kind?, size?}], edges: [{source, target, weight?}] — same
+// shape buildGraphFromModel produces, plus an optional per-edge `weight`
+// (defaults to 1, dagre's own default) that VisualDesigner.jsx uses to
+// keep the stock-flow backbone dominant even once causal links are
+// included in the graph — see VisualDesigner.jsx's handleAutoLayout.
+// `size` (optional {width,height} per node) overrides the fixed per-kind
+// table -- see nodeDim's own comment. Returns { [id]: {x, y} }. Never
+// throws on an empty, disconnected, or cyclic graph — dagre lays out
+// disconnected components independently, and always breaks cycles
 // internally before ranking (acyclic.run/undo in dagre's own layout
 // pipeline), regardless of the acyclicer option below.
 //
@@ -51,7 +67,7 @@ export function computeAutoLayout(nodes, edges, options = {}) {
 
   const dims = {};
   for (const n of nodes) {
-    dims[n.id] = nodeDim(n.kind);
+    dims[n.id] = nodeDim(n.kind, n.size);
     g.setNode(n.id, dims[n.id]);
   }
   for (const e of edges) {
@@ -138,7 +154,13 @@ export function backfillGraphPositions(model) {
 export function relayoutKinds({ nodes, edges }, kinds) {
   const layoutNodes = nodes
     .filter(n => !isGhostNodeId(n.id) && kinds.includes(n.type))
-    .map(n => ({ id: n.id, kind: n.type }));
+    // size: threads a node's real measured size through when it's
+    // available (see computeAutoLayout's own comment) -- a no-op today
+    // for most callers, since the nodes passed in right after a fresh
+    // buildGraphFromModel rebuild won't have `.measured` populated yet,
+    // but harmless and correct if this is ever called with already-
+    // mounted React Flow nodes that do.
+    .map(n => ({ id: n.id, kind: n.type, size: n.measured ? { width: n.measured.width, height: n.measured.height } : undefined }));
   if (layoutNodes.length === 0) return { nodes, edges };
 
   const layoutEdges = edges.map(e => ({ source: e.source, target: e.target, weight: e.type === 'causalLink' ? 1 : 3 }));

@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { computeAutoLayout, backfillGraphPositions, relayoutKinds } from '../../src/ui/visual-designer/autoLayout.js';
+import { computeAutoLayout, backfillGraphPositions, relayoutKinds, nodeDim } from '../../src/ui/visual-designer/autoLayout.js';
 import { toGhostNodeId } from '../../src/ui/visual-designer/ghosts.js';
 
 describe('computeAutoLayout', () => {
@@ -111,6 +111,44 @@ describe('computeAutoLayout', () => {
     // the old uniform sizing they were identical.
     expect(positions.f.y + 84 / 2).toBeCloseTo(positions.s.y + 60 / 2);
     expect(positions.f.y).not.toBe(positions.s.y);
+  });
+
+  // computeAutoLayout threads a per-node `size` through to nodeDim (below)
+  // for every node it lays out -- confirmed here at the wrapper level with
+  // a plain smoke test (dagre's own internal centering makes asserting on
+  // exact returned x/y coordinates for this brittle -- see nodeDim's own
+  // direct unit tests for the actual override-wins-over-the-table
+  // assertion).
+  test('a node carrying a size field lays out without throwing, alongside one that does not', () => {
+    const positions = computeAutoLayout(
+      [{ id: 'a', kind: 'flow' }, { id: 'b', kind: 'flow', size: { width: 84, height: 200 } }],
+      [{ source: 'a', target: 'b' }],
+    );
+    expect(positions.a).toBeTruthy();
+    expect(positions.b).toBeTruthy();
+  });
+
+  test('omitting size on every node behaves identically to not passing the field at all', () => {
+    const nodes = [{ id: 'a', kind: 'flow' }, { id: 'b', kind: 'flow' }];
+    const edges = [{ source: 'a', target: 'b' }];
+    const withUndefinedSize = nodes.map(n => ({ ...n, size: undefined }));
+    expect(computeAutoLayout(withUndefinedSize, edges)).toEqual(computeAutoLayout(nodes, edges));
+  });
+});
+
+describe('nodeDim', () => {
+  test('a size override (live-measured -- e.g. a node grown taller to fit a long wrapped name) wins over the fixed per-kind table', () => {
+    expect(nodeDim('flow', { width: 84, height: 200 })).toEqual({ width: 84, height: 200 });
+  });
+
+  test('omitting a size override falls back to the fixed per-kind table, exactly as before this option existed', () => {
+    expect(nodeDim('flow')).toEqual({ width: 84, height: 84 });
+    expect(nodeDim('stock')).toEqual({ width: 140, height: 60 });
+  });
+
+  test('a partial override (missing width or height) is ignored, falling back to the table rather than laying out at an incomplete size', () => {
+    expect(nodeDim('flow', { width: 84 })).toEqual({ width: 84, height: 84 });
+    expect(nodeDim('flow', { height: 200 })).toEqual({ width: 84, height: 84 });
   });
 });
 
