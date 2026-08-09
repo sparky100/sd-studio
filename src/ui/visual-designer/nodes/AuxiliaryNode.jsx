@@ -14,7 +14,10 @@ export default function AuxiliaryNode({ data, selected }) {
       className={data.pulse ? 'sd-node-pulse' : undefined}
       style={{
         position: 'relative',
-        width: '84px', height: '84px', borderRadius: '50%',
+        // minHeight, not a fixed height -- see FlowNode.jsx's matching
+        // comment for why (grows to fit a long wrapped name instead of
+        // overflowing past a fixed-size circle).
+        width: '84px', minHeight: '84px', borderRadius: '50%',
         border: `2px ${data.isGhost ? 'dashed' : 'solid'} ${selected ? d.sdAux.border : d.sdAux.border + '60'}`,
         background: d.sdAux.fill,
         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
@@ -41,7 +44,13 @@ export default function AuxiliaryNode({ data, selected }) {
       <div style={{ fontSize: '9px', fontWeight: 'bold', letterSpacing: '0.08em', color: d.sdAux.text, textTransform: 'uppercase', marginBottom: '1px', opacity: 0.7 }}>{NODE_LABELS.auxiliary.badge}</div>
       <EditableLabel
         value={data.name || NODE_LABELS.auxiliary.singular} placeholder={NODE_LABELS.auxiliary.singular} onCommit={data.onRename} startEditing={data.startEditing} onEditingStarted={data.onEditingStarted}
-        style={{ fontSize: '11px', fontWeight: 600, color: d.text, lineHeight: 1.2, cursor: 'text', maxWidth: '64px', wordBreak: 'break-word', overflowWrap: 'break-word' }}
+        // WebkitLineClamp caps growth at 3 lines -- see FlowNode.jsx's
+        // matching comment.
+        style={{
+          fontSize: '11px', fontWeight: 600, color: d.text, lineHeight: 1.2, cursor: 'text',
+          maxWidth: '64px', wordBreak: 'break-word', overflowWrap: 'break-word',
+          display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', textOverflow: 'ellipsis',
+        }}
       />
       {typeof data.scrubValue === 'number' && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '3px', marginTop: '2px' }}>

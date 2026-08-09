@@ -18,20 +18,31 @@ export function getRectBorderPoint(rect, target) {
   return { x: rect.cx + dx * scale, y: rect.cy + dy * scale };
 }
 
-// circle: { cx, cy, radius }, target: { x, y } → point on the circle's
-// circumference along the line from its center toward target.
-export function getCircleBorderPoint(circle, target) {
-  const dx = target.x - circle.cx;
-  const dy = target.y - circle.cy;
-  const dist = Math.hypot(dx, dy);
-  if (dist === 0) return { x: circle.cx, y: circle.cy };
-  return { x: circle.cx + (dx / dist) * circle.radius, y: circle.cy + (dy / dist) * circle.radius };
+// ellipse: { cx, cy, radiusX, radiusY } (or the legacy { cx, cy, radius }
+// for a true circle -- see the radiusX/radiusY fallback below), target:
+// { x, y } → point on the ellipse's boundary along the line from its
+// center toward target. Strict generalization of a circle (radiusX ===
+// radiusY reduces to exactly the old circle formula) -- a circle-shaped
+// node that grows taller than wide (minHeight, not a fixed height, so a
+// long variable name can wrap onto more lines instead of overflowing) is
+// really an ellipse, and the old circle-only formula used the node's
+// fixed width/2 as a uniform radius regardless of its actual rendered
+// height, producing an attachment point that cut into the grown shape's
+// interior instead of touching its real (taller) boundary.
+export function getCircleBorderPoint(ellipse, target) {
+  const dx = target.x - ellipse.cx;
+  const dy = target.y - ellipse.cy;
+  if (dx === 0 && dy === 0) return { x: ellipse.cx, y: ellipse.cy };
+  const rx = ellipse.radiusX ?? ellipse.radius;
+  const ry = ellipse.radiusY ?? ellipse.radius;
+  const scale = 1 / Math.sqrt((dx / rx) ** 2 + (dy / ry) ** 2);
+  return { x: ellipse.cx + dx * scale, y: ellipse.cy + dy * scale };
 }
 
 // node: { cx, cy, width, height, shape: 'rect'|'circle' }, target: { x, y }
 export function getNodeBorderPoint(node, target) {
   if (node.shape === 'circle') {
-    return getCircleBorderPoint({ cx: node.cx, cy: node.cy, radius: node.width / 2 }, target);
+    return getCircleBorderPoint({ cx: node.cx, cy: node.cy, radiusX: node.width / 2, radiusY: node.height / 2 }, target);
   }
   return getRectBorderPoint({ cx: node.cx, cy: node.cy, halfWidth: node.width / 2, halfHeight: node.height / 2 }, target);
 }

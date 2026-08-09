@@ -14,7 +14,9 @@ export default function ConstantNode({ data, selected }) {
       className={data.pulse ? 'sd-node-pulse' : undefined}
       style={{
         position: 'relative',
-        width: '76px', height: '76px', borderRadius: '50%',
+        // minHeight, not a fixed height -- see FlowNode.jsx's matching
+        // comment.
+        width: '76px', minHeight: '76px', borderRadius: '50%',
       // Already dashed by default (the constant-kind convention) — a ghost
       // instance gets the corner badge below plus a dimmer fill to
       // distinguish it, rather than a second dash style layered on top.
@@ -42,7 +44,14 @@ export default function ConstantNode({ data, selected }) {
       )}
       <EditableLabel
         value={data.name || NODE_LABELS.constant.singular} placeholder={NODE_LABELS.constant.singular} onCommit={data.onRename} startEditing={data.startEditing} onEditingStarted={data.onEditingStarted}
-        style={{ fontSize: '10px', color: d.sdConstant.text, fontWeight: 600, lineHeight: 1.2, cursor: 'text', maxWidth: '58px', wordBreak: 'break-word', overflowWrap: 'break-word' }}
+        // WebkitLineClamp caps growth at 3 lines -- see FlowNode.jsx's
+        // matching comment. The value line below is unaffected -- it
+        // simply sits below however many lines the name wraps to.
+        style={{
+          fontSize: '10px', color: d.sdConstant.text, fontWeight: 600, lineHeight: 1.2, cursor: 'text',
+          maxWidth: '58px', wordBreak: 'break-word', overflowWrap: 'break-word',
+          display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', textOverflow: 'ellipsis',
+        }}
       />
       <div style={{ fontSize: '12px', fontWeight: 'bold', color: d.text, marginTop: '2px' }}>{String(data.value ?? '')}</div>
       <Handle type="source" position={Position.Top} id="top" style={hs} />

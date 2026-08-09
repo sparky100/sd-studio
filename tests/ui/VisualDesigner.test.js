@@ -438,6 +438,26 @@ describe('buildGraphFromModel — sub-model containers (ADR-024)', () => {
     expect(container.style.height).toBeGreaterThan(0);
   });
 
+  // A member grown taller than its kind's default (a long wrapped
+  // variable name) is invisible to this bounding-box math unless a live
+  // measured size is threaded in -- without it, the container would clip
+  // around the member's old fixed NODE_SHAPES box instead of its real,
+  // taller footprint.
+  test('measuredSizeByNodeId lets a grown member fully fit inside its container', () => {
+    const model = modelWithSubModel();
+    const { nodes: withoutMeasured } = buildGraphFromModel(model);
+    const withoutMeasuredContainer = withoutMeasured.find(n => n.id === 'subModel:sm1');
+    const measuredSizeByNodeId = new Map([['a1', { width: 84, height: 300 }]]); // a1's default is 84x84 -- far taller now
+    const { nodes: withMeasured } = buildGraphFromModel(model, { measuredSizeByNodeId });
+    const withMeasuredContainer = withMeasured.find(n => n.id === 'subModel:sm1');
+    expect(withMeasuredContainer.style.height).toBeGreaterThan(withoutMeasuredContainer.style.height);
+  });
+
+  test('omitting measuredSizeByNodeId produces byte-identical output to today', () => {
+    const model = modelWithSubModel();
+    expect(buildGraphFromModel(model, { measuredSizeByNodeId: null })).toEqual(buildGraphFromModel(model));
+  });
+
   test('a sub-model with zero members produces no container node (degrades to flat) but the registry entry is untouched', () => {
     const model = modelWithSubModel({ stocks: [{ id: 's1', name: 'S' }], auxiliaries: [{ id: 'a1', name: 'A' }] });
     const { nodes } = buildGraphFromModel(model);
