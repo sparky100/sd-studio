@@ -50,8 +50,8 @@ describe('ResultsTable', () => {
     render(<ResultsTable result={result()} model={m} dateMode />);
     expect(screen.getByText('Date')).toBeTruthy();
     expect(screen.queryByText('Time')).toBeNull();
-    expect(screen.getByText('Jan 1, 1950')).toBeTruthy(); // t=0
-    expect(screen.getByText('Jan 1, 1952')).toBeTruthy(); // t=2 (years)
+    expect(screen.getByText('1950')).toBeTruthy(); // t=0 — years unit shows just the year
+    expect(screen.getByText('1952')).toBeTruthy(); // t=2 (years)
   });
 
   test('dateMode alone is not enough — a unitless model (or one without a Start Date) keeps the plain Time column', () => {

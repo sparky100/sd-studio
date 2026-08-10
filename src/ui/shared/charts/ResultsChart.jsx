@@ -67,6 +67,11 @@ export default function ResultsChart({
   emptyMessage = 'No data to display.',
   loading = false,
   dateMode = false,
+  // The model's Time unit — passed along to formatDateTick so date labels
+  // match the run's granularity (years -> "2026", months -> "Jul 2026", …).
+  // Left undefined keeps the full-date default, so non-date callers (and
+  // any caller that predates the prop) are unaffected.
+  timeUnit,
   // Fixes the x-axis range regardless of how many rows are in `data` —
   // [min, max], same units/x-field as `data`'s own rows (dateMode ? 'date'
   // : 'time'). Used by ResultsFlowReplay.jsx so a chart revealing only
@@ -164,7 +169,7 @@ export default function ResultsChart({
               <CartesianGrid strokeDasharray="3 3" stroke={d.chartGrid} vertical={false} />
               <XAxis
                 dataKey={xKey} stroke={d.textMuted} tick={{ fontSize: tickFontSize, fill: d.textMuted }}
-                tickFormatter={dateMode ? formatDateTick : undefined}
+                tickFormatter={dateMode ? v => formatDateTick(v, timeUnit) : undefined}
                 label={xLabel ? { value: xLabel, position: 'insideBottomRight', offset: mode === 'overlay' ? -5 : -3, fontSize: tickFontSize, fill: d.textMuted } : undefined}
                 type={xDomain ? 'number' : undefined} domain={xDomain}
                 {...dateAxisProps(dateMode, { isNumberAxis: !!xDomain })}
@@ -177,7 +182,7 @@ export default function ResultsChart({
               {showTooltip && (
                 <Tooltip
                   contentStyle={{ fontSize: '12px', background: d.surfaceAlt, border: `1px solid ${d.border}`, color: d.text }}
-                  labelFormatter={dateMode ? formatDateTick : undefined}
+                  labelFormatter={dateMode ? v => formatDateTick(v, timeUnit) : undefined}
                   formatter={(value, name, props) => [formatTooltipValue(value, unitByKey[stripBaselinePrefix(props.dataKey)]), name]}
                 />
               )}
@@ -255,7 +260,7 @@ export default function ResultsChart({
                 />
               ))}
               {cursorX != null && <ReferenceLine x={cursorX} stroke={d.accent} strokeDasharray="4 3" ifOverflow="extendDomain" />}
-              {brush && <Brush dataKey={xKey} tickFormatter={dateMode ? formatDateTick : undefined} height={20} stroke={d.accent} fill={d.surfaceAlt} travellerWidth={8} />}
+              {brush && <Brush dataKey={xKey} tickFormatter={dateMode ? v => formatDateTick(v, timeUnit) : undefined} height={20} stroke={d.accent} fill={d.surfaceAlt} travellerWidth={8} />}
             </LineChart>
           </ResponsiveContainer>
         )}

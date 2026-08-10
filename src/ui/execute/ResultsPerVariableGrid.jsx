@@ -65,6 +65,7 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
                 showLegend={false}
                 xLabel={xLabel}
                 dateMode={resolvedDateMode}
+                timeUnit={model?.experimentDefaults?.timeUnit}
                 height={chartHeight}
                 yDomain={startAtZero ? [0, 'auto'] : undefined}
               />

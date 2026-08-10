@@ -90,7 +90,7 @@ export default function ResultsFlowReplay({
   // same epoch-ms the chart's x-axis uses), never recomputed from the model,
   // so the badge can never disagree with the axis it sits next to.
   const timeBadge = displayResult
-    ? `t = ${Math.round((displayResult.timeAxis?.[scrubIndex] ?? 0) * 1000) / 1000}${dateMode && hasChartData ? ` · ${formatDateTick(chartData[Math.min(scrubIndex, chartData.length - 1)].date)}` : ''}`
+    ? `t = ${Math.round((displayResult.timeAxis?.[scrubIndex] ?? 0) * 1000) / 1000}${dateMode && hasChartData ? ` · ${formatDateTick(chartData[Math.min(scrubIndex, chartData.length - 1)].date, model?.experimentDefaults?.timeUnit)}` : ''}`
     : null;
   const xKey = dateMode ? 'date' : 'time';
 
@@ -177,6 +177,7 @@ export default function ResultsFlowReplay({
         showLegend={!isMobile}
         xLabel={dateMode ? 'Date' : 'Time'}
         dateMode={dateMode}
+        timeUnit={model?.experimentDefaults?.timeUnit}
         yDomain={startAtZero ? [0, 'auto'] : undefined}
       />
       <div style={{ marginTop: t.space.md }}>
@@ -319,6 +320,7 @@ export default function ResultsFlowReplay({
           showLegend={!isMobile}
           xLabel={dateMode ? 'Date' : 'Time'}
           dateMode={dateMode}
+          timeUnit={model?.experimentDefaults?.timeUnit}
           yDomain={startAtZero ? [0, 'auto'] : undefined}
         />
       </div>

@@ -1,5 +1,46 @@
 import { describe, test, expect } from 'vitest';
-import { formatConstantBadgeValue } from '../../src/ui/shared/charts/formatValue.js';
+import { formatConstantBadgeValue, formatDateTick } from '../../src/ui/shared/charts/formatValue.js';
+
+describe('formatDateTick', () => {
+  const JAN_2026 = Date.parse('2026-01-15');
+  const DEC_2026 = Date.parse('2026-12-15');
+  const MIDDAY = Date.parse('2026-01-15T12:30:00');
+
+  test('falls back to a full date when no time unit is given (backward compatible)', () => {
+    expect(formatDateTick(JAN_2026)).toBe('Jan 15, 2026');
+    expect(formatDateTick(undefined)).toBe('');
+    expect(formatDateTick(NaN)).toBe('');
+  });
+
+  test('years show just the year', () => {
+    expect(formatDateTick(JAN_2026, 'years')).toBe('2026');
+    expect(formatDateTick(DEC_2026, 'years')).toBe('2026');
+  });
+
+  test('quarters show the quarter and year', () => {
+    expect(formatDateTick(JAN_2026, 'quarters')).toBe('Q1 2026');
+    expect(formatDateTick(DEC_2026, 'quarters')).toBe('Q4 2026');
+  });
+
+  test('months show month and year', () => {
+    expect(formatDateTick(JAN_2026, 'months')).toBe('Jan 2026');
+    expect(formatDateTick(DEC_2026, 'months')).toBe('Dec 2026');
+  });
+
+  test('weeks and days keep the full date', () => {
+    expect(formatDateTick(JAN_2026, 'weeks')).toBe('Jan 15, 2026');
+    expect(formatDateTick(JAN_2026, 'days')).toBe('Jan 15, 2026');
+  });
+
+  test('seconds include the time of day', () => {
+    expect(formatDateTick(MIDDAY, 'seconds')).toBe('Jan 15, 2026 12:30');
+  });
+
+  test('unknown units keep the full-date default', () => {
+    expect(formatDateTick(JAN_2026, 'unitless')).toBe('Jan 15, 2026');
+    expect(formatDateTick(JAN_2026, 'fortnights')).toBe('Jan 15, 2026');
+  });
+});
 
 describe('formatConstantBadgeValue', () => {
   test('short values render exactly as typed', () => {

@@ -82,7 +82,7 @@ export default function ResultsTable({ result, model, hiddenKeys, dateMode }) {
               <tr key={i}>
                 <td style={tdStyle}>
                   {showDates
-                    ? formatDateTick(dateForTime(startDate, time, timeUnit).valueOf())
+                    ? formatDateTick(dateForTime(startDate, time, timeUnit).valueOf(), timeUnit)
                     : Math.round(time * 1000) / 1000}
                 </td>
                 {columns.map((c, ci) => {

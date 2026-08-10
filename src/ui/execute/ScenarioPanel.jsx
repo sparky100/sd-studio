@@ -266,6 +266,7 @@ export default function ScenarioPanel({ model, modelId, userId, onResults }) {
               onToggleKey={toggleKey}
               xLabel={xAxisLabel(model?.experimentDefaults, dateMode)}
               dateMode={dateMode}
+              timeUnit={model?.experimentDefaults?.timeUnit}
               exportFilename="scenario_comparison.png"
             />
             {failedResults.length > 0 && (

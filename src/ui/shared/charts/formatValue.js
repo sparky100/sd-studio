@@ -5,9 +5,22 @@ import dayjs from 'dayjs';
 
 // Calendar-mode tick/tooltip label — `ms` is an epoch-ms number (see
 // chartRow.js). Falls back to '' for non-numeric input so Recharts never
-// renders "Invalid Date".
-export function formatDateTick(ms) {
-  return typeof ms === 'number' && Number.isFinite(ms) ? dayjs(ms).format('MMM D, YYYY') : '';
+// renders "Invalid Date". `timeUnit` (the model's Time unit) picks the
+// label's granularity so a decades-long years-based run doesn't repeat the
+// same day/month on every tick: years -> "2026", quarters -> "Q3 2026",
+// months -> "Jul 2026", sub-month units (weeks/days) keep the full date,
+// and seconds add the time of day. No unit (or an unknown one) keeps the
+// full-date default.
+export function formatDateTick(ms, timeUnit) {
+  if (typeof ms !== 'number' || !Number.isFinite(ms)) return '';
+  const d = dayjs(ms);
+  switch (timeUnit) {
+    case 'years': return d.format('YYYY');
+    case 'quarters': return `Q${Math.floor(d.month() / 3) + 1} ${d.format('YYYY')}`;
+    case 'months': return d.format('MMM YYYY');
+    case 'seconds': return d.format('MMM D, YYYY HH:mm');
+    default: return d.format('MMM D, YYYY');
+  }
 }
 
 // Compact axis tick label, e.g. 1234 -> "1.2k", 2_500_000 -> "2.5M".

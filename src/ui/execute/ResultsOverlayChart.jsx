@@ -104,6 +104,7 @@ export default function ResultsOverlayChart({
         onToggleKey={onToggleKey}
         xLabel={xLabel}
         dateMode={resolvedDateMode}
+        timeUnit={model?.experimentDefaults?.timeUnit}
         yDomain={startAtZero ? [0, 'auto'] : undefined}
         brush
         exportFilename={`${model.name || 'model'}_overlay.png`}

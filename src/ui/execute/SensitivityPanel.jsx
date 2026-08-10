@@ -666,6 +666,7 @@ export default function SensitivityPanel({ model, onResults }) {
               }]}
               xLabel={xAxisLabel(model?.experimentDefaults, dateMode)}
               dateMode={dateMode}
+              timeUnit={model?.experimentDefaults?.timeUnit}
               exportFilename={`monte_carlo_${outputName}.png`}
             />
             <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm }}>
@@ -685,6 +686,7 @@ export default function SensitivityPanel({ model, onResults }) {
               onToggleKey={toggleKey}
               xLabel={xAxisLabel(model?.experimentDefaults, dateMode)}
               dateMode={dateMode}
+              timeUnit={model?.experimentDefaults?.timeUnit}
               exportFilename={`sensitivity_${param?.name || 'sweep'}.png`}
             />
             <div style={{ overflowX: 'auto', marginTop: t.space.lg }}>
