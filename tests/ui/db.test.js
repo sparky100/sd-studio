@@ -20,6 +20,7 @@ vi.mock('../../src/db/supabase.js', () => ({
 
 import {
   getModels, createModel, getRuns, getModelVersions, createModelVersion, duplicateModel, getSharedModels,
+  getPublicModels, getCollaboratedModelIds,
   getCollaborators, inviteCollaborator, getPlatformConfig, setPlatformConfig, logAdminAction,
   updateModel, updateModelField, SD_VERSION_CONFLICT, SD_UPDATE_DENIED, SD_MODEL_UNAVAILABLE,
 } from '../../src/db/models.js';
@@ -111,6 +112,34 @@ describe('DB layer', () => {
     await getSharedModels('user-123');
     expect(supabase.from).toHaveBeenCalledWith('sd_models');
     expect(mockChain.neq).toHaveBeenCalledWith('user_id', 'user-123');
+  });
+
+  test('getPublicModels filters is_public true and excludes the caller own models', async () => {
+    const mockChain = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      neq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockResolvedValue({ data: [], error: null }),
+    };
+    supabase.from.mockReturnValue(mockChain);
+    await getPublicModels('user-123');
+    expect(supabase.from).toHaveBeenCalledWith('sd_models');
+    expect(mockChain.eq).toHaveBeenCalledWith('is_public', true);
+    expect(mockChain.neq).toHaveBeenCalledWith('user_id', 'user-123');
+    expect(mockChain.order).toHaveBeenCalledWith('updated_at', { ascending: false });
+  });
+
+  test('getCollaboratedModelIds returns a de-duplicated list of model_ids', async () => {
+    const mockChain = {
+      select: vi.fn().mockResolvedValue({
+        data: [{ model_id: 'a' }, { model_id: 'a' }, { model_id: 'b' }], error: null,
+      }),
+    };
+    supabase.from.mockReturnValue(mockChain);
+    const { data } = await getCollaboratedModelIds();
+    expect(supabase.from).toHaveBeenCalledWith('sd_model_collaborators');
+    expect(mockChain.select).toHaveBeenCalledWith('model_id');
+    expect(data).toEqual(['a', 'b']);
   });
 
   test('getCollaborators queries sd_model_collaborators filtered by model_id', async () => {

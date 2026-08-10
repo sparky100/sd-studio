@@ -134,6 +134,32 @@ export async function getSharedModels(userId) {
     .order('updated_at', { ascending: false });
 }
 
+// Public models — visible via the "sd_models: public read" RLS policy
+// (001_sd_studio_tables.sql), which lets any authenticated user read rows
+// with is_public = true. The caller's own are excluded: they already appear
+// under "My Models", so the Public tab stays a discovery surface for models
+// other people published rather than duplicating the user's own cards.
+export async function getPublicModels(userId) {
+  return supabase
+    .from('sd_models')
+    .select('id, name, description, model_json, is_public, is_locked, tags, created_at, updated_at, user_id, row_version')
+    .eq('is_public', true)
+    .neq('user_id', userId)
+    .order('updated_at', { ascending: false });
+}
+
+// The set of model ids this user has invited collaborators to. RLS's
+// "sd_model_collaborators: owner manages" policy already limits the rows to
+// models the caller owns (an owner can always see their own models' invite
+// rows — see ADR-011), so no explicit filter is needed. The UI uses the
+// returned ids to put a "Shared" badge on the owner's own library cards.
+export async function getCollaboratedModelIds() {
+  const { data, error } = await supabase
+    .from('sd_model_collaborators')
+    .select('model_id');
+  return { data: [...new Set((data || []).map(r => r.model_id))], error };
+}
+
 // ── Collaborators ─────────────────────────────────────────────────────────────
 // See docs/decisions/ADR-011-collaboration.md. Invite is keyed by email
 // (resolved against the invitee's own JWT claim at access time via RLS),

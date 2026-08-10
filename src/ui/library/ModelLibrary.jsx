@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { getModels, getSharedModels, createModel, deleteModel, duplicateModel, updateModelField } from '../../db/models.js';
+import { getModels, getPublicModels, getSharedModels, getCollaboratedModelIds, createModel, deleteModel, duplicateModel, updateModelField } from '../../db/models.js';
 import { referenceModels } from '../../data/referenceModels.js';
 import { validateModel } from '../../engine/validator.js';
 import { normalizeSubModels } from '../../engine/modelNormalize.js';
@@ -39,7 +39,7 @@ export function allTags(models) {
   return [...new Set(models.flatMap(m => m.tags || []))].sort();
 }
 
-function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleLock, readOnly = false }) {
+function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleLock, readOnly = false, sharedByMe = false }) {
   const { C: d } = useTheme();
   const [editingTags, setEditingTags] = useState(false);
   const [tagsText, setTagsText] = useState((model.tags || []).join(', '));
@@ -76,6 +76,7 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleL
       React.createElement('div', { style: { fontWeight: 700, fontSize: 14, color: d.text, lineHeight: 1.3 } }, model.name),
       React.createElement('div', { style: { display: 'flex', gap: 2, flexShrink: 0, flexWrap: 'wrap', alignItems: 'center' } },
         model.is_public && React.createElement('span', { style: { fontSize: 10, fontWeight: 600, color: d.success, border: `1px solid ${d.success}44`, borderRadius: 3, padding: '1px 7px', marginRight: 3 } }, 'Public'),
+        sharedByMe && React.createElement('span', { title: 'You have invited collaborators to this model', style: { fontSize: 10, fontWeight: 600, color: d.accent, border: `1px solid ${d.accent}44`, borderRadius: 3, padding: '1px 7px', marginRight: 3 } }, 'Shared'),
         !readOnly && React.createElement('button', {
           style: { ...iconBtnStyle, color: d.textMuted },
           onClick: e => { e.stopPropagation(); onOpen(model.id, undefined, 'access'); },
@@ -163,7 +164,13 @@ function TemplateCard({ template, onUse, disabled }) {
 export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, onSignOut }) {
   const { C: d } = useTheme();
   const [models, setModels]     = useState([]);
+  const [publicModels, setPublicModels] = useState([]);
   const [sharedModels, setSharedModels] = useState([]);
+  // Ids of the user's OWN models that have at least one collaborator invite
+  // (fed from getCollaboratedModelIds) — drives the "Shared" badge on the
+  // My Models cards, distinct from is_public (a model can be public without
+  // ever being shared with a named collaborator, and vice versa).
+  const [sharedByMe, setSharedByMe] = useState(() => new Set());
   const [loading, setLoading]   = useState(true);
   const [activeTab, setActiveTab] = useState('mymodels');
   const [search, setSearch] = useState('');
@@ -199,10 +206,23 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
 
   async function load() {
     setLoading(true);
-    const { data } = await getModels(userId);
-    setModels(data || []);
+    // All four views load together; each query is individually guarded so a
+    // single failing fetch (network blip, RLS hiccup on one table) degrades
+    // to an empty list for that tab instead of blanking the whole library.
+    // `safe` awaits the raw query result (works whether the client returns a
+    // real Promise or a test-chain) and coerces failures to empty data.
+    const safe = async p => { try { return await p; } catch { return { data: [] }; } };
+    const [mine, pub, shared, collab] = await Promise.all([
+      safe(getModels(userId)),
+      safe(getPublicModels(userId)),
+      safe(getSharedModels(userId)),
+      safe(getCollaboratedModelIds()),
+    ]);
+    setModels(mine?.data || []);
+    setPublicModels(pub?.data || []);
+    setSharedModels(shared?.data || []);
+    setSharedByMe(new Set(collab?.data || []));
     setLoading(false);
-    getSharedModels(userId).then(({ data: shared }) => setSharedModels(shared || []));
   }
 
   useEffect(() => { load(); }, [userId]);
@@ -374,10 +394,77 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
 
   const tabs = [
     { id: 'mymodels', label: 'My Models', count: models.length },
+    { id: 'public', label: 'Public Models', count: publicModels.length },
+    { id: 'shared', label: 'Shared with me', count: sharedModels.length },
     { id: 'templates', label: 'Templates', count: referenceModels.length },
   ];
 
   const filteredModels = filterModels(models, search, activeTag);
+  const filteredPublic = filterModels(publicModels, search, activeTag);
+  const filteredShared = filterModels(sharedModels, search, activeTag);
+
+  // Search + tag filter row, shared by the three model-grid tabs (My /
+  // Public / Shared) so each tab filters its own list with the same
+  // controls. Tags come from whichever list the tab is currently showing.
+  function renderSearchTags(list) {
+    if (list.length === 0) return null;
+    return React.createElement('div', { style: { marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 8 } },
+      React.createElement('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+        React.createElement('div', { style: { position: 'relative', flex: '1 1 160px', minWidth: 120 } },
+          React.createElement('input', {
+            type: 'search', value: search, onChange: e => setSearch(e.target.value),
+            placeholder: 'Search models…',
+            style: { width: '100%', padding: '6px 28px 6px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: 4, color: d.text, fontSize: 12, outline: 'none', boxSizing: 'border-box' },
+          }),
+          search && React.createElement('button', {
+            onClick: () => setSearch(''),
+            style: { position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: d.textMuted, cursor: 'pointer', fontSize: 12, lineHeight: 1, padding: 2 },
+          }, '✕'),
+        ),
+      ),
+      allTags(list).length > 0 && React.createElement('div', { style: { display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' } },
+        ...allTags(list).map(tag => React.createElement('button', {
+          key: tag, onClick: () => setActiveTag(a => a === tag ? null : tag),
+          style: { padding: '3px 9px', borderRadius: 10, fontSize: 11, cursor: 'pointer', background: activeTag === tag ? d.accent + '22' : 'transparent', color: activeTag === tag ? d.accent : d.textMuted, border: `1px solid ${activeTag === tag ? d.accent : d.border}`, fontWeight: activeTag === tag ? 700 : 400 },
+        }, tag)),
+        activeTag && React.createElement('button', {
+          onClick: () => setActiveTag(null),
+          style: { padding: '3px 9px', borderRadius: 10, fontSize: 11, cursor: 'pointer', background: 'transparent', color: d.textMuted, border: `1px solid ${d.border}` },
+        }, 'Clear'),
+      ),
+    );
+  }
+
+  // A grid of model cards for a tab, with its own loading/empty/no-match
+  // states. `readOnly` cards (Public / Shared with me) get no owner actions;
+  // `list` is the tab's full list (for the empty state + tag list) and
+  // `filtered` is search/tag-filtered (what actually renders).
+  function renderModelGrid(list, filtered, { readOnly, loading: isLoading, emptyTitle, emptyText, emptyCta }) {
+    if (isLoading) {
+      return React.createElement('p', { style: { color: d.textMuted, padding: '24px 0', textAlign: 'center' } }, 'Loading models…');
+    }
+    if (list.length === 0) {
+      return React.createElement('div', { style: { textAlign: 'center', padding: '40px 0', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 } },
+        React.createElement('div', { style: { fontSize: 14, fontWeight: 600, color: d.text } }, emptyTitle),
+        React.createElement('div', { style: { fontSize: 12, color: d.textMuted, maxWidth: 380 } }, emptyText),
+        emptyCta && React.createElement('div', { style: { display: 'flex', gap: 10 } }, ...emptyCta),
+      );
+    }
+    if (filtered.length === 0) {
+      return React.createElement('div', { style: { padding: '32px 0', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 } },
+        React.createElement('div', { style: { fontSize: 13, color: d.textMuted } }, 'No models match your filters.'),
+        React.createElement('button', { onClick: () => { setSearch(''); setActiveTag(null); }, style: btnStyle }, 'Clear filters'),
+      );
+    }
+    return React.createElement('div', { style: { display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${isMobile ? '280px' : '340px'}, 1fr))`, gap: 14 } },
+      ...filtered.map(m => React.createElement(ModelCard, {
+        key: m.id, model: m, onOpen: onOpenModel,
+        ...(readOnly
+          ? { readOnly: true }
+          : { onDelete: handleDelete, onDuplicate: handleDuplicate, onSaveTags: handleSaveTags, onToggleLock: handleToggleLock, sharedByMe: sharedByMe.has(m.id) }),
+      })),
+    );
+  }
 
   return React.createElement('div', { style: { minHeight: '100vh', background: d.bg, fontFamily: t.fontFamily, color: d.text } },
     // Top nav
@@ -414,61 +501,38 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
         ? React.createElement('div', { style: { display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${isMobile ? '250px' : '300px'}, 1fr))`, gap: 12 } },
             ...referenceModels.map(rm => React.createElement(TemplateCard, { key: rm.id, template: rm, onUse: openTemplateModal, disabled: creating })),
           )
-        : React.createElement('div', null,
-          // Search + tags
-          models.length > 0 && React.createElement('div', { style: { marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 8 } },
-            React.createElement('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
-              React.createElement('div', { style: { position: 'relative', flex: '1 1 160px', minWidth: 120 } },
-                React.createElement('input', {
-                  type: 'search', value: search, onChange: e => setSearch(e.target.value),
-                  placeholder: 'Search models…',
-                  style: { width: '100%', padding: '6px 28px 6px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: 4, color: d.text, fontSize: 12, outline: 'none', boxSizing: 'border-box' },
+        : activeTab === 'public'
+          ? React.createElement('div', null,
+              renderSearchTags(publicModels),
+              renderModelGrid(publicModels, filteredPublic, {
+                readOnly: true, loading,
+                emptyTitle: 'No public models yet',
+                emptyText: 'Models other people publish with the Public visibility toggle appear here. You can make one of your own public from a model\u2019s Access & Sharing tab.',
+                emptyCta: null,
+              }),
+            )
+          : activeTab === 'shared'
+            ? React.createElement('div', null,
+                renderSearchTags(sharedModels),
+                renderModelGrid(sharedModels, filteredShared, {
+                  readOnly: true, loading,
+                  emptyTitle: 'Nothing shared with you yet',
+                  emptyText: 'When someone invites you to a model, it appears here. Shared models open in read-only view.',
+                  emptyCta: null,
                 }),
-                search && React.createElement('button', {
-                  onClick: () => setSearch(''),
-                  style: { position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: d.textMuted, cursor: 'pointer', fontSize: 12, lineHeight: 1, padding: 2 },
-                }, '✕'),
+              )
+            : React.createElement('div', null,
+                renderSearchTags(models),
+                renderModelGrid(models, filteredModels, {
+                  readOnly: false, loading,
+                  emptyTitle: 'Start your first model',
+                  emptyText: 'Create a model from scratch or start from one of the built-in templates.',
+                  emptyCta: [
+                    React.createElement('button', { key: 'templates', onClick: () => setActiveTab('templates'), style: { ...btnStyle, padding: '8px 16px' } }, 'Use a Template'),
+                    React.createElement('button', { key: 'create', onClick: openBlankModal, style: { ...primaryBtn, padding: '8px 16px' } }, 'Create a Model'),
+                  ],
+                }),
               ),
-            ),
-            allTags(models).length > 0 && React.createElement('div', { style: { display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' } },
-              ...allTags(models).map(tag => React.createElement('button', {
-                key: tag, onClick: () => setActiveTag(a => a === tag ? null : tag),
-                style: { padding: '3px 9px', borderRadius: 10, fontSize: 11, cursor: 'pointer', background: activeTag === tag ? d.accent + '22' : 'transparent', color: activeTag === tag ? d.accent : d.textMuted, border: `1px solid ${activeTag === tag ? d.accent : d.border}`, fontWeight: activeTag === tag ? 700 : 400 },
-              }, tag)),
-              activeTag && React.createElement('button', {
-                onClick: () => setActiveTag(null),
-                style: { padding: '3px 9px', borderRadius: 10, fontSize: 11, cursor: 'pointer', background: 'transparent', color: d.textMuted, border: `1px solid ${d.border}` },
-              }, 'Clear'),
-            ),
-          ),
-
-          loading
-            ? React.createElement('p', { style: { color: d.textMuted, padding: '24px 0', textAlign: 'center' } }, 'Loading models…')
-            : models.length === 0
-              ? React.createElement('div', { style: { textAlign: 'center', padding: '40px 0', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 } },
-                  React.createElement('div', { style: { fontSize: 14, fontWeight: 600, color: d.text } }, 'Start your first model'),
-                  React.createElement('div', { style: { fontSize: 12, color: d.textMuted, maxWidth: 380 } }, 'Create a model from scratch or start from one of the built-in templates.'),
-                  React.createElement('div', { style: { display: 'flex', gap: 10 } },
-                    React.createElement('button', { onClick: () => setActiveTab('templates'), style: { ...btnStyle, padding: '8px 16px' } }, 'Use a Template'),
-                    React.createElement('button', { onClick: openBlankModal, style: { ...primaryBtn, padding: '8px 16px' } }, 'Create a Model'),
-                  ),
-                )
-              : filteredModels.length === 0
-                ? React.createElement('div', { style: { padding: '32px 0', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 } },
-                    React.createElement('div', { style: { fontSize: 13, color: d.textMuted } }, 'No models match your filters.'),
-                    React.createElement('button', { onClick: () => { setSearch(''); setActiveTag(null); }, style: btnStyle }, 'Clear filters'),
-                  )
-                : React.createElement('div', { style: { display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${isMobile ? '280px' : '340px'}, 1fr))`, gap: 14 } },
-                  ...filteredModels.map(m => React.createElement(ModelCard, { key: m.id, model: m, onOpen: onOpenModel, onDelete: handleDelete, onDuplicate: handleDuplicate, onSaveTags: handleSaveTags, onToggleLock: handleToggleLock })),
-                ),
-
-          sharedModels.length > 0 && React.createElement('div', { style: { marginTop: t.space.xxl } },
-            React.createElement('h2', { style: { margin: '0 0 12px', fontSize: 18, fontWeight: 700, color: d.text } }, 'Shared with me'),
-            React.createElement('div', { style: { display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${isMobile ? '280px' : '340px'}, 1fr))`, gap: 14 } },
-              ...sharedModels.map(m => React.createElement(ModelCard, { key: m.id, model: m, onOpen: onOpenModel, readOnly: true })),
-            ),
-          ),
-        ),
     ),
 
     // Create modal — DES Studio style

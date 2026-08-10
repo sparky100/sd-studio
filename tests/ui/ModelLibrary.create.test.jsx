@@ -4,7 +4,9 @@ import ModelLibrary from '../../src/ui/library/ModelLibrary.jsx';
 
 vi.mock('../../src/db/models.js', () => ({
   getModels: vi.fn(() => Promise.resolve({ data: [] })),
+  getPublicModels: vi.fn(() => Promise.resolve({ data: [] })),
   getSharedModels: vi.fn(() => Promise.resolve({ data: [] })),
+  getCollaboratedModelIds: vi.fn(() => Promise.resolve({ data: [] })),
   createModel: vi.fn(() => Promise.resolve({ data: { id: 'new1' } })),
   deleteModel: vi.fn(() => Promise.resolve({})),
   duplicateModel: vi.fn(() => Promise.resolve({ data: {} })),
