@@ -1,6 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import { validateModel } from '../../src/engine/validator.js';
 import { buildModel } from '../../src/engine/index.js';
+import { normalizeSubModels } from '../../src/engine/modelNormalize.js';
 import { referenceModels } from '../../src/data/referenceModels.js';
 
 describe('Reference models validate with zero errors', () => {
@@ -30,6 +31,24 @@ describe('Reference models run without throwing', () => {
       }
     });
   }
+});
+
+describe('Population Collapse template notes', () => {
+  test('the notes field is populated and explains how the model works', () => {
+    const model = referenceModels.find(m => m.id === 'ref-population-collapse');
+    expect(typeof model.notes).toBe('string');
+    expect(model.notes.length).toBeGreaterThan(200);
+    // The notes must be more than filler — they should describe both the
+    // mechanism (feedback structure) and the calibration rationale.
+    expect(model.notes.toLowerCase()).toMatch(/feedback|balancing|reinforcing/);
+    expect(model.notes.toLowerCase()).toMatch(/calibrat/);
+  });
+
+  test('notes survives the template-to-model creation path (normalizeSubModels)', () => {
+    const model = referenceModels.find(m => m.id === 'ref-population-collapse');
+    const normalized = normalizeSubModels({ ...model });
+    expect(normalized.notes).toBe(model.notes);
+  });
 });
 
 describe('Bass diffusion matches BM-7 benchmark', () => {

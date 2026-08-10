@@ -199,6 +199,41 @@ export const referenceModels = [
     id: 'ref-population-collapse',
     name: 'Population Collapse',
     description: 'Overshoot-and-collapse world population model, calibrated to real 1950–2026 data (2.48B → ~8.1B, within ~1% of actual at every checkpoint). Population grows on "Adequacy of the Ecosystem to Support Continued Growth" (headroom below Carrying Capacity), while per-person resource consumption depletes the Resource Base — which drags Carrying Capacity down until population overshoots it and collapses around the 2070s. Two sub-models (Pop and Resources) linked by the Effect of Resources table and an XIDZ carrying-capacity ratio.',
+    notes: `## What this model shows
+
+An overshoot-and-collapse scenario for world population: growth is sustainable while resources remain abundant, but the population overshoots what the shrinking resource base can carry and then collapses. The model is calibrated to real 1950-2026 data (2.48B to ~8.1B people, within ~1% of actual at every checkpoint); under the default settings the peak and collapse land around the 2070s.
+
+## How it works
+
+Two coupled sub-models, one fast stock (**Population**) and one slow stock (**Actual Resource Base**).
+
+**Pop sub-model**
+
+- **Population** grows through **Net Growth**, the product of population and a growth rate that shrinks as the ecosystem fills up.
+- **Fractional net growth rate** = *Baseline Fractional Growth Rate* x *Adequacy of the Ecosystem to Support Continued Growth*. The adequacy term is 1 - (Population / Carrying Capacity): with lots of headroom it sits near 1 and growth runs near its baseline; once population meets or exceeds carrying capacity it turns zero and then negative, so growth stalls and then reverses.
+
+**Resources sub-model**
+
+- **Actual Resource Base** is drained by **Resource Consumption** = Population x *Effect of Resources* x *Baseline Annual Consumption per Person*.
+- **Carrying Capacity** is not a stock - it is derived from the resource base: XIDZ(Resource Base, Desired Consumption per Person, 0), i.e. "how many people can the remaining resources support at the current per-person drawdown?".
+- **Effect of Resources** is a lookup table on **Ratio of Actual to Initial Resource Base** (the fraction of the original resource base still remaining). The curve stays near 1 while resources are abundant and only drops sharply once the base is severely depleted - a soft rationing or conservation response.
+
+## The underlying thinking
+
+**Why it collapses.** Carrying capacity is not fixed; it moves with the resource stock. Population can grow far faster than the resource base can shrink, so the system is set up to overshoot: the population keeps growing while the resources that set the ceiling quietly drain away. The moment the resource base falls below what the current population needs, carrying capacity drops below population, and the same growth engine that built the peak now drives it down - far faster than it rose.
+
+**Two feedback loops fight over the run.**
+
+- A **balancing loop**: population growth fills the headroom below carrying capacity, which slows further growth (classic logistic-style stabilisation). This dominates early on.
+- A **reinforcing loop**: consumption depletes resources, carrying capacity falls, headroom turns negative, and population declines even while depletion continues. This wins late in the run and produces the characteristic peak-then-collapse shape.
+
+**Calibration choices.** Initial values are the real 1950 numbers. The 2.7% per year baseline growth rate reproduces the observed ~2%/yr peak of the 1960s. **Desired Years of Resources** (275 years) sets the per-person drawdown that places carrying capacity so the trajectory tracks the real population through 2026. The **Effect of Resources** curve is deliberately flat until the resource base drops below roughly a third of its initial value, so the model does not throttle consumption before scarcity actually bites.
+
+## Things to try
+
+- Raise or lower **Desired Years of Resources** and watch when (or whether) the collapse arrives - it directly sets the sustainable ceiling.
+- Edit the **Effect of Resources** curve to model aggressive conservation and see how late an intervention still avoids collapse.
+- Extend **stopTime** past 150 years to see how the system settles after the crash.`,
     stocks: [
       { id: 'population', name: 'Population', units: 'people', initialEquation: '"Initial Population"', nonNegative: false, subModelId: 'pop', description: 'World population, starting at the real 1950 value (2.48B)' },
       { id: 'resource_base', name: 'Actual Resource Base', units: 'resources', initialEquation: '"Initial Resource Base"', nonNegative: false, subModelId: 'resources', description: 'Stock of available resources, drained by per-person consumption' },
