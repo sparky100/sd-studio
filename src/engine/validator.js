@@ -435,9 +435,15 @@ export function validateModel(modelJson) {
     ...auxiliaries.map(a => a.equation || ''),
     ...stocks.map(s => s.initialEquation || ''),
   ].join(' ');
+  // A table function's lookup input is a real reference too — but it's stored
+  // as inputVariableId (a variable id), not as equation text, so the name-scan
+  // below can never see it. Any aux feeding a table function's x-axis counts
+  // as referenced even if no equation mentions it by name.
+  const tableInputIds = new Set(tableFunctions.map(t => t.inputVariableId).filter(Boolean));
 
   for (const a of auxiliaries) {
     if (outputIds.has(a.id)) continue;
+    if (tableInputIds.has(a.id)) continue;
     // Check if aux name appears in any other equation
     let referenced = false;
     for (const otherA of auxiliaries) {

@@ -112,6 +112,44 @@ describe('validateModel', () => {
     expect(warnings.some(w => w.includes('no units'))).toBe(true);
   });
 
+  test('W3: auxiliary referenced by no equation and not an output → warning', () => {
+    const m = minimal();
+    m.auxiliaries.push({ id: 'a1', name: 'Lonely', units: 'u', equation: '10' });
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes('Lonely') && w.includes('not referenced'))).toBe(true);
+  });
+
+  test('W3: auxiliary declared as an output → no warning', () => {
+    const m = minimal();
+    m.auxiliaries.push({ id: 'a1', name: 'Tracked', units: 'u', equation: '10' });
+    m.experimentDefaults.outputVariables = ['a1'];
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes('Tracked') && w.includes('not referenced'))).toBe(false);
+  });
+
+  test('W3: auxiliary referenced by another equation → no warning', () => {
+    const m = minimal();
+    m.auxiliaries.push(
+      { id: 'a1', name: 'Used', units: 'u', equation: '10' },
+      { id: 'a2', name: 'Consumer', units: 'u', equation: 'Used * 2' },
+    );
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes('Used') && w.includes('not referenced'))).toBe(false);
+  });
+
+  test('W3: auxiliary used only as a table-function lookup input → no warning', () => {
+    // Regression: the orphaned check scanned equation text only, but a
+    // table function's lookup input is stored as inputVariableId (an id),
+    // not as text — so an aux that only feeds a table function was falsely
+    // flagged as unreferenced (e.g. the Population Collapse reference
+    // model's "Ratio of Actual to Initial Resource Base").
+    const m = minimal();
+    m.auxiliaries.push({ id: 'ratio', name: 'Ratio of Actual to Initial Resource Base', units: '1', equation: '1' });
+    m.tableFunctions = [{ id: 'tf1', name: 'Effect of Resources', inputVariableId: 'ratio', outputUnits: '1', interpolation: 'linear', xyData: [{ x: 0, y: 0 }, { x: 1, y: 1 }] }];
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes('Ratio of Actual to Initial Resource Base') && w.includes('not referenced'))).toBe(false);
+  });
+
   test('W7: equation adds two variables with different units → warning', () => {
     const m = minimal();
     m.auxiliaries.push(
