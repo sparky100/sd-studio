@@ -21,6 +21,50 @@
 
 ---
 
+## Bug Fix — Connection drag-to-create menu cleared by the pane click that ends the gesture
+**Date:** August 2026 | **Status:** ✅ Complete
+
+### Problem
+On the Design canvas, dragging a connection from a node onto empty canvas
+opened an **Add Flow/Amount/…** menu (drag-to-create, `dropConnect.js`), but
+the mouse release that ends the drag also fires a Pane click, and `onPaneClick`
+cleared `pendingConnectDrop` — destroying the menu before it ever showed. The
+feature was dead in every real browser; the old test only passed because jsdom
+never fired the Pane's `onClick` on a drag-end release.
+
+### Fix
+- `onPaneClick` no longer clears `pendingConnectDrop` (VisualDesigner.jsx). The
+  drop menu is closed by `ContextMenu`'s existing outside-mousedown /
+  touchstart / Escape handling instead, so a genuine later click still
+  dismisses it.
+- **Phantom connection line:** while the drop menu is open, a dashed,
+  arrowhead-free bezier (`DropGhostEdge` → the invisible 1px `DropTargetNode`)
+  keeps the released connection visible from its source handle to the drop
+  point, so the gesture doesn't vanish the instant the button comes up.
+  `DropTargetNode` must be a real node with a Handle and nonzero size — React
+  Flow's `getEdgePosition` skips edges whose target node isn't initialized, so
+  a null-rendering dummy would never draw.
+- **Correct drop-point placement:** `connectionState.pointer` is in
+  container-relative *screen* coordinates (per `startConnection` in
+  `@xyflow/system`), not flow coordinates. The drop point is now converted
+  through the stored viewport transform (`rfInstance.getViewport()`) instead of
+  `screenToFlowPosition` (which reads `getBoundingClientRect` and yields NaN in
+  jsdom), so the new node lands exactly where the edge was drawn, identically
+  in browser and test.
+
+### Verification
+- New `tests/ui/VisualDesignerDropConnect.test.jsx` (3 tests): the Add-… menu
+  survives the follow-up pane click; **Add Flow** creates a wired flow at the
+  drop point in a single change; **Add Calculation** wires a causal link. Drags
+  simulated with real pointer events through `@testing-library/user-event`
+  (`fireEvent` alone can't produce a connection drag); jsdom stubs for
+  `getBoundingClientRect`/`elementFromPoint`/`ResizeObserver` added.
+- Full UI suite: 908 passing; the only failures are the 7 documented
+  pre-existing ones (`ModelLibrary.create.test.jsx`, `ResultsMetricCards.test.jsx`).
+- `npm run build` — production bundle builds successfully.
+
+---
+
 ## Sprint S23 — Simulation Time / Actual Dates Axis Toggle
 **Date:** August 2026 | **Status:** ✅ Complete
 

@@ -1,5 +1,5 @@
-import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
-import { ReactFlow, Background, Controls, MiniMap, MarkerType, useNodesState, useEdgesState } from '@xyflow/react';
+import { useState, useCallback, useMemo, useEffect, useRef, forwardRef } from 'react';
+import { ReactFlow, Background, Controls, MiniMap, MarkerType, Handle, Position, BaseEdge, getBezierPath, useNodesState, useEdgesState } from '@xyflow/react';
 import './reactFlowMobile.css';
 import StockNode from './nodes/StockNode.jsx';
 import FlowNode from './nodes/FlowNode.jsx';
@@ -37,6 +37,29 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
+// Invisible 1px anchor that the phantom drop-connection line (DropGhostEdge)
+// terminates at while the "Add <kind>" drop menu is open. It has to be a real
+// node with a Handle and a nonzero size — React Flow's getEdgePosition skips
+// any edge whose target node isn't "initialized" (no handleBounds / measured
+// width), so a null-rendering dummy would silently never draw.
+const DropTargetNode = forwardRef(function DropTargetNode() {
+  return (
+    <div style={{ width: 1, height: 1 }}>
+      <Handle type="target" position={Position.Left} isConnectable={false} />
+    </div>
+  );
+});
+
+// A dashed, arrowhead-free bezier line — the visual stand-in for the
+// connection gesture once the mouse button is released but before the user
+// picks a destination kind from the drop menu. Mirrors the connection line
+// React Flow draws during the drag itself, so releasing hands off seamlessly
+// instead of the line vanishing the instant the menu pops up.
+function DropGhostEdge({ id, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition }) {
+  const [path] = getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition });
+  return <BaseEdge id={id} path={path} style={{ stroke: PIPE_STROKE_COLOR, strokeWidth: 2, strokeDasharray: '5 4', pointerEvents: 'none' }} />;
+}
+
 const NODE_TYPES = {
   stock: StockNode,
   flow: FlowNode,
@@ -45,6 +68,7 @@ const NODE_TYPES = {
   tableFunction: TableFunctionNode,
   annotation: AnnotationNode,
   subModel: SubModelNode,
+  dropTarget: DropTargetNode,
 };
 // Kind → member-list key, restricted to the kinds that can belong to a
 // sub-model (annotations are excluded — they aren't variables at all; table
@@ -55,7 +79,7 @@ const SUBMODEL_MEMBER_KINDS = { stocks: 'stock', flows: 'flow', auxiliaries: 'au
 // bounding box — see buildSubModelContainers below.
 const SUBMODEL_PADDING = 24;
 const SUBMODEL_HEADER_HEIGHT = 28;
-const EDGE_TYPES = { causalLink: CausalLinkEdge, pipeFlow: PipeFlowEdge };
+const EDGE_TYPES = { causalLink: CausalLinkEdge, pipeFlow: PipeFlowEdge, dropGhost: DropGhostEdge };
 
 // Both Design and Flow/Replay (readOnly) start on a reduced default rather
 // than this full set (see visibleTypes below) -- ALL_VISIBLE_TYPES remains
@@ -1179,7 +1203,15 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // empty canvas is the natural "back out" gesture on a touchscreen, where
   // there's no keyboard to press Escape on and the Auxiliaries panel's own
   // "Clear focus" button may be sitting collapsed off-screen.
-  const onPaneClick    = useCallback(() => { deselect(); setFocusNodeId(null); setPaneMenu(null); setNodeMenu(null); setEdgeMenu(null); setSelectedNodeIds(new Set()); setGuidedOpen(false); setLinkingFromId(null); setPendingConnectDrop(null); }, []);
+  // `pendingConnectDrop` is deliberately NOT cleared here: React Flow's Pane
+  // fires a click on the release that ends a connection drag (its onClick
+  // guard only checks connectionInProgress, which cancelConnection has
+  // already reset by then), so onPaneClick runs in the SAME gesture that
+  // onConnectEnd just used to open the drop menu — clearing it here would
+  // destroy the menu before it ever shows. ContextMenu already dismisses
+  // itself on outside mousedown/touchstart/Escape, so a later genuine
+  // "click somewhere else" still closes it.
+  const onPaneClick    = useCallback(() => { deselect(); setFocusNodeId(null); setPaneMenu(null); setNodeMenu(null); setEdgeMenu(null); setSelectedNodeIds(new Set()); setGuidedOpen(false); setLinkingFromId(null); }, []);
   const onSelectionChange = useCallback(({ nodes: selNodes }) => {
     setSelectedNodeIds(new Set(selNodes.map(n => n.id)));
   }, []);
@@ -1295,8 +1327,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // A connection drag that ends on empty canvas (no target node/handle)
   // parks a "create the destination" prompt at the drop point instead of
   // silently discarding the gesture. See dropConnect.js for the kind
-  // inference and wiring rules. `pointer` is the drop point in flow
-  // coordinates; event.clientX/Y anchor the prompt menu on screen.
+  // inference and wiring rules. event.clientX/Y anchor the prompt menu on
+  // screen; `position` is where the new node is placed, in flow coordinates.
   const onConnectEnd = useCallback((event, connectionState) => {
     if (readOnly) return;
     if (!connectionState || !connectionState.fromNode) return;
@@ -1307,14 +1339,30 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     const sourceId = resolveVariableId(sourceNodeId, model);
     const sourceKind = getNodeType(sourceId);
     if (!sourceKind) return;
+    // connectionState.pointer is in container-relative SCREEN coordinates,
+    // not flow coordinates (startConnection in @xyflow/system) — convert
+    // through the viewport transform, or the new node would land offset from
+    // where the edge was actually drawn to. Done from the stored transform
+    // (not screenToFlowPosition, which reads getBoundingClientRect and yields
+    // NaN under jsdom) so it's identical in browser and test.
+    const { x: tx, y: ty, zoom } = rfInstance ? rfInstance.getViewport() : { x: 0, y: 0, zoom: 1 };
+    const position = {
+      x: (connectionState.pointer.x - tx) / zoom,
+      y: (connectionState.pointer.y - ty) / zoom,
+    };
     setPendingConnectDrop({
       x: event.clientX,
       y: event.clientY,
-      position: connectionState.pointer,
+      position,
       sourceId,
       sourceKind,
+      // The node the drag started from (a ghost placement stays the phantom
+      // edge's source) and which handle, so the phantom line starts where
+      // the released one did.
+      sourceNodeId,
+      fromHandleId: connectionState.fromHandle?.id ?? null,
     });
-  }, [model, readOnly]);
+  }, [model, readOnly, rfInstance]);
 
   // Creates the chosen destination variable at the drop point and wires the
   // edge (pipe or causal link) in a single model change, then selects the
@@ -1827,13 +1875,43 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // Live selected-node objects (position, measured size) re-derived from
   // `nodes` every render — see selectedNodeIds comment above.
   const selectedNodesLive = nodes.filter(n => selectedNodeIds.has(n.id));
-  const edgesWithH = ghostAwareEdges
-    .filter(e => effectiveShowCausalLinks || e.type !== 'causalLink')
-    .filter(e => !focusNodeId || focusNeighbors?.has(e.source) && focusNeighbors?.has(e.target))
-    .filter(e => focusNodeId || (visibleNodeIds.has(e.source) && visibleNodeIds.has(e.target)))
-    .map(e => e.type === 'causalLink'
-      ? { ...e, data: { ...e.data, onTogglePolarity: togglePolarity, onOpenEditor: readOnly ? null : openEdgeEditor } }
-      : e);
+  // While the "create destination" drop menu from a just-released connection
+  // drag is open, keep a dashed phantom of the released connection line on
+  // screen (source node → drop point) so the gesture doesn't visually vanish
+  // the instant the mouse button comes up. Picking a menu item replaces the
+  // phantom with the real node + pipe/causal link (createNodeFromDrop); the
+  // target is the 1px invisible DropTargetNode, which getEdgePosition can
+  // actually draw an edge to (real Handle + nonzero size).
+  const dropPhantom = !readOnly && pendingConnectDrop && pendingConnectDrop.sourceNodeId
+    ? {
+        node: {
+          id: '__dropTarget__',
+          type: 'dropTarget',
+          position: pendingConnectDrop.position,
+          draggable: false, selectable: false, connectable: false, focusable: false,
+          style: { opacity: 0, pointerEvents: 'none' },
+        },
+        edge: {
+          id: '__dropGhost__',
+          type: 'dropGhost',
+          source: pendingConnectDrop.sourceNodeId,
+          sourceHandle: pendingConnectDrop.fromHandleId,
+          target: '__dropTarget__',
+          selectable: false, focusable: false, reconnectable: false,
+          interactionWidth: 0,
+        },
+      }
+    : null;
+  const edgesWithH = [
+    ...ghostAwareEdges
+      .filter(e => effectiveShowCausalLinks || e.type !== 'causalLink')
+      .filter(e => !focusNodeId || focusNeighbors?.has(e.source) && focusNeighbors?.has(e.target))
+      .filter(e => focusNodeId || (visibleNodeIds.has(e.source) && visibleNodeIds.has(e.target)))
+      .map(e => e.type === 'causalLink'
+        ? { ...e, data: { ...e.data, onTogglePolarity: togglePolarity, onOpenEditor: readOnly ? null : openEdgeEditor } }
+        : e),
+    ...(dropPhantom ? [dropPhantom.edge] : []),
+  ];
 
   const causalLinkCount = edges.filter(e => e.type === 'causalLink').length;
   // Flat list of every individual causal link (not loops -- a discovered
@@ -1853,9 +1931,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       fromName: nameOf(l.fromId), toName: nameOf(l.toId),
     }));
   }, [model.causalLinks, model.backingLinks, nameOf]);
-  const styledNodes = nodes
-    .filter(n => focusNodeId || visibleNodeIds.has(n.id))
-    .map(n => {
+  const styledNodes = [
+    ...nodes
+      .filter(n => focusNodeId || visibleNodeIds.has(n.id))
+      .map(n => {
       // A ghost node's replay/scrub data and rename must resolve through
       // its underlying variableId — the simulation's timeSeries and the
       // model's name/equation are both keyed by the real variable id, never
@@ -1913,7 +1992,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           ...(linkingFromId && n.id === linkingFromId ? { opacity: 0.5 } : {}),
         },
       };
-    });
+    }),
+    ...(dropPhantom ? [dropPhantom.node] : []),
+  ];
 
   // 12px explorer offset + its current width (44px collapsed / explorerWidth
   // px expanded) + 12px gap — keeps the node palette hugging VariableExplorer's
