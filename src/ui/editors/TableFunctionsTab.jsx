@@ -26,7 +26,7 @@ export default function TableFunctionsTab({ model, onChange, initialSelectedId }
   }
 
   function handleAdd() {
-    const tf = { id: uid(), name: 'New Table Function', inputVariableId: null, outputUnits: '', xyData: [{ x: 0, y: 0 }, { x: 1, y: 1 }], interpolation: 'linear' };
+    const tf = { id: uid(), name: 'New Table Function', inputVariableId: null, outputUnits: '', xyData: [{ x: 0, y: 0 }, { x: 1, y: 1 }], interpolation: 'linear', description: '' };
     onChange({ ...model, tableFunctions: [...tableFunctions, tf] });
     setSelectedId(tf.id);
   }
@@ -109,6 +109,16 @@ export default function TableFunctionsTab({ model, onChange, initialSelectedId }
       !isXMonotone(selected.xyData) && React.createElement('p', { style: { color: d.danger, fontSize: t.fontSize.xs, marginBottom: t.space.sm } }, 'X values must be strictly increasing.'),
 
       React.createElement(SectorSelector, { model, value: selected.subModelId, onChange: v => update(selected.id, { subModelId: v }) }),
+
+      React.createElement('label', { style: { display: 'block', marginBottom: t.space.md } },
+        React.createElement('span', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs, color: d.textMuted } }, 'Description'),
+        React.createElement('textarea', {
+          value: selected.description || '',
+          rows: 3,
+          onChange: e => update(selected.id, { description: e.target.value }),
+          style: { ...inStyle, resize: 'vertical' },
+        }),
+      ),
 
       React.createElement('div', { style: { display: 'flex', gap: '2px', marginBottom: t.space.sm } },
         ...['table', 'curve'].map(v => React.createElement('button', {

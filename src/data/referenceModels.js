@@ -152,6 +152,7 @@ export const referenceModels = [
     tableFunctions: [
       {
         id: 'ambient_temp_table', name: 'ambient_temp_table', inputVariableId: null, outputUnits: 'degC', interpolation: 'linear',
+        description: 'Seasonal outdoor air temperature driving the building heat balance.',
         xyData: [
           { x: 0, y: 9 }, { x: 1, y: 8 }, { x: 2, y: 7.5 }, { x: 3, y: 7 }, { x: 4, y: 6.5 }, { x: 5, y: 6.5 },
           { x: 6, y: 7 }, { x: 7, y: 8 }, { x: 8, y: 10 }, { x: 9, y: 12 }, { x: 10, y: 14 }, { x: 11, y: 16 },
@@ -260,6 +261,7 @@ Two coupled sub-models, one fast stock (**Population**) and one slow stock (**Ac
     tableFunctions: [
       {
         id: 'effect_of_resources', name: 'Effect of Resources', inputVariableId: 'ratio_resource_base', outputUnits: '1', interpolation: 'linear',
+        description: 'Multiplier on per-capita resource drawdown as the remaining resource base falls - deliberately flat until the base drops below roughly a third of its initial value, so consumption is not throttled before scarcity bites.',
         xyData: [
           { x: 0, y: 0 }, { x: 0.1, y: 0.63 }, { x: 0.2, y: 0.86 }, { x: 0.3, y: 0.95 }, { x: 0.4, y: 0.98 },
           { x: 0.5, y: 0.99 }, { x: 0.6, y: 0.997 }, { x: 0.7, y: 0.999 }, { x: 0.8, y: 0.999 }, { x: 0.9, y: 0.999 }, { x: 1, y: 1 },

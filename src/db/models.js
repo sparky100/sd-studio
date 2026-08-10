@@ -363,6 +363,11 @@ export async function deleteInterviewSession(id) {
 // owner/editor/viewer access in sd_model_collaborators. Every auth user
 // already has a profiles row via the project's existing signup trigger, so
 // this lookup should never legitimately come back empty.
+//
+// The display name is also a shared-column read: `display_name` is Lens's
+// editable field (sparky100/lens, `profiles.display_name`) and `full_name` is
+// DES Studio's, so either may be populated depending on which sibling app the
+// user's account was set up through. We read both and prefer `display_name`.
 
 export function normalizeProfileRole(role) {
   return role === 'admin' ? 'admin' : 'user';
@@ -371,11 +376,16 @@ export function normalizeProfileRole(role) {
 export async function getProfile(userId) {
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, role')
+    .select('id, role, display_name, full_name')
     .eq('id', userId)
     .single();
-  if (error || !data) return { data: null, error, isAdmin: false };
-  return { data, error: null, isAdmin: normalizeProfileRole(data.role) === 'admin' };
+  if (error || !data) return { data: null, error, isAdmin: false, displayName: null };
+  return {
+    data,
+    error: null,
+    isAdmin: normalizeProfileRole(data.role) === 'admin',
+    displayName: data.display_name || data.full_name || null,
+  };
 }
 
 // ── Platform config (admin only) ────────────────────────────────────────────

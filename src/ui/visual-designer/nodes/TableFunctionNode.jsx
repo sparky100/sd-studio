@@ -11,6 +11,7 @@ export default function TableFunctionNode({ data, selected }) {
   return (
     <div
       className={data.pulse ? 'sd-node-pulse' : undefined}
+      title={data.description || ((data.xyData || []).length > 0 ? `${(data.xyData || []).length} lookup points` : undefined)}
       style={{
         position: 'relative',
         // minHeight, not a fixed height -- see FlowNode.jsx's matching

@@ -44,3 +44,32 @@ describe('TableFunctionsTab sub-model field', () => {
     expect(screen.queryByText('Sub-model (optional)')).toBeNull();
   });
 });
+
+describe('TableFunctionsTab description field', () => {
+  function selectLookup() {
+    fireEvent.click(screen.getByText('lookup'));
+  }
+
+  test('renders the current description in a textarea', () => {
+    const model = baseModel();
+    model.tableFunctions[0].description = 'A seasonal profile';
+    render(<TableFunctionsTab model={model} onChange={() => {}} />);
+    selectLookup();
+    expect(screen.getByLabelText('Description').value).toBe('A seasonal profile');
+  });
+
+  test('a table function without a description still shows an editable empty textarea', () => {
+    render(<TableFunctionsTab model={baseModel()} onChange={() => {}} />);
+    selectLookup();
+    expect(screen.getByLabelText('Description').value).toBe('');
+  });
+
+  test('typing in the description writes it onto the table function', () => {
+    const onChange = vi.fn();
+    render(<TableFunctionsTab model={baseModel()} onChange={onChange} />);
+    selectLookup();
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Drives the heat balance' } });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0][0].tableFunctions[0]).toMatchObject({ id: 'tf1', description: 'Drives the heat balance' });
+  });
+});

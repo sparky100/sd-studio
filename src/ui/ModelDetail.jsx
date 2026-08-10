@@ -74,7 +74,7 @@ export function findNonFiniteNumbers(value, path = '') {
   return bad;
 }
 
-export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initialAuthoringMode, initialModelView, onSignOut, onBackToLibrary }) {
+export default function ModelDetail({ modelId, userId, userEmail, userName, isAdmin, initialAuthoringMode, initialModelView, onSignOut, onBackToLibrary }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const [rawModel, setRawModel]     = useState(null);
@@ -394,7 +394,7 @@ export default function ModelDetail({ modelId, userId, userEmail, isAdmin, initi
         React.createElement('span', { style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.xl, color: d.accent, letterSpacing: '-0.02em' } }, 'Loop'),
       ),
       React.createElement(TopBarActions, {
-        userEmail, userId, isAdmin, onSignOut, currentView: 'model',
+        userEmail, userName, userId, isAdmin, onSignOut, currentView: 'model',
         // Help Assistant's tab vocabulary (draw/define/describe/interview/run)
         // is coarser than this app's own state: activeView only distinguishes
         // Design from Run/Results/Access/Versions, and authoringMode only

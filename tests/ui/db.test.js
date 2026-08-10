@@ -22,7 +22,7 @@ import {
   getModels, createModel, getRuns, getModelVersions, createModelVersion, duplicateModel, getSharedModels,
   getPublicModels, getCollaboratedModelIds,
   getCollaborators, inviteCollaborator, getPlatformConfig, setPlatformConfig, logAdminAction,
-  updateModel, updateModelField, SD_VERSION_CONFLICT, SD_UPDATE_DENIED, SD_MODEL_UNAVAILABLE,
+  updateModel, updateModelField, SD_VERSION_CONFLICT, SD_UPDATE_DENIED, SD_MODEL_UNAVAILABLE, getProfile,
 } from '../../src/db/models.js';
 import { supabase } from '../../src/db/supabase.js';
 
@@ -358,5 +358,49 @@ describe('platform_config (admin AI settings)', () => {
     expect(supabase.rpc).toHaveBeenCalledWith('log_admin_action', {
       p_action: 'update_config', p_target_id: null, p_target_key: 'llm', p_old_value: null, p_new_value: null,
     });
+  });
+
+  test('getProfile selects role plus the shared display-name columns', async () => {
+    const mockChain = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({
+        data: { id: 'u1', role: 'admin', display_name: 'Alice', full_name: 'Alice Smith' },
+        error: null,
+      }),
+    };
+    supabase.from.mockReturnValue(mockChain);
+    const result = await getProfile('u1');
+    expect(supabase.from).toHaveBeenCalledWith('profiles');
+    expect(mockChain.select).toHaveBeenCalledWith('id, role, display_name, full_name');
+    expect(result.isAdmin).toBe(true);
+    expect(result.displayName).toBe('Alice');
+  });
+
+  test('getProfile prefers display_name over full_name', async () => {
+    const mockChain = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({
+        data: { id: 'u2', role: 'user', display_name: null, full_name: 'Bob Jones' },
+        error: null,
+      }),
+    };
+    supabase.from.mockReturnValue(mockChain);
+    const result = await getProfile('u2');
+    expect(result.displayName).toBe('Bob Jones');
+    expect(result.isAdmin).toBe(false);
+  });
+
+  test('getProfile returns null displayName when no profile row exists', async () => {
+    const mockChain = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: null, error: null }),
+    };
+    supabase.from.mockReturnValue(mockChain);
+    const result = await getProfile('ghost-user');
+    expect(result.displayName).toBeNull();
+    expect(result.isAdmin).toBe(false);
   });
 });

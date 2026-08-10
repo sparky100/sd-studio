@@ -13,7 +13,7 @@ function richModel() {
     ],
     auxiliaries: [{ id: 'a1', name: 'utilization', units: '', equation: 'Inventory / 100', description: '' }],
     constants: [{ id: 'c1', name: 'rate', units: '1/month', value: 5, min: null, max: null }],
-    tableFunctions: [{ id: 'tf1', name: 'TableFunc', inputVariableId: 'a1', outputUnits: '', xyData: [{ x: 0, y: 0 }, { x: 1, y: 2 }, { x: 2, y: 5 }], interpolation: 'linear' }],
+    tableFunctions: [{ id: 'tf1', name: 'TableFunc', inputVariableId: 'a1', outputUnits: '', description: 'Lookup curve', xyData: [{ x: 0, y: 0 }, { x: 1, y: 2 }, { x: 2, y: 5 }], interpolation: 'linear' }],
     causalLinks: [], goals: [],
     graph: { nodes: { s1: { x: 100, y: 200 } }, edges: [] },
     experimentDefaults: { stopTime: 50, dt: 0.5, integrationMethod: 'euler', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['s1'] },
@@ -74,6 +74,7 @@ describe('XMILE round-trip', () => {
     expect(tf).toBeDefined();
     expect(tf.xyData).toEqual([{ x: 0, y: 0 }, { x: 1, y: 2 }, { x: 2, y: 5 }]);
     expect(tf.interpolation).toBe('linear');
+    expect(tf.description).toBe('Lookup curve');
     const utilization = byName(imported.auxiliaries, 'utilization');
     expect(tf.inputVariableId).toBe(utilization.id);
   });

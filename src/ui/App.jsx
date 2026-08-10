@@ -12,6 +12,7 @@ export default function App() {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [profileName, setProfileName] = useState(null);
   const [currentView, setCurrentView] = useState('library');
   const [currentModelId, setCurrentModelId] = useState(null);
   const [initialAuthoringMode, setInitialAuthoringMode] = useState(null);
@@ -30,11 +31,25 @@ export default function App() {
 
   // Platform role (admin gates the Admin panel button only — see
   // docs/decisions/ADR-012-platform-roles-and-feedback.md). Re-fetched
-  // whenever the session's user changes, not just once at mount.
+  // whenever the session's user changes, not just once at mount. Also picks
+  // up the user's display name from the shared `profiles` table (see
+  // getProfile in src/db/models.js) so the top bar shows their name instead
+  // of a derivation from the email address.
   useEffect(() => {
-    if (!session?.user?.id) { setIsAdmin(false); return; }
-    getProfile(session.user.id).then(({ isAdmin }) => setIsAdmin(isAdmin));
+    if (!session?.user?.id) { setIsAdmin(false); setProfileName(null); return; }
+    getProfile(session.user.id).then(({ isAdmin, displayName }) => {
+      setIsAdmin(isAdmin);
+      setProfileName(displayName);
+    });
   }, [session?.user?.id]);
+
+  // Resolve the display name: shared profiles columns first, then whatever
+  // the sibling DES Studio/Lens apps stored in auth user metadata, then the
+  // email fallback handled downstream. Mirrors lens/src/App.jsx's chain.
+  const userName = profileName
+    || session?.user?.user_metadata?.full_name
+    || session?.user?.user_metadata?.name
+    || null;
 
   if (loading) {
     return React.createElement('div', {
@@ -51,6 +66,7 @@ export default function App() {
       modelId: currentModelId,
       userId: session.user.id,
       userEmail: session.user.email,
+      userName,
       isAdmin,
       initialAuthoringMode,
       initialModelView,
@@ -62,6 +78,7 @@ export default function App() {
   return React.createElement(ModelLibrary, {
     userId: session.user.id,
     userEmail: session.user.email,
+    userName,
     isAdmin,
     onOpenModel: (id, authoringMode, modelView) => { setCurrentModelId(id); setInitialAuthoringMode(authoringMode || null); setInitialModelView(modelView || null); setCurrentView('model'); },
     onSignOut: () => supabase.auth.signOut(),

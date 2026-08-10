@@ -26,6 +26,7 @@ import { computeAlignmentGuides } from './alignmentGuides.js';
 import { detectLoops } from '../../engine/loops.js';
 import { detectArchetypeHints } from '../../engine/archetypes.js';
 import { computeAutoLayout, relayoutKinds } from './autoLayout.js';
+import { buildDropConnectModel, dropConnectMenu } from './dropConnect.js';
 import { renameVariableEverywhere, planVariableDelete } from '../../engine/variableUsage.js';
 import SubModelNode from './nodes/SubModelNode.jsx';
 import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable, buildInstancesByVariableId, buildCollapsedContainerMap, resolveNearestInstancePair } from './ghosts.js';
@@ -340,7 +341,7 @@ export function structurePositionMapKey(nodeType, structureView) {
 
 export function computeSectorFiltered(model, activeSectorId) {
   if (!activeSectorId) return new Set();
-  const all = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
+  const all = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || []), ...(model.tableFunctions || [])];
   return new Set(all.filter(v => (v.subModelId ?? v.sectorId) !== activeSectorId).map(v => v.id));
 }
 
@@ -621,6 +622,11 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const [paneMenu, setPaneMenu] = useState(null); // { x, y, flowPos }
   const [nodeMenu, setNodeMenu] = useState(null); // { x, y, nodeId, nodeType }
   const [edgeMenu, setEdgeMenu] = useState(null); // { x, y, edgeId } — causal-link edit popover
+  // A connection drag that ended on empty canvas (no target node) parks the
+  // drop here so a "create the destination" menu can open at the drop point.
+  // { x, y, position, sourceId, sourceKind } — x/y are client coords for the
+  // ContextMenu, position is the flow-coordinate drop point for the new node.
+  const [pendingConnectDrop, setPendingConnectDrop] = useState(null);
   // Node id currently armed as the source of an in-progress "Add causal
   // link…" action (node context menu) — the next node clicked completes the
   // link. Before this existed, the only way to add a causal link back after
@@ -1173,7 +1179,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // empty canvas is the natural "back out" gesture on a touchscreen, where
   // there's no keyboard to press Escape on and the Auxiliaries panel's own
   // "Clear focus" button may be sitting collapsed off-screen.
-  const onPaneClick    = useCallback(() => { deselect(); setFocusNodeId(null); setPaneMenu(null); setNodeMenu(null); setEdgeMenu(null); setSelectedNodeIds(new Set()); setGuidedOpen(false); setLinkingFromId(null); }, []);
+  const onPaneClick    = useCallback(() => { deselect(); setFocusNodeId(null); setPaneMenu(null); setNodeMenu(null); setEdgeMenu(null); setSelectedNodeIds(new Set()); setGuidedOpen(false); setLinkingFromId(null); setPendingConnectDrop(null); }, []);
   const onSelectionChange = useCallback(({ nodes: selNodes }) => {
     setSelectedNodeIds(new Set(selNodes.map(n => n.id)));
   }, []);
@@ -1286,6 +1292,47 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     else onChange({ ...model, causalLinks: [...(model.causalLinks || []), { id: uid('cl'), fromId: resolvedSource, toId: resolvedTarget, polarity: '+' }] });
   }, [model, onChange, readOnly]);
 
+  // A connection drag that ends on empty canvas (no target node/handle)
+  // parks a "create the destination" prompt at the drop point instead of
+  // silently discarding the gesture. See dropConnect.js for the kind
+  // inference and wiring rules. `pointer` is the drop point in flow
+  // coordinates; event.clientX/Y anchor the prompt menu on screen.
+  const onConnectEnd = useCallback((event, connectionState) => {
+    if (readOnly) return;
+    if (!connectionState || !connectionState.fromNode) return;
+    // A real connection (or a cancelled/never-started drag) is none of our
+    // business — only an in-progress drag that landed on empty canvas is.
+    if (connectionState.toNode || connectionState.isValid) return;
+    const sourceNodeId = connectionState.fromNode.id;
+    const sourceId = resolveVariableId(sourceNodeId, model);
+    const sourceKind = getNodeType(sourceId);
+    if (!sourceKind) return;
+    setPendingConnectDrop({
+      x: event.clientX,
+      y: event.clientY,
+      position: connectionState.pointer,
+      sourceId,
+      sourceKind,
+    });
+  }, [model, readOnly]);
+
+  // Creates the chosen destination variable at the drop point and wires the
+  // edge (pipe or causal link) in a single model change, then selects the
+  // new node so the Inspector opens for renaming — same feedback as
+  // palette-add. See dropConnect.js's buildDropConnectModel.
+  function createNodeFromDrop(kind) {
+    if (!pendingConnectDrop) return;
+    const { position, sourceId, sourceKind } = pendingConnectDrop;
+    const { model: updated, id } = buildDropConnectModel(model, {
+      sourceId, sourceKind, targetKind: kind, position,
+    });
+    onChange(updated);
+    setPendingConnectDrop(null);
+    setTimeout(() => { select(id, kind); }, 50);
+    // The drop chose a deliberate spot, so no sd-place-pulse cue needed —
+    // same rule as addNode with posOverride.
+  }
+
   function togglePolarity(linkId, newPolarity) {
     onChange({ ...model, causalLinks: (model.causalLinks || []).map(l => l.id === linkId ? { ...l, polarity: newPolarity } : l) });
   }
@@ -1322,6 +1369,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   }
 
   // ── Add from palette / context menu ───────────────────────────────────────
+  // Returns the newly created variable id so callers can select it (used by
+  // createNodeFromDrop, which builds its own single-change model via
+  // buildDropConnectModel but selects through the same path).
   function addNode(kind, posOverride) {
     const listKey = VARIABLE_LIST_KEY[kind];
     const existing = model[listKey] || [];
@@ -1355,6 +1405,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       setPulseNodeId(id);
       setTimeout(() => setPulseNodeId(current => (current === id ? null : current)), 1300);
     }
+    return id;
   }
 
   // Adds a new ghost entry for variableId, offset (+30/+30, same convention
@@ -2067,7 +2118,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         <ReactFlow
           nodes={styledNodes} edges={edgesWithH}
           nodeTypes={NODE_TYPES} edgeTypes={EDGE_TYPES}
-          onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect}
+          onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} onConnectEnd={onConnectEnd}
           onNodeClick={onNodeClick} onPaneClick={onPaneClick} onNodeDrag={onNodeDrag} onNodeDragStop={onNodeDragStop} onNodesDelete={onNodesDelete}
           onBeforeDelete={onBeforeDelete}
           onSelectionChange={onSelectionChange}
@@ -2163,6 +2214,20 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               { label: 'Fit view', onClick: () => rfInstance?.fitView({ padding: 0.2 }) },
               { label: 'Auto-layout', onClick: handleAutoLayout },
             ]}
+          />
+        )}
+
+        {/* Connection dropped on empty canvas → offer to create the missing
+            destination there. Inferred kind (per dropConnect.js) is listed
+            first; the rest are one click away too. */}
+        {!readOnly && pendingConnectDrop && (
+          <ContextMenu
+            x={pendingConnectDrop.x} y={pendingConnectDrop.y}
+            onClose={() => setPendingConnectDrop(null)}
+            items={dropConnectMenu(pendingConnectDrop.sourceKind).map(kind => ({
+              label: `Add ${NODE_LABELS[kind]?.singular || kind}`,
+              onClick: () => createNodeFromDrop(kind),
+            }))}
           />
         )}
 

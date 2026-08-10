@@ -170,7 +170,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
     else if (key === 'flows') item = { id: uid('f'), name: `New ${NODE_LABELS.flow.singular}`, units: '', equation: '0', sourceStockId: null, destStockId: null, biflow: false, description: '' };
     else if (key === 'auxiliaries') item = { id: uid('a'), name: `New ${NODE_LABELS.auxiliary.singular}`, units: '', equation: '0', description: '' };
     else if (key === 'constants') item = { id: uid('c'), name: `New ${NODE_LABELS.constant.singular}`, units: '', value: 1, min: null, max: null, description: '' };
-    else if (key === 'tableFunctions') item = { id: uid('tf'), name: 'New Table Function', inputVariableId: null, outputUnits: '', xyData: [{x:0,y:0},{x:1,y:1}], interpolation: 'linear' };
+    else if (key === 'tableFunctions') item = { id: uid('tf'), name: 'New Table Function', inputVariableId: null, outputUnits: '', xyData: [{x:0,y:0},{x:1,y:1}], interpolation: 'linear', description: '' };
     else if (key === 'subscripts') item = { id: uid('s'), name: 'New Range', elements: ['Element1', 'Element2'] };
     else if (key === 'sectors') {
       const used = new Set((model.subModels || []).map(s => s.color));
@@ -566,6 +566,9 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
               }}),
               csvMsg && React.createElement('span', { style: { fontSize: t.fontSize.xs, color: csvMsg.ok ? d.success : d.danger } }, csvMsg.text),
             ),
+          ),
+          Field({ label: 'Description (optional)' },
+            React.createElement('textarea', { value: item.description || '', rows: 4, onChange: e => handleUpdate(key, item.id, { description: e.target.value }), style: { ...inStyle, resize: 'vertical' } }),
           ),
         );
       }

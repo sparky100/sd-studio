@@ -119,6 +119,7 @@ export function modelJsonToXmile(modelJson) {
         '@_name': tf.name,
         eqn: inputVar?.name ?? '',
         units: tf.outputUnits,
+        doc: tf.description,
         gf: {
           '@_type': tf.interpolation === 'discrete' ? 'discrete' : 'continuous',
           xpts: (tf.xyData || []).map(p => p.x).join(','),
@@ -251,6 +252,7 @@ export function xmileToModelJson(xmlString) {
     tableFunctions.push({
       id, name: a['@_name'], inputVariableId: null, // resolved below
       outputUnits: text(a.units) || '',
+      description: text(a.doc) || '',
       xyData,
       interpolation: a.gf['@_type'] === 'discrete' ? 'discrete' : 'linear',
       _inputName: text(a.eqn) || '',
@@ -316,7 +318,7 @@ export function xmileToModelJson(xmlString) {
     name: text(xmile.header?.name) || 'Imported Model',
     description: text(xmile.header?.doc) || '',
     stocks, flows, auxiliaries, constants,
-    tableFunctions: tableFunctions.map(({ id, name, inputVariableId, outputUnits, xyData, interpolation }) => ({ id, name, inputVariableId, outputUnits, xyData, interpolation })),
+    tableFunctions: tableFunctions.map(({ id, name, inputVariableId, outputUnits, xyData, interpolation, description }) => ({ id, name, inputVariableId, outputUnits, xyData, interpolation, description })),
     causalLinks: [], goals: [],
     graph: { nodes: graphNodes, edges: [] },
     experimentDefaults: {

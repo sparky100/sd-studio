@@ -161,7 +161,7 @@ function TemplateCard({ template, onUse, disabled }) {
   );
 }
 
-export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, onSignOut }) {
+export default function ModelLibrary({ userId, userEmail, userName, isAdmin, onOpenModel, onSignOut }) {
   const { C: d } = useTheme();
   const [models, setModels]     = useState([]);
   const [publicModels, setPublicModels] = useState([]);
@@ -472,7 +472,7 @@ export default function ModelLibrary({ userId, userEmail, isAdmin, onOpenModel, 
       style: { background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, padding: `${t.space.md} ${t.space.xl}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' },
     },
       React.createElement('span', { style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.xl, color: d.accent, letterSpacing: '-0.02em' } }, 'Loop'),
-      React.createElement(TopBarActions, { userEmail, userId, isAdmin, onSignOut, currentView: 'library', openHelpSignal: helpSignal }),
+      React.createElement(TopBarActions, { userEmail, userName, userId, isAdmin, onSignOut, currentView: 'library', openHelpSignal: helpSignal }),
     ),
 
     React.createElement('main', { style: { maxWidth: '1100px', margin: '0 auto', padding: 'clamp(12px, 4vw, 24px)', boxSizing: 'border-box' } },

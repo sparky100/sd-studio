@@ -8,16 +8,23 @@ import AboutModal from './AboutModal.jsx';
 import AdminPanel from './AdminPanel.jsx';
 import { HelpAssistant } from './HelpAssistant.jsx';
 
-function initials(email) {
+// Avatar initial: first letter of the user's real name when one is available,
+// falling back to the first two characters of the email's local part for
+// accounts that never set a name (e.g. legacy signups).
+export function initials(name, email) {
+  const n = (name || '').trim();
+  if (n) return n.charAt(0).toUpperCase();
   if (!email) return '?';
   return email.split('@')[0].slice(0, 2).toUpperCase();
 }
 
-// No display-name field exists anywhere in this app's data model (signup
-// only collects email/password — see AuthPanel.jsx) — approximate one from
-// the email's local part so the top bar isn't just an address. Real accounts
-// created via a name-collecting flow would replace this.
-function displayName(email) {
+// Display name comes from the shared `profiles` table (display_name /
+// full_name, populated by the sibling DES Studio / Lens apps on the same
+// Supabase project — see getProfile in src/db/models.js). Only fall back to
+// the email's local part when no name has been set yet.
+export function displayName(name, email) {
+  const n = (name || '').trim();
+  if (n) return n;
   if (!email) return 'Account';
   const local = email.split('@')[0];
   return local.charAt(0).toUpperCase() + local.slice(1);
@@ -183,7 +190,7 @@ function MenuButton({ label, buttonContent, buttonStyle, children }) {
 // this component's internal helpOpen state (e.g. WelcomeModal.jsx's "Get
 // Help" card, one level up in ModelLibrary.jsx). Omit for the ordinary
 // case; the "?" button/menu item below still work exactly as before.
-export default function TopBarActions({ userEmail, userId, isAdmin, onSignOut, currentTab, currentView, openHelpSignal }) {
+export default function TopBarActions({ userEmail, userName, userId, isAdmin, onSignOut, currentTab, currentView, openHelpSignal }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
@@ -203,16 +210,16 @@ export default function TopBarActions({ userEmail, userId, isAdmin, onSignOut, c
 
   return React.createElement(React.Fragment, null,
     React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: t.space.sm } },
-      React.createElement('div', { title: userEmail || undefined, style: { display: 'flex', alignItems: 'center', gap: t.space.xs, flexShrink: 0 } },
+      React.createElement('div', { title: userName || userEmail || undefined, style: { display: 'flex', alignItems: 'center', gap: t.space.xs, flexShrink: 0 } },
         React.createElement('span', {
           style: {
             width: '28px', height: '28px', borderRadius: t.radius.full, display: 'flex', alignItems: 'center', justifyContent: 'center',
             background: d.accent, color: d.accentText, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, flexShrink: 0,
           },
-        }, initials(userEmail)),
+        }, initials(userName, userEmail)),
         // Name text is the first thing to go on mobile — the avatar's title
         // tooltip still carries the "who am I" signal without the width cost.
-        !isMobile && React.createElement('span', { style: { fontSize: t.fontSize.sm, color: d.text, whiteSpace: 'nowrap' } }, displayName(userEmail)),
+        !isMobile && React.createElement('span', { style: { fontSize: t.fontSize.sm, color: d.text, whiteSpace: 'nowrap' } }, displayName(userName, userEmail)),
       ),
 
       isMobile

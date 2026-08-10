@@ -166,6 +166,7 @@ describe('computeSectorFiltered', () => {
     flows: [{ id: 'f1', name: 'F', sectorId: 'prod' }],
     auxiliaries: [{ id: 'a1', name: 'A' }], // no sector
     constants: [],
+    tableFunctions: [{ id: 'tf1', name: 'TF1', subModelId: 'prod' }, { id: 'tf2', name: 'TF2', subModelId: 'hr' }],
   };
 
   test('no active sector filter → empty set (nothing dimmed)', () => {
@@ -174,13 +175,14 @@ describe('computeSectorFiltered', () => {
 
   test('dims every variable NOT in the active sector, including unsectored ones', () => {
     const result = computeSectorFiltered(model, 'prod');
-    expect(result).toEqual(new Set(['s2', 'a1']));
+    expect(result).toEqual(new Set(['s2', 'a1', 'tf2']));
   });
 
   test('members of the active sector are never dimmed', () => {
     const result = computeSectorFiltered(model, 'prod');
     expect(result.has('s1')).toBe(false);
     expect(result.has('f1')).toBe(false);
+    expect(result.has('tf1')).toBe(false);
   });
 
   test('reads subModelId in preference to the legacy sectorId when both are present (ADR-024)', () => {
