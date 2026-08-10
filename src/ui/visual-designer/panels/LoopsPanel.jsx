@@ -25,6 +25,8 @@ import { IconLink } from '../../shared/Icon.jsx';
 export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks, onToggleShowCausalLinks, onHoverLoop, onSelectLoop, selectedLoopId, collapsed, onCollapsedChange, archetypeHints = [], onHoverPattern, nameOf, causalLinks = [], onDeleteLink }) {
   const { C: d } = useTheme();
   const [patternsOpen, setPatternsOpen] = useState(false);
+  const [linksOpen, setLinksOpen] = useState(true);
+  const [loopsOpen, setLoopsOpen] = useState(true);
 
   if (allLoops.length === 0 && causalLinkCount === 0) return null;
 
@@ -74,14 +76,25 @@ export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks,
           below) — the direct way to find and delete a specific link
           without needing to tap its exact curve on canvas, which gets
           unreliable once more than a few links cross/overlap (especially
-          on a phone). Always rendered whenever there's anything to show,
-          same as Loops below -- no separate collapse step, since finding
-          one to delete is the whole point of it being here. */}
+          on a phone). Rendered whenever there's anything to show, same as
+          Loops below; its header collapses the list like Patterns' does
+          when a model's auto-synced links get long. */}
       {showCausalLinks && causalLinks.length > 0 && (
         <>
-          <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, margin: `${t.space.xs} 0`, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Links</div>
-          <div style={{ maxHeight: '30vh', overflowY: 'auto', marginBottom: t.space.xs }}>
-            {causalLinks.map(link => (
+          <div
+            onClick={() => setLinksOpen(o => !o)}
+            style={{
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer',
+              fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted,
+              margin: `${t.space.xs} 0`, letterSpacing: '0.08em', textTransform: 'uppercase',
+            }}
+          >
+            <span>Links</span>
+            <span style={{ fontSize: '10px' }}>{linksOpen ? '▾' : '▸'}</span>
+          </div>
+          {linksOpen && (
+            <div style={{ maxHeight: '30vh', overflowY: 'auto', marginBottom: t.space.xs }}>
+              {causalLinks.map(link => (
               <div
                 key={link.id}
                 title={link.unbacked ? 'No evidence or assumption backs this link yet' : undefined}
@@ -113,39 +126,54 @@ export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks,
                     }}
                   >✕</button>
                 )}
-              </div>
-            ))}
-          </div>
+                </div>
+              ))}
+            </div>
+          )}
         </>
       )}
       {showCausalLinks && allLoops.length > 0 && (
-        <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, margin: `${t.space.xs} 0`, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Loops</div>
+        <>
+          <div
+            onClick={() => setLoopsOpen(o => !o)}
+            style={{
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer',
+              fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted,
+              margin: `${t.space.xs} 0`, letterSpacing: '0.08em', textTransform: 'uppercase',
+            }}
+          >
+            <span>Loops</span>
+            <span style={{ fontSize: '10px' }}>{loopsOpen ? '▾' : '▸'}</span>
+          </div>
+          {loopsOpen && (
+            <div style={{ maxHeight: '30vh', overflowY: 'auto' }}>
+              {allLoops.map(loop => {
+                const path = nameOf
+                  ? loop.nodeIds.map(nameOf).join(' → ')
+                  : loop.nodeIds.join(' → ');
+                const label = `${loop.type === 'R' ? 'R' : 'B'}: ${path}`;
+                return (
+                  <div
+                    key={loop.id}
+                    title={label}
+                    onMouseEnter={() => onHoverLoop && onHoverLoop(loop.id)}
+                    onMouseLeave={() => onHoverLoop && onHoverLoop(null)}
+                    onClick={() => onSelectLoop && onSelectLoop(loop.stableId)}
+                    style={{
+                      padding: '3px 8px', borderRadius: t.radius.sm, cursor: onSelectLoop ? 'pointer' : 'default', marginBottom: '2px',
+                      background: loop.type === 'R' ? d.success + '22' : d.warning + '22',
+                      color: loop.type === 'R' ? d.success : d.warning,
+                      border: `1px solid ${loop.type === 'R' ? d.success : d.warning}${selectedLoopId === loop.stableId ? 'ff' : '44'}`,
+                      fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.xs,
+                      overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                    }}
+                  >{label}</div>
+                );
+              })}
+            </div>
+          )}
+        </>
       )}
-      <div style={{ maxHeight: '30vh', overflowY: 'auto' }}>
-        {(showCausalLinks ? allLoops : []).map(loop => {
-          const path = nameOf
-            ? loop.nodeIds.map(nameOf).join(' → ')
-            : loop.nodeIds.join(' → ');
-          const label = `${loop.type === 'R' ? 'R' : 'B'}: ${path}`;
-          return (
-            <div
-              key={loop.id}
-              title={label}
-              onMouseEnter={() => onHoverLoop && onHoverLoop(loop.id)}
-              onMouseLeave={() => onHoverLoop && onHoverLoop(null)}
-              onClick={() => onSelectLoop && onSelectLoop(loop.stableId)}
-              style={{
-                padding: '3px 8px', borderRadius: t.radius.sm, cursor: onSelectLoop ? 'pointer' : 'default', marginBottom: '2px',
-                background: loop.type === 'R' ? d.success + '22' : d.warning + '22',
-                color: loop.type === 'R' ? d.success : d.warning,
-                border: `1px solid ${loop.type === 'R' ? d.success : d.warning}${selectedLoopId === loop.stableId ? 'ff' : '44'}`,
-                fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.xs,
-                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-              }}
-            >{label}</div>
-          );
-        })}
-      </div>
 
       {showCausalLinks && archetypeHints.length > 0 && (
         <div style={{ marginTop: t.space.xs, paddingTop: t.space.xs, borderTop: `1px solid ${d.border}` }}>

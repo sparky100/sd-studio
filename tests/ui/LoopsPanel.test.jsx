@@ -113,4 +113,30 @@ describe('LoopsPanel', () => {
       expect(screen.queryByText('births → Population')).toBeNull();
     });
   });
+
+  describe('Links and Loops collapse like Patterns', () => {
+    const causalLinks = [
+      { id: 'cl1', polarity: '+', unbacked: false, fromName: 'births', toName: 'Population' },
+    ];
+
+    test('clicking the Links header hides its rows but keeps the header', () => {
+      render(<LoopsPanel {...baseProps} nameOf={nameOf} causalLinks={causalLinks} onDeleteLink={vi.fn()} />);
+      expect(screen.getByText('births → Population')).toBeTruthy();
+      fireEvent.click(screen.getByText('Links'));
+      expect(screen.queryByText('births → Population')).toBeNull();
+      expect(screen.getByText('Links')).toBeTruthy(); // header stays
+      fireEvent.click(screen.getByText('Links'));
+      expect(screen.getByText('births → Population')).toBeTruthy(); // re-expands
+    });
+
+    test('clicking the Loops header hides its rows but keeps the header', () => {
+      render(<LoopsPanel {...baseProps} nameOf={nameOf} />);
+      expect(screen.getByText('R: Population → births → Population')).toBeTruthy();
+      fireEvent.click(screen.getByText('Loops'));
+      expect(screen.queryByText('R: Population → births → Population')).toBeNull();
+      expect(screen.getByText('Loops')).toBeTruthy(); // header stays
+      fireEvent.click(screen.getByText('Loops'));
+      expect(screen.getByText('R: Population → births → Population')).toBeTruthy(); // re-expands
+    });
+  });
 });
