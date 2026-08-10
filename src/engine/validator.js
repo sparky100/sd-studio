@@ -362,7 +362,7 @@ export function validateModel(modelJson) {
   {
     const subModels = modelJson.subModels || modelJson.sectors || [];
     const subModelIds = new Set(subModels.map(s => s.id));
-    for (const v of [...stocks, ...flows, ...auxiliaries, ...constants]) {
+    for (const v of [...stocks, ...flows, ...auxiliaries, ...constants, ...(modelJson.tableFunctions || [])]) {
       const subModelId = v.subModelId ?? v.sectorId;
       if (subModelId && !subModelIds.has(subModelId)) {
         warnings.push(`'${v.name}': references a sub-model that no longer exists.`);
@@ -377,7 +377,7 @@ export function validateModel(modelJson) {
   // sub-model. Neither can affect simulation correctness, only the
   // collapsed-container display, so this is a warning like W8, not an error.
   {
-    const allVars = [...stocks, ...flows, ...auxiliaries, ...constants];
+    const allVars = [...stocks, ...flows, ...auxiliaries, ...constants, ...(modelJson.tableFunctions || [])];
     const allVarIds = new Set(allVars.map(v => v.id));
     for (const sm of (modelJson.subModels || [])) {
       if (!sm.headlineVariableId) continue;

@@ -70,7 +70,15 @@ export function ghostableKind(model, variableId) {
 // Skips (never crashes on) any entry whose variableId doesn't resolve to a
 // real row in an ghostable list — defensive guard for a hand-edited/
 // imported model with a dangling ghost.
-export function buildGhostNodes(model) {
+//
+// collapsedSubModelIds (optional, a Set<subModelId>, same set
+// buildCollapsedContainerMap derives) hides a ghost whose underlying
+// variable is a member of a COLLAPSED sub-model — the same `hidden: true`
+// treatment primary members get in buildGraphFromModel, so a collapsed
+// container never leaves an orphan ghost floating on the bare canvas.
+// Omitting it (the zero-collapse default) reproduces the exact pre-collapse
+// behavior.
+export function buildGhostNodes(model, { collapsedSubModelIds = null } = {}) {
   const ghosts = model.graph?.ghosts || [];
   const nodes = [];
   for (const entry of ghosts) {
@@ -79,11 +87,13 @@ export function buildGhostNodes(model) {
     const listKey = GHOSTABLE_LIST_KEY[kind];
     const row = (model[listKey] || []).find(x => x.id === entry.variableId);
     if (!row) continue;
+    const hidden = collapsedSubModelIds && row.subModelId && collapsedSubModelIds.has(row.subModelId);
     nodes.push({
       id: toGhostNodeId(entry.id),
       type: kind,
       position: { x: entry.x, y: entry.y },
       data: { ...row, isGhost: true, variableId: entry.variableId, ghostEntryId: entry.id },
+      ...(hidden ? { hidden: true } : {}),
     });
   }
   return nodes;
@@ -136,7 +146,7 @@ function nodeCenter(node) {
 // resolution, there's no ambiguity to resolve here, just a lookup, so this
 // doesn't need the live `nodes` array the way buildInstancesByVariableId
 // below does.
-const SUBMODEL_MEMBER_LIST_KEYS = ['stocks', 'flows', 'auxiliaries', 'constants'];
+const SUBMODEL_MEMBER_LIST_KEYS = ['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions'];
 export function buildCollapsedContainerMap(model) {
   const map = new Map();
   const layout = model.graph?.subModelLayout || {};

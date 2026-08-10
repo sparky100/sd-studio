@@ -51,7 +51,7 @@ export default function SectorsTab({ model, onChange }) {
     onChange({
       ...model,
       stocks: clearSubModelId(model.stocks), flows: clearSubModelId(model.flows),
-      auxiliaries: clearSubModelId(model.auxiliaries), constants: clearSubModelId(model.constants),
+      auxiliaries: clearSubModelId(model.auxiliaries), constants: clearSubModelId(model.constants), tableFunctions: clearSubModelId(model.tableFunctions),
       subModels: subModels.filter(s => s.id !== id),
       graph: { ...(model.graph || {}), subModelLayout: Object.fromEntries(Object.entries(model.graph?.subModelLayout || {}).filter(([k]) => k !== id)) },
     });
@@ -59,7 +59,7 @@ export default function SectorsTab({ model, onChange }) {
   }
 
   const members = selected
-    ? [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])]
+    ? [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || []), ...(model.tableFunctions || [])]
       .filter(v => v.subModelId === selected.id)
     : [];
 

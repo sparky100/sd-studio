@@ -12,7 +12,7 @@
 // nothing here is destructive if this function is accidentally called twice
 // (idempotent — see the early return below).
 
-const SUBMODEL_MEMBER_LIST_KEYS = ['stocks', 'flows', 'auxiliaries', 'constants'];
+const SUBMODEL_MEMBER_LIST_KEYS = ['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions'];
 
 export function normalizeSubModels(modelJson) {
   if (!modelJson) return modelJson;

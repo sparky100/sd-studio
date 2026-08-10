@@ -591,7 +591,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
       }
 
       case 'sectors': {
-        const members = [...(model.stocks||[]), ...(model.flows||[]), ...(model.auxiliaries||[]), ...(model.constants||[])]
+        const members = [...(model.stocks||[]), ...(model.flows||[]), ...(model.auxiliaries||[]), ...(model.constants||[]), ...(model.tableFunctions||[])]
           .filter(v => v.subModelId === item.id);
         return React.createElement('div', null,
           Field({ label: 'Color' },

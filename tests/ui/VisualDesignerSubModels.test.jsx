@@ -154,3 +154,85 @@ describe('Flatten sub-models toggle (SectorFilterPanel)', () => {
     expect(screen.queryByLabelText('Flatten sub-models')).toBeNull();
   });
 });
+
+describe('Table functions as sub-model members', () => {
+  // Auxiliary/table-function nodes are filtered out unless the model's
+  // view prefs list them in visibleTypes (the default is stock+flow only),
+  // so these tests seed a per-model pref making every kind visible.
+  function seedAllKindsVisible() {
+    localStorage.setItem('sd.viewPrefs.smTfTest', JSON.stringify({ visibleTypes: ['stock', 'flow', 'auxiliary', 'constant', 'tableFunction'] }));
+  }
+  afterEach(() => localStorage.removeItem('sd.viewPrefs.smTfTest'));
+
+  function modelWithTableFunctionMember(collapsed) {
+    return modelWithSubModel({
+      id: 'smTfTest',
+      tableFunctions: [{ id: 'tf1', name: 'lookup', xyData: [{ x: 0, y: 0 }, { x: 1, y: 1 }], subModelId: 'sm1' }],
+      graph: { nodes: { s1: { x: 0, y: 0 }, a1: { x: 200, y: 0 }, tf1: { x: 400, y: 0 } }, subModelLayout: { sm1: { collapsed } } },
+    });
+  }
+
+  test('an expanded sub-model counts a table-function member and shows its LOOKUP badge', () => {
+    setMobile(false);
+    seedAllKindsVisible();
+    const { container } = render(<VisualDesigner model={modelWithTableFunctionMember(false)} onChange={() => {}} />);
+    expect(screen.getByText('3')).toBeTruthy(); // member count now includes the lookup curve
+    expect((container.textContent.match(/LOOKUP/g) || []).length).toBe(1);
+  });
+
+  test('collapsing a sub-model hides its table-function member with the rest', () => {
+    setMobile(false);
+    seedAllKindsVisible();
+    const { container } = render(<VisualDesigner model={modelWithTableFunctionMember(true)} onChange={() => {}} />);
+    expect(screen.getByText(/3 variables/)).toBeTruthy();
+    expect(container.textContent).not.toMatch(/LOOKUP/);
+  });
+
+  test('flattening a collapsed sub-model brings its table-function member back', () => {
+    setMobile(false);
+    seedAllKindsVisible();
+    const { container } = render(<VisualDesigner model={modelWithTableFunctionMember(true)} onChange={() => {}} />);
+    expect(container.textContent).not.toMatch(/LOOKUP/);
+    fireEvent.click(screen.getByLabelText('Flatten sub-models'));
+    expect(container.textContent).toMatch(/LOOKUP/);
+  });
+});
+
+describe('Ghosts of collapsed sub-model members', () => {
+  // A ghost of a member is the same variable, so it must be hidden the
+  // moment its sub-model collapses — otherwise a floating orphan ghost is
+  // left on the bare canvas while its edges re-route into the container box.
+  function seedAllKindsVisible() {
+    localStorage.setItem('sd.viewPrefs.smGhostTest', JSON.stringify({ visibleTypes: ['stock', 'flow', 'auxiliary', 'constant', 'tableFunction'] }));
+  }
+  afterEach(() => localStorage.removeItem('sd.viewPrefs.smGhostTest'));
+
+  function modelWithGhostedMember(collapsed) {
+    return modelWithSubModel({
+      id: 'smGhostTest',
+      graph: {
+        nodes: { s1: { x: 0, y: 0 }, a1: { x: 200, y: 0 } },
+        ghosts: [{ id: 'g1', variableId: 'a1', x: 500, y: 400 }], // ghost of the auxiliary 'a1'
+        subModelLayout: { sm1: { collapsed } },
+      },
+    });
+  }
+
+  function countBadges(container, badge) {
+    return (container.textContent.match(new RegExp(badge, 'g')) || []).length;
+  }
+
+  test('expanded: the primary AND its ghost both render (two CALC badges)', () => {
+    setMobile(false);
+    seedAllKindsVisible();
+    const { container } = render(<VisualDesigner model={modelWithGhostedMember(false)} onChange={() => {}} />);
+    expect(countBadges(container, 'CALC')).toBe(2);
+  });
+
+  test('collapsed: both the primary and its ghost are hidden (zero CALC badges)', () => {
+    setMobile(false);
+    seedAllKindsVisible();
+    const { container } = render(<VisualDesigner model={modelWithGhostedMember(true)} onChange={() => {}} />);
+    expect(countBadges(container, 'CALC')).toBe(0);
+  });
+});

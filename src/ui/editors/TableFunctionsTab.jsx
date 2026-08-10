@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import SplitPanel from './SplitPanel.jsx';
 import TableCurveEditor from './TableCurveEditor.jsx';
+import SectorSelector from './SectorSelector.jsx';
 import { parseCsv } from '../shared/csvParse.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -106,6 +107,8 @@ export default function TableFunctionsTab({ model, onChange, initialSelectedId }
         ),
       ),
       !isXMonotone(selected.xyData) && React.createElement('p', { style: { color: d.danger, fontSize: t.fontSize.xs, marginBottom: t.space.sm } }, 'X values must be strictly increasing.'),
+
+      React.createElement(SectorSelector, { model, value: selected.subModelId, onChange: v => update(selected.id, { subModelId: v }) }),
 
       React.createElement('div', { style: { display: 'flex', gap: '2px', marginBottom: t.space.sm } },
         ...['table', 'curve'].map(v => React.createElement('button', {

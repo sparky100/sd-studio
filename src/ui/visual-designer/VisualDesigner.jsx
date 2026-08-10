@@ -45,11 +45,11 @@ const NODE_TYPES = {
   annotation: AnnotationNode,
   subModel: SubModelNode,
 };
-// Kind → member-list key, restricted to the four kinds that can belong to a
-// sub-model (table functions and annotations are excluded — same rationale
-// ADR-007 gave for table functions being tightly coupled to one owner
-// variable; annotations aren't variables at all). See ADR-024-sub-models.md.
-const SUBMODEL_MEMBER_KINDS = { stocks: 'stock', flows: 'flow', auxiliaries: 'auxiliary', constants: 'constant' };
+// Kind → member-list key, restricted to the kinds that can belong to a
+// sub-model (annotations are excluded — they aren't variables at all; table
+// functions were also excluded on ADR-007's "tightly coupled" rationale until
+// sub-model membership opened up to them). See ADR-024-sub-models.md.
+const SUBMODEL_MEMBER_KINDS = { stocks: 'stock', flows: 'flow', auxiliaries: 'auxiliary', constants: 'constant', tableFunctions: 'tableFunction' };
 // Visual padding/header allowance around a sub-model container's auto-fit
 // bounding box — see buildSubModelContainers below.
 const SUBMODEL_PADDING = 24;
@@ -195,7 +195,7 @@ export function buildGraphFromModel(model, { useStructureNodes = false, measured
 
   (model.auxiliaries    || []).forEach((a, i)  => nodes.push({ id: a.id,  type: 'auxiliary',     position: gn[a.id]  || autoPosition('auxiliary',    i), data: { ...a }, ...hiddenIfCollapsed(a.subModelId)  }));
   (model.constants      || []).forEach((c, i)  => nodes.push({ id: c.id,  type: 'constant',      position: gn[c.id]  || autoPosition('constant',     i), data: { ...c }, ...hiddenIfCollapsed(c.subModelId)  }));
-  (model.tableFunctions || []).forEach((tf, i) => nodes.push({ id: tf.id, type: 'tableFunction', position: gn[tf.id] || autoPosition('tableFunction', i), data: { ...tf } }));
+  (model.tableFunctions || []).forEach((tf, i) => nodes.push({ id: tf.id, type: 'tableFunction', position: gn[tf.id] || autoPosition('tableFunction', i), data: { ...tf }, ...hiddenIfCollapsed(tf.subModelId) }));
   (model.annotations    || []).forEach((an, i) => nodes.push({ id: an.id, type: 'annotation',    position: gn[an.id] || autoPosition('annotation',   i), data: { ...an } }));
 
   const backedCausalLinkIds = new Set((model.backingLinks || []).filter(bl => bl.targetType === 'causal_link').map(bl => bl.targetId));
@@ -239,7 +239,11 @@ export function buildGraphFromModel(model, { useStructureNodes = false, measured
   // Ghost/shadow variables — extra placements of an already-built
   // auxiliary/constant/table-function node, additive over the loops above.
   // See ghosts.js / docs/decisions/ADR-015-ghost-shadow-variables.md.
-  nodes.push(...buildGhostNodes(model));
+  // Ghosts of a member of a COLLAPSED sub-model are hidden (same
+  // hiddenIfCollapsed treatment as primaries above) so a collapsed container
+  // never leaves an orphan ghost floating on the bare canvas — its edges
+  // still re-route to the container via buildInstancesByVariableId.
+  nodes.push(...buildGhostNodes(model, { collapsedSubModelIds }));
 
   return { nodes, edges };
 }
@@ -410,7 +414,7 @@ export function resolveNodesDelete(model, ids) {
       const subModelId = id.slice('subModel:'.length);
       const clearSubModelId = list => (list || []).map(v => v.subModelId === subModelId ? { ...v, subModelId: null } : v);
       u = { ...u,
-        stocks: clearSubModelId(u.stocks), flows: clearSubModelId(u.flows), auxiliaries: clearSubModelId(u.auxiliaries), constants: clearSubModelId(u.constants),
+        stocks: clearSubModelId(u.stocks), flows: clearSubModelId(u.flows), auxiliaries: clearSubModelId(u.auxiliaries), constants: clearSubModelId(u.constants), tableFunctions: clearSubModelId(u.tableFunctions),
         subModels: (u.subModels || []).filter(sm => sm.id !== subModelId),
         graph: { ...(u.graph || {}), subModelLayout: Object.fromEntries(Object.entries(u.graph?.subModelLayout || {}).filter(([k]) => k !== subModelId)) },
       };
@@ -474,7 +478,7 @@ function structureKey(model) {
     // rows toggling collapse or regrouping a variable would never retrigger
     // this rebuild and the canvas would silently drift from
     // model.subModels/model.graph.subModelLayout.
-    ...[...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])].map(v => `smm:${v.id}:${v.subModelId || ''}`),
+    ...[...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || []), ...(model.tableFunctions || [])].map(v => `smm:${v.id}:${v.subModelId || ''}`),
     ...(model.subModels || []).map(sm => `smr:${sm.id}:${sm.name}:${sm.color}:${sm.headlineVariableId || ''}`),
     ...Object.entries(model.graph?.subModelLayout || {}).map(([id, l]) => `sml:${id}:${l.collapsed ? 1 : 0}`),
   ].join('|');
@@ -1026,7 +1030,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // members) don't exist in that render, so collapsed-aware ghost/collapse
   // edge rerouting must be skipped too: links keep their real member-node
   // endpoints (see ghostAwareEdges below).
-  const collapsedContainerMap = useMemo(() => (flattenSubModels ? new Map() : buildCollapsedContainerMap(model)), [flattenSubModels, model.subModels, model.graph?.subModelLayout, model.stocks, model.flows, model.auxiliaries, model.constants]);
+  const collapsedContainerMap = useMemo(() => (flattenSubModels ? new Map() : buildCollapsedContainerMap(model)), [flattenSubModels, model.subModels, model.graph?.subModelLayout, model.stocks, model.flows, model.auxiliaries, model.constants, model.tableFunctions]);
   const anySubModelCollapsed = collapsedContainerMap.size > 0;
   const ghostInstancesByVariableId = useMemo(
     () => buildInstancesByVariableId(nodes, model, collapsedContainerMap),
@@ -1511,7 +1515,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     const subModelId = containerNodeId.slice('subModel:'.length);
     const sm = (model.subModels || []).find(s => s.id === subModelId);
     if (!sm) return;
-    const memberEntries = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])]
+    const memberEntries = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || []), ...(model.tableFunctions || [])]
       .filter(v => v.subModelId === subModelId)
       .map(v => ({ id: v.id, type: getNodeType(v.id) }));
     if (memberEntries.length === 0) return; // nothing to copy
@@ -1622,22 +1626,21 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     return () => window.removeEventListener('keydown', onKey);
   }, [selectedId, selectedType, model, onChange]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Sub-models only exist on stock/flow/auxiliary/constant — table
-  // functions and sticky-note annotations are silently skipped rather than
-  // erroring, same as duplicateSelectedNodes only duplicating what
-  // duplicateNode actually supports (ADR-024, ADR-007's own rationale for
-  // table functions carried forward). A ghost node resolves to its
-  // underlying variable's real id first, since subModelId belongs to the
-  // variable, not the ghost placement. This is also, deliberately, the ONE
-  // path that groups a selection into a sub-model's container — assigning
-  // subModelId here is all buildSubModelContainers needs to draw a boundary
-  // around them (see VisualDesigner's SelectionToolbar "Add to sub-model…"
-  // picker), there's no separate "group" step.
+  // Sub-models exist on stock/flow/auxiliary/constant/table-function — only
+  // sticky-note annotations are silently skipped rather than erroring, same
+  // as duplicateSelectedNodes only duplicating what duplicateNode actually
+  // supports (ADR-024). A ghost node resolves to its underlying variable's
+  // real id first, since subModelId belongs to the variable, not the ghost
+  // placement. This is also, deliberately, the ONE path that groups a
+  // selection into a sub-model's container — assigning subModelId here is
+  // all buildSubModelContainers needs to draw a boundary around them (see
+  // VisualDesigner's SelectionToolbar "Add to sub-model…" picker), there's
+  // no separate "group" step.
   function assignSelectedToSector(subModelId) {
     const idsByListKey = {};
     for (const n of selectedNodesLive) {
       const listKey = VARIABLE_LIST_KEY[n.type];
-      if (!listKey || n.type === 'tableFunction' || n.type === 'annotation') continue;
+      if (!listKey || n.type === 'annotation') continue;
       const realId = resolveVariableId(n.id, model);
       (idsByListKey[listKey] ||= new Set()).add(realId);
     }

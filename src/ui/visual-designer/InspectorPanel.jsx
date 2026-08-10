@@ -448,14 +448,14 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
         </div>
       )}
 
-      {/* Every stock/flow/auxiliary/constant row carries description/
-          subModelId fields, editable here as well as from Define →
+      {/* Every stock/flow/auxiliary/constant/table-function row carries
+          description/subModelId fields, editable here as well as from Define →
           FormsEditor.jsx, so a quick canvas edit doesn't need a tab switch.
-          Table functions and annotations don't have these fields in the
-          data model, so this is intentionally gated to the same four types
-          Define exposes them for. Subscript assignment is Define-only —
-          a subscripted constant's value editor (one input per element)
-          doesn't have a compact form that fits this panel. */}
+          Annotations don't have these fields in the data model, so this is
+          intentionally gated to the five variable kinds. Subscript
+          assignment is Define-only — a subscripted constant's value editor
+          (one input per element) doesn't have a compact form that fits this
+          panel. */}
       {(selectedType === 'stock' || selectedType === 'flow' || selectedType === 'auxiliary' || selectedType === 'constant') &&
         Field({ label: 'Description' },
           // Taller by default everywhere so notes don't need a manual resize
@@ -468,7 +468,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
           />,
         )}
 
-      {(selectedType === 'stock' || selectedType === 'flow' || selectedType === 'auxiliary' || selectedType === 'constant') &&
+      {(selectedType === 'stock' || selectedType === 'flow' || selectedType === 'auxiliary' || selectedType === 'constant' || selectedType === 'tableFunction') &&
         <SectorSelector model={model} value={item.subModelId} onChange={v => updateItem({ subModelId: v })} />
       }
 

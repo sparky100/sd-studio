@@ -130,6 +130,40 @@ describe('buildGhostNodes', () => {
     const model = { ...baseModel, graph: { nodes: {}, ghosts: [{ id: 'g1', variableId: 's1', x: 0, y: 0 }] } };
     expect(buildGhostNodes(model)).toEqual([]);
   });
+
+  test('a ghost whose variable belongs to a COLLAPSED sub-model is hidden (same treatment as its primary)', () => {
+    const model = {
+      ...baseModel,
+      auxiliaries: [{ id: 'a1', name: 'rate', equation: '0.1', subModelId: 'sm1' }],
+      subModels: [{ id: 'sm1', name: 'Production' }],
+      graph: { nodes: {}, ghosts: [{ id: 'g1', variableId: 'a1', x: 50, y: 60 }] },
+    };
+    const nodes = buildGhostNodes(model, { collapsedSubModelIds: new Set(['sm1']) });
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0].hidden).toBe(true);
+  });
+
+  test('zero-collapse invariant: omitting/emptying collapsedSubModelIds leaves the ghost visible', () => {
+    const model = {
+      ...baseModel,
+      auxiliaries: [{ id: 'a1', name: 'rate', equation: '0.1', subModelId: 'sm1' }],
+      subModels: [{ id: 'sm1', name: 'Production' }],
+      graph: { nodes: {}, ghosts: [{ id: 'g1', variableId: 'a1', x: 50, y: 60 }] },
+    };
+    expect(buildGhostNodes(model).find(n => n.id === 'ghost:g1').hidden).toBeUndefined();
+    expect(buildGhostNodes(model, { collapsedSubModelIds: new Set() }).find(n => n.id === 'ghost:g1').hidden).toBeUndefined();
+    // A ghost of a variable in a sub-model that is NOT collapsed stays visible too.
+    expect(buildGhostNodes(model, { collapsedSubModelIds: new Set(['other']) }).find(n => n.id === 'ghost:g1').hidden).toBeUndefined();
+  });
+
+  test('a ghost of a non-member variable is never hidden even when some other sub-model is collapsed', () => {
+    const model = {
+      ...baseModel,
+      graph: { nodes: {}, ghosts: [{ id: 'g1', variableId: 'a1', x: 50, y: 60 }] },
+    };
+    const nodes = buildGhostNodes(model, { collapsedSubModelIds: new Set(['sm1']) });
+    expect(nodes.find(n => n.id === 'ghost:g1').hidden).toBeUndefined();
+  });
 });
 
 describe('addGhostEntry / removeGhostEntry / cascadeDeleteGhostsForVariable / setGhostPosition', () => {
@@ -272,6 +306,16 @@ describe('buildCollapsedContainerMap', () => {
     expect(map.get('f1')).toBe('subModel:sm1');
     expect(map.has('a1')).toBe(false);
     expect(map.has('c1')).toBe(false);
+  });
+
+  test('a table-function member of a collapsed sub-model maps to its container too', () => {
+    const model = {
+      tableFunctions: [{ id: 'tf1', name: 'lookup', subModelId: 'sm1' }],
+      subModels: [{ id: 'sm1', name: 'Production' }],
+      graph: { subModelLayout: { sm1: { collapsed: true } } },
+    };
+    const map = buildCollapsedContainerMap(model);
+    expect(map.get('tf1')).toBe('subModel:sm1');
   });
 });
 
