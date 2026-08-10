@@ -7,7 +7,7 @@
 - **Professional Readiness Gate:** PASS (R1–R5 all satisfied)
 - **Test suite:** 251 tests, 0 failures (as of Sprint S17)
 - **Build:** Production bundle builds successfully
-- **Reference models:** 5 canonical models — SIR, Bass, Predator-Prey, Inventory, Workforce
+- **Reference models:** 8 canonical models — SIR, Bass, Predator-Prey, Inventory, Workforce, Thermostat, Order Fulfillment, Population Collapse
 - **Known limitations (roadmap):**
   - Native .docx export (Vite/docx bundling incompatibility — HTML+print used instead)
   - Animated execution streaming (step-by-step progress UI deferred)
@@ -301,7 +301,7 @@ HTML report instead of .docx — docx library has Vite import analysis issues th
 
 ### Deliverables
 - [x] src/data/referenceModels.js — 5 canonical reference models, all validate with 0 errors
-- [x] Reference models: SIR, Bass (matches BM-7), Predator-Prey (matches BM-6), Inventory, Workforce
+- [x] Reference models: SIR, Bass (matches BM-7), Predator-Prey (matches BM-6), Inventory, Workforce (later expanded to 8 with Thermostat, Order Fulfillment, and Population Collapse)
 - [x] docs/capability-register.md — updated with accurate statuses
 - [x] docs/performance-envelope.md — updated with measured benchmark results
 - [x] docs/readiness-gate-S7.md — R1–R5 assessment, all PASS

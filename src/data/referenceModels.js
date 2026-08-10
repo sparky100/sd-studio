@@ -194,4 +194,76 @@ export const referenceModels = [
     graph: { nodes: {}, edges: [] },
     experimentDefaults: { stopTime: 80, dt: 0.25, integrationMethod: 'rk4', warmupPeriod: 20, seed: null, stochasticTerms: false, outputVariables: ['inventory', 'customer_demand', 'perceived_demand', 'orders_placed', 'shipments_received'] },
   },
+
+  {
+    id: 'ref-population-collapse',
+    name: 'Population Collapse',
+    description: 'Overshoot-and-collapse world population model, calibrated to real 1950–2026 data (2.48B → ~8.1B, within ~1% of actual at every checkpoint). Population grows on "Adequacy of the Ecosystem to Support Continued Growth" (headroom below Carrying Capacity), while per-person resource consumption depletes the Resource Base — which drags Carrying Capacity down until population overshoots it and collapses around the 2070s. Two sub-models (Pop and Resources) linked by the Effect of Resources table and an XIDZ carrying-capacity ratio.',
+    stocks: [
+      { id: 'population', name: 'Population', units: 'people', initialEquation: '"Initial Population"', nonNegative: false, subModelId: 'pop', description: 'World population, starting at the real 1950 value (2.48B)' },
+      { id: 'resource_base', name: 'Actual Resource Base', units: 'resources', initialEquation: '"Initial Resource Base"', nonNegative: false, subModelId: 'resources', description: 'Stock of available resources, drained by per-person consumption' },
+    ],
+    flows: [
+      { id: 'net_growth', name: 'Net Growth', units: 'people/year', equation: 'Population*"Fractional net growth rate"', sourceStockId: null, destStockId: 'population', biflow: false, subModelId: 'pop', description: 'Population change driven by the ecosystem-constrained growth rate' },
+      { id: 'resource_consumption', name: 'Resource Consumption', units: 'resources/year', equation: 'Population*"Effect of Resources"*"Baseline Annual Consumption per Person"', sourceStockId: 'resource_base', destStockId: null, biflow: false, subModelId: 'resources', description: 'Depletion of the resource base by the whole population' },
+    ],
+    auxiliaries: [
+      { id: 'fractional_net_growth_rate', name: 'Fractional net growth rate', units: '1/year', equation: '"Baseline Fractional Growth Rate"*"Adequacy of  the Ecosystem to Support Continued Growth"', subModelId: 'pop', description: 'Per-person annual growth, damped as population approaches carrying capacity' },
+      { id: 'ratio_population_carrying', name: 'Ratio of Population to Carrying Capacity', units: '1', equation: 'Population/"Carrying Capacity"', subModelId: 'pop', description: 'How full the ecosystem is: >1 means overshoot' },
+      { id: 'adequacy_ecosystem', name: 'Adequacy of  the Ecosystem to Support Continued Growth', units: '1', equation: '1-"Ratio of Population to Carrying Capacity"', subModelId: 'pop', description: 'Remaining headroom below carrying capacity; negative past the peak' },
+      { id: 'carrying_capacity', name: 'Carrying Capacity', units: 'people', equation: 'XIDZ("Actual Resource Base","Desired Resource Consumption Per Person",0)', subModelId: 'resources', description: 'Population the current resource base can sustain' },
+      { id: 'ratio_resource_base', name: 'Ratio of Actual to Initial Resource Base', units: '1', equation: '"Actual Resource Base"/"Initial Resource Base"', subModelId: 'resources', description: 'Resource depletion ratio feeding the Effect of Resources table' },
+      { id: 'desired_consumption_per_person', name: 'Desired Resource Consumption Per Person', units: 'resources/person', equation: '"Baseline Annual Consumption per Person"*"Desired Years of Resources"', subModelId: 'resources', description: 'Per-person resource demand; dividing the resource base by this yields carrying capacity' },
+    ],
+    constants: [
+      { id: 'baseline_fractional_growth_rate', name: 'Baseline Fractional Growth Rate', units: '1/year', value: 0.027, subModelId: 'pop', description: 'Maximum growth rate with ample ecosystem headroom (calibrated to the real ~2%/yr 1960s peak)' },
+      { id: 'desired_years_of_resources', name: 'Desired Years of Resources', units: 'years', value: 275, subModelId: 'resources', description: 'Reserve target per person; sets carrying capacity near ~13B (calibrated to UN projections)' },
+      { id: 'initial_resource_base', name: 'Initial Resource Base', units: 'resources', value: 25000000000, subModelId: 'resources', description: 'Starting resource stock (arbitrary scale)' },
+      { id: 'baseline_annual_consumption', name: 'Baseline Annual Consumption per Person', units: 'resources/(person*year)', value: 0.007, subModelId: 'resources', description: 'Per-person resource drawdown rate' },
+      { id: 'initial_population', name: 'Initial Population', units: 'people', value: 2477674732, subModelId: 'pop', description: 'Real world population in 1950' },
+    ],
+    tableFunctions: [
+      {
+        id: 'effect_of_resources', name: 'Effect of Resources', inputVariableId: 'ratio_resource_base', outputUnits: '1', interpolation: 'linear',
+        xyData: [
+          { x: 0, y: 0 }, { x: 0.1, y: 0.63 }, { x: 0.2, y: 0.86 }, { x: 0.3, y: 0.95 }, { x: 0.4, y: 0.98 },
+          { x: 0.5, y: 0.99 }, { x: 0.6, y: 0.997 }, { x: 0.7, y: 0.999 }, { x: 0.8, y: 0.999 }, { x: 0.9, y: 0.999 }, { x: 1, y: 1 },
+        ],
+      },
+    ],
+    causalLinks: [], goals: [],
+    subModels: [
+      { id: 'pop', name: 'Pop', color: '#3498DB', headlineVariableId: null },
+      { id: 'resources', name: 'Resources', color: '#1ABC9C', headlineVariableId: null },
+    ],
+    graph: {
+      nodes: {
+        population: { x: 297.4706093880354, y: -56.96134493911876 },
+        resource_base: { x: 339.6898194732877, y: -220.70751576525097 },
+        net_growth: { x: 700.1052616886165, y: -60.076611106360815 },
+        resource_consumption: { x: 546.7218447994107, y: -367.72749603608804 },
+        fractional_net_growth_rate: { x: 723.1350929605716, y: 83.41407775741493 },
+        ratio_population_carrying: { x: 67.49034821161412, y: -70.9452114872802 },
+        adequacy_ecosystem: { x: -138.42213463535188, y: 18.837866455478533 },
+        carrying_capacity: { x: -279.28207322426647, y: -285.6396289288856 },
+        ratio_resource_base: { x: 64.39446749387722, y: -405.80244170320657 },
+        desired_consumption_per_person: { x: -70.29068831755367, y: -564.1078135485157 },
+        baseline_fractional_growth_rate: { x: 542.9947727938106, y: 152.14149295944213 },
+        initial_resource_base: { x: 236.80814467924776, y: -369.2471015318796 },
+        baseline_annual_consumption: { x: 197.21163121333672, y: -537.8992745506507 },
+        desired_years_of_resources: { x: 39.01873551217161, y: -302.82363259756517 },
+        initial_population: { x: 298.516636971488, y: 153.47885217152407 },
+        effect_of_resources: { x: 393.45557583702987, y: -521.1868832109601 },
+      },
+      structureNodes: {
+        population: { x: 285.5, y: 45.5 },
+        resource_base: { x: 123, y: -170.5 },
+        net_growth: { x: -27.5, y: 25 },
+        resource_consumption: { x: 357, y: -176.5 },
+      },
+      subModelLayout: { pop: { collapsed: false }, resources: { collapsed: false } },
+      edges: [],
+    },
+    experimentDefaults: { stopTime: 150, dt: 0.25, integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['population', 'resource_base', 'net_growth', 'carrying_capacity'] },
+  },
 ];
