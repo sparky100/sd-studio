@@ -114,31 +114,39 @@ describe('Flow/Replay (readOnly) diagram defaults', () => {
   });
 
   // Regression guard for the "scattered stock/flow layout" bug, now
-  // reinterpreted for the persisted Amounts+Flows view: a model that's
-  // NEVER had that view opened in Design mode has no graph.structureNodes
-  // at all, and readOnly has no onChange to seed one through -- it must
-  // fall back to the exact same ephemeral relayout as before (never
+  // reinterpreted for the persisted Amounts+Flows view: when the saved
+  // structureView pref is on but the model has NEVER had that view opened
+  // in Design mode (no graph.structureNodes at all), readOnly has no
+  // onChange to seed one through -- it must fall back to the exact same
+  // ephemeral relayout as Design's own first Amounts+Flows switch (never
   // persisted, never calling onChange), same as when graph.nodes itself
   // used to be scattered under the old always-relayout behavior.
-  test('readOnly falls back to ephemeral relayout when graph.structureNodes is absent, never calling onChange', () => {
+  test('readOnly falls back to ephemeral relayout when structureNodes is absent under the structureView pref, never calling onChange', () => {
     setMobile(false);
+    localStorage.setItem('sd.viewPrefs.readOnlyFallback', JSON.stringify({ structureView: true }));
     const scatteredModel = {
       ...model,
+      id: 'readOnlyFallback',
       graph: { nodes: { s1: { x: 0, y: 0 }, f1: { x: 4000, y: 4000 } }, edges: [] },
     };
     const onChange = vi.fn();
     render(<VisualDesigner model={scatteredModel} readOnly onChange={onChange} />);
     expect(onChange).not.toHaveBeenCalled();
+    localStorage.removeItem('sd.viewPrefs.readOnlyFallback');
   });
 
   // Once Amounts+Flows view HAS been seeded (via Design mode, on some prior
-  // visit), readOnly renders those exact persisted positions rather than
-  // recomputing a fresh relayout -- proves the two canvases genuinely share
-  // one layout, not just the same ephemeral fallback by coincidence.
-  test('readOnly renders the persisted graph.structureNodes positions exactly, not a fresh relayout', () => {
+  // visit) and the structureView pref is on, readOnly renders those exact
+  // persisted positions rather than recomputing a fresh relayout -- proves
+  // the two canvases genuinely share one layout, not just the same
+  // ephemeral fallback by coincidence. (Without the pref, readOnly mirrors
+  // Design view instead and reads graph.nodes, never structureNodes.)
+  test('readOnly renders the persisted graph.structureNodes positions exactly under the structureView pref, not a fresh relayout', () => {
     setMobile(false);
+    localStorage.setItem('sd.viewPrefs.readOnlySeeded', JSON.stringify({ structureView: true }));
     const seededModel = {
       ...model,
+      id: 'readOnlySeeded',
       graph: { nodes: {}, structureNodes: { s1: { x: 50, y: 60 }, f1: { x: 300, y: 60 } } },
     };
     const { container } = render(<VisualDesigner model={seededModel} readOnly />);
@@ -146,6 +154,25 @@ describe('Flow/Replay (readOnly) diagram defaults', () => {
     const flowNode = container.querySelector('.react-flow__node[data-id="f1"]');
     expect(stockNode.style.transform).toContain('translate(50px,60px)');
     expect(flowNode.style.transform).toContain('translate(300px,60px)');
+    localStorage.removeItem('sd.viewPrefs.readOnlySeeded');
+  });
+
+  // The counterpart to the two above: without the structureView pref,
+  // readOnly mirrors Design view -- stocks/flows render from graph.nodes,
+  // never the structureNodes map that Design would only use in Amounts +
+  // Flows mode.
+  test('readOnly without the structureView pref renders the Design layout from graph.nodes, not structureNodes', () => {
+    setMobile(false);
+    const designModel = {
+      ...model,
+      id: 'readOnlyDesignLayout',
+      graph: { nodes: { s1: { x: 12, y: 34 }, f1: { x: 212, y: 34 } }, structureNodes: { s1: { x: 900, y: 900 }, f1: { x: 1100, y: 900 } } },
+    };
+    const { container } = render(<VisualDesigner model={designModel} readOnly />);
+    const stockNode = container.querySelector('.react-flow__node[data-id="s1"]');
+    const flowNode = container.querySelector('.react-flow__node[data-id="f1"]');
+    expect(stockNode.style.transform).toContain('translate(12px,34px)');
+    expect(flowNode.style.transform).toContain('translate(212px,34px)');
   });
 });
 

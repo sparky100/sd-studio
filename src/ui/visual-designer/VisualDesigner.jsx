@@ -508,10 +508,11 @@ function CollapseToggle({ open, onClick, label, icon }) {
 // Two-segment switcher between Design view (the full canvas, every
 // variable kind, model.graph.nodes) and Amounts + Flows view (stocks +
 // flows only, with their own persisted layout, model.graph.structureNodes
-// -- shared with read-only Flow/Replay's canvas, which always shows this
-// view). Design-only: readOnly Flow/Replay already always renders Amounts
-// + Flows unconditionally, so the caller gates this whole control out
-// there -- there's nothing to switch between.
+// -- the same layout read-only Flow/Replay uses when the model was last
+// viewed in Amounts + Flows). Design-only control: readOnly Flow/Replay
+// honors the saved structureView pref (it has no switcher of its own), so
+// the caller gates this whole control out there -- the run canvas just
+// mirrors whichever layout Design was last left in.
 //
 // isMobile collapses this to a single compact button rather than the full
 // two-segment control (regression: this stack is anchored top-right, and
@@ -568,9 +569,9 @@ function ViewSwitcher({ active, onSelectDesign, onSelectAmountsFlows, isMobile }
 }
 
 // Per-model "how I like to look at this" view preferences -- the causal-
-// link overlay on/off, which kinds are shown on canvas, and (Design mode
-// only; benign to restore in readOnly too, which already forces this on
-// regardless) the Design vs Amounts+Flows view. Local to this browser/
+// link overlay on/off, which kinds are shown on canvas, and the Design vs
+// Amounts+Flows view (restored in readOnly too, so Run/Replay's canvas
+// mirrors whichever layout Design was last left in). Local to this browser/
 // device only, in localStorage next to explorerWidth/inspectorWidth above
 // -- deliberately NOT part of the model itself: toggling "let me peek at
 // Calculations for a second" shouldn't mark the model dirty, need a Save
@@ -608,7 +609,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // renders that correctly
   // from the very first paint, not a flash of today's plain defaults that
   // then snaps over once a later effect catches up.
-  const initial = useMemo(() => buildGraphForRender(model, readOnly || !!loadViewPrefs(model.id)?.structureView, null, !!loadViewPrefs(model.id)?.flattenSubModels), []); // eslint-disable-line
+  const initial = useMemo(() => buildGraphForRender(model, !!loadViewPrefs(model.id)?.structureView, null, !!loadViewPrefs(model.id)?.flattenSubModels), []); // eslint-disable-line
   const [nodes, setNodes, onNodesChange] = useNodesState(initial.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
   const [selectedId,   setSelectedId]   = useState(null);
@@ -944,7 +945,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // which passes no third argument) -- same "first paint" gap every
     // other measurement-aware call site already accepts.
     const measuredSizeByNodeId = new Map(nodes.filter(n => n.measured).map(n => [n.id, n.measured]));
-    const { nodes: n, edges: e } = buildGraphForRender(model, readOnly || structureView, measuredSizeByNodeId, flattenSubModels);
+    const { nodes: n, edges: e } = buildGraphForRender(model, structureView, measuredSizeByNodeId, flattenSubModels);
     setNodes(n); setEdges(e);
     if (prevStructureViewRef.current !== structureView) {
       pendingStructureFitRef.current = true;

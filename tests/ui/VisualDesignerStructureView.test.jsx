@@ -148,7 +148,7 @@ describe('Design canvas Amounts + Flows view switcher', () => {
     expect(container.querySelector('.react-flow__controls-interactive')).toBeTruthy(); // Amounts+Flows view, now also interactive
   });
 
-  test('the view switcher is absent in readOnly Flow/Replay — that canvas already always shows Amounts + Flows', () => {
+  test('the view switcher is absent in readOnly Flow/Replay — that canvas follows the saved structureView pref, so there is nothing to switch', () => {
     setMobile(false);
     render(<VisualDesigner model={seededModel} readOnly />);
     expect(screen.queryByRole('group', { name: /canvas view/i })).toBeNull();
