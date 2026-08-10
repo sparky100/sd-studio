@@ -7,7 +7,9 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import { buildRow } from './chartRow.js';
-import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
+import { xAxisLabel } from '../shared/charts/dateAxis.js';
+import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
+import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
 import { getSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
 
 // listOverridableVariables() returns lowercase semantic kinds ('constant' /
@@ -231,6 +233,12 @@ export default function SensitivityPanel({ model, onResults }) {
   const [hiddenKeys, setHiddenKeys] = useState(new Set());
   const { run, status, results, progress, error } = useBatchSimulation();
 
+  // Axis toggle for the sweep/Monte Carlo charts — dates only when the
+  // model's Start Date + Time unit can actually produce them (rows are built
+  // from model.experimentDefaults via buildOverlayChartData, so the same
+  // config decides both).
+  const { dateMode, canToggle: canToggleTimeAxis, setShowDates: setTimeAxisDates } = useTimeAxisMode(model.experimentDefaults);
+
   const param = overridables.find(v => v.id === paramId);
   const paramB = overridables.find(v => v.id === paramBId);
   const paramBCandidates = overridables.filter(v => v.id !== paramId);
@@ -400,6 +408,13 @@ export default function SensitivityPanel({ model, onResults }) {
     : null;
 
   const validMcRowCount = mcRows.filter(mcRowValid).length;
+
+  // Whether a time-axis chart (Monte Carlo bands or the sweep overlay) will
+  // actually render below — gates the axis toggle so it never appears above
+  // an empty/no-chart area.
+  const hasTimeChart = status === 'complete' && (mode === 'monteCarlo'
+    ? (percentileBands?.length ?? 0) > 0
+    : chartData.length > 0);
   const previewRunCount = mode === 'twoParam'
     ? Math.max(2, Math.min(MAX_STEPS_2D, Number(steps) || 5)) * Math.max(2, Math.min(MAX_STEPS_2D, Number(stepsB) || 5))
     : mode === 'monteCarlo'
@@ -633,6 +648,12 @@ export default function SensitivityPanel({ model, onResults }) {
           </div>
         )}
 
+        {hasTimeChart && canToggleTimeAxis && (
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: t.space.sm }}>
+            <TimeAxisToggle dateMode={dateMode} onChange={setTimeAxisDates} />
+          </div>
+        )}
+
         {status === 'complete' && mode === 'monteCarlo' && percentileBands && percentileBands.length > 0 && (
           <div>
             <ResultsChart
@@ -643,8 +664,8 @@ export default function SensitivityPanel({ model, onResults }) {
                 key: 'mc', label: outputName, color: d.accent,
                 outer: ['p5', 'p95'], inner: ['p25', 'p75'], median: 'p50',
               }]}
-              xLabel={isCalendarModeEnabled(model?.experimentDefaults) ? 'Date' : undefined}
-              dateMode={isCalendarModeEnabled(model?.experimentDefaults)}
+              xLabel={xAxisLabel(model?.experimentDefaults, dateMode)}
+              dateMode={dateMode}
               exportFilename={`monte_carlo_${outputName}.png`}
             />
             <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm }}>
@@ -662,8 +683,8 @@ export default function SensitivityPanel({ model, onResults }) {
               series={okResults.map(r => ({ key: r.label, label: r.label, unit: outputs.find(o => o.id === outputId)?.unit }))}
               hiddenKeys={hiddenKeys}
               onToggleKey={toggleKey}
-              xLabel={isCalendarModeEnabled(model?.experimentDefaults) ? 'Date' : undefined}
-              dateMode={isCalendarModeEnabled(model?.experimentDefaults)}
+              xLabel={xAxisLabel(model?.experimentDefaults, dateMode)}
+              dateMode={dateMode}
               exportFilename={`sensitivity_${param?.name || 'sweep'}.png`}
             />
             <div style={{ overflowX: 'auto', marginTop: t.space.lg }}>

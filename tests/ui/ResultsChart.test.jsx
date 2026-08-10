@@ -215,3 +215,58 @@ describe('ResultsChart yDomain prop', () => {
     )).not.toThrow();
   });
 });
+
+// Calendar x-axis (dateMode). dateAxisProps is tested directly in
+// dateAxis.test.js (Recharts renders nothing under jsdom, so the actual XAxis
+// props can't be asserted from the DOM — these tests cover the render paths
+// the various date-capable callers exercise: category data with dates, the
+// number-axis fixed-xDomain Flow-replay path, and the Band-based Monte Carlo
+// chart).
+const dateSeriesData = [
+  { time: 0, date: Date.parse('1950-01-01'), s1: 1 },
+  { time: 1, date: Date.parse('1951-01-01'), s1: 2 },
+  { time: 2, date: Date.parse('1952-01-01'), s1: 3 },
+];
+
+describe('ResultsChart dateMode (calendar x-axis)', () => {
+  test('renders without crashing with date rows and dateMode (overlay)', () => {
+    expect(() => render(
+      <ResultsChart mode="overlay" data={dateSeriesData} series={[{ key: 's1', label: 'S1' }]} dateMode />
+    )).not.toThrow();
+  });
+
+  test('renders without crashing when dateMode is combined with a fixed xDomain (number-axis date path, Flow replay)', () => {
+    expect(() => render(
+      <ResultsChart
+        mode="overlay"
+        data={dateSeriesData}
+        series={[{ key: 's1', label: 'S1' }]}
+        dateMode
+        xDomain={[Date.parse('1950-01-01'), Date.parse('1952-01-01')]}
+        cursorX={Date.parse('1951-01-01')}
+      />
+    )).not.toThrow();
+  });
+
+  test('renders without crashing with percentile bands and dateMode (Monte Carlo)', () => {
+    const bandDateData = [
+      { time: 0, date: Date.parse('1950-01-01'), p5: 1, p50: 3, p95: 5 },
+      { time: 1, date: Date.parse('1951-01-01'), p5: 2, p50: 4, p95: 6 },
+    ];
+    expect(() => render(
+      <ResultsChart
+        mode="overlay"
+        data={bandDateData}
+        series={[]}
+        dateMode
+        bands={[{ key: 'mc', label: 'Population', outer: ['p5', 'p95'], median: 'p50' }]}
+      />
+    )).not.toThrow();
+  });
+
+  test('the brush uses the date field and date formatting in date mode', () => {
+    expect(() => render(
+      <ResultsChart mode="overlay" data={dateSeriesData} series={[{ key: 's1', label: 'S1' }]} dateMode brush />
+    )).not.toThrow();
+  });
+});

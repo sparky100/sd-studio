@@ -9,6 +9,8 @@ import { lineStyle } from './resultsSeries.js';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
+import { formatDateTick } from '../shared/charts/formatValue.js';
 
 const CHART_WIDTH_MIN = 280; // legibility floor for the legend/axis labels
 const CHART_WIDTH_MAX = 700; // don't let it swallow the canvas
@@ -39,6 +41,7 @@ export default function ResultsFlowReplay({
   showSparklines, onShowSparklinesChange,
   seriesList, chartData, hiddenKeys, onToggleKey,
   zenMode, onZenModeChange,
+  dateMode: dateModeProp, canToggleTimeAxis, onTimeAxisModeChange,
 }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -69,20 +72,26 @@ export default function ResultsFlowReplay({
     return SPLIT_DEFAULT;
   });
 
-  const timeBadge = displayResult
-    ? `t = ${Math.round((displayResult.timeAxis?.[scrubIndex] ?? 0) * 1000) / 1000}`
-    : null;
-
   const hasChartData = (chartData?.length ?? 0) > 0;
-  // Derived from chartData's own row shape, not model.experimentDefaults —
-  // ExecutePanel.jsx builds chartData from the live model's
-  // experimentDefaults, but ResultsSummaryPanel.jsx (the saved-run viewer)
-  // builds it from that run's own experiment_config snapshot instead,
-  // which can differ from the model's current experimentDefaults. Reading
-  // the actual rows (buildRow in chartRow.js only adds `date` when there's
-  // a usable calendar config) is correct regardless of which call site's
-  // config produced them.
-  const dateMode = hasChartData && chartData[0].date !== undefined;
+  // The shared ExecutePanel/ResultsSummaryPanel axis toggle owns the user's
+  // choice; this component only falls back to deriving it from chartData's
+  // own row shape when used standalone. Reading the actual rows is the right
+  // fallback source either way — buildRow in chartRow.js only adds `date`
+  // when there's a usable calendar config, so chartData reflects whichever
+  // call site's experiment config produced it (ExecutePanel's live model vs
+  // ResultsSummaryPanel's run snapshot).
+  const dateMode = dateModeProp !== undefined
+    ? dateModeProp
+    : hasChartData && chartData[0].date !== undefined;
+
+  // The replay time badge shows the calendar date alongside simulation time
+  // whenever the chart is actually plotting dates — read from the row the
+  // scrub position currently points at (chartData's own `date` field, the
+  // same epoch-ms the chart's x-axis uses), never recomputed from the model,
+  // so the badge can never disagree with the axis it sits next to.
+  const timeBadge = displayResult
+    ? `t = ${Math.round((displayResult.timeAxis?.[scrubIndex] ?? 0) * 1000) / 1000}${dateMode && hasChartData ? ` · ${formatDateTick(chartData[Math.min(scrubIndex, chartData.length - 1)].date)}` : ''}`
+    : null;
   const xKey = dateMode ? 'date' : 'time';
 
   // Normalize over the FULL series first, then slice to the scrub position
@@ -133,6 +142,9 @@ export default function ResultsFlowReplay({
   const chartHeight = isTablet ? (isMobile ? 160 : 220) : 360;
   const toggleButtonsRow = (
     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: t.space.xs, marginBottom: t.space.xs }}>
+      {canToggleTimeAxis && (
+        <TimeAxisToggle dateMode={dateMode} onChange={v => onTimeAxisModeChange?.(v)} />
+      )}
       <button
         onClick={() => setStartAtZero(z => !z)}
         aria-pressed={startAtZero}

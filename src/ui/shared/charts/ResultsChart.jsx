@@ -4,6 +4,7 @@ import t from '../tokens.js';
 import { useTheme } from '../ThemeContext.jsx';
 import { colorForId } from './seriesColor.js';
 import { formatAxisTick, formatTooltipValue, formatDateTick } from './formatValue.js';
+import { dateAxisProps } from './dateAxis.js';
 import { exportChartAsPng } from './chartExport.js';
 import { IconDownload } from '../Icon.jsx';
 
@@ -166,6 +167,7 @@ export default function ResultsChart({
                 tickFormatter={dateMode ? formatDateTick : undefined}
                 label={xLabel ? { value: xLabel, position: 'insideBottomRight', offset: mode === 'overlay' ? -5 : -3, fontSize: tickFontSize, fill: d.textMuted } : undefined}
                 type={xDomain ? 'number' : undefined} domain={xDomain}
+                {...dateAxisProps(dateMode, { isNumberAxis: !!xDomain })}
               />
               <YAxis
                 stroke={d.textMuted} tick={{ fontSize: tickFontSize, fill: d.textMuted }}

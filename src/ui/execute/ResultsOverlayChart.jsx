@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
 import { lineStyle } from './resultsSeries.js';
 import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
+import { xAxisLabel } from '../shared/charts/dateAxis.js';
 import { buildEmpiricalReferenceDots } from './empiricalData.js';
 import { colorForId } from '../shared/charts/seriesColor.js';
 import t from '../shared/tokens.js';
@@ -44,18 +45,17 @@ export function normalizeOverlayData(data, seriesList, baselineSeries) {
 // show/hide individual series, a time-range brush, and PNG export.
 export default function ResultsOverlayChart({
   model, seriesList, combinedChartData, showBaseline, baselineSeries,
-  hiddenKeys, onToggleKey, result,
+  hiddenKeys, onToggleKey, result, dateMode,
 }) {
   const { C: d, resolvedThemeId } = useTheme();
   const chartPalette = resolvedThemeId === 'light' ? t.chartColorsLight : t.chartColors;
   const [normalized, setNormalized] = useState(false);
   const [startAtZero, setStartAtZero] = useState(false);
-  const dateMode = isCalendarModeEnabled(model.experimentDefaults);
-  const xLabel = dateMode
-    ? 'Date'
-    : model.experimentDefaults?.timeUnit && model.experimentDefaults.timeUnit !== 'unitless'
-      ? `Time (${model.experimentDefaults.timeUnit})`
-      : 'Time';
+  // The shared ExecutePanel/ResultsSummaryPanel axis toggle owns the user's
+  // choice; this component only falls back to the model-driven default (auto
+  // dates) when used standalone without that toggle threaded down.
+  const resolvedDateMode = dateMode !== undefined ? dateMode : isCalendarModeEnabled(model.experimentDefaults);
+  const xLabel = xAxisLabel(model.experimentDefaults, resolvedDateMode);
 
   const referenceDots = buildEmpiricalReferenceDots(model, result, id => colorForId(id, chartPalette));
 
@@ -103,7 +103,7 @@ export default function ResultsOverlayChart({
         hiddenKeys={hiddenKeys}
         onToggleKey={onToggleKey}
         xLabel={xLabel}
-        dateMode={dateMode}
+        dateMode={resolvedDateMode}
         yDomain={startAtZero ? [0, 'auto'] : undefined}
         brush
         exportFilename={`${model.name || 'model'}_overlay.png`}

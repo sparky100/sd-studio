@@ -4,11 +4,21 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 import { buildResultsCsv, expandOutputColumns } from '../../reports/csvExport.js';
 import { IconDownload, IconClipboard } from '../shared/Icon.jsx';
 import { downloadText } from '../shared/downloadText.js';
+import { isCalendarModeEnabled, dateForTime } from '../../engine/calendarTime.js';
+import { formatDateTick } from '../shared/charts/formatValue.js';
 
-export default function ResultsTable({ result, model, hiddenKeys }) {
+export default function ResultsTable({ result, model, hiddenKeys, dateMode }) {
   const { C: d } = useTheme();
   const [copyStatus, setCopyStatus] = useState(null); // 'copied' | 'failed' | null
   if (!result || !result.timeAxis || result.timeAxis.length === 0) return null;
+  // Date column matches the charts' own axis decision: only when the user's
+  // toggle is on AND the run's experiment config can actually produce dates
+  // (isCalendarModeEnabled — a unitless/no-Start-Date model never shows it,
+  // whatever dateMode says). The CSV download/copy stays a full dump with its
+  // own date column regardless (csvExport.js already emits it).
+  const showDates = dateMode && isCalendarModeEnabled(model?.experimentDefaults);
+  const startDate = model?.experimentDefaults?.startDate;
+  const timeUnit = model?.experimentDefaults?.timeUnit;
   const allColumns = expandOutputColumns(result, model);
   // Same curation as Overlay/Per variable (see resultsSeries.js's
   // computeDefaultHiddenKeys) — a model can record dozens of columns, so
@@ -63,14 +73,18 @@ export default function ResultsTable({ result, model, hiddenKeys }) {
         <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: t.fontSize.xs }}>
           <thead>
             <tr>
-              <th style={thStyle}>Time</th>
+              <th style={thStyle}>{showDates ? 'Date' : 'Time'}</th>
               {columns.map((c, i) => <th key={`${c.id}::${c.element ?? ''}::${i}`} style={thStyle}>{c.label}</th>)}
             </tr>
           </thead>
           <tbody>
             {result.timeAxis.map((time, i) => (
               <tr key={i}>
-                <td style={tdStyle}>{Math.round(time * 1000) / 1000}</td>
+                <td style={tdStyle}>
+                  {showDates
+                    ? formatDateTick(dateForTime(startDate, time, timeUnit).valueOf())
+                    : Math.round(time * 1000) / 1000}
+                </td>
                 {columns.map((c, ci) => {
                   const raw = result.timeSeries[c.id][i];
                   const v = c.element !== null ? raw?.[c.element] : raw;

@@ -7,7 +7,9 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import { buildRow } from './chartRow.js';
-import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
+import { xAxisLabel } from '../shared/charts/dateAxis.js';
+import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
+import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
 
 const BASELINE_LABEL = 'Baseline';
 
@@ -119,6 +121,11 @@ export default function ScenarioPanel({ model, modelId, userId, onResults }) {
   const [outputId, setOutputId] = useState((model.experimentDefaults?.outputVariables || [])[0] || outputCandidates(model)[0]?.id || '');
   const [hiddenKeys, setHiddenKeys] = useState(new Set());
   const { run, status, results, progress, error } = useBatchSimulation();
+
+  // Axis toggle for the comparison chart — dates only when the model's Start
+  // Date + Time unit can actually produce them (rows are built from
+  // model.experimentDefaults via buildOverlayChartData).
+  const { dateMode, canToggle: canToggleTimeAxis, setShowDates: setTimeAxisDates } = useTimeAxisMode(model.experimentDefaults);
 
   const outputs = outputCandidates(model);
   const overridables = listOverridableVariables(model);
@@ -241,6 +248,11 @@ export default function ScenarioPanel({ model, modelId, userId, onResults }) {
 
         {status === 'complete' && chartData.length > 0 && (
           <div>
+            {canToggleTimeAxis && (
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: t.space.sm }}>
+                <TimeAxisToggle dateMode={dateMode} onChange={setTimeAxisDates} />
+              </div>
+            )}
             <ResultsChart
               mode="overlay"
               data={chartData}
@@ -252,8 +264,8 @@ export default function ScenarioPanel({ model, modelId, userId, onResults }) {
               }))}
               hiddenKeys={hiddenKeys}
               onToggleKey={toggleKey}
-              xLabel={isCalendarModeEnabled(model?.experimentDefaults) ? 'Date' : (model?.experimentDefaults?.timeUnit && model.experimentDefaults.timeUnit !== 'unitless' ? `Time (${model.experimentDefaults.timeUnit})` : undefined)}
-              dateMode={isCalendarModeEnabled(model?.experimentDefaults)}
+              xLabel={xAxisLabel(model?.experimentDefaults, dateMode)}
+              dateMode={dateMode}
               exportFilename="scenario_comparison.png"
             />
             {failedResults.length > 0 && (

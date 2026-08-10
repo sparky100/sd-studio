@@ -18,6 +18,8 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { labelFor } from '../../shared/nodeLabels.js';
+import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
+import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
 
 const ENGINE_VERSION = typeof import.meta !== 'undefined' && import.meta.env
   ? (import.meta.env.VITE_ENGINE_VERSION || '0.1.0')
@@ -68,6 +70,12 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
 
   const displayResult = result || simulationResult;
 
+  // Axis toggle for the results views below — shared by every surface
+  // (Overlay / Per variable / Table / Flow replay) so switching it on the
+  // Run tab changes the whole run view together. Only offers "Actual dates"
+  // when the model's Start Date + Time unit can actually produce them.
+  const { dateMode, canToggle: canToggleTimeAxis, setShowDates: setTimeAxisDates } = useTimeAxisMode(model.experimentDefaults);
+
   function toggleSeriesKey(key) {
     setHiddenKeys(prev => {
       const next = new Set(prev);
@@ -97,6 +105,8 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
       seed,
       stochasticTerms: !!ed.stochasticTerms,
       outputVariables: ed.outputVariables || [],
+      timeUnit: ed.timeUnit,
+      startDate: ed.startDate,
     };
 
     isSliderRun.current = !!overrides;
@@ -128,6 +138,8 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
         warmupPeriod: ed.warmupPeriod,
         stochasticTerms: ed.stochasticTerms,
         outputVariables: ed.outputVariables || [],
+        timeUnit: ed.timeUnit,
+        startDate: ed.startDate,
       },
       results: displayResult, run_label: runLabel, notes: '',
     }).then(({ error: err }) => {
@@ -156,6 +168,8 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           warmupPeriod: ed.warmupPeriod,
           stochasticTerms: ed.stochasticTerms,
           outputVariables: ed.outputVariables || [],
+          timeUnit: ed.timeUnit,
+          startDate: ed.startDate,
         },
         results: result,
         run_label: runLabel,
@@ -311,6 +325,12 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
             </p>
           )}
 
+          {!zenMode && canToggleTimeAxis && hasData && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: t.space.sm }}>
+              <TimeAxisToggle dateMode={dateMode} onChange={setTimeAxisDates} />
+            </div>
+          )}
+
           {!zenMode && (
             <ResultsSection id="live-metrics" label="Metrics" badge={seriesList.length} defaultOpen={true}>
               <ResultsMetricCards result={displayResult} model={model} hiddenKeys={hiddenKeys} />
@@ -331,6 +351,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
               showSparklines={showSparklines} onShowSparklinesChange={setShowSparklines}
               seriesList={seriesList} chartData={chartData} hiddenKeys={hiddenKeys} onToggleKey={toggleSeriesKey}
               zenMode={zenMode} onZenModeChange={onZenModeChange}
+              dateMode={dateMode} canToggleTimeAxis={canToggleTimeAxis} onTimeAxisModeChange={setTimeAxisDates}
             />
           ) : (
             <ResultsSection id="live-charts" label="Results" defaultOpen={true}>
@@ -339,11 +360,11 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
                   No output variables declared.
                 </div>
               ) : view === 'Overlay' ? (
-                <ResultsOverlayChart model={model} seriesList={seriesList} combinedChartData={combinedChartData} showBaseline={showBaseline} baselineSeries={baselineSeries} hiddenKeys={hiddenKeys} onToggleKey={toggleSeriesKey} result={displayResult} />
+                <ResultsOverlayChart model={model} seriesList={seriesList} combinedChartData={combinedChartData} showBaseline={showBaseline} baselineSeries={baselineSeries} hiddenKeys={hiddenKeys} onToggleKey={toggleSeriesKey} result={displayResult} dateMode={dateMode} />
               ) : view === 'Per variable' ? (
-                <ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={hiddenKeys} />
+                <ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={hiddenKeys} dateMode={dateMode} />
               ) : (
-                <ResultsTable result={displayResult} model={model} hiddenKeys={hiddenKeys} />
+                <ResultsTable result={displayResult} model={model} hiddenKeys={hiddenKeys} dateMode={dateMode} />
               )}
               {displayResult && (
                 <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm }}>

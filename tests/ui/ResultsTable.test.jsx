@@ -44,4 +44,28 @@ describe('ResultsTable', () => {
     fireEvent.click(screen.getByRole('button', { name: /Copy CSV/ }));
     expect(screen.getByText(/Clipboard unavailable/)).toBeTruthy();
   });
+
+  test('renders a Date column with formatted calendar dates when dateMode is on and the model has a usable Start Date + time unit', () => {
+    const m = { ...model(), experimentDefaults: { startDate: '1950-01-01', timeUnit: 'years' } };
+    render(<ResultsTable result={result()} model={m} dateMode />);
+    expect(screen.getByText('Date')).toBeTruthy();
+    expect(screen.queryByText('Time')).toBeNull();
+    expect(screen.getByText('Jan 1, 1950')).toBeTruthy(); // t=0
+    expect(screen.getByText('Jan 1, 1952')).toBeTruthy(); // t=2 (years)
+  });
+
+  test('dateMode alone is not enough — a unitless model (or one without a Start Date) keeps the plain Time column', () => {
+    const unitless = { ...model(), experimentDefaults: { startDate: '1950-01-01', timeUnit: 'unitless' } };
+    render(<ResultsTable result={result()} model={unitless} dateMode />);
+    expect(screen.getByText('Time')).toBeTruthy();
+    expect(screen.queryByText('Date')).toBeNull();
+  });
+
+  test('without dateMode, a calendar-capable model still shows simulation time', () => {
+    const m = { ...model(), experimentDefaults: { startDate: '1950-01-01', timeUnit: 'years' } };
+    render(<ResultsTable result={result()} model={m} />);
+    expect(screen.getByText('Time')).toBeTruthy();
+    expect(screen.getByText('0')).toBeTruthy();
+    expect(screen.queryByText('Jan 1, 1950')).toBeNull();
+  });
 });

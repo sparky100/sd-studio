@@ -12,6 +12,8 @@ import ResultsOverlayChart from './ResultsOverlayChart.jsx';
 import { expandSeries, buildChartData, computeDefaultHiddenKeys } from './resultsSeries.js';
 import { evaluateGoals } from './GoalsPanel.jsx';
 import { formatDisplayNumber } from '../shared/charts/formatValue.js';
+import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
+import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
 
 const VIEW_OPTIONS = ['Overlay', 'Per variable', 'Table', 'Flow'];
 
@@ -42,6 +44,14 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
   const cfg = run?.experiment_config || {};
   const result = run?.results;
   const outputIds = result ? Object.keys(result.timeSeries || {}) : [];
+
+  // Axis toggle for the results views below. Uses the run's own
+  // experiment_config (not the live model's experimentDefaults) because
+  // chartData is built from that snapshot too — a saved run whose Start Date
+  // or Time unit differs from the current model must still be chartable, and
+  // whether dates are even possible is decided by the same config that
+  // produced the rows.
+  const { dateMode, canToggle: canToggleTimeAxis, setShowDates: setTimeAxisDates } = useTimeAxisMode(cfg);
 
   const allVars = useMemo(() => [
     ...(snapshot?.stocks || []),
@@ -194,6 +204,11 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
               }}
             >{v}</button>
           ))}
+          {canToggleTimeAxis && outputIds.length > 0 && (
+            <div style={{ marginLeft: 'auto', marginBottom: t.space.sm }}>
+              <TimeAxisToggle dateMode={dateMode} onChange={setTimeAxisDates} />
+            </div>
+          )}
         </div>
 
         {view === 'Flow' ? (
@@ -212,6 +227,9 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
             onToggleKey={toggleSeriesKey}
             zenMode={zenMode}
             onZenModeChange={onZenModeChange}
+            dateMode={dateMode}
+            canToggleTimeAxis={canToggleTimeAxis}
+            onTimeAxisModeChange={setTimeAxisDates}
           />
         ) : (
           <ResultsSection id="charts" label="Results" defaultOpen={true}>
@@ -226,9 +244,9 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
             )}
 
             {view === 'Table' ? (
-              <ResultsTable result={result} model={snapshot} hiddenKeys={hiddenKeys} />
+              <ResultsTable result={result} model={snapshot} hiddenKeys={hiddenKeys} dateMode={dateMode} />
             ) : view === 'Per variable' ? (
-              <ResultsPerVariableGrid model={snapshot} seriesList={seriesForChart} chartData={chartData} hiddenKeys={hiddenKeys} />
+              <ResultsPerVariableGrid model={snapshot} seriesList={seriesForChart} chartData={chartData} hiddenKeys={hiddenKeys} dateMode={dateMode} />
             ) : (
               <ResultsOverlayChart
                 model={snapshot}
@@ -239,6 +257,7 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
                 hiddenKeys={hiddenKeys}
                 onToggleKey={toggleSeriesKey}
                 result={result}
+                dateMode={dateMode}
               />
             )}
           </ResultsSection>

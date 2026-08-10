@@ -21,6 +21,67 @@
 
 ---
 
+## Sprint S23 — Simulation Time / Actual Dates Axis Toggle
+**Date:** August 2026 | **Status:** ✅ Complete
+
+Adds a user-facing **Simulation time | Actual dates** toggle to every run-view
+chart (Run tab, Results Summary, Sensitivity/Monte Carlo, Scenario, Flow
+replay), so models configured with a Start Date + calendar Time unit can show
+real dates on the x-axis (and a Date column in the table) instead of raw
+simulation time. Tick-thinning/angled-label polish applies whenever dates are
+shown.
+
+### Deliverables
+- [x] `src/ui/shared/charts/dateAxis.js` — pure helpers: `dateAxisProps` (no-op
+      when dateMode off; `interval="preserveStartEnd"`, `minTickGap`, `angle`,
+      `textAnchor`, `height`, `tickMargin`, plus `tickCount` for number-type
+      axes), `xAxisLabel`, `canUseCalendarDates`.
+- [x] `src/ui/shared/charts/useTimeAxisMode.js` — hook returning
+      `{ dateMode, canToggle, setShowDates }`; `dateMode = canToggle && showDates`,
+      default `showDates = true`; engine decision layered over the user's
+      preference, never conflated.
+- [x] `src/ui/shared/charts/TimeAxisToggle.jsx` — segmented control with
+      `aria-pressed`/`role="group"`, dark-theme styled.
+- [x] Shared lifted state: `ExecutePanel` (Run tab) and `ResultsSummaryPanel`
+      (run-detail viewer) own the toggle and thread `dateMode` down; child
+      components fall back to the engine-derived auto dateMode when the prop is
+      `undefined` (standalone use).
+- [x] `ResultsChart.jsx` XAxis spreads `dateAxisProps`; `ResultsFlowReplay` gains
+      the toggle in its toolbar and appends the calendar date (`formatDateTick`,
+      read from the chart row the scrubber points at) to its t badge.
+- [x] `ResultsTable.jsx` — conditional **Date** column (via `dateForTime` +
+      `formatDateTick`), header "Date" vs "Time".
+- [x] **Experiment-config snapshot fix:** `ExecutePanel` now persists
+      `timeUnit`/`startDate` in all three `experiment_config` shapes (handleRun,
+      createRun, createScenario) — previously missing, so saved runs couldn't
+      rebuild dates on the Results Summary viewer.
+- [x] Toggle gating: only rendered where the model/run can actually produce
+      dates (`canToggleTimeAxis` and, for sensitivity, only when a time-axis
+      chart is present).
+- [x] Tests: `tests/ui/dateAxis.test.js` + `tests/ui/TimeAxisToggle.test.jsx`
+      (new); `ResultsChart` (dateMode render paths incl. number-axis + brush)
+      and `ResultsTable` (Date column) extended.
+
+### Decisions
+1. The Results Summary viewer keys everything off the **run's own
+   `experiment_config` snapshot** (not the live model's defaults) because
+   chartData is built from that snapshot — a saved run whose Start Date / Time
+   unit differs from the current model stays chartable and consistent.
+2. Replay badge dates are read from `chartData` rows (the same epoch-ms the
+   x-axis plots), never recomputed from the model, so the badge can never
+   disagree with the axis it sits next to.
+3. Toggle ownership lives at the two shells (ExecutePanel / ResultsSummaryPanel)
+   rather than per-child state, so switching it changes the whole run view
+   together; children only derive a fallback.
+
+### Verification
+- Full UI suite: 49/49 targeted new/edited tests pass; the only failures in the
+  full run are 7 pre-existing ones (`ModelLibrary.create.test.jsx`,
+  `ResultsMetricCards.test.jsx`) that fail identically on clean HEAD.
+- `npm run build` — production bundle builds successfully.
+
+---
+
 ## Sprint S22 — Warn-Then-Delete Cascade
 **Date:** August 2026 | **Status:** ✅ Complete
 

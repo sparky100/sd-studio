@@ -5,22 +5,22 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
+import { xAxisLabel } from '../shared/charts/dateAxis.js';
 
 // The "Per variable" results view — one small chart per output series, laid
 // out in an auto-filling grid. Hovering any tile highlights the same time
 // point across every other tile (shared `syncId`). Variables hidden via the
 // chart legend click-to-hide are filtered out here.
-export default function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys }) {
+export default function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, dateMode }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const isTablet = useMediaQuery(`(max-width: ${t.breakpoints.tablet}px)`);
   const [startAtZero, setStartAtZero] = useState(false);
-  const dateMode = isCalendarModeEnabled(model.experimentDefaults);
-  const xLabel = dateMode
-    ? 'Date'
-    : model.experimentDefaults?.timeUnit && model.experimentDefaults.timeUnit !== 'unitless'
-      ? `Time (${model.experimentDefaults.timeUnit})`
-      : 'Time';
+  // dateMode comes from the shared ExecutePanel/ResultsSummaryPanel axis
+  // toggle; the model-driven default (auto dates) only applies when this
+  // grid is used standalone without that toggle threaded down.
+  const resolvedDateMode = dateMode !== undefined ? dateMode : isCalendarModeEnabled(model.experimentDefaults);
+  const xLabel = xAxisLabel(model.experimentDefaults, resolvedDateMode);
 
   const visible = hiddenKeys ? seriesList.filter(s => !hiddenKeys.has(s.key)) : seriesList;
 
@@ -64,7 +64,7 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
                 syncId="pervar-grid"
                 showLegend={false}
                 xLabel={xLabel}
-                dateMode={dateMode}
+                dateMode={resolvedDateMode}
                 height={chartHeight}
                 yDomain={startAtZero ? [0, 'auto'] : undefined}
               />
