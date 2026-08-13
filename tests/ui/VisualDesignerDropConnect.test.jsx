@@ -113,4 +113,28 @@ describe('drag-to-create (VisualDesigner)', () => {
     await dragConnectionToEmptyCanvasAndRelease(container, 's1');
     expect(screen.queryByText('Add Flow')).toBeNull();
   });
+
+  // Regression: onConnectEnd captured fromHandleId but not fromHandle.type,
+  // so createNodeFromDrop always called buildDropConnectModel with the
+  // default handleType ('source') — a drag released from a flow's TARGET
+  // handle (left/top, the flow's DOM-first handle, matching the shared
+  // helper's default pick) got wired backwards as destStockId even though
+  // the gesture visually aimed the pipe INTO the flow.
+  test('dropping from a flow\'s TARGET handle wires the new stock as the flow\'s source', async () => {
+    const onChange = vi.fn();
+    const model = {
+      stocks: [], flows: [{ id: 'f1', name: 'Inflow', equation: '1' }],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [],
+      graph: { nodes: {}, edges: [] },
+      experimentDefaults: {},
+    };
+    const { container } = render(<VisualDesigner model={model} onChange={onChange} />);
+    await dragConnectionToEmptyCanvasAndRelease(container, 'f1');
+    fireEvent.click(screen.getByText('Add Amount'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const updated = onChange.mock.calls[0][0];
+    expect(updated.stocks).toHaveLength(1);
+    expect(updated.flows[0].sourceStockId).toBe(updated.stocks[0].id);
+    expect(updated.flows[0].destStockId).toBeUndefined();
+  });
 });

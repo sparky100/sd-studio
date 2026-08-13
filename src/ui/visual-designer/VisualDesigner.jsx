@@ -1361,6 +1361,11 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       // the released one did.
       sourceNodeId,
       fromHandleId: connectionState.fromHandle?.id ?? null,
+      // 'source' | 'target' — which handle the drag left FROM. Feeds
+      // buildDropConnectModel's flow<->stock pipe-direction inference below
+      // (a drag released from a flow's TARGET handle was aimed INTO the
+      // flow, so the new stock should become its source, not destination).
+      fromHandleType: connectionState.fromHandle?.type ?? 'source',
     });
   }, [model, readOnly, rfInstance]);
 
@@ -1370,9 +1375,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // palette-add. See dropConnect.js's buildDropConnectModel.
   function createNodeFromDrop(kind) {
     if (!pendingConnectDrop) return;
-    const { position, sourceId, sourceKind } = pendingConnectDrop;
+    const { position, sourceId, sourceKind, fromHandleType } = pendingConnectDrop;
     const { model: updated, id } = buildDropConnectModel(model, {
-      sourceId, sourceKind, targetKind: kind, position,
+      sourceId, sourceKind, targetKind: kind, position, handleType: fromHandleType,
     });
     onChange(updated);
     setPendingConnectDrop(null);
