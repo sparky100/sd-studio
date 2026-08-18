@@ -1,11 +1,22 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../db/supabase.js';
-import { getProfile } from '../db/models.js';
+import { getProfile, getModel } from '../db/models.js';
 import AuthPanel from './auth/AuthPanel.jsx';
 import ModelLibrary from './library/ModelLibrary.jsx';
 import ModelDetail from './ModelDetail.jsx';
 import { useTheme } from './shared/ThemeContext.jsx';
 import '@xyflow/react/dist/style.css';
+
+// Deep-link routing: Compass and Lens both address a model as
+// `/project/{id}` even though Loop calls the same thing a "model"
+// internally — matching that shape keeps deep links portable across the
+// sibling apps sharing this Supabase project.
+const PROJECT_PATH_RE = /^\/project\/([^/]+)/;
+// Holds a parsed deep-link model id across the gap between "URL parsed" and
+// "session established" (e.g. the user still has to sign in manually).
+// sessionStorage, not localStorage: this is a one-time handoff for the
+// current tab, not something that should linger across browser sessions.
+const PENDING_MODEL_STORAGE_KEY = 'loop:pendingDeepLinkModelId';
 
 export default function App() {
   const { C, FONT } = useTheme();
@@ -17,17 +28,96 @@ export default function App() {
   const [currentModelId, setCurrentModelId] = useState(null);
   const [initialAuthoringMode, setInitialAuthoringMode] = useState(null);
   const [initialModelView, setInitialModelView] = useState(null);
+  // Model id parsed from a `/project/{id}` deep link that's still waiting on
+  // a session, or on confirmation that the model actually loads, before we
+  // jump straight to it. Cleared once consumed (or abandoned).
+  const [pendingModelId, setPendingModelId] = useState(null);
+
+  // Shared with ModelLibrary's onOpenModel prop below — this is "open a
+  // model", however we got the id (a library click or a deep link).
+  function openModel(id, authoringMode, modelView) {
+    setCurrentModelId(id);
+    setInitialAuthoringMode(authoringMode || null);
+    setInitialModelView(modelView || null);
+    setCurrentView('model');
+  }
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    // Session handoff from Compass: a `/project/{id}?access_token=...&refresh_token=...`
+    // link means Compass already authenticated this user against the same
+    // Supabase project and is handing that session straight to Loop. Adopt
+    // it before falling back to the normal getSession() check, and strip
+    // the tokens out of the visible URL immediately so they don't linger in
+    // browser history or get shared accidentally.
+    async function init() {
+      const params = new URLSearchParams(window.location.search);
+      const access_token = params.get('access_token');
+      const refresh_token = params.get('refresh_token');
+
+      if (access_token && refresh_token) {
+        const { error } = await supabase.auth.setSession({ access_token, refresh_token });
+        if (!error) {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('access_token');
+          url.searchParams.delete('refresh_token');
+          window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+          setLoading(false);
+          // The onAuthStateChange subscription below picks up the resulting
+          // session as normal — no need to also call getSession() here.
+          return;
+        }
+        console.warn('Session handoff via URL tokens failed, falling back to getSession():', error);
+      }
+
+      const { data: { session } } = await supabase.auth.getSession();
       setSession(session);
       setLoading(false);
-    });
+    }
+    init();
+
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       setSession(session);
     });
     return () => subscription.unsubscribe();
   }, []);
+
+  // Deep-link routing: parse a `/project/{id}` path on mount. If we don't
+  // have a session yet (manual sign-in still pending), hold onto the id in
+  // sessionStorage so it survives until sign-in completes, picked up by the
+  // effect below.
+  useEffect(() => {
+    const match = window.location.pathname.match(PROJECT_PATH_RE);
+    const id = match ? match[1] : null;
+    if (id) {
+      setPendingModelId(id);
+      try { sessionStorage.setItem(PENDING_MODEL_STORAGE_KEY, id); } catch { /* storage unavailable */ }
+      return;
+    }
+    try {
+      const stored = sessionStorage.getItem(PENDING_MODEL_STORAGE_KEY);
+      if (stored) setPendingModelId(stored);
+    } catch { /* storage unavailable */ }
+  }, []);
+
+  // Once we have both a session and confirmation that the deep-linked model
+  // actually loads, open it — equivalent to clicking it from the library.
+  // Loading it here (rather than trusting the URL blindly) means a stale or
+  // inaccessible id falls back to the library instead of a broken detail view.
+  useEffect(() => {
+    if (!session || !pendingModelId) return;
+    let cancelled = false;
+    getModel(pendingModelId).then(({ data, error }) => {
+      if (cancelled) return;
+      if (data && !error) {
+        openModel(data.id);
+      } else if (error) {
+        console.warn('Deep-linked model could not be loaded:', error);
+      }
+      setPendingModelId(null);
+      try { sessionStorage.removeItem(PENDING_MODEL_STORAGE_KEY); } catch { /* storage unavailable */ }
+    });
+    return () => { cancelled = true; };
+  }, [session, pendingModelId]);
 
   // Platform role (admin gates the Admin panel button only — see
   // docs/decisions/ADR-012-platform-roles-and-feedback.md). Re-fetched
@@ -80,7 +170,7 @@ export default function App() {
     userEmail: session.user.email,
     userName,
     isAdmin,
-    onOpenModel: (id, authoringMode, modelView) => { setCurrentModelId(id); setInitialAuthoringMode(authoringMode || null); setInitialModelView(modelView || null); setCurrentView('model'); },
+    onOpenModel: openModel,
     onSignOut: () => supabase.auth.signOut(),
   });
 }
