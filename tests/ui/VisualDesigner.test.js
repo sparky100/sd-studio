@@ -526,4 +526,63 @@ describe('buildGraphFromModel — sub-model containers (ADR-024)', () => {
     const model = modelWithSubModel({ graph: { nodes: { s1: { x: 100, y: 100 }, a1: { x: 300, y: 100 } }, subModelLayout: { sm1: { collapsed: true } } } });
     expect(buildGraphFromModel(model, { flattenSubModels: false })).toEqual(buildGraphFromModel(model));
   });
+
+  // Regression coverage for the Design/Amounts+Flows boundary-drift bug:
+  // structure view lays out stocks/flows at their own independent position
+  // map (graph.structureNodes) and hides every other member kind, but the
+  // container's bounding box used to always read graph.nodes (the
+  // Design-view map) regardless of which view was active — so switching to
+  // Amounts+Flows left the box fit around wherever members sat in Design,
+  // not wherever they (or the ones still visible) actually rendered.
+  test('structure view computes bounds from structureNodes, not the Design-view nodes map', () => {
+    const model = modelWithSubModel({
+      graph: {
+        nodes: { s1: { x: 100, y: 100 }, a1: { x: 300, y: 100 } },
+        structureNodes: { s1: { x: 900, y: 900 } },
+        subModelLayout: {},
+      },
+    });
+    const { nodes: designNodes } = buildGraphFromModel(model);
+    expect(designNodes.find(n => n.id === 'subModel:sm1').position.x).toBeLessThan(100); // fits around Design's s1 (x:100)
+
+    const { nodes: structureViewNodes } = buildGraphFromModel(model, { useStructureNodes: true });
+    expect(structureViewNodes.find(n => n.id === 'subModel:sm1').position.x).toBeGreaterThan(800); // fits around structure's s1 (x:900), not Design's
+  });
+
+  test('a member hidden in structure view (not stock/flow) does not stretch the container bounds there', () => {
+    const model = modelWithSubModel({
+      graph: {
+        nodes: { s1: { x: 100, y: 100 }, a1: { x: 5000, y: 5000 } }, // a1 far away in Design
+        structureNodes: { s1: { x: 100, y: 100 } },
+        subModelLayout: {},
+      },
+    });
+    const { nodes } = buildGraphFromModel(model, { useStructureNodes: true });
+    const container = nodes.find(n => n.id === 'subModel:sm1');
+    // a1 is hidden in structure view (not stock/flow) — bounds should hug s1
+    // alone, nowhere near what including a1's Design-view (5000,5000)
+    // position would produce.
+    expect(container.style.width).toBeLessThan(500);
+    expect(container.style.height).toBeLessThan(500);
+  });
+
+  test('memberCount still reports the full membership in structure view, not just the visible stock/flow subset', () => {
+    const { nodes } = buildGraphFromModel(modelWithSubModel(), { useStructureNodes: true });
+    expect(nodes.find(n => n.id === 'subModel:sm1').data.memberCount).toBe(2); // s1 + a1
+  });
+
+  test('a sub-model whose only members are hidden in structure view produces no container there, though it does in Design view', () => {
+    const model = {
+      stocks: [], flows: [], auxiliaries: [{ id: 'a1', name: 'A', subModelId: 'sm1' }], constants: [],
+      subModels: [{ id: 'sm1', name: 'Production', color: '#3498DB', headlineVariableId: null }],
+      graph: { nodes: { a1: { x: 100, y: 100 } }, subModelLayout: {} },
+    };
+    expect(buildGraphFromModel(model).nodes.find(n => n.id === 'subModel:sm1')).toBeDefined();
+    expect(buildGraphFromModel(model, { useStructureNodes: true }).nodes.find(n => n.id === 'subModel:sm1')).toBeUndefined();
+  });
+
+  test('omitting useStructureNodes produces byte-identical output to today', () => {
+    const model = modelWithSubModel();
+    expect(buildGraphFromModel(model, { useStructureNodes: false })).toEqual(buildGraphFromModel(model));
+  });
 });
