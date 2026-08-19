@@ -19,8 +19,10 @@ const MAX_CHARS = 2000;
 const headingId = 'feedback-modal-heading';
 
 // In-app feedback submission — mirrors DES Studio's FeedbackModal (adapted
-// to this app's tokens and simplified: no focus trap, since this app's
-// existing MenuButton dropdowns don't do that either). See
+// to this app's tokens and simplified: no focus trap, unlike
+// HeaderAccountMenu.jsx's dropdown, since this is a full-screen modal
+// overlay rather than an anchored popover — Escape-to-close and
+// initial-focus below cover the common cases). See
 // docs/decisions/ADR-012-platform-roles-and-feedback.md.
 export default function FeedbackModal({ isOpen, onClose, userId, userEmail }) {
   const { C: d } = useTheme();
