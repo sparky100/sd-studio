@@ -92,8 +92,11 @@ export default function TopBarActions({ userEmail, userName, userId, isAdmin, on
         // separate 36px targets — that row of individually-circled buttons
         // plus Admin/Sign Out is what was overflowing the header on narrow
         // screens. Settings stays out of the dropdown (see gearButton above)
-        // and rides along next to the trigger instead.
+        // and rides along next to the trigger instead. Standardized icon
+        // order across Loop/flow/Lens: Avatar → gear → "•••" trigger, so the
+        // gear comes first here, immediately before the trigger.
         ? React.createElement(React.Fragment, null,
+            gearButton,
             React.createElement(HeaderAccountMenu, {
               appName: 'Loop', isAdmin,
               onFeedback: () => setFeedbackOpen(true),
@@ -102,7 +105,6 @@ export default function TopBarActions({ userEmail, userName, userId, isAdmin, on
               onAdminPanel: () => setAdminOpen(true),
               onSignOut,
             }),
-            gearButton,
           )
         : React.createElement(React.Fragment, null,
             React.createElement('button', {
