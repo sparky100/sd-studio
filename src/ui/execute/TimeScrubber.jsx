@@ -112,7 +112,25 @@ export default function TimeScrubber({ result, index, onIndexChange, playing, on
     // by a too-short ancestor (the same bug class that let the time-series
     // chart overflow/overlap the diagram — see ResultsSection.jsx's own
     // flexShrink:0 fix).
-    <div style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? t.space.xs : 0, padding: t.space.md, background: d.surfaceAlt, borderTop: `2px solid ${d.accent}44`, boxShadow: `0 -2px 8px ${d.border}44`, flexShrink: 0 }}>
+    //
+    // position:'sticky' + bottom:0 — in the stacked mobile/tablet layout,
+    // ExecutePanel.jsx's root is itself the scroll container (regular
+    // document scroll, by design — see its own comment) and the canvas
+    // above this has no fixed height, so on a model with more than a
+    // handful of nodes this bar could sit far below the fold. Worse, a
+    // touch drag anywhere over the ReactFlow canvas pans the diagram
+    // instead of scrolling the page, so on a phone — where the canvas
+    // fills nearly the whole screen — there's often no visible strip left
+    // to swipe from to reach these controls at all (reported: "the
+    // controls aren't visible on mobile"). Sticky keeps this bar pinned to
+    // the bottom of the viewport regardless of how tall the canvas above
+    // it renders. A no-op in the side-by-side desktop layout, where
+    // ExecutePanel's root doesn't scroll and this is already the natural
+    // bottom of a viewport-height flex column. zIndex matches the replay
+    // time badge's overlay level (VisualDesigner.jsx) so this reliably
+    // paints above the canvas's own transformed pan/zoom layers as it
+    // scrolls underneath.
+    <div style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? t.space.xs : 0, padding: t.space.md, background: d.surfaceAlt, borderTop: `2px solid ${d.accent}44`, boxShadow: `0 -2px 8px ${d.border}44`, flexShrink: 0, position: 'sticky', bottom: 0, zIndex: 20 }}>
       {rows}
     </div>
   );

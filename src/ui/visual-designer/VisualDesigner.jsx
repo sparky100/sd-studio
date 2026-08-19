@@ -129,7 +129,15 @@ function autoPosition(kind, index) {
 // yet measured" gap every other measurement-aware call site in this file
 // already accepts (PipeFlowEdge.jsx, CausalLinkEdge.jsx, SelectionToolbar.jsx,
 // alignmentGuides.js, ghosts.js).
-function buildSubModelContainers(model, gn, measuredSizeByNodeId = null) {
+// useStructureNodes/sn: Amounts+Flows (structure) view lays out stock/flow
+// members at their OWN independent position map (model.graph.structureNodes,
+// via structurePositionMapKey) and hides every other member kind entirely
+// (STRUCTURE_VIEW_KINDS/effectiveVisibleTypes above). Bounds computed from
+// gn alone — the Design-view map — would fit wherever members sit in
+// Design, not wherever the current view actually rendered them, so the
+// container drifts out of sync with its own members the moment someone
+// switches views (reported: "nodes don't appear correctly in boundaries").
+function buildSubModelContainers(model, gn, measuredSizeByNodeId = null, { useStructureNodes = false, sn = gn } = {}) {
   const membersBySubModel = new Map(); // subModelId -> [{id, kind}]
   for (const [listKey, kind] of Object.entries(SUBMODEL_MEMBER_KINDS)) {
     for (const v of (model[listKey] || [])) {
@@ -142,11 +150,19 @@ function buildSubModelContainers(model, gn, measuredSizeByNodeId = null) {
   const layout = model.graph?.subModelLayout || {};
   const containerNodes = [];
   for (const sm of (model.subModels || [])) {
-    const members = membersBySubModel.get(sm.id) || [];
-    if (members.length === 0) continue; // nothing to bound — the registry entry itself persists regardless (ADR-007's "sector can be empty" precedent)
+    const allMembers = membersBySubModel.get(sm.id) || [];
+    if (allMembers.length === 0) continue; // nothing to bound — the registry entry itself persists regardless (ADR-007's "sector can be empty" precedent)
+    // Only stock/flow ever render in structure view — an auxiliary/
+    // constant/table-function member is hidden by the type filter there, so
+    // it must not pull the box toward wherever it happens to sit in Design;
+    // memberCount below still reports the sector's TOTAL membership, not
+    // just this view's visible subset.
+    const boundingMembers = useStructureNodes ? allMembers.filter(m => STRUCTURE_VIEW_KINDS.includes(m.kind)) : allMembers;
+    if (boundingMembers.length === 0) continue; // none of this sector's members render in the current view
     let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-    for (const m of members) {
-      const pos = gn[m.id] || autoPosition(m.kind, 0);
+    for (const m of boundingMembers) {
+      const posMap = (useStructureNodes && STRUCTURE_VIEW_KINDS.includes(m.kind)) ? sn : gn;
+      const pos = posMap[m.id] || autoPosition(m.kind, 0);
       const measured = measuredSizeByNodeId?.get(m.id);
       const shape = NODE_SHAPES[m.kind] || DEFAULT_SHAPE;
       const w = measured?.width  ?? (shape.shape === 'circle' ? shape.diameter : shape.width);
@@ -164,7 +180,7 @@ function buildSubModelContainers(model, gn, measuredSizeByNodeId = null) {
       draggable: false,
       position: collapsed ? { x: left, y: top - SUBMODEL_HEADER_HEIGHT } : { x: left - SUBMODEL_PADDING, y: top - SUBMODEL_PADDING - SUBMODEL_HEADER_HEIGHT },
       style: collapsed ? undefined : { width: (right - left) + SUBMODEL_PADDING * 2, height: (bottom - top) + SUBMODEL_PADDING * 2 + SUBMODEL_HEADER_HEIGHT },
-      data: { ...sm, collapsed, memberCount: members.length },
+      data: { ...sm, collapsed, memberCount: allMembers.length },
     });
   }
   return containerNodes;
@@ -174,9 +190,12 @@ export function buildGraphFromModel(model, { useStructureNodes = false, measured
   const gn = model.graph?.nodes || {};
   // Amounts+Flows view's own persisted layout (see ADR/plan for
   // graph.structureNodes) -- only stocks/flows ever read from this; every
-  // other kind below (auxiliaries, constants, table functions, annotations,
-  // sub-model containers) always reads gn, since they never appear in that
-  // view and have no structure-specific position of their own.
+  // other kind below (auxiliaries, constants, table functions, annotations)
+  // always reads gn, since they never appear in that view and have no
+  // structure-specific position of their own. Sub-model containers are the
+  // one exception: they're computed from whichever member positions are
+  // actually on screen, so buildSubModelContainers below gets both maps
+  // (see its own comment).
   const sn = useStructureNodes ? (model.graph?.structureNodes || {}) : gn;
   const nodes = [], edges = [];
   const subModelLayout = model.graph?.subModelLayout || {};
@@ -199,7 +218,7 @@ export function buildGraphFromModel(model, { useStructureNodes = false, measured
   // z-ordering mechanism needed since containers aren't parented to
   // anything (see buildSubModelContainers above). Flattened view skips them
   // entirely — members render ungrouped on the bare canvas.
-  if (!flattenSubModels) nodes.push(...buildSubModelContainers(model, gn, measuredSizeByNodeId));
+  if (!flattenSubModels) nodes.push(...buildSubModelContainers(model, gn, measuredSizeByNodeId, { useStructureNodes, sn }));
 
   (model.stocks || []).forEach((s, i) => nodes.push({ id: s.id, type: 'stock', position: sn[s.id] || autoPosition('stock', i), data: { ...s }, ...hiddenIfCollapsed(s.subModelId) }));
 
