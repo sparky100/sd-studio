@@ -1,0 +1,139 @@
+import { describe, test, expect } from 'vitest';
+import { computeLayoutMetrics, buildLayoutMetricsInput } from '../../src/ui/visual-designer/layoutMetrics.js';
+
+describe('computeLayoutMetrics — pure geometry', () => {
+  function node(id, x, y, size = 100) {
+    return { id, x, y, width: size, height: size };
+  }
+
+  test('empty input reports all zeros, never throws', () => {
+    expect(computeLayoutMetrics({ nodes: [], edges: [] })).toEqual({
+      nodeCount: 0, edgeCount: 0, edgeCrossings: 0, totalEdgeLength: 0, crossSubModelEdgeCount: 0, nodeOverlapCount: 0,
+    });
+  });
+
+  test('a single edge between two far-apart nodes: length is the center-to-center distance, zero crossings', () => {
+    const nodes = [node('a', 0, 0), node('b', 300, 0)];
+    const edges = [{ source: 'a', target: 'b', crossesSubModel: false }];
+    const m = computeLayoutMetrics({ nodes, edges });
+    expect(m.nodeCount).toBe(2);
+    expect(m.edgeCount).toBe(1);
+    expect(m.totalEdgeLength).toBe(300); // centers at (50,50) and (350,50) — a 300px straight line
+    expect(m.edgeCrossings).toBe(0);
+  });
+
+  test('two edges that visibly cross count exactly one crossing', () => {
+    // a--c and b--d, laid out as an X: a top-left, c bottom-right, b top-right, d bottom-left.
+    const nodes = [node('a', 0, 0), node('c', 400, 400), node('b', 400, 0), node('d', 0, 400)];
+    const edges = [
+      { source: 'a', target: 'c', crossesSubModel: false },
+      { source: 'b', target: 'd', crossesSubModel: false },
+    ];
+    expect(computeLayoutMetrics({ nodes, edges }).edgeCrossings).toBe(1);
+  });
+
+  test('two edges sharing an endpoint are never counted as crossing, even when their lines are collinear', () => {
+    // a--b and a--c, all on one line — they touch at `a` by construction, not a graph-drawing crossing.
+    const nodes = [node('a', 0, 0), node('b', 200, 0), node('c', 400, 0)];
+    const edges = [
+      { source: 'a', target: 'b', crossesSubModel: false },
+      { source: 'a', target: 'c', crossesSubModel: false },
+    ];
+    expect(computeLayoutMetrics({ nodes, edges }).edgeCrossings).toBe(0);
+  });
+
+  test('two edges that do not cross report zero', () => {
+    const nodes = [node('a', 0, 0), node('b', 100, 0), node('c', 0, 300), node('d', 100, 300)];
+    const edges = [
+      { source: 'a', target: 'b', crossesSubModel: false },
+      { source: 'c', target: 'd', crossesSubModel: false },
+    ];
+    expect(computeLayoutMetrics({ nodes, edges }).edgeCrossings).toBe(0);
+  });
+
+  test('crossSubModelEdgeCount only counts edges flagged by the caller', () => {
+    const nodes = [node('a', 0, 0), node('b', 200, 0), node('c', 400, 0)];
+    const edges = [
+      { source: 'a', target: 'b', crossesSubModel: true },
+      { source: 'b', target: 'c', crossesSubModel: false },
+    ];
+    expect(computeLayoutMetrics({ nodes, edges }).crossSubModelEdgeCount).toBe(1);
+  });
+
+  test('overlapping bounding boxes count once per pair, non-overlapping ones do not', () => {
+    const overlapping = [node('a', 0, 0), node('b', 50, 50)]; // 100x100 boxes, 50px offset -> overlap
+    expect(computeLayoutMetrics({ nodes: overlapping, edges: [] }).nodeOverlapCount).toBe(1);
+    const apart = [node('a', 0, 0), node('b', 500, 500)];
+    expect(computeLayoutMetrics({ nodes: apart, edges: [] }).nodeOverlapCount).toBe(0);
+  });
+
+  test('boxes that merely touch at an edge are not counted as overlapping', () => {
+    const touching = [node('a', 0, 0, 100), node('b', 100, 0, 100)]; // a's right edge === b's left edge
+    expect(computeLayoutMetrics({ nodes: touching, edges: [] }).nodeOverlapCount).toBe(0);
+  });
+
+  test('three mutually overlapping nodes report three pairs', () => {
+    const nodes = [node('a', 0, 0), node('b', 30, 0), node('c', 15, 30)];
+    expect(computeLayoutMetrics({ nodes, edges: [] }).nodeOverlapCount).toBe(3);
+  });
+
+  test('an edge referencing a node id absent from the node list is skipped, not thrown', () => {
+    const nodes = [node('a', 0, 0)];
+    const edges = [{ source: 'a', target: 'ghost-of-nowhere', crossesSubModel: false }];
+    const m = computeLayoutMetrics({ nodes, edges });
+    expect(m.edgeCount).toBe(0);
+    expect(m.totalEdgeLength).toBe(0);
+  });
+});
+
+describe('buildLayoutMetricsInput — model + positions -> metrics input', () => {
+  const model = {
+    stocks: [{ id: 's1', name: 'Stock', subModelId: 'sm1' }],
+    flows: [{ id: 'f1', name: 'Flow', sourceStockId: 's1', destStockId: null, subModelId: 'sm1' }],
+    auxiliaries: [{ id: 'a1', name: 'Aux', subModelId: 'sm2' }],
+    constants: [{ id: 'c1', name: 'Const' }], // no subModelId
+    tableFunctions: [],
+    causalLinks: [{ id: 'cl1', fromId: 'a1', toId: 'f1' }, { id: 'cl2', fromId: 'c1', toId: 'a1' }],
+  };
+  const positions = { s1: { x: 0, y: 0 }, f1: { x: 200, y: 0 }, a1: { x: 400, y: 0 }, c1: { x: 600, y: 0 } };
+
+  test('every positioned variable becomes a node, sized from its kind', () => {
+    const { nodes } = buildLayoutMetricsInput(model, positions);
+    expect(nodes.map(n => n.id).sort()).toEqual(['a1', 'c1', 'f1', 's1']);
+    const stockNode = nodes.find(n => n.id === 's1');
+    expect(stockNode.width).toBeGreaterThan(0);
+    expect(stockNode.height).toBeGreaterThan(0);
+  });
+
+  test('a variable with no entry in the position map is skipped, not fabricated', () => {
+    const { nodes } = buildLayoutMetricsInput(model, { s1: { x: 0, y: 0 } });
+    expect(nodes.map(n => n.id)).toEqual(['s1']);
+  });
+
+  test('pipe edges (stock<->flow) are included alongside causal links', () => {
+    const { edges } = buildLayoutMetricsInput(model, positions);
+    expect(edges.some(e => e.source === 's1' && e.target === 'f1')).toBe(true);
+    expect(edges.some(e => e.source === 'a1' && e.target === 'f1')).toBe(true);
+    expect(edges.some(e => e.source === 'c1' && e.target === 'a1')).toBe(true);
+  });
+
+  test('an edge to/from an unpositioned node is dropped entirely, not left dangling', () => {
+    const { edges } = buildLayoutMetricsInput(model, { s1: { x: 0, y: 0 }, a1: { x: 400, y: 0 }, c1: { x: 600, y: 0 } }); // f1 missing
+    expect(edges.some(e => e.source === 's1' || e.target === 's1')).toBe(false);
+    expect(edges.some(e => e.source === 'a1' && e.target === 'c1')).toBe(false); // that link doesn't exist in this model anyway
+  });
+
+  test('crossesSubModel is true only when both endpoints have a DIFFERENT subModelId', () => {
+    const { edges } = buildLayoutMetricsInput(model, positions);
+    const fToA = edges.find(e => e.source === 'a1' && e.target === 'f1'); // sm2 -> sm1: crosses
+    expect(fToA.crossesSubModel).toBe(true);
+    const sToF = edges.find(e => e.source === 's1' && e.target === 'f1'); // sm1 -> sm1: same
+    expect(sToF.crossesSubModel).toBe(false);
+    const cToA = edges.find(e => e.source === 'c1' && e.target === 'a1'); // no subModelId at all -> never "crosses"
+    expect(cToA.crossesSubModel).toBe(false);
+  });
+
+  test('omitting the positions map entirely produces an empty result, not a crash', () => {
+    expect(buildLayoutMetricsInput(model, null)).toEqual({ nodes: [], edges: [] });
+  });
+});

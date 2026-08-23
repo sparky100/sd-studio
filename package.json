@@ -12,7 +12,8 @@
     "test:engine": "vitest run tests/engine --environment node",
     "test:ui": "vitest run tests/ui --environment jsdom",
     "bench": "vitest run tests/engine/benchmarks --environment node",
-    "prompt-pack": "node scripts/generate-prompt-pack.mjs"
+    "prompt-pack": "node scripts/generate-prompt-pack.mjs",
+    "layout-baseline": "node scripts/capture-layout-baseline.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.0.0",

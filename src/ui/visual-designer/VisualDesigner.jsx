@@ -32,6 +32,7 @@ import SubModelNode from './nodes/SubModelNode.jsx';
 import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable, buildInstancesByVariableId, buildCollapsedContainerMap, resolveNearestInstancePair } from './ghosts.js';
 import { VARIABLE_LIST_KEY, createVariable } from '../shared/variableFactory.js';
 import { NODE_SHAPES, DEFAULT_SHAPE } from './nodeShapes.js';
+import { computeLayoutMetrics, buildLayoutMetricsInput } from './layoutMetrics.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
@@ -855,6 +856,23 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     window.removeEventListener('pointerup', onExplorerResizeEnd);
     window.removeEventListener('pointercancel', onExplorerResizeEnd);
   }, [onExplorerResizeMove, onExplorerResizeEnd]);
+  // Dev-only layout-metrics console hook (Loop Canvas Layout ticket series,
+  // see docs/decisions/ADR-025-layout-metrics-and-fixtures.md) — no
+  // in-app UI, just window.__loopLayoutMetrics() from devtools while the
+  // currently open model is on screen. Defaults to the persisted position
+  // map (model.graph.nodes), the same input the repo-committed baseline
+  // capture script (scripts/capture-layout-baseline.mjs) uses, so a number
+  // read from the console on a saved model matches the committed table.
+  // Pass a different model object (e.g. one pulled from Supabase in
+  // devtools) to measure something other than what's currently open.
+  // import.meta.env.DEV is Vite's own build-time dev/prod flag — this
+  // branch (and the layoutMetrics import) is dead code, stripped by the
+  // production bundler, in a real deploy.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    window.__loopLayoutMetrics = (m = model) => computeLayoutMetrics(buildLayoutMetricsInput(m, m.graph?.nodes || {}));
+    return () => { delete window.__loopLayoutMetrics; };
+  }, [model]);
   // Keyboard equivalent for the resize handle (role="separator" below) —
   // dragging was previously the only way to resize either panel.
   function adjustExplorerWidth(delta) {

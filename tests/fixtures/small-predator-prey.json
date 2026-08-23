@@ -1,0 +1,27 @@
+{
+  "name": "Predator-Prey (Lotka-Volterra)",
+  "description": "Classic Lotka-Volterra predator-prey dynamics. Demonstrates how interacting populations produce sustained oscillations — a reinforcing loop (prey growth) and a balancing loop (predation). Copied verbatim from src/data/referenceModels.js's ref-predator-prey template for use as the small layout-metrics fixture (tests/fixtures/README.md).",
+  "stocks": [
+    { "id": "prey", "name": "prey", "units": "animals", "initialEquation": "100", "nonNegative": false, "description": "Prey population" },
+    { "id": "predator", "name": "predator", "units": "animals", "initialEquation": "20", "nonNegative": false, "description": "Predator population" }
+  ],
+  "flows": [
+    { "id": "preyGrowth", "name": "preyGrowth", "units": "animals/time", "equation": "alpha * prey", "sourceStockId": null, "destStockId": "prey", "biflow": false },
+    { "id": "predation", "name": "predation", "units": "animals/time", "equation": "beta * prey * predator", "sourceStockId": "prey", "destStockId": null, "biflow": false },
+    { "id": "predatorGrowth", "name": "predatorGrowth", "units": "animals/time", "equation": "delta * prey * predator", "sourceStockId": null, "destStockId": "predator", "biflow": false },
+    { "id": "predatorDeath", "name": "predatorDeath", "units": "animals/time", "equation": "gamma * predator", "sourceStockId": "predator", "destStockId": null, "biflow": false }
+  ],
+  "auxiliaries": [],
+  "constants": [
+    { "id": "alpha", "name": "alpha", "units": "1/time", "value": 1.0 },
+    { "id": "beta", "name": "beta", "units": "1/(animals*time)", "value": 0.1 },
+    { "id": "delta", "name": "delta", "units": "1/(animals*time)", "value": 0.075 },
+    { "id": "gamma", "name": "gamma", "units": "1/time", "value": 1.5 }
+  ],
+  "tableFunctions": [],
+  "causalLinks": [],
+  "subModels": [],
+  "goals": [],
+  "graph": { "nodes": {} },
+  "experimentDefaults": { "stopTime": 200, "dt": 0.05, "integrationMethod": "rk4", "warmupPeriod": 0, "seed": null, "stochasticTerms": false, "outputVariables": ["prey", "predator"] }
+}
