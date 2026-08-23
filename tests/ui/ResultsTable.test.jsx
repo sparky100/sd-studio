@@ -28,6 +28,21 @@ describe('ResultsTable', () => {
     expect(screen.getByText('10')).toBeTruthy();
   });
 
+  // Same "Name (unit)" convention every other results surface uses
+  // (ResultsMetricCards' card title, ResultsPerVariableGrid's chart
+  // title) — columnHeaderLabel (csvExport.js) is the single shared rule.
+  test('a variable\'s units appear in its column header', () => {
+    const m = { name: 'Test Model', stocks: [{ id: 's1', name: 'Inventory', units: 'units' }], flows: [], auxiliaries: [], constants: [] };
+    render(<ResultsTable result={result()} model={m} />);
+    expect(screen.getByText('Inventory (units)')).toBeTruthy();
+  });
+
+  test('a variable with no units keeps a bare column header, no trailing " ()"', () => {
+    render(<ResultsTable result={result()} model={model()} />);
+    expect(screen.getByText('Inventory')).toBeTruthy();
+    expect(screen.queryByText('Inventory ()')).toBeNull();
+  });
+
   test('Copy CSV writes the same CSV the download button would produce, and shows a brief confirmation', async () => {
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });

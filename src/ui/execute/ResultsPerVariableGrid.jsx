@@ -56,7 +56,12 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
           const seriesData = chartData.map(row => ({ time: row.time, date: row.date, [s.key]: row[s.key] }));
           return (
             <div key={s.key} style={{ background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md }}>
-              <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: t.space.sm }}>{s.label}</div>
+              {/* Same "Name (unit)" convention as ResultsMetricCards' own
+                  card title, right next to this grid in the same view --
+                  s.unit is already resolved by resultsSeries.js's
+                  expandSeries (v.units ?? v.outputUnits off the model
+                  variable), no new plumbing needed. */}
+              <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: t.space.sm }}>{s.label}{s.unit ? ` (${s.unit})` : ''}</div>
               <ResultsChart
                 mode="small-multiple"
                 data={seriesData}

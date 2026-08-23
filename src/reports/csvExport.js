@@ -25,6 +25,10 @@ export function csvField(value) {
 // (see docs/decisions/ADR-004-subscripts.md) — expand each into its own
 // column "Var[Element]" instead of one "Var" column. Shared by the CSV
 // export and ResultsTable so both present array output the same way.
+// `unit` (v.units, undefined for a dangling id) rides along on every
+// column — same field ResultsPerVariableGrid/ResultsMetricCards already
+// read off resultsSeries.js's expandSeries, just resolved here instead
+// since these two callers work from columns, not a series list.
 export function expandOutputColumns(result, model) {
   if (!result) return [];
   const ranges = Object.fromEntries((model.subscriptRanges || []).map(r => [r.id, r]));
@@ -33,13 +37,23 @@ export function expandOutputColumns(result, model) {
     const v = getVariable(id, model);
     if (v?.subscript && ranges[v.subscript]) {
       for (const element of ranges[v.subscript].elements) {
-        columns.push({ id, element, label: `${v.name}[${element}]` });
+        columns.push({ id, element, label: `${v.name}[${element}]`, unit: v.units });
       }
     } else {
-      columns.push({ id, element: null, label: v?.name || id });
+      columns.push({ id, element: null, label: v?.name || id, unit: v?.units });
     }
   }
   return columns;
+}
+
+// "Label (unit)" when a unit is present, else the bare label — same
+// optional-suffix convention as ResultsMetricCards.jsx's own card title.
+// Exported so ResultsTable.jsx's on-screen headers and this file's own
+// CSV header build from the exact same rule — a column header and a
+// metric card (and now the CSV you'd paste it into) never disagree on how
+// to present the same variable.
+export function columnHeaderLabel(c) {
+  return c.unit ? `${c.label} (${c.unit})` : c.label;
 }
 
 export function buildResultsCsv(result, model, timeUnit) {
@@ -48,7 +62,7 @@ export function buildResultsCsv(result, model, timeUnit) {
   const calMode = isCalendarModeEnabled(ed);
   const columns = expandOutputColumns(result, model);
   const timeLabel = timeUnit && timeUnit !== 'unitless' ? `time (${timeUnit})` : 'time';
-  const header = [timeLabel, ...(calMode ? ['date'] : []), ...columns.map(c => c.label)].map(csvField).join(',');
+  const header = [timeLabel, ...(calMode ? ['date'] : []), ...columns.map(columnHeaderLabel)].map(csvField).join(',');
   const rows = result.timeAxis.map((time, i) => {
     // dateForTime can still return null in an edge case isCalendarModeEnabled
     // didn't catch (e.g. a non-finite `time`) — falling back to an empty
