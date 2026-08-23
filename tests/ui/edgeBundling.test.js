@@ -148,11 +148,14 @@ describe('getBundledEdgeParams', () => {
     expect(far.labelY).toBeGreaterThan(near.labelY); // still pulled further, just not proportionally
   });
 
-  test('attachment points land on each node\'s own border, not floating in space', () => {
+  test('attachment points land on each node\'s own border, not floating in space (source) — target is pulled back by the arrowhead gap', () => {
     const source = rectNode(0, 0), target = rectNode(200, 0);
     const result = getBundledEdgeParams(source, target, { x: 100, y: 5000 });
     expect(Math.hypot(result.sourceX - 0, result.sourceY - 0)).toBeCloseTo(42, 1); // radius of an 84px circle
-    expect(Math.hypot(result.targetX - 200, result.targetY - 0)).toBeCloseTo(42, 1);
+    // Target end always gets pullBackFromCenter (ARROW_GAP=4) so its
+    // arrowhead doesn't touch the node's own boundary — see
+    // edgeGeometry.js's own comment on pullBackFromCenter.
+    expect(Math.hypot(result.targetX - 200, result.targetY - 0)).toBeCloseTo(38, 1);
   });
 
   test('the built path starts and ends exactly at the returned source/target attachment points', () => {
@@ -160,5 +163,41 @@ describe('getBundledEdgeParams', () => {
     const result = getBundledEdgeParams(source, target, { x: 100, y: 100 });
     expect(result.path.startsWith(`M${result.sourceX},${result.sourceY}`)).toBe(true);
     expect(result.path.endsWith(`${result.targetX},${result.targetY}`)).toBe(true);
+  });
+
+  // ADR-030 amendment — a bundled edge is just as capable of aiming at a
+  // docked chip row as an ordinary (unbundled) one; getBundledEdgeParams
+  // applies avoidChipRow to each end the same way CausalLinkEdge.jsx's
+  // ordinary branch does.
+  test('a non-downward bundle point leaves attachment on the natural side, not pulled toward either end\'s chip row', () => {
+    const source = rectNode(0, 0), target = rectNode(200, 0);
+    // Bundle point straight out to the sides (not below either node) — the
+    // natural attachment for a horizontal pair stays on the left/right
+    // sides regardless of chip counts, since neither end's natural point
+    // falls within its own chip row's bottom band.
+    const bundlePoint = { x: -50, y: 0 };
+    const withChips = getBundledEdgeParams(source, target, bundlePoint, undefined, 3, 3);
+    const withoutChips = getBundledEdgeParams(source, target, bundlePoint, undefined, 0, 0);
+    expect(withChips.sourceX).toBeCloseTo(withoutChips.sourceX, 5);
+    expect(withChips.sourceY).toBeCloseTo(withoutChips.sourceY, 5);
+    expect(withChips.targetX).toBeCloseTo(withoutChips.targetX, 5);
+    expect(withChips.targetY).toBeCloseTo(withoutChips.targetY, 5);
+  });
+
+  test('a bundle point straight below DOES get nudged past the chip row when chips are present', () => {
+    const source = rectNode(0, 0), target = rectNode(200, 0);
+    const bundlePoint = { x: 100, y: 300 }; // pulls both ends' attachment downward
+    const withChips = getBundledEdgeParams(source, target, bundlePoint, undefined, 2, 2);
+    const withoutChips = getBundledEdgeParams(source, target, bundlePoint, undefined, 0, 0);
+    expect(withChips.sourceY).toBeGreaterThan(withoutChips.sourceY);
+    expect(withChips.targetY).toBeGreaterThan(withoutChips.targetY);
+  });
+
+  test('chip counts default to 0 (no avoidance) when omitted, matching every pre-ADR-030-amendment call', () => {
+    const source = rectNode(0, 0), target = rectNode(200, 0);
+    const bundlePoint = { x: 100, y: 300 };
+    const omitted = getBundledEdgeParams(source, target, bundlePoint);
+    const explicitZero = getBundledEdgeParams(source, target, bundlePoint, undefined, 0, 0);
+    expect(omitted).toEqual(explicitZero);
   });
 });
