@@ -144,22 +144,88 @@ Considered moving chips instead. Rejected: chip position must stay
 deterministic (ADR-026), and a causal link attaches from an arbitrary
 angle, so no chip layout is universally safe from every approach.
 
-**Fix: widen the effective attachment BOX** (union rect, not chip
-repositioning). `satellites.js`'s `applySatelliteDocking` now also stamps
-`data.dockedChipCount` on the CONSUMER node (identity-stable — a new
-object only when the count actually changes). `edgeGeometry.js`'s new
-`expandNodeBoxForChips(node, chipCount)` widens to `max(width,
-chipRow.width)` and grows height by `chipRow.height`, downward only
-(shifting the box's `cy` down by half the growth keeps the TOP edge fixed
-— exactly how a chip row actually renders, centered under its consumer,
-hanging only below it). `CausalLinkEdge.jsx`/`PipeFlowEdge.jsx`'s own
-`toFloatingNode`/`toNode` apply it before computing any attachment point —
-covering both the ordinary (`getFloatingEdgeParamsWithBow`) and bundled
-(`getBundledEdgeParams`, below) cases.
+**Original fix (superseded — see "Post-merge correction" below): widen
+the effective attachment BOX.** `satellites.js`'s `applySatelliteDocking`
+stamps `data.dockedChipCount` on the CONSUMER node (identity-stable — a
+new object only when the count actually changes) — this part still
+stands. The first version then widened the node's ENTIRE effective shape
+via `expandNodeBoxForChips(node, chipCount)` before computing ANY
+attachment point, for every approach direction — this was wrong; see
+below.
 
-Accepted trade-off: a circle node with 2+ chips (row 132px wider than an
-84px diameter) makes a purely horizontal arrowhead stop ~24px short of
-the visible circle. Preferred over an arrowhead landing on the chips.
+### Post-merge correction — attachment direction was distorted for every approach, not just from below
+
+After this ADR's fix shipped, a real screenshot from the user (a 3-chip
+consumer, `subsidy_generation_cost`, with an incoming edge from a ghost
+positioned up-and-to-the-right) showed the arrowhead still attaching near
+the bottom of the node — by the chips — instead of the right side
+actually facing the source. Root cause: `expandNodeBoxForChips` widened
+the node to `max(width, chipRow.width)` for a 3-chip row that's 200px
+wide, versus an 84px auxiliary's own diameter — `getNodeBorderPoint` then
+treated the whole node as one flat, wide ellipse for EVERY direction, not
+just approaches from underneath, skewing the "nearest boundary point
+toward the target" calculation toward that ellipse's top/bottom for most
+target directions. The chip row only ever renders below its consumer;
+widening the shape for every direction was the actual bug, not the original
+intent (clearing the chip row for edges genuinely approaching from
+underneath).
+
+**Corrected fix**: compute the border point on the node's TRUE (unwidened)
+shape exactly as every other node already does, then apply a narrowly
+scoped, direction-aware nudge — `edgeGeometry.js`'s `avoidChipRow(point,
+node, chipCount)` — only when that natural point already lands within the
+chip row's own horizontal span AND in roughly the bottom 25% band of the
+node (`CHIP_AVOID_BAND`). Every other direction (side, above, steep
+diagonal) is returned completely untouched:
+
+```js
+export function avoidChipRow(point, node, chipCount) {
+  if (!chipCount) return point;
+  const chipRow = chipRowExtent(chipCount);
+  const bottom = node.cy + node.height / 2;
+  const bandStart = bottom - node.height * CHIP_AVOID_BAND;
+  const withinChipSpan = Math.abs(point.x - node.cx) <= chipRow.width / 2;
+  if (!withinChipSpan || point.y < bandStart) return point;
+  return { x: point.x, y: bottom + chipRow.height };
+}
+```
+
+`CausalLinkEdge.jsx`/`PipeFlowEdge.jsx`'s `toFloatingNode`/`toNode` revert
+to the plain, unwidened shape; each component instead reads
+`dockedChipCount` off the node's own `data` and applies `avoidChipRow` to
+the border point AFTER `getFloatingEdgeParamsWithBow` returns it (both
+ends), before handing the coordinates to `getFloatingCurvedPath`.
+`edgeBundling.js`'s `getBundledEdgeParams` gained two optional params
+(`sourceChipCount`/`targetChipCount`, default 0) applying the same
+per-end nudge to its own `getNodeBorderPoint` results.
+
+Accepted trade-off (unchanged from the original intent): an edge
+genuinely approaching a chip-bearing node from underneath still clears
+the chip row rather than landing on it — only the previously-broken
+*other* directions are fixed.
+
+**No change** to `laneLayout.js`'s `effectiveExtent`, `layoutMetrics.js`'s
+`effectiveNodeDim`, or `autoGhosting.js`'s `effectiveBoxFor` — those widen
+a node's bounding box for SPACING/COLLISION purposes (direction-agnostic
+rect-overlap checks), a still-correct use of the same "reserve the chip
+row's footprint" idea. Only the edge-attachment-DIRECTION logic was wrong.
+
+### Post-merge addition — a small gap so the arrowhead doesn't touch the node border
+
+Separately reported: an edge's arrowhead (always the target end) landed
+exactly ON the node's rendered boundary with zero visual buffer — most
+noticeable on a constant's small 76px circle, but the underlying cause
+(no gap was ever built in) is general, not constant-specific.
+`edgeGeometry.js`'s new `pullBackFromCenter(point, cx, cy, gap =
+ARROW_GAP)` (`ARROW_GAP = 4`px) pulls the FINAL target-end attachment
+point back toward the node's center along the same line, clamping at the
+center rather than overshooting for a point already inside the gap
+distance. Applied to the target end only, after chip avoidance, in every
+place a final attachment coordinate is produced (`CausalLinkEdge.jsx`,
+`PipeFlowEdge.jsx`, `edgeBundling.js`'s `getBundledEdgeParams`) — the
+source end (a plain line start, no marker) is left untouched, since
+pulling it back too would leave a gap with no marker shape to visually
+bridge it.
 
 ### Defect 4 — capping bundle pull by distance, not by a fixed strength
 

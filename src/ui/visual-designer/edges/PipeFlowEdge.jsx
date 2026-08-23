@@ -1,6 +1,6 @@
 import { BaseEdge, useInternalNode } from '@xyflow/react';
 import { NODE_SHAPES, DEFAULT_SHAPE } from '../nodeShapes.js';
-import { getFloatingEdgeParamsWithBow, getFloatingCurvedPath, expandNodeBoxForChips } from '../edgeGeometry.js';
+import { getFloatingEdgeParamsWithBow, getFloatingCurvedPath, avoidChipRow, pullBackFromCenter } from '../edgeGeometry.js';
 
 // A pipe's bow needs to be visibly gentler than a causal link's (see
 // getFloatingCurvedPath's default range) — a pipe is the stock/flow
@@ -15,14 +15,11 @@ function toNode(internalNode) {
   const def = NODE_SHAPES[internalNode.type] || DEFAULT_SHAPE;
   const width = internalNode.measured?.width ?? (def.shape === 'circle' ? def.diameter : def.width);
   const height = internalNode.measured?.height ?? (def.shape === 'circle' ? def.diameter : def.height);
-  const node = {
+  return {
     cx: internalNode.internals.positionAbsolute.x + width / 2,
     cy: internalNode.internals.positionAbsolute.y + height / 2,
     width, height, shape: def.shape,
   };
-  // ADR-030 — a stock/flow can carry a docked satellite too; see
-  // CausalLinkEdge.jsx's toFloatingNode for the full rationale.
-  return expandNodeBoxForChips(node, internalNode.data?.dockedChipCount || 0);
 }
 
 // Custom edge for stock<->flow "pipe" edges only (registered as
@@ -49,6 +46,11 @@ export default function PipeFlowEdge({ id, source, target, style, markerEnd }) {
 
   const sN = toNode(sourceNode);
   const tN = toNode(targetNode);
+  // ADR-030: how many satellite constants dock under each end (see
+  // CausalLinkEdge.jsx's own comment on avoidChipRow for why this is a
+  // narrowly-scoped post-attachment nudge, not a pre-widened node shape).
+  const sourceChipCount = sourceNode.data?.dockedChipCount || 0;
+  const targetChipCount = targetNode.data?.dockedChipCount || 0;
   // getFloatingEdgeParamsWithBow (not the plain getFloatingEdgeParams)
   // attaches each end toward this pipe's OWN control point rather than the
   // other node's raw center -- without that, a pipe and a causal link
@@ -59,7 +61,13 @@ export default function PipeFlowEdge({ id, source, target, style, markerEnd }) {
   // dot right where it matters most. The pipe itself always takes the plain
   // canonical side (opposeSide omitted/false) -- only the causal link
   // opposes it.
-  const { sourceX, sourceY, targetX, targetY } = getFloatingEdgeParamsWithBow(sN, tN, 0, PIPE_BOW_RANGE);
+  let { sourceX, sourceY, targetX, targetY } = getFloatingEdgeParamsWithBow(sN, tN, 0, PIPE_BOW_RANGE);
+  // Chip-row avoidance (both ends), then a small arrowhead gap on the
+  // target end only -- see edgeGeometry.js's own comments on
+  // avoidChipRow/pullBackFromCenter for why each is scoped the way it is.
+  ({ x: sourceX, y: sourceY } = avoidChipRow({ x: sourceX, y: sourceY }, sN, sourceChipCount));
+  ({ x: targetX, y: targetY } = avoidChipRow({ x: targetX, y: targetY }, tN, targetChipCount));
+  ({ x: targetX, y: targetY } = pullBackFromCenter({ x: targetX, y: targetY }, tN.cx, tN.cy));
   const { path } = getFloatingCurvedPath(sourceX, sourceY, targetX, targetY, 0, PIPE_BOW_RANGE);
 
   return <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} />;

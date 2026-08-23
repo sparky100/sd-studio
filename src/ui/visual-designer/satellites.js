@@ -37,7 +37,7 @@ const CHIP_GAP = 4; // horizontal gap between fanned siblings
 // source of truth (ADR-030) for every other module that needs to reserve
 // this space rather than let an edge/layout treat the chip row as if it
 // weren't there: laneLayout.js's lane bounds/spacing and edgeGeometry.js's
-// expandNodeBoxForChips (edge attachment).
+// avoidChipRow (edge attachment).
 export function chipRowExtent(count) {
   if (!count) return { width: 0, height: 0 };
   return {
@@ -133,10 +133,11 @@ export function applySatelliteDocking(liveNodes, satelliteByConstantId) {
     // Not a satellite constant itself — but it may BE a consumer that one
     // or more satellites dock under. Stamping dockedChipCount here (rather
     // than a separate pass) lets edge attachment (edgeGeometry.js's
-    // expandNodeBoxForChips, ADR-030) know to widen this node's effective
-    // box so an incoming/outgoing edge's arrowhead clears the chip row
-    // instead of landing on it. Only produces a new object when the count
-    // actually differs, so an unrelated node's identity is preserved.
+    // avoidChipRow, ADR-030) know to nudge an incoming/outgoing edge's
+    // attachment point clear of the chip row when it's genuinely
+    // approaching from underneath, instead of landing on it. Only produces
+    // a new object when the count actually differs, so an unrelated node's
+    // identity is preserved.
     const siblings = siblingsByConsumer.get(n.id);
     const count = siblings ? siblings.length : 0;
     if ((n.data?.dockedChipCount || 0) === count) return n;

@@ -1,6 +1,6 @@
 import { EdgeLabelRenderer, useInternalNode } from '@xyflow/react';
 import { NODE_SHAPES, DEFAULT_SHAPE } from '../nodeShapes.js';
-import { getFloatingEdgeParamsWithBow, getFloatingCurvedPath, expandNodeBoxForChips } from '../edgeGeometry.js';
+import { getFloatingEdgeParamsWithBow, getFloatingCurvedPath, avoidChipRow, pullBackFromCenter } from '../edgeGeometry.js';
 import { getBundledEdgeParams } from '../edgeBundling.js';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
@@ -14,17 +14,11 @@ function toFloatingNode(internalNode) {
   const def = NODE_SHAPES[internalNode.type] || DEFAULT_SHAPE;
   const width = internalNode.measured?.width ?? (def.shape === 'circle' ? def.diameter : def.width);
   const height = internalNode.measured?.height ?? (def.shape === 'circle' ? def.diameter : def.height);
-  const node = {
+  return {
     cx: internalNode.internals.positionAbsolute.x + width / 2,
     cy: internalNode.internals.positionAbsolute.y + height / 2,
     width, height, shape: def.shape,
   };
-  // ADR-030: a node one or more satellite constants dock under
-  // (satellites.js's applySatelliteDocking stamps dockedChipCount) gets
-  // its effective attachment box widened/heightened to clear the chip
-  // row — otherwise an edge attaching from below (or at a shallow angle)
-  // lands its arrowhead on top of the chips instead of the node.
-  return expandNodeBoxForChips(node, internalNode.data?.dockedChipCount || 0);
 }
 
 export default function CausalLinkEdge({ id, source, target, data, style = {}, markerEnd }) {
@@ -33,6 +27,17 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
   const targetNode = useInternalNode(target);
 
   if (!sourceNode || !targetNode) return null; // not mounted this frame (e.g. mid-delete)
+
+  const sourceFloating = toFloatingNode(sourceNode);
+  const targetFloating = toFloatingNode(targetNode);
+  // ADR-030: how many satellite constants dock under each end
+  // (satellites.js's applySatelliteDocking stamps dockedChipCount) — used
+  // below (avoidChipRow) to keep an attachment point from landing on that
+  // node's own docked chip row, without distorting attachment for every
+  // OTHER approach direction the way pre-widening the whole node shape
+  // used to (see edgeGeometry.js's own comment on avoidChipRow for why).
+  const sourceChipCount = sourceNode.data?.dockedChipCount || 0;
+  const targetChipCount = targetNode.data?.dockedChipCount || 0;
 
   // A causal link very often shares its node pair with a physical
   // stock-flow pipe (e.g. a flow's rate depending on its own destination
@@ -67,10 +72,17 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
   let sourceX, sourceY, targetX, targetY, edgePath, labelX, labelY;
   if (bundlePoint) {
     ({ sourceX, sourceY, targetX, targetY, path: edgePath, labelX, labelY } =
-      getBundledEdgeParams(toFloatingNode(sourceNode), toFloatingNode(targetNode), bundlePoint));
+      getBundledEdgeParams(sourceFloating, targetFloating, bundlePoint, undefined, sourceChipCount, targetChipCount));
   } else {
     ({ sourceX, sourceY, targetX, targetY } =
-      getFloatingEdgeParamsWithBow(toFloatingNode(sourceNode), toFloatingNode(targetNode), parallelIndex, undefined, opposePipe));
+      getFloatingEdgeParamsWithBow(sourceFloating, targetFloating, parallelIndex, undefined, opposePipe));
+    // Chip-row avoidance (both ends can have docked chips), then a small
+    // arrowhead gap on the target end only — see edgeGeometry.js's own
+    // comments on avoidChipRow/pullBackFromCenter for why each is scoped
+    // the way it is.
+    ({ x: sourceX, y: sourceY } = avoidChipRow({ x: sourceX, y: sourceY }, sourceFloating, sourceChipCount));
+    ({ x: targetX, y: targetY } = avoidChipRow({ x: targetX, y: targetY }, targetFloating, targetChipCount));
+    ({ x: targetX, y: targetY } = pullBackFromCenter({ x: targetX, y: targetY }, targetFloating.cx, targetFloating.cy));
     ({ path: edgePath, labelX, labelY } = getFloatingCurvedPath(sourceX, sourceY, targetX, targetY, parallelIndex, undefined, opposePipe));
   }
   const polarity = data?.polarity || '+';

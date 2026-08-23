@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { getRectBorderPoint, getCircleBorderPoint, getNodeBorderPoint, getFloatingEdgeParams, getFloatingEdgeParamsWithBow, getFloatingCurvedPath, expandNodeBoxForChips } from '../../src/ui/visual-designer/edgeGeometry.js';
+import { getRectBorderPoint, getCircleBorderPoint, getNodeBorderPoint, getFloatingEdgeParams, getFloatingEdgeParamsWithBow, getFloatingCurvedPath, avoidChipRow, pullBackFromCenter } from '../../src/ui/visual-designer/edgeGeometry.js';
 import { chipRowExtent } from '../../src/ui/visual-designer/satellites.js';
 
 describe('getRectBorderPoint', () => {
@@ -317,49 +317,95 @@ describe('getFloatingCurvedPath', () => {
   });
 });
 
-// ADR-030 — an edge attaching to a node one or more satellite constants
-// dock under should clear the chip row, not land its arrowhead on top of
-// it (CausalLinkEdge.jsx/PipeFlowEdge.jsx's toFloatingNode/toNode both
-// call this before computing attachment points).
-describe('expandNodeBoxForChips', () => {
+// ADR-030 amendment — an edge attaching to a node one or more satellite
+// constants dock under should clear the chip row only when it's actually
+// approaching from underneath; every other direction (side, above, steep
+// diagonal) must land exactly where it would on the bare node, so the
+// attachment side always faces the OTHER end of the edge, not the chips.
+// (Supersedes the original expandNodeBoxForChips, which pre-widened the
+// whole node shape and distorted attachment for every direction — see
+// edgeGeometry.js's own comment on avoidChipRow for the real screenshot
+// that caught this.)
+describe('avoidChipRow', () => {
   const auxNode = { cx: 100, cy: 100, width: 84, height: 84, shape: 'circle' };
 
   test('zero chips: returns the exact same object (no-op, no new allocation)', () => {
-    expect(expandNodeBoxForChips(auxNode, 0)).toBe(auxNode);
+    const point = { x: 100, y: 142 };
+    expect(avoidChipRow(point, auxNode, 0)).toBe(point);
   });
 
-  test('one chip: width/height grow by the chip row extent, center X unchanged (symmetric)', () => {
-    const expanded = expandNodeBoxForChips(auxNode, 1);
+  test('a point straight below, within the chip span and bottom band, is pushed past the chip row', () => {
+    const point = { x: 100, y: 140 }; // near the bottom of the 84px circle
+    const pushed = avoidChipRow(point, auxNode, 1);
     const chipRow = chipRowExtent(1);
-    expect(expanded.width).toBe(Math.max(auxNode.width, chipRow.width));
-    expect(expanded.height).toBe(auxNode.height + chipRow.height);
-    expect(expanded.cx).toBe(auxNode.cx);
+    const bottom = auxNode.cy + auxNode.height / 2;
+    expect(pushed.x).toBe(point.x);
+    expect(pushed.y).toBe(bottom + chipRow.height);
   });
 
-  test('the box grows only DOWNWARD — the original top edge is preserved, not the center', () => {
-    const expanded = expandNodeBoxForChips(auxNode, 1);
-    const originalTop = auxNode.cy - auxNode.height / 2;
-    const expandedTop = expanded.cy - expanded.height / 2;
-    expect(expandedTop).toBeCloseTo(originalTop, 6);
-    // ...so the bottom edge (where a border point attaching from below
-    // lands) is strictly further out than before — this is the actual
-    // fix: an edge's attachment no longer stops at the bare node boundary.
-    const originalBottom = auxNode.cy + auxNode.height / 2;
-    const expandedBottom = expanded.cy + expanded.height / 2;
-    expect(expandedBottom).toBeGreaterThan(originalBottom);
+  test('a point directly to the side (same y as center) is returned untouched', () => {
+    const point = { x: 142, y: 100 };
+    expect(avoidChipRow(point, auxNode, 3)).toEqual(point);
   });
 
-  test('a border point attaching from straight below now clears the chip row, not just the bare node', () => {
-    const expanded = expandNodeBoxForChips(auxNode, 1);
-    const point = getNodeBorderPoint(expanded, { x: auxNode.cx, y: auxNode.cy + 1000 });
+  test('a point above the node is returned untouched', () => {
+    const point = { x: 100, y: 58 };
+    expect(avoidChipRow(point, auxNode, 3)).toEqual(point);
+  });
+
+  test('a point outside the chip row\'s horizontal span (even if low) is returned untouched', () => {
     const chipRow = chipRowExtent(1);
-    expect(point.y).toBeGreaterThanOrEqual(auxNode.cy + auxNode.height / 2 + chipRow.height - 1e-6);
+    const point = { x: auxNode.cx + chipRow.width / 2 + 50, y: auxNode.cy + auxNode.height / 2 - 1 };
+    expect(avoidChipRow(point, auxNode, 1)).toEqual(point);
   });
 
-  test('two chips widen the box wider than one when the chip row exceeds the node\'s own width', () => {
-    const narrowNode = { cx: 0, cy: 0, width: 76, height: 76, shape: 'circle' }; // tableFunction-sized
-    const one = expandNodeBoxForChips(narrowNode, 1);
-    const two = expandNodeBoxForChips(narrowNode, 2);
-    expect(two.width).toBeGreaterThan(one.width);
+  // Regression case mirroring the screenshot: subsidy_generation_cost has 3
+  // docked chips; the ghost it connects to sits up-and-to-the-right. The
+  // natural (unwidened) attachment point already lands on the node's right
+  // side, well clear of the chip span/bottom band — avoidChipRow must leave
+  // it there, not drag it back down toward the chips.
+  test('a natural attachment point on the side facing an up-right target is left alone, not pulled toward the chip row', () => {
+    const threeChipNode = { cx: 300, cy: 300, width: 84, height: 84, shape: 'circle' };
+    const target = { x: 500, y: 150 }; // up and to the right
+    const natural = getNodeBorderPoint(threeChipNode, target);
+    const result = avoidChipRow(natural, threeChipNode, 3);
+    expect(result).toEqual(natural);
+    expect(Math.abs(result.x - threeChipNode.cx)).toBeGreaterThan(10);
+  });
+});
+
+// New feedback: an edge's arrowhead (always the target end) landed exactly
+// ON the node's rendered boundary with zero visual buffer. pullBackFromCenter
+// pulls the FINAL target-end point back toward the node's center by a small
+// fixed gap so the marker's tip stops just short of the boundary.
+describe('pullBackFromCenter', () => {
+  test('moves a point ARROW_GAP (4px) closer to the center along the same direction', () => {
+    const cx = 0, cy = 0;
+    const point = { x: 100, y: 0 };
+    const pulled = pullBackFromCenter(point, cx, cy);
+    expect(pulled.x).toBeCloseTo(96, 6);
+    expect(pulled.y).toBeCloseTo(0, 6);
+  });
+
+  test('preserves direction for a diagonal point', () => {
+    const cx = 10, cy = 10;
+    const point = { x: 10 + 30, y: 10 + 40 }; // dist 50, unit (0.6, 0.8)
+    const pulled = pullBackFromCenter(point, cx, cy, 5);
+    expect(pulled.x).toBeCloseTo(10 + 45 * 0.6, 6);
+    expect(pulled.y).toBeCloseTo(10 + 45 * 0.8, 6);
+  });
+
+  test('a point already at/inside the gap distance clamps to the center, never overshoots past it', () => {
+    const cx = 0, cy = 0;
+    const point = { x: 2, y: 0 }; // dist 2, gap 4
+    const pulled = pullBackFromCenter(point, cx, cy);
+    expect(pulled.x).toBeCloseTo(0, 6);
+    expect(pulled.y).toBeCloseTo(0, 6);
+  });
+
+  test('a point exactly at the center stays at the center (no divide-by-zero blowup)', () => {
+    const pulled = pullBackFromCenter({ x: 5, y: 5 }, 5, 5);
+    expect(pulled.x).toBeCloseTo(5, 6);
+    expect(pulled.y).toBeCloseTo(5, 6);
   });
 });

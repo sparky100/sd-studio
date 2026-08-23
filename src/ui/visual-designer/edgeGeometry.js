@@ -6,25 +6,54 @@
 
 import { chipRowExtent } from './satellites.js';
 
-// Widens/heightens a floating node's effective attachment BOX to also
-// reserve a docked satellite chip row (ADR-030) — the edge-attachment-side
-// counterpart of laneLayout.js's own effectiveExtent, so an incoming/
-// outgoing edge's arrowhead clears the chip row instead of landing on it,
-// consistent with whatever laneLayout.js already spaced this node's
-// neighbors around for the same reason. The chip row is centered under its
-// consumer (satellites.js's dockedPosition) and hangs only BELOW it, so
-// widening keeps `cx` fixed (symmetric growth) while heightening shifts
-// `cy` down by half the growth — that keeps the node's own TOP edge fixed
-// in place, growing the box only downward. This deliberately turns a
-// circle into an ellipse for border-point purposes when chips are
-// present; getNodeBorderPoint/getCircleBorderPoint already support that
-// (see that function's own comment on a grown, non-uniform circle).
-export function expandNodeBoxForChips(node, chipCount) {
-  if (!chipCount) return node;
+// ADR-030 amendment: the original fix here (expandNodeBoxForChips) widened
+// a node's ENTIRE effective shape to reserve its docked chip row's
+// footprint, then handed that widened shape to getNodeBorderPoint for
+// EVERY approach direction. For a node with several chips (a 3-chip row is
+// 200px wide, versus an 84px auxiliary's own diameter), that turns the
+// node into a very flat, wide ellipse -- and the "nearest boundary point
+// toward the target" calculation on a flat ellipse skews toward its
+// top/bottom for most directions, not just approaches from underneath.
+// Confirmed by a real screenshot: an edge whose target sat up-and-to-the-
+// right of a 3-chip consumer still attached near the bottom (by the
+// chips) instead of the side actually facing the target.
+//
+// Fix: compute the border point on the node's TRUE (unwidened) shape as
+// every other node already does, then nudge it only when it already lands
+// within the chip row's own horizontal footprint AND in roughly the
+// bottom band of the node -- i.e. the edge is genuinely approaching from
+// underneath, the one direction that can actually visually clash with the
+// chip row. Every other direction (side, above, steep diagonal) is
+// returned completely untouched.
+const CHIP_AVOID_BAND = 0.25; // bottom ~25% of the node's own height counts as "approaching from underneath"
+
+export function avoidChipRow(point, node, chipCount) {
+  if (!chipCount) return point;
   const chipRow = chipRowExtent(chipCount);
-  const width = Math.max(node.width, chipRow.width);
-  const height = node.height + chipRow.height;
-  return { ...node, width, height, cy: node.cy + chipRow.height / 2 };
+  const bottom = node.cy + node.height / 2;
+  const bandStart = bottom - node.height * CHIP_AVOID_BAND;
+  const withinChipSpan = Math.abs(point.x - node.cx) <= chipRow.width / 2;
+  if (!withinChipSpan || point.y < bandStart) return point;
+  return { x: point.x, y: bottom + chipRow.height };
+}
+
+// Small visual buffer (px) so an edge's arrowhead — always the TARGET end
+// (CausalLinkEdge.jsx/PipeFlowEdge.jsx's markerEnd) — stops just short of
+// the node's own rendered boundary instead of touching/overlapping it.
+// getNodeBorderPoint (and avoidChipRow above) compute a point exactly ON
+// the true geometric boundary, with no gap ever built in — most visible on
+// a constant's small 76px circle, but the underlying cause (zero gap) is
+// general, not constant-specific. Source ends (a plain line start, no
+// marker) are deliberately left untouched — pulling those back too would
+// leave a gap with no marker shape to visually bridge it, reading as a
+// disconnected line rather than a clean connection.
+const ARROW_GAP = 4;
+
+export function pullBackFromCenter(point, cx, cy, gap = ARROW_GAP) {
+  const dx = point.x - cx, dy = point.y - cy;
+  const dist = Math.hypot(dx, dy) || 1;
+  const scale = Math.max(0, (dist - gap) / dist);
+  return { x: cx + dx * scale, y: cy + dy * scale };
 }
 
 // rect: { cx, cy, halfWidth, halfHeight }, target: { x, y } → point on the

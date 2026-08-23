@@ -19,7 +19,7 @@
 // rendered curve at all — bundling is exactly the kind of cosmetic layer
 // on top of the same topology that comment describes).
 
-import { getNodeBorderPoint } from './edgeGeometry.js';
+import { getNodeBorderPoint, avoidChipRow, pullBackFromCenter } from './edgeGeometry.js';
 
 // Groups a flat list of edge-position records by their unordered
 // (sourceSubModelId, targetSubModelId) pair. `edges`:
@@ -134,25 +134,34 @@ export function getBundledPath(sourceX, sourceY, targetX, targetY, bundlePoint, 
 
 // Full attachment + path computation for one bundled edge, given both
 // ends' FLOATING NODE boxes (edgeGeometry.js's {cx,cy,width,height,shape}
-// — the same shape CausalLinkEdge.jsx's toFloatingNode already produces,
-// chip-row-expanded or not). This is the module's actual entry point for
-// rendering a bundled edge (CausalLinkEdge.jsx calls this instead of
-// hand-rolling the getNodeBorderPoint + getBundledPath pair itself) —
-// mirrors edgeGeometry.js's own getFloatingEdgeParamsWithBow two-pass
-// shape: first work out where this edge's curve is actually heading (the
-// distance-capped control points, from each node's own CENTER — see
-// cappedStrength above), THEN re-attach each end toward that point rather
-// than the raw shared bundlePoint. Capping the ATTACHMENT aim too, not
-// just the final path's bow, is what stops a far edge's entry/exit angle
-// from also warping toward a distant centroid.
-export function getBundledEdgeParams(sourceNode, targetNode, bundlePoint, strength = DEFAULT_BUNDLE_STRENGTH) {
+// — the TRUE, unwidened node shape; see avoidChipRow's own comment for why
+// pre-widening the shape itself was the wrong approach). This is the
+// module's actual entry point for rendering a bundled edge (CausalLinkEdge.
+// jsx calls this instead of hand-rolling the getNodeBorderPoint +
+// getBundledPath pair itself) — mirrors edgeGeometry.js's own
+// getFloatingEdgeParamsWithBow two-pass shape: first work out where this
+// edge's curve is actually heading (the distance-capped control points,
+// from each node's own CENTER — see cappedStrength above), THEN re-attach
+// each end toward that point rather than the raw shared bundlePoint.
+// Capping the ATTACHMENT aim too, not just the final path's bow, is what
+// stops a far edge's entry/exit angle from also warping toward a distant
+// centroid.
+//
+// sourceChipCount/targetChipCount (optional, ADR-030): each end's own
+// docked-chip count, applied via avoidChipRow the same way the ordinary
+// (unbundled) case does — a bundled edge is just as capable of aiming at a
+// chip row as an ordinary one. The target end additionally gets
+// pullBackFromCenter — a bundled causal link still renders an arrowhead at
+// its target, same gap requirement as every other edge.
+export function getBundledEdgeParams(sourceNode, targetNode, bundlePoint, strength = DEFAULT_BUNDLE_STRENGTH, sourceChipCount = 0, targetChipCount = 0) {
   const midX = (sourceNode.cx + targetNode.cx) / 2;
   const midY = (sourceNode.cy + targetNode.cy) / 2;
   const sEff = cappedStrength(midX, midY, bundlePoint, strength);
   const c1 = { x: lerp(sourceNode.cx, bundlePoint.x, sEff), y: lerp(sourceNode.cy, bundlePoint.y, sEff) };
   const c2 = { x: lerp(targetNode.cx, bundlePoint.x, sEff), y: lerp(targetNode.cy, bundlePoint.y, sEff) };
-  const sourcePoint = getNodeBorderPoint(sourceNode, c1);
-  const targetPoint = getNodeBorderPoint(targetNode, c2);
+  let sourcePoint = avoidChipRow(getNodeBorderPoint(sourceNode, c1), sourceNode, sourceChipCount);
+  let targetPoint = avoidChipRow(getNodeBorderPoint(targetNode, c2), targetNode, targetChipCount);
+  targetPoint = pullBackFromCenter(targetPoint, targetNode.cx, targetNode.cy);
   const { path, labelX, labelY } = getBundledPath(sourcePoint.x, sourcePoint.y, targetPoint.x, targetPoint.y, bundlePoint, sEff);
   return { sourceX: sourcePoint.x, sourceY: sourcePoint.y, targetX: targetPoint.x, targetY: targetPoint.y, path, labelX, labelY };
 }
