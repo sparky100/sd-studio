@@ -1,0 +1,309 @@
+{
+  "name": "SaaS Growth & Support Load",
+  "description": "Original ~25-variable fixture built for the layout-metrics test corpus (tests/fixtures/README.md) — no shipped reference-model template lands near that size, so this one is synthesized rather than borrowed. A customer-growth loop (word-of-mouth acquisition, satisfaction-driven churn) coupled to a support-capacity loop (ticket backlog draining satisfaction) and a finance loop (revenue/cost -> cash reserve). Three subModels: Growth, Support, Finance. Deliberately mixes single-consumer constants (candidates for Ticket 2's satellite treatment) with one two-consumer constant (support_staff, feeds both resolution_capacity and monthly_costs) so a mid-size fixture exercises that distinction before UK Power.",
+  "stocks": [
+    {
+      "id": "s_cust",
+      "name": "customers",
+      "units": "customers",
+      "initialEquation": "500",
+      "nonNegative": true,
+      "description": "Active paying customers.",
+      "subModelId": "sm_growth"
+    },
+    {
+      "id": "s_backlog",
+      "name": "support_backlog",
+      "units": "tickets",
+      "initialEquation": "20",
+      "nonNegative": true,
+      "description": "Open, unresolved support tickets.",
+      "subModelId": "sm_support"
+    },
+    {
+      "id": "s_cash",
+      "name": "cash_reserve",
+      "units": "$k",
+      "initialEquation": "200",
+      "nonNegative": false,
+      "description": "Cash on hand.",
+      "subModelId": "sm_finance"
+    }
+  ],
+  "flows": [
+    {
+      "id": "f_acq",
+      "name": "customer_acquisition",
+      "units": "customers/month",
+      "equation": "acquisition_rate_base + referral_fraction * customers * (1 - customers / market_size)",
+      "sourceStockId": null,
+      "destStockId": "s_cust",
+      "biflow": false,
+      "subModelId": "sm_growth",
+      "description": "Baseline marketing acquisition plus word-of-mouth referral, damped as the addressable market saturates."
+    },
+    {
+      "id": "f_churn",
+      "name": "customer_churn",
+      "units": "customers/month",
+      "equation": "customers * base_churn_fraction * (1 + satisfaction_churn_sensitivity * (1 - customer_satisfaction))",
+      "sourceStockId": "s_cust",
+      "destStockId": null,
+      "biflow": false,
+      "subModelId": "sm_growth",
+      "description": "Base churn, amplified when support satisfaction is low."
+    },
+    {
+      "id": "f_ticket_create",
+      "name": "ticket_creation",
+      "units": "tickets/month",
+      "equation": "customers * tickets_per_customer_per_month",
+      "sourceStockId": null,
+      "destStockId": "s_backlog",
+      "biflow": false,
+      "subModelId": "sm_support",
+      "description": "New support tickets, proportional to the active customer base."
+    },
+    {
+      "id": "f_ticket_resolve",
+      "name": "ticket_resolution",
+      "units": "tickets/month",
+      "equation": "MIN(support_backlog, resolution_capacity)",
+      "sourceStockId": "s_backlog",
+      "destStockId": null,
+      "biflow": false,
+      "subModelId": "sm_support",
+      "description": "Tickets closed this month, capped by current staff capacity."
+    },
+    {
+      "id": "f_cash_accum",
+      "name": "net_cash_flow_accumulation",
+      "units": "$k/month",
+      "equation": "net_cash_flow",
+      "sourceStockId": null,
+      "destStockId": "s_cash",
+      "biflow": false,
+      "subModelId": "sm_finance",
+      "description": "Monthly net cash flow, positive or negative, accumulating into the cash reserve."
+    }
+  ],
+  "auxiliaries": [
+    {
+      "id": "a_rescap",
+      "name": "resolution_capacity",
+      "units": "tickets/month",
+      "equation": "support_staff * tickets_per_staff_per_month",
+      "description": "Tickets the current support team can close in a month.",
+      "subModelId": "sm_support"
+    },
+    {
+      "id": "a_backlog_ratio",
+      "name": "backlog_ratio",
+      "units": "dimensionless",
+      "equation": "support_backlog / resolution_capacity",
+      "description": "Backlog relative to current monthly capacity — the support team's stress level.",
+      "subModelId": "sm_support"
+    },
+    {
+      "id": "a_satisfaction",
+      "name": "customer_satisfaction",
+      "units": "dimensionless",
+      "equation": "MAX(0, 1 - backlog_ratio_sensitivity * backlog_ratio)",
+      "description": "Falls as the backlog ratio climbs; floors at zero rather than going negative.",
+      "subModelId": "sm_support"
+    },
+    {
+      "id": "a_revenue",
+      "name": "monthly_revenue",
+      "units": "$k/month",
+      "equation": "customers * price_per_customer",
+      "description": "Subscription revenue from the active customer base.",
+      "subModelId": "sm_finance"
+    },
+    {
+      "id": "a_costs",
+      "name": "monthly_costs",
+      "units": "$k/month",
+      "equation": "support_staff * cost_per_staff + fixed_costs",
+      "description": "Support headcount cost plus fixed overhead.",
+      "subModelId": "sm_finance"
+    },
+    {
+      "id": "a_netcash",
+      "name": "net_cash_flow",
+      "units": "$k/month",
+      "equation": "monthly_revenue - monthly_costs",
+      "description": "Revenue less costs for the month.",
+      "subModelId": "sm_finance"
+    },
+    {
+      "id": "a_runway",
+      "name": "cash_runway_months",
+      "units": "months",
+      "equation": "cash_reserve / MAX(1, monthly_costs - monthly_revenue)",
+      "description": "Illustrative burn-rate runway — only meaningful while costs exceed revenue; floored at a $1k/month burn to avoid dividing by zero once the business turns cash-flow positive.",
+      "subModelId": "sm_finance"
+    }
+  ],
+  "constants": [
+    {
+      "id": "c_marketsize",
+      "name": "market_size",
+      "units": "customers",
+      "value": 20000,
+      "min": 5000,
+      "max": 100000,
+      "description": "Total addressable market — acquisition saturates as customers approaches this.",
+      "subModelId": "sm_growth"
+    },
+    {
+      "id": "c_referral",
+      "name": "referral_fraction",
+      "units": "1/month",
+      "value": 0.02,
+      "min": 0,
+      "max": 0.1,
+      "description": "Word-of-mouth referral rate per existing customer per month.",
+      "subModelId": "sm_growth"
+    },
+    {
+      "id": "c_acqbase",
+      "name": "acquisition_rate_base",
+      "units": "customers/month",
+      "value": 15,
+      "min": 0,
+      "max": 100,
+      "description": "Baseline marketing-driven acquisition, independent of the existing customer base.",
+      "subModelId": "sm_growth"
+    },
+    {
+      "id": "c_churnbase",
+      "name": "base_churn_fraction",
+      "units": "1/month",
+      "value": 0.03,
+      "min": 0,
+      "max": 0.2,
+      "description": "Baseline monthly churn fraction at full customer satisfaction.",
+      "subModelId": "sm_growth"
+    },
+    {
+      "id": "c_satsens",
+      "name": "satisfaction_churn_sensitivity",
+      "units": "dimensionless",
+      "value": 2.0,
+      "min": 0,
+      "max": 5,
+      "description": "How much churn amplifies as satisfaction falls toward zero.",
+      "subModelId": "sm_growth"
+    },
+    {
+      "id": "c_backlogsens",
+      "name": "backlog_ratio_sensitivity",
+      "units": "dimensionless",
+      "value": 0.4,
+      "min": 0,
+      "max": 2,
+      "description": "How sharply satisfaction falls per unit of backlog ratio above zero.",
+      "subModelId": "sm_support"
+    },
+    {
+      "id": "c_ticketspercust",
+      "name": "tickets_per_customer_per_month",
+      "units": "tickets/customer/month",
+      "value": 0.15,
+      "min": 0,
+      "max": 1,
+      "description": "Average support tickets generated per customer per month.",
+      "subModelId": "sm_support"
+    },
+    {
+      "id": "c_staff",
+      "name": "support_staff",
+      "units": "people",
+      "value": 8,
+      "min": 1,
+      "max": 50,
+      "description": "Support team headcount, treated as fixed within a run. Referenced by both resolution_capacity and monthly_costs — a two-consumer constant, deliberately included as the fixture's one constant that should stay a full node under Ticket 2's satellite rule.",
+      "subModelId": "sm_support"
+    },
+    {
+      "id": "c_ticketsperstaff",
+      "name": "tickets_per_staff_per_month",
+      "units": "tickets/person/month",
+      "value": 60,
+      "min": 10,
+      "max": 150,
+      "description": "Ticket-resolution throughput per support staff member per month.",
+      "subModelId": "sm_support"
+    },
+    {
+      "id": "c_price",
+      "name": "price_per_customer",
+      "units": "$k/customer/month",
+      "value": 0.05,
+      "min": 0,
+      "max": 1,
+      "description": "Average monthly subscription revenue per customer.",
+      "subModelId": "sm_finance"
+    },
+    {
+      "id": "c_coststaff",
+      "name": "cost_per_staff",
+      "units": "$k/person/month",
+      "value": 6,
+      "min": 1,
+      "max": 20,
+      "description": "Fully-loaded monthly cost per support staff member.",
+      "subModelId": "sm_finance"
+    },
+    {
+      "id": "c_fixedcosts",
+      "name": "fixed_costs",
+      "units": "$k/month",
+      "value": 30,
+      "min": 0,
+      "max": 200,
+      "description": "Fixed overhead unrelated to headcount or customer count.",
+      "subModelId": "sm_finance"
+    }
+  ],
+  "tableFunctions": [],
+  "causalLinks": [],
+  "subModels": [
+    {
+      "id": "sm_growth",
+      "name": "Growth",
+      "color": "#3B82F6",
+      "headlineVariableId": "s_cust"
+    },
+    {
+      "id": "sm_support",
+      "name": "Support",
+      "color": "#F59E0B",
+      "headlineVariableId": "s_backlog"
+    },
+    {
+      "id": "sm_finance",
+      "name": "Finance",
+      "color": "#10B981",
+      "headlineVariableId": "s_cash"
+    }
+  ],
+  "goals": [],
+  "graph": {
+    "nodes": {}
+  },
+  "experimentDefaults": {
+    "stopTime": 36,
+    "dt": 0.25,
+    "integrationMethod": "rk4",
+    "warmupPeriod": 0,
+    "seed": null,
+    "stochasticTerms": false,
+    "outputVariables": [
+      "s_cust",
+      "s_backlog",
+      "s_cash"
+    ]
+  }
+}

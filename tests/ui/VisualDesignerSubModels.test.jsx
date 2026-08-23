@@ -267,7 +267,7 @@ describe('Sub-model boundaries auto-adjust as members move (ADR-024)', () => {
     const { container } = render(<VisualDesigner model={modelWithTwoStocks()} onChange={() => {}} />);
     const box = () => container.querySelector('.react-flow__node[data-id="subModel:sm1"]');
     const before = { width: box().style.width, height: box().style.height };
-    fireEvent.click(screen.getByTitle('Auto-layout all node kinds'));
+    fireEvent.click(screen.getByTitle(/^Re-layout unpinned nodes/));
     const after = { width: box().style.width, height: box().style.height };
     // Auto-layout stacks the two overlapping stocks apart vertically —
     // a taller, narrower box than the side-by-side one they started in.
@@ -279,7 +279,7 @@ describe('Sub-model boundaries auto-adjust as members move (ADR-024)', () => {
     setMobile(false);
     const onChange = vi.fn();
     render(<VisualDesigner model={modelWithTwoStocks()} onChange={onChange} />);
-    fireEvent.click(screen.getByTitle('Auto-layout all node kinds'));
+    fireEvent.click(screen.getByTitle(/^Re-layout unpinned nodes/));
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(Object.keys(onChange.mock.calls[0][0].graph.nodes)).toEqual(['s1', 's2']);
   });

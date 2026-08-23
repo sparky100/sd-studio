@@ -5,11 +5,46 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 import { formatConstantBadgeValue } from '../../shared/charts/formatValue.js';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
 import { IconGhost } from '../../shared/Icon.jsx';
+import { SATELLITE_CHIP_WIDTH, SATELLITE_CHIP_HEIGHT } from '../satellites.js';
+
+// data.docked (Ticket 2, ADR-026): this constant is referenced by exactly
+// one equation and is rendered as a small chip docked to that consumer
+// instead of the full free-floating circle below — see satellites.js's
+// module comment for why this is the SAME node/id, not a second thing.
+// A no-op click target: the actual selection wiring is identical to the
+// full node (VisualDesigner.jsx's onNodeClick resolves this node's real
+// id regardless of which branch below rendered it), so clicking a chip
+// opens the exact same Inspector "Value" field a full node's click would.
+function DockedConstantChip({ data, selected }) {
+  const { C: d } = useTheme();
+  const badgeValue = formatConstantBadgeValue(data.value);
+  return (
+    <div
+      title={`${data.name || NODE_LABELS.constant.singular} = ${data.value}${data.units ? ` ${data.units}` : ''}${data.description ? `\n${data.description}` : ''}`}
+      style={{
+        width: `${SATELLITE_CHIP_WIDTH}px`, height: `${SATELLITE_CHIP_HEIGHT}px`, boxSizing: 'border-box',
+        borderRadius: '4px', border: `1px dashed ${d.sdConstant.border}${selected ? '' : '99'}`,
+        background: d.sdConstant.fill, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px',
+        padding: '0 4px', cursor: 'pointer', boxShadow: selected ? `0 0 0 2px ${d.sdConstant.border}` : 'none',
+        overflow: 'hidden',
+      }}
+    >
+      <span style={{ fontSize: '9px', fontWeight: 600, color: d.sdConstant.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '34px' }}>
+        {data.name || NODE_LABELS.constant.singular}
+      </span>
+      {badgeValue !== null && (
+        <span style={{ fontSize: '9px', fontWeight: 'bold', color: d.text, whiteSpace: 'nowrap', flexShrink: 0 }}>{badgeValue}</span>
+      )}
+    </div>
+  );
+}
 
 export default function ConstantNode({ data, selected }) {
   const { C: d } = useTheme();
   const hs = { background: d.sdConstant.border };
   const badgeValue = formatConstantBadgeValue(data.value);
+
+  if (data.docked) return <DockedConstantChip data={data} selected={selected} />;
 
   return (
     <div

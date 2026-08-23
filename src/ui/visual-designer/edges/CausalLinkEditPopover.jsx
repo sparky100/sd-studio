@@ -7,7 +7,13 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 // delete, without going through the node/pane right-click context menu.
 // Portal-rendered and clamped to the viewport, same pattern as
 // ContextMenu.jsx (fixed position, dismiss on outside click / Escape).
-export default function CausalLinkEditPopover({ x, y, polarity, onSetPolarity, onDelete, onClose }) {
+//
+// onReplaceWithGhost / onRestoreDirectEdge (Ticket 4, ADR-028) are optional
+// — the caller (VisualDesigner.jsx) passes null for whichever doesn't apply
+// to this specific link (a stock/flow source can never be ghosted; a link
+// not currently resolving through a ghost has nothing to restore), so at
+// most one of the two ever renders.
+export default function CausalLinkEditPopover({ x, y, polarity, onSetPolarity, onDelete, onReplaceWithGhost, onRestoreDirectEdge, onClose }) {
   const { C: d } = useTheme();
   const ref = useRef(null);
   const [pos, setPos] = useState({ x, y, visible: false });
@@ -69,6 +75,19 @@ export default function CausalLinkEditPopover({ x, y, polarity, onSetPolarity, o
           title="Negative: decreases the target" aria-label="Set polarity negative"
         >−</button>
       </div>
+      {(onReplaceWithGhost || onRestoreDirectEdge) && (
+        <button
+          onClick={onReplaceWithGhost || onRestoreDirectEdge}
+          title={onReplaceWithGhost
+            ? 'Add a nearby ghost of the source variable, shortening this link visually'
+            : 'Remove the ghost absorbing this link and connect directly again'}
+          style={{
+            display: 'block', width: '100%', textAlign: 'left', padding: '8px 10px', marginBottom: t.space.xs,
+            background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, cursor: 'pointer',
+            fontSize: t.fontSize.sm, color: d.text,
+          }}
+        >{onReplaceWithGhost ? 'Replace with ghost' : 'Restore direct edge'}</button>
+      )}
       <button
         onClick={onDelete}
         style={{

@@ -41,7 +41,7 @@ const READONLY_SECTIONS = SECTIONS.filter(sec => sec.kind === 'auxiliary' || sec
 
 export default function VariableExplorer({
   model, visibleTypes, onToggleType, onSelect, onAdd, onDragStart, scrubValues,
-  onAutoLayout, onAutoLayoutAmountsFlows, onClearFocus, hasAutoLayout, hasFocus,
+  onAutoLayout, onAutoLayoutAmountsFlows, onRelayoutAll, onClearFocus, hasAutoLayout, hasFocus,
   collapsed, onCollapsedChange, isMobile, readOnly, filterIds, width = 220, onResizeStart, onResizeKeyDown,
   selectedId = null, selectedType = null,
   onFocusOnCanvas,
@@ -165,15 +165,21 @@ export default function VariableExplorer({
         <div style={{ display: 'flex', gap: t.space.xs, padding: t.space.xs, borderTop: `1px solid ${d.border}` }}>
           {hasAutoLayout && (
             <button
-              onClick={onAutoLayout} title="Auto-layout all node kinds"
+              onClick={onAutoLayout} title="Re-layout unpinned nodes (a manually dragged node stays put — see Re-layout all)"
               style={{ flex: 1, padding: '4px 0', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' }}
             >⇄ Auto</button>
           )}
           {hasAutoLayout && onAutoLayoutAmountsFlows && (
             <button
-              onClick={onAutoLayoutAmountsFlows} title="Auto-layout only Amounts and Flows"
+              onClick={onAutoLayoutAmountsFlows} title="Re-layout only Amounts and Flows (unpinned nodes only)"
               style={{ flex: 1, padding: '4px 0', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' }}
             >⇄ Amounts+Flows</button>
+          )}
+          {hasAutoLayout && onRelayoutAll && (
+            <button
+              onClick={onRelayoutAll} title="Clear all pinned positions and re-layout the entire model"
+              style={{ flex: 1, padding: '4px 0', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' }}
+            >📌⇄ All</button>
           )}
           {hasFocus && (
             <button

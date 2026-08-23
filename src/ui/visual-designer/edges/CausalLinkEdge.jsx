@@ -1,6 +1,7 @@
 import { EdgeLabelRenderer, useInternalNode } from '@xyflow/react';
 import { NODE_SHAPES, DEFAULT_SHAPE } from '../nodeShapes.js';
-import { getFloatingEdgeParamsWithBow, getFloatingCurvedPath } from '../edgeGeometry.js';
+import { getFloatingEdgeParamsWithBow, getFloatingCurvedPath, getNodeBorderPoint } from '../edgeGeometry.js';
+import { getBundledPath } from '../edgeBundling.js';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 
@@ -42,9 +43,27 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
   // connection-point dot even after the mid-curve bow correctly separated.
   const parallelIndex = data?.parallelIndex || 0;
   const opposePipe = !!data?.opposePipe;
-  const { sourceX, sourceY, targetX, targetY } =
-    getFloatingEdgeParamsWithBow(toFloatingNode(sourceNode), toFloatingNode(targetNode), parallelIndex, undefined, opposePipe);
-  const { path: edgePath, labelX, labelY } = getFloatingCurvedPath(sourceX, sourceY, targetX, targetY, parallelIndex, undefined, opposePipe);
+  // Cross-lane edge bundling (Ticket 5, ADR-029) — VisualDesigner.jsx
+  // computes a shared waypoint for every cross-lane link that shares its
+  // (sourceLane, targetLane) pair with at least one other link, so several
+  // otherwise-independent long curves visually converge into one corridor
+  // and split apart only near each individual endpoint. Both ends attach
+  // AIMED AT that same shared point (not the opposing node's raw center,
+  // the ordinary case's getFloatingEdgeParamsWithBow below) — keeping the
+  // entry/exit angle consistent with the rest of the bundle instead of
+  // kinking right at the node boundary.
+  const bundlePoint = data?.bundlePoint || null;
+  let sourceX, sourceY, targetX, targetY, edgePath, labelX, labelY;
+  if (bundlePoint) {
+    const sourcePoint = getNodeBorderPoint(toFloatingNode(sourceNode), bundlePoint);
+    const targetPoint = getNodeBorderPoint(toFloatingNode(targetNode), bundlePoint);
+    sourceX = sourcePoint.x; sourceY = sourcePoint.y; targetX = targetPoint.x; targetY = targetPoint.y;
+    ({ path: edgePath, labelX, labelY } = getBundledPath(sourceX, sourceY, targetX, targetY, bundlePoint));
+  } else {
+    ({ sourceX, sourceY, targetX, targetY } =
+      getFloatingEdgeParamsWithBow(toFloatingNode(sourceNode), toFloatingNode(targetNode), parallelIndex, undefined, opposePipe));
+    ({ path: edgePath, labelX, labelY } = getFloatingCurvedPath(sourceX, sourceY, targetX, targetY, parallelIndex, undefined, opposePipe));
+  }
   const polarity = data?.polarity || '+';
   const unbacked = !!data?.unbacked;
 
@@ -62,16 +81,22 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
   }
 
   const badgeColor = polarity === '+' ? d.success : d.danger;
+  // Cross-lane links (Ticket 3, ADR-027) are muted via opacity, not
+  // dasharray -- unbacked already owns the dasharray channel (4 3), and a
+  // link can be both at once; opacity composes with that instead of
+  // fighting it for the same visual slot.
+  const crossesLane = !!data?.crossesLane;
 
   return (
     <>
       <path
         id={id} className="react-flow__edge-path"
         d={edgePath}
-        style={{ stroke: d.borderLight, strokeWidth: 1.5, fill: 'none', strokeDasharray: unbacked ? '4 3' : undefined, ...style }}
+        style={{ stroke: d.borderLight, strokeWidth: 1.5, fill: 'none', strokeDasharray: unbacked ? '4 3' : undefined, strokeOpacity: crossesLane ? 0.45 : 1, ...style }}
         markerEnd={markerEnd}
       >
-        {unbacked && <title>No evidence or assumption backs this link yet</title>}
+        {unbacked && <title>No evidence or assumption backs this link yet{crossesLane ? ' — also crosses a sub-model lane boundary' : ''}</title>}
+        {!unbacked && crossesLane && <title>Crosses a sub-model lane boundary</title>}
       </path>
       {/* Wider, invisible hit-target so clicking anywhere near the curve (not
           just the 18px polarity badge) opens the edit popover — the visible
