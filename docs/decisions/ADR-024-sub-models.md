@@ -97,6 +97,25 @@ carry its members with it in this v1 — only individual member drags are
 supported; the container simply re-fits around wherever they end up next
 render. See Trade-offs.
 
+**Where the fit is computed**: `buildSubModelContainers` builds the
+containers from `model.graph.nodes`, but that rebuild only refires on a
+*structural* model change — `structureKey` deliberately excludes node x/y so
+it can never fight an in-progress drag. A container therefore also gets
+re-fitted every render from the live React Flow node array
+(`refitSubModelContainers`, memoized as `fittedNodes` and read by everything
+downstream that derives geometry: the rendered nodes, ghost/collapse edge
+resolution, the selection toolbar). Without that second step "bounds
+auto-adjust to content" would only hold until the first time someone moved a
+member: the boundary would stay frozen where the members were at the last
+rebuild, both during the drag and after the drop. This is the same
+"derive from live `nodes`, never from `model.graph`" rule ADR-015 already
+established for ghost-instance resolution. Two consequences follow from
+containers having no geometry of their own, and both are enforced
+explicitly: a container is never a drag-time alignment/snap target (it moves
+*with* whatever you're dragging), and it is never fed to dagre by
+auto-layout (which would both distort the layout with a phantom edge-less
+box and write a `graph.nodes` entry nothing reads).
+
 ### Collapse/expand and boundary-edge rerouting
 
 Collapsing hides members (`hidden: true` on their React Flow node, not a

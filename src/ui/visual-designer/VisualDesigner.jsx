@@ -105,6 +105,45 @@ function autoPosition(kind, index) {
   return { x: p.xBase + index * p.xStep, y: p.y };
 }
 
+// Bounding box enclosing every box in the list (which must be non-empty —
+// both call sites below already bail out on a container with no members to
+// bound).
+function unionBounds(boxes) {
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const b of boxes) {
+    left = Math.min(left, b.left); top = Math.min(top, b.top);
+    right = Math.max(right, b.right); bottom = Math.max(bottom, b.bottom);
+  }
+  return { left, top, right, bottom };
+}
+
+// One member's on-canvas box, in flow coordinates. Live measured size wins
+// over the fixed NODE_SHAPES fallback — same precedence (and same "not yet
+// measured on first paint" tolerance) as alignmentGuides.js's nodeBounds and
+// ghosts.js's nodeCenter.
+function memberBox(kind, pos, measured) {
+  const shape = NODE_SHAPES[kind] || DEFAULT_SHAPE;
+  const w = measured?.width  ?? (shape.shape === 'circle' ? shape.diameter : shape.width);
+  const h = measured?.height ?? (shape.shape === 'circle' ? shape.diameter : shape.height);
+  return { left: pos.x, top: pos.y, right: pos.x + w, bottom: pos.y + h };
+}
+
+// The container node's own {position, style} for a members' bounding box —
+// the single place the padding/header offsets are applied, shared by the
+// model-driven build (buildSubModelContainers) and the live drag-time re-fit
+// (refitSubModelContainers) so the two can never drift apart. A collapsed
+// container is a fixed-size box (SubModelNode sizes itself), so it only
+// takes a position — anchored to its members' top-left the same way the
+// expanded box is, minus the padding it isn't drawing.
+function subModelContainerGeometry({ left, top, right, bottom }, collapsed) {
+  return collapsed
+    ? { position: { x: left, y: top - SUBMODEL_HEADER_HEIGHT }, style: undefined }
+    : {
+        position: { x: left - SUBMODEL_PADDING, y: top - SUBMODEL_PADDING - SUBMODEL_HEADER_HEIGHT },
+        style: { width: (right - left) + SUBMODEL_PADDING * 2, height: (bottom - top) + SUBMODEL_PADDING * 2 + SUBMODEL_HEADER_HEIGHT },
+      };
+}
+
 // Sub-model containers — a named, colored visual boundary around a group's
 // member stocks/flows/auxiliaries/constants (ADR-024, "Sectors v2" from
 // docs/roadmap-ideas.md). Bounds are computed live from members' own
@@ -159,17 +198,10 @@ function buildSubModelContainers(model, gn, measuredSizeByNodeId = null, { useSt
     // just this view's visible subset.
     const boundingMembers = useStructureNodes ? allMembers.filter(m => STRUCTURE_VIEW_KINDS.includes(m.kind)) : allMembers;
     if (boundingMembers.length === 0) continue; // none of this sector's members render in the current view
-    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-    for (const m of boundingMembers) {
+    const bounds = unionBounds(boundingMembers.map(m => {
       const posMap = (useStructureNodes && STRUCTURE_VIEW_KINDS.includes(m.kind)) ? sn : gn;
-      const pos = posMap[m.id] || autoPosition(m.kind, 0);
-      const measured = measuredSizeByNodeId?.get(m.id);
-      const shape = NODE_SHAPES[m.kind] || DEFAULT_SHAPE;
-      const w = measured?.width  ?? (shape.shape === 'circle' ? shape.diameter : shape.width);
-      const h = measured?.height ?? (shape.shape === 'circle' ? shape.diameter : shape.height);
-      left = Math.min(left, pos.x); top = Math.min(top, pos.y);
-      right = Math.max(right, pos.x + w); bottom = Math.max(bottom, pos.y + h);
-    }
+      return memberBox(m.kind, posMap[m.id] || autoPosition(m.kind, 0), measuredSizeByNodeId?.get(m.id));
+    }));
     const collapsed = !!layout[sm.id]?.collapsed;
     const containerNodeId = `subModel:${sm.id}`;
     containerNodes.push({
@@ -178,12 +210,76 @@ function buildSubModelContainers(model, gn, measuredSizeByNodeId = null, { useSt
       // comment above. Still selectable (clicking it opens the Inspector
       // on the sub-model) and its header handles rename/collapse locally.
       draggable: false,
-      position: collapsed ? { x: left, y: top - SUBMODEL_HEADER_HEIGHT } : { x: left - SUBMODEL_PADDING, y: top - SUBMODEL_PADDING - SUBMODEL_HEADER_HEIGHT },
-      style: collapsed ? undefined : { width: (right - left) + SUBMODEL_PADDING * 2, height: (bottom - top) + SUBMODEL_PADDING * 2 + SUBMODEL_HEADER_HEIGHT },
+      ...subModelContainerGeometry(bounds, collapsed),
       data: { ...sm, collapsed, memberCount: allMembers.length },
     });
   }
   return containerNodes;
+}
+
+// Geometry equality, so the re-fit below can return its input array
+// untouched when nothing actually moved. sameStyleSize compares only the
+// dimensions subModelContainerGeometry sets — a collapsed container's
+// undefined style and an expanded one's {width,height} are the only two
+// shapes either producer emits.
+function samePosition(a, b) {
+  return !!a && a.x === b.x && a.y === b.y;
+}
+
+function sameStyleSize(a, b) {
+  if (!b) return !a || (a.width === undefined && a.height === undefined);
+  return !!a && a.width === b.width && a.height === b.height;
+}
+
+// Live re-fit of every sub-model container already present in a React Flow
+// node array, from those nodes' CURRENT positions/measured sizes rather than
+// from model.graph (which is only as fresh as the last drag-stop, and whose
+// position-only changes deliberately don't retrigger the rebuild effect —
+// see structureKey's comment). Without this, a container drawn by
+// buildSubModelContainers above stays frozen at the bounds its members had
+// when the graph was last rebuilt: dragging a member out of its group leaves
+// the boundary behind, and dropping it doesn't bring the boundary along
+// either. Same "derive from live `nodes`, never from model.graph" pattern
+// buildInstancesByVariableId (ghosts.js) already uses so ghost edges track an
+// in-progress drag — ADR-024's auto-fit "Group" semantics only actually hold
+// if the fit is recomputed as the content moves.
+//
+// Pure, and identity-stable: returns the SAME array reference when no
+// container's geometry changed, so it's safe to run on every render (and
+// every frame of a drag) without churning downstream memos.
+//
+// boundingKinds (optional array of node types) restricts which member kinds
+// pull on the box — Amounts+Flows/structure view passes STRUCTURE_VIEW_KINDS,
+// mirroring buildSubModelContainers' own useStructureNodes filter, so the box
+// fits what that view actually renders. Ghost placements never count (a
+// container bounds its members' PRIMARY placements only, exactly as
+// buildSubModelContainers does by iterating the model's own lists).
+export function refitSubModelContainers(liveNodes, { boundingKinds = null } = {}) {
+  if (!liveNodes.some(n => n.type === 'subModel')) return liveNodes;
+  const boxesBySubModelId = new Map();
+  for (const n of liveNodes) {
+    const subModelId = n.data?.subModelId;
+    if (!subModelId || n.type === 'subModel' || n.type === 'annotation') continue;
+    if (isGhostNodeId(n.id)) continue;
+    if (boundingKinds && !boundingKinds.includes(n.type)) continue;
+    const list = boxesBySubModelId.get(subModelId) || [];
+    list.push(memberBox(n.type, n.position, n.measured));
+    boxesBySubModelId.set(subModelId, list);
+  }
+  let changed = false;
+  const refitted = liveNodes.map(n => {
+    if (n.type !== 'subModel') return n;
+    const boxes = boxesBySubModelId.get(n.data?.id);
+    // No member of this container renders in the current view — leave it
+    // exactly as built (buildSubModelContainers skips such a container
+    // entirely, so this only guards a transiently stale node array).
+    if (!boxes || boxes.length === 0) return n;
+    const { position, style } = subModelContainerGeometry(unionBounds(boxes), !!n.data.collapsed);
+    if (samePosition(n.position, position) && sameStyleSize(n.style, style)) return n;
+    changed = true;
+    return { ...n, position, style };
+  });
+  return changed ? refitted : liveNodes;
 }
 
 export function buildGraphFromModel(model, { useStructureNodes = false, measuredSizeByNodeId = null, flattenSubModels = false } = {}) {
@@ -1063,13 +1159,27 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     return ids;
   }, [focusNodeId, edges]);
 
+  // Sub-model containers re-fitted to the LIVE node positions every render,
+  // so a boundary tracks its members while they're being dragged and stays
+  // correct after they land (ADR-024's auto-fit "Group" semantics — the
+  // container has no stored geometry of its own). The rebuild effect above
+  // only refires on a STRUCTURAL change (structureKey excludes x/y so it
+  // doesn't fight an in-progress drag), which is exactly why the containers
+  // it builds need re-fitting here rather than there. Everything derived
+  // from node geometry below reads this instead of raw `nodes`; the raw
+  // state stays the setNodes/React-Flow-owned copy.
+  const fittedNodes = useMemo(
+    () => refitSubModelContainers(nodes, { boundingKinds: structureView ? STRUCTURE_VIEW_KINDS : null }),
+    [nodes, structureView],
+  );
+
   // Ghost/shadow variables — nearest-instance resolver for causal-link
   // edges (the actual declutter payoff: a widely-referenced variable's
   // causal arrows redirect to whichever physical instance is nearest each
   // consumer, rather than every arrow converging on one primary node from
-  // across the whole diagram). Built off the LIVE `nodes` React state (not
-  // model.graph, which is only as fresh as the last drag-stop) so a
-  // ghost's edges visually track an in-progress drag in real time, the
+  // across the whole diagram). Built off the LIVE node state (fittedNodes
+  // above — not model.graph, which is only as fresh as the last drag-stop)
+  // so a ghost's edges visually track an in-progress drag in real time, the
   // same way the alignment-guide overlay already works off live `nodes`.
   // See ghosts.js / docs/decisions/ADR-015-ghost-shadow-variables.md.
   // Collapsed sub-models (ADR-024) — Map<variableId, containerNodeId> for
@@ -1083,8 +1193,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const collapsedContainerMap = useMemo(() => (flattenSubModels ? new Map() : buildCollapsedContainerMap(model)), [flattenSubModels, model.subModels, model.graph?.subModelLayout, model.stocks, model.flows, model.auxiliaries, model.constants, model.tableFunctions]);
   const anySubModelCollapsed = collapsedContainerMap.size > 0;
   const ghostInstancesByVariableId = useMemo(
-    () => buildInstancesByVariableId(nodes, model, collapsedContainerMap),
-    [nodes, model.graph?.ghosts, collapsedContainerMap], // eslint-disable-line react-hooks/exhaustive-deps
+    () => buildInstancesByVariableId(fittedNodes, model, collapsedContainerMap),
+    [fittedNodes, model.graph?.ghosts, collapsedContainerMap], // eslint-disable-line react-hooks/exhaustive-deps
   );
   // Causal-link edges are remapped for both ghosts (ADR-015) and collapsed
   // sub-models (ADR-024). Pipe edges join the remap here too for the
@@ -1264,7 +1374,11 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       setAlignmentGuides([]);
       return;
     }
-    const others = nodes.filter(n => n.id !== node.id && n.type !== 'annotation');
+    // Sub-model containers are excluded as snap targets: a container has no
+    // geometry of its own — it auto-fits to its members (see
+    // refitSubModelContainers), so it moves WITH the node being dragged and
+    // can't be a stable thing to align against.
+    const others = nodes.filter(n => n.id !== node.id && n.type !== 'annotation' && n.type !== 'subModel');
     const zoom = rfInstance?.getViewport().zoom ?? 1;
     const { snappedPosition, guides } = computeAlignmentGuides(node, others, zoom);
     setAlignmentGuides(guides);
@@ -1872,8 +1986,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // and informs dagre's crossing-reduction ordering pass. `edges` here is
     // the base, non-ghost-aware list, so causal links always carry real
     // variable ids (fromId/toId), never a ghost id.
+    // Sub-model containers are excluded for a related but distinct reason:
+    // they carry no persisted position at all (their bounds are derived from
+    // their members), so handing one to dagre would both distort the layout
+    // with a phantom edge-less box and write a junk graph.nodes entry that
+    // nothing ever reads. Post-layout, each container simply re-fits around
+    // its members' new positions (refitSubModelContainers).
     const positions = computeAutoLayout(
-      nodes.filter(n => !isGhostNodeId(n.id) && (!onlyKinds || onlyKinds.includes(n.type)))
+      nodes.filter(n => !isGhostNodeId(n.id) && n.type !== 'subModel' && (!onlyKinds || onlyKinds.includes(n.type)))
         // size: a node already rendered taller than its kind's default (a
         // long wrapped name) carries that real size through to dagre, so
         // it's spaced from its neighbors using its actual footprint
@@ -1894,11 +2014,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // Sub-model containers, like annotations, always show regardless of the
     // stock/flow/auxiliary/constant visibility toggles — they're
     // organizational chrome, not a variable kind (ADR-024).
-    ...nodes.filter(n => effectiveVisibleTypes.has(n.type) || n.type === 'annotation' || n.type === 'subModel').map(n => n.id),
+    ...fittedNodes.filter(n => effectiveVisibleTypes.has(n.type) || n.type === 'annotation' || n.type === 'subModel').map(n => n.id),
   ]);
   // Live selected-node objects (position, measured size) re-derived from
-  // `nodes` every render — see selectedNodeIds comment above.
-  const selectedNodesLive = nodes.filter(n => selectedNodeIds.has(n.id));
+  // fittedNodes every render — see selectedNodeIds comment above. Off the
+  // re-fitted array so a selected sub-model container reports the bounds
+  // it's actually drawn at (SelectionToolbar positions itself from these).
+  const selectedNodesLive = fittedNodes.filter(n => selectedNodeIds.has(n.id));
   // While the "create destination" drop menu from a just-released connection
   // drag is open, keep a dashed phantom of the released connection line on
   // screen (source node → drop point) so the gesture doesn't visually vanish
@@ -1956,7 +2078,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     }));
   }, [model.causalLinks, model.backingLinks, nameOf]);
   const styledNodes = [
-    ...nodes
+    ...fittedNodes
       .filter(n => focusNodeId || visibleNodeIds.has(n.id))
       .map(n => {
       // A ghost node's replay/scrub data and rename must resolve through
