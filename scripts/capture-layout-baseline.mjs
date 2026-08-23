@@ -22,6 +22,7 @@ import { computeAutoLayout } from '../src/ui/visual-designer/autoLayout.js';
 import { computeLayoutMetrics, buildLayoutMetricsInput } from '../src/ui/visual-designer/layoutMetrics.js';
 import { classifySatelliteConstants } from '../src/ui/visual-designer/satellites.js';
 import { computeSDAwareLayout } from '../src/ui/visual-designer/laneLayout.js';
+import { applyAutoGhostPolicy } from '../src/ui/visual-designer/autoGhosting.js';
 import { normalizeSubModels } from '../src/engine/modelNormalize.js';
 import { backfillCausalLinks } from '../src/ui/shared/equationCausalLinks.js';
 
@@ -121,6 +122,26 @@ function measureLanePhase() {
     const positions = computeSDAwareLayout(model, { satelliteByConstantId });
     const input = buildLayoutMetricsInput(model, positions, { satelliteByConstantId });
     return { fixture: name, ...computeLayoutMetrics(input) };
+  });
+}
+
+// Phase 3 (Ticket 4) layers the auto-ghost policy on top of Phase 2's exact
+// same lane layout — same positions, same lane order — then measures the
+// GHOST-REROUTED graph (buildLayoutMetricsInput now redirects an edge to
+// its nearest physical instance when model.graph.ghosts is non-empty; see
+// that module's own comment). Isolates the auto-ghosting change from any
+// layout change: every number this phase moves is attributable to ghost
+// rerouting alone, nothing else.
+function measureGhostPhase() {
+  return fixtures.map(({ name, model }) => {
+    const satelliteByConstantId = classifySatelliteConstants(model);
+    const positions = computeSDAwareLayout(model, { satelliteByConstantId });
+    const autoGhostResult = applyAutoGhostPolicy(model, positions);
+    const modelWithGhosts = autoGhostResult
+      ? { ...model, graph: { ...(model.graph || {}), ghosts: autoGhostResult.ghosts, autoGhostSeen: autoGhostResult.autoGhostSeen } }
+      : model;
+    const input = buildLayoutMetricsInput(modelWithGhosts, positions, { satelliteByConstantId });
+    return { fixture: name, ...computeLayoutMetrics(input), newGhostCount: autoGhostResult ? autoGhostResult.ghosts.length - (model.graph?.ghosts?.length || 0) : 0 };
   });
 }
 
@@ -262,6 +283,51 @@ ${METHODOLOGY}
 `,
 };
 
+const phase3Rows = measureGhostPhase();
+const uk3 = phase3Rows.find(r => r.fixture === 'uk-power');
+const ukCrossingDelta3 = uk ? Math.round((1 - uk3.edgeCrossings / uk.edgeCrossings) * 1000) / 10 : null;
+const phase3 = {
+  heading: '## Phase 3 — Auto-Ghost Policy (Ticket 4)',
+  body: `Same fixtures, same lane positions as Phase 2 (\`computeSDAwareLayout\`,
+unchanged) — the only variable is \`autoGhosting.js\`'s policy layered on
+top: any already-ghostable variable (auxiliary/constant/table function —
+ADR-015's own v1 scope, never a stock or flow) referenced from a different
+sub-model than its own (any count), or referenced by ${'`'}3+${'`'} equations overall,
+gets one extra placement per remote/dense consumer cluster, positioned at
+that cluster's centroid with a small spiral collision search so it never
+lands on top of an existing node. \`buildLayoutMetricsInput\` now redirects
+each edge to its nearest physical instance whenever \`graph.ghosts\` is
+non-empty (reusing \`ghosts.js\`'s own production resolver), so this phase
+measures the graph a user would actually SEE after auto-ghosting, not the
+raw dependency graph Phase 0-2 measured.
+
+${toMarkdownTable(phase3Rows)}
+
+New ghosts placed per fixture: ${phase3Rows.map(r => `${r.fixture} (${r.newGhostCount})`).join(', ')}.
+
+${METHODOLOGY}
+- **UK Power now meets the ticket pack's own 50%-crossing-reduction bar**:
+  ${uk3.edgeCrossings} crossings${ukCrossingDelta3 !== null ? ` (${ukCrossingDelta3 >= 0 ? '−' : '+'}${Math.abs(ukCrossingDelta3)}% vs Phase 2's ${uk.edgeCrossings})` : ''},
+  with 0 node overlaps — the first pass at ghost placement (anchor +
+  fixed offset, no collision handling) actually regressed overlaps to 20;
+  switching to the spiral search documented in \`autoGhosting.js\`'s own
+  \`findClearPosition\` fixed that while keeping nearly all of the crossing
+  win (a straight-line "push straight down" fallback tried first gave back
+  roughly half the reduction for the same zero-overlap result — see
+  ADR-028's "Findings").
+- **This does NOT close Ticket 3's own honest gap for every edge** —
+  \`network_investment\`'s three longest cross-lane lines (ADR-027's
+  root-caused example) sum three STOCK values, and stocks are never
+  ghostable (ADR-015's deliberate v1 scope: a duplicated stock has no
+  principled way to pick which physical instance a pipe edge should
+  connect to). Auto-ghosting fixes every crossing caused by a widely- or
+  cross-lane-referenced AUXILIARY/CONSTANT/TABLE-FUNCTION hub — a real,
+  measured majority of UK Power's Phase 2 crossings — while this specific
+  stock-hub family remains exactly as Phase 2 left it, by design, not by
+  oversight.
+`,
+};
+
 const existing = existsSync(OUT_PATH) ? readFileSync(OUT_PATH, 'utf8') : '';
 // The intro header is always rewritten fresh from HEADER above (not
 // upsertSection'd like a phase) — it has no heading of its own to anchor
@@ -269,7 +335,7 @@ const existing = existsSync(OUT_PATH) ? readFileSync(OUT_PATH, 'utf8') : '';
 // wording, not freeze at whatever it said the day a given phase first ran.
 const firstHeadingIndex = existing.indexOf('\n## ');
 let body = HEADER + '\n' + (firstHeadingIndex === -1 ? '' : existing.slice(firstHeadingIndex + 1));
-for (const { heading, body: sectionBody } of [phase0, phase1, phase2]) {
+for (const { heading, body: sectionBody } of [phase0, phase1, phase2, phase3]) {
   body = upsertSection(body, heading, `${heading}\n\n${sectionBody}`);
 }
 
@@ -281,3 +347,5 @@ console.log('Phase 1:');
 console.log(toMarkdownTable(phase1Rows));
 console.log('Phase 2:');
 console.log(toMarkdownTable(phase2Rows));
+console.log('Phase 3:');
+console.log(toMarkdownTable(phase3Rows));

@@ -142,3 +142,59 @@ for the exact definitions):
   crossings — no regression); eliminating cross-lane crossings
   specifically is not a Ticket-3-alone win, by the ticket pack's own
   architecture.
+
+## Phase 3 — Auto-Ghost Policy (Ticket 4)
+
+Same fixtures, same lane positions as Phase 2 (`computeSDAwareLayout`,
+unchanged) — the only variable is `autoGhosting.js`'s policy layered on
+top: any already-ghostable variable (auxiliary/constant/table function —
+ADR-015's own v1 scope, never a stock or flow) referenced from a different
+sub-model than its own (any count), or referenced by `3+` equations overall,
+gets one extra placement per remote/dense consumer cluster, positioned at
+that cluster's centroid with a small spiral collision search so it never
+lands on top of an existing node. `buildLayoutMetricsInput` now redirects
+each edge to its nearest physical instance whenever `graph.ghosts` is
+non-empty (reusing `ghosts.js`'s own production resolver), so this phase
+measures the graph a user would actually SEE after auto-ghosting, not the
+raw dependency graph Phase 0-2 measured.
+
+| Fixture | Nodes | Edges | Edge crossings | Total edge length (px) | Cross-subModel edges | Node overlaps |
+|---|---|---|---|---|---|---|
+| mid-saas-support | 18 | 23 | 11 | 6035 | 4 | 0 |
+| small-predator-prey | 6 | 10 | 0 | 2209 | 0 | 0 |
+| uk-power | 54 | 73 | 66 | 21417 | 18 | 0 |
+
+New ghosts placed per fixture: mid-saas-support (2), small-predator-prey (0), uk-power (10).
+
+**How to read these columns** (see `src/ui/visual-designer/layoutMetrics.js`
+for the exact definitions):
+- **Edge crossings** and **total edge length** treat every edge as a
+  straight line between its two endpoint centers, not the actual rendered
+  bezier curve (`edgeGeometry.js`'s bow/parallel-fan adjustments are a
+  cosmetic layer on top of the same topology, not something this metric
+  needs to replicate — see that module's own comment for why).
+- **Cross-subModel edges** counts a dependency edge only when BOTH
+  endpoints carry a `subModelId` and they differ — an edge touching a
+  variable with no `subModelId` at all is never counted as crossing.
+- **Node overlaps** is a pairwise bounding-box (AABB) intersection count,
+  using each kind's fixed `NODE_SHAPES` footprint — merely-touching boxes
+  don't count.
+- **UK Power now meets the ticket pack's own 50%-crossing-reduction bar**:
+  66 crossings (−53.8% vs Phase 2's 143),
+  with 0 node overlaps — the first pass at ghost placement (anchor +
+  fixed offset, no collision handling) actually regressed overlaps to 20;
+  switching to the spiral search documented in `autoGhosting.js`'s own
+  `findClearPosition` fixed that while keeping nearly all of the crossing
+  win (a straight-line "push straight down" fallback tried first gave back
+  roughly half the reduction for the same zero-overlap result — see
+  ADR-028's "Findings").
+- **This does NOT close Ticket 3's own honest gap for every edge** —
+  `network_investment`'s three longest cross-lane lines (ADR-027's
+  root-caused example) sum three STOCK values, and stocks are never
+  ghostable (ADR-015's deliberate v1 scope: a duplicated stock has no
+  principled way to pick which physical instance a pipe edge should
+  connect to). Auto-ghosting fixes every crossing caused by a widely- or
+  cross-lane-referenced AUXILIARY/CONSTANT/TABLE-FUNCTION hub — a real,
+  measured majority of UK Power's Phase 2 crossings — while this specific
+  stock-hub family remains exactly as Phase 2 left it, by design, not by
+  oversight.

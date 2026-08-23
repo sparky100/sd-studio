@@ -14,6 +14,7 @@
 //    map in the same {[id]: {x,y}} shape — e.g. a live canvas snapshot).
 
 import { NODE_SHAPES, DEFAULT_SHAPE } from './nodeShapes.js';
+import { buildGhostNodes, buildInstancesByVariableId, resolveNearestInstancePair } from './ghosts.js';
 
 // kind -> model list key, restricted to the kinds that get a position/edge
 // at all — annotations, sub-model containers, and ghosts are all excluded
@@ -68,10 +69,12 @@ export function buildLayoutMetricsInput(model, positions, { satelliteByConstantI
   const pos = positions || {};
   const nodes = [];
   const subModelById = new Map();
+  const kindByVariableId = new Map();
   for (const [kind, listKey] of Object.entries(KIND_LIST_KEY)) {
     for (const v of (model[listKey] || [])) {
       if (satelliteByConstantId?.has(v.id)) continue;
       subModelById.set(v.id, v.subModelId || null);
+      kindByVariableId.set(v.id, kind);
       const p = pos[v.id];
       if (!p) continue;
       const { width, height } = nodeDim(kind);
@@ -79,12 +82,54 @@ export function buildLayoutMetricsInput(model, positions, { satelliteByConstantI
     }
   }
 
+  // Ghost placements (ADR-015) redirect a dependency edge to whichever
+  // physical instance sits nearest each endpoint — Ticket 4 (ADR-028) needs
+  // this module to measure that REROUTED graph, not just the raw one,
+  // since shortening/un-crossing specific edges is the entire point of
+  // auto-ghosting. Reuses ghosts.js's own production resolver
+  // (buildInstancesByVariableId/resolveNearestInstancePair) rather than
+  // reimplementing "which instance is nearest" a second time — React-Flow-
+  // shaped stand-ins are built just for that call (type/position only;
+  // nodeCenter falls back to NODE_SHAPES for both, the same dims nodeDim
+  // uses below, so there's no second sizing convention in play). A model
+  // with no graph.ghosts (every fixture through Phase 2) is a fully
+  // backward-compatible no-op: buildInstancesByVariableId degrades to
+  // exactly one instance per variable and resolveNearestInstancePair's own
+  // documented fast path returns the primary id verbatim, so Phase 0-2's
+  // numbers are provably unaffected by this addition.
+  const ghostEntries = model.graph?.ghosts || [];
+  let instancesByVariableId = null;
+  if (ghostEntries.length > 0) {
+    const rfPrimaries = nodes.map(n => ({ id: n.id, type: kindByVariableId.get(n.id), position: { x: n.x, y: n.y } }));
+    const ghostNodes = buildGhostNodes(model);
+    instancesByVariableId = buildInstancesByVariableId([...rfPrimaries, ...ghostNodes], model);
+    for (const g of ghostNodes) {
+      const kind = kindByVariableId.get(g.data.variableId);
+      if (!kind) continue; // dangling ghost entry — buildGhostNodes already guards the common case, defensive only
+      const { width, height } = nodeDim(kind);
+      nodes.push({ id: g.id, x: g.position.x, y: g.position.y, width, height });
+    }
+  }
+
   const positioned = new Set(nodes.map(n => n.id));
   const edges = [];
-  function pushEdge(source, target) {
+  function pushEdge(rawSource, rawTarget) {
+    let source = rawSource;
+    let target = rawTarget;
+    if (instancesByVariableId) {
+      const resolved = resolveNearestInstancePair(rawSource, rawTarget, instancesByVariableId);
+      source = resolved.sourceNodeId;
+      target = resolved.targetNodeId;
+    }
     if (!source || !target || !positioned.has(source) || !positioned.has(target)) return;
-    const sSub = subModelById.get(source);
-    const tSub = subModelById.get(target);
+    // crossesSubModel reflects the REAL variables' own sub-model identity,
+    // never a ghost stand-in's (a ghost has no subModelId of its own) — a
+    // ghost-rerouted edge that now visually terminates inside the same lane
+    // it crosses INTO still logically crosses a sub-model boundary, exactly
+    // as it did before rerouting; only its rendered path/length/crossings
+    // change.
+    const sSub = subModelById.get(rawSource);
+    const tSub = subModelById.get(rawTarget);
     edges.push({ source, target, crossesSubModel: !!sSub && !!tSub && sSub !== tSub });
   }
   for (const f of (model.flows || [])) {

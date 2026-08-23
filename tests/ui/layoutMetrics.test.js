@@ -172,3 +172,52 @@ describe('buildLayoutMetricsInput — satelliteByConstantId option (Ticket 2)', 
     expect(edges.some(e => e.source === 'c1' && e.target === 'f1')).toBe(true);
   });
 });
+
+describe('buildLayoutMetricsInput — ghost rerouting (Ticket 4, ADR-028)', () => {
+  const model = {
+    stocks: [], flows: [{ id: 'f1', name: 'Flow', sourceStockId: null, destStockId: null, subModelId: 'sm1' }],
+    auxiliaries: [{ id: 'a1', name: 'rate', subModelId: 'sm2' }],
+    constants: [], tableFunctions: [],
+    causalLinks: [{ id: 'cl1', fromId: 'a1', toId: 'f1' }],
+    graph: { ghosts: [{ id: 'g1', variableId: 'a1', x: 190, y: 0 }] },
+  };
+  // a1's primary sits far away; its ghost sits right next to f1.
+  const positions = { a1: { x: 0, y: 900 }, f1: { x: 200, y: 0 } };
+
+  test('a model with no graph.ghosts reproduces the exact pre-Ticket-4 behavior', () => {
+    const noGhostModel = { ...model, graph: {} };
+    const withGhosts = buildLayoutMetricsInput(model, positions);
+    const without = buildLayoutMetricsInput(noGhostModel, positions);
+    // Node/edge counts differ (the ghost model has one extra node) — this
+    // only asserts the NO-ghost model's own shape is untouched by this
+    // ticket's addition.
+    expect(without.nodes.map(n => n.id).sort()).toEqual(['a1', 'f1']);
+    expect(without.edges).toEqual([{ source: 'a1', target: 'f1', crossesSubModel: true }]);
+    expect(withGhosts.nodes.length).toBe(3); // a1 (primary) + f1 + a1's ghost
+  });
+
+  test('a ghost entry becomes its own measured node, positioned at its own x/y', () => {
+    const { nodes } = buildLayoutMetricsInput(model, positions);
+    const ghostNode = nodes.find(n => n.id !== 'a1' && n.id !== 'f1');
+    expect(ghostNode).toBeTruthy();
+    expect(ghostNode.x).toBe(190);
+    expect(ghostNode.y).toBe(0);
+  });
+
+  test('a causal link redirects to the nearest instance (the ghost, not the far-away primary)', () => {
+    const { edges } = buildLayoutMetricsInput(model, positions);
+    expect(edges.length).toBe(1);
+    expect(edges[0].source).not.toBe('a1'); // redirected to the ghost's node id
+    expect(edges[0].target).toBe('f1');
+  });
+
+  test('crossesSubModel still reflects the REAL variables, not the ghost stand-in', () => {
+    const { edges } = buildLayoutMetricsInput(model, positions);
+    expect(edges[0].crossesSubModel).toBe(true); // a1's home (sm2) vs f1's (sm1), unaffected by rerouting
+  });
+
+  test('a dangling ghost entry (variableId not found in the model) is skipped, not thrown', () => {
+    const dangling = { ...model, graph: { ghosts: [{ id: 'g2', variableId: 'nonexistent', x: 0, y: 0 }] } };
+    expect(() => buildLayoutMetricsInput(dangling, positions)).not.toThrow();
+  });
+});

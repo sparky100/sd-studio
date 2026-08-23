@@ -36,6 +36,7 @@ import { computeLayoutMetrics, buildLayoutMetricsInput } from './layoutMetrics.j
 import { classifySatelliteConstants, applySatelliteDocking, isDockedSatelliteEdge } from './satellites.js';
 import { isPinned, pinIds, unpinIds } from './pinning.js';
 import { computeSDAwareLayout, edgeCrossesLane } from './laneLayout.js';
+import { applyAutoGhostPolicy } from './autoGhosting.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
@@ -1682,6 +1683,36 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     addGhostAtOffset(variableId, kind, origPos);
   }
 
+  // "Replace with ghost" (Ticket 4, ADR-028) — the click-the-edge popover's
+  // manual counterpart to the automatic policy in autoGhosting.js: turns
+  // ONE specific long causal link into a short one by adding an extra
+  // placement of its SOURCE variable near wherever the edge currently
+  // terminates (targetNodeId — the already-nearest-resolved instance of the
+  // target, ghost or primary, from ghostAwareEdges' own resolution, so this
+  // stays correct even when the target end is itself a ghost). Reuses
+  // addGhostAtOffset unchanged — same +30/+30 anchor convention and
+  // Inspector-select-on-add behavior as every other ghost-creation path.
+  // Only offered when the link's source is actually ghostable — see the
+  // edgeMenu render block below, which hides this action entirely for a
+  // stock/flow source (ADR-015's v1 scope; ADR-028's own honest limitation).
+  function replaceEdgeWithGhost(link, targetNodeId) {
+    const targetNode = fittedNodes.find(n => n.id === targetNodeId) || nodes.find(n => n.id === targetNodeId);
+    const origPos = targetNode ? targetNode.position : (model.graph?.nodes?.[link.toId] || { x: 0, y: 0 });
+    const kind = ghostableKind(model, link.fromId);
+    addGhostAtOffset(link.fromId, kind, origPos);
+  }
+
+  // "Restore direct edge" — the inverse: deletes whichever ghost is
+  // currently absorbing this specific link (sourceNodeId, already resolved
+  // by the caller via resolveNearestInstancePair — see the edgeMenu render
+  // block), collapsing the edge back onto the primary instance. Mirrors the
+  // ghost-delete branch of onNodesDelete, just scoped to one entry instead
+  // of a bulk selection.
+  function restoreDirectEdge(ghostNodeId) {
+    const entryId = ghostEntryIdFromNodeId(ghostNodeId);
+    onChange({ ...model, graph: { ...(model.graph || {}), ghosts: removeGhostEntry(model, entryId) } });
+  }
+
   function duplicateNode(id, kind) {
     // A ghost node "duplicates" into another ghost of the same underlying
     // variable, anchored at the ghost's own current position — never a
@@ -2141,12 +2172,25 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       existingPositions: model.graph?.nodes || {},
       onlySubModelId,
     });
+    const mergedNodes = { ...(model.graph?.nodes || {}), ...positions };
+    // Auto-ghost policy (Ticket 4, ADR-028) — every explicit Re-layout is
+    // also the moment newly-eligible variables (referenced from a
+    // different sub-model, or by 3+ equations — see autoGhosting.js) get
+    // their extra placement, using the SAME freshly-computed positions so
+    // a consumer laid out this very call already has somewhere sensible
+    // to centroid from. Deliberately NOT a background effect that fires on
+    // every model edit — see ADR-028's "why Re-layout, not continuous" for
+    // the undo-history and read-only-mode reasoning; this mirrors every
+    // other Ticket 2/3 transform (satellites/pins/lanes), all of which are
+    // explicit-action-triggered, not silently continuous.
+    const autoGhostResult = applyAutoGhostPolicy(model, mergedNodes);
     onChange({
       ...model,
       graph: {
         ...(model.graph || {}),
-        nodes: { ...(model.graph?.nodes || {}), ...positions },
+        nodes: mergedNodes,
         ...(clearPins ? { pinnedIds: [] } : {}),
+        ...(autoGhostResult ? { ghosts: autoGhostResult.ghosts, autoGhostSeen: autoGhostResult.autoGhostSeen } : {}),
       },
     });
     setNodes(ns => ns.map(n => (positions[n.id] ? { ...n, position: positions[n.id] } : n)));
@@ -2700,11 +2744,21 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         {!readOnly && edgeMenu && (() => {
           const link = (model.causalLinks || []).find(l => l.id === edgeMenu.edgeId);
           if (!link) return null;
+          // Ticket 4 (ADR-028): which physical instance of the SOURCE this
+          // link currently resolves to, right now, the same nearest-instance
+          // machinery ghostAwareEdges already uses to actually draw it —
+          // reusing it here (rather than re-deriving) guarantees the popover
+          // agrees with what's on screen.
+          const { sourceNodeId, targetNodeId } = resolveNearestInstancePair(link.fromId, link.toId, ghostInstancesByVariableId);
+          const resolvedViaGhost = isGhostNodeId(sourceNodeId);
+          const canGhost = !resolvedViaGhost && !!ghostableKind(model, link.fromId);
           return (
             <CausalLinkEditPopover
               x={edgeMenu.x} y={edgeMenu.y} polarity={link.polarity || '+'}
               onSetPolarity={p => togglePolarity(edgeMenu.edgeId, p)}
               onDelete={() => { deleteCausalLink(edgeMenu.edgeId); setEdgeMenu(null); }}
+              onReplaceWithGhost={canGhost ? () => { replaceEdgeWithGhost(link, targetNodeId); setEdgeMenu(null); } : null}
+              onRestoreDirectEdge={resolvedViaGhost ? () => { restoreDirectEdge(sourceNodeId); setEdgeMenu(null); } : null}
               onClose={() => setEdgeMenu(null)}
             />
           );
