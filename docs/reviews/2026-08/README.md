@@ -35,7 +35,23 @@ The product's moat is the AI + provenance layer; its exposure is credibility wit
 
 ---
 
-## 2. Consolidated remediation plan
+## 2. Decision register (resolved 2026-08-23)
+
+Product-level decisions the reviews left open, now resolved with the product owner. These bind the plan below.
+
+| # | Decision | Resolution | Affects |
+|---|---|---|---|
+| D1 | Terminology | **Revert to canonical SD terms** — Stock, Auxiliary, Table Function, Subscript, Sector. The plain-language fork felt unnatural and was only half-applied. Keep the plain-language *explanations* in hints/tooltips (e.g. "Stock — a quantity that accumulates over time"); fix the internal inconsistencies ("Fixed value", stale "Table Functions") in the same pass. | UX-23, UX-13 |
+| D2 | SD diagram notation | **Adopt full classic notation** — pipe-and-valve flows, cloud sources/sinks at model boundaries, heavy straight pipes visually distinct from thin curved causal links. Needs a design note/mockups + ADR before implementation (touches auto-layout). | UX-01/02/03/04/05 |
+| D3 | Delay semantics | **Match Vensim/Stella** — initialise delays to the input's initial value, honour `DELAY_FIXED`'s initial argument, support variable delay times. Existing models with delays will shift slightly; note in release notes. Past run records keep their `engine_version` so historical results stay explainable. | CR-04, FN-03 |
+| D4 | Save model | **Autosave** — debounced background saves with a visible "Saved · Nm ago" status; the existing conflict dialog covers concurrent edits; "Save Version" remains the explicit checkpoint. | UX-20 |
+| D5 | Product name | **Deferred** — "Loop" (UI) vs "SD Studio" (repo/docs) stays open; docs should acknowledge both names until settled. | UX-25, CR-42 |
+| D6 | ResultsMetricCards tests | The old tests were right: small nonzero values display in exponential notation, not "0". Restore the behaviour; don't rewrite the tests. | CR-36 |
+| D7 | Uniflow/biflow | **Enforce** — clamp non-biflow rates at zero with a run warning (Stella semantics) rather than removing the flag. | FN-04 |
+| D8 | nonNegative stocks | **Conserve** — constrain outflows before integration rather than documenting the mass leak. | FN-05 |
+| D9 | IF_THEN_ELSE | Lazy evaluation of the taken branch (with parse-time delay keying first). Strictly a fix — documented guards start working. | CR-01, CR-11 |
+
+## 3. Consolidated remediation plan
 
 Findings that surfaced in more than one review are merged here (e.g. UX-34 ≡ CR-16; UX-15 ≡ CR-20; CR-04 ⊂ FN-03; CR-03 ⊂ FN-06; UX-25 ≈ CR-42 naming; UX-31 ⊂ CR-41). Effort: S ≤ 1 day, M ≤ 1 week, L = multi-week.
 
@@ -130,6 +146,6 @@ Prerequisite for verifying everything else.
 
 ---
 
-## 3. Suggested immediate next step
+## 4. Suggested immediate next step
 
 A single "Phase 0 + top of Phase 1" PR: CR-35, CR-36, CR-29, CR-20, CR-02, CR-03, CR-04, CR-09, CR-15, CR-16/UX-34, CR-32, UX-19 — all Small, all verifiable once `npm test` is green, and together they close the two contract-level promises currently broken (validation blocks runtime errors; the documented test command works) plus the highest-risk silent-corruption UX paths. CR-01 (+CR-11) follows as its own carefully-tested PR given its blast radius in the evaluator.
