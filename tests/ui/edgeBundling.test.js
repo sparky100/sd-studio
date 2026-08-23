@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { groupBundlableEdges, computeBundlePoint, computeBundlePoints, getBundledPath } from '../../src/ui/visual-designer/edgeBundling.js';
+import { groupBundlableEdges, computeBundlePoint, computeBundlePoints, getBundledPath, getBundledEdgeParams } from '../../src/ui/visual-designer/edgeBundling.js';
 
 describe('groupBundlableEdges', () => {
   test('two edges sharing the same lane pair are grouped together', () => {
@@ -107,5 +107,58 @@ describe('getBundledPath', () => {
     const low = getBundledPath(0, 0, 200, 0, { x: 100, y: 500 }, 0.2);
     const high = getBundledPath(0, 0, 200, 0, { x: 100, y: 500 }, 0.8);
     expect(high.labelY).toBeGreaterThan(low.labelY);
+  });
+});
+
+// ADR-030 — MAX_BUNDLE_PULL caps how far a bundled edge's own curve
+// deviates from its straight chord, regardless of how far the shared
+// bundle point sits from it (the "grotesque detour, stranded polarity
+// badge" defect).
+describe('getBundledEdgeParams', () => {
+  const rectNode = (cx, cy) => ({ cx, cy, width: 84, height: 84, shape: 'circle' });
+
+  test('a nearby bundle point (well within the cap) behaves exactly like the uncapped getBundledPath', () => {
+    // Chord midpoint (100, 0); bundle point 40px away — 0.75 * 0.6 * 40 =
+    // 18px deviation, comfortably under MAX_BUNDLE_PULL (80), so the cap
+    // never engages and this should match the plain getBundledPath call.
+    const source = rectNode(0, 0), target = rectNode(200, 0);
+    const bundlePoint = { x: 100, y: 40 };
+    const result = getBundledEdgeParams(source, target, bundlePoint);
+    const plain = getBundledPath(result.sourceX, result.sourceY, result.targetX, result.targetY, bundlePoint, 0.6);
+    expect(result.labelY).toBeCloseTo(plain.labelY, 5);
+  });
+
+  test('a distant bundle point is capped — the curve midpoint deviates from the chord by at most MAX_BUNDLE_PULL', () => {
+    const source = rectNode(0, 0), target = rectNode(200, 0);
+    const bundlePoint = { x: 100, y: 5000 }; // absurdly far — would be a huge uncapped detour
+    const result = getBundledEdgeParams(source, target, bundlePoint);
+    const chordMidY = (result.sourceY + result.targetY) / 2;
+    expect(Math.abs(result.labelY - chordMidY)).toBeLessThanOrEqual(80 + 1e-6);
+  });
+
+  test('the cap still pulls TOWARD the bundle point, just by less — never past a nearer, uncapped pull', () => {
+    const source = rectNode(0, 0), target = rectNode(200, 0);
+    const nearBundle = { x: 100, y: 40 };
+    const farBundle = { x: 100, y: 5000 };
+    const near = getBundledEdgeParams(source, target, nearBundle);
+    const far = getBundledEdgeParams(source, target, farBundle);
+    // Both pull downward (positive Y), but the far one is capped to a
+    // gentler deviation than a naive scale-with-distance would produce.
+    expect(far.labelY).toBeGreaterThan(0);
+    expect(far.labelY).toBeGreaterThan(near.labelY); // still pulled further, just not proportionally
+  });
+
+  test('attachment points land on each node\'s own border, not floating in space', () => {
+    const source = rectNode(0, 0), target = rectNode(200, 0);
+    const result = getBundledEdgeParams(source, target, { x: 100, y: 5000 });
+    expect(Math.hypot(result.sourceX - 0, result.sourceY - 0)).toBeCloseTo(42, 1); // radius of an 84px circle
+    expect(Math.hypot(result.targetX - 200, result.targetY - 0)).toBeCloseTo(42, 1);
+  });
+
+  test('the built path starts and ends exactly at the returned source/target attachment points', () => {
+    const source = rectNode(0, 0), target = rectNode(200, 0);
+    const result = getBundledEdgeParams(source, target, { x: 100, y: 100 });
+    expect(result.path.startsWith(`M${result.sourceX},${result.sourceY}`)).toBe(true);
+    expect(result.path.endsWith(`${result.targetX},${result.targetY}`)).toBe(true);
   });
 });

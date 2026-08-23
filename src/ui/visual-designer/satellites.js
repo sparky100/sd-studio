@@ -31,6 +31,21 @@ export const SATELLITE_CHIP_HEIGHT = 22;
 const DOCK_GAP = 6; // vertical gap between the consumer's bottom edge and the chip row
 const CHIP_GAP = 4; // horizontal gap between fanned siblings
 
+// The footprint of a consumer's docked chip row — width of the fanned row
+// (mirrors dockedPosition's own rowWidth math) and how far it extends below
+// the consumer's own bottom edge (DOCK_GAP + one chip's height). Single
+// source of truth (ADR-030) for every other module that needs to reserve
+// this space rather than let an edge/layout treat the chip row as if it
+// weren't there: laneLayout.js's lane bounds/spacing and edgeGeometry.js's
+// expandNodeBoxForChips (edge attachment).
+export function chipRowExtent(count) {
+  if (!count) return { width: 0, height: 0 };
+  return {
+    width: count * SATELLITE_CHIP_WIDTH + (count - 1) * CHIP_GAP,
+    height: DOCK_GAP + SATELLITE_CHIP_HEIGHT,
+  };
+}
+
 // Map<constantId, consumerId> — every constant currently docked because
 // exactly one stock/flow/auxiliary equation references it (a table
 // function's input-variable reference, a causal link, a reference mode,
@@ -107,13 +122,25 @@ export function applySatelliteDocking(liveNodes, satelliteByConstantId) {
 
   return liveNodes.map(n => {
     const consumerId = satelliteByConstantId.get(n.id);
-    if (!consumerId) return n; // not a satellite constant — untouched
-    const consumerNode = nodeById.get(consumerId);
-    if (!consumerNode) return n; // dangling reference (shouldn't happen) — leave as an ordinary free node rather than crash
-    if (consumerNode.hidden) return n.hidden ? n : { ...n, hidden: true };
-    const siblings = siblingsByConsumer.get(consumerId);
-    const position = dockedPosition(consumerNode, siblings.indexOf(n.id), siblings.length);
-    return { ...n, position, draggable: false, data: { ...n.data, docked: true, dockedConsumerId: consumerId } };
+    if (consumerId) {
+      const consumerNode = nodeById.get(consumerId);
+      if (!consumerNode) return n; // dangling reference (shouldn't happen) — leave as an ordinary free node rather than crash
+      if (consumerNode.hidden) return n.hidden ? n : { ...n, hidden: true };
+      const siblings = siblingsByConsumer.get(consumerId);
+      const position = dockedPosition(consumerNode, siblings.indexOf(n.id), siblings.length);
+      return { ...n, position, draggable: false, data: { ...n.data, docked: true, dockedConsumerId: consumerId } };
+    }
+    // Not a satellite constant itself — but it may BE a consumer that one
+    // or more satellites dock under. Stamping dockedChipCount here (rather
+    // than a separate pass) lets edge attachment (edgeGeometry.js's
+    // expandNodeBoxForChips, ADR-030) know to widen this node's effective
+    // box so an incoming/outgoing edge's arrowhead clears the chip row
+    // instead of landing on it. Only produces a new object when the count
+    // actually differs, so an unrelated node's identity is preserved.
+    const siblings = siblingsByConsumer.get(n.id);
+    const count = siblings ? siblings.length : 0;
+    if ((n.data?.dockedChipCount || 0) === count) return n;
+    return { ...n, data: { ...n.data, dockedChipCount: count } };
   });
 }
 

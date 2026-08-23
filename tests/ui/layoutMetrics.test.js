@@ -9,6 +9,7 @@ describe('computeLayoutMetrics — pure geometry', () => {
   test('empty input reports all zeros, never throws', () => {
     expect(computeLayoutMetrics({ nodes: [], edges: [] })).toEqual({
       nodeCount: 0, edgeCount: 0, edgeCrossings: 0, totalEdgeLength: 0, crossSubModelEdgeCount: 0, nodeOverlapCount: 0,
+      minNodeClearance: null, tightPairCount: 0,
     });
   });
 
@@ -83,6 +84,55 @@ describe('computeLayoutMetrics — pure geometry', () => {
     const m = computeLayoutMetrics({ nodes, edges });
     expect(m.edgeCount).toBe(0);
     expect(m.totalEdgeLength).toBe(0);
+  });
+});
+
+// ADR-030 — layoutMetrics.js's own original blind spot: strict AABB
+// overlap treats "just barely touching" and "crammed 1px apart" both as
+// zero, which is why layout-baseline.md could read "0 overlaps" while the
+// canvas visibly read as cramped. minNodeClearance/tightPairCount give
+// that same complaint an actual number.
+describe('computeLayoutMetrics — minNodeClearance / tightPairCount', () => {
+  function node(id, x, y, size = 100) {
+    return { id, x, y, width: size, height: size };
+  }
+
+  test('fewer than two nodes: clearance is null (undefined, not zero), never a division/crash', () => {
+    expect(computeLayoutMetrics({ nodes: [], edges: [] }).minNodeClearance).toBeNull();
+    expect(computeLayoutMetrics({ nodes: [node('a', 0, 0)], edges: [] }).minNodeClearance).toBeNull();
+  });
+
+  test('two well-separated nodes report their real positive gap', () => {
+    const nodes = [node('a', 0, 0, 100), node('b', 300, 0, 100)]; // a's right edge at 100, b's left at 300
+    const m = computeLayoutMetrics({ nodes, edges: [] });
+    expect(m.minNodeClearance).toBe(200);
+    expect(m.tightPairCount).toBe(0);
+  });
+
+  test('two overlapping nodes report a NEGATIVE clearance, not zero', () => {
+    const nodes = [node('a', 0, 0, 100), node('b', 50, 0, 100)]; // 50px horizontal overlap
+    const m = computeLayoutMetrics({ nodes, edges: [] });
+    expect(m.minNodeClearance).toBeLessThan(0);
+    expect(m.nodeOverlapCount).toBe(1);
+  });
+
+  test('two boxes that merely touch report exactly zero clearance', () => {
+    const nodes = [node('a', 0, 0, 100), node('b', 100, 0, 100)];
+    expect(computeLayoutMetrics({ nodes, edges: [] }).minNodeClearance).toBe(0);
+  });
+
+  test('a pair closer than the tight threshold (24px) but not overlapping counts toward tightPairCount', () => {
+    const nodes = [node('a', 0, 0, 100), node('b', 110, 0, 100)]; // 10px gap
+    const m = computeLayoutMetrics({ nodes, edges: [] });
+    expect(m.minNodeClearance).toBe(10);
+    expect(m.tightPairCount).toBe(1);
+    expect(m.nodeOverlapCount).toBe(0);
+  });
+
+  test('minNodeClearance is the MINIMUM across every pair, not the first/last computed', () => {
+    const nodes = [node('a', 0, 0, 100), node('b', 500, 0, 100), node('c', 108, 0, 100)]; // a-c: 8px gap, tightest
+    const m = computeLayoutMetrics({ nodes, edges: [] });
+    expect(m.minNodeClearance).toBe(8);
   });
 });
 
@@ -170,6 +220,60 @@ describe('buildLayoutMetricsInput — satelliteByConstantId option (Ticket 2)', 
     const { nodes, edges } = buildLayoutMetricsInput(model, positions, { satelliteByConstantId: new Map() });
     expect(nodes.map(n => n.id)).toContain('c1');
     expect(edges.some(e => e.source === 'c1' && e.target === 'f1')).toBe(true);
+  });
+});
+
+// ADR-030 — measuredSizeByNodeId/chipCountByConsumerId let this module
+// see the same effective footprint laneLayout.js's own effectiveExtent
+// spaces around, closing the exact blind spot that made Phase 0-3's
+// baseline numbers vacuous for anything grown past its NODE_SHAPES
+// default (a measured size, or a docked satellite's chip row).
+describe('buildLayoutMetricsInput — measuredSizeByNodeId / chipCountByConsumerId (ADR-030)', () => {
+  const model = {
+    stocks: [], flows: [{ id: 'f1', name: 'Flow', sourceStockId: null, destStockId: null }],
+    auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [],
+  };
+  const positions = { f1: { x: 0, y: 0 } };
+
+  test('omitting both options reproduces the exact NODE_SHAPES-only size (Phase 0-3 compatibility)', () => {
+    const { nodes } = buildLayoutMetricsInput(model, positions);
+    const f1 = nodes.find(n => n.id === 'f1');
+    expect(f1.width).toBe(84); // flow default diameter
+    expect(f1.height).toBe(84);
+  });
+
+  test('a measured size overrides the NODE_SHAPES default', () => {
+    const { nodes } = buildLayoutMetricsInput(model, positions, { measuredSizeByNodeId: new Map([['f1', { width: 200, height: 60 }]]) });
+    const f1 = nodes.find(n => n.id === 'f1');
+    expect(f1.width).toBe(200);
+    expect(f1.height).toBe(60);
+  });
+
+  test('a docked chip row grows the node downward and widens it if the row is wider than the node', () => {
+    const { nodes } = buildLayoutMetricsInput(model, positions, { chipCountByConsumerId: new Map([['f1', 2]]) });
+    const f1 = nodes.find(n => n.id === 'f1');
+    expect(f1.height).toBeGreaterThan(84); // grew to fit the chip row below
+    expect(f1.width).toBeGreaterThan(84); // 2 chips (132px) wider than an 84px flow
+    // Widening is centered on the node's own x -- the node's CENTER x is
+    // unchanged even though its effective box is wider.
+    expect(f1.x + f1.width / 2).toBeCloseTo(0 + 84 / 2, 5);
+  });
+
+  test('a chip row makes a previously-clean pair register as an overlap/tight pair', () => {
+    // A second node sitting exactly at f1's original (un-widened) bottom
+    // edge -- fine with no chip row, but the chip row's reserved space now
+    // pushes into it.
+    const twoNodeModel = {
+      ...model,
+      auxiliaries: [{ id: 'a1', name: 'aux' }],
+      causalLinks: [{ id: 'cl1', fromId: 'f1', toId: 'a1' }],
+    };
+    const twoPositions = { f1: { x: 0, y: 0 }, a1: { x: 0, y: 84 } }; // sits right at f1's un-widened bottom edge
+    const chipCountByConsumerId = new Map([['f1', 1]]);
+    const withoutChip = computeLayoutMetrics(buildLayoutMetricsInput(twoNodeModel, twoPositions));
+    const withChip = computeLayoutMetrics(buildLayoutMetricsInput(twoNodeModel, twoPositions, { chipCountByConsumerId }));
+    expect(withoutChip.nodeOverlapCount).toBe(0);
+    expect(withChip.nodeOverlapCount).toBeGreaterThan(0);
   });
 });
 

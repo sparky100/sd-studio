@@ -25,3 +25,12 @@ export const NODE_SHAPES = {
 };
 
 export const DEFAULT_SHAPE = { shape: 'rect', width: 140, height: 60 };
+
+// Visual padding/header allowance around a sub-model container's auto-fit
+// bounding box. Shared by VisualDesigner.jsx's subModelContainerGeometry
+// (the actual rendered chrome) and laneLayout.js's chrome-aware lane
+// stacking (ADR-030) — both need the SAME numbers so a lane gap computed
+// during layout renders as the gap it was computed to be, rather than
+// having this chrome silently eaten out of it.
+export const SUBMODEL_PADDING = 24;
+export const SUBMODEL_HEADER_HEIGHT = 28;

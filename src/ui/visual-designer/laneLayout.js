@@ -44,13 +44,27 @@
 // reconcile a pinned node's absolute position at all.
 
 import { computeAutoLayout } from './autoLayout.js';
-import { NODE_SHAPES, DEFAULT_SHAPE } from './nodeShapes.js';
+import { NODE_SHAPES, DEFAULT_SHAPE, SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT } from './nodeShapes.js';
+import { chipRowExtent } from './satellites.js';
 
 const KIND_LIST_KEY = { stock: 'stocks', flow: 'flows', auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions' };
 const SPINE_GAP = 60;   // vertical gap between stacked stock-flow chains within one lane
-const LANE_GAP = 100;   // vertical gap between stacked lanes
-const AUX_RANK_STEP = 110; // vertical distance per rank, above the spine (auxiliary circles are up to 84px tall — this leaves clearance)
-const AUX_MIN_GAP = 20;    // padding ADDED to each pair's own half-widths (see the overlap-resolution sweep below) — not a flat gap regardless of node size
+// LANE_BORDER_GAP: the gap this layout targets between two lanes' RENDERED
+// CONTAINER BORDERS (ADR-030), not between their raw member bounding boxes —
+// see stackLanesVertically, which adds SUBMODEL_PADDING/SUBMODEL_HEADER_
+// HEIGHT on top of this for whichever side of the gap actually draws a
+// container. The old flat LANE_GAP (100px measured between member bounds)
+// rendered as 100 − 24 − 24 − 28 = 24px between borders — sometimes
+// negative once a docked satellite chip row was involved — because it
+// never accounted for that chrome at all.
+const LANE_BORDER_GAP = 48;
+// AUX_VERTICAL_GAP/AUX_MIN_GAP: parity with computeAutoLayout's own dagre
+// nodesep (60) — the old AUX_RANK_STEP (110 flat, ignoring node height —
+// 110 minus an 84px-tall auxiliary left only 26px clearance) and AUX_MIN_GAP
+// (20) packed this band 3-4x tighter than every other part of the same
+// layout for no principled reason.
+const AUX_VERTICAL_GAP = 60;  // vertical gap between rank bands, above the spine
+const AUX_MIN_GAP = 60;       // padding ADDED to each pair's own half-widths (see the overlap-resolution sweep below) — not a flat gap regardless of node size
 const MAX_PERMUTE_LANES = 8; // brute-force ceiling — 8! = 40320, still near-instant; beyond this, input order is kept (documented limitation, not a crash)
 
 function nodeSize(kind, measuredSizeByNodeId, id) {
@@ -60,14 +74,36 @@ function nodeSize(kind, measuredSizeByNodeId, id) {
   return shape.shape === 'circle' ? { width: shape.diameter, height: shape.diameter } : { width: shape.width, height: shape.height };
 }
 
-function boundsOf(members, positions, measuredSizeByNodeId) {
+// A node's LAYOUT footprint — its own rendered size, widened/heightened to
+// also reserve a docked satellite chip row (ADR-030) when it's a consumer
+// one or more constants dock under (satellites.js's chipRowExtent). The
+// chip row is horizontally centered under its consumer (satellites.js's
+// dockedPosition), so widening is symmetric: `xInset` is how far the
+// effective box extends past the node's own left/right edges on EACH side —
+// callers combine it with the node's own `{x,y}` (still its real top-left)
+// as `left = x - xInset`, `right = x - xInset + width`. Growing height only
+// downward (chips dock below, never above) needs no matching yInset.
+// Every prior chip-blind bounds/spacing calculation in this module is the
+// direct cause of the "arrowhead lands on the chip row" and "chip row
+// crammed against the next lane" defects this ADR fixes.
+function effectiveExtent(kind, id, measuredSizeByNodeId, chipCountByConsumerId) {
+  const base = nodeSize(kind, measuredSizeByNodeId, id);
+  const chipCount = chipCountByConsumerId?.get(id) || 0;
+  if (!chipCount) return { width: base.width, height: base.height, xInset: 0 };
+  const chipRow = chipRowExtent(chipCount);
+  const width = Math.max(base.width, chipRow.width);
+  return { width, height: base.height + chipRow.height, xInset: (width - base.width) / 2 };
+}
+
+function boundsOf(members, positions, measuredSizeByNodeId, chipCountByConsumerId) {
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
   for (const m of members) {
     const p = positions[m.id];
     if (!p) continue;
-    const { width, height } = nodeSize(m.kind, measuredSizeByNodeId, m.id);
-    left = Math.min(left, p.x); top = Math.min(top, p.y);
-    right = Math.max(right, p.x + width); bottom = Math.max(bottom, p.y + height);
+    const { width, height, xInset } = effectiveExtent(m.kind, m.id, measuredSizeByNodeId, chipCountByConsumerId);
+    const l = p.x - xInset;
+    left = Math.min(left, l); top = Math.min(top, p.y);
+    right = Math.max(right, l + width); bottom = Math.max(bottom, p.y + height);
   }
   if (left === Infinity) return null;
   return { left, top, right, bottom };
@@ -145,7 +181,7 @@ function layoutSpine(component, pinnedIds, measuredSizeByNodeId) {
 // (left-to-right chain from layoutSpine), flush-left at x=0 — the classic
 // swim-lane look. A spine that contributed zero positions (fully pinned,
 // or genuinely empty) is skipped and consumes no vertical space.
-function stackSpinesVertically(spineLayouts, measuredSizeByNodeId) {
+function stackSpinesVertically(spineLayouts, measuredSizeByNodeId, chipCountByConsumerId) {
   let y = 0;
   const positions = {};
   const kindById = new Map();
@@ -154,7 +190,7 @@ function stackSpinesVertically(spineLayouts, measuredSizeByNodeId) {
     const ids = Object.keys(spine.positions);
     if (ids.length === 0) continue;
     const members = spine.members.filter(m => spine.positions[m.id]);
-    const bounds = boundsOf(members, spine.positions, measuredSizeByNodeId);
+    const bounds = boundsOf(members, spine.positions, measuredSizeByNodeId, chipCountByConsumerId);
     const dx = -bounds.left;
     const dy = y - bounds.top;
     for (const id of ids) positions[id] = { x: spine.positions[id].x + dx, y: spine.positions[id].y + dy };
@@ -224,34 +260,53 @@ function computeRanks(rankedIds, spineIds, intraLaneEdges) {
   return rank;
 }
 
-// Places auxiliaries (by their true rank) and full-node constants (always
-// one rank beyond the highest auxiliary rank — "the outer edge") in a
-// band above the spine. X is the barycenter of a member's neighbors —
-// spine members (fixed) plus other aux/constants, whose positions this
-// function itself is computing. A single bottom-up pass only ever sees
-// LOWER-rank neighbors already placed (a higher-rank consumer's own
-// position doesn't exist yet); real Sugiyama crossing-minimization runs
-// several sweeps, alternating direction, refining each rank's order using
-// whatever positions the PREVIOUS sweep produced for every neighbor
-// regardless of rank. REFINEMENT_PASSES extra top-down/bottom-up sweeps
-// do exactly that here. Same-rank siblings are sorted by barycenter (the
-// "ordered within rank by barycenter" requirement) then spread apart with
-// a left-to-right overlap-resolution sweep sized from each pair's own
-// half-widths, not a flat gap regardless of node size.
+// Places auxiliaries and table functions (by their true rank — both are
+// ranked identically here, "fed by causal links, no fixed position of
+// their own", ADR-030 fixing table functions' prior total omission from
+// this pass) and full-node constants (always one rank beyond the highest
+// aux/table-function rank — "the outer edge") in a band above the spine.
+// X is the barycenter of a member's neighbors — spine members (fixed) plus
+// other aux/table-function/constants, whose positions this function itself
+// is computing. A single bottom-up pass only ever sees LOWER-rank
+// neighbors already placed (a higher-rank consumer's own position doesn't
+// exist yet); real Sugiyama crossing-minimization runs several sweeps,
+// alternating direction, refining each rank's order using whatever
+// positions the PREVIOUS sweep produced for every neighbor regardless of
+// rank. REFINEMENT_PASSES extra top-down/bottom-up sweeps do exactly that
+// here. Same-rank siblings are sorted by barycenter (the "ordered within
+// rank by barycenter" requirement) then spread apart with a left-to-right
+// overlap-resolution sweep sized from each pair's own half-widths (in
+// CENTER-space, not the previous version's top-left x — a barycenter or
+// gap computed from top-left coordinates is only correct when every
+// member at that rank happens to share the same width, true before table
+// functions' 76px joined auxiliaries' 84px at a shared rank), not a flat
+// gap regardless of node size — and now the EFFECTIVE (chip-row-inclusive)
+// width, so a consumer's docked chip row can't collide with its neighbor
+// either.
+//
+// Y is likewise no longer a flat per-rank step: bandHeightByRank sizes each
+// band from its OWN members' tallest effective height (chip row included)
+// before any X placement happens, then bands stack bottom-aligned with a
+// constant AUX_VERTICAL_GAP between them — a rank whose members grew
+// taller than NODE_SHAPES' default (a measured size, or a docked chip row)
+// pushes every band further out, rather than the old flat AUX_RANK_STEP
+// silently eating into whatever clearance a taller node needed.
 const REFINEMENT_PASSES = 3;
-function layoutAuxiliariesAndConstants(auxiliaries, constants, spinePositions, spineKindById, intraLaneCausalEdges, pinnedIds, measuredSizeByNodeId) {
+function layoutAuxiliariesAndConstants(auxiliaries, tableFunctions, constants, spinePositions, spineKindById, intraLaneCausalEdges, pinnedIds, measuredSizeByNodeId, chipCountByConsumerId) {
   const auxUnpinned = auxiliaries.filter(a => !pinnedIds.has(a.id));
+  const tfUnpinned = tableFunctions.filter(f => !pinnedIds.has(f.id));
   const constUnpinned = constants.filter(c => !pinnedIds.has(c.id));
-  if (auxUnpinned.length === 0 && constUnpinned.length === 0) return {};
+  if (auxUnpinned.length === 0 && tfUnpinned.length === 0 && constUnpinned.length === 0) return {};
 
-  const memberIds = [...auxUnpinned.map(a => a.id), ...constUnpinned.map(c => c.id)];
+  const rankedUnpinned = [...auxUnpinned, ...tfUnpinned];
+  const memberIds = [...rankedUnpinned.map(a => a.id), ...constUnpinned.map(c => c.id)];
   const rank = computeRanks(memberIds, [...spineKindById.keys()], intraLaneCausalEdges);
-  const maxAuxRank = auxUnpinned.length > 0 ? Math.max(...auxUnpinned.map(a => rank.get(a.id))) : 0;
+  const maxAuxRank = rankedUnpinned.length > 0 ? Math.max(...rankedUnpinned.map(a => rank.get(a.id))) : 0;
   const constantRank = maxAuxRank + 1;
 
   const spineBounds = boundsOf(
     [...spineKindById.keys()].map(id => ({ id, kind: spineKindById.get(id) })),
-    spinePositions, measuredSizeByNodeId,
+    spinePositions, measuredSizeByNodeId, chipCountByConsumerId,
   );
   const spineCenterX = spineBounds ? (spineBounds.left + spineBounds.right) / 2 : 0;
   const spineTop = spineBounds ? spineBounds.top : 0;
@@ -262,7 +317,12 @@ function layoutAuxiliariesAndConstants(auxiliaries, constants, spinePositions, s
     if (neighborsById.has(e.target)) neighborsById.get(e.target).push(e.source);
   }
 
-  const kindById = new Map([...auxUnpinned.map(a => [a.id, 'auxiliary']), ...constUnpinned.map(c => [c.id, 'constant'])]);
+  const kindById = new Map([
+    ...auxUnpinned.map(a => [a.id, 'auxiliary']),
+    ...tfUnpinned.map(f => [f.id, 'tableFunction']),
+    ...constUnpinned.map(c => [c.id, 'constant']),
+  ]);
+  const spineOrKind = (id) => spineKindById.get(id) ?? kindById.get(id);
   const byRank = new Map();
   for (const id of memberIds) {
     const r = kindById.get(id) === 'constant' ? constantRank : rank.get(id);
@@ -271,9 +331,33 @@ function layoutAuxiliariesAndConstants(auxiliaries, constants, spinePositions, s
   }
   const sortedRanks = [...byRank.keys()].sort((a, b) => a - b);
 
-  function barycenterX(id, priorPositions) {
+  // Bottom-aligned band Y per rank, computed once (independent of the X
+  // sweeps below) from each rank's own tallest EFFECTIVE height — see the
+  // function comment above.
+  const yByRank = new Map();
+  let prevTop = spineTop;
+  for (const r of sortedRanks) {
+    const bandHeight = Math.max(...byRank.get(r).map(id =>
+      effectiveExtent(kindById.get(id), id, measuredSizeByNodeId, chipCountByConsumerId).height));
+    const y = prevTop - AUX_VERTICAL_GAP - bandHeight;
+    yByRank.set(r, y);
+    prevTop = y;
+  }
+
+  // Neighbor CENTER X (not top-left — a spine/aux/table-function/constant
+  // neighbor's own visual center, unaffected by whether IT has a chip row,
+  // since a chip row is centered under its consumer and never shifts the
+  // consumer's own center).
+  function neighborCenterX(nid, priorPositions) {
+    const p = spinePositions[nid] ?? priorPositions[nid];
+    if (!p) return undefined;
+    const kind = spineOrKind(nid);
+    return p.x + nodeSize(kind, measuredSizeByNodeId, nid).width / 2;
+  }
+
+  function barycenterCenterX(id, priorPositions) {
     const neighborXs = (neighborsById.get(id) || [])
-      .map(nid => spinePositions[nid]?.x ?? priorPositions[nid]?.x)
+      .map(nid => neighborCenterX(nid, priorPositions))
       .filter(x => x !== undefined);
     if (neighborXs.length === 0) return spineCenterX;
     return neighborXs.reduce((a, b) => a + b, 0) / neighborXs.length;
@@ -286,20 +370,28 @@ function layoutAuxiliariesAndConstants(auxiliaries, constants, spinePositions, s
   // makes every not-yet-placed-in-THIS-sweep neighbor fall back to
   // spineCenterX — equivalent to "bottom-up, lower ranks only" for that
   // first pass specifically, matching a real Sugiyama method's own
-  // top-down-then-bottom-up alternation.
+  // top-down-then-bottom-up alternation. Every position this sweep
+  // PRODUCES is still keyed by top-left `x` (the shape every other caller
+  // in this module expects) — only the intermediate barycenter/gap math
+  // happens in center-space.
   function sweep(ranksInOrder, priorPositions) {
     const next = {};
     for (const r of ranksInOrder) {
       const idsAtRank = byRank.get(r);
-      const withX = idsAtRank.map(id => ({ id, x: barycenterX(id, { ...priorPositions, ...next }) })).sort((a, b) => a.x - b.x);
-      for (let i = 1; i < withX.length; i++) {
-        const prevWidth = nodeSize(kindById.get(withX[i - 1].id), measuredSizeByNodeId, withX[i - 1].id).width;
-        const curWidth = nodeSize(kindById.get(withX[i].id), measuredSizeByNodeId, withX[i].id).width;
-        const minGap = prevWidth / 2 + curWidth / 2 + AUX_MIN_GAP;
-        if (withX[i].x - withX[i - 1].x < minGap) withX[i].x = withX[i - 1].x + minGap;
+      const withCenter = idsAtRank
+        .map(id => ({ id, centerX: barycenterCenterX(id, { ...priorPositions, ...next }) }))
+        .sort((a, b) => a.centerX - b.centerX);
+      for (let i = 1; i < withCenter.length; i++) {
+        const prevExt = effectiveExtent(kindById.get(withCenter[i - 1].id), withCenter[i - 1].id, measuredSizeByNodeId, chipCountByConsumerId);
+        const curExt = effectiveExtent(kindById.get(withCenter[i].id), withCenter[i].id, measuredSizeByNodeId, chipCountByConsumerId);
+        const minGap = prevExt.width / 2 + curExt.width / 2 + AUX_MIN_GAP;
+        if (withCenter[i].centerX - withCenter[i - 1].centerX < minGap) withCenter[i].centerX = withCenter[i - 1].centerX + minGap;
       }
-      const y = spineTop - r * AUX_RANK_STEP;
-      for (const { id, x } of withX) next[id] = { x, y };
+      const y = yByRank.get(r);
+      for (const { id, centerX } of withCenter) {
+        const baseWidth = nodeSize(kindById.get(id), measuredSizeByNodeId, id).width;
+        next[id] = { x: centerX - baseWidth / 2, y };
+      }
     }
     return next;
   }
@@ -374,32 +466,52 @@ export function computeLaneOrder(lanes, crossLaneWeights) {
 // then stacks lanes top-to-bottom in `order`, each flush-left at x=0. A
 // lane contributing zero positions (fully pinned, or an ungrouped/`null`
 // bucket that happened to be empty) consumes no vertical space.
-function stackLanesVertically(order, laneLocalById, kindByIdByLane, measuredSizeByNodeId) {
-  let y = 0;
+//
+// The gap ABOVE each placed lane (skipped for the very first one) is
+// LANE_BORDER_GAP plus whichever side of it actually draws sub-model
+// container chrome (ADR-030) — the ungrouped/`null` bucket draws no
+// container at all, so it contributes none. This is what makes
+// LANE_BORDER_GAP the gap between rendered CONTAINER BORDERS rather than,
+// as the old flat LANE_GAP was, a gap between member bounding boxes that
+// container chrome then silently ate into (sometimes past zero).
+function stackLanesVertically(order, laneLocalById, kindByIdByLane, measuredSizeByNodeId, chipCountByConsumerId) {
   const positions = {};
+  let cursorBottom = null; // previous lane's bottom edge, in output space
+  let prevWasReal = false;
   for (const laneId of order) {
     const local = laneLocalById.get(laneId) || {};
     const ids = Object.keys(local);
     if (ids.length === 0) continue;
     const kindById = kindByIdByLane.get(laneId);
     const members = ids.map(id => ({ id, kind: kindById.get(id) }));
-    const bounds = boundsOf(members, local, measuredSizeByNodeId);
-    const dy = y - bounds.top;
+    const bounds = boundsOf(members, local, measuredSizeByNodeId, chipCountByConsumerId);
+    const isReal = laneId !== null;
+    const gap = cursorBottom === null ? 0
+      : LANE_BORDER_GAP + (prevWasReal ? SUBMODEL_PADDING : 0) + (isReal ? SUBMODEL_PADDING + SUBMODEL_HEADER_HEIGHT : 0);
+    const top = (cursorBottom ?? 0) + gap;
+    const dy = top - bounds.top;
     for (const id of ids) positions[id] = { x: local[id].x, y: local[id].y + dy };
-    y += (bounds.bottom - bounds.top) + LANE_GAP;
+    cursorBottom = top + (bounds.bottom - bounds.top);
+    prevWasReal = isReal;
   }
   return positions;
 }
 
 // Computes one lane's full local layout (spines stacked, then auxiliaries/
-// constants placed relative to them) — the unit both the whole-model pass
-// and the per-submodel "re-layout this lane" command share.
-function layoutOneLane(group, model, pinnedIds, measuredSizeByNodeId) {
+// table functions/constants placed relative to them) — the unit both the
+// whole-model pass and the per-submodel "re-layout this lane" command
+// share.
+function layoutOneLane(group, model, pinnedIds, measuredSizeByNodeId, chipCountByConsumerId) {
   const components = findStockFlowComponents(group.stocks, group.flows);
   const spineLayouts = components.map(c => layoutSpine(c, pinnedIds, measuredSizeByNodeId));
-  const { positions: spinePositions, kindById: spineKindById } = stackSpinesVertically(spineLayouts, measuredSizeByNodeId);
+  const { positions: spinePositions, kindById: spineKindById } = stackSpinesVertically(spineLayouts, measuredSizeByNodeId, chipCountByConsumerId);
 
-  const laneMemberIds = new Set([...group.stocks, ...group.flows, ...group.auxiliaries, ...group.constants].map(v => v.id));
+  // tableFunctions included (ADR-030) — omitted here previously, which left
+  // them unpositioned (stuck wherever they last were, or the crude
+  // autoPosition() index-stacking fallback) AND absent from the lane's own
+  // bounding box, so a lane's stack gap was computed as if they didn't
+  // exist even while they visually did.
+  const laneMemberIds = new Set([...group.stocks, ...group.flows, ...group.auxiliaries, ...group.constants, ...group.tableFunctions].map(v => v.id));
   // model.causalLinks entries are {fromId, toId}, not {source, target} —
   // remapped immediately so computeRanks/layoutAuxiliariesAndConstants
   // below (which use {source, target}, matching the same shape
@@ -409,11 +521,12 @@ function layoutOneLane(group, model, pinnedIds, measuredSizeByNodeId) {
     .filter(l => laneMemberIds.has(l.fromId) && laneMemberIds.has(l.toId))
     .map(l => ({ source: l.fromId, target: l.toId }));
   const auxConstPositions = layoutAuxiliariesAndConstants(
-    group.auxiliaries, group.constants, spinePositions, spineKindById, intraLaneCausalEdges, pinnedIds, measuredSizeByNodeId,
+    group.auxiliaries, group.tableFunctions, group.constants, spinePositions, spineKindById, intraLaneCausalEdges, pinnedIds, measuredSizeByNodeId, chipCountByConsumerId,
   );
 
   const kindById = new Map(spineKindById);
   for (const a of group.auxiliaries) kindById.set(a.id, 'auxiliary');
+  for (const f of group.tableFunctions) kindById.set(f.id, 'tableFunction');
   for (const c of group.constants) kindById.set(c.id, 'constant');
   return { positions: { ...spinePositions, ...auxConstPositions }, kindById };
 }
@@ -437,6 +550,16 @@ export function computeSDAwareLayout(model, {
   onlySubModelId,
 } = {}) {
   const excluded = new Set([...pinnedIds, ...satelliteByConstantId.keys()]);
+  // ADR-030: how many satellite constants dock under each consumer id —
+  // the single input effectiveExtent needs to reserve a docked chip row's
+  // footprint everywhere this module measures or spaces a node. Built once
+  // here (satelliteByConstantId is already the classifySatelliteConstants
+  // output the caller computed) rather than per-lane, since a consumer and
+  // its satellite can sit in different lanes.
+  const chipCountByConsumerId = new Map();
+  for (const consumerId of satelliteByConstantId.values()) {
+    chipCountByConsumerId.set(consumerId, (chipCountByConsumerId.get(consumerId) || 0) + 1);
+  }
   const groups = groupBySubModel(model);
   // Non-empty groups only — an empty entry (a registered sub-model with no
   // members) has nothing to lay out, same "container exists only if it has
@@ -448,16 +571,17 @@ export function computeSDAwareLayout(model, {
   if (onlySubModelId !== undefined) {
     const group = groups.get(onlySubModelId);
     if (!group) return {};
-    const { positions, kindById } = layoutOneLane(group, model, excluded, measuredSizeByNodeId);
+    const { positions, kindById } = layoutOneLane(group, model, excluded, measuredSizeByNodeId, chipCountByConsumerId);
     // Anchor to wherever this lane's members currently sit (their existing
     // graph.nodes bounding box), so re-tidying one lane doesn't relocate it
     // relative to every other lane on the canvas.
     const anchorMembers = [
       ...group.stocks.map(s => ({ id: s.id, kind: 'stock' })), ...group.flows.map(f => ({ id: f.id, kind: 'flow' })),
       ...group.auxiliaries.map(a => ({ id: a.id, kind: 'auxiliary' })), ...group.constants.map(c => ({ id: c.id, kind: 'constant' })),
+      ...group.tableFunctions.map(f => ({ id: f.id, kind: 'tableFunction' })),
     ];
-    const anchorBounds = boundsOf(anchorMembers, existingPositions, measuredSizeByNodeId);
-    const localBounds = boundsOf([...kindById.keys()].map(id => ({ id, kind: kindById.get(id) })), positions, measuredSizeByNodeId);
+    const anchorBounds = boundsOf(anchorMembers, existingPositions, measuredSizeByNodeId, chipCountByConsumerId);
+    const localBounds = boundsOf([...kindById.keys()].map(id => ({ id, kind: kindById.get(id) })), positions, measuredSizeByNodeId, chipCountByConsumerId);
     if (!anchorBounds || !localBounds) return positions;
     const dx = anchorBounds.left - localBounds.left;
     const dy = anchorBounds.top - localBounds.top;
@@ -469,7 +593,7 @@ export function computeSDAwareLayout(model, {
   const laneLocalById = new Map();
   const kindByIdByLane = new Map();
   for (const laneId of nonEmptyLaneIds) {
-    const { positions, kindById } = layoutOneLane(groups.get(laneId), model, excluded, measuredSizeByNodeId);
+    const { positions, kindById } = layoutOneLane(groups.get(laneId), model, excluded, measuredSizeByNodeId, chipCountByConsumerId);
     laneLocalById.set(laneId, positions);
     kindByIdByLane.set(laneId, kindById);
   }
@@ -480,12 +604,12 @@ export function computeSDAwareLayout(model, {
   const realLaneIds = nonEmptyLaneIds.filter(id => id !== null);
   const laneOf = new Map();
   for (const [laneId, group] of groups) {
-    for (const v of [...group.stocks, ...group.flows, ...group.auxiliaries, ...group.constants]) laneOf.set(v.id, laneId);
+    for (const v of [...group.stocks, ...group.flows, ...group.auxiliaries, ...group.constants, ...group.tableFunctions]) laneOf.set(v.id, laneId);
   }
   const crossLaneWeights = buildCrossLaneWeights(model, laneOf);
   const order = [...computeLaneOrder(realLaneIds, crossLaneWeights), ...(nonEmptyLaneIds.includes(null) ? [null] : [])];
 
-  return stackLanesVertically(order, laneLocalById, kindByIdByLane, measuredSizeByNodeId);
+  return stackLanesVertically(order, laneLocalById, kindByIdByLane, measuredSizeByNodeId, chipCountByConsumerId);
 }
 
 // A rendered edge crosses a lane boundary when both ends carry a REAL

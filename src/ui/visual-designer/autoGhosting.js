@@ -13,6 +13,7 @@
 import { ghostableKind } from './ghosts.js';
 import { findVariableReferences } from '../../engine/variableUsage.js';
 import { NODE_SHAPES, DEFAULT_SHAPE } from './nodeShapes.js';
+import { chipRowExtent } from './satellites.js';
 
 // "referenced by 3+ equations" per the ticket's own stated policy.
 export const DENSE_REFERENCE_THRESHOLD = 3;
@@ -55,9 +56,38 @@ function boxFor(kind) {
   return shape.shape === 'circle' ? { width: shape.diameter, height: shape.diameter } : { width: shape.width, height: shape.height };
 }
 
+// Same effective-footprint convention as laneLayout.js's effectiveExtent/
+// layoutMetrics.js's effectiveNodeDim (ADR-030): widens/heightens a
+// PRIMARY node's collision box to also reserve a docked satellite chip
+// row. Ghosts are never passed a chipCount here (a ghost id is never a
+// satellite's consumerId — chips dock to the underlying variable's real
+// id, not a ghost instance) — see applyAutoGhostPolicy's own existingBoxes
+// construction below, the one place this actually matters: without it, a
+// fresh auto-ghost's own clear-position search only ever saw a chip-
+// bearing consumer's BARE NODE_SHAPES box, so a ghost could land well
+// within (or genuinely overlapping) that consumer's real, wider rendered
+// footprint — caught by this ADR's own layout-baseline.md Phase 4 run
+// showing UK Power regress to a real overlap before this fix landed.
+function effectiveBoxFor(kind, id, chipCountByConsumerId) {
+  const base = boxFor(kind);
+  const chipCount = chipCountByConsumerId?.get(id) || 0;
+  if (!chipCount) return { ...base, xInset: 0 };
+  const chipRow = chipRowExtent(chipCount);
+  const width = Math.max(base.width, chipRow.width);
+  return { width, height: base.height + chipRow.height, xInset: (width - base.width) / 2 };
+}
+
 function boxesOverlap(a, b) {
   return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 }
+
+// Minimum on-canvas clearance a fresh auto-ghost placement must keep from
+// every existing box (ADR-030) — the original zero-margin test let a ghost
+// land exactly touching (or, against a node grown taller than its NODE_
+// SHAPES default, genuinely overlapping) a neighbour. Inflating the
+// candidate box before the overlap test is equivalent to requiring this
+// much clearance on every side, cheaper than reworking boxesOverlap itself.
+const CLEAR_MARGIN = 24;
 
 // Expanding-ring search offsets around an anchor point — ring 0 is the
 // anchor itself, ring N adds the 8 points at distance N*STEP (the 4 axis
@@ -99,7 +129,7 @@ function findClearPosition(pos, kind, existingBoxes) {
   for (const { dx, dy } of SPIRAL_OFFSETS) {
     const x = pos.x + dx;
     const y = pos.y + dy;
-    const box = { x, y, width, height };
+    const box = { x: x - CLEAR_MARGIN, y: y - CLEAR_MARGIN, width: width + CLEAR_MARGIN * 2, height: height + CLEAR_MARGIN * 2 };
     if (!existingBoxes.some(b => boxesOverlap(box, b))) return { x, y };
   }
   return pos;
@@ -190,12 +220,27 @@ function uid() { return `autoghost_${Date.now()}_${_autoGhostIdCounter++}`; }
 // positions), not necessarily model.graph.nodes verbatim, so a variable's
 // consumers that were JUST laid out this same call still get a sensible
 // placement immediately rather than waiting one more re-layout.
-export function applyAutoGhostPolicy(model, positions, idGen) {
+//
+// satelliteByConstantId (optional, ADR-030 — classifySatelliteConstants'
+// own Map<constantId, consumerId>): used only to widen a CONSUMER's
+// collision box to also reserve its docked chip row (effectiveBoxFor
+// above) — omitting it reproduces the exact pre-ADR-030 behavior (a
+// chip-bearing consumer's collision box is its bare NODE_SHAPES size),
+// which is what capture-layout-baseline.mjs's own Phase 3 still does on
+// purpose, to stay a fixed historical comparison point.
+export function applyAutoGhostPolicy(model, positions, idGen, satelliteByConstantId) {
   const candidates = computeAutoGhostCandidates(model);
   const seen = new Set(model.graph?.autoGhostSeen || []);
   const kindIndex = buildKindIndex(model);
   let ghosts = model.graph?.ghosts || [];
   const newSeenKeys = [];
+
+  const chipCountByConsumerId = new Map();
+  if (satelliteByConstantId) {
+    for (const consumerId of satelliteByConstantId.values()) {
+      chipCountByConsumerId.set(consumerId, (chipCountByConsumerId.get(consumerId) || 0) + 1);
+    }
+  }
 
   // Collision boxes for every already-positioned primary, plus every
   // pre-existing ghost — accrues with each newly-placed auto-ghost within
@@ -204,7 +249,9 @@ export function applyAutoGhostPolicy(model, positions, idGen) {
   const existingBoxes = [];
   for (const [id, p] of Object.entries(positions)) {
     const kind = kindIndex.get(id);
-    if (kind) existingBoxes.push({ ...p, ...boxFor(kind) });
+    if (!kind) continue;
+    const { width, height, xInset } = effectiveBoxFor(kind, id, chipCountByConsumerId);
+    existingBoxes.push({ x: p.x - xInset, y: p.y, width, height });
   }
   for (const g of ghosts) {
     const kind = kindIndex.get(g.variableId);

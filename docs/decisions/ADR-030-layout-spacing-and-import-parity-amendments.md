@@ -1,0 +1,286 @@
+# ADR-030: Layout Spacing and Import-Parity Amendments
+
+**Status:** Accepted
+**Date:** August 2026
+
+## Context
+
+A user review of the shipped "Loop Canvas Layout" series (Tickets 1-5,
+ADR-025 through ADR-029) against a real pasted UK-power-style model
+surfaced four defects, with a screenshot as evidence:
+
+1. **Auto-layout doesn't happen on paste/import** — the SD-aware layout
+   only ever appeared after manually clicking "⇄ Auto". This had to be
+   fixed for every import mechanism (paste, file upload, XMILE, templates,
+   AI/interview designers, opening a legacy model), not paste alone.
+2. **Nodes are pushed too close together** by the auto-layout itself.
+3. **Edge arrowheads land on satellite chip rows** docked under their
+   consumer node, instead of clearing them.
+4. **Some curves are strange** — long sweeping detours on cross-lane
+   bundled edges, with their +/− polarity badges stranded mid-canvas far
+   from the visible curve.
+
+This ADR documents the root cause of each and the fix, continuing the
+same pure-module, metrics-verified conventions ADR-025 through ADR-029
+established.
+
+## Decision
+
+### Defect 1 — one shared pipeline, not two implementations that happen to agree
+
+Root cause: import/create paths (`prepareNewModelJson.js`,
+`AIDesigner.jsx`, `InterviewDesigner.jsx`) all called `backfillGraphPositions`
+(`autoLayout.js`) — the OLD flat-dagre engine, not `computeSDAwareLayout`
+(`laneLayout.js`) the manual "⇄ Auto" button actually runs via
+`VisualDesigner.jsx`'s `handleSDAwareLayout`. Two separate implementations
+of "lay this model out" is how they drifted apart in the first place, and
+`backfillGraphPositions` only fills in a position for a variable with **no
+entry at all** — a pasted model carrying ANY coordinates (even an
+all-identical/all-zero garbage map) was returned completely unchanged,
+which is what actually read to the user as "auto-layout didn't happen."
+Opening an existing model with no layout, and duplicating one, applied no
+layout at all.
+
+**Fix: extract the button's exact sequence into a shared pure module,
+`layoutPipeline.js`, and make every entry point call it.**
+
+- `runSDAwareLayoutPipeline(model, opts)` — `classifySatelliteConstants`
+  → `computeSDAwareLayout` → merge over existing `graph.nodes` →
+  `applyAutoGhostPolicy`. This is `handleSDAwareLayout`'s old body,
+  unchanged, just extracted; that function is now only the React-state
+  wrapper around it. Making "button == import" a property of ONE function
+  existing, rather than two call sites re-verified to agree, is what
+  makes divergence structurally impossible going forward.
+- `hasMeaningfulLayout(model)` — three-way, not a single threshold:
+  - **Nothing positioned at all** → not meaningful. Every built-in
+    template ships `graph.nodes: {}`; a fresh AI/interview draft is the
+    same.
+  - **Some positioned, some missing** → meaningful. Preserve every
+    existing position exactly, gently backfill only the gaps
+    (`backfillGraphPositions`'s existing per-id fill) — the ordinary
+    steady state of a real model that just grew one new variable. A
+    single "≥50% positioned" ratio was tried first and **failed a real
+    unit test** (`prepareNewModelJson.test.js`'s own "a partial layout
+    keeps its own positions" case) by silently relaying out an
+    already-positioned variable just because a sibling was new — three
+    outcomes, not one ratio, is what a single threshold can't express.
+  - **Fully positioned, but every entry is the exact same point**
+    (all-(0,0), raw LLM output, a hand-built JSON with no layout in
+    mind) → not meaningful, full pipeline. This is the actual "paste
+    garbage" defect: `backfillGraphPositions`' own "nothing missing"
+    check returned such a model completely unchanged.
+- `ensureImportedModelLayout(model)` — the entry point every call site
+  actually uses: `hasMeaningfulLayout` → gentle backfill; else → the full
+  pipeline, **including auto-ghosting** (confirmed decision: an import
+  gets full parity with the button, not a partial imitation of it).
+
+**Touch points**: `prepareNewModelJson.js` (paste/file/XMILE/templates),
+`AIDesigner.jsx`, `InterviewDesigner.jsx`, `ModelDetail.jsx` (applied to
+`fullModel` BEFORE it becomes both `rawModel` and `savedModel`, so
+`isDirty` stays false on open — the computed layout persists only on the
+user's own next save, same as any other pending edit). `duplicateModel`
+(`db/models.js`) is unchanged by design: it keeps the source's layout
+verbatim; a layout-less source gets fixed the next time it's opened.
+
+**Why not a first-mount layout effect in `VisualDesigner.jsx` instead**
+(computing the pipeline once the canvas has real measured sizes)?
+Rejected: it needs a second frame for `ResizeObserver` measurement
+(a visible reflow "jump" on open), firing `onChange` at mount pushes an
+undo entry and marks the model dirty immediately (the beforeunload
+"unsaved changes" warning firing on a model the user only opened),
+`readOnly` mode has no `onChange` at all to call, and it does nothing for
+`capture-layout-baseline.mjs`'s headless measurement. The whole button
+pipeline is already pure JS with zero React/DOM dependency — the only
+thing a pre-mount call loses is measured sizes, which merely refine
+`NODE_SHAPES` defaults for long-wrapped-name nodes; that's an acceptable,
+already-precedented gap (every other pre-mount layout call in this
+codebase has the same one).
+
+**A satellite constant gets no `graph.nodes` entry on a fresh full-pipeline
+layout** — this is correct, not a bug: it renders docked (a live position
+computed from its consumer every render, never stored), exactly the same
+as it wouldn't after clicking the button. `prepareNewModelJson.test.js`'s
+old "every variable has a position" test predated this and needed
+updating, not the pipeline.
+
+### Defect 2 — spacing constants that never actually reserved what they claimed to
+
+All in `laneLayout.js`. Four independent under-reservations compounded:
+
+| What | Old | New | Rationale |
+|---|---|---|---|
+| Aux/constant vertical gap | flat `AUX_RANK_STEP=110`, height-blind (an 84px aux left only ~26px clearance) | height-aware cumulative bands, `AUX_VERTICAL_GAP=60` | matches `computeAutoLayout`'s own dagre `nodesep: 60` used everywhere else in the same layout |
+| Aux/constant horizontal gap | `AUX_MIN_GAP=20` | `AUX_MIN_GAP=60` | same parity — the aux band was 3-4x tighter than the rest of the layout for no principled reason |
+| Lane-to-lane gap | flat `LANE_GAP=100` between raw MEMBER BOUNDS | `LANE_BORDER_GAP=48` between member bounds, PLUS explicit sub-model container chrome (`SUBMODEL_PADDING`, `SUBMODEL_HEADER_HEIGHT`, moved from `VisualDesigner.jsx` to `nodeShapes.js` so `laneLayout.js` can import them) | 100px measured between bounds rendered as 24px — and NEGATIVE once a chip row was involved — between the actual drawn CONTAINER BORDERS, because the old gap never accounted for that chrome at all; 48px between bounds now renders as a stable 48px between borders |
+| Docked satellite chip rows | invisible to every stage | reserved everywhere via `effectiveExtent`/`chipRowExtent` (`satellites.js`, new) | no engine reserved the ~28px below a consumer nor the row's horizontal overhang (2 chips = 132px under an 84px node) |
+
+Two more fixes bundled into the same pass:
+
+- **A latent unit bug**: same-rank sibling spacing computed `centerGap` in
+  TOP-LEFT `x` coordinates, correct only when every member at that rank
+  happens to share the same width — true by accident (constants/
+  auxiliaries were always uniform width) until table functions (76px)
+  started sharing a rank with auxiliaries (84px). Fixed by computing
+  barycenters and the overlap-resolution sweep in actual CENTER-space,
+  converting back to top-left only when writing the final position.
+- **Table functions were never positioned at all** (`layoutOneLane`
+  handled only stocks/flows/auxiliaries/constants) — a genuine
+  regression, since they were bucketed by `groupBySubModel` and counted
+  toward "non-empty lane" but then silently fell through every placement
+  and bounding-box calculation. Now ranked and positioned alongside
+  auxiliaries (fed by causal links, no fixed position of their own — the
+  same rule); `laneMemberIds`, `anchorMembers`, and `laneOf` — the three
+  other places table functions were separately missing — fixed too.
+
+`autoGhosting.js`'s `findClearPosition` also gained a `CLEAR_MARGIN=24`
+inflating the candidate box before its overlap test — the original
+zero-margin test let a fresh ghost land exactly touching, or against a
+node grown past its `NODE_SHAPES` default, genuinely overlapping, a
+neighbor.
+
+### Defect 3 — edge attachment made chip-row-aware, not chips repositioned
+
+Considered moving chips instead. Rejected: chip position must stay
+deterministic (ADR-026), and a causal link attaches from an arbitrary
+angle, so no chip layout is universally safe from every approach.
+
+**Fix: widen the effective attachment BOX** (union rect, not chip
+repositioning). `satellites.js`'s `applySatelliteDocking` now also stamps
+`data.dockedChipCount` on the CONSUMER node (identity-stable — a new
+object only when the count actually changes). `edgeGeometry.js`'s new
+`expandNodeBoxForChips(node, chipCount)` widens to `max(width,
+chipRow.width)` and grows height by `chipRow.height`, downward only
+(shifting the box's `cy` down by half the growth keeps the TOP edge fixed
+— exactly how a chip row actually renders, centered under its consumer,
+hanging only below it). `CausalLinkEdge.jsx`/`PipeFlowEdge.jsx`'s own
+`toFloatingNode`/`toNode` apply it before computing any attachment point —
+covering both the ordinary (`getFloatingEdgeParamsWithBow`) and bundled
+(`getBundledEdgeParams`, below) cases.
+
+Accepted trade-off: a circle node with 2+ chips (row 132px wider than an
+84px diameter) makes a purely horizontal arrowhead stop ~24px short of
+the visible circle. Preferred over an arrowhead landing on the chips.
+
+### Defect 4 — capping bundle pull by distance, not by a fixed strength
+
+`edgeBundling.js` (ADR-029) pulled every bundled edge's curve toward the
+group centroid at a FIXED strength (0.6) regardless of how far that
+centroid actually sat from the edge's own chord — an edge whose endpoints
+happened to be far from the rest of its bundle's centroid swept in a
+grotesque, unreadable detour, and its polarity badge (placed at the
+curve's own midpoint) rode along, appearing stranded mid-canvas nowhere
+near the visible line between its actual endpoints.
+
+For that construction, the curve's midpoint deviates from the chord
+midpoint by exactly `0.75 · strength · d`, where `d` is the bundle
+point's own distance from the chord midpoint (control points are
+`lerp(endpoint, bundlePoint, strength)`; substituting into the cubic
+bezier's `t=0.5` formula and simplifying against the plain chord midpoint
+isolates this term). Solving for the strength that caps this deviation at
+a fixed pixel budget:
+
+```js
+const MAX_BUNDLE_PULL = 80; // px
+sEff = d > 1e-6 ? Math.min(strength, MAX_BUNDLE_PULL / (0.75 * d)) : strength;
+```
+
+`getBundledEdgeParams` (new export, `edgeBundling.js`) — takes both ends'
+floating-node boxes rather than pre-computed border points, mirroring
+`edgeGeometry.js`'s own `getFloatingEdgeParamsWithBow` two-pass shape:
+derive the capped control points from each node's own CENTER first, THEN
+attach each end toward THOSE capped points (not the raw shared bundle
+point) so the entry/exit angle also stops warping toward a distant
+centroid, not just the curve's mid-bow. `CausalLinkEdge.jsx` collapses to
+one call. Nearby edges (`d` small enough that the uncapped strength was
+already under budget) render identically to before — this only softens
+the genuinely far case. Bundle grouping itself (`computeBundlePoints`,
+2+ members sharing a lane pair) is unchanged.
+
+### Metrics: closing the exact blind spot that made "0 overlaps" vacuous
+
+`layoutMetrics.js` gained two columns:
+
+- **`minNodeClearance`** — the standard axis-aligned-rect gap (the larger
+  of the two axes' own separation; negative when both axes overlap,
+  representing the shallower axis' penetration depth — the same quantity
+  a SAT-style collision resolver would use as its minimum push-out
+  distance). `null` with fewer than 2 nodes.
+- **`tightPairCount`** — pairs closer than `TIGHT_CLEARANCE_THRESHOLD =
+  24` (matching this codebase's existing "a real gap" convention:
+  `autoGhosting.js`'s `CLEAR_MARGIN`, `nodeShapes.js`'s
+  `SUBMODEL_PADDING`) without technically overlapping — the "crammed
+  together" complaint the original strict-AABB `nodeOverlapCount` alone
+  was blind to.
+
+`buildLayoutMetricsInput` gained optional `measuredSizeByNodeId`/
+`chipCountByConsumerId`, using the exact same `effectiveExtent`
+convention as `laneLayout.js` — omitting either reproduces the precise
+pre-ADR-030, NODE_SHAPES-only, chip-blind sizing every earlier phase's
+numbers were computed with (Phase 0-3 stay meaningful as fixed historical
+comparison points); passing them (Phase 4 on) is what lets these two new
+columns, and `nodeOverlapCount`, finally see what the canvas actually
+renders.
+
+**New fixture, not an edited one**: `tests/fixtures/table-fn-clinic.json`
+(14 variables — 2 stocks, 2 flows, 3 auxiliaries, 2 table functions, 5
+constants, 2 sub-models plus one deliberately ungrouped auxiliary). The
+three existing fixtures all happen to contain **zero table functions**, so
+none of them could ever exercise the table-function placement omission
+above, or demonstrate a measured/chip-row size divergence on that kind.
+Purpose-built rather than editing an existing fixture — mutating one would
+silently rewrite an earlier phase's historical baseline row.
+`capture-layout-baseline.mjs` gained a Phase 4 section that calls
+`runSDAwareLayoutPipeline` directly (not a bespoke re-implementation of
+its steps) — using the shared pipeline in the measurement script IS the
+proof that "import path == button path" holds for these fixtures too.
+
+### A real bug the metrics table itself caught before shipping
+
+The first version of this amendment left `autoGhosting.js`'s own
+existing-box construction chip-blind: `applyAutoGhostPolicy` built
+collision boxes for already-positioned primaries using the bare
+`NODE_SHAPES` size regardless of whether that primary had a satellite
+chip row docked under it. Running the new Phase 4 baseline capture
+surfaced a genuine 1-node overlap on UK Power (−22px minimum clearance) —
+a fresh auto-ghost had landed within a chip-bearing consumer's real,
+wider rendered footprint. Fixed by threading the same
+`chipCountByConsumerId` derivation `laneLayout.js`/`layoutMetrics.js`
+already use into `applyAutoGhostPolicy` (new optional
+`satelliteByConstantId` parameter, `effectiveBoxFor` helper) — `layoutPipeline.js`
+passes it through automatically. `capture-layout-baseline.mjs`'s Phase 3
+call site is deliberately left un-migrated (no 4th argument) so its
+numbers stay the fixed historical comparison point Phase 0-3 already are.
+
+This is exactly the class of bug `layoutMetrics.js` exists to catch —
+caught by it, before landing, the same way ADR-027's field-name mismatch
+and fixed-sibling-gap bugs were caught during Ticket 3's own development.
+
+## Consequences
+
+**Good:**
+- Import/create/open and the manual button now share one function
+  (`runSDAwareLayoutPipeline`) — divergence between them is no longer
+  possible to introduce by accident in a future change to either.
+- Zero node overlaps AND zero tight pairs (<24px) on every fixture,
+  including the new table-function-exercising one — verified by a metric
+  that can actually see chip rows and measured sizes, not merely one that
+  happens to read zero.
+- The bundling cap is a pure, narrowly-scoped, backward-compatible
+  addition — a nearby edge's rendering is bit-for-bit unchanged.
+
+**Trade-offs:**
+- `hasMeaningfulLayout`'s three-way classification, `MAX_BUNDLE_PULL`
+  (80px), `TIGHT_CLEARANCE_THRESHOLD`/`CLEAR_MARGIN` (24px), and the new
+  spacing constants are principled (parity with existing dagre/chrome
+  values already in this codebase) but ultimately tuned numbers — a
+  screenshot-driven adjustment round after real use is expected, the same
+  as every other layout constant in this series.
+- A circle node with 2+ satellite chips gets a purely horizontal
+  arrowhead that stops short of the visible circle boundary by the chip
+  row's own overhang — accepted over the alternative (an arrowhead
+  landing on the chips themselves).
+- Opening a legacy model with a degenerate layout now silently changes
+  what it looks like the moment it's opened (persisting only on the
+  user's next save) — an intentional UX decision (confirmed), not an
+  oversight; a read-only collaborator sees the computed layout only for
+  that session.

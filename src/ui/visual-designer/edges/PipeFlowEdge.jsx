@@ -1,6 +1,6 @@
 import { BaseEdge, useInternalNode } from '@xyflow/react';
 import { NODE_SHAPES, DEFAULT_SHAPE } from '../nodeShapes.js';
-import { getFloatingEdgeParamsWithBow, getFloatingCurvedPath } from '../edgeGeometry.js';
+import { getFloatingEdgeParamsWithBow, getFloatingCurvedPath, expandNodeBoxForChips } from '../edgeGeometry.js';
 
 // A pipe's bow needs to be visibly gentler than a causal link's (see
 // getFloatingCurvedPath's default range) — a pipe is the stock/flow
@@ -15,11 +15,14 @@ function toNode(internalNode) {
   const def = NODE_SHAPES[internalNode.type] || DEFAULT_SHAPE;
   const width = internalNode.measured?.width ?? (def.shape === 'circle' ? def.diameter : def.width);
   const height = internalNode.measured?.height ?? (def.shape === 'circle' ? def.diameter : def.height);
-  return {
+  const node = {
     cx: internalNode.internals.positionAbsolute.x + width / 2,
     cy: internalNode.internals.positionAbsolute.y + height / 2,
     width, height, shape: def.shape,
   };
+  // ADR-030 — a stock/flow can carry a docked satellite too; see
+  // CausalLinkEdge.jsx's toFloatingNode for the full rationale.
+  return expandNodeBoxForChips(node, internalNode.data?.dockedChipCount || 0);
 }
 
 // Custom edge for stock<->flow "pipe" edges only (registered as

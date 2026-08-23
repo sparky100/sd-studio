@@ -19,6 +19,8 @@
 // rendered curve at all — bundling is exactly the kind of cosmetic layer
 // on top of the same topology that comment describes).
 
+import { getNodeBorderPoint } from './edgeGeometry.js';
+
 // Groups a flat list of edge-position records by their unordered
 // (sourceSubModelId, targetSubModelId) pair. `edges`:
 // [{ id, sourceSubModelId, targetSubModelId, ... }] — every record here is
@@ -77,6 +79,33 @@ export function computeBundlePoints(edges) {
 
 const DEFAULT_BUNDLE_STRENGTH = 0.6;
 
+// Cap (px) on how far THIS edge's own curve midpoint may deviate from its
+// straight chord, regardless of how far the shared bundle point sits from
+// that chord (ADR-030). Uncapped, an edge whose endpoints happen to be far
+// from the rest of its bundle's centroid swept in a grotesque, unreadable
+// detour toward that distant point — and its polarity badge (placed at the
+// curve's own t=0.5) rode along, appearing stranded mid-canvas nowhere
+// near the visible line between its actual endpoints. See cappedStrength
+// below for the exact relationship this caps.
+const MAX_BUNDLE_PULL = 80;
+
+// For getBundledPath's construction, the cubic's t=0.5 point deviates from
+// the chord midpoint by exactly 0.75 * strength * d, where d is the bundle
+// point's own distance from that midpoint: B(0.5) = 0.125*P0 + 0.375*C1 +
+// 0.375*C2 + 0.125*P3 with C1/C2 = lerp(endpoint, bundlePoint, strength);
+// substituting and simplifying against the plain chord midpoint isolates
+// exactly the 0.75*strength*d term. Solving that for the strength that
+// would produce MAX_BUNDLE_PULL of deviation gives the cap below — nearby
+// edges (small d) are completely unaffected (their own unclamped strength
+// already stays under the cap), while a far edge's pull shrinks in
+// proportion to how far away the bundle point actually is, rather than
+// yanking it the same fixed amount as every other member of the group.
+function cappedStrength(midX, midY, bundlePoint, strength) {
+  const d = Math.hypot(bundlePoint.x - midX, bundlePoint.y - midY);
+  if (d < 1e-6) return strength;
+  return Math.min(strength, MAX_BUNDLE_PULL / (0.75 * d));
+}
+
 function lerp(a, b, t) { return a + (b - a) * t; }
 
 // Builds a cubic-bezier path pulling THIS edge's curve toward the shared
@@ -101,4 +130,29 @@ export function getBundledPath(sourceX, sourceY, targetX, targetY, bundlePoint, 
   const labelX = 0.125 * sourceX + 0.375 * c1x + 0.375 * c2x + 0.125 * targetX;
   const labelY = 0.125 * sourceY + 0.375 * c1y + 0.375 * c2y + 0.125 * targetY;
   return { path, labelX, labelY };
+}
+
+// Full attachment + path computation for one bundled edge, given both
+// ends' FLOATING NODE boxes (edgeGeometry.js's {cx,cy,width,height,shape}
+// — the same shape CausalLinkEdge.jsx's toFloatingNode already produces,
+// chip-row-expanded or not). This is the module's actual entry point for
+// rendering a bundled edge (CausalLinkEdge.jsx calls this instead of
+// hand-rolling the getNodeBorderPoint + getBundledPath pair itself) —
+// mirrors edgeGeometry.js's own getFloatingEdgeParamsWithBow two-pass
+// shape: first work out where this edge's curve is actually heading (the
+// distance-capped control points, from each node's own CENTER — see
+// cappedStrength above), THEN re-attach each end toward that point rather
+// than the raw shared bundlePoint. Capping the ATTACHMENT aim too, not
+// just the final path's bow, is what stops a far edge's entry/exit angle
+// from also warping toward a distant centroid.
+export function getBundledEdgeParams(sourceNode, targetNode, bundlePoint, strength = DEFAULT_BUNDLE_STRENGTH) {
+  const midX = (sourceNode.cx + targetNode.cx) / 2;
+  const midY = (sourceNode.cy + targetNode.cy) / 2;
+  const sEff = cappedStrength(midX, midY, bundlePoint, strength);
+  const c1 = { x: lerp(sourceNode.cx, bundlePoint.x, sEff), y: lerp(sourceNode.cy, bundlePoint.y, sEff) };
+  const c2 = { x: lerp(targetNode.cx, bundlePoint.x, sEff), y: lerp(targetNode.cy, bundlePoint.y, sEff) };
+  const sourcePoint = getNodeBorderPoint(sourceNode, c1);
+  const targetPoint = getNodeBorderPoint(targetNode, c2);
+  const { path, labelX, labelY } = getBundledPath(sourcePoint.x, sourcePoint.y, targetPoint.x, targetPoint.y, bundlePoint, sEff);
+  return { sourceX: sourcePoint.x, sourceY: sourcePoint.y, targetX: targetPoint.x, targetY: targetPoint.y, path, labelX, labelY };
 }

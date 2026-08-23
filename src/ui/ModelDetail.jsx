@@ -3,6 +3,7 @@ import { useMediaQuery } from './shared/useMediaQuery.js';
 import { getModel, updateModel, updateModelField, createModelVersion } from '../db/models.js';
 import { validateModel } from '../engine/validator.js';
 import { normalizeSubModels } from '../engine/modelNormalize.js';
+import { ensureImportedModelLayout } from './visual-designer/layoutPipeline.js';
 import { modelJsonToXmile } from '../engine/xmile.js';
 import { findValidationMessageVariable } from './execute/errorVariableLink.js';
 import FormsEditor from './editors/FormsEditor.jsx';
@@ -135,7 +136,20 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
       // sectors/sectorId to subModels/subModelId (ADR-024) — every other
       // file downstream of `model` state only ever has to know the new
       // field names.
-      const fullModel = normalizeSubModels({ ...data.model_json, id: data.id, name: data.name, description: data.description, is_public: data.is_public, is_locked: data.is_locked });
+      //
+      // ensureImportedModelLayout (ADR-030): a legacy model saved before
+      // auto-layout-on-import existed, or one that only ever had a few
+      // variables backfilled one at a time, can still have no (or a
+      // degenerate — e.g. all-(0,0)) layout. Applying the SAME SD-aware
+      // pipeline used everywhere else here — rather than leaving it to
+      // buildGraphFromModel's crude index-stacking fallback — means the
+      // model looks right the moment it opens, not only after the user
+      // notices and clicks "⇄ Auto" themselves. Applying it to `fullModel`
+      // BEFORE it becomes both `rawModel` AND `savedModel` keeps isDirty
+      // (below) false on open — the computed layout only actually
+      // persists on the user's own next save, same as any other pending
+      // edit; a read-only viewer just sees it laid out for that session.
+      const fullModel = ensureImportedModelLayout(normalizeSubModels({ ...data.model_json, id: data.id, name: data.name, description: data.description, is_public: data.is_public, is_locked: data.is_locked }));
       setRawModel(fullModel);
       setSavedModel(fullModel);
       setRowVersion(data.row_version ?? null);

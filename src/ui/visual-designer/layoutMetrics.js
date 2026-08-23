@@ -15,6 +15,7 @@
 
 import { NODE_SHAPES, DEFAULT_SHAPE } from './nodeShapes.js';
 import { buildGhostNodes, buildInstancesByVariableId, resolveNearestInstancePair } from './ghosts.js';
+import { chipRowExtent } from './satellites.js';
 
 // kind -> model list key, restricted to the kinds that get a position/edge
 // at all — annotations, sub-model containers, and ghosts are all excluded
@@ -29,6 +30,28 @@ const KIND_LIST_KEY = { stock: 'stocks', flow: 'flows', auxiliary: 'auxiliaries'
 function nodeDim(kind) {
   const shape = NODE_SHAPES[kind] || DEFAULT_SHAPE;
   return shape.shape === 'circle' ? { width: shape.diameter, height: shape.diameter } : { width: shape.width, height: shape.height };
+}
+
+// Same effective-footprint convention as laneLayout.js's effectiveExtent
+// (ADR-030): a measured size overrides the NODE_SHAPES default when
+// available, and a docked satellite chip row widens/heightens the
+// effective box so THIS module's own overlap/clearance metrics can
+// finally see collisions the original NODE_SHAPES-only, chip-blind sizing
+// caused (see this file's own header comment and ADR-030's own root cause
+// — layout-baseline.md read "0 overlaps" while the rendered canvas
+// didn't, precisely because layout and metric shared the same blind spot
+// this closes). `xInset` keeps the widening centered on the node's own x,
+// matching how a chip row actually renders — centered under its consumer,
+// hanging only below it, never shifting the consumer's own left edge more
+// than the right.
+function effectiveNodeDim(kind, id, measuredSizeByNodeId, chipCountByConsumerId) {
+  const measured = measuredSizeByNodeId?.get(id);
+  const base = (measured?.width && measured?.height) ? measured : nodeDim(kind);
+  const chipCount = chipCountByConsumerId?.get(id) || 0;
+  if (!chipCount) return { width: base.width, height: base.height, xInset: 0 };
+  const chipRow = chipRowExtent(chipCount);
+  const width = Math.max(base.width, chipRow.width);
+  return { width, height: base.height + chipRow.height, xInset: (width - base.width) / 2 };
 }
 
 // model: a model_json document. positions: a {[id]: {x,y}} map — typically
@@ -65,7 +88,15 @@ function nodeDim(kind) {
 // 1 default) reproduces the exact pre-Ticket-2 baseline, unaffected by
 // docking — required for layout-baseline.md's Phase 0 to stay meaningful
 // as a fixed historical comparison point.
-export function buildLayoutMetricsInput(model, positions, { satelliteByConstantId = null } = {}) {
+// measuredSizeByNodeId/chipCountByConsumerId (both optional, ADR-030): same
+// live-measurement-wins and chip-row-reservation convention as
+// laneLayout.js's effectiveExtent — omitting either reproduces the exact
+// pre-ADR-030 NODE_SHAPES-only, chip-blind sizing every earlier phase's
+// numbers were computed with, so Phase 0-3 stay meaningful as fixed
+// historical comparison points; passing them (Phase 4 on) is what lets
+// nodeOverlapCount/minNodeClearance/tightPairCount finally see what the
+// canvas actually renders.
+export function buildLayoutMetricsInput(model, positions, { satelliteByConstantId = null, measuredSizeByNodeId = null, chipCountByConsumerId = null } = {}) {
   const pos = positions || {};
   const nodes = [];
   const subModelById = new Map();
@@ -77,8 +108,8 @@ export function buildLayoutMetricsInput(model, positions, { satelliteByConstantI
       kindByVariableId.set(v.id, kind);
       const p = pos[v.id];
       if (!p) continue;
-      const { width, height } = nodeDim(kind);
-      nodes.push({ id: v.id, x: p.x, y: p.y, width, height });
+      const { width, height, xInset } = effectiveNodeDim(kind, v.id, measuredSizeByNodeId, chipCountByConsumerId);
+      nodes.push({ id: v.id, x: p.x - xInset, y: p.y, width, height });
     }
   }
 
@@ -183,6 +214,29 @@ function rectsOverlap(a, b) {
   return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 }
 
+// The standard axis-aligned-rect gap: the LARGER of the two axes' own
+// separation (positive = a real gap on that axis; negative = the rects
+// overlap along it). Two non-overlapping rects separated on either axis
+// yield a positive true clearance; two rects overlapping on BOTH axes
+// yield a negative value equal to the SHALLOWER axis' own penetration
+// depth — i.e. the minimum push-out distance that would resolve the
+// overlap, the same quantity a SAT-style collision resolver would use.
+// This is what makes minNodeClearance below meaningfully negative for a
+// real overlap, not just "less positive."
+function rectGap(a, b) {
+  const dxGap = Math.max(b.x - (a.x + a.width), a.x - (b.x + b.width));
+  const dyGap = Math.max(b.y - (a.y + a.height), a.y - (b.y + b.height));
+  return Math.max(dxGap, dyGap);
+}
+
+// Below this clearance, two nodes read as "crammed together" even though
+// they don't technically overlap (nodeOverlapCount's own strict AABP test
+// is 0) — the exact complaint layout-baseline.md's own "0 overlaps" was
+// blind to (ADR-030). 24px matches this codebase's existing convention
+// for "a real gap" (autoGhosting.js's CLEAR_MARGIN, nodeShapes.js's
+// SUBMODEL_PADDING).
+const TIGHT_CLEARANCE_THRESHOLD = 24;
+
 // nodes: [{id, x, y, width, height}] (top-left + size, the same convention
 // alignmentGuides.js's nodeBounds and SelectionToolbar.jsx's nodeBounds
 // already use). edges: [{source, target, crossesSubModel}].
@@ -235,9 +289,18 @@ export function computeLayoutMetrics({ nodes, edges }) {
   }
 
   let nodeOverlapCount = 0;
+  let tightPairCount = 0;
+  // null (not 0/Infinity) with fewer than 2 nodes -- "clearance" is
+  // undefined when there's nothing to be close to, same reasoning
+  // layoutPipeline.js's hasMeaningfulLayout uses for a single-variable
+  // model's coordinate spread.
+  let minNodeClearance = null;
   for (let i = 0; i < nodes.length; i++) {
     for (let j = i + 1; j < nodes.length; j++) {
       if (rectsOverlap(nodes[i], nodes[j])) nodeOverlapCount++;
+      const gap = rectGap(nodes[i], nodes[j]);
+      if (minNodeClearance === null || gap < minNodeClearance) minNodeClearance = gap;
+      if (gap < TIGHT_CLEARANCE_THRESHOLD) tightPairCount++;
     }
   }
 
@@ -248,5 +311,7 @@ export function computeLayoutMetrics({ nodes, edges }) {
     totalEdgeLength: Math.round(totalEdgeLength),
     crossSubModelEdgeCount,
     nodeOverlapCount,
+    minNodeClearance: minNodeClearance === null ? null : Math.round(minNodeClearance),
+    tightPairCount,
   };
 }

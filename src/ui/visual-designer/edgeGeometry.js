@@ -4,6 +4,29 @@
 // React/DOM dependency, so this stays unit-testable the same way
 // autoLayout.js is.
 
+import { chipRowExtent } from './satellites.js';
+
+// Widens/heightens a floating node's effective attachment BOX to also
+// reserve a docked satellite chip row (ADR-030) — the edge-attachment-side
+// counterpart of laneLayout.js's own effectiveExtent, so an incoming/
+// outgoing edge's arrowhead clears the chip row instead of landing on it,
+// consistent with whatever laneLayout.js already spaced this node's
+// neighbors around for the same reason. The chip row is centered under its
+// consumer (satellites.js's dockedPosition) and hangs only BELOW it, so
+// widening keeps `cx` fixed (symmetric growth) while heightening shifts
+// `cy` down by half the growth — that keeps the node's own TOP edge fixed
+// in place, growing the box only downward. This deliberately turns a
+// circle into an ellipse for border-point purposes when chips are
+// present; getNodeBorderPoint/getCircleBorderPoint already support that
+// (see that function's own comment on a grown, non-uniform circle).
+export function expandNodeBoxForChips(node, chipCount) {
+  if (!chipCount) return node;
+  const chipRow = chipRowExtent(chipCount);
+  const width = Math.max(node.width, chipRow.width);
+  const height = node.height + chipRow.height;
+  return { ...node, width, height, cy: node.cy + chipRow.height / 2 };
+}
+
 // rect: { cx, cy, halfWidth, halfHeight }, target: { x, y } → point on the
 // rect's border along the line from its center toward target. Parametric
 // box-clip (walk from center toward target, stop at whichever axis hits its

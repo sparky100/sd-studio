@@ -4,7 +4,7 @@ import { getStrategy, STRATEGY_LIST, suggestSwitch } from '../../llm/interview/c
 import { emptyExtractedState, mergeExtractedStateDelta, remapDraftIds } from '../../llm/interview/strategyInterface.js';
 import { getInterviewSessions, getInterviewSession, createInterviewSession, updateInterviewSession } from '../../db/models.js';
 import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
-import { backfillGraphPositions } from '../visual-designer/autoLayout.js';
+import { ensureImportedModelLayout } from '../visual-designer/layoutPipeline.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
@@ -190,10 +190,15 @@ export default function InterviewDesigner({ model, onChange, userId, modelId }) 
     const remapped = remapDraftIds(newOnly);
     const merged = { ...model };
     for (const key of EXTRACTED_LIST_KEYS) merged[key] = [...(model[key] || []), ...(remapped[key] || [])];
-    // backfillGraphPositions: promoted variables have no graph.nodes
-    // position of their own -- see autoLayout.js's comment for why that
-    // otherwise renders a flow overlapping its stock.
-    onChange(backfillGraphPositions({ ...merged, causalLinks: backfillCausalLinks(merged) }));
+    // ensureImportedModelLayout (ADR-030): promoted variables have no
+    // graph.nodes position of their own -- without this they'd render
+    // overlapping their stock. `merged` still carries the rest of the
+    // model's own existing (real) layout, so this call almost always
+    // takes ensureImportedModelLayout's gentler per-id backfill path
+    // (hasMeaningfulLayout sees a mostly-positioned, non-degenerate map)
+    // rather than a full relayout — a promote shouldn't reshuffle
+    // variables the user already has positioned.
+    onChange(ensureImportedModelLayout({ ...merged, causalLinks: backfillCausalLinks(merged) }));
 
     const newlyPromotedIds = new Set(promotedIds);
     for (const key of EXTRACTED_LIST_KEYS) for (const item of newOnly[key]) newlyPromotedIds.add(item.id);

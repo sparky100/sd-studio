@@ -1,6 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import { prepareNewModelJson } from '../../src/ui/shared/prepareNewModelJson.js';
 import { referenceModels } from '../../src/data/referenceModels.js';
+import { classifySatelliteConstants } from '../../src/ui/visual-designer/satellites.js';
 
 // Every "create a model from existing content" path in ModelLibrary.jsx
 // (JSON file import, JSON paste, XMILE import, reference template) funnels
@@ -76,13 +77,43 @@ describe('prepareNewModelJson — imported/created models always get a layout', 
   });
 
   // Every built-in template ships with graph.nodes: {} — without this step
-  // they'd all open on the autoPosition fallback.
-  test.each(referenceModels.map(rm => [rm.name, rm]))('template %s opens with a position for every variable', (_name, template) => {
+  // they'd all open on the autoPosition fallback. A template's own
+  // graph.nodes: {} is exactly the "nothing positioned at all" case
+  // (layoutPipeline.js's hasMeaningfulLayout), which now runs the SAME
+  // SD-aware pipeline the manual "⇄ Auto" button does — full parity
+  // (ADR-030) includes that pipeline's own satellite exclusion: a
+  // single-consumer constant renders docked to its consumer (a live
+  // position, computed from the consumer every render, never stored) and
+  // deliberately gets NO graph.nodes entry of its own, same as it
+  // wouldn't after clicking the button. So "every variable has a
+  // position" only holds for the variables this pipeline actually
+  // positions — every NON-satellite one.
+  test.each(referenceModels.map(rm => [rm.name, rm]))('template %s opens with a position for every non-satellite variable', (_name, template) => {
     const { id: _id, name: _n, description: _d, ...modelJson } = template;
     const { graph } = prepareNewModelJson(modelJson);
+    const satelliteIds = new Set(classifySatelliteConstants(modelJson).keys());
     const ids = ['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions']
-      .flatMap(k => (modelJson[k] || []).map(v => v.id));
+      .flatMap(k => (modelJson[k] || []).map(v => v.id))
+      .filter(id => !satelliteIds.has(id));
     expect(ids.length).toBeGreaterThan(0);
     for (const id of ids) expect(graph.nodes[id]).toBeDefined();
+  });
+
+  // The flip side of the above — a satellite constant is EXCLUDED from
+  // graph.nodes on purpose, not merely forgotten. Uses a model with a
+  // constant referenced by exactly one equation (satellites.js's own
+  // classification rule) to assert this positively rather than only via
+  // the templates' incidental shape.
+  test('a single-consumer constant is docked (excluded from graph.nodes), not left positionless by accident', () => {
+    const model = {
+      stocks: [{ id: 's1', name: 'Population', initialEquation: '1000' }],
+      flows: [{ id: 'f1', name: 'births', equation: 'rate*Population', sourceStockId: null, destStockId: 's1' }],
+      auxiliaries: [], constants: [{ id: 'c1', name: 'rate', value: 0.1 }],
+      tableFunctions: [], causalLinks: [],
+    };
+    const { graph } = prepareNewModelJson(model);
+    expect(graph.nodes.s1).toBeDefined();
+    expect(graph.nodes.f1).toBeDefined();
+    expect(graph.nodes.c1).toBeUndefined();
   });
 });
