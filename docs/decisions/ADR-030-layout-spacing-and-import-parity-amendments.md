@@ -210,6 +210,36 @@ a node's bounding box for SPACING/COLLISION purposes (direction-agnostic
 rect-overlap checks), a still-correct use of the same "reserve the chip
 row's footprint" idea. Only the edge-attachment-DIRECTION logic was wrong.
 
+### Third post-merge correction — the chip-avoidance nudge itself overshot for off-center approaches
+
+A further real report, root-caused directly against a pasted model:
+`annual_carbon_cost` (2 docked chips) has an incoming edge from
+`annual_emissions` whose natural attachment lands 24px to the side and
+34px below the node's own center — comfortably inside its true 42px
+radius, and correctly recognized by `avoidChipRow` as "approaching from
+underneath." The nudge itself was the bug: it held the point's X fixed
+and pushed Y down by the chip row's height, which is only correct when
+the point is already dead-center. For anything off-center, holding X
+fixed while pushing Y walks the point outside the node's actual CURVED
+boundary — computed exactly: this real point ended up 74px from center,
+32px of visibly empty space past a node whose radius is 42px. The
+arrowhead read as floating, disconnected from the node entirely.
+
+Fix: instead of a fixed vertical push, `avoidChipRow` re-derives the
+border point on an ellipse (or rect, for a stock-shaped consumer)
+stretched taller by the chip row's height, using the ALREADY-COMPUTED
+near point as the aim target — `(point.x - node.cx, point.y - node.cy)`
+is already proportional to the true source→target direction (`getCircleBorderPoint`/
+`getRectBorderPoint` scale both axes by the same factor), so this re-clips
+along that same direction instead of an arbitrary vertical line. The two
+formulas agree exactly when the approach is dead-center (`dx = 0`) — this
+is a strict generalization of the previous fix, not a behavior change for
+the case its own tests already covered — and tapers gracefully instead of
+overshooting for every other angle. The same real edge now lands ~55px
+from center before the arrowhead gap, ~13px past the true boundary
+instead of ~32px — proportionate to the chip row it's clearing, not a
+disconnected float.
+
 ### Post-merge addition — a small gap so the arrowhead doesn't touch the node border
 
 Separately reported: an edge's arrowhead (always the target end) landed
@@ -226,6 +256,44 @@ place a final attachment coordinate is produced (`CausalLinkEdge.jsx`,
 source end (a plain line start, no marker) is left untouched, since
 pulling it back too would leave a gap with no marker shape to visually
 bridge it.
+
+### Post-merge addition — de-emphasizing the fixed connection-point dots
+
+General feedback, not tied to one screenshot: "arrowheads aren't clear."
+Cross-checked against how established SD tools (Stella/iThink, Insight
+Maker, Vensim) handle causal-link connectors — all three share the same
+convention this codebase's floating-edge routing already matches (a thin
+curved line, a single arrowhead at the target end only, the polarity
+symbol at the connector's own midpoint) with one exception: none of them
+render any PERMANENT connection marker on a shape's boundary at rest.
+
+This codebase does: every node renders fixed `<Handle>` dots at its four
+cardinal points (left/top/right/bottom), purely so a new connection can
+be dragged FROM a node (`onConnect`). Since actual edge attachment is
+computed independently and can land anywhere around the boundary (this
+whole ADR), a real arrowhead can end up sitting directly on top of one of
+these decorative dots — plausibly a real contributor to "not clear",
+alongside the geometry bugs above.
+
+Fixed in `reactFlowHandleChrome.css` (renamed from `reactFlowMobile.css`,
+which now undersold its scope): the dots fade to 35% opacity at rest,
+returning to full opacity on hover of the node (or the dot itself) or
+when the node is selected — still fully functional to drag from, just no
+longer competing with a real arrowhead when nothing's being dragged.
+Scoped to `pointer: fine` only — a touchscreen has no reliable
+hover-before-touch state to reveal them again, so touch devices (already
+enlarged by this file's existing mobile rule) keep their dots always
+visible rather than losing a discoverable way to start a connection.
+
+### Post-merge addition — a visible indicator for pinned nodes
+
+Related discoverability gap, same conversation: pinning (ADR-026) had no
+per-node visual at all — the only way to tell a node was pinned was to
+right-click and read the context menu's label, and since dragging any
+node auto-pins it, a node could silently end up pinned with nothing on
+the canvas hinting at it. See ADR-026's own "Post-merge addition" section
+for the fix (`nodes/PinnedBadge.jsx`) — documented there rather than
+duplicated here since it's pinning's own ADR, not this one's.
 
 ### Defect 4 — capping bundle pull by distance, not by a fixed strength
 

@@ -109,6 +109,50 @@ describe('Node pinning (ADR-026)', () => {
     };
   }
 
+  // Pinning previously had no per-node visual at all — the only way to
+  // discover a node was pinned was to right-click and read the context
+  // menu's label. A confused user report ("what does unpin do, there
+  // doesn't seem to be a Pin") confirmed this was a real gap: dragging a
+  // node auto-pins it (onNodeDragStop's "dragging IS the pin signal"), so
+  // a node can silently end up pinned with nothing on the canvas hinting
+  // at it. PinnedBadge closes that gap.
+  test('a pinned node shows the pinned badge; an unpinned one does not', () => {
+    render(<VisualDesigner model={twoStockModel(['s1'])} onChange={() => {}} />);
+    expect(screen.queryByTitle(/^Pinned/)).toBeTruthy();
+    // Only s1 is pinned — exactly one badge, not one per node.
+    expect(screen.getAllByTitle(/^Pinned/)).toHaveLength(1);
+  });
+
+  test('no pinned badge anywhere when nothing is pinned', () => {
+    render(<VisualDesigner model={twoStockModel()} onChange={() => {}} />);
+    expect(screen.queryByTitle(/^Pinned/)).toBeNull();
+  });
+
+  test('pinning via the context menu makes the badge appear on re-render with the updated model', () => {
+    const { rerender } = render(<VisualDesigner model={twoStockModel()} onChange={() => {}} />);
+    expect(screen.queryByTitle(/^Pinned/)).toBeNull();
+    rerender(<VisualDesigner model={twoStockModel(['s1'])} onChange={() => {}} />);
+    expect(screen.queryByTitle(/^Pinned/)).toBeTruthy();
+  });
+
+  test('a docked satellite chip never shows the pinned badge, even with a stale pinnedIds entry', () => {
+    // c1 is a single-consumer satellite (docks under f1) — not independently
+    // pinnable (see the context menu's own isDocked guard), so even a
+    // leftover/stale pinnedIds entry for it must never surface the badge.
+    const model = {
+      id: 'satPinTest', // matches the beforeAll-seeded viewPrefs key, so constants (the chip's own kind) are visible
+      stocks: [{ id: 's1', name: 'reservoir', initialEquation: '100' }],
+      flows: [{ id: 'f1', name: 'inflow', equation: 'rate', sourceStockId: null, destStockId: 's1' }],
+      auxiliaries: [], constants: [{ id: 'c1', name: 'rate', value: 5 }],
+      tableFunctions: [], causalLinks: [], subModels: [],
+      graph: { nodes: { s1: { x: 0, y: 0 }, f1: { x: 200, y: 0 }, c1: { x: 900, y: 900 } }, pinnedIds: ['c1'] },
+      experimentDefaults: {},
+    };
+    render(<VisualDesigner model={model} onChange={() => {}} />);
+    expect(screen.getByText('rate')).toBeTruthy(); // the chip really did render...
+    expect(screen.queryByTitle(/^Pinned/)).toBeNull(); // ...but with no pinned badge
+  });
+
   test('context menu offers "Pin" on an unpinned node and "Unpin" on a pinned one', () => {
     const { container, rerender } = render(<VisualDesigner model={twoStockModel()} onChange={() => {}} />);
     fireEvent.contextMenu(container.querySelector('.react-flow__node[data-id="s1"]'));

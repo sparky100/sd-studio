@@ -42,7 +42,12 @@ describe('ResultsSummaryPanel', () => {
 
   test('renders metric cards with peak, avg and last values', () => {
     render(<ResultsSummaryPanel model={modelSnapshot} run={run} />);
-    expect(screen.getByText('reservoir (units)')).toBeTruthy();
+    // "reservoir (units)" now legitimately appears more than once on this
+    // panel — the metric card's own title AND the results table's column
+    // header both carry units (same convention, ResultsMetricCards.jsx/
+    // csvExport.js's columnHeaderLabel) — same getAllByText[0] pattern the
+    // '100' assertion just below already uses for its own multi-match text.
+    expect(screen.getAllByText('reservoir (units)')[0]).toBeTruthy();
     expect(screen.getAllByText('100')[0]).toBeTruthy(); // peak
     expect(screen.getByText('95')).toBeTruthy(); // avg (285/3)
     expect(screen.getByText('90')).toBeTruthy(); // last

@@ -419,6 +419,54 @@ describe('avoidChipRow', () => {
     expect(result).toEqual(natural);
     expect(Math.abs(result.x - threeChipNode.cx)).toBeGreaterThan(10);
   });
+
+  // Second regression, caught on a real model: for a point that's within
+  // the trigger zone but NOT dead-center (e.g. an approach from below AND
+  // to the side — comfortably inside the node's own true radius), the
+  // original fix held x fixed and pushed y down by the chip row's height,
+  // which for anything off-center walks the point well outside the node's
+  // actual circular boundary — a visibly floating, disconnected-looking
+  // arrowhead (confirmed: a point 42px from center on an 84px circle was
+  // pushed to 74px from center, i.e. 32px of empty space past the node).
+  // Real numbers below are annual_emissions -> annual_carbon_cost from a
+  // pasted model, where annual_carbon_cost has 2 docked chips.
+  test('an off-center approach (below AND to the side) stays close to the node, not walked far outside it', () => {
+    const node = { cx: 423.5, cy: 2412, width: 84, height: 84, shape: 'circle' };
+    // The natural (pre-avoidance) attachment point for this real edge —
+    // already exactly on the node's true 42px-radius boundary.
+    const natural = { x: 399.4067683010728, y: 2446.4022700748337 };
+    const pushed = avoidChipRow(natural, node, 2);
+    const distFromCenter = Math.hypot(pushed.x - node.cx, pushed.y - node.cy);
+    // The true radius is 42; a 2-chip row is 28px tall (DOCK_GAP + chip
+    // height) — clearing it should add roughly that much distance, not
+    // balloon to 74px (the bug) or beyond.
+    expect(distFromCenter).toBeLessThan(60);
+    expect(distFromCenter).toBeGreaterThan(42); // still genuinely past the node, not a no-op
+  });
+
+  test('the off-center fix degenerates to the exact same result as the straight-down case when x is already centered', () => {
+    // dx=0 is the one case where "hold x fixed, push y down" and "re-clip
+    // along the same direction on a taller ellipse" must agree exactly —
+    // confirms the fix is a strict generalization, not a behavior change
+    // for the case the original tests already covered.
+    const point = { x: 100, y: 140 };
+    const pushed = avoidChipRow(point, auxNode, 1);
+    const chipRow = chipRowExtent(1);
+    const bottom = auxNode.cy + auxNode.height / 2;
+    expect(pushed.x).toBeCloseTo(100, 9);
+    expect(pushed.y).toBeCloseTo(bottom + chipRow.height, 9);
+  });
+
+  test('a rect-shaped consumer (e.g. a stock with a docked satellite) also stays close to its own boundary, not just circles', () => {
+    const stockNode = { cx: 200, cy: 200, width: 140, height: 60, shape: 'rect' };
+    // Off-center-below, within the chip span and bottom band.
+    const natural = { x: 230, y: 230 };
+    const pushed = avoidChipRow(natural, stockNode, 2);
+    const distFromCenter = Math.hypot(pushed.x - stockNode.cx, pushed.y - stockNode.cy);
+    // True corner-to-center distance is at most hypot(70,30)=~76; the push
+    // should stay in the same ballpark, not balloon arbitrarily.
+    expect(distFromCenter).toBeLessThan(110);
+  });
 });
 
 // New feedback: an edge's arrowhead (always the target end) landed exactly

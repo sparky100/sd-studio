@@ -37,8 +37,17 @@ describe('ResultsPerVariableGrid', () => {
     expect(screen.getByText('Start at zero')).toBeTruthy();
   });
 
-  test('renders one tile per visible series, labeled by name', () => {
+  test('renders one tile per visible series, labeled "Name (unit)"', () => {
     render(<ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={new Set()} />);
+    // s.label and the " (unit)" suffix render as two adjacent text nodes
+    // inside the same title <div> (two sibling JSX expressions, not
+    // concatenated into one string) -- match the element's full text.
+    expect(screen.getByText((_, el) => el.tagName === 'DIV' && el.children.length === 0 && el.textContent === 'Population (people)')).toBeTruthy();
+  });
+
+  test('a series with no unit is labeled by name alone, no trailing " ()"', () => {
+    const noUnitSeries = [{ key: 'pop', id: 'pop', label: 'Population', unit: null }];
+    render(<ResultsPerVariableGrid model={model} seriesList={noUnitSeries} chartData={chartData} hiddenKeys={new Set()} />);
     expect(screen.getByText('Population')).toBeTruthy();
   });
 });

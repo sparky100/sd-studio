@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { buildResultsCsv, buildDefinitionsCsv } from '../../src/reports/csvExport.js';
+import { buildResultsCsv, buildDefinitionsCsv, expandOutputColumns, columnHeaderLabel } from '../../src/reports/csvExport.js';
 
 function model() {
   return {
@@ -52,6 +52,34 @@ describe('buildResultsCsv', () => {
   test('header omits time unit suffix when absent or unitless', () => {
     expect(buildResultsCsv(result(), model()).split('\n')[0]).toBe('time,Inventory,Shipment Rate');
     expect(buildResultsCsv(result(), model(), 'unitless').split('\n')[0]).toBe('time,Inventory,Shipment Rate');
+  });
+
+  // Same "Name (unit)" column-header convention as ResultsMetricCards'
+  // card title and ResultsPerVariableGrid's chart title, so a results
+  // table, its CSV export, and every other results surface agree on how
+  // to present a variable's dimension.
+  test('a variable column header includes its units when present, matching ResultsMetricCards\' convention', () => {
+    const m = { stocks: [{ id: 's1', name: 'Inventory', units: 'units' }], flows: [{ id: 'f1', name: 'Shipment Rate', units: 'units/week' }], auxiliaries: [], constants: [] };
+    const csv = buildResultsCsv(result(), m);
+    expect(csv.split('\n')[0]).toBe('time,Inventory (units),Shipment Rate (units/week)');
+  });
+
+  test('a variable with no units falls back to the bare name, no trailing " ()"', () => {
+    const csv = buildResultsCsv(result(), model());
+    expect(csv.split('\n')[0]).toBe('time,Inventory,Shipment Rate');
+  });
+
+  test('expandOutputColumns carries each column\'s unit for callers (e.g. ResultsTable) to read directly', () => {
+    const m = { stocks: [{ id: 's1', name: 'Inventory', units: 'units' }], flows: [{ id: 'f1', name: 'Shipment Rate' }], auxiliaries: [], constants: [] };
+    const columns = expandOutputColumns(result(), m);
+    expect(columns.find(c => c.id === 's1').unit).toBe('units');
+    expect(columns.find(c => c.id === 'f1').unit).toBeUndefined();
+  });
+
+  test('columnHeaderLabel: "Label (unit)" when present, bare label otherwise', () => {
+    expect(columnHeaderLabel({ label: 'Inventory', unit: 'units' })).toBe('Inventory (units)');
+    expect(columnHeaderLabel({ label: 'Shipment Rate', unit: undefined })).toBe('Shipment Rate');
+    expect(columnHeaderLabel({ label: 'Shipment Rate', unit: null })).toBe('Shipment Rate');
   });
 
   describe('calendar mode (date column)', () => {

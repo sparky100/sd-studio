@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
-import { buildResultsCsv, expandOutputColumns } from '../../reports/csvExport.js';
+import { buildResultsCsv, expandOutputColumns, columnHeaderLabel } from '../../reports/csvExport.js';
 import { IconDownload, IconClipboard } from '../shared/Icon.jsx';
 import { downloadText } from '../shared/downloadText.js';
 import { isCalendarModeEnabled, dateForTime } from '../../engine/calendarTime.js';
@@ -74,7 +74,7 @@ export default function ResultsTable({ result, model, hiddenKeys, dateMode }) {
           <thead>
             <tr>
               <th style={thStyle}>{showDates ? 'Date' : 'Time'}</th>
-              {columns.map((c, i) => <th key={`${c.id}::${c.element ?? ''}::${i}`} style={thStyle}>{c.label}</th>)}
+              {columns.map((c, i) => <th key={`${c.id}::${c.element ?? ''}::${i}`} style={thStyle}>{columnHeaderLabel(c)}</th>)}
             </tr>
           </thead>
           <tbody>
