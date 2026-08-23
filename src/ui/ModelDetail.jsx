@@ -193,8 +193,9 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
     historyHook.pushChange(updated);
   }
 
-  // "Go to <kind> ..." link in ExecutePanel's error banner — jump to Draw
-  // and tell VisualDesigner which node to select/focus.
+  // Jump to Draw and tell VisualDesigner which node to select/focus/center.
+  // Callers: ExecutePanel's error-banner "Go to <kind> ..." link,
+  // ValidationPanel's onGoTo, and TableTab's per-row "Show on canvas".
   function handleFocusVariable(variableId) {
     setFocusVariableId(variableId);
     setAuthoringMode('visual');
@@ -578,7 +579,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
     // ── Content area ───────────────────────────────────────────────────────
     React.createElement('div', { style: { flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 } },
       activeView === 'overview' && React.createElement(OverviewTab, { model, onChange: handleModelChange }),
-      activeView === 'model' && authoringMode === 'table'  && React.createElement(TableTab, { model, onChange: handleModelChange }),
+      activeView === 'model' && authoringMode === 'table'  && React.createElement(TableTab, { model, onChange: handleModelChange, onFocusVariable: handleFocusVariable }),
       activeView === 'model' && authoringMode === 'forms'  && React.createElement(FormsEditor, {
         model, onChange: handleModelChange,
         focusTableFunctionId, onClearFocus: () => setFocusTableFunctionId(null),

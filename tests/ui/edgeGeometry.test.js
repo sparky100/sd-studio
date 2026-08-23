@@ -235,9 +235,56 @@ describe('getFloatingCurvedPath', () => {
     expect(Math.abs(pipeSized.labelY)).toBeLessThan(Math.abs(causalLinkSized.labelY));
   });
 
-  test('bowRange.min still applies for a very short edge — never collapses to a straight line', () => {
+  test('a very short edge never collapses to an exactly straight line', () => {
     const { labelY } = getFloatingCurvedPath(0, 0, 20, 0, 0, { min: 10, max: 28 });
     expect(Math.abs(labelY)).toBeGreaterThan(0);
+  });
+
+  // Short-edge bow ramp (FULL_BOW_DISTANCE) — screenshot-confirmed user
+  // report: two adjacent nodes read as joined by a loop over the top
+  // instead of a line between them, because the min-40 floor + 0.35 slope
+  // gave a ~150px chord a bow that was ~17% of its own length.
+  describe('bow scales down proportionally for short chords', () => {
+    test('a neighbor-distance chord (150px) bows gently — a near-direct line, not a loop', () => {
+      const { labelY } = getFloatingCurvedPath(0, 0, 150, 0);
+      expect(Math.abs(labelY)).toBeLessThan(15); // was ~26 before the ramp
+      expect(Math.abs(labelY)).toBeGreaterThan(5); // still visibly curved
+    });
+
+    test('a long chord is completely unchanged by the ramp — full clamped bow', () => {
+      const { labelY } = getFloatingCurvedPath(0, 0, 400, 0);
+      expect(Math.abs(labelY)).toBeCloseTo(50, 6); // half the 100 control-point cap, exactly as before
+    });
+
+    test('parallelIndex fan-out spacing is NOT scaled down on short chords', () => {
+      const first = getFloatingCurvedPath(0, 0, 150, 0, 0);
+      const second = getFloatingCurvedPath(0, 0, 150, 0, 1);
+      // The siblings stay a full PARALLEL_SPACING/2 (14px visible) apart.
+      expect(Math.abs(second.labelY) - Math.abs(first.labelY)).toBeCloseTo(14, 6);
+    });
+
+    // Regression: a naive "always ramp short chords" version of this fix
+    // shrank the pipe/causal-link loop (below) down to near-overlap for a
+    // typical adjacent flow-stock distance, reading as two arrows stacked
+    // on each other instead of a loop — caught before shipping, via a real
+    // user screenshot of exactly this pattern.
+    test('opposeSide (the pipe/causal-link loop pair) is exempt from the ramp — stays fully bowed even on a short chord', () => {
+      const withRamp = getFloatingCurvedPath(0, 0, 180, 0, 0, undefined, true);
+      // Full magnitude for this bowRange/distance combo (min(100, max(40, 180*0.35))=63),
+      // matching what opposeSide:true produced before the ramp existed at all.
+      const withoutRampEquivalent = getFloatingCurvedPath(0, 0, 5000, 0, 0, { min: 63, max: 63 }, true);
+      expect(Math.abs(withRamp.labelY)).toBeCloseTo(Math.abs(withoutRampEquivalent.labelY), 1);
+    });
+
+    test('a pipe (opposeSide false) sharing a pair with an opposed causal link still separates visibly on a short adjacent flow/stock chord', () => {
+      const flow = { cx: 0, cy: 0, width: 84, height: 84, shape: 'circle' };
+      const stock = { cx: 180, cy: 0, width: 140, height: 60, shape: 'rect' };
+      const pipe = getFloatingEdgeParamsWithBow(flow, stock, 0, { min: 10, max: 28 }, false);
+      const causal = getFloatingEdgeParamsWithBow(flow, stock, 0, undefined, true);
+      // Comfortably distinct lines, not two arrows landing on top of each
+      // other — well above the ~9px an unguarded ramp produced here.
+      expect(Math.abs(pipe.targetY - causal.targetY)).toBeGreaterThan(20);
+    });
   });
 
   // Regression: two causal links between the SAME pair of nodes running in

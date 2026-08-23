@@ -72,20 +72,58 @@ describe('computeBundlePoint', () => {
 describe('computeBundlePoints', () => {
   test('bundled edges get the SAME shared point', () => {
     const edges = [
-      { id: 'e1', sourceSubModelId: 'smA', targetSubModelId: 'smB', sourceX: 0, sourceY: 0, targetX: 200, targetY: 0 },
-      { id: 'e2', sourceSubModelId: 'smA', targetSubModelId: 'smB', sourceX: 0, sourceY: 100, targetX: 200, targetY: 100 },
+      { id: 'e1', sourceSubModelId: 'smA', targetSubModelId: 'smB', sourceX: 0, sourceY: 0, targetX: 600, targetY: 0 },
+      { id: 'e2', sourceSubModelId: 'smA', targetSubModelId: 'smB', sourceX: 0, sourceY: 100, targetX: 600, targetY: 100 },
     ];
     const points = computeBundlePoints(edges);
     expect(points.get('e1')).toEqual(points.get('e2'));
   });
 
   test('an unbundled (lone) edge has no entry at all', () => {
-    const edges = [{ id: 'e1', sourceSubModelId: 'smA', targetSubModelId: 'smB', sourceX: 0, sourceY: 0, targetX: 200, targetY: 0 }];
+    const edges = [{ id: 'e1', sourceSubModelId: 'smA', targetSubModelId: 'smB', sourceX: 0, sourceY: 0, targetX: 600, targetY: 0 }];
     expect(computeBundlePoints(edges).has('e1')).toBe(false);
   });
 
   test('empty input produces an empty map, never throws', () => {
     expect(computeBundlePoints([]).size).toBe(0);
+  });
+
+  // MIN_BUNDLE_CHORD — an edge whose RENDERED endpoints already sit close
+  // (typically because a ghost made the reference local, ADR-015/028) is
+  // still classified cross-lane by its variables' sub-models, but has
+  // nothing to declutter: bundling it dragged two adjacent nodes into a
+  // loop toward a distant corridor (screenshot-confirmed user report).
+  test('an edge shorter than MIN_BUNDLE_CHORD is never bundled, even with a same-pair partner', () => {
+    const edges = [
+      { id: 'short', sourceSubModelId: 'smA', targetSubModelId: 'smB', sourceX: 0, sourceY: 0, targetX: 150, targetY: 0 },
+      { id: 'long1', sourceSubModelId: 'smA', targetSubModelId: 'smB', sourceX: 0, sourceY: 400, targetX: 600, targetY: 400 },
+      { id: 'long2', sourceSubModelId: 'smA', targetSubModelId: 'smB', sourceX: 0, sourceY: 500, targetX: 600, targetY: 500 },
+    ];
+    const points = computeBundlePoints(edges);
+    expect(points.has('short')).toBe(false);
+    expect(points.has('long1')).toBe(true);
+    expect(points.has('long2')).toBe(true);
+  });
+
+  test('an excluded short edge does not drag its pair\'s bundle centroid toward itself', () => {
+    const longOnly = computeBundlePoints([
+      { id: 'long1', sourceSubModelId: 'smA', targetSubModelId: 'smB', sourceX: 0, sourceY: 400, targetX: 600, targetY: 400 },
+      { id: 'long2', sourceSubModelId: 'smA', targetSubModelId: 'smB', sourceX: 0, sourceY: 500, targetX: 600, targetY: 500 },
+    ]);
+    const withShort = computeBundlePoints([
+      { id: 'short', sourceSubModelId: 'smA', targetSubModelId: 'smB', sourceX: 0, sourceY: 0, targetX: 150, targetY: 0 },
+      { id: 'long1', sourceSubModelId: 'smA', targetSubModelId: 'smB', sourceX: 0, sourceY: 400, targetX: 600, targetY: 400 },
+      { id: 'long2', sourceSubModelId: 'smA', targetSubModelId: 'smB', sourceX: 0, sourceY: 500, targetX: 600, targetY: 500 },
+    ]);
+    expect(withShort.get('long1')).toEqual(longOnly.get('long1'));
+  });
+
+  test('a pair left with only one member after the short-edge exclusion has no bundle at all', () => {
+    const edges = [
+      { id: 'short', sourceSubModelId: 'smA', targetSubModelId: 'smB', sourceX: 0, sourceY: 0, targetX: 150, targetY: 0 },
+      { id: 'long1', sourceSubModelId: 'smA', targetSubModelId: 'smB', sourceX: 0, sourceY: 400, targetX: 600, targetY: 400 },
+    ];
+    expect(computeBundlePoints(edges).size).toBe(0);
   });
 });
 

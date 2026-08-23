@@ -1182,18 +1182,6 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     return ranges;
   }, [simulationResult]);
 
-  // Focus mode: compute the set of node ids directly connected to the
-  // focused node (via flow pipes or causal links), including the node itself.
-  const focusNeighbors = useMemo(() => {
-    if (!focusNodeId) return null;
-    const ids = new Set([focusNodeId]);
-    for (const e of edges) {
-      if (e.source === focusNodeId) ids.add(e.target);
-      if (e.target === focusNodeId) ids.add(e.source);
-    }
-    return ids;
-  }, [focusNodeId, edges]);
-
   // Satellite constants (Ticket 2, ADR-026) — Map<constantId, consumerId>
   // for every constant currently referenced by exactly one equation.
   // Recomputed on every model change (equations live on model.stocks/
@@ -1288,6 +1276,34 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       // same treatment as a literal self-loop never rendering.
       .filter(e => e.source !== e.target);
   }, [edges, ghostInstancesByVariableId, model.graph?.ghosts, anySubModelCollapsed]);
+
+  // Focus mode: the set of node ids directly connected to the focused
+  // node (via flow pipes or causal links), including the node itself.
+  // Built from ghostAwareEdges — what's actually DRAWN — not the raw model
+  // edges: a causal link rerouted to a nearby ghost instance (ADR-015)
+  // must light up THAT ghost, not the far-away primary the raw edge
+  // nominally points at. Computing this from raw edges highlighted an
+  // unconnected original while the actually-connected ghost stayed dimmed
+  // (and the rendered edge between them, filtered against this same set,
+  // vanished entirely) — a real user report. Seeded with EVERY rendered
+  // instance of the focused variable (primary + ghosts), so focusing a
+  // variable whose consumers attach to its ghost instances still shows
+  // those connections rather than a lone undimmed node.
+  const focusNeighbors = useMemo(() => {
+    if (!focusNodeId) return null;
+    const seeds = new Set([focusNodeId]);
+    const variableId = resolveVariableId(focusNodeId, model);
+    for (const inst of ghostInstancesByVariableId.get(variableId) || []) seeds.add(inst.nodeId);
+    // Two passes conceptually: seeds are fixed up front, neighbors go into
+    // a separate set — adding while scanning would make the result depend
+    // on edge order (transitively pulling in neighbors-of-neighbors).
+    const ids = new Set(seeds);
+    for (const e of ghostAwareEdges) {
+      if (seeds.has(e.source)) ids.add(e.target);
+      if (seeds.has(e.target)) ids.add(e.source);
+    }
+    return ids;
+  }, [focusNodeId, ghostAwareEdges, ghostInstancesByVariableId, model]);
 
   // Cross-lane edge bundling (Ticket 5, ADR-029) — Map<nodeId, {x,y}> of
   // every currently-rendered node's live center, built off fittedNodes so a
@@ -1402,23 +1418,41 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     return null;
   }
 
-  // Jump-to-variable from outside this component -- currently only
-  // ExecutePanel's error-banner "Go to <kind> ..." link (see
-  // ModelDetail.jsx's handleFocusVariable), which passes a real variable id
-  // (never a ghost). Selects it (opens the Inspector) and reuses the
-  // existing node-context-menu "Focus" mode (focusNodeId, above) to dim
-  // everything except it and its direct neighbors, so the impacted item is
-  // easy to spot on a busy canvas. Same one-shot "prop + immediate clear"
-  // shape as FormsEditor's focusTableFunctionId.
+  // Jump-to-variable from outside this component -- ExecutePanel's
+  // error-banner "Go to <kind> ..." link, ValidationPanel's onGoTo, and
+  // TableTab's per-row "Show on canvas" button (all via ModelDetail.jsx's
+  // handleFocusVariable), each passing a real variable id (never a ghost).
+  // Selects it (opens the Inspector) and reuses the existing
+  // node-context-menu "Focus" mode (focusNodeId, above) to dim everything
+  // except it and its direct neighbors, so the impacted item is easy to
+  // spot on a busy canvas. Same one-shot "prop + immediate clear" shape as
+  // FormsEditor's focusTableFunctionId.
+  //
+  // Centering is deferred through pendingFocusCenterRef rather than called
+  // here directly: every caller reaches this effect by SWITCHING to the
+  // Draw tab, which mounts this component fresh -- rfInstance (set by
+  // React Flow's onInit) doesn't exist yet on the mount-time run of this
+  // effect. Same pending-ref + [nodes, rfInstance] companion-effect shape
+  // as pendingStructureFitRef above; the fitView call itself matches
+  // VariableExplorer's own "Focus on canvas" button.
+  const pendingFocusCenterRef = useRef(null);
   useEffect(() => {
     if (!focusVariableId) return;
     const kind = getNodeType(focusVariableId);
     if (kind) {
       select(focusVariableId, kind);
       setFocusNodeId(focusVariableId);
+      pendingFocusCenterRef.current = focusVariableId;
     }
     onClearFocusVariable?.();
   }, [focusVariableId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const id = pendingFocusCenterRef.current;
+    if (!id || !rfInstance) return;
+    if (!nodes.some(n => n.id === id)) return; // not built into the graph yet this frame
+    pendingFocusCenterRef.current = null;
+    rfInstance.fitView({ padding: 0.25, nodes: [{ id }], duration: 300 });
+  }, [nodes, rfInstance]);
 
   const onNodeClick    = useCallback((_, node) => {
     // While "Add causal link…" is armed, a node click completes (or, on the
