@@ -257,6 +257,44 @@ source end (a plain line start, no marker) is left untouched, since
 pulling it back too would leave a gap with no marker shape to visually
 bridge it.
 
+### Post-merge addition — de-emphasizing the fixed connection-point dots
+
+General feedback, not tied to one screenshot: "arrowheads aren't clear."
+Cross-checked against how established SD tools (Stella/iThink, Insight
+Maker, Vensim) handle causal-link connectors — all three share the same
+convention this codebase's floating-edge routing already matches (a thin
+curved line, a single arrowhead at the target end only, the polarity
+symbol at the connector's own midpoint) with one exception: none of them
+render any PERMANENT connection marker on a shape's boundary at rest.
+
+This codebase does: every node renders fixed `<Handle>` dots at its four
+cardinal points (left/top/right/bottom), purely so a new connection can
+be dragged FROM a node (`onConnect`). Since actual edge attachment is
+computed independently and can land anywhere around the boundary (this
+whole ADR), a real arrowhead can end up sitting directly on top of one of
+these decorative dots — plausibly a real contributor to "not clear",
+alongside the geometry bugs above.
+
+Fixed in `reactFlowHandleChrome.css` (renamed from `reactFlowMobile.css`,
+which now undersold its scope): the dots fade to 35% opacity at rest,
+returning to full opacity on hover of the node (or the dot itself) or
+when the node is selected — still fully functional to drag from, just no
+longer competing with a real arrowhead when nothing's being dragged.
+Scoped to `pointer: fine` only — a touchscreen has no reliable
+hover-before-touch state to reveal them again, so touch devices (already
+enlarged by this file's existing mobile rule) keep their dots always
+visible rather than losing a discoverable way to start a connection.
+
+### Post-merge addition — a visible indicator for pinned nodes
+
+Related discoverability gap, same conversation: pinning (ADR-026) had no
+per-node visual at all — the only way to tell a node was pinned was to
+right-click and read the context menu's label, and since dragging any
+node auto-pins it, a node could silently end up pinned with nothing on
+the canvas hinting at it. See ADR-026's own "Post-merge addition" section
+for the fix (`nodes/PinnedBadge.jsx`) — documented there rather than
+duplicated here since it's pinning's own ADR, not this one's.
+
 ### Defect 4 — capping bundle pull by distance, not by a fixed strength
 
 `edgeBundling.js` (ADR-029) pulled every bundled edge's curve toward the

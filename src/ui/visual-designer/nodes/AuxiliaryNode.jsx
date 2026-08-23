@@ -1,6 +1,7 @@
 import { Handle, Position } from '@xyflow/react';
 import EditableLabel from './EditableLabel.jsx';
 import ReferenceModeBadge from './ReferenceModeBadge.jsx';
+import PinnedBadge from './PinnedBadge.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
 import { IconGhost } from '../../shared/Icon.jsx';
@@ -29,6 +30,7 @@ export default function AuxiliaryNode({ data, selected }) {
       title={data.description || (data.equation && data.equation !== '0' ? `= ${data.equation}` : undefined)}
     >
       <ReferenceModeBadge referenceMode={data.referenceMode} evidenceById={data.evidenceById} onSelect={data.onSelectReferenceMode} />
+      <PinnedBadge isPinned={data.isPinned} />
       {data.isGhost && (
         <div
           title="Ghost variable — shares its equation and value with the primary instance"

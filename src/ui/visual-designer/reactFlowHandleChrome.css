@@ -41,6 +41,34 @@
   }
 }
 
+/* ADR-030 — these fixed left/top/right/bottom dots exist purely so a new
+   connection can be dragged FROM a node (VisualDesigner.jsx's onConnect);
+   they don't represent where any actual edge attaches. Edge attachment is
+   computed independently, floating anywhere around a node's boundary (see
+   edgeGeometry.js), so a real edge's arrowhead can land right on top of
+   one of these decorative dots — confirmed report ("arrowheads not
+   clear"), and neither established SD tools (Stella/iThink, Insight
+   Maker, Vensim) render anything like this at rest; their connectors just
+   terminate cleanly at the shape boundary. Faded to near-invisible until
+   the node itself (or its own dot) is hovered or the node is selected —
+   still fully functional to drag from, just not competing with a real
+   arrowhead when nothing's being dragged. `pointer: fine` only — a
+   touchscreen has no reliable hover-before-touch state to reveal them
+   again, so touch devices (already enlarged just above) keep their dots
+   always visible instead of hiding a way to start a connection. */
+@media (pointer: fine) {
+  .react-flow__handle {
+    opacity: 0.35;
+    transition: opacity 0.15s ease;
+  }
+
+  .react-flow__node:hover .react-flow__handle,
+  .react-flow__node.selected .react-flow__handle,
+  .react-flow__handle:hover {
+    opacity: 1;
+  }
+}
+
 /* Attention-pulse (R5) on a node placed by tapping/clicking a palette or
    Variables-panel row rather than dragging it to a spot — that path (see
    VisualDesigner.jsx's addNode) already auto-selects the new node, but a

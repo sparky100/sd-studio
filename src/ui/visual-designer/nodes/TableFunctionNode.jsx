@@ -1,5 +1,6 @@
 import { Handle, Position } from '@xyflow/react';
 import EditableLabel from './EditableLabel.jsx';
+import PinnedBadge from './PinnedBadge.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
 import { IconGhost, IconTrendingUp } from '../../shared/Icon.jsx';
@@ -26,6 +27,7 @@ export default function TableFunctionNode({ data, selected }) {
         transition: 'border-color 0.15s, box-shadow 0.15s',
       }}
     >
+      <PinnedBadge isPinned={data.isPinned} />
       {data.isGhost && (
         <div
           title="Ghost variable — shares its table data with the primary instance"

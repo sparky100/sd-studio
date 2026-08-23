@@ -184,3 +184,27 @@ every run.
   Auto-layout button instead of a real drag. The implicit-pin-on-drag
   write is therefore verified by code review + `pinning.test.js`'s
   coverage of `pinIds`, not by an end-to-end drag test.
+
+### Post-merge addition — a per-node visual for pinned state
+
+Pinning shipped with no per-node visual at all — the module comment said
+so directly ("no per-node UI reads this map... no separate pinned
+visual to keep in sync"). The only way to discover a node was pinned was
+to right-click it and read whether the context menu said "Pin" or
+"Unpin". A real user report confirmed this was a genuine gap, not a
+theoretical one: "what does unpin do, there doesn't seem to be a Pin" —
+because dragging any node auto-pins it (`onNodeDragStop`, "dragging IS
+the pin signal"), a node can silently end up pinned from an ordinary
+drag, with nothing on the canvas hinting that Re-layout will now skip it.
+
+Fixed with `nodes/PinnedBadge.jsx`, a display-only corner badge (bottom-
+left — the one corner `ReferenceModeBadge`/the ghost badge/`HiddenDepsBadge`
+never use) shown on every pinnable node kind (stock, flow, auxiliary,
+constant, table function) when `isPinned(model, node.id)`. Wired into
+`VisualDesigner.jsx`'s shared node-`data` builder, keyed by the node's own
+id (not `resolveVariableId`'d) — a ghost pins independently of its
+primary, matching `onNodeDragStop`'s own key. Explicitly excluded for a
+docked satellite chip (`!n.data?.docked`), mirroring the context menu's
+own guard, since a docked chip has no independent position to pin in the
+first place. No click action — Unpin stays a context-menu action rather
+than gaining a second, redundant control surface.

@@ -1,6 +1,6 @@
 import { useState, useCallback, useMemo, useEffect, useRef, forwardRef } from 'react';
 import { ReactFlow, Background, Controls, MiniMap, MarkerType, Handle, Position, BaseEdge, getBezierPath, useNodesState, useEdgesState } from '@xyflow/react';
-import './reactFlowMobile.css';
+import './reactFlowHandleChrome.css';
 import StockNode from './nodes/StockNode.jsx';
 import FlowNode from './nodes/FlowNode.jsx';
 import AuxiliaryNode from './nodes/AuxiliaryNode.jsx';
@@ -796,7 +796,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // this drives an existing on-node input into edit mode directly.
   const [renameTriggerId, setRenameTriggerId] = useState(null);
   // One-shot "you placed this at an auto-computed spot, not a chosen one"
-  // cue (R5) — see addNode below and reactFlowMobile.css's sd-place-pulse.
+  // cue (R5) — see addNode below and reactFlowHandleChrome.css's sd-place-pulse.
   const [pulseNodeId, setPulseNodeId] = useState(null);
   const [guidedOpen, setGuidedOpen] = useState(false); // single "+ Add" guided-creation modal (NodePalette)
   const [pendingDelete, setPendingDelete] = useState(null); // { ids, items, summary } | null — see onNodesDelete/onBeforeDelete
@@ -1736,7 +1736,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // or click, not a drag-drop with a deliberately chosen spot — pulse it
     // to invite a reposition instead of silently leaving it wherever
     // autoPosition happened to land it. Cleared after the animation's own
-    // duration (see sd-place-pulse in reactFlowMobile.css) — one-shot, not
+    // duration (see sd-place-pulse in reactFlowHandleChrome.css) — one-shot, not
     // a persistent style.
     if (!posOverride) {
       setPulseNodeId(id);
@@ -2422,6 +2422,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               evidenceById: Object.fromEntries((model.evidence || []).map(e => [e.id, e])),
               hiddenDeps: hiddenDepsByNodeId.get(n.id) || null,
               onFocusHiddenDeps: () => setFocusNodeId(n.id),
+              // Keyed by this node's own id (not realId) -- a ghost pins
+              // independently of its primary (see onNodeDragStop). A docked
+              // satellite chip is never pinnable (the context menu omits
+              // Pin/Unpin for it too — applySatelliteDocking overrides its
+              // position every render regardless), so it never shows this
+              // badge even if a stale pinnedIds entry somehow lingered.
+              isPinned: !n.data?.docked && isPinned(model, n.id),
             },
         style: {
           // Sub-model containers carry their computed {width,height} in
