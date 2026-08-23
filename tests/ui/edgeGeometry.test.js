@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'vitest';
-import { getRectBorderPoint, getCircleBorderPoint, getNodeBorderPoint, getFloatingEdgeParams, getFloatingEdgeParamsWithBow, getFloatingCurvedPath } from '../../src/ui/visual-designer/edgeGeometry.js';
+import { getRectBorderPoint, getCircleBorderPoint, getNodeBorderPoint, getFloatingEdgeParams, getFloatingEdgeParamsWithBow, getFloatingCurvedPath, expandNodeBoxForChips } from '../../src/ui/visual-designer/edgeGeometry.js';
+import { chipRowExtent } from '../../src/ui/visual-designer/satellites.js';
 
 describe('getRectBorderPoint', () => {
   const rect = { cx: 100, cy: 100, halfWidth: 50, halfHeight: 30 };
@@ -313,5 +314,52 @@ describe('getFloatingCurvedPath', () => {
       const explicitFalse = getFloatingCurvedPath(0, 0, 200, 100, 0, undefined, false);
       expect(omitted).toEqual(explicitFalse);
     });
+  });
+});
+
+// ADR-030 — an edge attaching to a node one or more satellite constants
+// dock under should clear the chip row, not land its arrowhead on top of
+// it (CausalLinkEdge.jsx/PipeFlowEdge.jsx's toFloatingNode/toNode both
+// call this before computing attachment points).
+describe('expandNodeBoxForChips', () => {
+  const auxNode = { cx: 100, cy: 100, width: 84, height: 84, shape: 'circle' };
+
+  test('zero chips: returns the exact same object (no-op, no new allocation)', () => {
+    expect(expandNodeBoxForChips(auxNode, 0)).toBe(auxNode);
+  });
+
+  test('one chip: width/height grow by the chip row extent, center X unchanged (symmetric)', () => {
+    const expanded = expandNodeBoxForChips(auxNode, 1);
+    const chipRow = chipRowExtent(1);
+    expect(expanded.width).toBe(Math.max(auxNode.width, chipRow.width));
+    expect(expanded.height).toBe(auxNode.height + chipRow.height);
+    expect(expanded.cx).toBe(auxNode.cx);
+  });
+
+  test('the box grows only DOWNWARD — the original top edge is preserved, not the center', () => {
+    const expanded = expandNodeBoxForChips(auxNode, 1);
+    const originalTop = auxNode.cy - auxNode.height / 2;
+    const expandedTop = expanded.cy - expanded.height / 2;
+    expect(expandedTop).toBeCloseTo(originalTop, 6);
+    // ...so the bottom edge (where a border point attaching from below
+    // lands) is strictly further out than before — this is the actual
+    // fix: an edge's attachment no longer stops at the bare node boundary.
+    const originalBottom = auxNode.cy + auxNode.height / 2;
+    const expandedBottom = expanded.cy + expanded.height / 2;
+    expect(expandedBottom).toBeGreaterThan(originalBottom);
+  });
+
+  test('a border point attaching from straight below now clears the chip row, not just the bare node', () => {
+    const expanded = expandNodeBoxForChips(auxNode, 1);
+    const point = getNodeBorderPoint(expanded, { x: auxNode.cx, y: auxNode.cy + 1000 });
+    const chipRow = chipRowExtent(1);
+    expect(point.y).toBeGreaterThanOrEqual(auxNode.cy + auxNode.height / 2 + chipRow.height - 1e-6);
+  });
+
+  test('two chips widen the box wider than one when the chip row exceeds the node\'s own width', () => {
+    const narrowNode = { cx: 0, cy: 0, width: 76, height: 76, shape: 'circle' }; // tableFunction-sized
+    const one = expandNodeBoxForChips(narrowNode, 1);
+    const two = expandNodeBoxForChips(narrowNode, 2);
+    expect(two.width).toBeGreaterThan(one.width);
   });
 });

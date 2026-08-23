@@ -1,7 +1,7 @@
 import { EdgeLabelRenderer, useInternalNode } from '@xyflow/react';
 import { NODE_SHAPES, DEFAULT_SHAPE } from '../nodeShapes.js';
-import { getFloatingEdgeParamsWithBow, getFloatingCurvedPath, getNodeBorderPoint } from '../edgeGeometry.js';
-import { getBundledPath } from '../edgeBundling.js';
+import { getFloatingEdgeParamsWithBow, getFloatingCurvedPath, expandNodeBoxForChips } from '../edgeGeometry.js';
+import { getBundledEdgeParams } from '../edgeBundling.js';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 
@@ -14,11 +14,17 @@ function toFloatingNode(internalNode) {
   const def = NODE_SHAPES[internalNode.type] || DEFAULT_SHAPE;
   const width = internalNode.measured?.width ?? (def.shape === 'circle' ? def.diameter : def.width);
   const height = internalNode.measured?.height ?? (def.shape === 'circle' ? def.diameter : def.height);
-  return {
+  const node = {
     cx: internalNode.internals.positionAbsolute.x + width / 2,
     cy: internalNode.internals.positionAbsolute.y + height / 2,
     width, height, shape: def.shape,
   };
+  // ADR-030: a node one or more satellite constants dock under
+  // (satellites.js's applySatelliteDocking stamps dockedChipCount) gets
+  // its effective attachment box widened/heightened to clear the chip
+  // row — otherwise an edge attaching from below (or at a shallow angle)
+  // lands its arrowhead on top of the chips instead of the node.
+  return expandNodeBoxForChips(node, internalNode.data?.dockedChipCount || 0);
 }
 
 export default function CausalLinkEdge({ id, source, target, data, style = {}, markerEnd }) {
@@ -43,22 +49,25 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
   // connection-point dot even after the mid-curve bow correctly separated.
   const parallelIndex = data?.parallelIndex || 0;
   const opposePipe = !!data?.opposePipe;
-  // Cross-lane edge bundling (Ticket 5, ADR-029) — VisualDesigner.jsx
-  // computes a shared waypoint for every cross-lane link that shares its
-  // (sourceLane, targetLane) pair with at least one other link, so several
-  // otherwise-independent long curves visually converge into one corridor
-  // and split apart only near each individual endpoint. Both ends attach
-  // AIMED AT that same shared point (not the opposing node's raw center,
-  // the ordinary case's getFloatingEdgeParamsWithBow below) — keeping the
-  // entry/exit angle consistent with the rest of the bundle instead of
-  // kinking right at the node boundary.
+  // Cross-lane edge bundling (Ticket 5, ADR-029; distance-capped pull,
+  // ADR-030) — VisualDesigner.jsx computes a shared waypoint for every
+  // cross-lane link that shares its (sourceLane, targetLane) pair with at
+  // least one other link, so several otherwise-independent long curves
+  // visually converge into one corridor and split apart only near each
+  // individual endpoint. Both ends attach AIMED AT that same corridor (not
+  // the opposing node's raw center, the ordinary case's
+  // getFloatingEdgeParamsWithBow below) — keeping the entry/exit angle
+  // consistent with the rest of the bundle instead of kinking right at the
+  // node boundary. getBundledEdgeParams caps how far any single edge is
+  // actually pulled toward that shared point (MAX_BUNDLE_PULL,
+  // edgeBundling.js) so an edge whose own endpoints sit far from the rest
+  // of its bundle's centroid gets a gentle nudge, not a grotesque detour
+  // with its polarity badge stranded along the way.
   const bundlePoint = data?.bundlePoint || null;
   let sourceX, sourceY, targetX, targetY, edgePath, labelX, labelY;
   if (bundlePoint) {
-    const sourcePoint = getNodeBorderPoint(toFloatingNode(sourceNode), bundlePoint);
-    const targetPoint = getNodeBorderPoint(toFloatingNode(targetNode), bundlePoint);
-    sourceX = sourcePoint.x; sourceY = sourcePoint.y; targetX = targetPoint.x; targetY = targetPoint.y;
-    ({ path: edgePath, labelX, labelY } = getBundledPath(sourceX, sourceY, targetX, targetY, bundlePoint));
+    ({ sourceX, sourceY, targetX, targetY, path: edgePath, labelX, labelY } =
+      getBundledEdgeParams(toFloatingNode(sourceNode), toFloatingNode(targetNode), bundlePoint));
   } else {
     ({ sourceX, sourceY, targetX, targetY } =
       getFloatingEdgeParamsWithBow(toFloatingNode(sourceNode), toFloatingNode(targetNode), parallelIndex, undefined, opposePipe));

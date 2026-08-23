@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { classifySatelliteConstants, applySatelliteDocking, dockedPosition, isDockedSatelliteEdge, SATELLITE_CHIP_WIDTH, SATELLITE_CHIP_HEIGHT } from '../../src/ui/visual-designer/satellites.js';
+import { classifySatelliteConstants, applySatelliteDocking, dockedPosition, isDockedSatelliteEdge, chipRowExtent, SATELLITE_CHIP_WIDTH, SATELLITE_CHIP_HEIGHT } from '../../src/ui/visual-designer/satellites.js';
 
 function baseModel(overrides = {}) {
   return {
@@ -95,6 +95,22 @@ describe('dockedPosition', () => {
   });
 });
 
+describe('chipRowExtent', () => {
+  test('zero chips has zero footprint', () => {
+    expect(chipRowExtent(0)).toEqual({ width: 0, height: 0 });
+  });
+
+  test('one chip: width is exactly the chip width, height is DOCK_GAP + chip height', () => {
+    expect(chipRowExtent(1)).toEqual({ width: SATELLITE_CHIP_WIDTH, height: 6 + SATELLITE_CHIP_HEIGHT });
+  });
+
+  test('two chips: width includes the horizontal gap between them; height unchanged', () => {
+    const two = chipRowExtent(2);
+    expect(two.width).toBe(2 * SATELLITE_CHIP_WIDTH + 4);
+    expect(two.height).toBe(chipRowExtent(1).height);
+  });
+});
+
 describe('applySatelliteDocking', () => {
   function nodes() {
     return [
@@ -117,9 +133,29 @@ describe('applySatelliteDocking', () => {
     expect(c1.draggable).toBe(false);
     expect(c1.data.docked).toBe(true);
     expect(c1.data.dockedConsumerId).toBe('f1');
-    // The consumer itself and an unrelated constant are untouched (same reference).
-    expect(result.find(n => n.id === 'f1')).toBe(ns[0]);
+    // The consumer is now stamped with dockedChipCount (ADR-030 — so edge
+    // attachment can widen its effective box to clear the chip row), so it
+    // gets a new object; an unrelated constant that docks nothing is
+    // untouched (same reference).
+    const f1 = result.find(n => n.id === 'f1');
+    expect(f1.data.dockedChipCount).toBe(1);
+    expect(f1.position).toEqual(ns[0].position);
     expect(result.find(n => n.id === 'c2')).toBe(ns[2]);
+  });
+
+  test('a consumer with no docked satellites is untouched (same reference)', () => {
+    const ns = nodes();
+    // c1 docks to nothing here — f1 has no satellites.
+    const result = applySatelliteDocking(ns, new Map([['c1', 'c2']]));
+    expect(result.find(n => n.id === 'f1')).toBe(ns[0]);
+  });
+
+  test('re-running with an unchanged docked set is identity-stable for the consumer (no new object churn)', () => {
+    const ns = nodes();
+    const satMap = new Map([['c1', 'f1']]);
+    const once = applySatelliteDocking(ns, satMap);
+    const twice = applySatelliteDocking(once, satMap);
+    expect(twice.find(n => n.id === 'f1')).toBe(once.find(n => n.id === 'f1'));
   });
 
   test('two satellites of the same consumer fan out without overlapping', () => {

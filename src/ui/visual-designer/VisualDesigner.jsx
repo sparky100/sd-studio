@@ -31,12 +31,12 @@ import { renameVariableEverywhere, planVariableDelete } from '../../engine/varia
 import SubModelNode from './nodes/SubModelNode.jsx';
 import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable, buildInstancesByVariableId, buildCollapsedContainerMap, resolveNearestInstancePair } from './ghosts.js';
 import { VARIABLE_LIST_KEY, createVariable } from '../shared/variableFactory.js';
-import { NODE_SHAPES, DEFAULT_SHAPE } from './nodeShapes.js';
+import { NODE_SHAPES, DEFAULT_SHAPE, SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT } from './nodeShapes.js';
 import { computeLayoutMetrics, buildLayoutMetricsInput } from './layoutMetrics.js';
 import { classifySatelliteConstants, applySatelliteDocking, isDockedSatelliteEdge } from './satellites.js';
 import { isPinned, pinIds, unpinIds } from './pinning.js';
-import { computeSDAwareLayout, edgeCrossesLane } from './laneLayout.js';
-import { applyAutoGhostPolicy } from './autoGhosting.js';
+import { edgeCrossesLane } from './laneLayout.js';
+import { runSDAwareLayoutPipeline } from './layoutPipeline.js';
 import { computeBundlePoints } from './edgeBundling.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -81,10 +81,9 @@ const NODE_TYPES = {
 // functions were also excluded on ADR-007's "tightly coupled" rationale until
 // sub-model membership opened up to them). See ADR-024-sub-models.md.
 const SUBMODEL_MEMBER_KINDS = { stocks: 'stock', flows: 'flow', auxiliaries: 'auxiliary', constants: 'constant', tableFunctions: 'tableFunction' };
-// Visual padding/header allowance around a sub-model container's auto-fit
-// bounding box — see buildSubModelContainers below.
-const SUBMODEL_PADDING = 24;
-const SUBMODEL_HEADER_HEIGHT = 28;
+// SUBMODEL_PADDING/SUBMODEL_HEADER_HEIGHT now live in nodeShapes.js — see
+// buildSubModelContainers below, and laneLayout.js's chrome-aware lane
+// stacking (ADR-030), which needs the same numbers.
 const EDGE_TYPES = { causalLink: CausalLinkEdge, pipeFlow: PipeFlowEdge, dropGhost: DropGhostEdge };
 
 // Both Design and Flow/Replay (readOnly) start on a reduced default rather
@@ -2210,27 +2209,22 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // anchored at wherever it already sits (computeSDAwareLayout's own
   // anchoring logic) — every other lane's position is left completely
   // untouched, matching the ticket's "per-submodel re-layout" requirement.
+  //
+  // The actual computation (classify satellites -> lane layout -> merge ->
+  // auto-ghost) lives in runSDAwareLayoutPipeline (layoutPipeline.js,
+  // ADR-030) — this function is now only the React-state wrapper around
+  // it. Every import/open call site (prepareNewModelJson.js, AIDesigner.jsx,
+  // InterviewDesigner.jsx, ModelDetail.jsx) shares that SAME function, so
+  // "an imported/opened model looks like what this button produces" is
+  // true by construction, not by two implementations happening to agree.
   function handleSDAwareLayout({ ignorePins = false, clearPins = false, onlySubModelId } = {}) {
     const measuredSizeByNodeId = new Map(nodes.filter(n => n.measured).map(n => [n.id, n.measured]));
-    const positions = computeSDAwareLayout(model, {
+    const { positions, mergedNodes, autoGhostResult } = runSDAwareLayoutPipeline(model, {
       pinnedIds: ignorePins ? new Set() : new Set(model.graph?.pinnedIds || []),
       measuredSizeByNodeId,
-      satelliteByConstantId,
       existingPositions: model.graph?.nodes || {},
       onlySubModelId,
     });
-    const mergedNodes = { ...(model.graph?.nodes || {}), ...positions };
-    // Auto-ghost policy (Ticket 4, ADR-028) — every explicit Re-layout is
-    // also the moment newly-eligible variables (referenced from a
-    // different sub-model, or by 3+ equations — see autoGhosting.js) get
-    // their extra placement, using the SAME freshly-computed positions so
-    // a consumer laid out this very call already has somewhere sensible
-    // to centroid from. Deliberately NOT a background effect that fires on
-    // every model edit — see ADR-028's "why Re-layout, not continuous" for
-    // the undo-history and read-only-mode reasoning; this mirrors every
-    // other Ticket 2/3 transform (satellites/pins/lanes), all of which are
-    // explicit-action-triggered, not silently continuous.
-    const autoGhostResult = applyAutoGhostPolicy(model, mergedNodes);
     onChange({
       ...model,
       graph: {

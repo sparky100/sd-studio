@@ -1,0 +1,56 @@
+{
+  "name": "Table Function Clinic",
+  "description": "ADR-030's own fixture — the earlier three fixtures (small/mid/UK Power) all happen to contain zero table functions, which meant no fixture ever exercised laneLayout.js's own table-function omission (the regression this ADR fixes), and the layout/metrics pipeline could never demonstrate a divergence between assumed and rendered node size on that kind either. Purpose-built, not edited from an existing fixture (regenerating layout-baseline.md must never silently rewrite an earlier phase's historical row): 14 variables, 2 sub-models (Production, Demand) plus one deliberately ungrouped auxiliary, 2 table functions each wired into a real equation (not just a LOOKUP target with no other reference), one auxiliary with TWO single-consumer (satellite) constants docked under it, and two distinct cross-lane causal links sharing the same (Production, Demand) lane pair so edge bundling has something to group.",
+  "stocks": [
+    { "id": "s_inventory", "name": "inventory", "units": "units", "initialEquation": "50", "nonNegative": true, "description": "Finished-goods inventory on hand.", "subModelId": "sm_produce" },
+    { "id": "s_backlog", "name": "backlog", "units": "orders", "initialEquation": "10", "nonNegative": true, "description": "Unfilled customer orders.", "subModelId": "sm_demand" }
+  ],
+  "flows": [
+    { "id": "f_produce", "name": "produce", "units": "units/month", "equation": "capacity_util * base_rate", "sourceStockId": null, "destStockId": "s_inventory", "biflow": false, "subModelId": "sm_produce", "description": "Production rate, scaled by current capacity utilization." },
+    { "id": "f_orders", "name": "orders", "units": "orders/month", "equation": "price_effect * MIN(1, inventory / 100)", "sourceStockId": null, "destStockId": "s_backlog", "biflow": false, "subModelId": "sm_demand", "description": "Incoming orders — demand-driven, but capped by available inventory (the deliberate cross-lane reference to Production's own stock)." }
+  ],
+  "auxiliaries": [
+    {
+      "id": "a_capacity_util",
+      "name": "capacity_util",
+      "units": "dimensionless",
+      "equation": "LOOKUP(util_curve, inventory) * util_gain * util_gain2 * shared_factor",
+      "description": "Capacity utilization multiplier — a table-function curve over current inventory, tuned by two single-consumer gain constants (both dock as satellite chips under this node) and a shared calibration factor.",
+      "subModelId": "sm_produce"
+    },
+    {
+      "id": "a_price_effect",
+      "name": "price_effect",
+      "units": "dimensionless",
+      "equation": "LOOKUP(price_elasticity, backlog) * price_sens * shared_factor * capacity_util",
+      "description": "Demand multiplier from a price-elasticity table function over the order backlog, also referencing Production's own capacity_util directly — the second deliberate cross-lane link sharing Production<->Demand with orders' own inventory reference above.",
+      "subModelId": "sm_demand"
+    },
+    {
+      "id": "a_kpi_delta",
+      "name": "kpi_delta",
+      "units": "dimensionless",
+      "equation": "capacity_util - price_effect",
+      "description": "An organization-level KPI reading both lanes — deliberately left OUTSIDE either sub-model (no subModelId at all) to exercise the ungrouped/null lane bucket alongside the two real ones."
+    }
+  ],
+  "constants": [
+    { "id": "c_base_rate", "name": "base_rate", "units": "units/month", "value": 20, "min": 0, "max": 100, "description": "Baseline production rate at full utilization. Referenced only by produce — a single-consumer constant, docks as a satellite chip.", "subModelId": "sm_produce" },
+    { "id": "c_util_gain", "name": "util_gain", "units": "dimensionless", "value": 1.1, "min": 0.5, "max": 2, "description": "First of two single-consumer gain constants under capacity_util — together they exercise a 2-chip docked row on one node, not just one.", "subModelId": "sm_produce" },
+    { "id": "c_util_gain2", "name": "util_gain2", "units": "dimensionless", "value": 0.9, "min": 0.5, "max": 2, "description": "Second single-consumer gain constant under capacity_util (see util_gain).", "subModelId": "sm_produce" },
+    { "id": "c_price_sens", "name": "price_sens", "units": "dimensionless", "value": 1.2, "min": 0, "max": 5, "description": "Single-consumer sensitivity constant under price_effect — its own satellite chip in the Demand lane.", "subModelId": "sm_demand" },
+    { "id": "c_shared_factor", "name": "shared_factor", "units": "dimensionless", "value": 1.0, "min": 0, "max": 3, "description": "Referenced by BOTH capacity_util and price_effect — a two-consumer constant, deliberately included (same convention as mid-saas-support.json's support_staff) so this fixture also exercises the case that stays a full node." }
+  ],
+  "tableFunctions": [
+    { "id": "tf_util_curve", "name": "util_curve", "inputVariableId": "s_inventory", "outputUnits": "dimensionless", "xyData": [{ "x": 0, "y": 0.2 }, { "x": 25, "y": 0.5 }, { "x": 50, "y": 0.85 }, { "x": 100, "y": 1 }], "interpolation": "linear", "description": "Utilization ramps up with available inventory.", "subModelId": "sm_produce" },
+    { "id": "tf_price_elasticity", "name": "price_elasticity", "inputVariableId": "s_backlog", "outputUnits": "dimensionless", "xyData": [{ "x": 0, "y": 1 }, { "x": 20, "y": 0.7 }, { "x": 50, "y": 0.4 }, { "x": 100, "y": 0.1 }], "interpolation": "linear", "description": "Demand softens as the backlog (implied wait time) grows.", "subModelId": "sm_demand" }
+  ],
+  "causalLinks": [],
+  "subModels": [
+    { "id": "sm_produce", "name": "Production", "color": "#8B5CF6", "headlineVariableId": "s_inventory" },
+    { "id": "sm_demand", "name": "Demand", "color": "#EC4899", "headlineVariableId": "s_backlog" }
+  ],
+  "goals": [],
+  "graph": { "nodes": {} },
+  "experimentDefaults": { "stopTime": 24, "dt": 0.25, "integrationMethod": "rk4", "warmupPeriod": 0, "seed": null, "stochasticTerms": false, "outputVariables": ["s_inventory", "s_backlog"] }
+}

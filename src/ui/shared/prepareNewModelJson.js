@@ -1,6 +1,6 @@
 import { normalizeSubModels } from '../../engine/modelNormalize.js';
 import { backfillCausalLinks } from './equationCausalLinks.js';
-import { backfillGraphPositions } from '../visual-designer/autoLayout.js';
+import { ensureImportedModelLayout } from '../visual-designer/layoutPipeline.js';
 
 // The single preparation step every model created from existing content
 // goes through — a JSON file/paste import, an XMILE import, or a reference
@@ -20,10 +20,16 @@ import { backfillGraphPositions } from '../visual-designer/autoLayout.js';
 //    that's already on the subModels schema passes through untouched;
 //  - backfillCausalLinks only adds links implied by equations that aren't
 //    already recorded;
-//  - backfillGraphPositions only fills in a position for a variable that
-//    doesn't have one, leaving every position the import DID define (an
-//    XMILE <view>'s x/y, a template's own hand-tuned layout) exactly as it
-//    came in. A model with a complete layout comes back unchanged.
+//  - ensureImportedModelLayout (layoutPipeline.js, ADR-030) leaves a model
+//    that already has a real, meaningful layout untouched (an XMILE
+//    <view>'s x/y, a template's own hand-tuned layout) beyond backfilling
+//    the odd missing position — a model with a complete layout comes back
+//    unchanged. Anything else (no positions at all, or a degenerate map —
+//    every entry at the same point, e.g. raw LLM output pasted verbatim)
+//    gets the SAME SD-aware lane layout the manual "⇄ Auto" button
+//    produces, not the older flat-dagre fallback this used to call
+//    directly — see that module's own header comment for why "import
+//    layout == button layout" matters.
 //
 // Why the position step matters: without it, every variable with no
 // graph.nodes entry falls through to buildGraphFromModel's autoPosition()
@@ -35,5 +41,5 @@ import { backfillGraphPositions } from '../visual-designer/autoLayout.js';
 export function prepareNewModelJson(modelJson) {
   if (!modelJson) return undefined;
   const normalized = normalizeSubModels(modelJson);
-  return backfillGraphPositions({ ...normalized, causalLinks: backfillCausalLinks(normalized) });
+  return ensureImportedModelLayout({ ...normalized, causalLinks: backfillCausalLinks(normalized) });
 }

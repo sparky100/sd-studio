@@ -1,5 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import { groupBySubModel, findStockFlowComponents, computeLaneOrder, computeSDAwareLayout, edgeCrossesLane } from '../../src/ui/visual-designer/laneLayout.js';
+import { SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT } from '../../src/ui/visual-designer/nodeShapes.js';
+import { chipRowExtent } from '../../src/ui/visual-designer/satellites.js';
 
 describe('groupBySubModel', () => {
   test('buckets every variable by its subModelId, ungrouped ones under null', () => {
@@ -233,6 +235,122 @@ describe('computeSDAwareLayout — integration', () => {
     const positions = computeSDAwareLayout(model, { pinnedIds: new Set(allSupportIds) });
     for (const id of allSupportIds) expect(positions[id]).toBeUndefined();
     expect(positions.s_cust).toBeDefined(); // the other lane is unaffected
+  });
+});
+
+describe('spacing amendments (ADR-030)', () => {
+  function chainModel() {
+    return {
+      stocks: [{ id: 's1', subModelId: 'sm' }],
+      flows: [{ id: 'f1', sourceStockId: null, destStockId: 's1', subModelId: 'sm' }],
+      auxiliaries: [
+        { id: 'a1', equation: 's1', subModelId: 'sm' },
+        { id: 'a2', equation: 'a1', subModelId: 'sm' },
+      ],
+      constants: [], tableFunctions: [],
+      causalLinks: [{ id: 'cl1', fromId: 's1', toId: 'a1' }, { id: 'cl2', fromId: 'a1', toId: 'a2' }],
+      subModels: [{ id: 'sm', name: 'Lane' }],
+    };
+  }
+
+  test('vertical clearance between successive aux rank bands is at least 60px (default 84px circles)', () => {
+    const positions = computeSDAwareLayout(chainModel());
+    const auxHeight = 84; // NODE_SHAPES.auxiliary diameter
+    const spineTop = Math.min(positions.s1.y, positions.f1.y);
+    // a1 (rank 1, fed by the spine) sits above the spine; a2 (rank 2, fed
+    // by a1) sits above a1. Edge-to-edge clearance, not just center
+    // distance — the old flat AUX_RANK_STEP left only ~26px here.
+    expect(spineTop - (positions.a1.y + auxHeight)).toBeGreaterThanOrEqual(60);
+    expect(positions.a1.y - (positions.a2.y + auxHeight)).toBeGreaterThanOrEqual(60);
+  });
+
+  test('table functions are positioned, rank alongside auxiliaries, and mixed-width horizontal clearance holds', () => {
+    const model = {
+      stocks: [{ id: 's1', subModelId: 'sm' }],
+      flows: [{ id: 'f1', sourceStockId: null, destStockId: 's1', subModelId: 'sm' }],
+      auxiliaries: [{ id: 'a1', equation: 's1', subModelId: 'sm' }],
+      tableFunctions: [{ id: 'tf1', subModelId: 'sm' }],
+      constants: [],
+      causalLinks: [{ id: 'cl1', fromId: 's1', toId: 'a1' }, { id: 'cl2', fromId: 's1', toId: 'tf1' }],
+      subModels: [{ id: 'sm', name: 'Lane' }],
+    };
+    const positions = computeSDAwareLayout(model);
+    // Previously omitted from layoutOneLane entirely — this alone is the
+    // regression fix; everything below only matters once it's positioned.
+    expect(positions.tf1).toBeDefined();
+    expect(Number.isFinite(positions.tf1.x)).toBe(true);
+    expect(Number.isFinite(positions.tf1.y)).toBe(true);
+    // Both a1 and tf1 are fed only by the spine, so both land at rank 1 —
+    // same band, same y.
+    expect(positions.tf1.y).toBe(positions.a1.y);
+    // Edge-to-edge horizontal clearance for a 84px auxiliary next to a 76px
+    // table function — the pre-fix half-width formula was only correct
+    // when same-rank siblings shared one width.
+    const auxWidth = 84, tfWidth = 76;
+    const a1Left = positions.a1.x, a1Right = a1Left + auxWidth;
+    const tfLeft = positions.tf1.x, tfRight = tfLeft + tfWidth;
+    const gap = a1Left < tfLeft ? tfLeft - a1Right : a1Left - tfRight;
+    expect(gap).toBeGreaterThanOrEqual(60);
+  });
+
+  test('a docked satellite chip row on a spine member is reserved — it pushes the next stacked lane down', () => {
+    // hasConstant/dock control two INDEPENDENT things on purpose: whether
+    // c1 exists as a model.constants row at all (if it does and isn't
+    // excluded, it lays out as its own outer-rank free node and would
+    // confound this comparison with an extra rank, not just a chip row),
+    // and whether it's additionally excluded via satelliteByConstantId
+    // (docked as a chip instead). The isolated "without" case has no c1 at
+    // all; "withChip" has c1 present but docked, so its only effect on
+    // layout is the chip-row reservation on its consumer, f1.
+    function twoLaneModel(hasConstant) {
+      return {
+        stocks: [{ id: 's1', subModelId: 'top' }, { id: 's2', subModelId: 'bottom' }],
+        flows: [
+          { id: 'f1', sourceStockId: null, destStockId: 's1', subModelId: 'top' },
+          { id: 'f2', sourceStockId: null, destStockId: 's2', subModelId: 'bottom' },
+        ],
+        auxiliaries: [], constants: hasConstant ? [{ id: 'c1', subModelId: 'top' }] : [], tableFunctions: [],
+        causalLinks: [],
+        subModels: [{ id: 'top', name: 'Top' }, { id: 'bottom', name: 'Bottom' }],
+      };
+    }
+    // No cross-lane weight at all here (zero causal links/cross-lane pipes)
+    // — computeLaneOrder's cost is 0 for every permutation, so ties never
+    // beat the initial (input) order and 'top' stays stacked above
+    // 'bottom', deterministically.
+    const without = computeSDAwareLayout(twoLaneModel(false));
+    const withChip = computeSDAwareLayout(twoLaneModel(true), { satelliteByConstantId: new Map([['c1', 'f1']]) });
+    const dy = withChip.s2.y - without.s2.y;
+    // f1 (an 84px flow) is 'top' lane's bottom-bound-determining spine
+    // member; docking one chip under it grows the lane's bounds by exactly
+    // chipRowExtent(1).height, which is passed straight through to how far
+    // 'bottom' is pushed down (its own internal layout is unaffected).
+    expect(dy).toBeCloseTo(chipRowExtent(1).height, 5);
+  });
+
+  test('two real (sub-model-registered) lanes render with LANE_BORDER_GAP between their container borders', () => {
+    const model = {
+      stocks: [{ id: 's1', subModelId: 'top' }, { id: 's2', subModelId: 'bottom' }],
+      flows: [
+        { id: 'f1', sourceStockId: null, destStockId: 's1', subModelId: 'top' },
+        { id: 'f2', sourceStockId: null, destStockId: 's2', subModelId: 'bottom' },
+      ],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [],
+      subModels: [{ id: 'top', name: 'Top' }, { id: 'bottom', name: 'Bottom' }],
+    };
+    const positions = computeSDAwareLayout(model);
+    const topBottom = Math.max(positions.s1.y + 60, positions.f1.y + 84); // stock 60, flow 84
+    const bottomTop = Math.min(positions.s2.y, positions.f2.y);
+    const memberGap = bottomTop - topBottom;
+    // A container's own border sits SUBMODEL_PADDING outside its members'
+    // bounds on the trailing edge, plus SUBMODEL_HEADER_HEIGHT further out
+    // on the leading edge of whichever lane draws below — subtracting that
+    // chrome back out of the raw member-bounds gap is what the rendered
+    // border-to-border gap actually is (ADR-030); this is the number the
+    // canvas needs to visibly read as "well separated", not memberGap
+    // itself.
+    const renderedBorderGap = memberGap - SUBMODEL_PADDING * 2 - SUBMODEL_HEADER_HEIGHT;
+    expect(renderedBorderGap).toBeCloseTo(48, 5);
   });
 });
 
