@@ -37,6 +37,7 @@ import { classifySatelliteConstants, applySatelliteDocking, isDockedSatelliteEdg
 import { isPinned, pinIds, unpinIds } from './pinning.js';
 import { computeSDAwareLayout, edgeCrossesLane } from './laneLayout.js';
 import { applyAutoGhostPolicy } from './autoGhosting.js';
+import { computeBundlePoints } from './edgeBundling.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
@@ -131,6 +132,19 @@ function memberBox(kind, pos, measured) {
   const w = measured?.width  ?? (shape.shape === 'circle' ? shape.diameter : shape.width);
   const h = measured?.height ?? (shape.shape === 'circle' ? shape.diameter : shape.height);
   return { left: pos.x, top: pos.y, right: pos.x + w, bottom: pos.y + h };
+}
+
+// Center point of a live (fittedNodes-shaped) node — reuses memberBox above
+// rather than a third copy of the same NODE_SHAPES-fallback sizing calc
+// (ghosts.js's own nodeCenter and CausalLinkEdge.jsx's toFloatingNode each
+// already have their own, for the same reason: each lives in a layer — a
+// model-aware helper vs. a specific edge's live internal-node access — that
+// doesn't share an obvious common import point without a bigger refactor).
+// Used by edge bundling (Ticket 5, ADR-029) to find where a cross-lane
+// edge's two ends actually sit on screen right now.
+function liveNodeCenter(node) {
+  const box = memberBox(node.type, node.position, node.measured);
+  return { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
 }
 
 // The container node's own {position, style} for a members' bounding box —
@@ -1276,6 +1290,39 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       .filter(e => e.source !== e.target);
   }, [edges, ghostInstancesByVariableId, model.graph?.ghosts, anySubModelCollapsed]);
 
+  // Cross-lane edge bundling (Ticket 5, ADR-029) — Map<nodeId, {x,y}> of
+  // every currently-rendered node's live center, built off fittedNodes so a
+  // bundle's shared waypoint tracks an in-progress drag the same way every
+  // other live-canvas computation in this file already does.
+  const nodeCenterById = useMemo(() => {
+    const map = new Map();
+    for (const n of fittedNodes) map.set(n.id, liveNodeCenter(n));
+    return map;
+  }, [fittedNodes]);
+  // Map<edgeId, {x,y}> — only entries for a causal link that both (a)
+  // crosses a lane boundary (edgeCrossesLane, Ticket 3) and (b) shares that
+  // crossing's exact (sourceLane, targetLane) pair with at least one other
+  // link (computeBundlePoints' own 2+-member rule) get a shared bundle
+  // point here; every other edge is absent, read by edgesWithH below as
+  // "render this one the ordinary way." ghostAwareEdges' own source/target
+  // ids (already ghost/collapse-redirected) are what's actually rendered on
+  // screen, so bundling groups by THOSE endpoints' positions, not the raw
+  // model edge's.
+  const bundlePointByEdgeId = useMemo(() => {
+    const candidates = [];
+    for (const e of ghostAwareEdges) {
+      if (e.type !== 'causalLink') continue;
+      const sourceSubModelId = subModelIdByVariableId.get(resolveVariableId(e.source, model));
+      const targetSubModelId = subModelIdByVariableId.get(resolveVariableId(e.target, model));
+      if (!edgeCrossesLane(sourceSubModelId, targetSubModelId)) continue;
+      const sc = nodeCenterById.get(e.source);
+      const tc = nodeCenterById.get(e.target);
+      if (!sc || !tc) continue;
+      candidates.push({ id: e.id, sourceX: sc.x, sourceY: sc.y, targetX: tc.x, targetY: tc.y, sourceSubModelId, targetSubModelId });
+    }
+    return computeBundlePoints(candidates);
+  }, [ghostAwareEdges, nodeCenterById, subModelIdByVariableId, model]);
+
   // Hidden-dependency badge data: for each on-canvas node, the causal-link
   // sources whose kind is currently off-canvas (auxiliary/constant hidden by
   // visibleTypes, the default in both Design and Flow/Replay — see
@@ -2266,17 +2313,22 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       .map(e => {
         // Cross-lane causal links render visually distinct (Ticket 3,
         // ADR-027) — muted, so the eye separates a lane's own local
-        // structure from a long-range reference at a glance, the same
-        // declutter intent Ticket 4's ghosts will later replace most of
-        // these edges with entirely. Both ends need a REAL (non-null)
-        // subModelId and they must differ — same "never crosses" rule for
-        // an unlaned variable that layoutMetrics.js's crossesSubModel
-        // column already uses.
+        // structure from a long-range reference at a glance. Ticket 4's
+        // auto-ghosting (ADR-028) absorbs most SINGLE widely-referenced
+        // variables' worth of these into a nearby placement instead; a
+        // cross-lane edge that's still here after that either has too few
+        // consumers to trigger auto-ghosting, or (see ADR-028's "What this
+        // does NOT fix") is stock-sourced and can never be ghosted at all
+        // — bundling (Ticket 5, ADR-029, bundlePoint below) is what
+        // declutters THOSE. Both ends need a REAL (non-null) subModelId
+        // and they must differ — same "never crosses" rule
+        // layoutMetrics.js's crossesSubModel column already uses.
         const sourceSubModel = subModelIdByVariableId.get(resolveVariableId(e.source, model));
         const targetSubModel = subModelIdByVariableId.get(resolveVariableId(e.target, model));
         const crossesLane = edgeCrossesLane(sourceSubModel, targetSubModel);
+        const bundlePoint = bundlePointByEdgeId.get(e.id) || null;
         return e.type === 'causalLink'
-          ? { ...e, data: { ...e.data, onTogglePolarity: togglePolarity, onOpenEditor: readOnly ? null : openEdgeEditor, crossesLane } }
+          ? { ...e, data: { ...e.data, onTogglePolarity: togglePolarity, onOpenEditor: readOnly ? null : openEdgeEditor, crossesLane, bundlePoint } }
           : e;
       }),
     ...(dropPhantom ? [dropPhantom.edge] : []),

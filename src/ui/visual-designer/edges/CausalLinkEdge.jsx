@@ -1,6 +1,7 @@
 import { EdgeLabelRenderer, useInternalNode } from '@xyflow/react';
 import { NODE_SHAPES, DEFAULT_SHAPE } from '../nodeShapes.js';
-import { getFloatingEdgeParamsWithBow, getFloatingCurvedPath } from '../edgeGeometry.js';
+import { getFloatingEdgeParamsWithBow, getFloatingCurvedPath, getNodeBorderPoint } from '../edgeGeometry.js';
+import { getBundledPath } from '../edgeBundling.js';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 
@@ -42,9 +43,27 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
   // connection-point dot even after the mid-curve bow correctly separated.
   const parallelIndex = data?.parallelIndex || 0;
   const opposePipe = !!data?.opposePipe;
-  const { sourceX, sourceY, targetX, targetY } =
-    getFloatingEdgeParamsWithBow(toFloatingNode(sourceNode), toFloatingNode(targetNode), parallelIndex, undefined, opposePipe);
-  const { path: edgePath, labelX, labelY } = getFloatingCurvedPath(sourceX, sourceY, targetX, targetY, parallelIndex, undefined, opposePipe);
+  // Cross-lane edge bundling (Ticket 5, ADR-029) — VisualDesigner.jsx
+  // computes a shared waypoint for every cross-lane link that shares its
+  // (sourceLane, targetLane) pair with at least one other link, so several
+  // otherwise-independent long curves visually converge into one corridor
+  // and split apart only near each individual endpoint. Both ends attach
+  // AIMED AT that same shared point (not the opposing node's raw center,
+  // the ordinary case's getFloatingEdgeParamsWithBow below) — keeping the
+  // entry/exit angle consistent with the rest of the bundle instead of
+  // kinking right at the node boundary.
+  const bundlePoint = data?.bundlePoint || null;
+  let sourceX, sourceY, targetX, targetY, edgePath, labelX, labelY;
+  if (bundlePoint) {
+    const sourcePoint = getNodeBorderPoint(toFloatingNode(sourceNode), bundlePoint);
+    const targetPoint = getNodeBorderPoint(toFloatingNode(targetNode), bundlePoint);
+    sourceX = sourcePoint.x; sourceY = sourcePoint.y; targetX = targetPoint.x; targetY = targetPoint.y;
+    ({ path: edgePath, labelX, labelY } = getBundledPath(sourceX, sourceY, targetX, targetY, bundlePoint));
+  } else {
+    ({ sourceX, sourceY, targetX, targetY } =
+      getFloatingEdgeParamsWithBow(toFloatingNode(sourceNode), toFloatingNode(targetNode), parallelIndex, undefined, opposePipe));
+    ({ path: edgePath, labelX, labelY } = getFloatingCurvedPath(sourceX, sourceY, targetX, targetY, parallelIndex, undefined, opposePipe));
+  }
   const polarity = data?.polarity || '+';
   const unbacked = !!data?.unbacked;
 
