@@ -2,10 +2,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import { getModels, getPublicModels, getSharedModels, getCollaboratedModelIds, createModel, deleteModel, duplicateModel, updateModelField } from '../../db/models.js';
 import { referenceModels } from '../../data/referenceModels.js';
 import { validateModel } from '../../engine/validator.js';
-import { normalizeSubModels } from '../../engine/modelNormalize.js';
 import { xmileToModelJson } from '../../engine/xmile.js';
 import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
-import { backfillGraphPositions } from '../visual-designer/autoLayout.js';
+import { prepareNewModelJson } from '../shared/prepareNewModelJson.js';
 import { buildPromptPackText } from '../../llm/prompts.js';
 import t from '../shared/tokens.js';
 import TopBarActions from '../shared/TopBarActions.jsx';
@@ -268,17 +267,19 @@ export default function ModelLibrary({ userId, userEmail, userName, isAdmin, onO
 
   async function createFromJson(modelJson, mode, name, description) {
     setCreating(true);
-    // normalizeSubModels here (not just relying on ModelDetail.jsx's
+    // prepareNewModelJson here (not just relying on ModelDetail.jsx's
     // load-time normalization) so a freshly imported model — JSON paste/
-    // upload, an XMILE import (see the '.xmile' import handler above,
+    // upload, an XMILE import (see the '.xmile' import handler below,
     // which also routes through here), or a reference template — is
-    // migrated at the point of creation rather than only the next time
-    // someone happens to open it. ModelDetail.jsx's own normalization
-    // stays in place as a second, redundant safety net (normalizeSubModels
-    // is idempotent — see modelNormalize.js), not replaced by this.
-    const modelJsonToCreate = modelJson
-      ? { ...normalizeSubModels(modelJson), causalLinks: backfillCausalLinks(modelJson) }
-      : undefined;
+    // migrated, causal-link-backfilled and auto-laid-out at the point of
+    // creation rather than only the next time someone happens to open it.
+    // Every create-from-content path in this file funnels through here, so
+    // this is the one place that has to be right. ModelDetail.jsx's own
+    // normalization stays in place as a second, redundant safety net
+    // (each step is idempotent — see prepareNewModelJson.js), not replaced
+    // by this. A blank new model (no JSON at all) has no variables to lay
+    // out, so it passes straight through as undefined.
+    const modelJsonToCreate = prepareNewModelJson(modelJson);
     const { data } = await createModel(userId, name.trim(), (description || '').trim(), modelJsonToCreate);
     setCreating(false);
     setShowCreate(false);
@@ -356,11 +357,12 @@ export default function ModelLibrary({ userId, userEmail, userName, isAdmin, onO
     try {
       const text = await file.text();
       const { model: modelJson, warnings } = xmileToModelJson(text);
-      // backfillGraphPositions: xmileToModelJson already carries over any
-      // <view> x/y coordinates the file provided (see xmile.js) -- this
-      // only fills in positions for whatever's still missing, same as
-      // AIDesigner.jsx/InterviewDesigner.jsx.
-      const withLinks = backfillGraphPositions({ ...modelJson, causalLinks: backfillCausalLinks(modelJson) });
+      // No causal-link/position backfill here: createFromJson below runs
+      // prepareNewModelJson over whatever it's given, which does both —
+      // filling in a layout for anything without one while leaving the
+      // <view> x/y coordinates xmileToModelJson already carried over (see
+      // xmile.js) untouched.
+      //
       // The actual warning text matters here, not just a count — a dialect-
       // translation warning (see xmileDialect.js) tells the user exactly
       // what to go check (an assumed PULSE height, an equation that
@@ -371,7 +373,7 @@ export default function ModelLibrary({ userId, userEmail, userName, isAdmin, onO
         const more = warnings.length > 5 ? `\n…and ${warnings.length - 5} more.` : '';
         setImportError(`Imported with ${warnings.length} warning(s):\n${shown}${more}`);
       }
-      await createFromJson(withLinks, 'visual', newName || withLinks.name || file.name.replace(/\.(xml|xmile|stmx)$/i, ''), newDesc || withLinks.description || '');
+      await createFromJson(modelJson, 'visual', newName || modelJson.name || file.name.replace(/\.(xml|xmile|stmx)$/i, ''), newDesc || modelJson.description || '');
     } catch (err) {
       setImportError(err.message || 'Failed to import XMILE.');
     } finally { setImportingXmile(false); }

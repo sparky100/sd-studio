@@ -236,3 +236,51 @@ describe('Ghosts of collapsed sub-model members', () => {
     expect(countBadges(container, 'CALC')).toBe(0);
   });
 });
+
+// A sub-model container has no geometry of its own — it auto-fits to its
+// members (ADR-024). The graph rebuild that draws it only refires on a
+// STRUCTURAL model change (structureKey excludes x/y so it can't fight an
+// in-progress drag), so without a live re-fit off the current React Flow node
+// positions (refitSubModelContainers) the boundary freezes wherever its
+// members were at the last rebuild. Auto-layout is the one member-moving
+// gesture reachable from jsdom (React Flow's own pointer drag isn't) and
+// exercises exactly that path: it moves members through setNodes only, with
+// no structural change to retrigger the rebuild.
+describe('Sub-model boundaries auto-adjust as members move (ADR-024)', () => {
+  function modelWithTwoStocks() {
+    return {
+      stocks: [
+        { id: 's1', name: 'reservoir', units: '', initialEquation: '100', subModelId: 'sm1' },
+        { id: 's2', name: 'sink', units: '', initialEquation: '0', subModelId: 'sm1' },
+      ],
+      flows: [], auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [],
+      subModels: [{ id: 'sm1', name: 'Production', color: '#3498DB', headlineVariableId: null }],
+      graph: { nodes: { s1: { x: 0, y: 0 }, s2: { x: 40, y: 0 } }, subModelLayout: { sm1: { collapsed: false } } },
+      experimentDefaults: {},
+    };
+  }
+
+  test('auto-layout moves the members and the container re-fits around their new positions', () => {
+    setMobile(false);
+    // onChange is a no-op on purpose: the model prop never changes, so the
+    // container can only track the move if it re-fits from live node state.
+    const { container } = render(<VisualDesigner model={modelWithTwoStocks()} onChange={() => {}} />);
+    const box = () => container.querySelector('.react-flow__node[data-id="subModel:sm1"]');
+    const before = { width: box().style.width, height: box().style.height };
+    fireEvent.click(screen.getByTitle('Auto-layout all node kinds'));
+    const after = { width: box().style.width, height: box().style.height };
+    // Auto-layout stacks the two overlapping stocks apart vertically —
+    // a taller, narrower box than the side-by-side one they started in.
+    expect(after).not.toEqual(before);
+    expect(parseFloat(after.height)).toBeGreaterThan(parseFloat(before.height));
+  });
+
+  test('auto-layout never writes a position for the container itself (it has none to store)', () => {
+    setMobile(false);
+    const onChange = vi.fn();
+    render(<VisualDesigner model={modelWithTwoStocks()} onChange={onChange} />);
+    fireEvent.click(screen.getByTitle('Auto-layout all node kinds'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(Object.keys(onChange.mock.calls[0][0].graph.nodes)).toEqual(['s1', 's2']);
+  });
+});

@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { buildGraphFromModel, computeSectorFiltered, computeScrubValues, resolveReconnect, resolveNodesDelete, ALL_VISIBLE_TYPES, PIPE_DEFAULT_MARKER_END } from '../../src/ui/visual-designer/VisualDesigner.jsx';
+import { buildGraphFromModel, refitSubModelContainers, computeSectorFiltered, computeScrubValues, resolveReconnect, resolveNodesDelete, ALL_VISIBLE_TYPES, PIPE_DEFAULT_MARKER_END } from '../../src/ui/visual-designer/VisualDesigner.jsx';
 import { toGhostNodeId } from '../../src/ui/visual-designer/ghosts.js';
 
 const baseModel = {
@@ -584,5 +584,102 @@ describe('buildGraphFromModel — sub-model containers (ADR-024)', () => {
   test('omitting useStructureNodes produces byte-identical output to today', () => {
     const model = modelWithSubModel();
     expect(buildGraphFromModel(model, { useStructureNodes: false })).toEqual(buildGraphFromModel(model));
+  });
+});
+
+// A sub-model container has no geometry of its own — it auto-fits to its
+// members (ADR-024's Figma-"Group" semantics). buildGraphFromModel only
+// re-runs on a STRUCTURAL model change (structureKey deliberately excludes
+// x/y so the rebuild never fights an in-progress drag), so the fit has to be
+// recomputed from the live React Flow node array every render, or a boundary
+// freezes at wherever its members were the last time the graph was rebuilt.
+describe('refitSubModelContainers — boundaries track moved nodes (ADR-024)', () => {
+  // The node array as React Flow holds it mid-session: a container built by
+  // buildGraphFromModel plus its two members, whose positions the caller can
+  // move around to simulate a drag.
+  function liveNodes({ s1 = { x: 100, y: 100 }, a1 = { x: 300, y: 100 }, collapsed = false } = {}) {
+    const model = {
+      stocks: [{ id: 's1', name: 'S', subModelId: 'sm1' }],
+      flows: [], auxiliaries: [{ id: 'a1', name: 'A', subModelId: 'sm1' }], constants: [],
+      subModels: [{ id: 'sm1', name: 'Production', color: '#3498DB', headlineVariableId: null }],
+      graph: { nodes: { s1, a1 }, subModelLayout: { sm1: { collapsed } } },
+    };
+    return buildGraphFromModel(model).nodes;
+  }
+  const containerOf = ns => ns.find(n => n.id === 'subModel:sm1');
+  const moveNode = (ns, id, position) => ns.map(n => (n.id === id ? { ...n, position } : n));
+
+  test('a member dragged right widens the container to keep enclosing it', () => {
+    const before = liveNodes();
+    const after = refitSubModelContainers(moveNode(before, 'a1', { x: 900, y: 100 }));
+    expect(containerOf(after).style.width).toBeGreaterThan(containerOf(before).style.width);
+    expect(containerOf(after).position.x).toBe(containerOf(before).position.x); // left edge is still s1's
+  });
+
+  test('a member dragged up and left moves the container origin with it', () => {
+    const before = liveNodes();
+    const after = refitSubModelContainers(moveNode(before, 's1', { x: -200, y: -50 }));
+    expect(containerOf(after).position.x).toBeLessThan(containerOf(before).position.x);
+    expect(containerOf(after).position.y).toBeLessThan(containerOf(before).position.y);
+  });
+
+  test('the re-fit reproduces exactly what a full rebuild at the same positions would have produced', () => {
+    const dragged = moveNode(liveNodes(), 'a1', { x: 640, y: 420 });
+    const refitted = containerOf(refitSubModelContainers(dragged));
+    const rebuilt = containerOf(liveNodes({ a1: { x: 640, y: 420 } }));
+    expect(refitted.position).toEqual(rebuilt.position);
+    expect(refitted.style).toEqual(rebuilt.style);
+  });
+
+  test('a member measured taller than its kind default grows the container (live measured size wins)', () => {
+    const before = liveNodes();
+    const measured = before.map(n => (n.id === 'a1' ? { ...n, measured: { width: 84, height: 300 } } : n));
+    expect(containerOf(refitSubModelContainers(measured)).style.height)
+      .toBeGreaterThan(containerOf(before).style.height);
+  });
+
+  test('a collapsed container re-anchors to its (hidden) members without gaining a stored size', () => {
+    const before = liveNodes({ collapsed: true });
+    const after = refitSubModelContainers(moveNode(before, 's1', { x: 50, y: 500 }));
+    expect(containerOf(after).position).not.toEqual(containerOf(before).position);
+    expect(containerOf(after).style).toBeUndefined(); // still SubModelNode's own fixed collapsed box
+  });
+
+  test('returns the identical array reference when nothing moved — safe to run every render', () => {
+    const ns = liveNodes();
+    expect(refitSubModelContainers(ns)).toBe(ns);
+  });
+
+  test('a node array with no containers at all is passed straight through', () => {
+    const ns = buildGraphFromModel(baseModel).nodes;
+    expect(refitSubModelContainers(ns)).toBe(ns);
+  });
+
+  test('a ghost placement of a member never pulls on the container (primaries only, same as the build)', () => {
+    const ns = liveNodes();
+    const withGhost = [...ns, {
+      id: toGhostNodeId('g1'), type: 'auxiliary', position: { x: 4000, y: 4000 },
+      data: { id: 'a1', name: 'A', subModelId: 'sm1', isGhost: true, variableId: 'a1', ghostEntryId: 'g1' },
+    }];
+    expect(containerOf(refitSubModelContainers(withGhost)).style)
+      .toEqual(containerOf(ns).style);
+  });
+
+  test('boundingKinds (Amounts+Flows view) fits the box to stocks/flows only', () => {
+    // a1 sits far right but isn't rendered in that view, so it must not
+    // stretch the box toward a position the view never draws it at.
+    const ns = moveNode(liveNodes(), 'a1', { x: 2000, y: 100 });
+    const structureFit = containerOf(refitSubModelContainers(ns, { boundingKinds: ['stock', 'flow'] }));
+    const designFit = containerOf(refitSubModelContainers(ns));
+    expect(structureFit.style.width).toBeLessThan(designFit.style.width);
+  });
+
+  test('a container whose members are all filtered out of the current view is left exactly as built', () => {
+    const ns = liveNodes();
+    // No stock/flow member here at all — only the auxiliary, which this view
+    // doesn't render, so there is nothing to fit to.
+    const auxOnly = ns.filter(n => n.id !== 's1');
+    const result = refitSubModelContainers(auxOnly, { boundingKinds: ['stock', 'flow'] });
+    expect(result).toBe(auxOnly);
   });
 });
