@@ -27,6 +27,24 @@ import { chipRowExtent } from './satellites.js';
 // returned completely untouched.
 const CHIP_AVOID_BAND = 0.25; // bottom ~25% of the node's own height counts as "approaching from underneath"
 
+// ADR-030 second amendment: the original nudge here held the point's X
+// fixed and only pushed Y down by the chip row's height -- correct for an
+// approach landing dead-center, but for anything meaningfully off-center
+// (e.g. a link arriving from below-and-to-the-side, well within the "bottom
+// band" trigger above) that walks the point straight past the node's own
+// curved boundary. Confirmed on a real model: a point already 24px off
+// center horizontally, 34px below it vertically (comfortably inside a
+// 42px-radius circle), pushed to 74px from center by this nudge -- 32px of
+// visibly empty space between the node and its own arrowhead. Fixed by
+// re-deriving the border point on an ELLIPSE stretched taller by the chip
+// row's height (same radiusX, radiusY grown by chipRow.height), using
+// `point` itself as the aim target -- (point.x - node.cx, point.y -
+// node.cy) is already proportional to the true source->target direction
+// (getCircleBorderPoint scales both axes by the same factor), so this
+// re-clips along that SAME direction instead of an arbitrary vertical
+// line. Degenerates to exactly the old vertical-push formula when the
+// point is dead-center (dx=0); tapers gracefully instead of overshooting
+// for every other angle.
 export function avoidChipRow(point, node, chipCount) {
   if (!chipCount) return point;
   const chipRow = chipRowExtent(chipCount);
@@ -34,7 +52,13 @@ export function avoidChipRow(point, node, chipCount) {
   const bandStart = bottom - node.height * CHIP_AVOID_BAND;
   const withinChipSpan = Math.abs(point.x - node.cx) <= chipRow.width / 2;
   if (!withinChipSpan || point.y < bandStart) return point;
-  return { x: point.x, y: bottom + chipRow.height };
+  // A satellite can dock under any consumer kind, including a rect-shaped
+  // stock -- branch the same way getNodeBorderPoint itself does, growing
+  // whichever half-extent represents "downward" by the chip row's height.
+  if (node.shape === 'circle') {
+    return getCircleBorderPoint({ cx: node.cx, cy: node.cy, radiusX: node.width / 2, radiusY: node.height / 2 + chipRow.height }, point);
+  }
+  return getRectBorderPoint({ cx: node.cx, cy: node.cy, halfWidth: node.width / 2, halfHeight: node.height / 2 + chipRow.height }, point);
 }
 
 // Small visual buffer (px) so an edge's arrowhead — always the TARGET end

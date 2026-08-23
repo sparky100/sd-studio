@@ -210,6 +210,36 @@ a node's bounding box for SPACING/COLLISION purposes (direction-agnostic
 rect-overlap checks), a still-correct use of the same "reserve the chip
 row's footprint" idea. Only the edge-attachment-DIRECTION logic was wrong.
 
+### Third post-merge correction — the chip-avoidance nudge itself overshot for off-center approaches
+
+A further real report, root-caused directly against a pasted model:
+`annual_carbon_cost` (2 docked chips) has an incoming edge from
+`annual_emissions` whose natural attachment lands 24px to the side and
+34px below the node's own center — comfortably inside its true 42px
+radius, and correctly recognized by `avoidChipRow` as "approaching from
+underneath." The nudge itself was the bug: it held the point's X fixed
+and pushed Y down by the chip row's height, which is only correct when
+the point is already dead-center. For anything off-center, holding X
+fixed while pushing Y walks the point outside the node's actual CURVED
+boundary — computed exactly: this real point ended up 74px from center,
+32px of visibly empty space past a node whose radius is 42px. The
+arrowhead read as floating, disconnected from the node entirely.
+
+Fix: instead of a fixed vertical push, `avoidChipRow` re-derives the
+border point on an ellipse (or rect, for a stock-shaped consumer)
+stretched taller by the chip row's height, using the ALREADY-COMPUTED
+near point as the aim target — `(point.x - node.cx, point.y - node.cy)`
+is already proportional to the true source→target direction (`getCircleBorderPoint`/
+`getRectBorderPoint` scale both axes by the same factor), so this re-clips
+along that same direction instead of an arbitrary vertical line. The two
+formulas agree exactly when the approach is dead-center (`dx = 0`) — this
+is a strict generalization of the previous fix, not a behavior change for
+the case its own tests already covered — and tapers gracefully instead of
+overshooting for every other angle. The same real edge now lands ~55px
+from center before the arrowhead gap, ~13px past the true boundary
+instead of ~32px — proportionate to the chip row it's clearing, not a
+disconnected float.
+
 ### Post-merge addition — a small gap so the arrowhead doesn't touch the node border
 
 Separately reported: an edge's arrowhead (always the target end) landed
