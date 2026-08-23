@@ -62,16 +62,22 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
   }
 
   const badgeColor = polarity === '+' ? d.success : d.danger;
+  // Cross-lane links (Ticket 3, ADR-027) are muted via opacity, not
+  // dasharray -- unbacked already owns the dasharray channel (4 3), and a
+  // link can be both at once; opacity composes with that instead of
+  // fighting it for the same visual slot.
+  const crossesLane = !!data?.crossesLane;
 
   return (
     <>
       <path
         id={id} className="react-flow__edge-path"
         d={edgePath}
-        style={{ stroke: d.borderLight, strokeWidth: 1.5, fill: 'none', strokeDasharray: unbacked ? '4 3' : undefined, ...style }}
+        style={{ stroke: d.borderLight, strokeWidth: 1.5, fill: 'none', strokeDasharray: unbacked ? '4 3' : undefined, strokeOpacity: crossesLane ? 0.45 : 1, ...style }}
         markerEnd={markerEnd}
       >
-        {unbacked && <title>No evidence or assumption backs this link yet</title>}
+        {unbacked && <title>No evidence or assumption backs this link yet{crossesLane ? ' — also crosses a sub-model lane boundary' : ''}</title>}
+        {!unbacked && crossesLane && <title>Crosses a sub-model lane boundary</title>}
       </path>
       {/* Wider, invisible hit-target so clicking anywhere near the curve (not
           just the 18px polarity badge) opens the edit popover — the visible

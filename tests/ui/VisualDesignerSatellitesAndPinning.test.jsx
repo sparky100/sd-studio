@@ -58,16 +58,21 @@ describe('Satellite constants render docked (ADR-026)', () => {
     expect(screen.getByDisplayValue('5')).toBeTruthy(); // InspectorPanel's Value <input>
   });
 
-  test('the causal link edge from a docked constant to its consumer is not rendered', () => {
-    const { container } = render(<VisualDesigner model={baseModel()} onChange={() => {}} showCausalLinks />);
-    // No edge path should exist between c1 and f1 — React Flow renders each
-    // edge as a .react-flow__edge with a data-testid/id containing both
-    // endpoint ids for a causalLink edge (VisualDesigner builds edge id as
-    // the causal link's own id, so assert via the rendered edge COUNT
-    // instead: zero edges at all here, since c1->f1 was the model's only
-    // causal link and it's the one satellite docking suppresses).
-    expect(container.querySelectorAll('.react-flow__edge').length).toBe(0);
-  });
+  // The causal-link-suppression DECISION (isDockedSatelliteEdge) is a pure,
+  // directly-tested predicate in satellites.test.js — not exercised here
+  // via a rendered edge: no edge (pipe or causal link) ever renders as a
+  // `.react-flow__edge` DOM node under this repo's jsdom test setup at all
+  // (ResizeObserver never fires, so React Flow's internal node registration
+  // never completes and every edge component early-returns null — confirmed
+  // while building Ticket 3's own cross-lane-edge tests; no existing test in
+  // this codebase asserts an edge's PRESENCE, only its absence). What's left
+  // untested here is only the wiring — VisualDesigner.jsx's edge filter
+  // calls isDockedSatelliteEdge(e.source, e.target, satelliteByConstantId) —
+  // reviewed directly in the diff. (An earlier version of this test asserted
+  // `.react-flow__edge` count === 0, which is true regardless of whether the
+  // suppression logic works at all, since it's true even before rendering
+  // any edges — false confidence, replaced with this note once the jsdom
+  // limitation was understood.)
 
   test('promotion/demotion is live — re-rendering with a second reference turns the chip back into a full node with no other action', () => {
     const { rerender } = render(<VisualDesigner model={baseModel()} onChange={() => {}} />);

@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { classifySatelliteConstants, applySatelliteDocking, dockedPosition, SATELLITE_CHIP_WIDTH, SATELLITE_CHIP_HEIGHT } from '../../src/ui/visual-designer/satellites.js';
+import { classifySatelliteConstants, applySatelliteDocking, dockedPosition, isDockedSatelliteEdge, SATELLITE_CHIP_WIDTH, SATELLITE_CHIP_HEIGHT } from '../../src/ui/visual-designer/satellites.js';
 
 function baseModel(overrides = {}) {
   return {
@@ -173,5 +173,26 @@ describe('classifySatelliteConstants — UK Power fixture (Ticket 2 acceptance c
       'nuclear_fraction_of_firm_investment',
       'renewables_subsidy_active',
     ]);
+  });
+});
+
+describe('isDockedSatelliteEdge', () => {
+  test('true for the canonical direction — a docked constant to its own consumer', () => {
+    const satMap = new Map([['c1', 'f1']]);
+    expect(isDockedSatelliteEdge('c1', 'f1', satMap)).toBe(true);
+  });
+
+  test('false for the reverse direction — a manually-drawn link is never suppressed', () => {
+    const satMap = new Map([['c1', 'f1']]);
+    expect(isDockedSatelliteEdge('f1', 'c1', satMap)).toBe(false);
+  });
+
+  test('false when the constant is not (or no longer) a satellite at all', () => {
+    expect(isDockedSatelliteEdge('c1', 'f1', new Map())).toBe(false);
+  });
+
+  test('false when the edge touches a docked constant but not ITS OWN consumer', () => {
+    const satMap = new Map([['c1', 'f1']]);
+    expect(isDockedSatelliteEdge('c1', 'f2', satMap)).toBe(false);
   });
 });

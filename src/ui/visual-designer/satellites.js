@@ -116,3 +116,17 @@ export function applySatelliteDocking(liveNodes, satelliteByConstantId) {
     return { ...n, position, draggable: false, data: { ...n.data, docked: true, dockedConsumerId: consumerId } };
   });
 }
+
+// True when an edge is a docked satellite's own absorbed connection to its
+// consumer — VisualDesigner.jsx's edge-building filter uses this to skip
+// drawing it entirely (see that file's own comment on why: the chip's
+// physical proximity IS the connection now). Extracted as its own pure
+// predicate — matching laneLayout.js's edgeCrossesLane — because no edge
+// ever renders as a DOM node under this repo's jsdom test setup at all
+// (ResizeObserver never fires, so React Flow's internal node registration
+// never completes and every edge component early-returns null; confirmed
+// while building Ticket 3's own cross-lane-edge tests), so the decision
+// needs a verification path that doesn't depend on that.
+export function isDockedSatelliteEdge(source, target, satelliteByConstantId) {
+  return satelliteByConstantId.get(source) === target;
+}

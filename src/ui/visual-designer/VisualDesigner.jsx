@@ -33,8 +33,9 @@ import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, gh
 import { VARIABLE_LIST_KEY, createVariable } from '../shared/variableFactory.js';
 import { NODE_SHAPES, DEFAULT_SHAPE } from './nodeShapes.js';
 import { computeLayoutMetrics, buildLayoutMetricsInput } from './layoutMetrics.js';
-import { classifySatelliteConstants, applySatelliteDocking } from './satellites.js';
+import { classifySatelliteConstants, applySatelliteDocking, isDockedSatelliteEdge } from './satellites.js';
 import { isPinned, pinIds, unpinIds } from './pinning.js';
+import { computeSDAwareLayout, edgeCrossesLane } from './laneLayout.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
@@ -1189,6 +1190,18 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // what fittedNodes renders next, with no separate invalidation step.
   const satelliteByConstantId = useMemo(() => classifySatelliteConstants(model), [model]);
 
+  // variableId -> subModelId (Ticket 3, ADR-027) — the same lookup
+  // layoutMetrics.js's buildLayoutMetricsInput builds internally for its
+  // own crossesSubModel column, needed here too so a rendered edge can be
+  // dimmed when it crosses a lane boundary (edgesWithH below).
+  const subModelIdByVariableId = useMemo(() => {
+    const map = new Map();
+    for (const listKey of ['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions']) {
+      for (const v of (model[listKey] || [])) map.set(v.id, v.subModelId || null);
+    }
+    return map;
+  }, [model]);
+
   // Sub-model containers re-fitted to the LIVE node positions every render,
   // so a boundary tracks its members while they're being dragged and stays
   // correct after they land (ADR-024's auto-fit "Group" semantics — the
@@ -2038,7 +2051,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // spread a stale pre-layout `model`, silently reverting the positions
   // the first call just computed (the same hazard onNodeDragStop's own
   // comment above notes for its pin write).
-  function handleAutoLayout(onlyKinds, mapKey = 'nodes', { ignorePins = false, clearPins = false } = {}) {
+  // Amounts+Flows view's own scoped relayout only — plain whole-graph dagre,
+  // deliberately unaware of sub-models/lanes (that view already strips
+  // everything down to just stocks+flows; lanes would add nothing there).
+  // The Design-view "Re-layout"/"Re-layout all" buttons below use
+  // handleSDAwareLayout (Ticket 3, ADR-027) instead — this function is no
+  // longer the default auto-layout, only this one caller's engine.
+  function handleFlatAutoLayout(onlyKinds, mapKey = 'nodes', { ignorePins = false, clearPins = false } = {}) {
     // Ghost nodes have no pipe edges of their own (they're extra placements
     // of a variable, not physically connected), so feeding them into dagre
     // would place them arbitrarily, likely stacked at the origin — exclude
@@ -2096,8 +2115,42 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
 
   // Targets whichever map is actually being rendered right now -- graph.nodes
   // in Design view, graph.structureNodes while Amounts+Flows view is active
-  // (see handleAutoLayout's mapKey comment above).
-  const handleAutoLayoutAmountsFlows = () => handleAutoLayout(STRUCTURE_VIEW_KINDS, structureView ? 'structureNodes' : 'nodes');
+  // (see handleFlatAutoLayout's mapKey comment above).
+  const handleAutoLayoutAmountsFlows = () => handleFlatAutoLayout(STRUCTURE_VIEW_KINDS, structureView ? 'structureNodes' : 'nodes');
+
+  // SD-aware layered layout with sub-model lanes (Ticket 3, ADR-027) — the
+  // new default engine behind Design view's "Re-layout"/"Re-layout all"/
+  // "Re-layout this sub-model" (the last via a sub-model container's own
+  // context menu below). Replaces handleFlatAutoLayout's plain whole-model
+  // dagre call for these entry points; that function's own pin/satellite/
+  // sub-model-container exclusions and clearPins/ignorePins semantics
+  // (ADR-026) carry over unchanged — computeSDAwareLayout implements the
+  // exact same "hard exclude, not a constraint" treatment for pinned nodes
+  // internally, for the same reason (dagre has no fixed-node concept).
+  //
+  // onlySubModelId: recomputes ONLY that one lane's internal layout,
+  // anchored at wherever it already sits (computeSDAwareLayout's own
+  // anchoring logic) — every other lane's position is left completely
+  // untouched, matching the ticket's "per-submodel re-layout" requirement.
+  function handleSDAwareLayout({ ignorePins = false, clearPins = false, onlySubModelId } = {}) {
+    const measuredSizeByNodeId = new Map(nodes.filter(n => n.measured).map(n => [n.id, n.measured]));
+    const positions = computeSDAwareLayout(model, {
+      pinnedIds: ignorePins ? new Set() : new Set(model.graph?.pinnedIds || []),
+      measuredSizeByNodeId,
+      satelliteByConstantId,
+      existingPositions: model.graph?.nodes || {},
+      onlySubModelId,
+    });
+    onChange({
+      ...model,
+      graph: {
+        ...(model.graph || {}),
+        nodes: { ...(model.graph?.nodes || {}), ...positions },
+        ...(clearPins ? { pinnedIds: [] } : {}),
+      },
+    });
+    setNodes(ns => ns.map(n => (positions[n.id] ? { ...n, position: positions[n.id] } : n)));
+  }
 
   // "Re-layout all" (Ticket 2, ADR-026) — the escape hatch when pins have
   // accumulated (every drag implicitly pins — see onNodeDragStop) and the
@@ -2110,7 +2163,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // not a data-loss action needing ConfirmDeleteDialog's heavier treatment.
   function handleRelayoutAll() {
     if (!window.confirm('Clear all pinned positions and re-layout the entire model?')) return;
-    handleAutoLayout(undefined, 'nodes', { ignorePins: true, clearPins: true });
+    handleSDAwareLayout({ ignorePins: true, clearPins: true });
   }
 
   const visibleNodeIds = new Set([
@@ -2162,13 +2215,26 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       // itself is untouched in model.causalLinks — this is a render-only
       // suppression, same as every other docking transform (reversible the
       // moment the constant gains a second consumer and un-docks).
-      .filter(e => satelliteByConstantId.get(e.source) !== e.target)
+      .filter(e => !isDockedSatelliteEdge(e.source, e.target, satelliteByConstantId))
       .filter(e => effectiveShowCausalLinks || e.type !== 'causalLink')
       .filter(e => !focusNodeId || focusNeighbors?.has(e.source) && focusNeighbors?.has(e.target))
       .filter(e => focusNodeId || (visibleNodeIds.has(e.source) && visibleNodeIds.has(e.target)))
-      .map(e => e.type === 'causalLink'
-        ? { ...e, data: { ...e.data, onTogglePolarity: togglePolarity, onOpenEditor: readOnly ? null : openEdgeEditor } }
-        : e),
+      .map(e => {
+        // Cross-lane causal links render visually distinct (Ticket 3,
+        // ADR-027) — muted, so the eye separates a lane's own local
+        // structure from a long-range reference at a glance, the same
+        // declutter intent Ticket 4's ghosts will later replace most of
+        // these edges with entirely. Both ends need a REAL (non-null)
+        // subModelId and they must differ — same "never crosses" rule for
+        // an unlaned variable that layoutMetrics.js's crossesSubModel
+        // column already uses.
+        const sourceSubModel = subModelIdByVariableId.get(resolveVariableId(e.source, model));
+        const targetSubModel = subModelIdByVariableId.get(resolveVariableId(e.target, model));
+        const crossesLane = edgeCrossesLane(sourceSubModel, targetSubModel);
+        return e.type === 'causalLink'
+          ? { ...e, data: { ...e.data, onTogglePolarity: togglePolarity, onOpenEditor: readOnly ? null : openEdgeEditor, crossesLane } }
+          : e;
+      }),
     ...(dropPhantom ? [dropPhantom.edge] : []),
   ];
 
@@ -2302,7 +2368,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           onSelect={readOnly ? null : (id, kind) => select(id, kind)}
           onAdd={readOnly ? null : addNode}
           scrubValues={scrubValues}
-          onAutoLayout={readOnly ? null : (nodes.length > 1 ? () => handleAutoLayout() : null)}
+          onAutoLayout={readOnly ? null : (nodes.length > 1 ? () => handleSDAwareLayout() : null)}
           onAutoLayoutAmountsFlows={readOnly ? null : (nodes.length > 1 ? handleAutoLayoutAmountsFlows : null)}
           onRelayoutAll={readOnly ? null : (nodes.length > 1 ? handleRelayoutAll : null)}
           onClearFocus={focusNodeId ? () => setFocusNodeId(null) : null}
@@ -2553,7 +2619,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               ...items.map(item => ({ label: item.label, onClick: () => addNode(item.kind, paneMenu.flowPos) })),
               'divider',
               { label: 'Fit view', onClick: () => rfInstance?.fitView({ padding: 0.2 }) },
-              { label: 'Auto-layout', onClick: handleAutoLayout },
+              { label: 'Re-layout', onClick: () => handleSDAwareLayout() },
             ]}
           />
         )}
@@ -2592,6 +2658,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               label: nodeMenu.nodeType === 'subModel' ? 'Duplicate sub-model' : 'Duplicate',
               onClick: () => duplicateNode(nodeMenu.nodeId, nodeMenu.nodeType),
             });
+            // Per-submodel re-layout (Ticket 3, ADR-027) — recomputes only
+            // this lane's own internal spine/auxiliary layout, anchored in
+            // place; every other lane is untouched. subModel: prefix
+            // stripped the same way every other subModel-id-from-nodeId
+            // call site in this file already does (e.g. toggleSubModelCollapsed).
+            if (nodeMenu.nodeType === 'subModel') {
+              items.push({ label: 'Re-layout this sub-model', onClick: () => handleSDAwareLayout({ onlySubModelId: nodeMenu.nodeId.slice('subModel:'.length) }) });
+            }
             // Only auxiliaries/constants/table functions are ghostable in
             // v1 — see ghosts.js's ghostableKind and
             // docs/decisions/ADR-015-ghost-shadow-variables.md.
@@ -2603,9 +2677,11 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             // render regardless of pin state — so Pin is omitted rather
             // than offered as a no-op. Once it's promoted back to a full
             // node (a second consumer, or the sole one deleted) it becomes
-            // pinnable again like any other node.
+            // pinnable again like any other node. A sub-model container is
+            // excluded the same way — it's never draggable/independently
+            // positioned either (ADR-024).
             const isDocked = !!fittedNodes.find(n => n.id === nodeMenu.nodeId)?.data?.docked;
-            if (!isDocked) {
+            if (!isDocked && nodeMenu.nodeType !== 'subModel') {
               const pinned = isPinned(model, nodeMenu.nodeId);
               items.push({
                 label: pinned ? 'Unpin' : 'Pin',
