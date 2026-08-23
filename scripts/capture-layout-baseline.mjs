@@ -5,8 +5,8 @@
 // src/ui/visual-designer/layoutMetrics.js. This is the "does this layout
 // change actually help" instrument for the whole Loop Canvas Layout ticket
 // series (docs/decisions/ADR-025) — each ticket that changes layout
-// behavior re-runs this and appends a new dated section to the same file,
-// so every phase can be diffed against every prior one.
+// behavior re-runs this and appends a new section to the same file, so
+// every phase can be diffed against every prior one.
 //
 // Usage: npm run layout-baseline
 //
@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join, basename } from 'node:path';
 import { computeAutoLayout } from '../src/ui/visual-designer/autoLayout.js';
 import { computeLayoutMetrics, buildLayoutMetricsInput } from '../src/ui/visual-designer/layoutMetrics.js';
+import { classifySatelliteConstants } from '../src/ui/visual-designer/satellites.js';
 import { normalizeSubModels } from '../src/engine/modelNormalize.js';
 import { backfillCausalLinks } from '../src/ui/shared/equationCausalLinks.js';
 
@@ -31,13 +32,23 @@ const KIND_LIST_KEY = { stock: 'stocks', flow: 'flows', auxiliary: 'auxiliaries'
 
 // Builds computeAutoLayout's {nodes, edges} input from a model — the exact
 // same node list and edge weighting (pipe=3, causal link=1) VisualDesigner.
-// jsx's handleAutoLayout uses for its "Auto-layout" toolbar button, so this
-// script's positions are what a user actually gets from that button, not a
-// bespoke layout invented just for measurement.
-function buildAutoLayoutInput(model) {
+// jsx's handleAutoLayout uses for its "Auto-layout"/"Re-layout" toolbar
+// button, so this script's positions are what a user actually gets from
+// that button, not a bespoke layout invented just for measurement.
+//
+// satelliteByConstantId (optional, Ticket 2): a docked constant is excluded
+// from the layout input the exact same way handleAutoLayout's own filter
+// excludes one — see that function's comment (VisualDesigner.jsx) for why:
+// a docked chip has no independent position, so computing one for it is
+// both wasted work and would distort neighboring nodes' rank assignment
+// for no visible benefit.
+function buildAutoLayoutInput(model, satelliteByConstantId = null) {
   const nodes = [];
   for (const [kind, listKey] of Object.entries(KIND_LIST_KEY)) {
-    for (const v of (model[listKey] || [])) nodes.push({ id: v.id, kind });
+    for (const v of (model[listKey] || [])) {
+      if (satelliteByConstantId?.has(v.id)) continue;
+      nodes.push({ id: v.id, kind });
+    }
   }
   const edges = [];
   for (const f of (model.flows || [])) {
@@ -66,15 +77,7 @@ function loadFixture(fileName) {
 }
 
 const fixtureFiles = readdirSync(FIXTURES_DIR).filter(f => f.endsWith('.json')).sort();
-
-const rows = fixtureFiles.map(fileName => {
-  const model = loadFixture(fileName);
-  const { nodes, edges } = buildAutoLayoutInput(model);
-  const positions = computeAutoLayout(nodes, edges);
-  const input = buildLayoutMetricsInput(model, positions);
-  const metrics = computeLayoutMetrics(input);
-  return { fixture: basename(fileName, '.json'), ...metrics };
-});
+const fixtures = fixtureFiles.map(fileName => ({ name: basename(fileName, '.json'), model: loadFixture(fileName) }));
 
 const COLUMNS = [
   ['fixture', 'Fixture'],
@@ -93,26 +96,46 @@ function toMarkdownTable(rows) {
   return [header, sep, body].join('\n');
 }
 
-const table = toMarkdownTable(rows);
+// Runs one phase's measurement across every fixture. satelliteByConstantId
+// is a per-fixture Map producer (or null for Phase 0's "nothing has changed
+// yet" baseline) — kept as a function rather than a precomputed value since
+// each fixture needs its OWN classification, not one shared Map.
+function measurePhase(classifyFn) {
+  return fixtures.map(({ name, model }) => {
+    const satelliteByConstantId = classifyFn ? classifyFn(model) : null;
+    const { nodes, edges } = buildAutoLayoutInput(model, satelliteByConstantId);
+    const positions = computeAutoLayout(nodes, edges);
+    const input = buildLayoutMetricsInput(model, positions, { satelliteByConstantId });
+    return { fixture: name, ...computeLayoutMetrics(input) };
+  });
+}
 
-const PHASE_HEADING = '## Phase 0 — Baseline (Ticket 1)';
-const section = `${PHASE_HEADING}
+// Idempotent, append-friendly: replaces only the section under its OWN
+// heading on re-run, leaving every other phase's section (before or after
+// it) untouched — so re-running `npm run layout-baseline` after a later
+// ticket has already appended its own phase never clobbers that phase.
+function upsertSection(existing, heading, section) {
+  const headingIndex = existing.indexOf(heading);
+  if (headingIndex === -1) return existing.trimEnd() + '\n\n' + section;
+  const before = existing.slice(0, headingIndex);
+  const after = existing.slice(headingIndex + heading.length);
+  const nextHeadingIndex = after.indexOf('\n## ');
+  const afterThisSection = nextHeadingIndex === -1 ? '' : after.slice(nextHeadingIndex + 1);
+  return before + section + (afterThisSection ? '\n' + afterThisSection : '');
+}
 
-Captured by \`npm run layout-baseline\` (\`scripts/capture-layout-baseline.mjs\`)
-against the fixtures in \`tests/fixtures/\`, run through today's auto-layout
-unchanged (dagre, \`rankdir: 'LR'\`, pipe edges weighted 3, causal links
-weighted 1 — the exact same computation the "Auto-layout" toolbar button
-runs). Zero layout behavior changed to produce this table — see
-docs/decisions/ADR-025-layout-metrics-and-fixtures.md. Each fixture's
-\`causalLinks\` is fully backfilled from its equations first
-(\`backfillCausalLinks\`) — the same step a real import goes through
-(\`prepareNewModelJson.js\`) — so the graph measured is the model's complete
-dependency structure, not just whichever links a fixture's author happened
-to hand-record.
+const HEADER = `# Layout Baseline
 
-${table}
+Quantitative layout-quality numbers for the Loop Canvas Layout ticket
+series (docs/decisions/ADR-025-layout-metrics-and-fixtures.md), one section
+per phase, oldest first — never edited by hand. Every phase this script
+knows about (see \`capture-layout-baseline.mjs\`'s own \`phase0\`/\`phase1\`
+definitions) is regenerated by \`npm run layout-baseline\`; a future ticket
+that adds a new phase extends the script with its own section rather than
+hand-editing this file.
+`;
 
-**How to read these columns** (see \`src/ui/visual-designer/layoutMetrics.js\`
+const METHODOLOGY = `**How to read these columns** (see \`src/ui/visual-designer/layoutMetrics.js\`
 for the exact definitions):
 - **Edge crossings** and **total edge length** treat every edge as a
   straight line between its two endpoint centers, not the actual rendered
@@ -124,48 +147,73 @@ for the exact definitions):
   variable with no \`subModelId\` at all is never counted as crossing.
 - **Node overlaps** is a pairwise bounding-box (AABB) intersection count,
   using each kind's fixed \`NODE_SHAPES\` footprint — merely-touching boxes
-  don't count.
+  don't count.`;
+
+const phase0Rows = measurePhase(null);
+const phase0 = {
+  heading: '## Phase 0 — Baseline (Ticket 1)',
+  body: `Captured against the fixtures in \`tests/fixtures/\`, run through today's
+auto-layout unchanged (dagre, \`rankdir: 'LR'\`, pipe edges weighted 3,
+causal links weighted 1 — the exact same computation the "Auto-layout"
+toolbar button ran before Ticket 2 renamed it "Re-layout"). Zero layout
+behavior changed to produce this table. Each fixture's \`causalLinks\` is
+fully backfilled from its equations first (\`backfillCausalLinks\`) — the
+same step a real import goes through (\`prepareNewModelJson.js\`) — so the
+graph measured is the model's complete dependency structure, not just
+whichever links a fixture's author happened to hand-record.
+
+${toMarkdownTable(phase0Rows)}
+
+${METHODOLOGY}
 - Edges measured are the raw dependency graph only (stock↔flow pipes +
   causal links) — no ghost/collapse rerouting, no sub-model container
-  chrome. Later tickets that add satellites/lanes/ghost-v2 rerouting will
-  change what \`buildLayoutMetricsInput\` should draw an edge to; that's a
-  deliberate re-scoping for whichever ticket adds it, not a bug in this
-  baseline.
-`;
+  chrome, no satellite docking (Ticket 2 — see Phase 1 below). Later
+  tickets that add lanes/ghost-v2 rerouting will change what
+  \`buildLayoutMetricsInput\` should draw an edge to; that's a deliberate
+  re-scoping for whichever ticket adds it, not a bug in this baseline.
+`,
+};
 
-// Idempotent, append-friendly: re-running this script only ever replaces
-// the section under PHASE_HEADING, leaving any later "## Phase N" sections
-// a subsequent ticket's own capture step already appended untouched. A
-// future ticket that adds its own phase either extends this script with a
-// second heading/section pair, or appends its own section the same way —
-// either way this file accumulates one section per ticket rather than
-// getting clobbered by the next `npm run layout-baseline`.
-const HEADER = `# Layout Baseline
+const phase1Rows = measurePhase(classifySatelliteConstants);
+const phase1 = {
+  heading: '## Phase 1 — Satellite Constants + Pinning (Ticket 2)',
+  body: `Same fixtures, same auto-layout algorithm — the only change from Phase 0 is
+that a single-consumer constant (Ticket 2, \`classifySatelliteConstants\` in
+\`satellites.js\`) is excluded from both the layout input and the metrics
+entirely, the same way \`buildLayoutMetricsInput\`'s
+\`satelliteByConstantId\` option and \`VisualDesigner.jsx\`'s own
+\`handleAutoLayout\` filter now exclude it from the real canvas. Pinning
+(the other half of Ticket 2) has no effect on THIS table — every fixture
+here is freshly laid out with nothing pinned, matching Phase 0's own "fresh
+layout" starting point; pinning only changes what a SUBSEQUENT re-layout
+leaves alone, which isn't something a one-shot baseline capture exercises.
 
-Quantitative layout-quality numbers for the Loop Canvas Layout ticket
-series (docs/decisions/ADR-025-layout-metrics-and-fixtures.md), one section
-per phase, oldest first — never edited by hand. Regenerate Phase 0 with
-\`npm run layout-baseline\`; later phases are appended by whichever ticket
-adds them.
-`;
+${toMarkdownTable(phase1Rows)}
 
-let body;
-if (existsSync(OUT_PATH)) {
-  const existing = readFileSync(OUT_PATH, 'utf8');
-  const headingIndex = existing.indexOf(PHASE_HEADING);
-  if (headingIndex === -1) {
-    body = existing.trimEnd() + '\n\n' + section;
-  } else {
-    const before = existing.slice(0, headingIndex);
-    const after = existing.slice(headingIndex + PHASE_HEADING.length);
-    const nextHeadingIndex = after.indexOf('\n## ');
-    const afterThisSection = nextHeadingIndex === -1 ? '' : after.slice(nextHeadingIndex + 1);
-    body = before + section + (afterThisSection ? '\n' + afterThisSection : '');
-  }
-} else {
-  body = HEADER + '\n' + section;
+${METHODOLOGY}
+- Edges measured exclude a docked satellite's own edge to its consumer (the
+  node itself is skipped, so that edge has nowhere to terminate — see
+  \`buildLayoutMetricsInput\`'s own comment). Any node/edge count drop
+  between Phase 0 and Phase 1 on the SAME fixture is exactly the "half the
+  canvas... doing no structural work" reduction Ticket 2 targeted, not
+  layout-quality noise.
+`,
+};
+
+const existing = existsSync(OUT_PATH) ? readFileSync(OUT_PATH, 'utf8') : '';
+// The intro header is always rewritten fresh from HEADER above (not
+// upsertSection'd like a phase) — it has no heading of its own to anchor
+// on, and unlike a phase section it's meant to track the script's CURRENT
+// wording, not freeze at whatever it said the day a given phase first ran.
+const firstHeadingIndex = existing.indexOf('\n## ');
+let body = HEADER + '\n' + (firstHeadingIndex === -1 ? '' : existing.slice(firstHeadingIndex + 1));
+for (const { heading, body: sectionBody } of [phase0, phase1]) {
+  body = upsertSection(body, heading, `${heading}\n\n${sectionBody}`);
 }
 
 writeFileSync(OUT_PATH, body);
 console.log(`Wrote ${OUT_PATH}`);
-console.log(table);
+console.log('Phase 0:');
+console.log(toMarkdownTable(phase0Rows));
+console.log('Phase 1:');
+console.log(toMarkdownTable(phase1Rows));

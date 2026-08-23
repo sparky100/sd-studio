@@ -137,3 +137,38 @@ describe('buildLayoutMetricsInput — model + positions -> metrics input', () =>
     expect(buildLayoutMetricsInput(model, null)).toEqual({ nodes: [], edges: [] });
   });
 });
+
+describe('buildLayoutMetricsInput — satelliteByConstantId option (Ticket 2)', () => {
+  const model = {
+    stocks: [{ id: 's1', name: 'Stock' }],
+    flows: [{ id: 'f1', name: 'Flow', sourceStockId: 's1', destStockId: null }],
+    auxiliaries: [],
+    constants: [{ id: 'c1', name: 'Const' }],
+    tableFunctions: [],
+    causalLinks: [{ id: 'cl1', fromId: 'c1', toId: 'f1' }],
+  };
+  const positions = { s1: { x: 0, y: 0 }, f1: { x: 200, y: 0 }, c1: { x: 400, y: 0 } };
+
+  test('a docked constant is excluded as a node entirely', () => {
+    const { nodes } = buildLayoutMetricsInput(model, positions, { satelliteByConstantId: new Map([['c1', 'f1']]) });
+    expect(nodes.map(n => n.id).sort()).toEqual(['f1', 's1']);
+  });
+
+  test("the docked constant's own edge to its consumer drops out too (nowhere to terminate)", () => {
+    const { edges } = buildLayoutMetricsInput(model, positions, { satelliteByConstantId: new Map([['c1', 'f1']]) });
+    expect(edges.some(e => e.source === 'c1')).toBe(false);
+  });
+
+  test('omitting the option reproduces the exact Ticket 1 baseline (every constant counted)', () => {
+    const withOption = buildLayoutMetricsInput(model, positions);
+    const withoutOption = buildLayoutMetricsInput(model, positions, {});
+    expect(withOption).toEqual(withoutOption);
+    expect(withOption.nodes.map(n => n.id).sort()).toEqual(['c1', 'f1', 's1']);
+  });
+
+  test('a full-node constant (not in the map) is unaffected', () => {
+    const { nodes, edges } = buildLayoutMetricsInput(model, positions, { satelliteByConstantId: new Map() });
+    expect(nodes.map(n => n.id)).toContain('c1');
+    expect(edges.some(e => e.source === 'c1' && e.target === 'f1')).toBe(true);
+  });
+});

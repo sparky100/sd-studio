@@ -1,0 +1,118 @@
+// Satellite constants — a constant referenced by exactly one equation
+// renders docked to that consumer instead of as an independent free node
+// with its own edge (Ticket 2 of the Loop Canvas Layout series — see
+// docs/decisions/ADR-026-satellite-constants-and-pinning.md). Pure module,
+// no React/DOM dependency, same convention as ghosts.js/autoLayout.js.
+//
+// Unlike a ghost (ADR-015, an EXTRA placement of a variable alongside its
+// primary), a satellite constant has no separate identity: the SAME React
+// Flow node (same id, same model.constants row, same 'constant' type —
+// see ConstantNode.jsx's `data.docked` branch) simply renders smaller and
+// at a position computed relative to its consumer instead of its own
+// stored graph.nodes entry. This means every existing id-based lookup
+// (select/resolveVariableId/getNodeType/onNodeClick, rename, sub-model
+// container bounding-box math, duplicate/delete) keeps working completely
+// unchanged — a satellite is a different RENDERING of the exact same
+// variable, never a second thing to resolve. Docking is purely a
+// render-time transform, same as buildSubModelContainers'
+// live-refit pattern (VisualDesigner.jsx's fittedNodes) — it never writes
+// into model.graph.nodes, so a demoted-back-to-full-node constant simply
+// reverts to whatever independent position it already had.
+
+import { NODE_SHAPES, DEFAULT_SHAPE } from './nodeShapes.js';
+import { classifyVariableReferences } from '../../engine/variableUsage.js';
+
+// A docked chip's own fixed footprint, used both for fan/stack placement
+// math here and by ConstantNode.jsx's docked-mode CSS — the two must be
+// kept in sync by convention, same as NODE_SHAPES.constant's comment
+// already requires for the full-circle rendering.
+export const SATELLITE_CHIP_WIDTH = 64;
+export const SATELLITE_CHIP_HEIGHT = 22;
+const DOCK_GAP = 6; // vertical gap between the consumer's bottom edge and the chip row
+const CHIP_GAP = 4; // horizontal gap between fanned siblings
+
+// Map<constantId, consumerId> — every constant currently docked because
+// exactly one stock/flow/auxiliary equation references it (a table
+// function's input-variable reference, a causal link, a reference mode,
+// and a goal are all deliberately NOT equation references for this
+// purpose — see classifyVariableReferences' own `breaking`/`cascade`
+// split in variableUsage.js; only `breaking`, i.e. `via === 'equation'`,
+// counts). A constant with zero or 2+ equation references is never
+// included here and stays a full node.
+//
+// Built from classifyVariableReferences, which live-scans equation TEXT
+// (findIdentifierSpans) rather than reading model.causalLinks —
+// deliberately: causalLinks is confirmed additive-only
+// (equationCausalLinks.js never removes a link when a reference is edited
+// away), so it can be stale. This is why satellite status is always
+// correct immediately after an equation edit with no extra invalidation
+// step needed — VisualDesigner.jsx recomputes this on every model change
+// the same way it already recomputes every other model-derived memo.
+export function classifySatelliteConstants(model) {
+  const map = new Map();
+  for (const c of (model.constants || [])) {
+    const { breaking } = classifyVariableReferences(model, c.id);
+    if (breaking.length === 1) map.set(c.id, breaking[0].id);
+  }
+  return map;
+}
+
+function consumerBox(consumerNode) {
+  const shape = NODE_SHAPES[consumerNode.type] || DEFAULT_SHAPE;
+  const w = consumerNode.measured?.width ?? (shape.shape === 'circle' ? shape.diameter : shape.width);
+  const h = consumerNode.measured?.height ?? (shape.shape === 'circle' ? shape.diameter : shape.height);
+  return { left: consumerNode.position.x, top: consumerNode.position.y, width: w, height: h };
+}
+
+// {x,y} top-left for the `index`-th of `count` chips fanned in one
+// horizontal row, centered under the consumer's own horizontal center.
+// Deterministic given (consumer position/size, index, count) — two
+// satellites of the same consumer never swap slots between renders unless
+// the docked SET for that consumer actually changes (see
+// applySatelliteDocking's sibling ordering).
+export function dockedPosition(consumerNode, index, count) {
+  const box = consumerBox(consumerNode);
+  const rowWidth = count * SATELLITE_CHIP_WIDTH + (count - 1) * CHIP_GAP;
+  const rowLeft = box.left + box.width / 2 - rowWidth / 2;
+  return { x: rowLeft + index * (SATELLITE_CHIP_WIDTH + CHIP_GAP), y: box.top + box.height + DOCK_GAP };
+}
+
+// Applies live docking to a React Flow node array (VisualDesigner.jsx's
+// `nodes` hook state, or any array in that shape): every node whose id is
+// a key in `satelliteByConstantId` gets repositioned under its consumer,
+// marked `draggable: false` (a docked chip has no independent position to
+// drag — see the module comment) and `data.docked: true` (ConstantNode.jsx
+// branches on this). Every other node passes through with its EXACT
+// original object reference, so this is cheap to call every render
+// (VisualDesigner.jsx's fittedNodes memo) without churning unrelated nodes.
+//
+// A satellite whose consumer node is itself currently hidden (e.g. the
+// consumer's sub-model is collapsed while the constant's own isn't — a
+// rare cross-sub-model edge case) is hidden too, rather than rendered as a
+// chip floating with nothing visible to dock to.
+export function applySatelliteDocking(liveNodes, satelliteByConstantId) {
+  if (satelliteByConstantId.size === 0) return liveNodes;
+  const nodeById = new Map(liveNodes.map(n => [n.id, n]));
+
+  // Group by consumer, preserving classifySatelliteConstants' own
+  // model.constants iteration order (Map preserves insertion order) for a
+  // stable left-to-right fan.
+  const siblingsByConsumer = new Map();
+  for (const [constantId, consumerId] of satelliteByConstantId) {
+    if (!nodeById.has(constantId)) continue; // defensive — a stale id should never crash this
+    const list = siblingsByConsumer.get(consumerId) || [];
+    list.push(constantId);
+    siblingsByConsumer.set(consumerId, list);
+  }
+
+  return liveNodes.map(n => {
+    const consumerId = satelliteByConstantId.get(n.id);
+    if (!consumerId) return n; // not a satellite constant — untouched
+    const consumerNode = nodeById.get(consumerId);
+    if (!consumerNode) return n; // dangling reference (shouldn't happen) — leave as an ordinary free node rather than crash
+    if (consumerNode.hidden) return n.hidden ? n : { ...n, hidden: true };
+    const siblings = siblingsByConsumer.get(consumerId);
+    const position = dockedPosition(consumerNode, siblings.indexOf(n.id), siblings.length);
+    return { ...n, position, draggable: false, data: { ...n.data, docked: true, dockedConsumerId: consumerId } };
+  });
+}

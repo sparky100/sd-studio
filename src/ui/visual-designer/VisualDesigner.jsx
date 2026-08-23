@@ -33,6 +33,8 @@ import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, gh
 import { VARIABLE_LIST_KEY, createVariable } from '../shared/variableFactory.js';
 import { NODE_SHAPES, DEFAULT_SHAPE } from './nodeShapes.js';
 import { computeLayoutMetrics, buildLayoutMetricsInput } from './layoutMetrics.js';
+import { classifySatelliteConstants, applySatelliteDocking } from './satellites.js';
+import { isPinned, pinIds, unpinIds } from './pinning.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
@@ -1177,6 +1179,16 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     return ids;
   }, [focusNodeId, edges]);
 
+  // Satellite constants (Ticket 2, ADR-026) — Map<constantId, consumerId>
+  // for every constant currently referenced by exactly one equation.
+  // Recomputed on every model change (equations live on model.stocks/
+  // flows/auxiliaries, same breadth every other model-keyed memo in this
+  // file already uses — loops/allVariables below do the same), which is
+  // exactly what gives promote/demote its "live, no reload" behavior: an
+  // equation edit changes `model`, which changes this Map, which changes
+  // what fittedNodes renders next, with no separate invalidation step.
+  const satelliteByConstantId = useMemo(() => classifySatelliteConstants(model), [model]);
+
   // Sub-model containers re-fitted to the LIVE node positions every render,
   // so a boundary tracks its members while they're being dragged and stays
   // correct after they land (ADR-024's auto-fit "Group" semantics — the
@@ -1186,10 +1198,19 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // it builds need re-fitting here rather than there. Everything derived
   // from node geometry below reads this instead of raw `nodes`; the raw
   // state stays the setNodes/React-Flow-owned copy.
-  const fittedNodes = useMemo(
-    () => refitSubModelContainers(nodes, { boundingKinds: structureView ? STRUCTURE_VIEW_KINDS : null }),
-    [nodes, structureView],
-  );
+  //
+  // Satellite docking (ADR-026) runs FIRST, not after — a sub-model
+  // container needs to enclose a member's ACTUAL rendered position (the
+  // docked chip, near its consumer) rather than the constant's stale,
+  // independent graph.nodes position, so buildSubModelContainers' member
+  // bounding-box math (via refitSubModelContainers here) must see the
+  // post-docking node array. Neither transform touches model.graph — both
+  // are pure render-time layout, same "derive from live nodes, never
+  // persist" rule ADR-015 established for ghosts.
+  const fittedNodes = useMemo(() => {
+    const docked = applySatelliteDocking(nodes, satelliteByConstantId);
+    return refitSubModelContainers(docked, { boundingKinds: structureView ? STRUCTURE_VIEW_KINDS : null });
+  }, [nodes, satelliteByConstantId, structureView]);
 
   // Ghost/shadow variables — nearest-instance resolver for causal-link
   // edges (the actual declutter payoff: a widely-referenced variable's
@@ -1377,7 +1398,23 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // graph.nodes (which would silently corrupt Design view's own manual
     // layout with a position the user only meant for the other view).
     const mapKey = structurePositionMapKey(node.type, structureView);
-    onChange({ ...model, graph: { ...(model.graph || {}), [mapKey]: { ...(model.graph?.[mapKey] || {}), [node.id]: { x: node.position.x, y: node.position.y } } } });
+    // Dragging IS the pin signal (Ticket 2, ADR-026) — a manually placed
+    // node is never allowed to move again under Re-layout, in either view
+    // (pinnedIds is one set, not per-map, so a stock pinned while dragged
+    // in Amounts+Flows also holds still for Design view's own Re-layout).
+    // Combined into this SAME onChange as the position write, not a
+    // second call — two onChange calls in one handler would either push
+    // two separate undo-history entries or, worse, have the second spread
+    // a stale pre-drag `model` and silently discard the position this
+    // handler just wrote.
+    onChange({
+      ...model,
+      graph: {
+        ...(model.graph || {}),
+        [mapKey]: { ...(model.graph?.[mapKey] || {}), [node.id]: { x: node.position.x, y: node.position.y } },
+        pinnedIds: pinIds(model, [node.id]),
+      },
+    });
   }, [model, onChange, structureView]);
 
   // Recomputed on every drag frame — a pure visual aid (dashed guide lines)
@@ -1395,15 +1432,17 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // Sub-model containers are excluded as snap targets: a container has no
     // geometry of its own — it auto-fits to its members (see
     // refitSubModelContainers), so it moves WITH the node being dragged and
-    // can't be a stable thing to align against.
-    const others = nodes.filter(n => n.id !== node.id && n.type !== 'annotation' && n.type !== 'subModel');
+    // can't be a stable thing to align against. A docked satellite constant
+    // (ADR-026) is excluded for the same reason — its position tracks its
+    // consumer, not something stable to snap to.
+    const others = nodes.filter(n => n.id !== node.id && n.type !== 'annotation' && n.type !== 'subModel' && !satelliteByConstantId.has(n.id));
     const zoom = rfInstance?.getViewport().zoom ?? 1;
     const { snappedPosition, guides } = computeAlignmentGuides(node, others, zoom);
     setAlignmentGuides(guides);
     if (snappedPosition.x !== node.position.x || snappedPosition.y !== node.position.y) {
       setNodes(nds => nds.map(n => n.id === node.id ? { ...n, position: snappedPosition } : n));
     }
-  }, [nodes, rfInstance, setNodes]);
+  }, [nodes, rfInstance, setNodes, satelliteByConstantId]);
 
   // Every delete entry point in this file (Inspector's Delete button, the
   // node context-menu's Delete item, SelectionToolbar's bulk delete, and
@@ -1988,7 +2027,18 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // an invisible no-op on the canvas actually being looked at — the same
   // "dead click" class of bug already fixed for VariableExplorer's kind
   // icons (see onToggleType below).
-  function handleAutoLayout(onlyKinds, mapKey = 'nodes') {
+  //
+  // ignorePins/clearPins (Ticket 2, ADR-026): a pinned node is excluded
+  // from the layout input below by default — "Re-layout" (the renamed
+  // Auto-layout button) only ever moves unpinned nodes. handleRelayoutAll
+  // passes {ignorePins: true, clearPins: true} to lay out EVERY node and
+  // wipe graph.pinnedIds in the exact same onChange call — combining both
+  // into one call matters: two separate onChange calls in one handler
+  // would either double up the undo-history entry or have the second call
+  // spread a stale pre-layout `model`, silently reverting the positions
+  // the first call just computed (the same hazard onNodeDragStop's own
+  // comment above notes for its pin write).
+  function handleAutoLayout(onlyKinds, mapKey = 'nodes', { ignorePins = false, clearPins = false } = {}) {
     // Ghost nodes have no pipe edges of their own (they're extra placements
     // of a variable, not physically connected), so feeding them into dagre
     // would place them arbitrarily, likely stacked at the origin — exclude
@@ -2010,8 +2060,22 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // with a phantom edge-less box and write a junk graph.nodes entry that
     // nothing ever reads. Post-layout, each container simply re-fits around
     // its members' new positions (refitSubModelContainers).
+    // Satellite constants (ADR-026) are excluded the same way — docked
+    // chips have no independent position either; any dagre-computed
+    // position for one would be immediately overridden by
+    // applySatelliteDocking's live refit next render, so computing one at
+    // all is wasted work that would also distort other nodes' rank
+    // assignment for no visible benefit.
+    // Pinned nodes (ADR-026) are excluded so "Re-layout" never moves what
+    // the user (or a prior drag) explicitly fixed in place — dagre has no
+    // concept of a fixed/anchor node, so this is a hard exclude, not a
+    // constraint: an UNPINNED node connected only to pinned neighbors loses
+    // that pull rather than visually flowing around them. A known
+    // limitation, not a bug — see ADR-026 and ADR-008's own note that
+    // constraint-based layout (elkjs) is the upgrade path dagre doesn't
+    // support today.
     const positions = computeAutoLayout(
-      nodes.filter(n => !isGhostNodeId(n.id) && n.type !== 'subModel' && (!onlyKinds || onlyKinds.includes(n.type)))
+      nodes.filter(n => !isGhostNodeId(n.id) && n.type !== 'subModel' && !satelliteByConstantId.has(n.id) && (ignorePins || !isPinned(model, n.id)) && (!onlyKinds || onlyKinds.includes(n.type)))
         // size: a node already rendered taller than its kind's default (a
         // long wrapped name) carries that real size through to dagre, so
         // it's spaced from its neighbors using its actual footprint
@@ -2019,7 +2083,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         .map(n => ({ id: n.id, kind: n.type, size: n.measured ? { width: n.measured.width, height: n.measured.height } : undefined })),
       edges.map(e => ({ source: e.source, target: e.target, weight: e.type === 'causalLink' ? 1 : 3 })),
     );
-    onChange({ ...model, graph: { ...(model.graph || {}), [mapKey]: { ...(model.graph?.[mapKey] || {}), ...positions } } });
+    onChange({
+      ...model,
+      graph: {
+        ...(model.graph || {}),
+        [mapKey]: { ...(model.graph?.[mapKey] || {}), ...positions },
+        ...(clearPins ? { pinnedIds: [] } : {}),
+      },
+    });
     setNodes(ns => ns.map(n => (positions[n.id] ? { ...n, position: positions[n.id] } : n)));
   }
 
@@ -2027,6 +2098,20 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // in Design view, graph.structureNodes while Amounts+Flows view is active
   // (see handleAutoLayout's mapKey comment above).
   const handleAutoLayoutAmountsFlows = () => handleAutoLayout(STRUCTURE_VIEW_KINDS, structureView ? 'structureNodes' : 'nodes');
+
+  // "Re-layout all" (Ticket 2, ADR-026) — the escape hatch when pins have
+  // accumulated (every drag implicitly pins — see onNodeDragStop) and the
+  // user wants a genuinely fresh, unconstrained layout rather than
+  // fighting around whatever's already fixed in place. window.confirm
+  // matches this file's own existing precedent for a reversible-via-Undo
+  // destructive action (ModelLibrary.jsx's model delete, HistoryPanel.jsx's
+  // run-record delete) rather than a bespoke dialog component — clearing
+  // pins and relaying out the whole model is exactly that same risk class,
+  // not a data-loss action needing ConfirmDeleteDialog's heavier treatment.
+  function handleRelayoutAll() {
+    if (!window.confirm('Clear all pinned positions and re-layout the entire model?')) return;
+    handleAutoLayout(undefined, 'nodes', { ignorePins: true, clearPins: true });
+  }
 
   const visibleNodeIds = new Set([
     // Sub-model containers, like annotations, always show regardless of the
@@ -2068,6 +2153,16 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     : null;
   const edgesWithH = [
     ...ghostAwareEdges
+      // A docked satellite constant's own causal link to its consumer
+      // (ADR-026) is never drawn — the chip's physical proximity IS the
+      // connection now, and this is the actual declutter payoff Ticket 2
+      // exists for ("a third of the edges doing no structural work").
+      // Unconditional, not gated behind the 🔗 toggle below: even with
+      // causal links shown, this specific edge stays absorbed. The link
+      // itself is untouched in model.causalLinks — this is a render-only
+      // suppression, same as every other docking transform (reversible the
+      // moment the constant gains a second consumer and un-docks).
+      .filter(e => satelliteByConstantId.get(e.source) !== e.target)
       .filter(e => effectiveShowCausalLinks || e.type !== 'causalLink')
       .filter(e => !focusNodeId || focusNeighbors?.has(e.source) && focusNeighbors?.has(e.target))
       .filter(e => focusNodeId || (visibleNodeIds.has(e.source) && visibleNodeIds.has(e.target)))
@@ -2209,6 +2304,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           scrubValues={scrubValues}
           onAutoLayout={readOnly ? null : (nodes.length > 1 ? () => handleAutoLayout() : null)}
           onAutoLayoutAmountsFlows={readOnly ? null : (nodes.length > 1 ? handleAutoLayoutAmountsFlows : null)}
+          onRelayoutAll={readOnly ? null : (nodes.length > 1 ? handleRelayoutAll : null)}
           onClearFocus={focusNodeId ? () => setFocusNodeId(null) : null}
           hasAutoLayout={!readOnly && nodes.length > 1}
           hasFocus={!!focusNodeId}
@@ -2501,6 +2597,20 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             // docs/decisions/ADR-015-ghost-shadow-variables.md.
             if (ghostableKind(model, variableId)) {
               items.push({ label: 'Add ghost here', onClick: () => addGhostHere(variableId, nodeMenu.nodeType) });
+            }
+            // A docked satellite constant (ADR-026) has no independent
+            // position to freeze — applySatelliteDocking overrides it every
+            // render regardless of pin state — so Pin is omitted rather
+            // than offered as a no-op. Once it's promoted back to a full
+            // node (a second consumer, or the sole one deleted) it becomes
+            // pinnable again like any other node.
+            const isDocked = !!fittedNodes.find(n => n.id === nodeMenu.nodeId)?.data?.docked;
+            if (!isDocked) {
+              const pinned = isPinned(model, nodeMenu.nodeId);
+              items.push({
+                label: pinned ? 'Unpin' : 'Pin',
+                onClick: () => onChange({ ...model, graph: { ...(model.graph || {}), pinnedIds: pinned ? unpinIds(model, [nodeMenu.nodeId]) : pinIds(model, [nodeMenu.nodeId]) } }),
+              });
             }
           }
           items.push('divider');

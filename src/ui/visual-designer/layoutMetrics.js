@@ -46,12 +46,31 @@ function nodeDim(kind) {
 // plus every causalLink, exactly the edge set buildGraphFromModel draws
 // before any ghost/collapse rerouting is applied — see the KIND_LIST_KEY
 // comment above for why.
-export function buildLayoutMetricsInput(model, positions) {
+//
+// satelliteByConstantId (optional, Ticket 2's classifySatelliteConstants —
+// see satellites.js — a Map<constantId, consumerId>): a docked satellite
+// constant is skipped as a node entirely, not merely resized — it's no
+// longer an independent point on the canvas for crossing/overlap purposes,
+// the same way a collapsed sub-model's members were already excluded from
+// this module's original scope (see the KIND_LIST_KEY comment). Its edge
+// to its consumer is never pushed as a dangling reference either — the
+// pushEdge guard below already drops any edge touching an unpositioned
+// node, which a skipped satellite now always is. Any OTHER edge that
+// happened to touch that constant (a rare hand-drawn extra causal link —
+// satellite status only ever counts EQUATION references) drops out the
+// same way; there's nowhere left for it to visually terminate once the
+// constant itself isn't rendered as its own node, matching how a collapsed
+// sub-model member's edges are handled. Omitting this parameter (the Ticket
+// 1 default) reproduces the exact pre-Ticket-2 baseline, unaffected by
+// docking — required for layout-baseline.md's Phase 0 to stay meaningful
+// as a fixed historical comparison point.
+export function buildLayoutMetricsInput(model, positions, { satelliteByConstantId = null } = {}) {
   const pos = positions || {};
   const nodes = [];
   const subModelById = new Map();
   for (const [kind, listKey] of Object.entries(KIND_LIST_KEY)) {
     for (const v of (model[listKey] || [])) {
+      if (satelliteByConstantId?.has(v.id)) continue;
       subModelById.set(v.id, v.subModelId || null);
       const p = pos[v.id];
       if (!p) continue;
