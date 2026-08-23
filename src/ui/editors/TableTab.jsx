@@ -10,7 +10,7 @@ import { createVariable, VARIABLE_LIST_KEY } from '../shared/variableFactory.js'
 import { resolveNodesDelete } from '../visual-designer/VisualDesigner.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
-import { IconTrash, IconDownload, IconClipboard, IconFile } from '../shared/Icon.jsx';
+import { IconTrash, IconDownload, IconClipboard, IconFile, IconSearch } from '../shared/Icon.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { hasSubscripts } from '../../engine/subscriptUtils.js';
 import { downloadText } from '../shared/downloadText.js';
@@ -148,12 +148,12 @@ function buildRows(model) {
         outflows,
         formulaText: text,
         editable: cfg.eqField ? true : !hasSubscripts(item),
-        // Not shown as columns in this desktop table (only in the mobile
-        // card/Define's forms) but exported by the CSV button below —
-        // item.min/item.max are simply undefined on stocks/flows/
-        // auxiliaries, which have no such fields at all.
         units: item.units,
         description: item.description,
+        // min/max aren't shown as columns in this desktop table (only in
+        // Define's forms) but are exported by the CSV button below —
+        // they're simply undefined on stocks/flows/auxiliaries, which
+        // have no such fields at all.
         min: item.min,
         max: item.max,
       });
@@ -189,6 +189,8 @@ function sortValue(row, key) {
   if (key === 'influences') return row.influences.join(', ');
   if (key === 'flows') return [...row.inflows, ...row.outflows].join(', ');
   if (key === 'formula') return row.formulaText;
+  if (key === 'units') return row.units || '';
+  if (key === 'description') return row.description || '';
   return row.name;
 }
 
@@ -201,6 +203,8 @@ function sortValue(row, key) {
 const COLUMNS = [
   { key: 'name', label: 'Name' },
   { key: 'formula', label: 'Formula / Initial' },
+  { key: 'units', label: 'Units' },
+  { key: 'description', label: 'Description' },
   { key: 'flows', label: 'Inflows / Outflows', title: 'Flows piped into/out of this Amount' },
   { key: 'influences', label: 'Influences (Outputs)', title: 'What this affects — by equation or by flow connection' },
   { key: 'dependents', label: 'Dependents (Inputs)', title: 'What this equation references' },
@@ -227,8 +231,8 @@ const COLUMNS = [
 // Mobile gets narrower defaults so the table fits small viewports and only
 // requires a light horizontal scroll; the resize grip is also hidden there
 // because it would intercept touch scrolls on the header row.
-const DEFAULT_COL_WIDTHS = { name: 260, formula: 300, flows: 180, influences: 240, dependents: 240 };
-const MOBILE_COL_WIDTHS = { name: 170, formula: 260, flows: 130, influences: 160, dependents: 160 };
+const DEFAULT_COL_WIDTHS = { name: 260, formula: 300, units: 90, description: 240, flows: 180, influences: 240, dependents: 240 };
+const MOBILE_COL_WIDTHS = { name: 170, formula: 260, units: 70, description: 180, flows: 130, influences: 160, dependents: 160 };
 const MIN_COL_WIDTH = 80;
 const MAX_COL_WIDTH = 900;
 function getDefaultWidths(isMobile) { return isMobile ? { ...MOBILE_COL_WIDTHS } : { ...DEFAULT_COL_WIDTHS }; }
@@ -487,10 +491,76 @@ function NameCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit }) 
   );
 }
 
+// The Units / Description cells — same click-or-F2-to-edit entry
+// convention as NameCell above, but with none of its rename plumbing: an
+// empty value is legal (these are optional annotations, not identifiers),
+// there's no collision to check, and the commit is a plain single-field
+// patch through updateVariableField — the same path MobileCard's own
+// Units/Description inputs already use. Reads the CURRENT value straight
+// from the model (not the row snapshot) the same way MobileCard does, so
+// the display can never lag a just-committed edit. `multiline` swaps the
+// input for a small textarea (Description): Enter inserts a newline
+// there, so commit is blur-only in that mode; Escape always reverts.
+function TextCell({ row, field, label, model, onChange, multiline = false }) {
+  const { C: d } = useTheme();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const value = model[row.key]?.find(i => i.id === row.id)?.[field] || '';
+
+  function start() { setDraft(value); setEditing(true); }
+  function commit() {
+    if (draft !== value) onChange(updateVariableField(model, row.key, row.id, { [field]: draft }));
+    setEditing(false);
+  }
+  function cancel() { setEditing(false); }
+
+  if (!editing) {
+    return (
+      <span
+        tabIndex={0}
+        onClick={start}
+        onKeyDown={e => { if (e.key === 'F2') { e.preventDefault(); start(); } }}
+        title="Click to edit"
+        aria-label={`${label} for ${row.name}`}
+        style={{ cursor: 'text', display: 'block', minHeight: 18, color: d.textMuted, fontSize: t.fontSize.xs, outline: 'none' }}
+      >{value || '—'}</span>
+    );
+  }
+
+  const inputStyle = {
+    width: '100%', boxSizing: 'border-box', padding: '3px 6px',
+    border: `1px solid ${d.accent}`, borderRadius: t.radius.sm,
+    background: d.inputBg, color: d.text, fontSize: t.fontSize.xs, outline: 'none',
+  };
+  if (multiline) {
+    return (
+      <textarea
+        autoFocus rows={2} value={draft} aria-label={`${label} for ${row.name}`}
+        onChange={e => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); cancel(); } }}
+        style={{ ...inputStyle, resize: 'vertical' }}
+      />
+    );
+  }
+  return (
+    <input
+      type="text" autoFocus value={draft} aria-label={`${label} for ${row.name}`}
+      onChange={e => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={e => {
+        if (e.key === 'Enter') { e.preventDefault(); commit(); }
+        else if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+      }}
+      style={inputStyle}
+    />
+  );
+}
+
 // A single collapsible card for the mobile view. Header shows type, name,
 // and formula/value at a glance; expanding reveals editable fields plus the
 // static inputs/outputs/evidence metadata.
-function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEditingId, onMove, onDelete }) {
+function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEditingId, onMove, onDelete, onFocus }) {
   const { C: d } = useTheme();
   const color = d[row.colorKey]?.border || d.textMuted;
   const isEditing = editingId === row.id;
@@ -630,7 +700,14 @@ function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEd
           ) : <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>—</span>}
         </MobileField>
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: t.space.sm }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: t.space.sm, marginTop: t.space.sm }}>
+          {onFocus && (
+            <button
+              onClick={onFocus}
+              aria-label={`Show ${row.name} on canvas`}
+              style={{ padding: '6px 12px', display: 'flex', alignItems: 'center', gap: '5px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.text, fontSize: '12px', cursor: 'pointer' }}
+            ><IconSearch size={13} />Show on canvas</button>
+          )}
           <button
             onClick={onDelete}
             aria-label={`Delete ${row.name}`}
@@ -659,7 +736,7 @@ function MobileField({ label, children }) {
 // work. Commits go through updateVariableField, the exact same patch path
 // Define's handleUpdate uses, so an edit here behaves identically (causal
 // link sync included) to typing it into a Define card.
-export default function TableTab({ model, onChange }) {
+export default function TableTab({ model, onChange, onFocusVariable }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const [nameFilter, setNameFilter] = useState('');
@@ -1055,6 +1132,7 @@ export default function TableTab({ model, onChange }) {
                           editingId={editingId} setEditingId={setEditingId}
                           onMove={moveEdit}
                           onDelete={() => tryDeleteVariable(row)}
+                          onFocus={onFocusVariable ? () => onFocusVariable(row.id) : null}
                         />
                       ))}
                     </div>
@@ -1142,6 +1220,19 @@ export default function TableTab({ model, onChange }) {
                                       onStopEdit={() => setEditingNameId(null)}
                                     />
                                   </span>
+                                  {/* Jump to this variable's node on the Draw canvas — same
+                                      IconSearch affordance as VariableExplorer's own "Focus on
+                                      canvas" button, and the same handleFocusVariable path
+                                      ValidationPanel's "Go to" links use (ModelDetail.jsx).
+                                      Prop-gated: absent when no canvas jump is available. */}
+                                  {onFocusVariable && (
+                                    <button
+                                      aria-label={`Show ${row.name} on canvas`}
+                                      title="Show on canvas"
+                                      onClick={() => onFocusVariable(row.id)}
+                                      style={{ flexShrink: 0, display: 'flex', background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, padding: '2px 4px', borderRadius: t.radius.sm }}
+                                    ><IconSearch size={13} /></button>
+                                  )}
                                   <button
                                     aria-label={`Delete ${row.name}`}
                                     title="Delete"
@@ -1157,6 +1248,12 @@ export default function TableTab({ model, onChange }) {
                                     onStopEdit={() => setEditingId(null)}
                                     onMove={moveEdit}
                                   />
+                                </td>
+                                <td style={tdStyle}>
+                                  <TextCell row={row} field="units" label="Units" model={model} onChange={onChange} />
+                                </td>
+                                <td style={tdStyle}>
+                                  <TextCell row={row} field="description" label="Description" model={model} onChange={onChange} multiline />
                                 </td>
                                 <td style={{ ...tdStyle, color: d.textMuted, fontFamily: t.fontMono, fontSize: t.fontSize.xs }}>
                                   {row.key === 'stocks' ? formatStockFlows(row.inflows, row.outflows) : '—'}

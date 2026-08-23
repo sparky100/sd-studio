@@ -80,6 +80,10 @@ function rowFor(name) {
     return nameCell.querySelector('span span:last-child')?.textContent === name;
   });
 }
+// Column positions in a data row, mirroring TableTab's COLUMNS order — one
+// named map instead of magic indices sprinkled through the assertions, so
+// the next column addition shifts exactly one place.
+const CELL = { name: 0, formula: 1, units: 2, description: 3, flows: 4, influences: 5, dependents: 6 };
 function groupHeaderByType(typeLabel) {
   const matches = within(tbody()).getAllByText(typeLabel);
   return matches.map(el => el.closest('tr')).find(tr => tr.querySelectorAll('td').length === 1);
@@ -107,7 +111,7 @@ describe('TableTab', () => {
     const cells = within(rowFor('reservoir')).getAllByRole('cell');
     expect(cells[0].textContent).toContain('Amount');
     expect(cells[0].textContent).toContain('reservoir');
-    expect(cells).toHaveLength(5); // Name, Formula/Initial, Inflows/Outflows, Influences, Dependents
+    expect(cells).toHaveLength(7); // Name, Formula/Initial, Units, Description, Inflows/Outflows, Influences, Dependents
   });
 
   // Regression guard for the "Adequ…"/"Fractio…"/"Ratio o…" truncation
@@ -151,7 +155,7 @@ describe('TableTab', () => {
   test('column order puts Formula/Initial directly after the frozen Name column', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     const headers = screen.getAllByRole('columnheader').map(th => th.textContent.replace(/[▲▼]/g, '').trim());
-    expect(headers).toEqual(['Name', 'Formula / Initial', 'Inflows / Outflows', 'Influences (Outputs)', 'Dependents (Inputs)']);
+    expect(headers).toEqual(['Name', 'Formula / Initial', 'Units', 'Description', 'Inflows / Outflows', 'Influences (Outputs)', 'Dependents (Inputs)']);
   });
 
   test('clicking the Name column header sorts rows within each group, same sort affordance as any other column', () => {
@@ -291,7 +295,7 @@ describe('TableTab', () => {
   test("an Amount's Inflows/Outflows are the Flows piped into/out of it", () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     const reservoirCells = within(rowFor('reservoir')).getAllByRole('cell');
-    expect(reservoirCells[2].textContent).toBe('In: inflow · Out: outflow');
+    expect(reservoirCells[CELL.flows].textContent).toBe('In: inflow · Out: outflow');
   });
 
   test("an Amount's Dependents (Inputs) is equation-derived from its initial equation, not from its piped flows", () => {
@@ -300,41 +304,41 @@ describe('TableTab', () => {
     // reservoir's initialEquation is "kappa" (a constant) — that's now its
     // Dependents, not the flows piped into/out of it (those live in the
     // separate Inflows/Outflows column, checked above).
-    expect(reservoirCells[4].textContent).toBe('kappa');
+    expect(reservoirCells[CELL.dependents].textContent).toBe('kappa');
   });
 
   test('non-Amount rows show — in the Inflows/Outflows column, since only Amounts have pipes', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
-    expect(within(rowFor('outflow')).getAllByRole('cell')[2].textContent).toBe('—');
-    expect(within(rowFor('rate')).getAllByRole('cell')[2].textContent).toBe('—');
-    expect(within(rowFor('kappa')).getAllByRole('cell')[2].textContent).toBe('—');
+    expect(within(rowFor('outflow')).getAllByRole('cell')[CELL.flows].textContent).toBe('—');
+    expect(within(rowFor('rate')).getAllByRole('cell')[CELL.flows].textContent).toBe('—');
+    expect(within(rowFor('kappa')).getAllByRole('cell')[CELL.flows].textContent).toBe('—');
   });
 
   test("a Flow/Calculation's Dependents still come from parsing its own equation", () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     const outflowCells = within(rowFor('outflow')).getAllByRole('cell');
-    expect(outflowCells[4].textContent).toBe('rate, reservoir');
+    expect(outflowCells[CELL.dependents].textContent).toBe('rate, reservoir');
   });
 
   test('Influences (Outputs) unions equation-references with flow-pipe connections', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     // outflow's equation ("reservoir * rate") reads reservoir, so reservoir's
     // Influences includes outflow.
-    expect(within(rowFor('reservoir')).getAllByRole('cell')[3].textContent).toBe('outflow');
+    expect(within(rowFor('reservoir')).getAllByRole('cell')[CELL.influences].textContent).toBe('outflow');
     // outflow is piped FROM reservoir (sourceStockId), so it influences
     // reservoir directly, regardless of what its own equation names.
-    expect(within(rowFor('outflow')).getAllByRole('cell')[3].textContent).toBe('reservoir');
+    expect(within(rowFor('outflow')).getAllByRole('cell')[CELL.influences].textContent).toBe('reservoir');
     // inflow is piped INTO reservoir (destStockId) — same direct pipe
     // influence, even though inflow's own equation ("kappa") never mentions
     // reservoir.
-    expect(within(rowFor('inflow')).getAllByRole('cell')[3].textContent).toBe('reservoir');
+    expect(within(rowFor('inflow')).getAllByRole('cell')[CELL.influences].textContent).toBe('reservoir');
     // rate is read by outflow's equation.
-    expect(within(rowFor('rate')).getAllByRole('cell')[3].textContent).toBe('outflow');
+    expect(within(rowFor('rate')).getAllByRole('cell')[CELL.influences].textContent).toBe('outflow');
     // kappa is read by inflow's equation AND by reservoir's initial equation
     // — under the new uniform equation-parsing, both count, so kappa now
     // influences both (previously reservoir's Inputs/Outputs were structural,
     // not equation-derived, so only inflow showed up here).
-    expect(within(rowFor('kappa')).getAllByRole('cell')[3].textContent).toBe('inflow, reservoir');
+    expect(within(rowFor('kappa')).getAllByRole('cell')[CELL.influences].textContent).toBe('inflow, reservoir');
   });
 
   test('filters by name', () => {
@@ -948,5 +952,108 @@ describe('TableTab CSV import', () => {
     importFile('Foo,Bar\n1,2');
     await screen.findByText(/No "Name" column/);
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+// Units and Description were always read into every row (and CSV-exported,
+// and editable in the mobile cards / Define / Inspector) but the desktop
+// table never rendered them — the one surface that loaded the fields and
+// showed nothing. Now inline-editable columns, same click-to-edit entry
+// convention as the Name cell.
+describe('Units and Description columns', () => {
+  function modelWithAnnotations() {
+    const m = baseModel();
+    m.auxiliaries[0].units = 'per week';
+    m.auxiliaries[0].description = 'Drain fraction of the reservoir';
+    return m;
+  }
+
+  test('renders Units and Description column headers', () => {
+    render(<TableTab model={baseModel()} onChange={() => {}} />);
+    expect(screen.getByRole('columnheader', { name: /Units/ })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: /Description/ })).toBeTruthy();
+  });
+
+  test('shows a row\'s stored units and description, and — when empty', () => {
+    render(<TableTab model={modelWithAnnotations()} onChange={() => {}} />);
+    const rateCells = within(rowFor('rate')).getAllByRole('cell');
+    expect(rateCells[CELL.units].textContent).toBe('per week');
+    expect(rateCells[CELL.description].textContent).toBe('Drain fraction of the reservoir');
+    const kappaCells = within(rowFor('kappa')).getAllByRole('cell');
+    expect(kappaCells[CELL.units].textContent).toBe('—');
+    expect(kappaCells[CELL.description].textContent).toBe('—');
+  });
+
+  test('clicking the Description cell, typing, and blurring commits through updateVariableField', () => {
+    const onChange = vi.fn();
+    render(<TableTab model={baseModel()} onChange={onChange} />);
+    fireEvent.click(within(rowFor('rate')).getByLabelText('Description for rate'));
+    const textarea = screen.getByLabelText('Description for rate'); // now the editing textarea
+    fireEvent.change(textarea, { target: { value: 'How fast the reservoir drains' } });
+    fireEvent.blur(textarea);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0][0].auxiliaries.find(a => a.id === 'a1').description).toBe('How fast the reservoir drains');
+  });
+
+  test('Enter commits the Units cell; the single-line field needs no blur', () => {
+    const onChange = vi.fn();
+    render(<TableTab model={baseModel()} onChange={onChange} />);
+    fireEvent.click(within(rowFor('kappa')).getByLabelText('Units for kappa'));
+    const input = screen.getByLabelText('Units for kappa');
+    fireEvent.change(input, { target: { value: 'MW' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0][0].constants.find(c => c.id === 'c1').units).toBe('MW');
+  });
+
+  test('Escape reverts the draft without calling onChange', () => {
+    const onChange = vi.fn();
+    render(<TableTab model={modelWithAnnotations()} onChange={onChange} />);
+    fireEvent.click(within(rowFor('rate')).getByLabelText('Units for rate'));
+    const input = screen.getByLabelText('Units for rate');
+    fireEvent.change(input, { target: { value: 'scrapped edit' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(within(rowFor('rate')).getAllByRole('cell')[CELL.units].textContent).toBe('per week');
+  });
+
+  test('blurring without changing anything never calls onChange (no spurious dirty state)', () => {
+    const onChange = vi.fn();
+    render(<TableTab model={modelWithAnnotations()} onChange={onChange} />);
+    fireEvent.click(within(rowFor('rate')).getByLabelText('Description for rate'));
+    fireEvent.blur(screen.getByLabelText('Description for rate'));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test('sorting by the Units column doesn\'t throw when some rows have no units', () => {
+    render(<TableTab model={modelWithAnnotations()} onChange={() => {}} />);
+    fireEvent.click(screen.getByRole('columnheader', { name: /Units/ }));
+    expect(rowFor('rate')).toBeTruthy(); // still renders
+  });
+});
+
+// Per-row jump to the node on the Draw canvas — same handleFocusVariable
+// path ValidationPanel's "Go to" links use (ModelDetail.jsx wires the prop).
+describe('Show on canvas action', () => {
+  test('absent when the onFocusVariable prop is not provided', () => {
+    render(<TableTab model={baseModel()} onChange={() => {}} />);
+    expect(screen.queryByLabelText('Show rate on canvas')).toBeNull();
+  });
+
+  test('clicking a row\'s button calls onFocusVariable with that variable\'s id', () => {
+    const onFocusVariable = vi.fn();
+    render(<TableTab model={baseModel()} onChange={() => {}} onFocusVariable={onFocusVariable} />);
+    fireEvent.click(screen.getByLabelText('Show rate on canvas'));
+    expect(onFocusVariable).toHaveBeenCalledTimes(1);
+    expect(onFocusVariable).toHaveBeenCalledWith('a1');
+  });
+
+  test('mobile card exposes the same action in its expanded footer', () => {
+    setMobile(true);
+    const onFocusVariable = vi.fn();
+    render(<TableTab model={baseModel()} onChange={() => {}} onFocusVariable={onFocusVariable} />);
+    fireEvent.click(screen.getByLabelText('Expand kappa'));
+    fireEvent.click(screen.getByLabelText('Show kappa on canvas'));
+    expect(onFocusVariable).toHaveBeenCalledWith('c1');
   });
 });

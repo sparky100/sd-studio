@@ -1402,23 +1402,41 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     return null;
   }
 
-  // Jump-to-variable from outside this component -- currently only
-  // ExecutePanel's error-banner "Go to <kind> ..." link (see
-  // ModelDetail.jsx's handleFocusVariable), which passes a real variable id
-  // (never a ghost). Selects it (opens the Inspector) and reuses the
-  // existing node-context-menu "Focus" mode (focusNodeId, above) to dim
-  // everything except it and its direct neighbors, so the impacted item is
-  // easy to spot on a busy canvas. Same one-shot "prop + immediate clear"
-  // shape as FormsEditor's focusTableFunctionId.
+  // Jump-to-variable from outside this component -- ExecutePanel's
+  // error-banner "Go to <kind> ..." link, ValidationPanel's onGoTo, and
+  // TableTab's per-row "Show on canvas" button (all via ModelDetail.jsx's
+  // handleFocusVariable), each passing a real variable id (never a ghost).
+  // Selects it (opens the Inspector) and reuses the existing
+  // node-context-menu "Focus" mode (focusNodeId, above) to dim everything
+  // except it and its direct neighbors, so the impacted item is easy to
+  // spot on a busy canvas. Same one-shot "prop + immediate clear" shape as
+  // FormsEditor's focusTableFunctionId.
+  //
+  // Centering is deferred through pendingFocusCenterRef rather than called
+  // here directly: every caller reaches this effect by SWITCHING to the
+  // Draw tab, which mounts this component fresh -- rfInstance (set by
+  // React Flow's onInit) doesn't exist yet on the mount-time run of this
+  // effect. Same pending-ref + [nodes, rfInstance] companion-effect shape
+  // as pendingStructureFitRef above; the fitView call itself matches
+  // VariableExplorer's own "Focus on canvas" button.
+  const pendingFocusCenterRef = useRef(null);
   useEffect(() => {
     if (!focusVariableId) return;
     const kind = getNodeType(focusVariableId);
     if (kind) {
       select(focusVariableId, kind);
       setFocusNodeId(focusVariableId);
+      pendingFocusCenterRef.current = focusVariableId;
     }
     onClearFocusVariable?.();
   }, [focusVariableId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const id = pendingFocusCenterRef.current;
+    if (!id || !rfInstance) return;
+    if (!nodes.some(n => n.id === id)) return; // not built into the graph yet this frame
+    pendingFocusCenterRef.current = null;
+    rfInstance.fitView({ padding: 0.25, nodes: [{ id }], duration: 300 });
+  }, [nodes, rfInstance]);
 
   const onNodeClick    = useCallback((_, node) => {
     // While "Add causal link…" is armed, a node click completes (or, on the
