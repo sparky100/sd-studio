@@ -60,14 +60,33 @@ export function computeBundlePoint(memberEdgePositions) {
   return { x: (sx / n + tx / n) / 2, y: (sy / n + ty / n) / 2 };
 }
 
+// Minimum RENDERED chord length (px, center to center) for an edge to be
+// bundled at all. Cross-lane classification goes by the underlying
+// VARIABLES' sub-models (VisualDesigner.jsx's bundlePointByEdgeId), but an
+// edge can render between two instances that sit right next to each other
+// — typically because a ghost (ADR-015/ADR-028) was placed to make
+// exactly that reference local. Bundling such an edge pulls it toward a
+// corridor centroid computed from OTHER members' (possibly far-away)
+// midpoints — up to MAX_BUNDLE_PULL of detour on a chord shorter than
+// that, which rendered as two adjacent nodes joined by a loop over the
+// top with both attachments dragged toward the distant corridor (a real
+// user report, screenshot-confirmed). A short edge has nothing to
+// declutter — the ghost already did that job — so it renders the ordinary
+// way. The excluded edge also stops dragging its bundle's centroid toward
+// itself. ~240px ≈ three node diameters: anything shorter already reads
+// as a local connection.
+export const MIN_BUNDLE_CHORD = 240;
+
 // The main entry point: from a flat list of cross-lane edge-position
 // records, returns Map<edgeId, {x,y}> — only the edges that actually ended
 // up in a 2+ bundle get an entry; every other edge (a lone cross-lane
-// link, or one the caller never included at all) is simply absent, which
-// the caller reads as "render this one the ordinary way."
+// link, one whose rendered endpoints sit closer than MIN_BUNDLE_CHORD, or
+// one the caller never included at all) is simply absent, which the
+// caller reads as "render this one the ordinary way."
 export function computeBundlePoints(edges) {
-  const groups = groupBundlableEdges(edges);
-  const byId = new Map(edges.map(e => [e.id, e]));
+  const eligible = edges.filter(e => Math.hypot(e.targetX - e.sourceX, e.targetY - e.sourceY) >= MIN_BUNDLE_CHORD);
+  const groups = groupBundlableEdges(eligible);
+  const byId = new Map(eligible.map(e => [e.id, e]));
   const result = new Map();
   for (const ids of groups.values()) {
     const members = ids.map(id => byId.get(id));

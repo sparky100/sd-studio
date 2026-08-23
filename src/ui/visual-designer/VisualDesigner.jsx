@@ -1182,18 +1182,6 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     return ranges;
   }, [simulationResult]);
 
-  // Focus mode: compute the set of node ids directly connected to the
-  // focused node (via flow pipes or causal links), including the node itself.
-  const focusNeighbors = useMemo(() => {
-    if (!focusNodeId) return null;
-    const ids = new Set([focusNodeId]);
-    for (const e of edges) {
-      if (e.source === focusNodeId) ids.add(e.target);
-      if (e.target === focusNodeId) ids.add(e.source);
-    }
-    return ids;
-  }, [focusNodeId, edges]);
-
   // Satellite constants (Ticket 2, ADR-026) — Map<constantId, consumerId>
   // for every constant currently referenced by exactly one equation.
   // Recomputed on every model change (equations live on model.stocks/
@@ -1288,6 +1276,34 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       // same treatment as a literal self-loop never rendering.
       .filter(e => e.source !== e.target);
   }, [edges, ghostInstancesByVariableId, model.graph?.ghosts, anySubModelCollapsed]);
+
+  // Focus mode: the set of node ids directly connected to the focused
+  // node (via flow pipes or causal links), including the node itself.
+  // Built from ghostAwareEdges — what's actually DRAWN — not the raw model
+  // edges: a causal link rerouted to a nearby ghost instance (ADR-015)
+  // must light up THAT ghost, not the far-away primary the raw edge
+  // nominally points at. Computing this from raw edges highlighted an
+  // unconnected original while the actually-connected ghost stayed dimmed
+  // (and the rendered edge between them, filtered against this same set,
+  // vanished entirely) — a real user report. Seeded with EVERY rendered
+  // instance of the focused variable (primary + ghosts), so focusing a
+  // variable whose consumers attach to its ghost instances still shows
+  // those connections rather than a lone undimmed node.
+  const focusNeighbors = useMemo(() => {
+    if (!focusNodeId) return null;
+    const seeds = new Set([focusNodeId]);
+    const variableId = resolveVariableId(focusNodeId, model);
+    for (const inst of ghostInstancesByVariableId.get(variableId) || []) seeds.add(inst.nodeId);
+    // Two passes conceptually: seeds are fixed up front, neighbors go into
+    // a separate set — adding while scanning would make the result depend
+    // on edge order (transitively pulling in neighbors-of-neighbors).
+    const ids = new Set(seeds);
+    for (const e of ghostAwareEdges) {
+      if (seeds.has(e.source)) ids.add(e.target);
+      if (seeds.has(e.target)) ids.add(e.source);
+    }
+    return ids;
+  }, [focusNodeId, ghostAwareEdges, ghostInstancesByVariableId, model]);
 
   // Cross-lane edge bundling (Ticket 5, ADR-029) — Map<nodeId, {x,y}> of
   // every currently-rendered node's live center, built off fittedNodes so a

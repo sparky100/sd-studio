@@ -147,12 +147,48 @@ export function getFloatingEdgeParams(sourceNode, targetNode) {
 // takes the plain canonical side; the causal link opposes it
 // (VisualDesigner.jsx's buildGraphFromModel sets opposePipe once per link by
 // checking whether a pipe exists for that pair at all).
+// Chord length (px) at which an edge's bow reaches its full clamped size.
+// Below this the bow scales down PROPORTIONALLY with distance — a short
+// link between two neighboring nodes renders as a near-direct line, not a
+// loop. Without this ramp, the min-40 floor and the 0.35 slope gave a
+// ~150px link a bow that was ~17% of its own length, AND (because
+// getFloatingEdgeParamsWithBow aims each attachment at the bowed control
+// point) rotated both endpoints ~30° away from actually facing each
+// other — two adjacent nodes read as joined by a rainbow over the top
+// instead of a line between them (a real user report, three screenshots).
+// That endpoint rotation also used to land side-approach attachments in a
+// chip-bearing node's bottom band, spuriously triggering avoidChipRow and
+// running the curve underneath the chip row. Long edges (>= this
+// distance) are completely unchanged.
+//
+// Deliberately NOT applied when opposeSide is true. opposeSide is set
+// exactly once in this codebase: a causal link that shares its node pair
+// with a physical pipe (VisualDesigner.jsx's opposePipe -- e.g. an
+// adoption flow whose own equation reads the stock it fills, a common
+// S-curve pattern). That causal link and the pipe are bowed to opposite
+// sides on purpose, so the pair reads as a loop instead of one line --
+// and a flow sits right next to its own stock far more often than not, so
+// this is exactly a short chord. Ramping BOTH sides down by the same
+// factor shrinks their absolute separation toward zero as the chord
+// shortens (confirmed: ~43px apart at a typical adjacent flow/stock
+// distance, collapsing to ~9px with the ramp applied) -- the causal link
+// reads as landing right on top of the pipe instead of as a distinct
+// loop, a regression this fix would have introduced. The pipe's own call
+// (opposeSide always false) still ramps down normally -- a physical
+// connection between adjacent nodes reading as a near-straight line is
+// the desired look regardless of whether it has an opposing causal link.
+const FULL_BOW_DISTANCE = 320;
+
 function computeBowControlPoint(sourceX, sourceY, targetX, targetY, parallelIndex, bowRange, opposeSide) {
   const dx = targetX - sourceX;
   const dy = targetY - sourceY;
   const dist = Math.hypot(dx, dy) || 1;
   const PARALLEL_SPACING = 28;
-  const bow = Math.min(bowRange.max, Math.max(bowRange.min, dist * 0.35)) + parallelIndex * PARALLEL_SPACING;
+  // parallelIndex spacing stays UNSCALED — fanned-out siblings between the
+  // same pair must stay visually separated at any distance.
+  const base = Math.min(bowRange.max, Math.max(bowRange.min, dist * 0.35));
+  const ramp = opposeSide ? 1 : Math.min(1, dist / FULL_BOW_DISTANCE);
+  const bow = base * ramp + parallelIndex * PARALLEL_SPACING;
   const mx = (sourceX + targetX) / 2;
   const my = (sourceY + targetY) / 2;
   const canonicalFlip = sourceX > targetX || (sourceX === targetX && sourceY > targetY);

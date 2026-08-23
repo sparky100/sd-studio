@@ -321,6 +321,76 @@ This is exactly the class of bug `layoutMetrics.js` exists to catch —
 caught by it, before landing, the same way ADR-027's field-name mismatch
 and fixed-sibling-gap bugs were caught during Ticket 3's own development.
 
+### Second post-merge round — short-chord loops, over-eager bundling, and focus mode ignoring ghosts
+
+Three more real-model reports, each root-caused and fixed independently.
+
+**Adjacent nodes rainbow-loop instead of connecting directly.** Every
+causal link's bow had a `min: 40`px floor regardless of chord length
+(`computeBowControlPoint`, `edgeGeometry.js`), and both endpoints attach
+*aimed at the bowed control point*, not at each other. For two nodes
+sitting right next to each other (a ~150px chord, common between a
+consumer and a ghost placed near it, ADR-015/028), a 40px bow rotates
+each endpoint ~30° away from actually facing the other node — a link
+that should read as a near-direct connection instead left from one
+node's top, arced high over the gap, and dove into the other's top.
+Screenshot-confirmed, three examples across the same model.
+
+Fix: `computeBowControlPoint` now scales the bow proportionally with
+chord distance below a new `FULL_BOW_DISTANCE = 320`px, reaching 0 as the
+chord approaches 0. `parallelIndex`'s fan-out spacing (fanning +/- pairs
+between the same nodes apart) stays unscaled — siblings must stay
+separated at any distance. Long chords (≥ 320px) are bit-for-bit
+unchanged.
+
+**The ramp almost broke the pipe/causal-link loop it wasn't targeting.**
+A causal link that shares its pair with a physical pipe (`opposeSide`,
+set once — `VisualDesigner.jsx`'s `opposePipe`, e.g. an adoption flow
+whose own equation reads the stock it fills) is deliberately bowed to the
+*opposite* side from the pipe, so the pair reads as a loop instead of one
+line. A flow sits directly next to its own stock far more often than
+not — exactly the short-chord case the ramp targets. Ramping both the
+pipe and its opposing causal link down by the same factor shrinks their
+*absolute* separation toward zero as the chord shortens: a typical
+adjacent flow/stock pair went from ~43px apart (before any of this
+round's changes) to ~9px with the ramp applied — the causal link reading
+as landing right on the pipe, "two arrows stacked on each other" (the
+report that caught this, before it shipped). Fix: the ramp is skipped
+entirely when `opposeSide` is true, so that pairing keeps its full,
+un-ramped bow at any distance; the pipe's own call (`opposeSide` always
+false) still ramps normally, since a physical connection between adjacent
+nodes reading as near-straight is the desired look regardless of whether
+it has an opposing causal link.
+
+**Cross-lane bundling pulled short, already-local edges into a distant
+corridor.** Cross-lane classification (`bundlePointByEdgeId`,
+`VisualDesigner.jsx`) goes by the underlying *variables*' sub-models, but
+an edge can render between two *instances* that already sit right next
+to each other — typically because a ghost was placed to make exactly
+that reference local. Bundling such an edge toward a corridor centroid
+computed from other (possibly far-away) members' midpoints reproduced
+the same "adjacent nodes joined by a loop toward something distant" look,
+this time driven by `MAX_BUNDLE_PULL` rather than the plain bow. Fix: a
+new `MIN_BUNDLE_CHORD = 240`px in `edgeBundling.js`'s `computeBundlePoints`
+excludes any edge whose *rendered* chord is already shorter than that
+from bundling altogether — it renders the ordinary way, and no longer
+drags its bundle's centroid toward its own already-short position either.
+A pair left with only one eligible member after this filter has no
+bundle at all (mirrors the existing lone-edge behavior).
+
+**Focus mode highlighted the wrong instance for a ghosted variable.**
+`focusNeighbors` (which node ids stay undimmed in Focus mode) was built
+from the raw model `edges`, not from `ghostAwareEdges` — the ghost/
+collapse-resolved set actually rendered. A causal link resolved to a
+nearby ghost instance (`resolveNearestInstancePair`, ADR-015) lit up the
+far-away, likely-unconnected primary instead of the ghost the edge
+actually draws to, and the rendered edge itself (filtered against the
+same stale set) vanished under focus. Fix: `focusNeighbors` now walks
+`ghostAwareEdges`, seeded with *every* rendered instance of the focused
+variable (primary + ghosts, via `ghostInstancesByVariableId`) rather than
+just the clicked node id, so focusing a variable whose consumers attach
+to its ghosts still shows those connections.
+
 ## Consequences
 
 **Good:**
