@@ -114,6 +114,37 @@ describe('LoopsPanel', () => {
     });
   });
 
+  // 2G4 (ADR-031/UX-05): the opt-in canvas R/B chip overlay's own toggle.
+  describe('Loop labels (R/B) on canvas checkbox', () => {
+    test('renders, reflecting showLoopLabels, when there is at least one loop', () => {
+      render(<LoopsPanel {...baseProps} showLoopLabels={false} onToggleShowLoopLabels={vi.fn()} />);
+      const checkbox = screen.getByLabelText('Loop labels (R/B) on canvas');
+      expect(checkbox.checked).toBe(false);
+    });
+
+    test('toggling it calls onToggleShowLoopLabels with the new value', () => {
+      const onToggleShowLoopLabels = vi.fn();
+      render(<LoopsPanel {...baseProps} showLoopLabels={false} onToggleShowLoopLabels={onToggleShowLoopLabels} />);
+      fireEvent.click(screen.getByLabelText('Loop labels (R/B) on canvas'));
+      expect(onToggleShowLoopLabels).toHaveBeenCalledWith(true);
+    });
+
+    test('is absent when there are no loops, even with a handler provided', () => {
+      render(<LoopsPanel {...baseProps} allLoops={[]} showLoopLabels={false} onToggleShowLoopLabels={vi.fn()} />);
+      expect(screen.queryByLabelText('Loop labels (R/B) on canvas')).toBeNull();
+    });
+
+    test('is absent when no handler is provided (read-only-equivalent caller)', () => {
+      render(<LoopsPanel {...baseProps} showLoopLabels={false} />);
+      expect(screen.queryByLabelText('Loop labels (R/B) on canvas')).toBeNull();
+    });
+
+    test('stays independent of the causal-links checkbox -- visible even while showCausalLinks is off', () => {
+      render(<LoopsPanel {...baseProps} showCausalLinks={false} showLoopLabels={false} onToggleShowLoopLabels={vi.fn()} />);
+      expect(screen.getByLabelText('Loop labels (R/B) on canvas')).toBeTruthy();
+    });
+  });
+
   describe('Links and Loops collapse like Patterns', () => {
     const causalLinks = [
       { id: 'cl1', polarity: '+', unbacked: false, fromName: 'births', toName: 'Population' },

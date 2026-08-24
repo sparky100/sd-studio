@@ -22,7 +22,13 @@ import { IconLink, IconChevronsLeft, IconTrash } from '../../shared/Icon.jsx';
 // system-archetype candidates — hedged questions to check, never a
 // diagnosis. Collapsed by default (own local state, not lifted) since it's
 // secondary to the loop list itself.
-export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks, onToggleShowCausalLinks, onHoverLoop, onSelectLoop, selectedLoopId, collapsed, onCollapsedChange, archetypeHints = [], onHoverPattern, nameOf, causalLinks = [], onDeleteLink }) {
+//
+// `showLoopLabels`/`onToggleShowLoopLabels` (2G4, ADR-031/UX-05): the
+// opt-in canvas R/B chip overlay's own toggle — a view preference, not a
+// selection side effect, so unlike onSelectLoop/onHoverLoop/onHoverPattern
+// above it stays live in readOnly too (same treatment as showCausalLinks/
+// onToggleShowCausalLinks itself).
+export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks, onToggleShowCausalLinks, onHoverLoop, onSelectLoop, selectedLoopId, collapsed, onCollapsedChange, archetypeHints = [], onHoverPattern, nameOf, causalLinks = [], onDeleteLink, showLoopLabels, onToggleShowLoopLabels }) {
   const { C: d } = useTheme();
   const [patternsOpen, setPatternsOpen] = useState(false);
   const [linksOpen, setLinksOpen] = useState(true);
@@ -66,6 +72,17 @@ export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks,
           ><IconChevronsLeft size={13} /></button>
         )}
       </div>
+      {/* 2G4 (ADR-031/UX-05): opt-in canvas R/B loop-label chips —
+          independent of the causal-links checkbox above (a loop's own
+          summary marker is meaningful even with individual link curves
+          hidden), gated only on there being at least one detected loop to
+          label at all. */}
+      {allLoops.length > 0 && onToggleShowLoopLabels && (
+        <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', marginTop: '2px' }}>
+          <input type="checkbox" checked={showLoopLabels} onChange={e => onToggleShowLoopLabels(e.target.checked)} />
+          <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>Loop labels (R/B) on canvas</span>
+        </label>
+      )}
       {showCausalLinks && causalLinkCount > 0 && (
         <div style={{ fontSize: '10px', color: d.textMuted, lineHeight: 1.4, marginBottom: t.space.xs }}>
           Tap a link's <span style={{ color: d.polarityPositive, fontWeight: t.fontWeight.bold }}>+</span>/<span style={{ color: d.polarityNegative, fontWeight: t.fontWeight.bold }}>−</span> badge to say whether it increases or decreases the target

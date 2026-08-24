@@ -31,7 +31,9 @@ import { buildDropConnectModel, dropConnectMenu } from './dropConnect.js';
 import { renameVariableEverywhere, planVariableDelete } from '../../engine/variableUsage.js';
 import SubModelNode from './nodes/SubModelNode.jsx';
 import CloudNode from './nodes/CloudNode.jsx';
+import LoopLabelNode from './nodes/LoopLabelNode.jsx';
 import { buildCloudOverlay, parseCloudNodeId } from './cloudOverlay.js';
+import { buildLoopLabelOverlay, parseLoopLabelNodeId } from './loopLabelOverlay.js';
 import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable, buildInstancesByVariableId, buildCollapsedContainerMap, resolveNearestInstancePair } from './ghosts.js';
 import { VARIABLE_LIST_KEY, createVariable } from '../shared/variableFactory.js';
 import { NODE_SHAPES, DEFAULT_SHAPE, SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT } from './nodeShapes.js';
@@ -84,6 +86,7 @@ const NODE_TYPES = {
   subModel: SubModelNode,
   dropTarget: DropTargetNode,
   cloud: CloudNode,
+  loopLabel: LoopLabelNode,
 };
 // Kind → member-list key, restricted to the kinds that can belong to a
 // sub-model (annotations are excluded — they aren't variables at all; table
@@ -102,6 +105,15 @@ export const ALL_VISIBLE_TYPES = ['stock', 'flow', 'auxiliary', 'constant', 'tab
 // The subset Structure view forces visibleTypes down to (see
 // effectiveVisibleTypes below) -- same set relayoutKinds is scoped to.
 const STRUCTURE_VIEW_KINDS = ['stock', 'flow'];
+
+// 2G4 (ADR-031/UX-05): loop labels default OFF (a canvas full of R/B chips
+// on top of an already-busy diagram is a lot to opt INTO, not out of) --
+// same localStorage-preference convention GuidedAddFlow.jsx's own
+// SHOW_ALL_KINDS_KEY already uses (a plain lazy useState initializer +
+// one write-through effect, not the four-preference showCausalLinks/
+// visibleTypes/structureView/flattenSubModels bundle further down, since
+// this is the only one of its kind).
+const LOOP_LABELS_KEY = 'sd.pref.loopLabels';
 
 // markerUnits: 'userSpaceOnUse' keeps this a fixed-size arrowhead no matter
 // what strokeWidth the edge it terminates ends up with -- SVG's own default
@@ -410,7 +422,11 @@ export function buildGraphFromModel(model, { useStructureNodes = false, measured
     const pairKey = [l.fromId, l.toId].sort().join('|');
     const parallelIndex = parallelIndexByPairKey[pairKey] || 0;
     parallelIndexByPairKey[pairKey] = parallelIndex + 1;
-    edges.push({ id: l.id, source: l.fromId, target: l.toId, type: 'causalLink', reconnectable: true, data: { polarity: l.polarity, onTogglePolarity: null, unbacked: !backedCausalLinkIds.has(l.id), parallelIndex, opposePipe: pipePairs.has(pairKey) } });
+    // 2G4 (ADR-031/UX-04): l.delay ('none'/'short'/'long', already editable
+    // in InspectorPanel) passed straight through — CausalLinkEdge.jsx does
+    // the actual rendering, this is just plumbing the model attribute onto
+    // the edge, same as polarity/unbacked above.
+    edges.push({ id: l.id, source: l.fromId, target: l.toId, type: 'causalLink', reconnectable: true, data: { polarity: l.polarity, onTogglePolarity: null, unbacked: !backedCausalLinkIds.has(l.id), parallelIndex, opposePipe: pipePairs.has(pairKey), delay: l.delay } });
   });
 
   // Ghost/shadow variables — extra placements of an already-built
@@ -799,6 +815,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const [focusInspectorField, setFocusInspectorField] = useState(null);
   const [hoveredLoopId, setHoveredLoopId] = useState(null);
   const [hoveredPatternLoopIds, setHoveredPatternLoopIds] = useState(null); // string[] of loop stableIds | null
+  // 2G4: opt-in R/B loop-label overlay toggle (LOOP_LABELS_KEY above).
+  const [showLoopLabels, setShowLoopLabels] = useState(() => {
+    try { return localStorage.getItem(LOOP_LABELS_KEY) === 'true'; }
+    catch { return false; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem(LOOP_LABELS_KEY, String(showLoopLabels)); } catch { /* ignore */ }
+  }, [showLoopLabels]);
   const [activeSectorId, setActiveSectorId] = useState(null);
   const [rfInstance, setRfInstance] = useState(null);
   const [paneMenu, setPaneMenu] = useState(null); // { x, y, flowPos }
@@ -1266,6 +1290,16 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // header comment for why this can't reuse satellites.js's docking.
   const cloudOverlay = useMemo(() => buildCloudOverlay(model.flows, fittedNodes), [model.flows, fittedNodes]);
 
+  // 2G4 (ADR-031/UX-05): opt-in R/B loop-label chips — same "pure function
+  // of fittedNodes, recomputed every render" shape as cloudOverlay above.
+  // Skipped entirely (empty array, no work) while the toggle is off, the
+  // common case — loop detection itself (loops, above) still always runs
+  // since LoopsPanel's own list needs it regardless of this toggle.
+  const loopLabelOverlayNodes = useMemo(
+    () => (showLoopLabels ? buildLoopLabelOverlay(loops, fittedNodes) : []),
+    [showLoopLabels, loops, fittedNodes],
+  );
+
   // Ghost/shadow variables — nearest-instance resolver for causal-link
   // edges (the actual declutter payoff: a widely-referenced variable's
   // causal arrows redirect to whichever physical instance is nearest each
@@ -1504,8 +1538,16 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // itself (which resolveVariableId/getNodeType know nothing about).
     const cloud = parseCloudNodeId(node.id);
     if (cloud) { select(cloud.flowId, 'flow'); setFocusInspectorField(cloud.field); return; }
+    // 2G4: a loop-label chip isn't a model variable either — clicking it
+    // selects the loop itself (opens InspectorPanel's feedbackLoop view),
+    // same target select(stableId, 'feedbackLoop') already reaches from a
+    // LoopsPanel row click. Meaningless in readOnly (no Inspector there,
+    // same reasoning LoopsPanel's own onSelectLoop={readOnly ? null : ...}
+    // already applies) -- guarded the same way.
+    const loopStableId = parseLoopLabelNodeId(node.id);
+    if (loopStableId) { if (!readOnly) select(loopStableId, 'feedbackLoop'); return; }
     select(resolveVariableId(node.id, model), getNodeType(node.id));
-  }, [model, select, linkingFromId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [model, select, linkingFromId, readOnly]); // eslint-disable-line react-hooks/exhaustive-deps
   // Also clears focus mode, same as the Escape-key handler above — tapping
   // empty canvas is the natural "back out" gesture on a touchscreen, where
   // there's no keyboard to press Escape on and the Auxiliaries panel's own
@@ -2527,6 +2569,11 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // from focus-mode dimming/hilite/sector-filter styling for the same
     // reason (those all key off a real variable id, which a cloud isn't).
     ...visibleCloudNodes,
+    // 2G4: R/B loop-label chips, same bypass-per-type-decoration treatment
+    // as clouds above — no model-variable data, no focus/hilite/sector
+    // styling (a loop spans multiple variables, so none of those single-
+    // node concepts apply to it).
+    ...loopLabelOverlayNodes,
   ];
 
   // 12px explorer offset + its current width (44px collapsed / explorerWidth
@@ -2712,6 +2759,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             nameOf={nameOf}
             causalLinks={causalLinksList}
             onDeleteLink={readOnly ? null : deleteCausalLink}
+            showLoopLabels={showLoopLabels}
+            onToggleShowLoopLabels={setShowLoopLabels}
           />
           {!readOnly && (
             <SectorFilterPanel

@@ -28,13 +28,13 @@ afterEach(cleanup);
 
 function renderEdge(dataOverrides = {}) {
   const onTogglePolarity = vi.fn();
-  render(
+  const result = render(
     <CausalLinkEdge
       id="cl1" source="n1" target="n2"
       data={{ polarity: '+', onTogglePolarity, ...dataOverrides }}
     />,
   );
-  return { onTogglePolarity };
+  return { onTogglePolarity, container: result.container };
 }
 
 // Regression (UX-28): the polarity badge used to be a plain clickable `div`
@@ -83,5 +83,26 @@ describe('CausalLinkEdge — polarity badge is keyboard-operable (UX-28)', () =>
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+// 2G4 (ADR-031/UX-04): delay attribute (InspectorPanel, already editable)
+// was previously invisible on canvas -- pure rendering addition.
+describe('CausalLinkEdge — delay marks (UX-04)', () => {
+  test('delay "none" (the default) renders no hash marks', () => {
+    const { container } = renderEdge();
+    expect(container.querySelectorAll('line').length).toBe(0);
+  });
+
+  test('delay "short" renders one hash-mark pair (2 lines), titled "Short delay"', () => {
+    const { container } = renderEdge({ delay: 'short' });
+    expect(container.querySelectorAll('line').length).toBe(2);
+    expect(container.textContent).toContain('Short delay');
+  });
+
+  test('delay "long" renders two hash-mark pairs (4 lines), titled "Long delay"', () => {
+    const { container } = renderEdge({ delay: 'long' });
+    expect(container.querySelectorAll('line').length).toBe(4);
+    expect(container.textContent).toContain('Long delay');
   });
 });

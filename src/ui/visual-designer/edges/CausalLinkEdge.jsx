@@ -12,6 +12,17 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 // on the 11px +/− glyph swap alone.
 const POLARITY_FLASH_MS = 1400;
 
+// 2G4 (ADR-031/UX-04): classic delay marks -- a short set of hash marks
+// perpendicular to the curve at its midpoint, short = one pair (‖), long =
+// two pairs. Offsets are distances (px) along the link's own direction
+// from the midpoint, one hash per offset; DELAY_MARK_HALF_LEN is each
+// hash's own half-length, perpendicular to that direction.
+const DELAY_MARK_HALF_LEN = 6;
+const DELAY_MARK_OFFSETS = {
+  short: [-2, 2],
+  long: [-7, -3, 3, 7],
+};
+
 // Floating edge: attaches to whichever point on each node's perimeter faces
 // the other end, computed live from node position/size, instead of routing
 // through one of a node's few fixed <Handle> points. Scoped to causal links
@@ -94,6 +105,33 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
   }
   const polarity = data?.polarity || '+';
   const unbacked = !!data?.unbacked;
+  const delay = data?.delay || 'none';
+
+  // 2G4: hash marks centered on labelX/labelY (the curve's own t=0.5
+  // point, already computed above for the polarity badge), oriented off
+  // the STRAIGHT chord between sourceX/sourceY and targetX/targetY rather
+  // than the curve's exact tangent there. For a plain quadratic bow
+  // (getFloatingCurvedPath) those happen to be identical -- a quadratic
+  // bezier's derivative at t=0.5 reduces to targetPoint-sourcePoint,
+  // independent of the control point -- and for a bundled cubic
+  // (getBundledEdgeParams) they're a close approximation for the gentle
+  // curves this app renders; exact enough for a small decorative glyph
+  // that doesn't need to be pixel-true to the curve.
+  const delayOffsets = DELAY_MARK_OFFSETS[delay];
+  let delayMarks = null;
+  if (delayOffsets) {
+    const cdx = targetX - sourceX;
+    const cdy = targetY - sourceY;
+    const clen = Math.hypot(cdx, cdy) || 1;
+    const ux = cdx / clen, uy = cdy / clen; // along the link
+    const px = -uy, py = ux;                // perpendicular to it
+    delayMarks = delayOffsets.map(along => ({
+      x1: labelX + along * ux - px * DELAY_MARK_HALF_LEN,
+      y1: labelY + along * uy - py * DELAY_MARK_HALF_LEN,
+      x2: labelX + along * ux + px * DELAY_MARK_HALF_LEN,
+      y2: labelY + along * uy + py * DELAY_MARK_HALF_LEN,
+    }));
+  }
 
   // Transient "Polarity → −" confirmation (UX-28) — cleared on unmount too,
   // so a link deleted mid-flash doesn't leave a dangling timer.
@@ -155,6 +193,17 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
         style={{ stroke: 'transparent', strokeWidth: 14, fill: 'none', cursor: 'pointer' }}
         onClick={openEditor}
       />
+      {/* 2G4 (ADR-031/UX-04): classic delay marks -- short = one hash pair,
+          long = two pairs, at the curve's own midpoint. Pure SVG (not
+          EdgeLabelRenderer's HTML overlay, which is screen-space) since
+          this needs to live in the same flow-space coordinates as the
+          path above. */}
+      {delayMarks && (
+        <g stroke={d.borderLight} strokeWidth={1.5} strokeOpacity={crossesLane ? 0.45 : 1} pointerEvents="none">
+          <title>{delay === 'long' ? 'Long delay' : 'Short delay'}</title>
+          {delayMarks.map((m, i) => <line key={i} x1={m.x1} y1={m.y1} x2={m.x2} y2={m.y2} />)}
+        </g>
+      )}
       <EdgeLabelRenderer>
         {/* 44px hit target (the app's own touch-target standard, IconButton.jsx)
             wrapping a 24px visible badge — UX-28: the old 18px div was less

@@ -103,3 +103,47 @@ describe('Per-model view preferences (causal links, visible kinds, Design/Amount
     expect(aAgain.container.textContent).toMatch(/AUX/);
   });
 });
+
+// 2G4 (ADR-031/UX-05): sd.pref.loopLabels -- unlike the four per-model
+// sd.viewPrefs.* entries above, this is a single global preference (same
+// convention as GuidedAddFlow.jsx's SHOW_ALL_KINDS_KEY), so these tests
+// don't need distinct model.ids the way "two different models" above does.
+describe('Loop-label overlay toggle (sd.pref.loopLabels) persists across reopens', () => {
+  const loopModel = {
+    ...model,
+    auxiliaries: [{ id: 'a1', name: 'rate', units: '', equation: '0.1' }, { id: 'a2', name: 'adjustment', units: '', equation: '0.1' }],
+    causalLinks: [
+      { id: 'cl1', fromId: 'a1', toId: 'a2', polarity: '+' },
+      { id: 'cl2', fromId: 'a2', toId: 'a1', polarity: '+' },
+    ],
+  };
+
+  test('defaults off', () => {
+    setMobile(false);
+    const { getByTitle, getByLabelText } = render(<VisualDesigner model={loopModel} onChange={() => {}} />);
+    fireEvent.click(getByTitle(/Causal links/i)); // expand the panel
+    expect(getByLabelText('Loop labels (R/B) on canvas').checked).toBe(false);
+  });
+
+  test('turning it on is remembered after unmounting and reopening', () => {
+    setMobile(false);
+    const { getByTitle, getByLabelText, unmount } = render(<VisualDesigner model={loopModel} onChange={() => {}} />);
+    fireEvent.click(getByTitle(/Causal links/i));
+    fireEvent.click(getByLabelText('Loop labels (R/B) on canvas'));
+    expect(getByLabelText('Loop labels (R/B) on canvas').checked).toBe(true);
+    unmount();
+
+    const reopened = render(<VisualDesigner model={loopModel} onChange={() => {}} />);
+    fireEvent.click(reopened.getByTitle(/Causal links/i));
+    expect(reopened.getByLabelText('Loop labels (R/B) on canvas').checked).toBe(true);
+  });
+
+  test('once on, renders an R1 chip on canvas for the detected reinforcing loop', () => {
+    setMobile(false);
+    const { getByTitle, getByLabelText, container } = render(<VisualDesigner model={loopModel} onChange={() => {}} />);
+    fireEvent.click(getByTitle(/Causal links/i));
+    fireEvent.click(getByLabelText('Loop labels (R/B) on canvas'));
+    expect(container.querySelector('.react-flow__node[data-id^="loop-label-"]')).toBeTruthy();
+    expect(container.textContent).toMatch(/R1/);
+  });
+});
