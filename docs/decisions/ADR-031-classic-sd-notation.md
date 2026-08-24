@@ -145,11 +145,15 @@ risk/effort:
 
 - **2G1 — Pipe vs causal-link differentiation** (addresses UX-03).
   Pipes become near-straight (`PIPE_BOW_RANGE` narrowed toward 0) and
-  heavy (stroke 2px → 4px), rendered as a classic double-line (the
-  existing path drawn twice: a wider outer stroke in the pipe colour,
-  then a thinner inner stroke in the canvas background colour, giving a
-  hollow-pipe look with no new path geometry). Causal links are
-  unchanged — thin (1.5px) and curved. Zero `NODE_SHAPES`/layout risk
+  heavy, rendered as a classic double-line: the existing path drawn
+  twice, a 6px outer stroke in the pipe colour plus a 3px inner stroke in
+  the canvas background colour on top of it, giving a hollow-pipe look
+  with no new path geometry (as shipped — supersedes an earlier "stroke
+  2px → 4px, bump `defaultEdgeOptions.style`" draft of this same idea;
+  that single-stroke approach couldn't produce the hollow-pipe look at
+  all, and `defaultEdgeOptions.style` turned out to be a pre-existing,
+  unrelated risk this slice deliberately left untouched). Causal links
+  are unchanged — thin (1.5px) and curved. Zero `NODE_SHAPES`/layout risk
   (stroke/curvature only).
 - **2G2 — Cloud sources/sinks** (addresses UX-02). A derived render-time
   overlay for any flow with a null `sourceStockId`/`destStockId` —
@@ -161,7 +165,12 @@ risk/effort:
   highest-risk slice). `FlowNode.jsx`'s circle becomes a valve
   (bow-tie) glyph sitting on the pipe; `NODE_SHAPES.flow` changes shape
   from `circle` to `rect`. This is the one slice that actually changes a
-  node footprint, hence the layout-safety ground rules above.
+  node footprint, hence the layout-safety ground rules above. Ships with
+  the new glyph LIVE by default and the old circle renderer kept dormant
+  behind a `CLASSIC_FLOW_GLYPH` constant (`false`) for one-line revert —
+  read as this ADR's own intent (a rollout safety net for the chosen
+  direction, not an opt-in feature flag to leave off), since this ADR
+  designates full classic notation as the decision, not an experiment.
 - **2G4 — Delay marks + optional loop labels** (addresses UX-04, UX-05).
   Pure rendering additions — a delay mark is a `CausalLinkEdge.jsx`
   rendering detail keyed off already-stored, already-editable data; loop
