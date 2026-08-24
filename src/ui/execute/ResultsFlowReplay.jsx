@@ -6,6 +6,7 @@ import ResultsSection from './ResultsSection.jsx';
 import ResultsTable from './ResultsTable.jsx';
 import { normalizeOverlayData } from './ResultsOverlayChart.jsx';
 import { lineStyle } from './resultsSeries.js';
+import { stableSeriesColor } from '../shared/charts/seriesColor.js';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -45,7 +46,13 @@ export default function ResultsFlowReplay({
   zenMode, onZenModeChange,
   dateMode: dateModeProp, canToggleTimeAxis, onTimeAxisModeChange,
 }) {
-  const { C: d } = useTheme();
+  const { C: d, resolvedThemeId } = useTheme();
+  // UX-39: same stable-by-position colour scheme as ResultsOverlayChart's
+  // Overlay view (this is effectively a second Overlay-style chart, just
+  // scrub-limited) — not required for cross-view consistency here (this
+  // component has no SeriesSelectList alongside it) but for the same
+  // simultaneous-visible-lines collision risk the review flagged.
+  const chartPalette = resolvedThemeId === 'light' ? t.chartColorsLight : t.chartColors;
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const isTablet = useMediaQuery(`(max-width: ${t.breakpoints.tablet}px)`);
   const [normalized, setNormalized] = useState(false);
@@ -118,7 +125,7 @@ export default function ResultsFlowReplay({
   const cursorX = revealedData?.length ? revealedData[revealedData.length - 1][xKey] : undefined;
   const series = (seriesList || [])
     .filter(s => !hiddenKeys?.has(s.key))
-    .map(s => ({ key: s.key, label: s.label, unit: normalized ? '%' : s.unit, ...lineStyle(s.id, model) }));
+    .map(s => ({ key: s.key, label: s.label, unit: normalized ? '%' : s.unit, color: stableSeriesColor(s.key, seriesList, chartPalette), ...lineStyle(s.id, model) }));
 
   // The table under the graph shows the same "revealed so far" window as
   // the chart above it — sliced by the same scrubIndex — rather than the

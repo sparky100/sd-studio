@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import t from '../tokens.js';
 import { useTheme } from '../ThemeContext.jsx';
-import { colorForId } from './seriesColor.js';
+import { stableSeriesColor } from './seriesColor.js';
 
 // Explicit per-item selection for "N small charts, one line each" views
 // (the Per-variable grid) — a persistent checkbox list rather than a
@@ -66,7 +66,10 @@ export default function SeriesSelectList({ series, hiddenKeys, onChange }) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', padding: `0 ${t.space.lg}` }}>
           {filtered.map(s => {
             const hidden = hiddenKeys.has(s.key);
-            const color = s.color ?? colorForId(s.colorKey ?? s.key, chartPalette);
+            // UX-39: indexed against the full `series` prop (not
+            // `filtered`) so typing into the search box above doesn't
+            // renumber — and therefore recolor — anything still showing.
+            const color = s.color ?? stableSeriesColor(s.key, series, chartPalette);
             return (
               <label
                 key={s.key}

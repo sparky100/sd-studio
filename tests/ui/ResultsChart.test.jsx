@@ -228,6 +228,79 @@ const dateSeriesData = [
   { time: 2, date: Date.parse('1952-01-01'), s1: 3 },
 ];
 
+// UX-38/UX-40: the axis label itself is a Recharts <YAxis label> prop —
+// Recharts renders nothing under jsdom's zero-size ResponsiveContainer (see
+// the dateMode block's own comment above), so that specific piece can't be
+// asserted from the DOM here. The "mixed units" and kind-encoding captions
+// below are plain sibling <div>s rendered OUTSIDE the Recharts tree
+// entirely (see ResultsChart.jsx's return, after </ResponsiveContainer>),
+// so — unlike everything else in this file — they DO show up in the DOM
+// and can be asserted directly.
+describe('ResultsChart unit-label logic (UX-38)', () => {
+  test('one shared unit across visible series: no "mixed units" warning', () => {
+    const series = [{ key: 's1', label: 'S1', unit: 'people' }, { key: 's2', label: 'S2', unit: 'people' }];
+    const { container } = render(<ResultsChart mode="overlay" data={seriesData} series={series} showLegend />);
+    expect(container.textContent).not.toContain('Mixed units');
+  });
+
+  test('mixed units across visible series: shows the warning and suffixes legend labels', () => {
+    const series = [{ key: 's1', label: 'S1', unit: 'people' }, { key: 's2', label: 'S2', unit: 'dollars' }];
+    const { container } = render(<ResultsChart mode="overlay" data={seriesData} series={series} showLegend />);
+    expect(container.textContent).toContain('Mixed units — see legend');
+  });
+
+  test('no units on any series: not treated as "mixed" (nothing to compare)', () => {
+    const series = [{ key: 's1', label: 'S1' }, { key: 's2', label: 'S2' }];
+    const { container } = render(<ResultsChart mode="overlay" data={seriesData} series={series} showLegend />);
+    expect(container.textContent).not.toContain('Mixed units');
+  });
+
+  test('a HIDDEN series with a different unit does not trigger "mixed units" — only visible series count', () => {
+    const series = [{ key: 's1', label: 'S1', unit: 'people' }, { key: 's2', label: 'S2', unit: 'dollars' }];
+    const { container } = render(
+      <ResultsChart mode="overlay" data={seriesData} series={series} showLegend hiddenKeys={new Set(['s2'])} />
+    );
+    expect(container.textContent).not.toContain('Mixed units');
+  });
+
+  test('small-multiple mode never shows the mixed-units caption (redundant with the tile\'s own title)', () => {
+    const series = [{ key: 's1', label: 'S1', unit: 'people' }];
+    const { container } = render(<ResultsChart mode="small-multiple" data={seriesData} series={series} showLegend />);
+    expect(container.textContent).not.toContain('Mixed units');
+  });
+});
+
+describe('ResultsChart kind-encoding key (UX-40)', () => {
+  test('shows the solid/dash/dot key whenever the legend is shown, in overlay mode', () => {
+    const { container } = render(
+      <ResultsChart mode="overlay" data={seriesData} series={[{ key: 's1', label: 'S1' }]} showLegend />
+    );
+    expect(container.textContent).toContain('— stock · - - flow · ··· auxiliary');
+  });
+
+  test('does not show the key when there is no legend at all', () => {
+    const { container } = render(
+      <ResultsChart mode="overlay" data={seriesData} series={[{ key: 's1', label: 'S1' }]} showLegend={false} />
+    );
+    expect(container.textContent).not.toContain('stock · - - flow');
+  });
+
+  // Regression: ModelFitPanel's MiniFitChart is a small-multiple chart that
+  // also sets showLegend, but its two series (Observed/Simulated) aren't
+  // stock/flow/auxiliary kinds at all — the key would be actively wrong
+  // there, not just redundant, so it's gated on mode === 'overlay' too.
+  test('does not show the key in small-multiple mode even with a legend (e.g. ModelFitPanel)', () => {
+    const { container } = render(
+      <ResultsChart
+        mode="small-multiple" data={seriesData}
+        series={[{ key: 'observed', label: 'Observed' }, { key: 'simulated', label: 'Simulated' }]}
+        showLegend
+      />
+    );
+    expect(container.textContent).not.toContain('stock · - - flow');
+  });
+});
+
 describe('ResultsChart dateMode (calendar x-axis)', () => {
   test('renders without crashing with date rows and dateMode (overlay)', () => {
     expect(() => render(
