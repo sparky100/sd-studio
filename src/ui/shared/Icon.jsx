@@ -188,3 +188,151 @@ export function IconChevronsRight(props) {
     <path d="m13 17 5-5-5-5" />
   </>, props);
 }
+
+// Mirror of IconChevronsRight — used for "Collapse" panel-header buttons
+// (the panel closes back the way it opened from), so it reads as the
+// opposite action to the "expand panel" chevrons above rather than reusing
+// the destructive-leaning ✕ (UX-07).
+export function IconChevronsLeft(props) {
+  return base(<>
+    <path d="m18 17-5-5 5-5" />
+    <path d="m11 17-5-5 5-5" />
+  </>, props);
+}
+
+export function IconUndo(props) {
+  return base(<>
+    <polyline points="9 14 4 9 9 4" />
+    <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
+  </>, props);
+}
+
+export function IconRedo(props) {
+  return base(<>
+    <polyline points="15 14 20 9 15 4" />
+    <path d="M4 20v-7a4 4 0 0 1 4-4h12" />
+  </>, props);
+}
+
+export function IconMenu(props) {
+  return base(<>
+    <line x1="4" y1="6" x2="20" y2="6" />
+    <line x1="4" y1="12" x2="20" y2="12" />
+    <line x1="4" y1="18" x2="20" y2="18" />
+  </>, props);
+}
+
+export function IconGear(props) {
+  return base(<>
+    <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+    <circle cx="12" cy="12" r="3" />
+  </>, props);
+}
+
+export function IconHelp(props) {
+  return base(<>
+    <circle cx="12" cy="12" r="10" />
+    <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 2-3 4" />
+    <line x1="12" y1="17" x2="12.01" y2="17" />
+  </>, props);
+}
+
+export function IconInfo(props) {
+  return base(<>
+    <circle cx="12" cy="12" r="10" />
+    <line x1="12" y1="16" x2="12" y2="12" />
+    <line x1="12" y1="8" x2="12.01" y2="8" />
+  </>, props);
+}
+
+export function IconFeedback(props) {
+  return base(<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />, props);
+}
+
+export function IconDuplicate(props) {
+  return base(<>
+    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+  </>, props);
+}
+
+export function IconCloud(props) {
+  return base(<path d="M17.5 19H9a7 7 0 1 1 6.71-9h.79a4.5 4.5 0 1 1 0 9Z" />, props);
+}
+
+export function IconPin(props) {
+  return base(<>
+    <path d="M12 17v5" />
+    <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+  </>, props);
+}
+
+export function IconChevronDown(props) {
+  return base(<polyline points="6 9 12 15 18 9" />, props);
+}
+
+export function IconChevronRight(props) {
+  return base(<polyline points="9 18 15 12 9 6" />, props);
+}
+
+export function IconPlay(props) {
+  return base(<polygon points="6 3 20 12 6 21 6 3" />, props);
+}
+
+export function IconPause(props) {
+  return base(<>
+    <rect x="6" y="4" width="4" height="16" rx="1" />
+    <rect x="14" y="4" width="4" height="16" rx="1" />
+  </>, props);
+}
+
+// "Skip to start" — a single triangle against a bar, distinct from
+// IconSkipBack's double-triangle "rewind".
+export function IconSkipStart(props) {
+  return base(<>
+    <polygon points="19 20 9 12 19 4 19 20" />
+    <line x1="5" y1="19" x2="5" y2="5" />
+  </>, props);
+}
+
+export function IconSkipBack(props) {
+  return base(<>
+    <polygon points="11 19 2 12 11 5 11 19" />
+    <polygon points="22 19 13 12 22 5 22 19" />
+  </>, props);
+}
+
+export function IconSkipForward(props) {
+  return base(<>
+    <polygon points="13 19 22 12 13 5 13 19" />
+    <polygon points="2 19 11 12 2 5 2 19" />
+  </>, props);
+}
+
+// Node-kind mnemonics — small SVG glyphs replacing the ▭ ▶ ◯ ⊙ typographic
+// stand-ins in NodePalette/GuidedAddFlow/VariableExplorer. Colour comes from
+// `color` on the wrapping element (the existing sdStock/sdFlow/sdAuxiliary/
+// sdConstant tokens), same as every other icon here.
+export function IconKindStock(props) {
+  return base(<rect x="4" y="7" width="16" height="10" rx="1" />, props);
+}
+
+// Bow-tie valve-on-pipe glyph — the classic SD flow/rate symbol.
+export function IconKindFlow(props) {
+  return base(<>
+    <line x1="1" y1="12" x2="23" y2="12" />
+    <path d="M7 6 12 12 7 18Z" />
+    <path d="M17 6 12 12 17 18Z" />
+  </>, props);
+}
+
+export function IconKindAux(props) {
+  return base(<circle cx="12" cy="12" r="9" />, props);
+}
+
+export function IconKindConstant(props) {
+  return base(<>
+    <circle cx="12" cy="12" r="9" />
+    <circle cx="12" cy="12" r="2.5" fill="currentColor" />
+  </>, props);
+}

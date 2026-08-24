@@ -66,7 +66,7 @@ describe('ExecutePanel — run-save status reflects the actual save outcome', ()
     render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} />);
     act(() => { screen.getByRole('button', { name: /Run & Save/ }).click(); });
     await waitFor(() => expect(createRun).toHaveBeenCalledTimes(1));
-    expect(screen.queryByText('✓ Run saved')).toBeNull();
+    expect(screen.queryByText('Run saved')).toBeNull();
     expect(screen.queryByText(/Couldn.t save run/)).toBeNull();
   });
 
@@ -75,7 +75,7 @@ describe('ExecutePanel — run-save status reflects the actual save outcome', ()
     act(() => { screen.getByRole('button', { name: /Run & Save/ }).click(); });
     await waitFor(() => expect(createRun).toHaveBeenCalledTimes(1));
     await act(async () => { deferredResolve({ error: null }); });
-    await waitFor(() => expect(screen.getByText('✓ Run saved')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Run saved')).toBeTruthy());
     expect(screen.queryByText(/Couldn.t save run/)).toBeNull();
   });
 
@@ -85,6 +85,6 @@ describe('ExecutePanel — run-save status reflects the actual save outcome', ()
     await waitFor(() => expect(createRun).toHaveBeenCalledTimes(1));
     await act(async () => { deferredResolve({ error: new Error('network error') }); });
     await waitFor(() => expect(screen.getByText(/Couldn.t save run/)).toBeTruthy());
-    expect(screen.queryByText('✓ Run saved')).toBeNull();
+    expect(screen.queryByText('Run saved')).toBeNull();
   });
 });

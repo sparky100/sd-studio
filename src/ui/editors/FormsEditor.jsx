@@ -13,7 +13,7 @@ import SectorSelector from './SectorSelector.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
-import { IconClipboard, IconFile } from '../shared/Icon.jsx';
+import { IconClipboard, IconFile, IconKindStock, IconKindFlow, IconKindAux, IconKindConstant, IconTrendingUp, IconTrash } from '../shared/Icon.jsx';
 import { getSubscripts, hasSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
 
 let idCounter = 0;
@@ -27,11 +27,11 @@ const TAB_KIND = {
 };
 
 const TABS = [
-  { key: 'stocks',         label: NODE_LABELS.stock.plural,         icon: '▭',  colorKey: 'sdStock' },
-  { key: 'flows',          label: NODE_LABELS.flow.plural,          icon: '▶',  colorKey: 'sdFlow' },
-  { key: 'auxiliaries',    label: NODE_LABELS.auxiliary.plural,     icon: '◯',  colorKey: 'sdAux' },
-  { key: 'constants',      label: NODE_LABELS.constant.plural,      icon: '⊙',  colorKey: 'sdConstant' },
-  { key: 'tableFunctions', label: NODE_LABELS.tableFunction.plural, icon: '📈', colorKey: 'sdTable' },
+  { key: 'stocks',         label: NODE_LABELS.stock.plural,         icon: IconKindStock,    colorKey: 'sdStock' },
+  { key: 'flows',          label: NODE_LABELS.flow.plural,          icon: IconKindFlow,     colorKey: 'sdFlow' },
+  { key: 'auxiliaries',    label: NODE_LABELS.auxiliary.plural,     icon: IconKindAux,      colorKey: 'sdAux' },
+  { key: 'constants',      label: NODE_LABELS.constant.plural,      icon: IconKindConstant, colorKey: 'sdConstant' },
+  { key: 'tableFunctions', label: NODE_LABELS.tableFunction.plural, icon: IconTrendingUp,   colorKey: 'sdTable' },
   { key: 'subscripts',     label: NODE_LABELS.subscript.plural,     icon: null, colorKey: null },
   { key: 'sectors',        label: NODE_LABELS.sector.plural,        icon: null, colorKey: null },
 ];
@@ -186,12 +186,14 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
       // Variable deletes route through resolveNodesDelete so the cascade the
       // canvas/table editors apply (causal links, ghosts, flows endpoints,
       // backing links, reference modes, goals) happens here too — not just a
-      // bare row filter. planVariableDelete decides whether anything beyond
-      // the variable itself is affected and needs confirming.
+      // bare row filter. planVariableDelete tells ConfirmDeleteDialog what
+      // else is affected — but the dialog itself always shows (UX-07: a
+      // one-click, no-confirm delete taught by every other ✕ on this card
+      // meaning "collapse"/"clear" is exactly the mismatch that led to
+      // accidental deletes; even a cascade-free delete gets a lightweight
+      // "Delete?" confirm, not just silence-then-Undo).
       const { items, summary } = planVariableDelete(model, [id]);
-      const hasAnything = items.length > 0 || Object.values(summary).some(n => n > 0);
-      if (hasAnything) { setPendingDelete({ ids: [id], items, summary }); return; }
-      onChange(resolveNodesDelete(model, [id]));
+      setPendingDelete({ ids: [id], items, summary });
       return;
     }
     // A sub-model is an organizational grouping, not an ownership
@@ -353,8 +355,10 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
             !isExpanded && summary && React.createElement('span', { style: { fontSize: '10px', color: d.textMuted, background: `${color}18`, borderRadius: 3, padding: '2px 6px', fontFamily: t.fontMono } }, summary),
             React.createElement('button', {
               onClick: () => handleDelete(activeTab, v.id),
-              style: { background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '14px', padding: '2px 4px', lineHeight: 1 },
-            }, '✕'),
+              title: `Delete ${v.name || NODE_LABELS[TAB_KIND[activeTab]]?.singular || 'item'}`,
+              'aria-label': `Delete ${v.name || NODE_LABELS[TAB_KIND[activeTab]]?.singular || 'item'}`,
+              style: { background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, display: 'flex', alignItems: 'center', padding: '2px 4px', lineHeight: 1 },
+            }, React.createElement(IconTrash, { size: 14 })),
           ),
           // Expanded editing form
           isExpanded && renderForm(activeTab, v),
@@ -401,13 +405,13 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
           }),
           Field({ label: `Source ${NODE_LABELS.stock.singular}` },
             React.createElement('select', { value: item.sourceStockId || '', onChange: e => handleUpdate(key, item.id, { sourceStockId: e.target.value || null }), style: selectStyle },
-              React.createElement('option', { value: '' }, 'Cloud ☁'),
+              React.createElement('option', { value: '' }, 'Cloud'),
               ...(model.stocks || []).map(s => React.createElement('option', { key: s.id, value: s.id }, s.name)),
             ),
           ),
           Field({ label: `Destination ${NODE_LABELS.stock.singular}` },
             React.createElement('select', { value: item.destStockId || '', onChange: e => handleUpdate(key, item.id, { destStockId: e.target.value || null }), style: selectStyle },
-              React.createElement('option', { value: '' }, 'Cloud ☁'),
+              React.createElement('option', { value: '' }, 'Cloud'),
               ...(model.stocks || []).map(s => React.createElement('option', { key: s.id, value: s.id }, s.name)),
             ),
           ),

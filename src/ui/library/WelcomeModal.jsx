@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
-import { IconPencil, IconFile, IconSparkles } from '../shared/Icon.jsx';
+import { IconPencil, IconFile, IconSparkles, IconHelp } from '../shared/Icon.jsx';
 
 // Shown the first time someone lands on the Model Library on a given page
 // load — the exact "point of entry" gap flagged in the modeller-experience
@@ -166,7 +166,7 @@ export default function WelcomeModal({ onClose, onCreateModel, onBrowseTemplates
 
             <WelcomeCard
               isMobile={isMobile} d={d} onClick={handleHelp}
-              icon={<span style={{ fontSize: `${iconSize}px`, lineHeight: 1, display: 'block' }} aria-hidden="true">?</span>}
+              icon={<IconHelp size={iconSize} />}
               title="Get Help"
               subtitle="Learn how Loop works"
               body="Open the Help Assistant for guidance on Stocks, Flows, Auxiliaries, and how simulation works in Loop."

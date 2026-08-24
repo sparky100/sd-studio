@@ -24,7 +24,7 @@ import { createPortal } from 'react-dom';
 import t from './tokens.js';
 import { useTheme } from './ThemeContext.jsx';
 import { usePopover } from './usePopover.js';
-import { FeedbackIcon, InfoIcon, HelpIcon } from './headerIcons.jsx';
+import { IconFeedback, IconInfo, IconHelp } from './Icon.jsx';
 
 // Cross-app geometry from the spec's "Styling tokens" table. Kept as fixed
 // literals (rather than reusing tokens.js's own radius/shadow scale, whose
@@ -132,9 +132,9 @@ export default function HeaderAccountMenu({ appName, isAdmin, onFeedback, onAbou
       },
         // ── Support tier ──────────────────────────────────────────────
         React.createElement(TierLabel, { d }, 'Support'),
-        React.createElement(SupportRow, { icon: React.createElement(FeedbackIcon, { size: MENU_ICON_SIZE }), label: 'Feedback', onClick: fire(onFeedback), d }),
-        React.createElement(SupportRow, { icon: React.createElement(InfoIcon, { size: MENU_ICON_SIZE }), label: `About ${appName}`, onClick: fire(onAbout), d }),
-        React.createElement(SupportRow, { icon: React.createElement(HelpIcon, { size: MENU_ICON_SIZE }), label: 'Help', onClick: fire(onHelp), d }),
+        React.createElement(SupportRow, { icon: React.createElement(IconFeedback, { size: MENU_ICON_SIZE }), label: 'Feedback', onClick: fire(onFeedback), d }),
+        React.createElement(SupportRow, { icon: React.createElement(IconInfo, { size: MENU_ICON_SIZE }), label: `About ${appName}`, onClick: fire(onAbout), d }),
+        React.createElement(SupportRow, { icon: React.createElement(IconHelp, { size: MENU_ICON_SIZE }), label: 'Help', onClick: fire(onHelp), d }),
 
         // ── Divider ────────────────────────────────────────────────────
         React.createElement('div', { style: { borderTop: `1px solid ${MENU_DIVIDER_COLOR}`, margin: `${t.space.xs} 0` } }),

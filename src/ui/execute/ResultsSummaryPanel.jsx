@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
+import { IconCheck, IconCircleX } from '../shared/Icon.jsx';
 import SeriesSelectList from '../shared/charts/SeriesSelectList.jsx';
 import ResultsTable from './ResultsTable.jsx';
 import ResultsPerVariableGrid from './ResultsPerVariableGrid.jsx';
@@ -173,7 +174,7 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
               const fail = g.evaluated && !g.pass;
               return (
                 <div key={g.id} style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, background: d.bg, padding: '6px 10px', borderRadius: t.radius.sm, border: `1px solid ${d.border}` }}>
-                  <span style={{ fontSize: '12px', color: pass ? d.success : fail ? d.danger : d.textMuted, flexShrink: 0 }}>{g.evaluated ? (pass ? '✓' : '✗') : '—'}</span>
+                  <span style={{ display: 'flex', alignItems: 'center', fontSize: '12px', color: pass ? d.success : fail ? d.danger : d.textMuted, flexShrink: 0 }}>{g.evaluated ? (pass ? <IconCheck size={12} /> : <IconCircleX size={12} />) : '—'}</span>
                   <span style={{ flex: 1, fontSize: t.fontSize.sm, color: d.text }}>{g.label}</span>
                   <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>{g.actual != null ? formatNumber(g.actual) : '—'} {g.operator} {g.target}</span>
                 </div>

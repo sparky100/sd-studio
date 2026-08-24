@@ -13,7 +13,7 @@ import WelcomeModal, { welcomeModalSeen } from './WelcomeModal.jsx';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
-import { IconLink, IconLock, IconUnlock, IconSparkles, IconClipboard, IconPencil, IconFile } from '../shared/Icon.jsx';
+import { IconLink, IconLock, IconUnlock, IconSparkles, IconClipboard, IconPencil, IconFile, IconDuplicate, IconTrash } from '../shared/Icon.jsx';
 
 function relativeTime(dateStr) {
   const diff = Date.now() - new Date(dateStr).getTime();
@@ -85,7 +85,7 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleL
           style: { ...iconBtnStyle, color: d.textMuted },
           onClick: e => { e.stopPropagation(); onDuplicate(model); },
           title: 'Duplicate', 'aria-label': 'Duplicate model',
-        }, '⧉'),
+        }, React.createElement(IconDuplicate, { size: 15 })),
         !readOnly && React.createElement('button', {
           style: { ...iconBtnStyle, color: model.is_locked ? d.warning : d.textMuted },
           onClick: e => { e.stopPropagation(); onToggleLock(model); },
@@ -96,7 +96,7 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleL
           style: { ...iconBtnStyle, color: d.textMuted },
           onClick: e => { e.stopPropagation(); if (window.confirm(`Delete "${model.name}"?`)) onDelete(model.id); },
           title: 'Delete', 'aria-label': 'Delete model',
-        }, '✕'),
+        }, React.createElement(IconTrash, { size: 14 })),
       ),
     ),
     model.description && React.createElement('div', { style: { fontSize: 12, color: d.textMuted, lineHeight: 1.5, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' } }, model.description),

@@ -8,7 +8,7 @@ import ReferenceModeCurveEditor from '../shared/ReferenceModeCurveEditor.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
-import { IconTrash, IconSearch, IconPencil, IconMoreHorizontal } from '../shared/Icon.jsx';
+import { IconTrash, IconSearch, IconPencil, IconMoreHorizontal, IconDuplicate, IconAlertTriangle } from '../shared/Icon.jsx';
 import { useState } from 'react';
 import { PatternChips, PatternSlotForm } from '../shared/EquationPatternPicker.jsx';
 
@@ -140,7 +140,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
                   <input type="text" value={as.text || ''} placeholder="What's being assumed?" onChange={e => updateAssumption(as.id, { text: e.target.value })} style={{ ...inStyle, marginBottom: t.space.xs }} />
                   <label style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, cursor: 'pointer', color: as.contested ? d.warning : d.text, fontSize: t.fontSize.xs }}>
                     <input type="checkbox" checked={!!as.contested} onChange={e => updateAssumption(as.id, { contested: e.target.checked })} />
-                    {as.contested ? '⚠ Contested' : 'Contested?'}
+                    {as.contested ? <><IconAlertTriangle size={12} /> Contested</> : 'Contested?'}
                   </label>
                   <button onClick={() => detach(bl.id)} title="Detach" style={{ marginTop: t.space.xs, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.danger, cursor: 'pointer', padding: '4px 10px', fontSize: t.fontSize.xs }}>Detach</button>
                   {backCount > 1 && <div style={{ fontSize: '10px', color: d.textMuted, marginTop: '2px' }}>Also backs {backCount - 1} other element{backCount - 1 === 1 ? '' : 's'}</div>}
@@ -328,7 +328,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
         <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: typeColor, padding: '4px 8px', background: typeColor + '18', borderRadius: t.radius.sm }}>{typeLabel}</span>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.xs, alignItems: 'center' }}>
           {/* Icons match SelectionToolbar.jsx's multi-select toolbar (Icon.jsx's
-              IconTrash/⧉), which established this icon set first — keep them in sync. */}
+              IconTrash/IconDuplicate), which established this icon set first — keep them in sync. */}
           {onFocus && <ActionBtn icon={<IconSearch size={13} />} label="Focus" onClick={() => onFocus(selectedId)} />}
           {/* Rename (R3): triggers the same on-canvas EditableLabel edit mode
               double-click already opens — see EditableLabel.jsx's
@@ -348,7 +348,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
               onClick={e => { const r = e.currentTarget.getBoundingClientRect(); onOpenMenu(r.left, r.bottom + 4); }}
             />
           )}
-          {onDuplicate && <ActionBtn label="⧉ Duplicate" onClick={() => onDuplicate(selectedId, selectedType)} />}
+          {onDuplicate && <ActionBtn icon={<IconDuplicate size={13} />} label="Duplicate" onClick={() => onDuplicate(selectedId, selectedType)} />}
           {onDelete && <ActionBtn icon={<IconTrash size={13} />} label="Delete" danger onClick={() => onDelete(selectedId, selectedType)} />}
           {onClose && (
             <button
@@ -429,13 +429,13 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
         <div>
           {Field({ label: `Source ${NODE_LABELS.stock.singular}` },
             <select value={item.sourceStockId || ''} onChange={e => updateItem({ sourceStockId: e.target.value || null })} style={inStyle}>
-              <option value="">Cloud ☁ (exogenous)</option>
+              <option value="">Cloud (exogenous)</option>
               {(model.stocks || []).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>,
           )}
           {Field({ label: `Dest ${NODE_LABELS.stock.singular}` },
             <select value={item.destStockId || ''} onChange={e => updateItem({ destStockId: e.target.value || null })} style={inStyle}>
-              <option value="">Cloud ☁ (exogenous)</option>
+              <option value="">Cloud (exogenous)</option>
               {(model.stocks || []).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>,
           )}

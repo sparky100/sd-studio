@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { submitFeedback } from '../../db/models.js';
 import t from './tokens.js';
 import { useTheme } from './ThemeContext.jsx';
+import { IconCheck } from './Icon.jsx';
 
 const APP_VERSION = typeof import.meta !== 'undefined' && import.meta.env
   ? (import.meta.env.VITE_ENGINE_VERSION || '0.1.0')
@@ -92,7 +93,7 @@ export default function FeedbackModal({ isOpen, onClose, userId, userEmail }) {
 
       success
         ? React.createElement('div', { style: { padding: t.space.lg, textAlign: 'center' } },
-          React.createElement('p', { style: { color: d.success, fontSize: t.fontSize.base, fontWeight: t.fontWeight.semibold } }, '✓ Thanks — feedback sent.'),
+          React.createElement('p', { style: { color: d.success, fontSize: t.fontSize.base, fontWeight: t.fontWeight.semibold, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' } }, React.createElement(IconCheck, { size: 16 }), 'Thanks — feedback sent.'),
           React.createElement('button', {
             onClick: onClose,
             style: { marginTop: t.space.sm, padding: '8px 16px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.sm },

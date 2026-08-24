@@ -1,6 +1,7 @@
 import React from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { IconTrash } from '../shared/Icon.jsx';
 
 // Given an ORDERED list of chosen subscript-range ids, builds the patch to
 // merge into a variable — dual-writing the legacy singular `subscript`
@@ -69,7 +70,7 @@ export default function SubscriptSelector({ model, subscripts, onChange }) {
           React.createElement('span', { style: { flex: 1, color: d.text } }, range ? `${range.name} (${range.elements.length} elements)` : `Unknown range '${rangeId}'`),
           idx > 0 && React.createElement('button', { type: 'button', onClick: () => moveAt(idx, -1), style: rowBtnStyle, title: 'Move earlier' }, '↑'),
           idx < selected.length - 1 && React.createElement('button', { type: 'button', onClick: () => moveAt(idx, 1), style: rowBtnStyle, title: 'Move later' }, '↓'),
-          React.createElement('button', { type: 'button', onClick: () => removeAt(idx), style: { ...rowBtnStyle, color: d.danger }, title: 'Remove dimension' }, '✕'),
+          React.createElement('button', { type: 'button', onClick: () => removeAt(idx), style: { ...rowBtnStyle, color: d.danger, display: 'flex', alignItems: 'center' }, title: 'Remove dimension', 'aria-label': `Remove ${range ? range.name : rangeId} dimension` }, React.createElement(IconTrash, { size: 12 })),
         );
       }),
     ),

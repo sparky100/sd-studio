@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
+import { IconSkipStart, IconSkipBack, IconPlay, IconPause, IconSkipForward } from '../shared/Icon.jsx';
 
 // Scrub through a completed run's recorded time steps. See
 // docs/decisions/ADR-010-canvas-replay.md — playback only, no live
@@ -39,13 +40,13 @@ export default function TimeScrubber({ result, index, onIndexChange, playing, on
 
   const controls = [
     // Rewind to start
-    <button key="rew" onClick={() => { onPlayingChange(false); onIndexChange(0); }} title="Rewind to start" style={btnStyle}>⏮</button>,
+    <button key="rew" onClick={() => { onPlayingChange(false); onIndexChange(0); }} title="Rewind to start" aria-label="Rewind to start" style={btnStyle}><IconSkipStart size={14} /></button>,
     // Step back
-    <button key="bck" onClick={() => { onPlayingChange(false); onIndexChange(i => Math.max(0, i - 1)); }} title="Step back" style={btnStyle}>⏪</button>,
+    <button key="bck" onClick={() => { onPlayingChange(false); onIndexChange(i => Math.max(0, i - 1)); }} title="Step back" aria-label="Step back" style={btnStyle}><IconSkipBack size={14} /></button>,
     // Play / Pause
-    <button key="play" onClick={() => onPlayingChange(p => !p)} title={playing ? 'Pause' : 'Play'} style={btnStyle}>{playing ? '⏸' : '▶'}</button>,
+    <button key="play" onClick={() => onPlayingChange(p => !p)} title={playing ? 'Pause' : 'Play'} aria-label={playing ? 'Pause' : 'Play'} style={btnStyle}>{playing ? <IconPause size={14} /> : <IconPlay size={14} />}</button>,
     // Step forward
-    <button key="fwd" onClick={() => { onPlayingChange(false); onIndexChange(i => Math.min(stepsRecorded - 1, i + 1)); }} title="Step forward" style={btnStyle}>⏩</button>,
+    <button key="fwd" onClick={() => { onPlayingChange(false); onIndexChange(i => Math.min(stepsRecorded - 1, i + 1)); }} title="Step forward" aria-label="Step forward" style={btnStyle}><IconSkipForward size={14} /></button>,
   ];
 
   const scrub = (

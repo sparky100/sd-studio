@@ -8,7 +8,7 @@ import AdminPanel from './AdminPanel.jsx';
 import SettingsPanel from './SettingsPanel.jsx';
 import HeaderAccountMenu from './HeaderAccountMenu.jsx';
 import { HelpAssistant } from './HelpAssistant.jsx';
-import { FeedbackIcon, InfoIcon, GearIcon } from './headerIcons.jsx';
+import { IconFeedback, IconInfo, IconGear, IconHelp } from './Icon.jsx';
 // Re-exported for tests/ui/TopBarActions.test.js — clampPopoverPosition now
 // lives in its own module (see popoverPosition.js) so HeaderAccountMenu.jsx
 // can share it without importing back from this file.
@@ -70,7 +70,7 @@ export default function TopBarActions({ userEmail, userName, userId, isAdmin, on
   const gearButton = React.createElement('button', {
     onClick: () => setSettingsOpen(true), title: 'Settings', 'aria-label': 'Settings',
     style: { width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${d.borderLight}`, borderRadius: t.radius.full, cursor: 'pointer', background: 'none', color: d.textMuted, padding: 0, flexShrink: 0 },
-  }, React.createElement(GearIcon));
+  }, React.createElement(IconGear, { size: 13 }));
 
   return React.createElement(React.Fragment, null,
     React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: t.space.sm } },
@@ -110,17 +110,17 @@ export default function TopBarActions({ userEmail, userName, userId, isAdmin, on
             React.createElement('button', {
               onClick: () => setFeedbackOpen(true), title: 'Submit feedback', 'aria-label': 'Submit feedback',
               style: { width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${d.borderLight}`, borderRadius: t.radius.full, cursor: 'pointer', background: 'none', color: d.textMuted, padding: 0 },
-            }, React.createElement(FeedbackIcon)),
+            }, React.createElement(IconFeedback, { size: 13 })),
 
             React.createElement('button', {
               onClick: () => setAboutOpen(true), title: 'About Loop', 'aria-label': 'About Loop',
               style: { width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${d.borderLight}`, borderRadius: t.radius.full, cursor: 'pointer', background: 'none', color: d.textMuted, padding: 0 },
-            }, React.createElement(InfoIcon)),
+            }, React.createElement(IconInfo, { size: 13 })),
 
             React.createElement('button', {
               onClick: () => setHelpOpen(true), title: 'Help', 'aria-label': 'Help',
-              style: { width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${d.borderLight}`, borderRadius: t.radius.full, cursor: 'pointer', background: 'none', color: d.textMuted, padding: 0, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold },
-            }, '?'),
+              style: { width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${d.borderLight}`, borderRadius: t.radius.full, cursor: 'pointer', background: 'none', color: d.textMuted, padding: 0 },
+            }, React.createElement(IconHelp, { size: 13 })),
             gearButton,
 
             isAdmin && React.createElement('button', {

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
-import { IconLink } from '../../shared/Icon.jsx';
+import { IconLink, IconChevronsLeft, IconTrash } from '../../shared/Icon.jsx';
 
 // Floating loop/causal-link overlay — renders in both Design and Flow/Replay
 // (readOnly) so there's always a way to see the causal-link count and
@@ -61,9 +61,9 @@ export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks,
         </label>
         {onCollapsedChange && (
           <button
-            onClick={() => onCollapsedChange(true)} title="Collapse"
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '13px', minWidth: '32px', minHeight: '32px', padding: 0, lineHeight: 1, flexShrink: 0 }}
-          >✕</button>
+            onClick={() => onCollapsedChange(true)} title="Collapse" aria-label="Collapse"
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, display: 'flex', alignItems: 'center', justifyContent: 'center', minWidth: '32px', minHeight: '32px', padding: 0, lineHeight: 1, flexShrink: 0 }}
+          ><IconChevronsLeft size={13} /></button>
         )}
       </div>
       {showCausalLinks && causalLinkCount > 0 && (
@@ -122,9 +122,9 @@ export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks,
                       flexShrink: 0, minWidth: '28px', minHeight: '28px', padding: 0,
                       display: 'flex', alignItems: 'center', justifyContent: 'center',
                       background: 'none', border: 'none', borderRadius: t.radius.sm,
-                      color: d.textMuted, fontSize: '13px', cursor: 'pointer', lineHeight: 1,
+                      color: d.textMuted, cursor: 'pointer', lineHeight: 1,
                     }}
-                  >✕</button>
+                  ><IconTrash size={13} /></button>
                 )}
                 </div>
               ))}

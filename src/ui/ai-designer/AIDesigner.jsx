@@ -8,7 +8,7 @@ import { ensureImportedModelLayout } from '../visual-designer/layoutPipeline.js'
 import { restorePreservedFields } from './preservedFields.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
-import { IconSparkles } from '../shared/Icon.jsx';
+import { IconSparkles, IconCheck, IconCircleX } from '../shared/Icon.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
@@ -313,12 +313,12 @@ export default function AIDesigner({ model, onChange }) {
           React.createElement('div', { style: { display: 'flex', gap: t.space.sm, marginTop: t.space.lg } },
             React.createElement('button', {
               onClick: accept,
-              style: { padding: '8px 16px', background: d.success, color: '#fff', border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold },
-            }, '✓ Accept'),
+              style: { padding: '8px 16px', background: d.success, color: '#fff', border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold, display: 'flex', alignItems: 'center', gap: '6px' },
+            }, React.createElement(IconCheck, { size: 14 }), 'Accept'),
             React.createElement('button', {
               onClick: reject,
-              style: { padding: '8px 16px', background: d.danger, color: '#fff', border: 'none', borderRadius: t.radius.md, cursor: 'pointer' },
-            }, '✗ Reject'),
+              style: { padding: '8px 16px', background: d.danger, color: '#fff', border: 'none', borderRadius: t.radius.md, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' },
+            }, React.createElement(IconCircleX, { size: 14 }), 'Reject'),
           ),
         ),
     ),

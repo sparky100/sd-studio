@@ -8,6 +8,7 @@ import ResultsChart from '../shared/charts/ResultsChart.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import { buildRow } from './chartRow.js';
 import { xAxisLabel } from '../shared/charts/dateAxis.js';
+import { IconTrash } from '../shared/Icon.jsx';
 import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
 import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
 import { getSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
@@ -565,8 +566,8 @@ export default function SensitivityPanel({ model, onResults }) {
                   <button
                     type="button" onClick={() => removeMcRow(idx)} disabled={mcRows.length <= 1}
                     title="Remove parameter" aria-label={`Remove ${overridables.find(v => v.id === row.id)?.name || 'parameter'} row`}
-                    style={{ padding: '7px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', color: mcRows.length <= 1 ? d.textMuted + '80' : d.danger, cursor: mcRows.length <= 1 ? 'default' : 'pointer' }}
-                  >✕</button>
+                    style={{ padding: '7px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', display: 'flex', alignItems: 'center', color: mcRows.length <= 1 ? d.textMuted + '80' : d.danger, cursor: mcRows.length <= 1 ? 'default' : 'pointer' }}
+                  ><IconTrash size={13} /></button>
                 </div>
               );
             })}

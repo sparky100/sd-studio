@@ -22,7 +22,7 @@ import { useModelHistory } from './shared/useModelHistory.js';
 import TopBarActions from './shared/TopBarActions.jsx';
 import t from './shared/tokens.js';
 import { useTheme } from './shared/ThemeContext.jsx';
-import { IconLock } from './shared/Icon.jsx';
+import { IconLock, IconUndo, IconRedo } from './shared/Icon.jsx';
 import DismissibleHint from './shared/DismissibleHint.jsx';
 
 // Bordered pill-style tab, matching DES Studio's tab treatment (as opposed
@@ -516,12 +516,12 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
             activeView === 'model' && React.createElement('div', { style: { display: 'flex', gap: '6px', alignItems: 'center', flexShrink: 0 } },
               React.createElement('button', {
                 onClick: historyHook.undo, disabled: !historyHook.canUndo, title: 'Undo (Ctrl+Z)', 'aria-label': 'Undo',
-                style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '7px 10px', minHeight: '36px', cursor: historyHook.canUndo ? 'pointer' : 'default', opacity: historyHook.canUndo ? 1 : 0.3, fontSize: '13px', color: d.textMuted },
-              }, '↩'),
+                style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '7px 10px', minHeight: '36px', display: 'flex', alignItems: 'center', cursor: historyHook.canUndo ? 'pointer' : 'default', opacity: historyHook.canUndo ? 1 : 0.3, color: d.textMuted },
+              }, React.createElement(IconUndo, { size: 15 })),
               React.createElement('button', {
                 onClick: historyHook.redo, disabled: !historyHook.canRedo, title: 'Redo (Ctrl+Y)', 'aria-label': 'Redo',
-                style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '7px 10px', minHeight: '36px', cursor: historyHook.canRedo ? 'pointer' : 'default', opacity: historyHook.canRedo ? 1 : 0.3, fontSize: '13px', color: d.textMuted },
-              }, '↪'),
+                style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '7px 10px', minHeight: '36px', display: 'flex', alignItems: 'center', cursor: historyHook.canRedo ? 'pointer' : 'default', opacity: historyHook.canRedo ? 1 : 0.3, color: d.textMuted },
+              }, React.createElement(IconRedo, { size: 15 })),
             ),
             React.createElement('button', {
               onClick: handleSave, disabled: !isDirty || saving,
@@ -533,12 +533,12 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
             activeView === 'model' && React.createElement('div', { style: { display: 'flex', gap: '2px' } },
               React.createElement('button', {
                 onClick: historyHook.undo, disabled: !historyHook.canUndo, title: 'Undo (Ctrl+Z)',
-                style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '3px 8px', cursor: historyHook.canUndo ? 'pointer' : 'default', opacity: historyHook.canUndo ? 1 : 0.3, fontSize: '13px', color: d.textMuted },
-              }, '↩'),
+                style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '3px 8px', display: 'flex', alignItems: 'center', cursor: historyHook.canUndo ? 'pointer' : 'default', opacity: historyHook.canUndo ? 1 : 0.3, color: d.textMuted },
+              }, React.createElement(IconUndo, { size: 14 })),
               React.createElement('button', {
                 onClick: historyHook.redo, disabled: !historyHook.canRedo, title: 'Redo (Ctrl+Y)',
-                style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '3px 8px', cursor: historyHook.canRedo ? 'pointer' : 'default', opacity: historyHook.canRedo ? 1 : 0.3, fontSize: '13px', color: d.textMuted },
-              }, '↪'),
+                style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '3px 8px', display: 'flex', alignItems: 'center', cursor: historyHook.canRedo ? 'pointer' : 'default', opacity: historyHook.canRedo ? 1 : 0.3, color: d.textMuted },
+              }, React.createElement(IconRedo, { size: 14 })),
             ),
             React.createElement('button', {
               onClick: handleSave, disabled: !isDirty || saving,

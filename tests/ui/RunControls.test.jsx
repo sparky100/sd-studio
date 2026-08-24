@@ -23,20 +23,20 @@ function renderControls(isMobile, overrides = {}) {
 describe('RunControls — Settings/Goals toggle layout', () => {
   test('desktop: Settings and Goals are directly visible', () => {
     renderControls(false);
-    expect(screen.getByRole('button', { name: /⚙ Settings/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Settings/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Goals/ })).toBeTruthy();
   });
 
   test('mobile: Settings/Goals are buried in the ☰ menu', () => {
     renderControls(true);
-    expect(screen.queryByRole('button', { name: /⚙ Settings/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Settings/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Goals/ })).toBeNull();
   });
 
   test('mobile: Settings/Goals appear once the ☰ menu is opened', () => {
     renderControls(true);
-    fireEvent.click(screen.getByRole('button', { name: '☰' }));
-    expect(screen.getByRole('button', { name: /⚙ Settings/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+    expect(screen.getByRole('button', { name: /Settings/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Goals/ })).toBeTruthy();
   });
 });
@@ -52,13 +52,13 @@ describe('RunControls — run-save status', () => {
 
   test("runSaved='saved' shows the success indicator", () => {
     renderControls(false, { runSaved: 'saved' });
-    expect(screen.getByText('✓ Run saved')).toBeTruthy();
+    expect(screen.getByText('Run saved')).toBeTruthy();
     expect(screen.queryByText(/Couldn.t save run/)).toBeNull();
   });
 
   test("runSaved='error' shows a distinct failure indicator, never the success text", () => {
     renderControls(false, { runSaved: 'error' });
     expect(screen.getByText(/Couldn.t save run/)).toBeTruthy();
-    expect(screen.queryByText('✓ Run saved')).toBeNull();
+    expect(screen.queryByText('Run saved')).toBeNull();
   });
 });

@@ -2,19 +2,19 @@ import { useState, useMemo, useRef, useEffect } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
-import { IconTrendingUp, IconSearch, IconChevronsRight } from '../shared/Icon.jsx';
+import { IconTrendingUp, IconSearch, IconChevronsRight, IconChevronsLeft, IconKindStock, IconKindFlow, IconKindAux, IconKindConstant } from '../shared/Icon.jsx';
 import { formatDisplayNumber } from '../shared/charts/formatValue.js';
 
+// Every kind now uses a themeable SVG glyph (currentColor-driven, so it
+// tracks light/dark/high-contrast automatically) instead of a typographic
+// stand-in or a color emoji — the latter renders differently per OS and
+// can't be recolored at all. See Icon.jsx's header.
 const SECTIONS = [
-  { kind: 'stock',         label: NODE_LABELS.stock.plural,         icon: '▭',  colorKey: 'sdStock' },
-  { kind: 'flow',          label: NODE_LABELS.flow.plural,          icon: '▶',  colorKey: 'sdFlow' },
-  { kind: 'auxiliary',     label: NODE_LABELS.auxiliary.plural,     icon: '◯',  colorKey: 'sdAux' },
-  { kind: 'constant',      label: NODE_LABELS.constant.plural,      icon: '⊙',  colorKey: 'sdConstant' },
-  // The other four kinds use monochrome typographic glyphs (consistent,
-  // theme-colored via currentColor) — 📈 was the odd one out, a color emoji
-  // that renders differently per OS. IconTrendingUp keeps the same "this is
-  // the line-chart kind" meaning as a themeable stroke icon instead.
-  { kind: 'tableFunction', label: NODE_LABELS.tableFunction.plural, icon: <IconTrendingUp size={13} />, colorKey: 'sdTable' },
+  { kind: 'stock',         label: NODE_LABELS.stock.plural,         icon: <IconKindStock size={13} />,    colorKey: 'sdStock' },
+  { kind: 'flow',          label: NODE_LABELS.flow.plural,          icon: <IconKindFlow size={13} />,     colorKey: 'sdFlow' },
+  { kind: 'auxiliary',     label: NODE_LABELS.auxiliary.plural,     icon: <IconKindAux size={13} />,      colorKey: 'sdAux' },
+  { kind: 'constant',      label: NODE_LABELS.constant.plural,      icon: <IconKindConstant size={13} />, colorKey: 'sdConstant' },
+  { kind: 'tableFunction', label: NODE_LABELS.tableFunction.plural, icon: <IconTrendingUp size={13} />,   colorKey: 'sdTable' },
 ];
 
 const LIST_KEY = { stock: 'stocks', flow: 'flows', auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions' };
@@ -96,9 +96,9 @@ export default function VariableExplorer({
           style={{
             width: '44px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center',
             background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
-            color: d.textMuted, fontSize: '15px', cursor: 'pointer', boxShadow: t.shadow.sm, pointerEvents: 'auto',
+            color: d.textMuted, cursor: 'pointer', boxShadow: t.shadow.sm, pointerEvents: 'auto',
           }}
-        >{readOnly ? '⊙' : <IconChevronsRight size={18} />}</button>
+        >{readOnly ? <IconKindConstant size={18} /> : <IconChevronsRight size={18} />}</button>
       </div>
     );
   }
@@ -153,9 +153,9 @@ export default function VariableExplorer({
           style={{ flex: 1, boxSizing: 'border-box', padding: '5px 8px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, fontSize: t.fontSize.xs, color: d.text, outline: 'none' }}
         />
         <button
-          onClick={() => onCollapsedChange(true)} title="Collapse"
-          style={{ background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '14px', minWidth: '44px', minHeight: '44px', padding: 0, lineHeight: 1 }}
-        >✕</button>
+          onClick={() => onCollapsedChange(true)} title="Collapse" aria-label="Collapse"
+          style={{ background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, display: 'flex', alignItems: 'center', justifyContent: 'center', minWidth: '44px', minHeight: '44px', padding: 0, lineHeight: 1 }}
+        ><IconChevronsLeft size={16} /></button>
       </div>
 
       {/* Footer actions — auto-layout is author-only (never passed in
