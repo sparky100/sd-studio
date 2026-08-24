@@ -3,6 +3,7 @@ import { getModels, getPublicModels, getSharedModels, getCollaboratedModelIds, c
 import { referenceModels } from '../../data/referenceModels.js';
 import { validateModel } from '../../engine/validator.js';
 import { xmileToModelJson } from '../../engine/xmile.js';
+import { mdlToModelJson } from '../../engine/mdlImport.js';
 import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
 import { prepareNewModelJson } from '../shared/prepareNewModelJson.js';
 import { buildPromptPackText } from '../../llm/prompts.js';
@@ -363,9 +364,14 @@ export default function ModelLibrary({ userId, userEmail, userName, isAdmin, onO
     e.target.value = '';
     if (!file) return;
     setImportingXmile(true); setImportError('');
+    // 4H (FN-20): .mdl is Vensim's own text format — a different parser
+    // (mdlToModelJson) entirely, dispatched by extension, but returning the
+    // SAME { model, warnings } shape xmileToModelJson does, so everything
+    // below (the warning display, createFromJson) is shared.
+    const isMdl = /\.mdl$/i.test(file.name);
     try {
       const text = await file.text();
-      const { model: modelJson, warnings } = xmileToModelJson(text);
+      const { model: modelJson, warnings } = isMdl ? mdlToModelJson(text) : xmileToModelJson(text);
       // No causal-link/position backfill here: createFromJson below runs
       // prepareNewModelJson over whatever it's given, which does both —
       // filling in a layout for anything without one while leaving the
@@ -382,9 +388,9 @@ export default function ModelLibrary({ userId, userEmail, userName, isAdmin, onO
         const more = warnings.length > 5 ? `\n…and ${warnings.length - 5} more.` : '';
         setImportError(`Imported with ${warnings.length} warning(s):\n${shown}${more}`);
       }
-      await createFromJson(modelJson, 'visual', newName || modelJson.name || file.name.replace(/\.(xml|xmile|stmx)$/i, ''), newDesc || modelJson.description || '');
+      await createFromJson(modelJson, 'visual', newName || modelJson.name || file.name.replace(/\.(xml|xmile|stmx|mdl)$/i, ''), newDesc || modelJson.description || '');
     } catch (err) {
-      setImportError(err.message || 'Failed to import XMILE.');
+      setImportError(err.message || (isMdl ? 'Failed to import .mdl.' : 'Failed to import XMILE.'));
     } finally { setImportingXmile(false); }
   }
 
@@ -658,10 +664,11 @@ export default function ModelLibrary({ userId, userEmail, userName, isAdmin, onO
                   },
                     React.createElement('span', { style: { fontSize: '16px', flexShrink: 0 } }, '⎓'),
                     React.createElement('div', null,
-                      React.createElement('div', { style: { fontSize: 12, fontWeight: 700, color: d.text } }, 'Import XMILE'),
-                      React.createElement('div', { style: { fontSize: 10, color: d.textMuted } }, importingXmile ? 'Importing…' : 'Upload .xml / .xmile'),
+                      React.createElement('div', { style: { fontSize: 12, fontWeight: 700, color: d.text } }, 'Import XMILE / Vensim'),
+                      // 4H (FN-20): .mdl (Vensim's own text format) alongside XMILE.
+                      React.createElement('div', { style: { fontSize: 10, color: d.textMuted } }, importingXmile ? 'Importing…' : 'Upload .xml / .xmile / .stmx / .mdl'),
                     ),
-                    React.createElement('input', { ref: xmileInputRef, type: 'file', accept: '.xml,.xmile,.stmx,text/xml', onChange: handleXmileImport, disabled: importingXmile, style: { display: 'none' } }),
+                    React.createElement('input', { ref: xmileInputRef, type: 'file', accept: '.xml,.xmile,.stmx,.mdl,text/xml', onChange: handleXmileImport, disabled: importingXmile, style: { display: 'none' } }),
                   ),
                   React.createElement('button', {
                     type: 'button',

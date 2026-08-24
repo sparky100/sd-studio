@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useBatchSimulation } from './useBatchSimulation.js';
 import { applyOverrides, listOverridableVariables } from '../../engine/applyOverrides.js';
 import { buildMonteCarloRuns, computePercentileBands } from '../../engine/monteCarlo.js';
+import { rankParameterSensitivity } from '../../engine/sensitivityRanking.js';
 import t, { lerpColor } from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
@@ -179,9 +180,10 @@ export function defaultMcRow(v) {
   const spread = Math.abs(base) * 0.15 || 1;
   return {
     id: v?.id || '',
-    kind: 'uniform', // 'uniform' | 'normal'
+    kind: 'uniform', // 'uniform' | 'normal' | 'triangular' (3E/FN-13)
     min: String(Math.round(base * 0.5 * 1000) / 1000),
     max: String(Math.round(base * 1.5 * 1000) / 1000),
+    mode: String(Math.round(base * 1000) / 1000), // triangular's most-likely value
     mean: String(Math.round(base * 1000) / 1000),
     stddev: String(Math.round(spread * 1000) / 1000),
   };
@@ -190,6 +192,11 @@ export function defaultMcRow(v) {
 export function mcRowValid(row) {
   if (!row.id) return false;
   if (row.kind === 'uniform') return row.min !== '' && row.max !== '' && Number(row.min) < Number(row.max);
+  if (row.kind === 'triangular') {
+    return row.min !== '' && row.mode !== '' && row.max !== ''
+      && Number(row.min) < Number(row.max)
+      && Number(row.mode) >= Number(row.min) && Number(row.mode) <= Number(row.max);
+  }
   return row.mean !== '' && row.stddev !== '' && Number(row.stddev) >= 0;
 }
 
@@ -226,6 +233,12 @@ export default function SensitivityPanel({ model, onResults }) {
   const [mcRows, setMcRows] = useState(() => (overridables[0] ? [defaultMcRow(overridables[0])] : []));
   const [mcNRuns, setMcNRuns] = useState(100);
   const [mcSeed, setMcSeed] = useState(model.experimentDefaults?.seed ?? 42);
+  // 4F: 'independent' (default, unchanged behaviour) | 'lhs' — Latin
+  // Hypercube Sampling, offered as an explicit better-coverage choice.
+  const [mcSampling, setMcSampling] = useState('independent');
+  // Which output statistic the tornado ranking below correlates against —
+  // independent of statKey above, which drives the 2D heatmap's shading.
+  const [mcStatKey, setMcStatKey] = useState('final');
   // Snapshot of the paramSpecs/nRuns/seed that actually produced `results` —
   // same "don't reshape from live state" reasoning as gridDims (ADR-020):
   // rendering from live mcRows/mcNRuns would misattribute results if the
@@ -342,13 +355,16 @@ export default function SensitivityPanel({ model, onResults }) {
         name: overridables.find(v => v.id === r.id)?.name || r.id,
         distribution: r.kind === 'uniform'
           ? { kind: 'uniform', min: Number(r.min), max: Number(r.max) }
-          : { kind: 'normal', mean: Number(r.mean), stddev: Number(r.stddev) },
+          : r.kind === 'triangular'
+            ? { kind: 'triangular', min: Number(r.min), mode: Number(r.mode), max: Number(r.max) }
+            : { kind: 'normal', mean: Number(r.mean), stddev: Number(r.stddev) },
       }));
       const nRuns = Math.max(2, Math.min(MAX_RUNS_MC, Number(mcNRuns) || 100));
       const seed = Number.isFinite(Number(mcSeed)) ? Number(mcSeed) : (ed.seed ?? 42);
       setGridDims(null);
-      setMcDims({ paramSpecs, nRuns, seed });
-      run(buildMonteCarloRuns(paramSpecs, model, config, nRuns, seed));
+      const { runs, draws } = buildMonteCarloRuns(paramSpecs, model, config, nRuns, seed, { sampling: mcSampling });
+      setMcDims({ paramSpecs, nRuns, seed, draws, sampling: mcSampling });
+      run(runs);
     } else {
       setGridDims(null);
       setMcDims(null);
@@ -371,6 +387,11 @@ export default function SensitivityPanel({ model, onResults }) {
         paramSpecs: mcDims.paramSpecs,
         nRuns: mcDims.nRuns,
         outputName, results,
+        // 4I (FN-29): draws + the raw outputId/outputElement (outputName is
+        // a DISPLAY string, not usable for lookup) — AIInsightsPanel.jsx
+        // needs all three to compute rankParameterSensitivity itself and
+        // ground the Sensitivity AI prompt in 4F's own tornado ranking.
+        draws: mcDims.draws, outputId, outputElement: outputElement || null,
       });
       return;
     }
@@ -406,6 +427,13 @@ export default function SensitivityPanel({ model, onResults }) {
   const heatmapRange = heatmapGrid ? gridValueRange(heatmapGrid) : { min: 0, max: 0 };
   const percentileBands = status === 'complete' && results && mode === 'monteCarlo' && mcDims
     ? computePercentileBands(results, outputId, okResults[0]?.result?.timeAxis, undefined, outputElement || null)
+    : null;
+  // 4F: tornado ranking — recomputed from mcDims (the SNAPSHOT that
+  // actually produced `results`, not live mcRows/paramId) whenever mcStatKey
+  // changes, same "reshape from the snapshot, not live state" rule gridDims/
+  // mcDims already follow (ADR-020).
+  const ranking = status === 'complete' && results && mode === 'monteCarlo' && mcDims
+    ? rankParameterSensitivity(mcDims.paramSpecs, mcDims.draws, results, outputId, mcStatKey, outputElement || null)
     : null;
 
   const validMcRowCount = mcRows.filter(mcRowValid).length;
@@ -526,7 +554,7 @@ export default function SensitivityPanel({ model, onResults }) {
             {mcRows.map((row, idx) => {
               const rowOptions = overridables.filter(v => v.id === row.id || !mcRows.some((r, i) => i !== idx && r.id === v.id));
               return (
-                <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1.3fr 0.9fr 1fr 1fr auto', gap: t.space.sm, alignItems: 'end', marginBottom: t.space.sm }}>
+                <div key={idx} style={{ display: 'grid', gridTemplateColumns: row.kind === 'triangular' ? '1.3fr 0.9fr 1fr 1fr 1fr auto' : '1.3fr 0.9fr 1fr 1fr auto', gap: t.space.sm, alignItems: 'end', marginBottom: t.space.sm }}>
                   <div>
                     {idx === 0 && <span style={{ ...labelStyle, color: d.textMuted }}>Parameter</span>}
                     <select value={row.id} onChange={e => updateMcRow(idx, { id: e.target.value })} style={selectStyle}>
@@ -538,9 +566,25 @@ export default function SensitivityPanel({ model, onResults }) {
                     <select value={row.kind} onChange={e => updateMcRow(idx, { kind: e.target.value })} style={selectStyle}>
                       <option value="uniform">Uniform</option>
                       <option value="normal">Normal</option>
+                      <option value="triangular">Triangular</option>
                     </select>
                   </div>
-                  {row.kind === 'uniform' ? (
+                  {row.kind === 'triangular' ? (
+                    <>
+                      <div>
+                        {idx === 0 && <span style={{ ...labelStyle, color: d.textMuted }}>Min</span>}
+                        <input type="number" step="any" value={row.min} onChange={e => updateMcRow(idx, { min: e.target.value })} style={selectStyle} />
+                      </div>
+                      <div>
+                        {idx === 0 && <span style={{ ...labelStyle, color: d.textMuted }}>Most likely</span>}
+                        <input type="number" step="any" value={row.mode} onChange={e => updateMcRow(idx, { mode: e.target.value })} style={selectStyle} />
+                      </div>
+                      <div>
+                        {idx === 0 && <span style={{ ...labelStyle, color: d.textMuted }}>Max</span>}
+                        <input type="number" step="any" value={row.max} onChange={e => updateMcRow(idx, { max: e.target.value })} style={selectStyle} />
+                      </div>
+                    </>
+                  ) : row.kind === 'uniform' ? (
                     <>
                       <div>
                         {idx === 0 && <span style={{ ...labelStyle, color: d.textMuted }}>Min</span>}
@@ -577,7 +621,7 @@ export default function SensitivityPanel({ model, onResults }) {
                 style={{ padding: '6px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs, marginBottom: t.space.md }}
               >+ Add parameter</button>
             )}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: t.space.md, maxWidth: '400px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: t.space.md, maxWidth: '560px' }}>
               <div>
                 <span style={{ ...labelStyle, color: d.textMuted }}>Number of runs</span>
                 <input type="number" min={2} max={MAX_RUNS_MC} value={mcNRuns} onChange={e => setMcNRuns(e.target.value)} style={selectStyle} />
@@ -585,6 +629,13 @@ export default function SensitivityPanel({ model, onResults }) {
               <div>
                 <span style={{ ...labelStyle, color: d.textMuted }}>Seed</span>
                 <input type="number" value={mcSeed} onChange={e => setMcSeed(e.target.value)} style={selectStyle} />
+              </div>
+              <div>
+                <span style={{ ...labelStyle, color: d.textMuted }}>Sampling</span>
+                <select value={mcSampling} onChange={e => setMcSampling(e.target.value)} style={selectStyle} title="Latin Hypercube Sampling stratifies each parameter's range for better coverage at the same run count.">
+                  <option value="independent">Independent</option>
+                  <option value="lhs">Latin Hypercube (better coverage)</option>
+                </select>
               </div>
             </div>
           </div>
@@ -673,6 +724,40 @@ export default function SensitivityPanel({ model, onResults }) {
             <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm }}>
               {`${okResults.length}/${mcDims?.nRuns ?? okResults.length} run(s) succeeded. Shaded band: 5th–95th percentile; darker band: 25th–75th; line: median.`}
               {failedResults.length > 0 && ` ${failedResults.length} run(s) failed (e.g. an unlucky parameter draw hit a divide-by-zero) and were excluded from the bands.`}
+            </p>
+          </div>
+        )}
+
+        {/* 4F (FN-13, remaining half): tornado ranking — which swept
+            parameter(s) actually moved the output, by Spearman rank
+            correlation against the chosen statistic. Renders after any MC
+            run (both sampling modes — ranking doesn't require LHS). */}
+        {status === 'complete' && mode === 'monteCarlo' && ranking && ranking.length > 0 && (
+          <div style={{ marginTop: t.space.lg }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, marginBottom: t.space.sm, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, color: d.text }}>Sensitivity ranking</span>
+              <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>vs.</span>
+              <select value={mcStatKey} onChange={e => setMcStatKey(e.target.value)} style={{ ...selectStyle, width: 'auto' }}>
+                <option value="final">final value</option>
+                <option value="peak">peak</option>
+                <option value="mean">mean</option>
+              </select>
+            </div>
+            {ranking.map(row => {
+              const pct = Math.round(Math.abs(row.rho ?? 0) * 100);
+              const positive = (row.rho ?? 0) >= 0;
+              return (
+                <div key={row.id} style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, marginBottom: '6px' }}>
+                  <span style={{ width: '140px', flexShrink: 0, fontSize: t.fontSize.xs, color: d.text, textAlign: 'right', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={row.name}>{row.name}</span>
+                  <div style={{ flex: 1, background: d.surfaceAlt, borderRadius: t.radius.sm, height: '16px', overflow: 'hidden' }}>
+                    <div style={{ width: `${pct}%`, height: '100%', background: positive ? d.accent : d.danger, borderRadius: t.radius.sm }} />
+                  </div>
+                  <span style={{ width: '56px', flexShrink: 0, fontSize: t.fontSize.xs, color: d.textMuted }}>{row.rho == null ? '—' : `${positive ? '+' : ''}${row.rho.toFixed(2)}`}</span>
+                </div>
+              );
+            })}
+            <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm }}>
+              {`Spearman rank correlation (ρ) between each parameter's draw and the output's ${mcStatKey === 'final' ? 'final value' : mcStatKey}, sorted by strength. n=${ranking[0]?.n ?? 0} surviving run(s). Positive: the output tends to rise with the parameter; negative: it tends to fall.`}
             </p>
           </div>
         )}

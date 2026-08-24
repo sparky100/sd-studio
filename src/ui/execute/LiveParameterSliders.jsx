@@ -53,7 +53,7 @@ export default function LiveParameterSliders({ model, onRunWithOverrides }) {
         }}>{collapsed ? '▸' : '▾'}</span>
       </button>
       {!collapsed && <div style={{ marginTop: t.space.md }}>{params.map(p => {
-        const isBool = (model.constants || []).find(c => c.id === p.id)?.isBoolean;
+        const isBool = (model.constants || []).find(c => c.id === (p.baseId || p.id))?.isBoolean; // baseId: a per-element row's underlying constant (3I)
         if (isBool) {
           const boolVal = overrides[p.id] ?? p.value ?? 0;
           return (
@@ -74,7 +74,7 @@ export default function LiveParameterSliders({ model, onRunWithOverrides }) {
         }
         const range = computeSliderRange(p);
         const val = overrides[p.id] ?? p.value;
-        const displayVal = (model.constants || []).find(c => c.id === p.id)?.displayAsPercent ? `${formatDisplayNumber(val * 100)}%` : formatDisplayNumber(Number(val));
+        const displayVal = (model.constants || []).find(c => c.id === (p.baseId || p.id))?.displayAsPercent ? `${formatDisplayNumber(val * 100)}%` : formatDisplayNumber(Number(val));
         return (
           <div key={p.id} style={{ marginBottom: t.space.md }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, fontSize: t.fontSize.sm, color: d.text }}>

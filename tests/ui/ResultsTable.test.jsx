@@ -84,3 +84,48 @@ describe('ResultsTable', () => {
     expect(screen.queryByText('Jan 1, 1950')).toBeNull();
   });
 });
+
+// 4A (FN-25, widened): comparison columns.
+describe('ResultsTable — comparisons', () => {
+  test('renders without a comparisons prop at all (default empty, no crash)', () => {
+    expect(() => render(<ResultsTable result={result()} model={model()} />)).not.toThrow();
+  });
+
+  test('adds one grouped column per comparison, labelled with the run name, aligned by time', () => {
+    const comparisons = [{
+      id: 'r1', label: 'Baseline',
+      chartData: [{ time: 0, s1: 5 }, { time: 1, s1: 6 }, { time: 2, s1: 7 }],
+    }];
+    render(<ResultsTable result={result()} model={model()} comparisons={comparisons} />);
+    expect(screen.getByText('Inventory (Baseline)')).toBeTruthy();
+    // Base column still shows the primary run's own value (10 at t=0),
+    // unaffected by the comparison column sitting next to it.
+    expect(screen.getByText('10')).toBeTruthy();
+    expect(screen.getByText('5')).toBeTruthy(); // the comparison's t=0 value
+  });
+
+  test('a comparison time step with no matching row in this run renders a blank cell, not a misaligned value', () => {
+    // Base run has t=0,1,2; comparison only recorded t=0 and t=2 (coarser
+    // SAVEPER) — t=1's comparison cell must be blank, never the
+    // comparison's t=2 value shifted up by one row.
+    const comparisons = [{
+      id: 'r1', label: 'Coarse',
+      chartData: [{ time: 0, s1: 100 }, { time: 2, s1: 300 }],
+    }];
+    const { container } = render(<ResultsTable result={result()} model={model()} comparisons={comparisons} />);
+    const rows = container.querySelectorAll('tbody tr');
+    expect(rows[0].textContent).toContain('100'); // t=0: matched
+    expect(rows[1].querySelectorAll('td')[2].textContent).toBe(''); // t=1: no match, blank
+    expect(rows[2].textContent).toContain('300'); // t=2: matched
+  });
+
+  test('multiple comparisons each get their own labelled column', () => {
+    const comparisons = [
+      { id: 'r1', label: 'Run A', chartData: [{ time: 0, s1: 1 }] },
+      { id: 'r2', label: 'Run B', chartData: [{ time: 0, s1: 2 }] },
+    ];
+    render(<ResultsTable result={result()} model={model()} comparisons={comparisons} />);
+    expect(screen.getByText('Inventory (Run A)')).toBeTruthy();
+    expect(screen.getByText('Inventory (Run B)')).toBeTruthy();
+  });
+});

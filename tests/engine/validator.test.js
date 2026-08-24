@@ -49,17 +49,27 @@ describe('validateModel', () => {
     expect(errors.some(e => e.includes('must not reference another stock'))).toBe(true);
   });
 
-  // Regression: the integrator's initial-time scope only contains TIME,
-  // DATE, constants, and table functions (see integrator.js's
-  // initialScope) — a stock initial equation referencing an auxiliary or a
-  // flow used to pass validation and only fail at run time with a raw
-  // "not found in scope" error.
-  test('E5: stock initial equation references an auxiliary → error, not a runtime crash', () => {
+  // Regression (CR-03), semantics widened by 3G (FN-06): a stock initial
+  // may now reference an auxiliary computed purely from constants (the
+  // integrator's initial-time pass evaluates those), but an auxiliary
+  // that depends on a stock/flow/delay still has no value before the
+  // first step — referencing THAT stays a validation error, not a
+  // runtime crash.
+  test('E5/3G: stock initial referencing a STOCK-dependent auxiliary → error, not a runtime crash', () => {
     const m = minimal();
     m.auxiliaries.push({ id: 'a1', name: 'A', units: '', equation: '2 * S' });
     m.stocks[0].initialEquation = 'A * 2';
     const { errors } = validateModel(m);
-    expect(errors.some(e => e.includes("initial value must not reference auxiliary 'A'"))).toBe(true);
+    expect(errors.some(e => e.includes("initial value can't use auxiliary 'A'"))).toBe(true);
+  });
+
+  test('E5/3G: stock initial referencing a constants-only auxiliary → no error', () => {
+    const m = minimal();
+    m.constants.push({ id: 'c1', name: 'target', units: '', value: 50 });
+    m.auxiliaries.push({ id: 'a1', name: 'desired', units: '', equation: 'target * 2' });
+    m.stocks[0].initialEquation = 'desired';
+    const { errors } = validateModel(m);
+    expect(errors).toHaveLength(0);
   });
 
   test('E5: stock initial equation references a flow → error, not a runtime crash', () => {
@@ -547,5 +557,85 @@ describe('validateModel', () => {
   test('no duplicate names → no W21 warning', () => {
     const { warnings } = validateModel(minimal());
     expect(warnings.some(w => w.includes('is used by') && w.includes('variables'))).toBe(false);
+  });
+});
+
+// 3A (CR-08): table-function xyData is now validated at model build —
+// a duplicate x used to reach interpolateTable at run time and divide by
+// zero, killing the run with an unrelated-looking non-finite error.
+describe('table-function xyData validation (CR-08)', () => {
+  function withTable(xyData) {
+    const m = minimal();
+    m.auxiliaries.push({ id: 'a1', name: 'driver', units: '', equation: 'TIME' });
+    m.tableFunctions = [{ id: 'tf1', name: 'curve', units: '', inputVariableId: 'a1', xyData, interpolation: 'linear' }];
+    return m;
+  }
+
+  test('well-formed increasing points → no table errors', () => {
+    const { errors } = validateModel(withTable([{ x: 0, y: 1 }, { x: 5, y: 2 }, { x: 10, y: 3 }]));
+    expect(errors.filter(e => e.includes("Table function 'curve'"))).toHaveLength(0);
+  });
+
+  test('duplicate x → error naming the value', () => {
+    const { errors } = validateModel(withTable([{ x: 0, y: 1 }, { x: 5, y: 2 }, { x: 5, y: 7 }]));
+    expect(errors.some(e => e.includes('duplicate x value 5'))).toBe(true);
+  });
+
+  test('out-of-order x → error', () => {
+    const { errors } = validateModel(withTable([{ x: 0, y: 1 }, { x: 10, y: 2 }, { x: 5, y: 3 }]));
+    expect(errors.some(e => e.includes('increasing order'))).toBe(true);
+  });
+
+  test('non-numeric point → error', () => {
+    const { errors } = validateModel(withTable([{ x: 0, y: 1 }, { x: 'five', y: 2 }]));
+    expect(errors.some(e => e.includes('non-numeric'))).toBe(true);
+  });
+
+  test('empty xyData stays legal (interpolates to 0 by design)', () => {
+    const { errors } = validateModel(withTable([]));
+    expect(errors.filter(e => e.includes("Table function 'curve'"))).toHaveLength(0);
+  });
+});
+
+// 3H (FN-10): the flow-vs-stock/time invariant + delay time-constant units.
+describe('units — flow/stock/time invariant (3H)', () => {
+  function timedModel(flowUnits, { timeUnit = 'weeks', stockUnits = 'people', delayConstUnits = null, flowEquation = '10' } = {}) {
+    const constants = [{ id: 'c1', name: 'k', units: '', value: 10 }];
+    if (delayConstUnits !== null) constants.push({ id: 'c2', name: 'adjTime', units: delayConstUnits, value: 4 });
+    return {
+      stocks: [{ id: 's1', name: 'Population', units: stockUnits, initialEquation: '100', nonNegative: false }],
+      flows: [{ id: 'f1', name: 'births', units: flowUnits, equation: flowEquation, sourceStockId: null, destStockId: 's1', biflow: false }],
+      auxiliaries: [], constants, tableFunctions: [], causalLinks: [], goals: [],
+      experimentDefaults: { stopTime: 100, dt: 0.25, integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, timeUnit },
+    };
+  }
+
+  test('a flow in stock-units per time unit passes, synonyms included', () => {
+    expect(validateModel(timedModel('people/week')).warnings.filter(w => w.includes('per time unit'))).toHaveLength(0);
+    expect(validateModel(timedModel('Persons/Weeks')).warnings.filter(w => w.includes('per time unit'))).toHaveLength(0);
+  });
+
+  test('a flow in bare stock units (missing the /time) warns with the expected units named', () => {
+    const { warnings } = validateModel(timedModel('people'));
+    const w = warnings.find(x => x.includes("'births'") && x.includes('per time unit'));
+    expect(w).toBeTruthy();
+    expect(w).toContain('people·week^-1');
+  });
+
+  test('unitless time skips the check entirely', () => {
+    const { warnings } = validateModel(timedModel('people', { timeUnit: 'unitless' }));
+    expect(warnings.filter(w => w.includes('per time unit'))).toHaveLength(0);
+  });
+
+  test('blank flow or stock units skip the check (advisory only, never guess)', () => {
+    expect(validateModel(timedModel('')).warnings.filter(w => w.includes('per time unit'))).toHaveLength(0);
+    expect(validateModel(timedModel('people/week', { stockUnits: '' })).warnings.filter(w => w.includes('per time unit'))).toHaveLength(0);
+  });
+
+  test('a delay time constant not carrying the time unit warns; one carrying it does not', () => {
+    const bad = validateModel(timedModel('people/week', { delayConstUnits: 'people', flowEquation: 'SMOOTH(k, adjTime)' }));
+    expect(bad.warnings.some(w => w.includes("time constant 'adjTime'") && w.includes('week'))).toBe(true);
+    const good = validateModel(timedModel('people/week', { delayConstUnits: 'weeks', flowEquation: 'SMOOTH(k, adjTime)' }));
+    expect(good.warnings.some(w => w.includes("time constant 'adjTime'"))).toBe(false);
   });
 });

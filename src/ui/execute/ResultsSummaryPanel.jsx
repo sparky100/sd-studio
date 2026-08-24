@@ -10,7 +10,9 @@ import ResultsFlowReplay from './ResultsFlowReplay.jsx';
 import ResultsMetricCards from './ResultsMetricCards.jsx';
 import ResultsSection from './ResultsSection.jsx';
 import ResultsOverlayChart from './ResultsOverlayChart.jsx';
-import { expandSeries, buildChartData, computeDefaultHiddenKeys } from './resultsSeries.js';
+import RunComparisonPicker from './RunComparisonPicker.jsx';
+import CausesStripPanel from './CausesStripPanel.jsx';
+import { expandSeries, buildChartData, computeDefaultHiddenKeys, mergeComparisonData } from './resultsSeries.js';
 import { evaluateGoals } from './GoalsPanel.jsx';
 import { formatMetricNumber } from '../shared/charts/formatValue.js';
 import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
@@ -25,7 +27,13 @@ const VIEW_LABELS = { Table: 'Data', Flow: 'Diagram' };
 
 const formatNumber = formatMetricNumber;
 
-export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChange }) {
+// 4A (FN-25, widened): `comparisons` — [{id,label,series,chartData}], built
+// by ResultsShell from its own comparisonRunIds/cache — the saved-run
+// counterpart to ExecutePanel's in-memory baseline. `allRuns`/`comparisonIds`/
+// `onToggleComparison` thread the RunComparisonPicker through without a
+// second fetch of the run list (ResultsShell already loaded one for its own
+// dropdown).
+export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChange, comparisons = [], allRuns, comparisonIds, onToggleComparison }) {
   const { C: d } = useTheme();
   // Matches ResultsFlowReplay.jsx's own breakpoint for switching from the
   // side-by-side canvas/chart layout to its stacked fallback -- see the
@@ -43,6 +51,7 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
   const [scrubIndex, setScrubIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [showSparklines, setShowSparklines] = useState(false);
+  const [traceRootId, setTraceRootId] = useState(null); // 4C (FN-14)
 
   const snapshot = run?.model_snapshot || model;
   const cfg = run?.experiment_config || {};
@@ -68,6 +77,11 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
   const seriesList = useMemo(() => expandSeries(result, snapshot), [result, snapshot]);
   const chartData = useMemo(() => buildChartData(result, seriesList, cfg), [result, seriesList, cfg]);
   const seriesForChart = useMemo(() => outputIds.map(id => ({ key: id, id, label: getName(id), unit: getUnit(id) })), [outputIds, allVars]);
+  // 4A: merged once here, shared by the Overlay/Per-variable/Table branches
+  // below — each comparison's own chartData was already built against ITS
+  // OWN snapshot/config (ResultsShell), so this merge is the same
+  // time-value alignment mergeComparisonData always does.
+  const comparisonChartData = useMemo(() => mergeComparisonData(chartData, comparisons), [chartData, comparisons]);
 
   useEffect(() => {
     setView(run?.model_snapshot ? 'Flow' : 'Overlay');
@@ -208,8 +222,13 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
               }}
             >{VIEW_LABELS[v] || v}</button>
           ))}
+          {onToggleComparison && (
+            <div style={{ marginLeft: canToggleTimeAxis && outputIds.length > 0 ? undefined : 'auto', marginBottom: t.space.sm }}>
+              <RunComparisonPicker runs={allRuns} selectedIds={comparisonIds} onToggle={onToggleComparison} excludeRunId={run.id} />
+            </div>
+          )}
           {canToggleTimeAxis && outputIds.length > 0 && (
-            <div style={{ marginLeft: 'auto', marginBottom: t.space.sm }}>
+            <div style={{ marginLeft: onToggleComparison ? undefined : 'auto', marginBottom: t.space.sm }}>
               <TimeAxisToggle dateMode={dateMode} onChange={setTimeAxisDates} />
             </div>
           )}
@@ -248,14 +267,15 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
             )}
 
             {view === 'Table' ? (
-              <ResultsTable result={result} model={snapshot} hiddenKeys={hiddenKeys} dateMode={dateMode} />
+              <ResultsTable result={result} model={snapshot} comparisons={comparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} />
             ) : view === 'Per variable' ? (
-              <ResultsPerVariableGrid model={snapshot} seriesList={seriesForChart} chartData={chartData} hiddenKeys={hiddenKeys} dateMode={dateMode} />
+              <ResultsPerVariableGrid model={snapshot} seriesList={seriesForChart} chartData={comparisonChartData} comparisonRuns={comparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} onTraceVariable={setTraceRootId} />
             ) : (
               <ResultsOverlayChart
                 model={snapshot}
                 seriesList={seriesForChart}
-                combinedChartData={chartData}
+                combinedChartData={comparisonChartData}
+                comparisonRuns={comparisons}
                 showBaseline={false}
                 baselineSeries={[]}
                 hiddenKeys={hiddenKeys}
@@ -312,6 +332,24 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
         </ResultsSection>
       )}
 
+      {/* 4C (FN-14): same modal-overlay convention as ExecutePanel's own
+          causes strip. */}
+      {traceRootId && result && (
+        <div
+          style={{ position: 'fixed', inset: 0, background: d.overlay, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', zIndex: t.zIndex.modal, padding: t.space.lg, boxSizing: 'border-box', overflowY: 'auto' }}
+          onClick={e => { if (e.target === e.currentTarget) setTraceRootId(null); }}
+        >
+          <div style={{ width: '100%', maxWidth: '960px', marginTop: t.space.xl }}>
+            <CausesStripPanel
+              key={traceRootId}
+              model={snapshot} result={result} rootId={traceRootId}
+              onClose={() => setTraceRootId(null)}
+              comparisonRuns={comparisons}
+              dateMode={dateMode}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

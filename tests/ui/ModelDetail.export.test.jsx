@@ -30,7 +30,7 @@ vi.mock('../../src/db/models.js', () => ({
   removeCollaborator: vi.fn(() => Promise.resolve({})),
 }));
 
-const { default: ModelDetail, findNonFiniteNumbers } = await import('../../src/ui/ModelDetail.jsx');
+const { default: ModelDetail, findNonFiniteNumbers, rehydrateRestoredModel } = await import('../../src/ui/ModelDetail.jsx');
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -203,5 +203,33 @@ describe('ModelDetail — undo/redo visible wherever onChange is live (UX-35)', 
     await screen.findByRole('tab', { name: 'Run History' });
     expect(screen.queryByTitle('Undo (Ctrl+Z)')).toBeNull();
     expect(screen.queryByTitle('Redo (Ctrl+Y)')).toBeNull();
+  });
+});
+
+// 3B (CR-17): a restored version checkpoint's model_json carries
+// name/description but NOT id/is_public/is_locked (row-level state, not
+// versioned content) — passing it bare to handleModelChange left the
+// Public/Locked badges and the lock guard running against undefined.
+describe('rehydrateRestoredModel (CR-17)', () => {
+  const current = { id: 'm1', is_public: true, is_locked: false, name: 'Current', stocks: [] };
+
+  test('carries the CURRENT row-level fields onto the restored snapshot', () => {
+    const restored = { name: 'Old checkpoint', description: 'v3', stocks: [{ id: 's1', name: 'S' }] };
+    const out = rehydrateRestoredModel(restored, current);
+    expect(out.id).toBe('m1');
+    expect(out.is_public).toBe(true);
+    expect(out.is_locked).toBe(false);
+    // Versioned content wins for everything that IS versioned.
+    expect(out.name).toBe('Old checkpoint');
+    expect(out.description).toBe('v3');
+    expect(out.stocks).toEqual([{ id: 's1', name: 'S' }]);
+  });
+
+  test('a checkpoint that somehow contains stale row fields is corrected to the current row', () => {
+    const restored = { name: 'Old', id: 'stale-id', is_public: false, is_locked: true };
+    const out = rehydrateRestoredModel(restored, current);
+    expect(out.id).toBe('m1');
+    expect(out.is_public).toBe(true);
+    expect(out.is_locked).toBe(false);
   });
 });

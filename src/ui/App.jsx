@@ -198,6 +198,11 @@ export default function App() {
 
   if (currentView === 'model' && currentModelId) {
     return React.createElement(ModelDetail, {
+      // 3B (CR-18): keying by modelId makes "a different model always
+      // mounts a fresh ModelDetail" an explicit guarantee instead of a
+      // coincidence of today's navigation flow — undo history, autosave
+      // state, and the load effect can never leak across models.
+      key: currentModelId,
       modelId: currentModelId,
       userId: session.user.id,
       userEmail: session.user.email,

@@ -119,3 +119,60 @@ describe('InspectorPanel — Link Inspector polarity is editable (UX-28)', () =>
     expect(patched.causalLinks.find(l => l.id === 'cl1').polarity).toBe('-');
   });
 });
+
+// 4B (FN-16/ADR-034): the inferred-polarity affordance — same inference
+// engine the sync step and W23 use, so all three surfaces agree.
+describe('InspectorPanel — Link Inspector inferred-polarity affordance (4B)', () => {
+  afterEach(() => onChange.mockClear());
+
+  test('shows "Equation suggests" when the stored polarity contradicts a determinate inference', () => {
+    const model = {
+      ...baseModel,
+      flows: [{ id: 'f1', name: 'births', equation: '-total_population', sourceStockId: null, destStockId: 's1' }],
+      causalLinks: [{ id: 'cl1', fromId: 'c1', toId: 'f1', polarity: '+' }], // c1 = total_population, negated -> should be '-'
+    };
+    render(<InspectorPanel selectedId="cl1" selectedType="causalLink" model={model} onChange={onChange} />);
+    expect(screen.getByText("Equation suggests '-' here")).toBeTruthy();
+  });
+
+  test('clicking Accept patches the link to the inferred polarity', () => {
+    const model = {
+      ...baseModel,
+      flows: [{ id: 'f1', name: 'births', equation: '-total_population', sourceStockId: null, destStockId: 's1' }],
+      causalLinks: [{ id: 'cl1', fromId: 'c1', toId: 'f1', polarity: '+' }],
+    };
+    render(<InspectorPanel selectedId="cl1" selectedType="causalLink" model={model} onChange={onChange} />);
+    fireEvent.click(screen.getByText('Accept'));
+    const patched = onChange.mock.calls.at(-1)[0];
+    expect(patched.causalLinks.find(l => l.id === 'cl1').polarity).toBe('-');
+  });
+
+  test('shows nothing when the stored polarity already matches the inference', () => {
+    const model = {
+      ...baseModel,
+      flows: [{ id: 'f1', name: 'births', equation: '-total_population', sourceStockId: null, destStockId: 's1' }],
+      causalLinks: [{ id: 'cl1', fromId: 'c1', toId: 'f1', polarity: '-' }],
+    };
+    render(<InspectorPanel selectedId="cl1" selectedType="causalLink" model={model} onChange={onChange} />);
+    expect(screen.queryByText(/Equation suggests/)).toBeNull();
+  });
+
+  test('shows nothing when the equation is indeterminate (product of two non-constants)', () => {
+    const model = {
+      ...baseModel,
+      flows: [{ id: 'f1', name: 'births', equation: 'total_population * birth_rate', sourceStockId: null, destStockId: 's1' }],
+      causalLinks: [{ id: 'cl1', fromId: 'c1', toId: 'f1', polarity: '-' }], // wrong, but indeterminate -> no affordance
+    };
+    render(<InspectorPanel selectedId="cl1" selectedType="causalLink" model={model} onChange={onChange} />);
+    expect(screen.queryByText(/Equation suggests/)).toBeNull();
+  });
+
+  test('shows nothing for a link into a stock/constant target (no equation of its own)', () => {
+    const model = {
+      ...baseModel,
+      causalLinks: [{ id: 'cl1', fromId: 'c1', toId: 's1', polarity: '+' }],
+    };
+    render(<InspectorPanel selectedId="cl1" selectedType="causalLink" model={model} onChange={onChange} />);
+    expect(screen.queryByText(/Equation suggests/)).toBeNull();
+  });
+});

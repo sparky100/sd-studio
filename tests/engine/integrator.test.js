@@ -68,11 +68,11 @@ describe('Integrator — nonNegative clamp', () => {
     for (const v of result.timeSeries['s1']) expect(v).toBeGreaterThanOrEqual(0);
   });
 
-  // Regression: the dedup check compared against a warning string that was
-  // never actually pushed (missing the "(nonNegative)" suffix), so the
-  // dedup never matched and the same warning piled up once per clamped
-  // step instead of appearing once for the whole run.
-  test('clamping the same stock across many steps produces exactly one warning', () => {
+  // 3C (D8): the conservation-safe constraint now limits outflows BEFORE
+  // integration, so the same overdraw scenario produces the constraint
+  // warning (once, deduped) and the old post-hoc clamp — kept only as a
+  // float-dust backstop — no longer fires at all.
+  test('overdraining the same stock across many steps produces exactly one conservation warning, and no post-hoc clamp warning', () => {
     const m = buildModel({
       stocks: [{ id: 's1', name: 'S', units: '', initialEquation: '10', nonNegative: true }],
       flows: [{ id: 'f1', name: 'outflow', units: '', equation: '20', sourceStockId: 's1', destStockId: null, biflow: false }],
@@ -80,8 +80,8 @@ describe('Integrator — nonNegative clamp', () => {
       experimentDefaults: { stopTime: 5, dt: 0.25, integrationMethod: 'euler', warmupPeriod: 0, seed: 42, stochasticTerms: false, outputVariables: ['s1'] },
     }, { stopTime: 5, dt: 0.25, integrationMethod: 'euler', outputVariables: ['s1'] });
     const result = m.run();
-    const clampWarnings = result.warnings.filter(w => w.includes('clamped at zero'));
-    expect(clampWarnings).toEqual(["Stock 'S' clamped at zero (nonNegative)"]);
+    expect(result.warnings.filter(w => w.includes('outflows were limited'))).toHaveLength(1);
+    expect(result.warnings.filter(w => w.includes('clamped at zero'))).toHaveLength(0);
   });
 });
 

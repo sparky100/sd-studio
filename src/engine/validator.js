@@ -1,9 +1,11 @@
 // validateModel(modelJson) → { errors: string[], warnings: string[] }
 // Never throws. Errors block execution. Warnings shown but do not block.
 
-import { parseEquation, getReferencedVariables, getDelayTimeConstants } from './equations.js';
+import { parseEquation, getReferencedVariables, getDelayTimeConstants, AGGREGATION_FNS } from './equations.js';
+import { inferPolarity, constantValuesByName } from './polarityInference.js';
+import { initialEvaluableAuxNames } from './initialEvaluation.js';
 import { topologicalSort } from './integrator.js';
-import { parseUnitString, formatUnit, inferUnits } from './units.js';
+import { parseUnitString, formatUnit, inferUnits, unitsEqual, canonicalTimeSymbol, UNKNOWN } from './units.js';
 import { detectLoops } from './loops.js';
 import { labelFor } from '../shared/nodeLabels.js';
 import { isCalendarModeEnabled } from './calendarTime.js';
@@ -76,6 +78,9 @@ export function validateModel(modelJson) {
   const parsedAuxs = {};
   const parsedFlows = {};
   const parsedStockInitials = {};
+  // 3G (FN-06): the auxiliaries stock initials may legally reference —
+  // shared classification with the integrator's initial-time pass.
+  const initialAuxNames = initialEvaluableAuxNames(modelJson);
 
   for (const s of stocks) {
     if (!s.initialEquation) continue;
@@ -84,12 +89,16 @@ export function validateModel(modelJson) {
       errors.push(`${labelFor('stock')} '${s.name}': equation parse error — ${result.error}`);
     } else {
       parsedStockInitials[s.id] = result.ast;
-      // E5: initial value must not reference another stock, auxiliary, or
-      // flow — at run time (integrator.js's initialScope) only TIME, DATE,
-      // constants, and table functions are available when initial equations
-      // are evaluated, so a reference to anything else parses fine here but
-      // throws "not found in scope" the moment the model actually runs.
-      // Catching it here turns that runtime crash into a validation error.
+      // E5: initial values are computed before the first step, so a
+      // reference must be resolvable at initial time. 3G (FN-06) widened
+      // what that means: TIME, DATE, constants, table functions (via
+      // LOOKUP), and — new — auxiliaries whose own transitive
+      // dependencies are constants only (initialEvaluation.js, the SAME
+      // classification the integrator's initial-time pass uses, so this
+      // check and the runtime can't drift apart). Stocks, flows, and
+      // stock/flow/delay-dependent auxiliaries remain errors — catching
+      // them here turns a runtime "not found in scope" crash into a
+      // validation message, per the errors-block-runtime-errors contract.
       const refs = getReferencedVariables(result.ast);
       for (const ref of refs) {
         if (ref === 'TIME' || ref === 'DATE') continue;
@@ -100,12 +109,12 @@ export function validateModel(modelJson) {
         }
         const referencedFlow = flows.find(f => f.name === ref);
         if (referencedFlow) {
-          errors.push(`${labelFor('stock')} '${s.name}': initial value must not reference a ${labelFor('flow').toLowerCase()} ('${ref}') — only constants and table functions are available when initial values are computed.`);
+          errors.push(`${labelFor('stock')} '${s.name}': initial value must not reference a ${labelFor('flow').toLowerCase()} ('${ref}') — flows have no value before the first step.`);
           continue;
         }
         const referencedAux = auxiliaries.find(a => a.name === ref);
-        if (referencedAux) {
-          errors.push(`${labelFor('stock')} '${s.name}': initial value must not reference ${labelFor('auxiliary').toLowerCase()} '${ref}' — only constants and table functions are available when initial values are computed.`);
+        if (referencedAux && !initialAuxNames.has(ref)) {
+          errors.push(`${labelFor('stock')} '${s.name}': initial value can't use ${labelFor('auxiliary').toLowerCase()} '${ref}' — it depends (directly or indirectly) on a ${labelFor('stock').toLowerCase()}, ${labelFor('flow').toLowerCase()}, delay, or random draw, none of which exist before the first step. Auxiliaries computed purely from constants are fine.`);
         }
       }
     }
@@ -142,6 +151,32 @@ export function validateModel(modelJson) {
   if (experimentDefaults.dt !== undefined && experimentDefaults.dt !== null) {
     if (Number(experimentDefaults.dt) <= 0) {
       errors.push('Experiment: DT must be positive.');
+    }
+  }
+
+  // 3D (FN-23/FN-01): startTime must precede stopTime, and the save
+  // interval must be a positive whole multiple of DT (the recording
+  // cadence is an integer step-index modulo — see integrator.js).
+  {
+    const st = experimentDefaults.startTime;
+    if (st !== undefined && st !== null && st !== 0) {
+      if (!Number.isFinite(Number(st))) {
+        errors.push('Experiment: start time must be a finite number.');
+      } else if (Number(st) >= Number(experimentDefaults.stopTime ?? 100)) {
+        errors.push(`Experiment: start time (${st}) must be less than stop time (${experimentDefaults.stopTime ?? 100}).`);
+      }
+    }
+    const sp = experimentDefaults.savePer;
+    const dtv = Number(experimentDefaults.dt ?? 0.25);
+    if (sp !== undefined && sp !== null && sp !== '' && dtv > 0) {
+      if (!Number.isFinite(Number(sp)) || Number(sp) <= 0) {
+        errors.push('Experiment: save interval (SAVEPER) must be a positive number.');
+      } else {
+        const ratio = Number(sp) / dtv;
+        if (Math.abs(ratio - Math.round(ratio)) > 1e-9) {
+          errors.push(`Experiment: save interval (${sp}) must be a whole multiple of DT (${dtv}).`);
+        }
+      }
     }
   }
 
@@ -183,6 +218,24 @@ export function validateModel(modelJson) {
   function checkEquationSubscripts(ast, ownerName, ownerSubscripts) {
     function walk(node) {
       if (!node) return;
+      // 3I (FN-08/ADR-033): inside an aggregation call, a BARE subscripted
+      // reference is the point, not a mistake — SUM(population) totals
+      // every element. Validate the argument's shape here and skip the
+      // strict no-bare-reference rule for it; a scalar argument is an
+      // error (there's nothing to aggregate).
+      if (node.type === 'Call' && AGGREGATION_FNS.has(node.name)) {
+        const arg = node.args[0];
+        if (!arg || arg.type !== 'Var') {
+          errors.push(`'${ownerName}': ${node.name} expects a subscripted variable's name as its argument, e.g. ${node.name}(population).`);
+        } else {
+          const targetSubs = varsByName[arg.name]?.subscripts || [];
+          if (targetSubs.length === 0) {
+            errors.push(`'${ownerName}': ${node.name}('${arg.name}') — '${arg.name}' isn't subscripted; ${node.name} aggregates a variable's elements.`);
+          }
+        }
+        node.args.slice(1).forEach(walk);
+        return;
+      }
       if (node.type === 'IndexedVar') {
         const target = varsByName[node.name];
         const targetSubscripts = target?.subscripts || [];
@@ -264,6 +317,30 @@ export function validateModel(modelJson) {
     }
   }
 
+  // 3A (CR-08): table x-points must be finite, strictly increasing, and
+  // duplicate-free — a duplicate x used to divide by zero inside
+  // interpolateTable at run time, killing the run with an unrelated-looking
+  // non-finite error, and unsorted points silently interpolate garbage.
+  // Errors (not warnings) per the contract: errors block runtime errors.
+  for (const tf of tableFunctions) {
+    const xy = tf.xyData;
+    if (!Array.isArray(xy)) continue; // empty/missing tables interpolate to 0 by design — not this check's concern
+    for (let i = 0; i < xy.length; i++) {
+      const p = xy[i];
+      if (!p || typeof p.x !== 'number' || !Number.isFinite(p.x) || typeof p.y !== 'number' || !Number.isFinite(p.y)) {
+        errors.push(`Table function '${tf.name}': point ${i + 1} has a non-numeric x or y value.`);
+        continue;
+      }
+      if (i > 0 && xy[i - 1] && typeof xy[i - 1].x === 'number') {
+        if (p.x === xy[i - 1].x) {
+          errors.push(`Table function '${tf.name}': duplicate x value ${p.x} — each x must appear once.`);
+        } else if (p.x < xy[i - 1].x) {
+          errors.push(`Table function '${tf.name}': x values must be in increasing order (${xy[i - 1].x} is followed by ${p.x}).`);
+        }
+      }
+    }
+  }
+
   // LOOKUP(tableName, x) — first argument must name an actual table function
   const tableFnNames = new Set(tableFunctions.map(t => t.name));
   const allParsedASTs = [...Object.values(parsedStockInitials), ...Object.values(parsedFlows), ...Object.values(parsedAuxs)];
@@ -276,6 +353,15 @@ export function validateModel(modelJson) {
           errors.push(`LOOKUP: first argument must be a table function name (not an expression).`);
         } else if (!tableFnNames.has(node.args[0].name)) {
           errors.push(`LOOKUP: '${node.args[0].name}' is not a table function.`);
+        }
+      }
+      // 3E (FN-02): DELAY_N/SMOOTH_N's order is fixed at state creation —
+      // a computed order would silently freeze at its first value (the
+      // exact frozen-parameter trap FN-03 just fixed for delay times), so
+      // require a plain number literal.
+      if (node.type === 'Call' && (node.name === 'DELAY_N' || node.name === 'SMOOTH_N')) {
+        if (!node.args[2] || node.args[2].type !== 'Num') {
+          errors.push(`${node.name}: the order (3rd argument) must be a plain number, e.g. ${node.name}(input, 6, 8).`);
         }
       }
       if (node.left) walk(node.left);
@@ -319,12 +405,15 @@ export function validateModel(modelJson) {
     if (dupes.length > 0) warnings.push(`Subscript range '${r.name}': duplicate element name(s) ${[...new Set(dupes)].join(', ')}.`);
   }
 
-  // W6: subscripted constant missing a value for one or more elements
+  // W6: subscripted constant missing a value for one or more elements.
+  // CR-40 (3J): reads through getSubscripts/elementsOfSubscripts — the
+  // sanctioned accessors — instead of the legacy singular `.subscript`
+  // field, so multi-dimensional constants (plural `subscripts`, composite
+  // element keys) get the missing-element warning too. For 1-D constants
+  // elementsOfSubscripts returns exactly the range's elements, unchanged.
   for (const c of constants) {
-    if (!c.subscript) continue;
-    const range = rangeById[c.subscript];
-    if (!range) continue;
-    const missing = range.elements.filter(e => c.value?.[e] === undefined);
+    if (!hasSubscripts(c)) continue;
+    const missing = elementsOfSubscripts(getSubscripts(c), rangeById).filter(e => c.value?.[e] === undefined);
     if (missing.length > 0) warnings.push(`Constant '${c.name}': no value set for element(s) ${missing.join(', ')} — defaults to 0.`);
   }
 
@@ -366,6 +455,62 @@ export function validateModel(modelJson) {
     for (const s of stocks) if (parsedStockInitials[s.id]) reportMismatches(parsedStockInitials[s.id], `${labelFor('stock')} '${s.name}'`);
     for (const f of flows) if (parsedFlows[f.id]) reportMismatches(parsedFlows[f.id], `${labelFor('flow')} '${f.name}'`);
     for (const a of auxiliaries) if (parsedAuxs[a.id]) reportMismatches(parsedAuxs[a.id], `${labelFor('auxiliary')} '${a.name}'`);
+
+    // 3H (FN-10): the single most valuable SD units invariant — each
+    // flow's units must equal its stock's units per model time unit
+    // (people stock + weeks time → flows in people/week). Only checked
+    // when the model has a real time unit and both sides parse; warnings
+    // only, like every other units check (ADR-005: advisory, never
+    // blocks). Synonyms/case are already canonicalised at parse time, so
+    // 'People/Weeks' vs 'people/week' can't false-positive.
+    const timeSym = canonicalTimeSymbol(experimentDefaults.timeUnit);
+    if (timeSym) {
+      const stockById = Object.fromEntries(stocks.map(s => [s.id, s]));
+      const perTime = { [timeSym]: -1 };
+      for (const f of flows) {
+        const flowU = unitScope[f.name];
+        if (flowU === UNKNOWN) continue;
+        for (const stockId of [f.sourceStockId, f.destStockId]) {
+          const s = stockId && stockById[stockId];
+          if (!s) continue;
+          const stockU = unitScope[s.name];
+          if (stockU === UNKNOWN) continue;
+          const expected = { ...stockU };
+          for (const [k, v] of Object.entries(perTime)) expected[k] = (expected[k] || 0) + v;
+          for (const k of Object.keys(expected)) if (expected[k] === 0) delete expected[k];
+          if (!unitsEqual(flowU, expected)) {
+            warnings.push(`${labelFor('flow')} '${f.name}' (${formatUnit(flowU)}): should be measured in its ${labelFor('stock').toLowerCase()}'s units per time unit — '${s.name}' (${formatUnit(stockU)}) per ${timeSym} → ${formatUnit(expected)}.`);
+            break; // one warning per flow, not one per attached stock
+          }
+        }
+      }
+
+      // 3H (FN-10): a delay/smoothing time constant carries the model's
+      // time unit. Narrow by design: only a plain variable reference as
+      // the 2nd argument, with known units, is checked — literals have no
+      // units and expressions are inferred elsewhere.
+      const delayFnNames = new Set(['DELAY1', 'DELAY3', 'SMOOTH', 'SMOOTH3', 'DELAY_FIXED', 'DELAY_N', 'SMOOTH_N']);
+      const timeUnitMap = { [timeSym]: 1 };
+      function checkDelayTimeUnits(ast, ownerLabel) {
+        if (!ast) return;
+        function walk(node) {
+          if (!node) return;
+          if (node.type === 'Call' && delayFnNames.has(node.name) && node.args[1]?.type === 'Var') {
+            const argU = unitScope[node.args[1].name];
+            if (argU !== UNKNOWN && argU !== undefined && !unitsEqual(argU, timeUnitMap)) {
+              warnings.push(`${ownerLabel}: ${node.name}'s time constant '${node.args[1].name}' (${formatUnit(argU)}) should carry the model's time unit (${timeSym}).`);
+            }
+          }
+          if (node.left) walk(node.left);
+          if (node.right) walk(node.right);
+          if (node.operand) walk(node.operand);
+          if (node.args) node.args.forEach(walk);
+        }
+        walk(ast);
+      }
+      for (const f of flows) if (parsedFlows[f.id]) checkDelayTimeUnits(parsedFlows[f.id], `${labelFor('flow')} '${f.name}'`);
+      for (const a of auxiliaries) if (parsedAuxs[a.id]) checkDelayTimeUnits(parsedAuxs[a.id], `${labelFor('auxiliary')} '${a.name}'`);
+    }
   }
 
   // ── W8: Unknown sub-model reference (cosmetic only — never blocks) ───────────
@@ -445,33 +590,99 @@ export function validateModel(modelJson) {
 
   // ── W3: Orphaned variable (aux not referenced anywhere and not in outputs) ────
   const outputIds = new Set(experimentDefaults.outputVariables || []);
-  const allEqText = [
-    ...flows.map(f => f.equation || ''),
-    ...auxiliaries.map(a => a.equation || ''),
-    ...stocks.map(s => s.initialEquation || ''),
-  ].join(' ');
   // A table function's lookup input is a real reference too — but it's stored
-  // as inputVariableId (a variable id), not as equation text, so the name-scan
-  // below can never see it. Any aux feeding a table function's x-axis counts
+  // as inputVariableId (a variable id), not as equation text, so an equation
+  // walk can never see it. Any aux feeding a table function's x-axis counts
   // as referenced even if no equation mentions it by name.
   const tableInputIds = new Set(tableFunctions.map(t => t.inputVariableId).filter(Boolean));
+
+  // CR-39 (3J): reference detection walks the ASTs already parsed above
+  // (getReferencedVariables), never raw equation text — the old substring
+  // scan marked an aux named 'rate' as "referenced" by an equation that
+  // only mentioned 'growth_rate'. Referencing contexts: flow and auxiliary
+  // equations, stock INITIAL equations (an aux may exist solely to seed a
+  // stock — that's real work, not an orphan), and per-element equation
+  // overrides. Kept as (ownerId, refs) pairs so a variable can't count as
+  // its own reference. Also shared with the W22 drift check below.
+  const referenceSets = [];
+  for (const s of stocks) if (parsedStockInitials[s.id]) referenceSets.push([s.id, getReferencedVariables(parsedStockInitials[s.id])]);
+  for (const f of flows) if (parsedFlows[f.id]) referenceSets.push([f.id, getReferencedVariables(parsedFlows[f.id])]);
+  for (const a of auxiliaries) if (parsedAuxs[a.id]) referenceSets.push([a.id, getReferencedVariables(parsedAuxs[a.id])]);
+  for (const v of [...stocks, ...flows, ...auxiliaries]) {
+    for (const eqnText of Object.values(v.exceptEquations || {})) {
+      const r = eqnText ? parseEquation(eqnText, allNames) : null;
+      if (r?.ok) referenceSets.push([v.id, getReferencedVariables(r.ast)]);
+    }
+  }
 
   for (const a of auxiliaries) {
     if (outputIds.has(a.id)) continue;
     if (tableInputIds.has(a.id)) continue;
-    // Check if aux name appears in any other equation
-    let referenced = false;
-    for (const otherA of auxiliaries) {
-      if (otherA.id === a.id || !otherA.equation) continue;
-      if (otherA.equation.includes(a.name)) { referenced = true; break; }
-    }
-    if (!referenced) {
-      for (const f of flows) {
-        if (f.equation && f.equation.includes(a.name)) { referenced = true; break; }
-      }
-    }
+    const referenced = referenceSets.some(([ownerId, refs]) => ownerId !== a.id && refs.has(a.name));
     if (!referenced) {
       warnings.push(`${labelFor('auxiliary')} '${a.name}': not referenced by any other variable and not declared as an output.`);
+    }
+  }
+
+  // ── W22: Equation ↔ causal-link drift (3J/FN-18) ─────────────────────────────
+  // equationCausalLinks.js's sync is add-only by design: committing an
+  // equation ADDS missing arrows but never removes one when a reference is
+  // edited away (an arrow may validly precede its formula — CLD-first
+  // sketching is normal SD practice). The cost is silent drift: a stale
+  // arrow keeps telling a story the equations no longer back. Sync-created
+  // and hand-drawn links carry no provenance field and are
+  // indistinguishable, so the warning is phrased neutrally — either the
+  // equation is missing a real dependency or the arrow is stale; only the
+  // modeller knows which. Scope: only links INTO equation-bearing targets
+  // (flows/auxiliaries) whose equation parsed. An arrow into a stock or
+  // constant is conceptual by nature (stocks change via their flows, not an
+  // equation of their own), an empty-equation target is a CLD sketch, and a
+  // parse failure is already an E2 error above.
+  {
+    const varById = new Map([...stocks, ...flows, ...auxiliaries, ...constants, ...tableFunctions].map(v => [v.id, v]));
+    const equationTargets = new Map([...flows.map(f => [f.id, parsedFlows[f.id]]), ...auxiliaries.map(a => [a.id, parsedAuxs[a.id]])]);
+    const refsByTargetId = new Map(); // default equation + per-element overrides, merged
+    for (const [ownerId, refs] of referenceSets) {
+      const set = refsByTargetId.get(ownerId) || new Set();
+      for (const n of refs) set.add(n);
+      refsByTargetId.set(ownerId, set);
+    }
+    for (const link of causalLinks) {
+      const from = varById.get(link.fromId);
+      const to = varById.get(link.toId);
+      if (!from || !to) continue;
+      if (!equationTargets.has(to.id)) continue; // stock/constant/table target — conceptual arrow
+      if (!to.equation || !to.equation.trim() || !equationTargets.get(to.id)) continue; // sketch, or parse error already reported
+      if (!refsByTargetId.get(to.id)?.has(from.name)) {
+        warnings.push(`Causal link '${from.name}' → '${to.name}': the equation for '${to.name}' doesn't reference '${from.name}' — either the equation is missing this dependency, or the arrow is stale.`);
+      }
+    }
+
+    // ── W23: causal-link polarity contradicts a determinate inference (4B/FN-16) ─
+    // A sibling check to W22, same neutral framing: `inferPolarity` (see
+    // polarityInference.js/ADR-034) only ever returns a real sign for
+    // equations it's actually sure about — a wrong '+'/'-' here means the
+    // stored polarity was set by hand (or synced before 4B existed) and now
+    // disagrees with what the equation's own sign says. Scope: only the
+    // DEFAULT equation is inference-checked (not per-element overrides —
+    // a per-element sign disagreeing with the default is a rarer, more
+    // ambiguous case than this scorecard-level check is meant to catch).
+    // 'unknown' inferences never warn — silence, not a false accusation,
+    // when the equation is genuinely too nonlinear to sign-check.
+    {
+      const constantValues = constantValuesByName(constants);
+      for (const link of causalLinks) {
+        if (link.polarity !== '+' && link.polarity !== '-') continue; // no stored polarity to contradict
+        const from = varById.get(link.fromId);
+        const to = varById.get(link.toId);
+        if (!from || !to) continue;
+        const targetAst = equationTargets.get(to.id);
+        if (!targetAst) continue; // stock/constant/table target, sketch, or parse error — same scope as W22
+        const inferred = inferPolarity(targetAst, from.name, constantValues);
+        if (inferred !== 'unknown' && inferred !== link.polarity) {
+          warnings.push(`Causal link '${from.name}' → '${to.name}' (${link.polarity}): the equation for '${to.name}' implies '${inferred}' here — the arrow's polarity may be out of date.`);
+        }
+      }
     }
   }
 
@@ -621,6 +832,12 @@ export function validateModel(modelJson) {
             warnings.push(`${label}: duplicate time ${p.time}.`);
           }
           seenTimes.add(p.time);
+          // 3D (FN-23): the symmetric check — a data point before the
+          // run's start time can never be compared against results.
+          const startTime = Number(experimentDefaults.startTime ?? 0);
+          if (startTime !== 0 && p.time < startTime) {
+            warnings.push(`${label}: time ${p.time} is before startTime (${startTime}).`);
+          }
           if (stopTime > 0 && p.time > stopTime) {
             warnings.push(`${label}: time ${p.time} exceeds stopTime (${stopTime}).`);
           }

@@ -83,3 +83,33 @@ describe('HistoryPanel list view', () => {
     await screen.findByText(/No runs yet/);
   });
 });
+
+// 4A (FN-25, widened): the row-level "Compare" affordance is opt-in via
+// props — omitted entirely (as every test above does) when the caller
+// doesn't wire comparisonIds/onToggleCompare, so HistoryPanel used
+// standalone is unaffected.
+describe('HistoryPanel — Compare affordance', () => {
+  test('no Compare button renders when comparisonIds/onToggleCompare are omitted', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun()] });
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} />);
+    await screen.findByText('Test run');
+    expect(screen.queryByText('Compare')).toBeNull();
+  });
+
+  test('clicking Compare calls onToggleCompare with the run id', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun()] });
+    const onToggleCompare = vi.fn();
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} comparisonIds={new Set()} onToggleCompare={onToggleCompare} />);
+    await screen.findByText('Test run');
+    fireEvent.click(screen.getByText('Compare'));
+    expect(onToggleCompare).toHaveBeenCalledWith('run1');
+  });
+
+  test('a run already in the comparison set shows the active "Comparing ✓" state', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun()] });
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} comparisonIds={new Set(['run1'])} onToggleCompare={vi.fn()} />);
+    await screen.findByText('Test run');
+    expect(screen.getByText('Comparing ✓')).toBeTruthy();
+    expect(screen.queryByText('Compare')).toBeNull();
+  });
+});

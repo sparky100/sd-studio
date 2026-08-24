@@ -31,7 +31,7 @@ describe('buildMonteCarloRuns', () => {
   const paramSpecs = [{ id: 'a', name: 'A', distribution: { kind: 'uniform', min: 0, max: 10 } }];
 
   test('builds exactly nRuns runs, each with an applied override', () => {
-    const runs = buildMonteCarloRuns(paramSpecs, model, { dt: 0.25 }, 5, 42);
+    const { runs } = buildMonteCarloRuns(paramSpecs, model, { dt: 0.25 }, 5, 42);
     expect(runs).toHaveLength(5);
     for (const r of runs) {
       const v = r.modelJson.constants[0].value;
@@ -43,14 +43,14 @@ describe('buildMonteCarloRuns', () => {
   });
 
   test('the same seed reproduces the exact same run list byte-for-byte', () => {
-    const runsA = buildMonteCarloRuns(paramSpecs, model, {}, 10, 7);
-    const runsB = buildMonteCarloRuns(paramSpecs, model, {}, 10, 7);
+    const { runs: runsA } = buildMonteCarloRuns(paramSpecs, model, {}, 10, 7);
+    const { runs: runsB } = buildMonteCarloRuns(paramSpecs, model, {}, 10, 7);
     expect(runsA.map(r => r.modelJson.constants[0].value)).toEqual(runsB.map(r => r.modelJson.constants[0].value));
   });
 
   test('different seeds produce different draws', () => {
-    const runsA = buildMonteCarloRuns(paramSpecs, model, {}, 10, 7);
-    const runsB = buildMonteCarloRuns(paramSpecs, model, {}, 10, 8);
+    const { runs: runsA } = buildMonteCarloRuns(paramSpecs, model, {}, 10, 7);
+    const { runs: runsB } = buildMonteCarloRuns(paramSpecs, model, {}, 10, 8);
     expect(runsA.map(r => r.modelJson.constants[0].value)).not.toEqual(runsB.map(r => r.modelJson.constants[0].value));
   });
 
@@ -60,7 +60,7 @@ describe('buildMonteCarloRuns', () => {
       { id: 'b', name: 'B', distribution: { kind: 'uniform', min: 100, max: 200 } },
     ];
     const twoParamModel = { constants: [{ id: 'a', name: 'A', value: 1 }, { id: 'b', name: 'B', value: 150 }], stocks: [] };
-    const runs = buildMonteCarloRuns(twoParamSpecs, twoParamModel, {}, 3, 42);
+    const { runs } = buildMonteCarloRuns(twoParamSpecs, twoParamModel, {}, 3, 42);
     for (const r of runs) {
       const aVal = r.modelJson.constants.find(c => c.id === 'a').value;
       const bVal = r.modelJson.constants.find(c => c.id === 'b').value;
@@ -68,6 +68,87 @@ describe('buildMonteCarloRuns', () => {
       expect(aVal).toBeLessThanOrEqual(10);
       expect(bVal).toBeGreaterThanOrEqual(100);
       expect(bVal).toBeLessThanOrEqual(200);
+    }
+  });
+
+  test('draws are returned structurally, matching each run\'s actual override', () => {
+    const { runs, draws } = buildMonteCarloRuns(paramSpecs, model, {}, 5, 3);
+    expect(draws).toHaveLength(5);
+    for (let i = 0; i < 5; i++) {
+      expect(draws[i].a).toBe(runs[i].modelJson.constants[0].value);
+    }
+  });
+
+  test('draws returned structurally still produce identical runs to the label-only path (no behaviour change from adding draws)', () => {
+    const { runs: runsA, draws } = buildMonteCarloRuns(paramSpecs, model, {}, 8, 99);
+    const { runs: runsB } = buildMonteCarloRuns(paramSpecs, model, {}, 8, 99);
+    expect(runsA.map(r => r.label)).toEqual(runsB.map(r => r.label));
+    expect(runsA.map(r => r.modelJson.constants[0].value)).toEqual(runsB.map(r => r.modelJson.constants[0].value));
+    // and the structural draws agree with what actually landed in the model
+    expect(draws.map(d => d.a)).toEqual(runsA.map(r => r.modelJson.constants[0].value));
+  });
+});
+
+describe('buildMonteCarloRuns — Latin Hypercube Sampling (4F)', () => {
+  const model = { constants: [{ id: 'a', name: 'A', value: 1 }], stocks: [] };
+  const paramSpecs = [{ id: 'a', name: 'A', distribution: { kind: 'uniform', min: 0, max: 10 } }];
+
+  test('each parameter\'s draws hit every stratum exactly once (stratified marginals)', () => {
+    const nRuns = 20;
+    const { draws } = buildMonteCarloRuns(paramSpecs, model, {}, nRuns, 42, { sampling: 'lhs' });
+    const values = draws.map(d => d.a).sort((x, y) => x - y);
+    const strataWidth = 10 / nRuns;
+    for (let i = 0; i < nRuns; i++) {
+      expect(values[i]).toBeGreaterThanOrEqual(i * strataWidth);
+      expect(values[i]).toBeLessThanOrEqual((i + 1) * strataWidth);
+    }
+  });
+
+  test('two independent parameters are each stratified on their OWN marginal, not jointly coupled', () => {
+    const specs = [
+      { id: 'a', name: 'A', distribution: { kind: 'uniform', min: 0, max: 10 } },
+      { id: 'b', name: 'B', distribution: { kind: 'uniform', min: 100, max: 200 } },
+    ];
+    const twoParamModel = { constants: [{ id: 'a', name: 'A', value: 1 }, { id: 'b', name: 'B', value: 150 }], stocks: [] };
+    const nRuns = 15;
+    const { draws } = buildMonteCarloRuns(specs, twoParamModel, {}, nRuns, 7, { sampling: 'lhs' });
+    const aVals = draws.map(d => d.a).sort((x, y) => x - y);
+    const bVals = draws.map(d => d.b).sort((x, y) => x - y);
+    const aStrata = 10 / nRuns, bStrata = 100 / nRuns;
+    for (let i = 0; i < nRuns; i++) {
+      expect(aVals[i]).toBeGreaterThanOrEqual(i * aStrata);
+      expect(aVals[i]).toBeLessThanOrEqual((i + 1) * aStrata);
+      expect(bVals[i]).toBeGreaterThanOrEqual(100 + i * bStrata);
+      expect(bVals[i]).toBeLessThanOrEqual(100 + (i + 1) * bStrata);
+    }
+  });
+
+  test('the same seed reproduces the exact same LHS run list byte-for-byte, including the shuffle', () => {
+    const { runs: runsA } = buildMonteCarloRuns(paramSpecs, model, {}, 12, 55, { sampling: 'lhs' });
+    const { runs: runsB } = buildMonteCarloRuns(paramSpecs, model, {}, 12, 55, { sampling: 'lhs' });
+    expect(runsA.map(r => r.modelJson.constants[0].value)).toEqual(runsB.map(r => r.modelJson.constants[0].value));
+  });
+
+  test('different seeds produce different LHS shuffles (not the same strata order every time)', () => {
+    const { runs: runsA } = buildMonteCarloRuns(paramSpecs, model, {}, 12, 1, { sampling: 'lhs' });
+    const { runs: runsB } = buildMonteCarloRuns(paramSpecs, model, {}, 12, 2, { sampling: 'lhs' });
+    expect(runsA.map(r => r.modelJson.constants[0].value)).not.toEqual(runsB.map(r => r.modelJson.constants[0].value));
+  });
+
+  test('LHS on a normal distribution deterministically reaches into both tails at every seed', () => {
+    // LHS's stratified [0,1) construction guarantees a draw with
+    // u in [0, 1/nRuns) and another with u in [1 - 1/nRuns, 1) on EVERY
+    // seed (only the exact position within each stratum, and which run
+    // gets which stratum, are randomised) — independent sampling has no
+    // such guarantee at small N. At nRuns=10 that's a draw beyond
+    // standardNormalQuantile(0.1) ≈ ±1.2816 on both sides, always.
+    const spec = [{ id: 'a', name: 'A', distribution: { kind: 'normal', mean: 0, stddev: 1 } }];
+    const m = { constants: [{ id: 'a', name: 'A', value: 0 }], stocks: [] };
+    for (const seed of [1, 2, 42, 999]) {
+      const { draws } = buildMonteCarloRuns(spec, m, {}, 10, seed, { sampling: 'lhs' });
+      const vals = draws.map(d => d.a);
+      expect(Math.min(...vals)).toBeLessThan(-1.2);
+      expect(Math.max(...vals)).toBeGreaterThan(1.2);
     }
   });
 });

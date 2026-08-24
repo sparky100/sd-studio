@@ -4,14 +4,16 @@ import ResultsTable from './ResultsTable.jsx';
 import RunControls from './RunControls.jsx';
 import RunSettingsPanel from './RunSettingsPanel.jsx';
 import GoalsPanel, { evaluateGoals } from './GoalsPanel.jsx';
+import RealityChecksPanel from './RealityChecksPanel.jsx';
 import LiveParameterSliders from './LiveParameterSliders.jsx';
 import ResultsOverlayChart from './ResultsOverlayChart.jsx';
 import ResultsPerVariableGrid from './ResultsPerVariableGrid.jsx';
 import ResultsFlowReplay from './ResultsFlowReplay.jsx';
+import CausesStripPanel from './CausesStripPanel.jsx';
 import ResultsMetricCards from './ResultsMetricCards.jsx';
 import ResultsSection from './ResultsSection.jsx';
-import { expandSeries, buildChartData, computeDefaultHiddenKeys } from './resultsSeries.js';
-import { createRun, createScenario } from '../../db/models.js';
+import { expandSeries, buildChartData, computeDefaultHiddenKeys, mergeComparisonData, mergeBaselineData } from './resultsSeries.js';
+import { createRun, createScenario, getRun } from '../../db/models.js';
 import { applyOverrides } from '../../engine/applyOverrides.js';
 import { findErrorVariable } from './errorVariableLink.js';
 import t from '../shared/tokens.js';
@@ -43,6 +45,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const [view, setView] = useState('Flow'); // 'Overlay' | 'Per variable' | 'Table' | 'Flow' -- Flow (the diagram) is the default landing view
   const [showSettings, setShowSettings] = useState(false);
   const [showGoals, setShowGoals] = useState(false);
+  const [showRealityChecks, setShowRealityChecks] = useState(false);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   // Matches ResultsFlowReplay.jsx's own breakpoint for switching from the
   // side-by-side canvas/chart layout to its stacked fallback -- the
@@ -62,7 +65,20 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   // scheduled, leaving the baseline-comparison overlay stale indefinitely.
   const [baselineRef, setBaselineRef] = useState(null);
   const [showBaseline, setShowBaseline] = useState(false);
+  // 4A (FN-25, widened): additional saved-run comparisons beyond the single
+  // in-memory baseline above — picked via RunComparisonPicker (RunControls).
+  // comparisonRunIds is the selection; comparisonRunCache holds each picked
+  // run's fetched row (id -> full sd_runs row incl. results/model_snapshot/
+  // experiment_config), populated lazily on selection so unselecting and
+  // reselecting the same run doesn't refetch.
+  const [comparisonRunIds, setComparisonRunIds] = useState(new Set());
+  const [comparisonRunCache, setComparisonRunCache] = useState(new Map());
   const [runSaved, setRunSaved] = useState(null); // null | 'saved' | 'error'
+  // 4C (FN-14): causes-strip trace root — null when closed. Keyed on this
+  // value in the render below so opening a NEW trace (a different root id)
+  // remounts CausesStripPanel with a fresh drill path, instead of carrying
+  // over a stale breadcrumb from whatever was traced before.
+  const [traceRootId, setTraceRootId] = useState(null);
   const [scrubIndex, setScrubIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [showSparklines, setShowSparklines] = useState(false);
@@ -80,6 +96,24 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     setHiddenKeys(prev => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  }
+
+  // 4A: add/remove a saved run from the comparison set. Fetching happens
+  // here (on select), not in a useEffect keyed on the whole Set, so
+  // deselecting one run never triggers a refetch of the others.
+  function toggleComparisonRun(runId) {
+    setComparisonRunIds(prev => {
+      const next = new Set(prev);
+      if (next.has(runId)) { next.delete(runId); return next; }
+      next.add(runId);
+      if (!comparisonRunCache.has(runId)) {
+        getRun(runId).then(({ data }) => {
+          if (!data) return;
+          setComparisonRunCache(cache => new Map(cache).set(runId, data));
+        });
+      }
       return next;
     });
   }
@@ -235,17 +269,51 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     [baselineRef, baselineSeries, model.experimentDefaults]
   );
   const hasData = chartData.length > 0 && seriesList.length > 0;
-  // Merge baseline values into chart data for overlay comparison
+  // Merge baseline values into chart data for overlay comparison — 4A:
+  // aligned by time value (mergeBaselineData), not row index, so a baseline
+  // run recorded under a different SAVEPER/startTime still overlays
+  // correctly instead of silently pairing unrelated timesteps.
   const combinedChartData = useMemo(() => (showBaseline && baselineChartData.length > 0
-    ? chartData.map((row, i) => {
-        const baseRow = baselineChartData[i] || {};
-        const merged = { ...row };
-        for (const k of Object.keys(baseRow)) {
-          if (k !== 'time') merged[`baseline_${k}`] = baseRow[k];
-        }
-        return merged;
-      })
+    ? mergeBaselineData(chartData, baselineChartData)
     : chartData), [showBaseline, baselineChartData, chartData]);
+
+  // 4A (FN-25, widened): additional saved-run comparisons, resolved from
+  // comparisonRunIds + comparisonRunCache into {id, label, series, chartData}
+  // — series/chartData built against EACH run's OWN snapshot/config (a
+  // comparison run's model may differ from the live model, same as
+  // ResultsSummaryPanel's `snapshot = run?.model_snapshot || model`
+  // convention), so a comparison stays correct even after the live model
+  // has since changed. Runs still being fetched (in comparisonRunIds but
+  // not yet in the cache) are silently skipped — they'll appear the render
+  // after their getRun() resolves.
+  const comparisonRuns = useMemo(() => {
+    const out = [];
+    for (const id of comparisonRunIds) {
+      const run = comparisonRunCache.get(id);
+      if (!run || !run.results) continue;
+      const runModel = run.model_snapshot || model;
+      const series = expandSeries(run.results, runModel);
+      out.push({ id, label: run.run_label || 'Untitled run', series, chartData: buildChartData(run.results, series, run.experiment_config) });
+    }
+    return out;
+  }, [comparisonRunIds, comparisonRunCache, model]);
+
+  // Grid/Table have no separate legacy "baseline" mechanism (unlike the
+  // Overlay chart) — the quick baseline, when shown, joins the same
+  // comparisons list under id 'baseline' so those two surfaces render it
+  // exactly like any other comparison run.
+  const gridTableComparisons = useMemo(() => (
+    showBaseline && baselineRef
+      ? [{ id: 'baseline', label: 'Baseline', series: baselineSeries, chartData: baselineChartData }, ...comparisonRuns]
+      : comparisonRuns
+  ), [showBaseline, baselineRef, baselineSeries, baselineChartData, comparisonRuns]);
+  const gridChartData = useMemo(() => mergeComparisonData(chartData, gridTableComparisons), [chartData, gridTableComparisons]);
+  // Overlay keeps its own combinedChartData (baseline_ prefix, above) and
+  // layers the EXTRA comparison runs on top under their cmp_ prefixes —
+  // baseline isn't duplicated into comparisonRuns here since it already has
+  // its dedicated baseline_ columns.
+  const overlayChartData = useMemo(() => mergeComparisonData(combinedChartData, comparisonRuns), [combinedChartData, comparisonRuns]);
+
   const showResults = status === 'complete' || (simulationResult && !result);
 
   // Evaluate goals against the latest result
@@ -277,10 +345,12 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           isMobile={isMobile}
           showSettings={showSettings} onToggleSettings={() => setShowSettings(s => !s)}
           showGoals={showGoals} onToggleGoals={() => setShowGoals(s => !s)}
+          showRealityChecks={showRealityChecks} onToggleRealityChecks={() => setShowRealityChecks(s => !s)}
           canSaveRun={isSliderRun.current && status === 'complete' && !!displayResult} onSaveRun={saveSliderRun}
           runSaved={runSaved}
           resolvedSeed={resolvedSeed}
           hasBaseline={!!baselineRef} showBaseline={showBaseline} onShowBaselineChange={setShowBaseline}
+          modelId={model.id} comparisonIds={comparisonRunIds} onToggleComparison={toggleComparisonRun}
           showViewToggle={showResults && hasData} view={view} onViewChange={setView} viewOptions={VIEW_OPTIONS}
         />
       )}
@@ -312,6 +382,8 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
       {showSettings && <RunSettingsPanel model={model} isMobile={isMobile} onChange={onChange} />}
 
       {showGoals && <GoalsPanel model={model} onChange={onChange} goalsEval={goalsEval} />}
+
+      {showRealityChecks && <RealityChecksPanel model={model} />}
 
       {/* Live Parameter Sliders sit above the results they drive (dragging
           one triggers a debounced re-run whose output appears below) rather
@@ -374,11 +446,11 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
                   No output variables declared.
                 </div>
               ) : view === 'Overlay' ? (
-                <ResultsOverlayChart model={model} seriesList={seriesList} combinedChartData={combinedChartData} showBaseline={showBaseline} baselineSeries={baselineSeries} hiddenKeys={hiddenKeys} onToggleKey={toggleSeriesKey} result={displayResult} dateMode={dateMode} />
+                <ResultsOverlayChart model={model} seriesList={seriesList} combinedChartData={overlayChartData} showBaseline={showBaseline} baselineSeries={baselineSeries} comparisonRuns={comparisonRuns} hiddenKeys={hiddenKeys} onToggleKey={toggleSeriesKey} result={displayResult} dateMode={dateMode} />
               ) : view === 'Per variable' ? (
-                <ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={hiddenKeys} dateMode={dateMode} />
+                <ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={gridChartData} comparisonRuns={gridTableComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} onTraceVariable={setTraceRootId} />
               ) : (
-                <ResultsTable result={displayResult} model={model} hiddenKeys={hiddenKeys} dateMode={dateMode} />
+                <ResultsTable result={displayResult} model={model} comparisons={gridTableComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} />
               )}
               {displayResult && (
                 <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm }}>
@@ -387,6 +459,29 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
               )}
             </ResultsSection>
           )}
+        </div>
+      )}
+
+      {/* 4C (FN-14): the causes strip renders as a modal overlay — same
+          fixed-inset/backdrop convention as ConfirmDialog — rather than
+          inline in the results flow, since a drill session can run several
+          hops deep and shouldn't fight the page for vertical space. Keyed
+          on traceRootId so a NEW trace (different root) starts its own
+          fresh drill path instead of resuming a stale one. */}
+      {traceRootId && displayResult && (
+        <div
+          style={{ position: 'fixed', inset: 0, background: d.overlay, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', zIndex: t.zIndex.modal, padding: t.space.lg, boxSizing: 'border-box', overflowY: 'auto' }}
+          onClick={e => { if (e.target === e.currentTarget) setTraceRootId(null); }}
+        >
+          <div style={{ width: '100%', maxWidth: '960px', marginTop: t.space.xl }}>
+            <CausesStripPanel
+              key={traceRootId}
+              model={model} result={displayResult} rootId={traceRootId}
+              onClose={() => setTraceRootId(null)}
+              comparisonRuns={gridTableComparisons}
+              dateMode={dateMode}
+            />
+          </div>
         </div>
       )}
     </div>

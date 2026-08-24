@@ -514,12 +514,26 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
               ...allVars.map(v => React.createElement('option', { key: v.id, value: v.id }, v.name)),
             ),
           ),
-          React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: t.space.md, marginBottom: t.space.md } },
+          React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: t.space.md, marginBottom: t.space.md } },
             Field({ label: 'Output units' }, React.createElement('input', { type: 'text', value: item.outputUnits || '', onChange: e => handleUpdate(key, item.id, { outputUnits: e.target.value }), style: inStyle })),
             Field({ label: 'Interpolation' },
               React.createElement('select', { value: item.interpolation || 'linear', onChange: e => handleUpdate(key, item.id, { interpolation: e.target.value }), style: selectStyle },
                 React.createElement('option', { value: 'linear' }, 'Linear'),
                 React.createElement('option', { value: 'discrete' }, 'Discrete'),
+              ),
+            ),
+            // 3F (FN-07): outside the table's x-range, hold the endpoint
+            // value (default) or project the first/last segment's slope.
+            // Discrete tables always hold — a step function has no slope.
+            Field({ label: 'Outside range' },
+              React.createElement('select', {
+                value: item.extrapolation || 'clamp',
+                disabled: (item.interpolation || 'linear') === 'discrete',
+                title: (item.interpolation || 'linear') === 'discrete' ? 'Discrete tables always hold their endpoint values' : 'How to treat inputs outside the table\'s x-range',
+                onChange: e => handleUpdate(key, item.id, { extrapolation: e.target.value }), style: selectStyle,
+              },
+                React.createElement('option', { value: 'clamp' }, 'Hold endpoints'),
+                React.createElement('option', { value: 'linear' }, 'Extend slope'),
               ),
             ),
           ),

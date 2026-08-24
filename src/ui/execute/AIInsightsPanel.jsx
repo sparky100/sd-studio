@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { callLLM } from '../../llm/apiClient.js';
 import { buildNarrativePrompt, buildLoopAnalysisPrompt, buildSensitivityPrompt, buildComparisonPrompt, buildResultsQueryPrompt } from '../../llm/prompts.js';
 import { detectLoops } from '../../engine/loops.js';
+import { computeLoopDominance } from '../../engine/loopDominance.js';
+import { rankParameterSensitivity } from '../../engine/sensitivityRanking.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import Markdown from '../shared/Markdown.jsx';
@@ -117,7 +119,12 @@ export default function AIInsightsPanel({ model, result, sensitivityResults = nu
             {hasLoops && (
               <div>
                 <button
-                  onClick={() => generate('Loops', buildLoopAnalysisPrompt(model, result), 500)}
+                  // 4I (FN-29): ground the prompt in 4G's own dominance
+                  // shares for THIS result, computed fresh here (cheap,
+                  // one-off, and result-specific — see analysisGrounding.js
+                  // for why this isn't computed inside the grounding
+                  // builder itself).
+                  onClick={() => generate('Loops', buildLoopAnalysisPrompt(model, result, { loopDominance: computeLoopDominance(model, result) }), 500)}
                   disabled={loading.Loops}
                   style={btnStyle}
                 >{loading.Loops ? 'Analysing…' : 'Analyse Loops'}</button>
@@ -144,7 +151,13 @@ export default function AIInsightsPanel({ model, result, sensitivityResults = nu
                   )}
                 </p>
                 <button
-                  onClick={() => generate('Sensitivity', buildSensitivityPrompt(model, result, sensitivityResults), 500)}
+                  // 4I (FN-29): ground the prompt in 4F's own tornado
+                  // ranking when this was a Monte Carlo sweep with its
+                  // structural draws available (SensitivityPanel.jsx's
+                  // onResults passes them through for exactly this).
+                  onClick={() => generate('Sensitivity', buildSensitivityPrompt(model, result, sensitivityResults, sensitivityResults.isMonteCarlo && sensitivityResults.draws
+                    ? { sensitivityRanking: rankParameterSensitivity(sensitivityResults.paramSpecs, sensitivityResults.draws, sensitivityResults.results, sensitivityResults.outputId, 'final', sensitivityResults.outputElement || null) }
+                    : {}), 500)}
                   disabled={loading.Sensitivity}
                   style={btnStyle}
                 >{loading.Sensitivity ? 'Analysing…' : texts.Sensitivity ? 'Regenerate' : 'Analyse Sensitivity'}</button>

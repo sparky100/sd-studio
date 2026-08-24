@@ -3,9 +3,21 @@
 
 import { buildModel } from './index.js';
 import { runBatch } from './batchRun.js';
+import { calibrateModel } from './calibrate.js';
+
+// 4D: a calibration run's cancel is cooperative (checked between
+// evaluations), not a hard `worker.terminate()` — a long calibration run
+// still has a meaningful "best result so far" worth reporting on cancel,
+// unlike terminating mid-RUN_BATCH which just discards everything.
+let calibrationCancelled = false;
 
 self.onmessage = async function (event) {
   const { type, modelSnapshot, config } = event.data;
+
+  if (type === 'CANCEL_CALIBRATE') {
+    calibrationCancelled = true;
+    return;
+  }
 
   if (type === 'RUN') {
     try {
@@ -24,6 +36,23 @@ self.onmessage = async function (event) {
         self.postMessage({ type: 'BATCH_PROGRESS', done, total, label });
       });
       self.postMessage({ type: 'BATCH_RESULT', results });
+    } catch (e) {
+      self.postMessage({ type: 'ERROR', message: e.message, stack: e.stack });
+    }
+  }
+
+  if (type === 'CALIBRATE') {
+    const { paramSpecs, maxEvaluations, restarts, seed } = event.data;
+    calibrationCancelled = false;
+    try {
+      const outcome = calibrateModel(modelSnapshot, paramSpecs, config, {
+        maxEvaluations, restarts, seed,
+        isCancelled: () => calibrationCancelled,
+        onProgress: (evaluations, total, bestPayoff) => {
+          self.postMessage({ type: 'CALIBRATE_PROGRESS', evaluations, total, bestPayoff });
+        },
+      });
+      self.postMessage({ type: 'CALIBRATE_RESULT', outcome, cancelled: calibrationCancelled });
     } catch (e) {
       self.postMessage({ type: 'ERROR', message: e.message, stack: e.stack });
     }

@@ -4,6 +4,8 @@ import SensitivityPanel from './SensitivityPanel.jsx';
 import ScenarioPanel from './ScenarioPanel.jsx';
 import AIInsightsPanel from './AIInsightsPanel.jsx';
 import ModelFitPanel from './ModelFitPanel.jsx';
+import CalibrationPanel from './CalibrationPanel.jsx';
+import LoopDominancePanel from './LoopDominancePanel.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
@@ -12,6 +14,8 @@ const TABS = [
   { key: 'sensitivity', label: 'Sensitivity' },
   { key: 'scenarios', label: 'Scenarios' },
   { key: 'fit', label: 'Model Fit' },
+  { key: 'calibrate', label: 'Calibrate' },
+  { key: 'loops', label: 'Loops' },
   { key: 'ai', label: 'AI Insights' },
 ];
 
@@ -64,6 +68,8 @@ export default function ExecuteShell({ model, modelId, validationErrors, userId,
         {tab === 'sensitivity' && <SensitivityPanel model={model} onResults={setSensitivityResults} />}
         {tab === 'scenarios' && <ScenarioPanel model={model} modelId={modelId} userId={userId} onResults={setAllRunResults} />}
         {tab === 'fit' && <ModelFitPanel model={model} result={simulationResult} />}
+        {tab === 'calibrate' && <CalibrationPanel model={model} result={simulationResult} onChange={onChange} />}
+        {tab === 'loops' && <LoopDominancePanel model={model} result={simulationResult} />}
         {tab === 'ai' && <AIInsightsPanel model={model} result={simulationResult} sensitivityResults={sensitivityResults} allRunResults={allRunResults} />}
       </div>
     </div>

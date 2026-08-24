@@ -2,40 +2,16 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import { IconCheck, IconCircleX } from '../shared/Icon.jsx';
+import { evaluateGoals, evaluateGoalsAcrossRuns } from '../../engine/goalsEvaluation.js';
 
-// Whitelisted comparison operators — never eval()/new Function() user data.
-// `goals` lives inside the freeform model_json blob and is writable directly
-// via the DB layer, so it cannot be trusted just because the UI only offers
-// these five choices in a <select>.
-const COMPARATORS = {
-  '<': (a, b) => a < b,
-  '<=': (a, b) => a <= b,
-  '>': (a, b) => a > b,
-  '>=': (a, b) => a >= b,
-  '=': (a, b) => a === b,
-};
-
-// Pure function: evaluate goal conditions against simulation results.
-// Exported so ExecutePanel can compute `goalsEval` once (from `displayResult`)
-// and pass it down alongside `model`/`onChange`.
-export function evaluateGoals(goals, result, model) {
-  if (!goals || !result) return [];
-  return goals.map(g => {
-    const series = result.timeSeries[g.variableId];
-    if (!series || series.length === 0) return { ...g, actual: null, pass: false, evaluated: false };
-    let actual;
-    if (g.metric === 'stock final value' || g.metric === 'auxiliary final') actual = series.at(-1);
-    else if (g.metric === 'stock mean' || g.metric === 'flow mean') actual = series.reduce((a, b) => a + b, 0) / series.length;
-    // Not Math.max(...series): spreading a long time series as call
-    // arguments blows V8's call-stack limit past roughly 100k elements.
-    else if (g.metric === 'stock peak') actual = series.reduce((a, b) => Math.max(a, b), -Infinity);
-    else actual = series.at(-1);
-    const compare = COMPARATORS[g.operator];
-    const target = Number(g.target);
-    if (!compare || typeof actual !== 'number' || Number.isNaN(target)) return { ...g, actual, pass: false, evaluated: true };
-    return { ...g, actual, pass: compare(actual, target), evaluated: true };
-  });
-}
+// 4I (FN-29): evaluateGoals/evaluateGoalsAcrossRuns moved to
+// engine/goalsEvaluation.js so llm/prompts.js can ground AI prompts in the
+// same goal outcomes this panel shows, without an engine-or-llm module
+// importing from src/ui/. Re-exported here unchanged so every existing
+// import site (ExecutePanel.jsx, RealityChecksPanel.jsx,
+// ResultsSummaryPanel.jsx, this file's own test suite) keeps working
+// exactly as before.
+export { evaluateGoals, evaluateGoalsAcrossRuns };
 
 // Inline goals editor + evaluation block, shown/hidden by ExecutePanel's
 // "Goals" toggle (RunControls.jsx). `goalsEval` is the latest evaluateGoals() output for the
@@ -76,6 +52,8 @@ export default function GoalsPanel({ model, onChange, goalsEval }) {
                   <option value="stock peak">{`${NODE_LABELS.stock.singular} peak`}</option>
                   <option value="flow mean">{`${NODE_LABELS.flow.singular} mean`}</option>
                   <option value="auxiliary final">{`${NODE_LABELS.auxiliary.singular} final`}</option>
+                  <option value="always">always (every step)</option>
+                  <option value="never">never (every step)</option>
                 </select>
                 <select value={g.variableId || ''} onChange={e => updateGoal(g.id, { variableId: e.target.value || null })} style={{ padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }}>
                   <option value="">Select…</option>
@@ -90,6 +68,14 @@ export default function GoalsPanel({ model, onChange, goalsEval }) {
                 </select>
                 <input type="number" step="any" value={g.target ?? 0} onChange={e => updateGoal(g.id, { target: Number(e.target.value) })} style={{ width: '60px', padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }} />
                 {ev?.evaluated && <span style={{ fontSize: t.fontSize.xs, color: d.textMuted, minWidth: '60px', textAlign: 'right' }}>{ev.actual != null ? ev.actual.toFixed(2) : ''}</span>}
+                {ev && !ev.evaluated && ev.subscripted && (
+                  <span title="This metric doesn't support a subscripted variable — try always/never instead." style={{ fontSize: t.fontSize.xs, color: d.warning }}>subscripted — n/a</span>
+                )}
+                {ev && ev.evaluated && !ev.pass && ev.violatedAt != null && (
+                  <span style={{ fontSize: t.fontSize.xs, color: d.danger }}>
+                    {`at t=${ev.violatedAt}${ev.violatedElement ? ` [${ev.violatedElement}]` : ''}`}
+                  </span>
+                )}
                 <button onClick={() => deleteGoal(g.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '12px', padding: 0, lineHeight: 1 }}>×</button>
               </div>
             );

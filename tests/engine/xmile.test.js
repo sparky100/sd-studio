@@ -190,9 +190,18 @@ describe('XMILE import — dialect translation end-to-end (Phase 4)', () => {
 });
 
 describe('XMILE import — unsupported constructs fail loudly', () => {
-  test('rejects a subscripted/array variable with a specific error', () => {
+  // 4H (FN-20): 1-D arrays are now accepted (see the "1-D arrayed import"
+  // describe block below) — a subscripted variable is only rejected when
+  // its dimension is genuinely unresolvable (not declared in the file's
+  // own <dimensions> block) or uses 2+ dimensions.
+  test('rejects a variable whose dimension is not declared anywhere in the file', () => {
     const xml = `<?xml version="1.0"?><xmile version="1.0"><header><name>X</name></header><sim_specs><stop>10</stop><dt>1</dt></sim_specs><model><variables><stock name="S" dims="region"><eqn>0</eqn></stock></variables></model></xmile>`;
-    expect(() => xmileToModelJson(xml)).toThrow(/subscript/i);
+    expect(() => xmileToModelJson(xml)).toThrow(/'region'.*declared/i);
+  });
+
+  test('rejects a 2-dimensional variable with a specific error', () => {
+    const xml = `<?xml version="1.0"?><xmile version="1.0"><header><name>X</name></header><sim_specs><stop>10</stop><dt>1</dt></sim_specs><dimensions><dim name="region"><elem name="North"/></dim><dim name="product"><elem name="A"/></dim></dimensions><model><variables><aux name="X"><dimensions><dim name="region"/><dim name="product"/></dimensions><eqn>1</eqn></aux></variables></model></xmile>`;
+    expect(() => xmileToModelJson(xml)).toThrow(/2\+ subscript dimensions/i);
   });
 
   test('rejects a conveyor stock with a specific error', () => {

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
-import { lineStyle } from './resultsSeries.js';
+import { lineStyle, comparisonLineStyle } from './resultsSeries.js';
 import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
 import { xAxisLabel } from '../shared/charts/dateAxis.js';
 import { buildEmpiricalReferenceDots } from './empiricalData.js';
@@ -10,7 +10,12 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 
 // Normalize every series to a 0–100 scale based on its own range. Baselines
 // use the same min/max as the primary series so the two lines are comparable.
-export function normalizeOverlayData(data, seriesList, baselineSeries) {
+// `comparisonRuns` (4A, optional): [{ id, series: [{key,...}] }] — additional
+// saved-run comparisons beyond the single legacy baseline (see ExecutePanel's
+// baselineRef), normalised against the SAME primary-series range for the
+// same reason the baseline is: comparability is the entire point of
+// "normalize scales". Defaults to [] so every pre-4A 3-arg call is unaffected.
+export function normalizeOverlayData(data, seriesList, baselineSeries, comparisonRuns = []) {
   if (!data || data.length === 0) return data;
   const normalized = data.map(row => ({ ...row }));
   for (const s of seriesList) {
@@ -35,6 +40,14 @@ export function normalizeOverlayData(data, seriesList, baselineSeries) {
         normalized[i][baselineKey] = range === 0 ? 50 : Math.round(((v - min) / range) * 10000) / 100;
       }
     }
+    for (const run of comparisonRuns) {
+      const key = `cmp_${run.id}_${s.key}`;
+      for (let i = 0; i < normalized.length; i++) {
+        const v = data[i][key];
+        if (typeof v !== 'number' || !Number.isFinite(v)) continue;
+        normalized[i][key] = range === 0 ? 50 : Math.round(((v - min) / range) * 10000) / 100;
+      }
+    }
   }
   return normalized;
 }
@@ -46,6 +59,12 @@ export function normalizeOverlayData(data, seriesList, baselineSeries) {
 export default function ResultsOverlayChart({
   model, seriesList, combinedChartData, showBaseline, baselineSeries,
   hiddenKeys, onToggleKey, result, dateMode,
+  // 4A: additional saved-run comparisons beyond the single legacy baseline —
+  // [{ id, label, series: [{key,label,unit}] }]. `combinedChartData` must
+  // already carry each run's `cmp_${id}_${key}` columns (ExecutePanel/
+  // ResultsSummaryPanel build these via resultsSeries.js's
+  // mergeComparisonData before passing combinedChartData down).
+  comparisonRuns = [],
 }) {
   const { C: d, resolvedThemeId } = useTheme();
   const chartPalette = resolvedThemeId === 'light' ? t.chartColorsLight : t.chartColors;
@@ -82,9 +101,29 @@ export default function ResultsOverlayChart({
     ? baselineSeries.filter(s => !hiddenKeys?.has(s.key)).map(s => ({ ...s, unit: normalized ? '%' : s.unit, color: colorForKey(s.key) }))
     : undefined;
 
+  // 4A: extra comparison-run lines ride the ordinary `series` prop (not a
+  // second baselineSeries-shaped prop) — slot 0's style matches the legacy
+  // baseline look exactly, so "baseline + one comparison run" reads the
+  // same as "baseline" always did. Hidden BASE series are excluded here
+  // (not just struck through) for the same reason visibleBaselineSeries
+  // does it: a comparison line for a variable the user hid shouldn't
+  // reappear on its own.
+  const extraComparisonSeries = comparisonRuns.flatMap((run, runIdx) =>
+    run.series
+      .filter(s => !hiddenKeys?.has(s.key))
+      .map(s => {
+        const style = comparisonLineStyle(runIdx + 1); // +1: slot 0 is the legacy baseline's look
+        return {
+          key: `cmp_${run.id}_${s.key}`, label: `${s.label} (${run.label})`,
+          unit: normalized ? '%' : s.unit, color: colorForKey(s.key),
+          strokeWidth: 1.25, strokeDasharray: style.strokeDasharray, opacity: style.opacity,
+        };
+      }),
+  );
+
   const chartData = useMemo(
-    () => (normalized ? normalizeOverlayData(combinedChartData, seriesList, baselineSeries) : combinedChartData),
-    [normalized, combinedChartData, seriesList, baselineSeries],
+    () => (normalized ? normalizeOverlayData(combinedChartData, seriesList, baselineSeries, comparisonRuns) : combinedChartData),
+    [normalized, combinedChartData, seriesList, baselineSeries, comparisonRuns],
   );
 
   return (
@@ -104,7 +143,7 @@ export default function ResultsOverlayChart({
       <ResultsChart
         mode="overlay"
         data={chartData}
-        series={series}
+        series={[...series, ...extraComparisonSeries]}
         baselineSeries={visibleBaselineSeries}
         referenceDots={referenceDots}
         hiddenKeys={hiddenKeys}

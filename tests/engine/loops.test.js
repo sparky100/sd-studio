@@ -191,3 +191,93 @@ describe('detectLoops', () => {
     expect(balancing.length).toBe(0);
   });
 });
+
+// CR-12 (4B/ADR-034): parallel-edge classification correctness + edge-set
+// (not node-set) dedup.
+describe('detectLoops — CR-12 fixes', () => {
+  test('a parallel stock→flow pair (implicit positive pipe edge + an explicit negative causal link) classifies by the causal link, not the pipe', () => {
+    const m = {
+      stocks: [{ id: 's1', name: 'inventory' }],
+      // The flow's own rate references its dest stock, closing a loop —
+      // and there's ALSO an explicit user-drawn s1->f1 causal link with a
+      // NEGATIVE polarity sitting in parallel with the always-positive
+      // implicit pipe edge (source stock -> flow) for the exact same
+      // (from, to) pair. The old `.find()` approach risked resolving to
+      // whichever edge happened to come first in adjacency-build order;
+      // this test pins that the explicit link's own polarity is what
+      // actually gets counted.
+      flows: [{ id: 'f1', name: 'reorder', sourceStockId: null, destStockId: 's1', equation: '10 - target_gap' }],
+      auxiliaries: [{ id: 'a1', name: 'target_gap', equation: 'inventory' }],
+      constants: [],
+      causalLinks: [{ id: 'cl1', fromId: 's1', toId: 'f1', polarity: '-' }],
+    };
+    const { reinforcing, balancing } = detectLoops(m);
+    // s1 -> f1 (explicit, '-') -> s1 (implicit pipe __out, always positive):
+    // one negative link in the cycle -> Balancing.
+    expect(balancing.length).toBe(1);
+    expect(reinforcing.length).toBe(0);
+    expect(balancing[0].linkIds).toContain('cl1');
+  });
+
+  test('two distinct elementary cycles sharing the exact same node set are BOTH reported, not collapsed to one (the CR-12 dedup fix)', () => {
+    // Two parallel A->B edges (c1, c2) plus one B->A edge (c3) form two
+    // distinct elementary cycles, both over node set {A,B}: [c1,c3] and
+    // [c2,c3] — "two different feedback paths between the same
+    // variables", the review's own framing. Old node-set dedup collapsed
+    // every cycle touching {A,B} into whichever one DFS discovery order
+    // kept; both are real, independently meaningful loops (e.g. two
+    // different policies both feeding into the same balancing response).
+    const m = model([
+      { id: 'c1', fromId: 'a', toId: 'b', polarity: '+' },
+      { id: 'c2', fromId: 'a', toId: 'b', polarity: '+' },
+      { id: 'c3', fromId: 'b', toId: 'a', polarity: '+' },
+    ], [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }]);
+    const { reinforcing, balancing } = detectLoops(m);
+    expect(balancing.length).toBe(0);
+    expect(reinforcing.length).toBe(2);
+    const edgeSets = reinforcing.map(l => l.linkIds.slice().sort().join('|'));
+    expect(new Set(edgeSets).size).toBe(2); // genuinely distinct — neither collapsed into the other
+    expect(edgeSets).toContain(['c1', 'c3'].sort().join('|'));
+    expect(edgeSets).toContain(['c2', 'c3'].sort().join('|'));
+  });
+
+  // Pins the module header's documented residual limitation (not
+  // Johnson's algorithm — see loops.js) rather than leaving it as
+  // unverified prose: a directed triangle laid out in BOTH rotational
+  // directions over the same 3 nodes has 5 real elementary cycles (two
+  // 3-node triangles + three 2-node sub-cycles), but this DFS-per-start
+  // approach only ever finds 4 of them — the second triangle's cycle is
+  // masked because, by the time any start node's traversal would reach it,
+  // `visited` has already closed off the alternate branch. If a future
+  // change (e.g. adopting Johnson's algorithm) fixes this, this test's
+  // count should rise to 5 — update it deliberately, not by surprise.
+  test('a fully bidirectional 3-node triangle finds 4 of its 5 real elementary cycles (documented enumeration gap, not a regression)', () => {
+    const m = model([
+      { id: 'c1', fromId: 'a', toId: 'b', polarity: '+' },
+      { id: 'c2', fromId: 'b', toId: 'c', polarity: '+' },
+      { id: 'c3', fromId: 'c', toId: 'a', polarity: '+' },
+      { id: 'c4', fromId: 'a', toId: 'c', polarity: '+' },
+      { id: 'c5', fromId: 'c', toId: 'b', polarity: '+' },
+      { id: 'c6', fromId: 'b', toId: 'a', polarity: '+' },
+    ], [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'c', name: 'C' }]);
+    const { reinforcing, balancing } = detectLoops(m);
+    expect(balancing.length).toBe(0);
+    expect(reinforcing.length).toBe(4);
+  });
+
+  // "No backingLinks migration needed" claim (loops.js module header):
+  // for the ordinary case of exactly ONE elementary cycle per node set —
+  // the overwhelming majority of real SD models, and every one of this
+  // file's other 14 pre-existing cases (all still pass unmodified) — the
+  // edge-based dedup change is a complete no-op: a loop's stableId is
+  // purely a function of its OWN edges, so nothing here can move it.
+  test('a loop with no node-set collision gets the exact same stableId shape as always (linkIds sorted, joined)', () => {
+    const m = model([
+      { id: 'c1', fromId: 'a', toId: 'b', polarity: '+' },
+      { id: 'c2', fromId: 'b', toId: 'a', polarity: '+' },
+    ], [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }]);
+    const { reinforcing } = detectLoops(m);
+    expect(reinforcing).toHaveLength(1);
+    expect(reinforcing[0].stableId).toBe('c1|c2');
+  });
+});

@@ -101,6 +101,51 @@ describe('syncCausalLinksForEquation', () => {
     expect(syncCausalLinksForEquation(model, 'f1', '')).toBe(model.causalLinks);
     expect(syncCausalLinksForEquation(model, 'f1', '   ')).toBe(model.causalLinks);
   });
+
+  // 4B (FN-16/ADR-034): synced links now carry the equation's inferred
+  // polarity instead of a hard-coded '+'.
+  describe('inferred polarity (4B)', () => {
+    test('a negated reference syncs as -, not the old blanket +', () => {
+      const model = baseModel();
+      const links = syncCausalLinksForEquation(model, 'a1', '-prey');
+      expect(links).toEqual(expect.arrayContaining([expect.objectContaining({ fromId: 's1', toId: 'a1', polarity: '-' })]));
+    });
+
+    test('a reference subtracted from another term syncs as -', () => {
+      const model = baseModel();
+      const links = syncCausalLinksForEquation(model, 'a1', 'predator - prey');
+      expect(links).toEqual(expect.arrayContaining([
+        expect.objectContaining({ fromId: 's2', toId: 'a1', polarity: '+' }), // predator (left operand)
+        expect.objectContaining({ fromId: 's1', toId: 'a1', polarity: '-' }), // prey (right operand of -)
+      ]));
+    });
+
+    test('multiplying by a known negative constant flips the referenced variable to -', () => {
+      const model = { ...baseModel(), constants: [{ id: 'c1', name: 'alpha', value: -2 }] };
+      const links = syncCausalLinksForEquation(model, 'a1', 'alpha * prey');
+      expect(links).toEqual(expect.arrayContaining([expect.objectContaining({ fromId: 's1', toId: 'a1', polarity: '-' })]));
+    });
+
+    test('an indeterminate case (product of two non-constant variables) still falls back to + — no false negative', () => {
+      const model = baseModel();
+      const links = syncCausalLinksForEquation(model, 'f1', 'prey * predator');
+      expect(links).toEqual(expect.arrayContaining([
+        expect.objectContaining({ fromId: 's1', toId: 'f1', polarity: '+' }),
+        expect.objectContaining({ fromId: 's2', toId: 'f1', polarity: '+' }),
+      ]));
+    });
+
+    test('an existing link keeps its own polarity even when the equation is later re-synced with a different sign', () => {
+      // Add-only contract (unchanged by 4B): a stored '+' link is never
+      // rewritten to '-' just because a later equation edit implies one —
+      // that's the drift check's job (3J's W22 + 4B's sibling warning), not
+      // sync's.
+      const model = { ...baseModel(), causalLinks: [{ id: 'cl1', fromId: 's1', toId: 'a1', polarity: '+' }] };
+      const links = syncCausalLinksForEquation(model, 'a1', '-prey');
+      expect(links).toHaveLength(1);
+      expect(links[0]).toEqual({ id: 'cl1', fromId: 's1', toId: 'a1', polarity: '+' });
+    });
+  });
 });
 
 // SIR model shared by the backfill tests below — same shape used to verify

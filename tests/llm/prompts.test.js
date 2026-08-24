@@ -5,7 +5,9 @@ import {
   buildReportRecommendationsPrompt,
   parseReportRecommendations,
   buildSensitivityPrompt,
+  buildLoopAnalysisPrompt,
 } from '../../src/llm/prompts.js';
+import { detectLoops } from '../../src/engine/loops.js';
 
 const model = {
   name: 'SIR Epidemic',
@@ -21,6 +23,22 @@ const results = {
   timeSeries: { s: [10000, 9000, 8000, 7000] },
   timeAxis: [0, 1, 2, 3],
 };
+
+// 4I (FN-29): a model with real, detectable loops, for the grounding-block
+// contract tests below — `model` above has no causal links / stock-flow
+// plumbing forming a cycle at all.
+const loopModel = {
+  name: 'Births/Deaths',
+  stocks: [{ id: 'pop', name: 'pop', units: '' }],
+  flows: [
+    { id: 'births', name: 'births', units: '', equation: 'pop * 0.1', sourceStockId: null, destStockId: 'pop', biflow: false },
+    { id: 'deaths', name: 'deaths', units: '', equation: 'pop * 0.03', sourceStockId: 'pop', destStockId: null, biflow: false },
+  ],
+  auxiliaries: [], constants: [],
+  causalLinks: [{ id: 'cl1', fromId: 'pop', toId: 'births', polarity: '+' }],
+  goals: [],
+};
+const loopResults = { timeSeries: { pop: [100, 110, 121] }, timeAxis: [0, 1, 2] };
 
 describe('buildModelDescriptionPrompt', () => {
   test('output is a non-empty string', () => {
@@ -82,6 +100,26 @@ describe('buildNarrativePrompt', () => {
   test('omits the warnings line entirely when there are none', () => {
     const p = buildNarrativePrompt(model, {}, { ...results, warnings: [] });
     expect(p).not.toMatch(/Warnings from this run/);
+  });
+
+  // 3B (CR-13): a subscripted variable's series entries are
+  // {element: value} objects (integrator collectSnapshot), not numbers —
+  // summariseResults used to reduce them through Math.min/toFixed and
+  // throw "final.toFixed is not a function" for ANY model with
+  // subscripts, killing every AI-insight call.
+  test('subscripted (object-valued) series summarise per element instead of crashing', () => {
+    const subResults = {
+      timeSeries: {
+        pop: [{ North: 10, South: 20 }, { North: 12, South: 18 }, { North: 15, South: 15 }],
+        total: [30, 30, 30],
+      },
+      timeAxis: [0, 1, 2],
+    };
+    let p;
+    expect(() => { p = buildNarrativePrompt(model, {}, subResults); }).not.toThrow();
+    expect(p).toContain('pop[North]: min=10.00, max=15.00');
+    expect(p).toContain('pop[South]');
+    expect(p).toContain('total: min=30.00');
   });
 });
 
@@ -149,5 +187,70 @@ describe('buildSensitivityPrompt', () => {
     expect(p).toContain('gamma (normal, mean 0.1, sd 0.02)');
     expect(p).toContain('output: Susceptible');
     expect(p).toContain('uncertainty band');
+  });
+});
+
+// 4I (FN-29): grounding-block contract tests — the prompt-snapshot pattern
+// this file already uses, extended to assert the deterministic-analysis
+// JSON is actually present (and correct), not just "some extra text".
+describe('grounding block — present in every rewired analysis prompt', () => {
+  test('buildLoopAnalysisPrompt embeds the SAME loop ids detectLoops itself produces', () => {
+    const { reinforcing, balancing } = detectLoops(loopModel);
+    const expectedIds = [...reinforcing, ...balancing].map(l => l.id);
+    const p = buildLoopAnalysisPrompt(loopModel, loopResults);
+    for (const id of expectedIds) expect(p).toContain(`"${id}"`);
+    expect(p).toContain('Deterministic analysis');
+    expect(p).toContain('do NOT re-derive');
+  });
+
+  test('buildLoopAnalysisPrompt instructs the model to cite loop ids by the exact ids given', () => {
+    const p = buildLoopAnalysisPrompt(loopModel, loopResults);
+    expect(p).toMatch(/EXACT ids given/);
+  });
+
+  test('buildNarrativePrompt embeds the grounding block too', () => {
+    const p = buildNarrativePrompt(loopModel, {}, loopResults);
+    expect(p).toContain('Deterministic analysis');
+    expect(p).toContain('"leverageTiers"');
+  });
+
+  test('buildSensitivityPrompt embeds the grounding block too', () => {
+    const p = buildSensitivityPrompt(loopModel, loopResults, null);
+    expect(p).toContain('Deterministic analysis');
+  });
+
+  test('buildReportRecommendationsPrompt embeds the grounding block and instructs citing a specific finding', () => {
+    const p = buildReportRecommendationsPrompt(loopModel, loopResults);
+    expect(p).toContain('Deterministic analysis');
+    expect(p).toMatch(/must cite something from the deterministic analysis/i);
+  });
+
+  test('the no-data case degrades explicitly: no goals, no empirical data, extras not provided', () => {
+    const p = buildLoopAnalysisPrompt(loopModel, loopResults);
+    expect(p).toContain('"No goals defined."');
+    expect(p).toContain('"No empirical data attached to this model."');
+    expect(p).toContain('"Not computed for this run."'); // loopDominance, absent extras
+  });
+
+  test('extras.loopDominance flows through into the loop-analysis prompt', () => {
+    const p = buildLoopAnalysisPrompt(loopModel, loopResults, {
+      loopDominance: { unsupported: null, loops: [{ id: 'R1', label: 'R1', type: 'R' }], intervals: [{ time: 0, shares: [{ loopId: 'R1', share: 1 }], dominantLoopId: 'R1' }] },
+    });
+    expect(p).toContain('"currentShare"');
+  });
+
+  test('extras.sensitivityRanking flows through into the sensitivity prompt', () => {
+    const p = buildSensitivityPrompt(loopModel, loopResults, null, {
+      sensitivityRanking: [{ id: 'a', name: 'a', rho: 0.9, n: 40 }],
+    });
+    expect(p).toContain('"rho": 0.9');
+    expect(p).toMatch(/cite it directly/);
+  });
+
+  test('every existing 2-arg/3-arg call site still works unchanged (extras defaults to {})', () => {
+    expect(() => buildLoopAnalysisPrompt(loopModel, loopResults)).not.toThrow();
+    expect(() => buildNarrativePrompt(loopModel, {}, loopResults)).not.toThrow();
+    expect(() => buildSensitivityPrompt(loopModel, loopResults, null)).not.toThrow();
+    expect(() => buildReportRecommendationsPrompt(loopModel, loopResults)).not.toThrow();
   });
 });

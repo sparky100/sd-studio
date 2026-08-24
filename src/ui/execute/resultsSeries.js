@@ -67,3 +67,65 @@ export function buildChartData(result, seriesList, experimentDefaults) {
     return row;
   });
 }
+
+// Merges one comparison chart-data array into a base one, aligning by TIME
+// VALUE (not row index) — a comparison run can have a different SAVEPER/
+// startTime/stopTime (3D) than the base run, so index alignment would
+// silently pair unrelated timesteps. Both sides' `time` fields already went
+// through buildRow's identical `Math.round(t*1000)/1000` rounding, so an
+// exact-match Map lookup is the common case; a base-run timestamp with no
+// equivalent row in the comparison is left as-is (no `${prefix}key` columns
+// added for that row — Recharts treats a missing/undefined dataKey as a
+// gap, not a fabricated interpolated point: this never invents data a run
+// didn't produce).
+function mergeByTimePrefixed(chartData, comparisonChartData, prefix) {
+  const byTime = new Map();
+  for (const row of comparisonChartData || []) byTime.set(row.time, row);
+  return chartData.map(row => {
+    const match = byTime.get(row.time);
+    if (!match) return row;
+    const merged = { ...row };
+    for (const key of Object.keys(match)) {
+      if (key === 'time' || key === 'date') continue;
+      merged[`${prefix}${key}`] = match[key];
+    }
+    return merged;
+  });
+}
+
+// 4A (FN-25, widened): merge one or more comparison runs into a base
+// chart-data array, keyed `cmp_${comparison.id}_${originalKey}`.
+// `comparisons`: [{ id, chartData }] — each chartData built the normal way
+// (buildChartData against THAT run's own seriesList/experimentDefaults).
+export function mergeComparisonData(chartData, comparisons) {
+  if (!comparisons || comparisons.length === 0) return chartData;
+  return comparisons.reduce((acc, c) => mergeByTimePrefixed(acc, c.chartData, `cmp_${c.id}_`), chartData);
+}
+
+// The single legacy "baseline_" prefix ResultsChart/normalizeOverlayData
+// already know how to render — same time-value alignment as
+// mergeComparisonData above (this used to be a hand-rolled INDEX-based
+// merge in ExecutePanel, which silently mispaired rows whenever the
+// baseline run's time axis didn't line up 1:1 with the current run's; 4A
+// replaced it with this shared, correct-by-construction helper while
+// keeping the `baseline_` key contract identical, so no downstream
+// consumer needed to change).
+export function mergeBaselineData(chartData, baselineChartData) {
+  return mergeByTimePrefixed(chartData, baselineChartData, 'baseline_');
+}
+
+// Shared visual distinction for comparison-run overlay lines — fading dash
+// pattern per "how far back" a comparison run's slot is, applied uniformly
+// by ResultsOverlayChart and ResultsPerVariableGrid so a comparison line
+// looks the same regardless of which surface renders it. Slot 0 matches the
+// long-standing single-baseline look (solid, opacity 0.55) — the common
+// case of exactly one comparison run stays visually identical to the
+// pre-4A baseline overlay.
+const COMPARISON_LINE_STYLES = [
+  { strokeDasharray: undefined, opacity: 0.55 },
+  { strokeDasharray: '4 3', opacity: 0.45 },
+  { strokeDasharray: '2 2', opacity: 0.4 },
+];
+export function comparisonLineStyle(index) {
+  return COMPARISON_LINE_STYLES[Math.min(index, COMPARISON_LINE_STYLES.length - 1)];
+}

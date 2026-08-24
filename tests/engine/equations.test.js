@@ -376,9 +376,14 @@ describe('evaluateEquation', () => {
     });
 
     test('3 + INITIAL(x) with a resolver resolves in place instead of leaking the sentinel into arithmetic', () => {
+      // 3A (CR-07): the resolver now receives a lazy THUNK, not an
+      // eagerly-evaluated value — the integrator invokes it only on first
+      // capture, so a first-evaluation error propagates and a
+      // later-in-the-run error can't abort an already-captured INITIAL.
       const resolvers = {
-        resolveInitial: (val) => {
-          expect(val).toBe(42);
+        resolveInitial: (getFresh) => {
+          expect(typeof getFresh).toBe('function');
+          expect(getFresh()).toBe(42);
           return 100;
         },
       };
@@ -548,5 +553,40 @@ describe('BARE_IDENT_RE', () => {
     expect(BARE_IDENT_RE.test('Growth Rate')).toBe(false);
     expect(BARE_IDENT_RE.test('1x')).toBe(false);
     expect(BARE_IDENT_RE.test('')).toBe(false);
+  });
+});
+
+// 3A (CR-05): the number tokeniser used to collect digits+dots greedily and
+// parseFloat the result — '1.2.3' silently became 1.2 in a running model —
+// and rejected scientific notation outright ('1e-7' was a parse error, which
+// applyOverrides could emit via String(1e-7), failing Monte Carlo runs
+// whose sampled values were very small — CR-06).
+describe('tokeniser — scientific notation and malformed numbers (CR-05/06)', () => {
+  test('multi-dot numbers are a parse error, not a silent truncation', () => {
+    const r = parseEquation('1.2.3');
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/more than one decimal point/);
+  });
+
+  test('plain scientific notation parses and evaluates', () => {
+    expect(evaluateEquation(parseEquation('1e5').ast, {})).toBe(100000);
+    expect(evaluateEquation(parseEquation('2.5e2').ast, {})).toBe(250);
+  });
+
+  test('signed exponents parse (the String(1e-7) shape applyOverrides emits)', () => {
+    expect(evaluateEquation(parseEquation('1e-7').ast, {})).toBeCloseTo(1e-7, 15);
+    expect(evaluateEquation(parseEquation('3E+4').ast, {})).toBe(30000);
+  });
+
+  test('exponent notation composes inside expressions', () => {
+    expect(evaluateEquation(parseEquation('2e3 + 1').ast, {})).toBe(2001);
+  });
+
+  test("a bare 'e' after a number is NOT swallowed — '2e' stays a parse error", () => {
+    expect(parseEquation('2e').ok).toBe(false);
+  });
+
+  test('decimals without exponents still work exactly as before', () => {
+    expect(evaluateEquation(parseEquation('0.5 + .25').ast, {})).toBe(0.75);
   });
 });

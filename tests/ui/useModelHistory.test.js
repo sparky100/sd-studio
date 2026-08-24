@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, test, expect } from 'vitest';
+import { describe, test, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useModelHistory } from '../../src/ui/shared/useModelHistory.js';
 
@@ -66,5 +66,90 @@ describe('useModelHistory', () => {
     expect(result.current.canRedo).toBe(false);
     act(() => result.current.undo());
     expect(result.current.model).toEqual({ v: 1 });
+  });
+});
+
+// 3B (UX-18): consecutive keystrokes into one text field coalesce into a
+// single history entry — 50 keystrokes used to evict the structural change
+// the user actually needed back.
+describe('useModelHistory — text-edit coalescing (UX-18)', () => {
+  const base = () => ({
+    name: 'M',
+    stocks: [{ id: 's1', name: 'Pop', initialEquation: '100' }],
+    auxiliaries: [{ id: 'a1', name: 'rate', equation: '0.1' }],
+  });
+
+  function editAux(model, equation) {
+    return { ...model, auxiliaries: [{ ...model.auxiliaries[0], equation }] };
+  }
+
+  test('rapid same-field keystrokes collapse to one entry: undo returns to the pre-typing state', () => {
+    const m0 = base();
+    const { result } = renderHook(() => useModelHistory(m0));
+    act(() => result.current.pushChange(editAux(m0, '0.15')));
+    act(() => result.current.pushChange(editAux(m0, '0.155')));
+    act(() => result.current.pushChange(editAux(m0, '0.1555')));
+    expect(result.current.model.auxiliaries[0].equation).toBe('0.1555');
+    act(() => result.current.undo());
+    expect(result.current.model).toEqual(m0); // one undo, not three
+    expect(result.current.canUndo).toBe(false);
+  });
+
+  test('edits to DIFFERENT fields do not coalesce', () => {
+    const m0 = base();
+    const { result } = renderHook(() => useModelHistory(m0));
+    const m1 = editAux(m0, '0.2');
+    act(() => result.current.pushChange(m1));
+    const m2 = { ...m1, auxiliaries: [{ ...m1.auxiliaries[0], name: 'growth' }] };
+    act(() => result.current.pushChange(m2));
+    act(() => result.current.undo());
+    expect(result.current.model).toEqual(m1); // separate entries
+  });
+
+  test('structural changes (add an element) never coalesce', () => {
+    const m0 = base();
+    const { result } = renderHook(() => useModelHistory(m0));
+    const m1 = { ...m0, auxiliaries: [...m0.auxiliaries, { id: 'a2', name: 'x', equation: '1' }] };
+    act(() => result.current.pushChange(m1));
+    const m2 = { ...m1, auxiliaries: [...m1.auxiliaries, { id: 'a3', name: 'y', equation: '2' }] };
+    act(() => result.current.pushChange(m2));
+    act(() => result.current.undo());
+    expect(result.current.model).toEqual(m1);
+  });
+
+  test('a matching keystroke right after undo appends instead of eating the restored state', () => {
+    const m0 = base();
+    const { result } = renderHook(() => useModelHistory(m0));
+    act(() => result.current.pushChange(editAux(m0, '0.2')));
+    act(() => result.current.undo());
+    act(() => result.current.pushChange(editAux(m0, '0.3')));
+    act(() => result.current.undo());
+    expect(result.current.model).toEqual(m0); // m0 survived
+  });
+
+  test('a pause longer than the coalescing window starts a fresh entry', () => {
+    vi.useFakeTimers();
+    try {
+      const m0 = base();
+      const { result } = renderHook(() => useModelHistory(m0));
+      act(() => result.current.pushChange(editAux(m0, '0.2')));
+      vi.advanceTimersByTime(2000); // > COALESCE_WINDOW_MS
+      act(() => result.current.pushChange(editAux(m0, '0.25')));
+      act(() => result.current.undo());
+      expect(result.current.model.auxiliaries[0].equation).toBe('0.2'); // two entries
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a multi-field update on one element (e.g. a propagated rename touching name+equation) does not coalesce', () => {
+    const m0 = base();
+    const { result } = renderHook(() => useModelHistory(m0));
+    const m1 = editAux(m0, '0.2');
+    act(() => result.current.pushChange(m1));
+    const m2 = { ...m1, auxiliaries: [{ ...m1.auxiliaries[0], name: 'renamed', equation: '0.2 * renamed' }] };
+    act(() => result.current.pushChange(m2));
+    act(() => result.current.undo());
+    expect(result.current.model).toEqual(m1);
   });
 });

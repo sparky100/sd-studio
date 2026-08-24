@@ -10,6 +10,10 @@
 //   getDelayTimeConstants(ast) → number[]
 
 import { interpolateTable } from './tableInterpolation.js';
+// 3E: distributions.js is a leaf module (imports nothing) — static import
+// is cycle-safe. NORMAL/UNIFORM keep their historical inline copies below;
+// the 3E samplers import directly rather than adding two more copies.
+import { sampleTriangular, sampleExponential, samplePoisson, sampleLognormal } from './distributions.js';
 
 // ── Token types ───────────────────────────────────────────────────────────────
 const TT = {
@@ -59,6 +63,24 @@ function tokenise(src) {
     if ((c >= '0' && c <= '9') || c === '.') {
       let s = '';
       while (i < src.length && ((src[i] >= '0' && src[i] <= '9') || src[i] === '.')) s += src[i++];
+      // 3A (CR-05): '1.2.3' used to slip through here — parseFloat('1.2.3')
+      // returns 1.2, so the isNaN check passed and the typo silently became
+      // a different number in a running model.
+      if (s.split('.').length > 2) throw new Error(`'${s}' isn't a valid number — it has more than one decimal point.`);
+      // 3A (CR-05): scientific notation (1e5, 1.2e-7, 3E+4). The e/E is
+      // consumed only when digits actually follow (after an optional sign),
+      // so an identifier that happens to start right after a number (never
+      // valid syntax anyway — there's no implicit multiplication) can't be
+      // swallowed by accident.
+      if (i < src.length && (src[i] === 'e' || src[i] === 'E')) {
+        let j = i + 1;
+        if (j < src.length && (src[j] === '+' || src[j] === '-')) j++;
+        if (j < src.length && src[j] >= '0' && src[j] <= '9') {
+          while (j < src.length && src[j] >= '0' && src[j] <= '9') j++;
+          s += src.slice(i, j);
+          i = j;
+        }
+      }
       const v = parseFloat(s);
       if (isNaN(v)) throw new Error(`'${s}' isn't a valid number.`);
       tokens.push({ type: TT.NUM, value: v, start, end: i });
@@ -155,15 +177,31 @@ export const FUNCTION_CATALOG = [
     category: 'randomness', plainName: 'Uniform random draw',
     example: 'UNIFORM(0, 10)',
     whenToUse: 'Use when any value in a range is equally likely, with no typical/central value.' },
-  { name: 'DELAY1', signature: 'DELAY1(input, delayTime)', description: 'First-order exponential delay',
+  { name: 'TRIANGULAR', signature: 'TRIANGULAR(min, mode, max)', description: 'Random draw from a triangular distribution',
+    category: 'randomness', plainName: 'Triangular (min/likely/max) random draw',
+    example: 'TRIANGULAR(5, 8, 15)',
+    whenToUse: 'Use for judgmental ranges — "at least 5, most likely 8, at most 15". Without stochastic terms enabled, returns the most-likely value.' },
+  { name: 'EXPONENTIAL', signature: 'EXPONENTIAL(mean)', description: 'Random draw from an exponential distribution with the given mean',
+    category: 'randomness', plainName: 'Exponential random draw',
+    example: 'EXPONENTIAL(4)',
+    whenToUse: 'Use for waiting times between independent random events (failures, arrivals). Without stochastic terms enabled, returns the mean.' },
+  { name: 'POISSON', signature: 'POISSON(mean)', description: 'Random integer draw from a Poisson distribution with the given mean',
+    category: 'randomness', plainName: 'Poisson (event-count) random draw',
+    example: 'POISSON(3)',
+    whenToUse: 'Use for counts of independent events per period (orders, defects, arrivals). Without stochastic terms enabled, returns the mean.' },
+  { name: 'LOGNORMAL', signature: 'LOGNORMAL(mu, sigma)', description: 'Random draw from a lognormal distribution (mu/sigma are log-space parameters; median is e^mu)',
+    category: 'randomness', plainName: 'Lognormal random draw',
+    example: 'LOGNORMAL(0, 0.5)',
+    whenToUse: 'Use for positive, right-skewed quantities (task durations, incomes, sizes). Without stochastic terms enabled, returns the median e^mu.' },
+  { name: 'DELAY1', signature: 'DELAY1(input, delayTime, [initial])', description: 'First-order exponential delay',
     category: 'delays', plainName: 'Simple exponential delay',
     example: 'DELAY1(Orders, 4)',
     vsRelated: 'vs DELAY3: DELAY1 responds faster to changes but has a less realistic "S-shaped" ramp-up. vs SMOOTH: identical math — use DELAY1 to describe a lag in material/information flow, SMOOTH to describe averaging out noise (same formula, different intent). Starts at the input\'s own value at t=0 (equilibrium), not 0 — drive it with a STEP/RAMP input if you want to see a startup transient.' },
-  { name: 'DELAY3', signature: 'DELAY3(input, delayTime)', description: 'Third-order exponential delay',
+  { name: 'DELAY3', signature: 'DELAY3(input, delayTime, [initial])', description: 'Third-order exponential delay',
     category: 'delays', plainName: 'Smoothed (3-stage) exponential delay',
     example: 'DELAY3(Orders, 4)',
     vsRelated: 'vs DELAY1: more realistic S-shaped response for something that takes multiple stages (e.g. hiring → training → productive) — same total delay time, smoother ramp-up. Starts at the input\'s own value at t=0 (equilibrium), not 0.' },
-  { name: 'SMOOTH', signature: 'SMOOTH(input, smoothTime)', description: 'Exponential smoothing (first-order)',
+  { name: 'SMOOTH', signature: 'SMOOTH(input, smoothTime, [initial])', description: 'Exponential smoothing (first-order)',
     category: 'delays', plainName: 'Exponential smoothing',
     example: 'SMOOTH(Perceived_Demand, 3)',
     vsRelated: 'Mathematically identical to DELAY1 — use SMOOTH when modeling perception/averaging (e.g. "perceived demand"), DELAY1 when modeling a physical/informational lag. Starts at the input\'s own value at t=0 (equilibrium), not 0.' },
@@ -228,16 +266,76 @@ export const FUNCTION_CATALOG = [
     category: 'delays', plainName: 'Capture starting value',
     example: 'INITIAL(Population)',
     whenToUse: 'Use to "freeze" a baseline at the start of the run even though the thing you\'re measuring keeps changing — e.g. comparing current headcount against the headcount you started with.' },
-  { name: 'SMOOTH3', signature: 'SMOOTH3(input, smoothTime)', description: 'Exponential smoothing (third-order)',
+  { name: 'SMOOTH3', signature: 'SMOOTH3(input, smoothTime, [initial])', description: 'Exponential smoothing (third-order)',
     category: 'delays', plainName: 'Smoothed (3-stage) exponential smoothing',
     example: 'SMOOTH3(Perceived_Demand, 3)',
     vsRelated: 'Mathematically identical to DELAY3 — use SMOOTH3 when modeling perception/averaging that ramps up smoothly, DELAY3 when modeling a physical/informational lag with the same S-shaped response. vs SMOOTH: SMOOTH3 has a more realistic gradual ramp-up; same total smoothing time either way.' },
+  { name: 'DELAY_N', signature: 'DELAY_N(input, delayTime, order)', description: 'Exponential delay of arbitrary order — DELAY3 generalised to N cascaded stages',
+    category: 'delays', plainName: 'Nth-order exponential delay',
+    example: 'DELAY_N(Orders, 6, 8)',
+    whenToUse: 'Use when the delay response should be sharper (higher order — closer to a fixed pipeline) or softer (lower order) than DELAY3. Order must be a constant. Optional 4th argument sets the initial output.',
+    vsRelated: 'DELAY_N(x, T, 1) = DELAY1; DELAY_N(x, T, 3) = DELAY3; very high orders approach DELAY_FIXED.' },
+  { name: 'SMOOTH_N', signature: 'SMOOTH_N(input, smoothTime, order)', description: 'Exponential smoothing of arbitrary order',
+    category: 'delays', plainName: 'Nth-order exponential smoothing',
+    example: 'SMOOTH_N(Perceived_Demand, 4, 5)',
+    vsRelated: 'Same mathematics as DELAY_N under a perception/averaging name — the SMOOTH/DELAY1 relationship at any order.' },
+  { name: 'TREND', signature: 'TREND(input, avgTime, initialTrend)', description: 'Fractional growth rate of input, estimated against an exponential average',
+    category: 'delays', plainName: 'Perceived growth rate',
+    example: 'TREND(Sales, 12, 0)',
+    whenToUse: 'Use for expectation formation — how fast decision-makers perceive a quantity to be growing (per time unit), smoothed over avgTime. A steadily-growing input reports its growth rate; a flat input reports 0.' },
+  { name: 'FORECAST', signature: 'FORECAST(input, avgTime, horizon)', description: 'Input extrapolated `horizon` time units ahead along its perceived trend',
+    category: 'delays', plainName: 'Trend extrapolation forecast',
+    example: 'FORECAST(Demand, 12, 6)',
+    vsRelated: 'FORECAST(x, T, h) = x * (1 + TREND(x, T, 0) * h) sharing one internal average — the standard Vensim pairing.' },
+  { name: 'NPV', signature: 'NPV(stream, rate)', description: 'Running net present value of a stream, discounted at the given rate per time unit',
+    category: 'delays', plainName: 'Net present value accumulator',
+    example: 'NPV(Net_Cash_Flow, 0.08)',
+    whenToUse: 'Use to accumulate a discounted stream from the start of the run — the value at any time is the NPV of the stream up to that time.' },
+  { name: 'SAMPLE_IF_TRUE', signature: 'SAMPLE_IF_TRUE(condition, input, initial)', description: 'Holds its value, resampling to the current input whenever the condition is nonzero',
+    category: 'delays', plainName: 'Conditional sample-and-hold',
+    example: 'SAMPLE_IF_TRUE(Order_Placed > 0, Price, 100)',
+    whenToUse: 'Use to freeze a value at the moment something happens (the price when an order was placed) and hold it until the condition next fires.' },
+  { name: 'SUM', signature: 'SUM(variable)', description: "Total of a subscripted variable's elements",
+    category: 'arrays', plainName: 'Total across elements',
+    example: 'SUM(population)',
+    whenToUse: 'Use to total a subscripted (array) variable over every element — total population across all regions. The argument is the bare variable name.' },
+  { name: 'MEAN', signature: 'MEAN(variable)', description: "Average of a subscripted variable's elements",
+    category: 'arrays', plainName: 'Average across elements',
+    example: 'MEAN(regional_price)' },
+  { name: 'VMAX', signature: 'VMAX(variable)', description: "Largest of a subscripted variable's elements",
+    category: 'arrays', plainName: 'Largest element',
+    example: 'VMAX(inventory_by_site)',
+    vsRelated: 'vs MAX: MAX compares two scalar values; VMAX scans every element of one subscripted variable.' },
+  { name: 'VMIN', signature: 'VMIN(variable)', description: "Smallest of a subscripted variable's elements",
+    category: 'arrays', plainName: 'Smallest element',
+    example: 'VMIN(inventory_by_site)',
+    vsRelated: 'vs MIN: MIN compares two scalar values; VMIN scans every element of one subscripted variable.' },
   { name: 'PULSE_TRAIN', signature: 'PULSE_TRAIN(height, start, width, interval)', description: 'Repeating pulse of the given height and width, every interval',
     category: 'test-inputs', plainName: 'Repeating pulse input',
     example: 'PULSE_TRAIN(50, 5, 1, 10)',
     vsRelated: 'vs PULSE: PULSE fires exactly once; PULSE_TRAIN repeats every interval time units — use it for a recurring shock (e.g. a periodic promotion) instead of chaining several PULSE calls together.' },
 ];
-const DELAY_FNS = new Set(['DELAY1', 'DELAY3', 'SMOOTH', 'DELAY_FIXED', 'SMOOTH3']);
+const DELAY_FNS = new Set(['DELAY1', 'DELAY3', 'SMOOTH', 'DELAY_FIXED', 'SMOOTH3', 'DELAY_N', 'SMOOTH_N']);
+// 3E (FN-02): stateful non-delay builtins — per-call-site state in the
+// integrator (createStatefulState in delays.js), advanced alongside delays.
+const STATEFUL_FNS = new Set(['TREND', 'FORECAST', 'NPV', 'SAMPLE_IF_TRUE']);
+// 3A (CR-10): stochastic builtins get a parse-time callIndex (see the Call
+// branch in createParser) so the integrator can key its per-outer-step draw
+// cache by call site — the RK4 fix for noise re-drawn inside sub-stages.
+const STOCHASTIC_FNS = new Set(['NORMAL', 'UNIFORM', 'TRIANGULAR', 'EXPONENTIAL', 'POISSON', 'LOGNORMAL']);
+// 3E (FN-02): Vensim's explicit initial-value delay spellings, accepted as
+// parse-time aliases of the 3-argument forms (DELAY1(input, T, initial)
+// etc. — the initialOverride plumbing has existed since the CR-04 fix).
+// Import compatibility only — the equation editor's picker shows the
+// canonical names.
+export const FN_ALIASES = { DELAY1I: 'DELAY1', DELAY3I: 'DELAY3', SMOOTHI: 'SMOOTH', SMOOTH3I: 'SMOOTH3' };
+// 3I (FN-08/ADR-033): aggregations over a subscripted variable's elements.
+// The argument is a BARE variable name (SUM(population)) — the one context
+// where a bare reference to a subscripted variable is legal from any
+// owner; always a FULL reduction over every element. Exported for the
+// validator's checkEquationSubscripts, which exempts exactly this context
+// from the strict no-bare-reference rule.
+export const AGGREGATION_FNS = new Set(['SUM', 'MEAN', 'VMAX', 'VMIN']);
 const BUILTIN_FNS = new Set(FUNCTION_CATALOG.map(f => f.name));
 
 // UI-facing display names for FUNCTION_CATALOG's `category` field — keeps
@@ -249,6 +347,7 @@ export const FUNCTION_CATEGORY_LABELS = {
   randomness: 'Randomness',
   lookup: 'Lookup',
   math: 'Math',
+  arrays: 'Arrays (Subscripts)', // 3I (FN-08)
 };
 
 // UI-facing only (unlike FUNCTION_CATALOG, this does NOT drive the parser —
@@ -393,8 +492,11 @@ function createParser(tokens, variableNames) {
       const name = t.value;
 
       if (peek().type === TT.LPAREN) {
-        // Function call
-        if (!BUILTIN_FNS.has(name)) throw new Error(`'${name}' isn't a known function. Check the spelling, or use "Insert Function" to pick one.`);
+        // Function call. 3E: I-suffixed Vensim delay spellings (DELAY1I
+        // etc.) normalise to their canonical 3-argument forms right here,
+        // so the rest of the pipeline only ever sees canonical names.
+        const canonical = FN_ALIASES[name] || name;
+        if (!BUILTIN_FNS.has(canonical)) throw new Error(`'${name}' isn't a known function. Check the spelling, or use "Insert Function" to pick one.`);
         next(); // consume '('
         const args = [];
         if (peek().type !== TT.RPAREN) {
@@ -402,11 +504,15 @@ function createParser(tokens, variableNames) {
           while (peek().type === TT.COMMA) { next(); args.push(parseOr()); }
         }
         expect(TT.RPAREN);
-        const call = { type: 'Call', name, args };
+        const call = { type: 'Call', name: canonical, args };
         // Only stateful calls need a stable identity — everything else
         // (MAX, SQRT, IF_THEN_ELSE itself, ...) is a pure function of its
-        // args with no persistent state to key.
-        if (DELAY_FNS.has(name) || name === 'INITIAL') call.callIndex = callCounter++;
+        // args with no persistent state to key. Stochastic calls (3A/CR-10)
+        // count as stateful now too: their per-outer-step draw cache in the
+        // integrator is keyed by this same parse-time identity, so RK4's
+        // k2-k4 sub-stages reuse k1's draw for the SAME call site instead
+        // of drawing fresh noise per sub-stage.
+        if (DELAY_FNS.has(canonical) || canonical === 'INITIAL' || STOCHASTIC_FNS.has(canonical) || STATEFUL_FNS.has(canonical)) call.callIndex = callCounter++;
         return call;
       }
 
@@ -518,8 +624,11 @@ function sampleUniformInline(min, max, rng) {
 }
 
 // ── Public: evaluateEquation ──────────────────────────────────────────────────
-// `resolvers`, when supplied, is { resolveDelay(fnName, args) -> number,
-// resolveInitial(value) -> number } — the integrator's hook for turning a
+// `resolvers`, when supplied, is { resolveDelay(fnName, args, callIndex) ->
+// number, resolveInitial(getFresh: () => number, callIndex) -> number
+// (3A/CR-07: a lazy thunk, only invoked on first capture), and optionally
+// sampleDraw(fnName, args, callIndex) -> number (3A/CR-10: per-outer-step
+// draw cache for NORMAL/UNIFORM) } — the integrator's hook for turning a
 // DELAY1/DELAY3/SMOOTH/SMOOTH3/DELAY_FIXED or INITIAL call into its actual
 // numeric value *in place*, so it composes correctly no matter where in the
 // expression it appears (nested in arithmetic, passed to MAX/IF_THEN_ELSE,
@@ -583,7 +692,13 @@ function evalNode(node, scope, rng, resolvers) {
     case 'Call': {
       const { name, args } = node;
       if (DELAY_FNS.has(name)) {
-        const evArgs = args.map(a => { try { return evalNode(a, scope, rng, resolvers); } catch (_) { return 0; } });
+        // 3A (CR-07): argument errors propagate — the old
+        // try/catch-coerce-to-0 here meant DELAY1(Orders / Capacity, 4)
+        // with Capacity = 0 silently fed 0 into the delay instead of
+        // surfacing the same division error the expression would raise
+        // anywhere else in an equation. Silent numerical corruption is
+        // strictly worse than a run-stopping error with a good message.
+        const evArgs = args.map(a => evalNode(a, scope, rng, resolvers));
         // node.callIndex (assigned once at parse time — see createParser)
         // identifies this exact call site regardless of which branch of an
         // enclosing IF_THEN_ELSE happened to reach it this evaluation.
@@ -593,17 +708,51 @@ function evalNode(node, scope, rng, resolvers) {
         // whole equation).
         return { __delayRef: true, fnName: name, args: evArgs };
       }
+      if (AGGREGATION_FNS.has(name)) {
+        // 3I (FN-08): full reduction over every element of a subscripted
+        // variable — the value map is read straight from scope.__arrays
+        // (subscripted constants, stocks, and every already-evaluated
+        // aux/flow array live there; topological ordering guarantees a
+        // referenced array is present before its consumer evaluates).
+        const arg = args[0];
+        if (!arg || arg.type !== 'Var') throw new Error(`${name}: the argument must be a subscripted variable's name, e.g. ${name}(population).`);
+        const arr = scope.__arrays?.[arg.name];
+        if (arr === undefined) throw new Error(`${name}: '${arg.name}' isn't a subscripted variable — ${name} aggregates a variable's elements.`);
+        const vals = Object.values(arr).map(Number);
+        if (vals.length === 0) return 0;
+        switch (name) {
+          case 'SUM': return vals.reduce((x, y) => x + y, 0);
+          case 'MEAN': return vals.reduce((x, y) => x + y, 0) / vals.length;
+          case 'VMAX': return vals.reduce((x, y) => Math.max(x, y), -Infinity);
+          case 'VMIN': return vals.reduce((x, y) => Math.min(x, y), Infinity);
+        }
+      }
+      if (STATEFUL_FNS.has(name)) {
+        // 3E (FN-02): TREND/FORECAST/NPV/SAMPLE_IF_TRUE — per-call-site
+        // state in the integrator (resolvers.resolveStateful), advanced
+        // alongside delays. Same eager argument evaluation and parse-time
+        // callIndex identity as the delay branch above.
+        const evArgs = args.map(a => evalNode(a, scope, rng, resolvers));
+        if (resolvers?.resolveStateful) return resolvers.resolveStateful(name, evArgs, node.callIndex);
+        // No resolver — sentinel, same backward-compat contract as delays.
+        return { __statefulRef: true, fnName: name, args: evArgs };
+      }
       if (name === 'INITIAL') {
-        // The argument is evaluated eagerly every call (wrapped in
-        // try/catch, defaulting to 0 on failure) even after it's already
-        // captured — wasteful but harmless, since only the first
-        // successful evaluation's result is ever used; mirrors how the
-        // delay branch above already tolerates a throwing argument rather
-        // than special-casing it.
-        const val = (() => { try { return evalNode(args[0], scope, rng, resolvers); } catch (_) { return 0; } })();
-        if (resolvers?.resolveInitial) return resolvers.resolveInitial(val, node.callIndex);
-        // No resolver supplied — return sentinel (backward-compat path).
-        return { __initialRef: true, value: val };
+        // 3A (CR-07): the argument is now passed as a lazy thunk, not an
+        // eagerly-evaluated value. Two behaviours fall out, both wanted:
+        // an argument that throws on the FIRST evaluation (the capture)
+        // propagates its real error instead of being coerced to 0, while
+        // an argument that only starts throwing LATER in the run (e.g.
+        // 1/(10-TIME) once TIME reaches 10) can no longer abort a run
+        // whose INITIAL value was captured long ago — after capture the
+        // argument is simply never evaluated again (the old code
+        // re-evaluated it every call and threw the result away).
+        if (resolvers?.resolveInitial) {
+          return resolvers.resolveInitial(() => evalNode(args[0], scope, rng, resolvers), node.callIndex);
+        }
+        // No resolver supplied — return sentinel (backward-compat path,
+        // eager since there is no capture registry to defer to).
+        return { __initialRef: true, value: evalNode(args[0], scope, rng, resolvers) };
       }
       if (name === 'LOOKUP') {
         // LOOKUP(tableName, x) — first arg is a Var node naming a table
@@ -645,8 +794,23 @@ function evalNode(node, scope, rng, resolvers) {
         case 'STEP': return TIME >= a[1] ? a[0] : 0;
         case 'RAMP': return TIME >= a[1] ? a[0] * (TIME - a[1]) : 0;
         case 'PULSE': return (TIME >= a[1] && TIME < a[1] + a[2]) ? a[0] : 0;
-        case 'NORMAL': return rng ? sampleNormalInline(a[0], a[1], rng) : a[0];
-        case 'UNIFORM': return rng ? sampleUniformInline(a[0], a[1], rng) : (a[0] + a[1]) / 2;
+        // 3A (CR-10): when the integrator supplies a sampleDraw resolver,
+        // the draw is cached per (call site, outer step) there — RK4's
+        // k2-k4 sub-stages reuse k1's noise instead of re-drawing, which
+        // is what makes RK4 over stochastic terms a valid scheme (noise
+        // held constant across one step's sub-stages, per CLAUDE.md §5's
+        // "sample stochastic terms" as a distinct per-step stage). Without
+        // a resolver (stock initials, direct evaluateEquation callers) the
+        // draw happens inline, once, as before.
+        case 'NORMAL': return rng ? (resolvers?.sampleDraw ? resolvers.sampleDraw('NORMAL', a, node.callIndex) : sampleNormalInline(a[0], a[1], rng)) : a[0];
+        case 'UNIFORM': return rng ? (resolvers?.sampleDraw ? resolvers.sampleDraw('UNIFORM', a, node.callIndex) : sampleUniformInline(a[0], a[1], rng)) : (a[0] + a[1]) / 2;
+        // 3E (FN-13): the same sampleDraw routing (per-outer-step draw
+        // cache, CR-10) as NORMAL/UNIFORM. Without stochastic terms
+        // enabled (rng null) each returns its deterministic central value.
+        case 'TRIANGULAR': return rng ? (resolvers?.sampleDraw ? resolvers.sampleDraw('TRIANGULAR', a, node.callIndex) : sampleTriangular(a[0], a[1], a[2], rng)) : a[1];
+        case 'EXPONENTIAL': return rng ? (resolvers?.sampleDraw ? resolvers.sampleDraw('EXPONENTIAL', a, node.callIndex) : sampleExponential(a[0], rng)) : a[0];
+        case 'POISSON': return rng ? (resolvers?.sampleDraw ? resolvers.sampleDraw('POISSON', a, node.callIndex) : samplePoisson(a[0], rng)) : a[0];
+        case 'LOGNORMAL': return rng ? (resolvers?.sampleDraw ? resolvers.sampleDraw('LOGNORMAL', a, node.callIndex) : sampleLognormal(a[0], a[1], rng)) : Math.exp(a[0]);
         case 'SQRT': return Math.sqrt(a[0]);
         case 'EXP': return Math.exp(a[0]);
         case 'LN': return Math.log(a[0]);
@@ -744,7 +908,27 @@ export function getDelayTimeConstants(ast) {
 export function usesDelayOrInitial(ast) {
   function walk(node) {
     if (!node) return false;
-    if (node.type === 'Call' && (DELAY_FNS.has(node.name) || node.name === 'INITIAL')) return true;
+    // 3E: STATEFUL_FNS (TREND/FORECAST/NPV/SAMPLE_IF_TRUE) ride the same
+    // resolver machinery as delays, so they gate resolver creation too.
+    if (node.type === 'Call' && (DELAY_FNS.has(node.name) || STATEFUL_FNS.has(node.name) || node.name === 'INITIAL')) return true;
+    if (node.left && walk(node.left)) return true;
+    if (node.right && walk(node.right)) return true;
+    if (node.operand && walk(node.operand)) return true;
+    if (node.args && node.args.some(walk)) return true;
+    return false;
+  }
+  return walk(ast);
+}
+
+// 3A (CR-10): same shape as usesDelayOrInitial above, for the same
+// hot-path reason — the integrator builds a resolvers object (allocation +
+// closures per equation per sub-stage) only for equations that actually
+// need one, and a stochastic call now needs one too (its per-outer-step
+// draw cache lives behind resolvers.sampleDraw).
+export function usesStochastic(ast) {
+  function walk(node) {
+    if (!node) return false;
+    if (node.type === 'Call' && STOCHASTIC_FNS.has(node.name)) return true;
     if (node.left && walk(node.left)) return true;
     if (node.right && walk(node.right)) return true;
     if (node.operand && walk(node.operand)) return true;

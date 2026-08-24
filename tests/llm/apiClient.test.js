@@ -8,7 +8,7 @@ vi.mock('../../src/db/supabase.js', () => ({
   },
 }));
 
-import { callLLM, getLlmProxyStatus } from '../../src/llm/apiClient.js';
+import { callLLM, getLlmProxyStatus, streamNarrative } from '../../src/llm/apiClient.js';
 
 function jsonResponse(body, ok = true, status = 200) {
   return { ok, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) };
@@ -78,5 +78,69 @@ describe('getLlmProxyStatus', () => {
     expect(url).toContain('/functions/v1/llm-proxy');
     expect(opts.method).toBe('GET');
     expect(status.hasApiKey).toBe(true);
+  });
+});
+
+// 3B (CR-19): SSE events split across network chunks used to be silently
+// dropped — consumeSseChunk was called per chunk with no carry-over
+// buffer, so a `data:` line or JSON payload cut mid-chunk failed
+// JSON.parse and its token vanished from the streamed answer.
+describe('streamNarrative — SSE chunk-boundary handling (CR-19)', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  function streamingResponse(chunks) {
+    const encoder = new TextEncoder();
+    let i = 0;
+    return {
+      ok: true, status: 200,
+      body: {
+        getReader: () => ({
+          read: async () => (i < chunks.length ? { done: false, value: encoder.encode(chunks[i++]) } : { done: true }),
+        }),
+      },
+    };
+  }
+
+  async function collectTokens(chunks) {
+    global.fetch = vi.fn().mockResolvedValue(streamingResponse(chunks));
+    const tokens = [];
+    let completed = false;
+    await streamNarrative({ messages: [{ role: 'user', content: 'q' }] }, {
+      onToken: t2 => tokens.push(t2),
+      onComplete: () => { completed = true; },
+      onError: e => { throw e; },
+    });
+    expect(completed).toBe(true);
+    return tokens.join('');
+  }
+
+  test('a JSON payload split mid-string across two chunks is not dropped', async () => {
+    const text = await collectTokens([
+      'data: {"delta":{"text":"Hello wo',
+      'rld"}}\n\ndata: [DONE]\n\n',
+    ]);
+    expect(text).toBe('Hello world');
+  });
+
+  test('an event split exactly at its \\n\\n separator still parses', async () => {
+    const text = await collectTokens([
+      'data: {"delta":{"text":"one "}}\n',
+      '\ndata: {"delta":{"text":"two"}}\n\n',
+    ]);
+    expect(text).toBe('one two');
+  });
+
+  test('a complete single-chunk stream behaves exactly as before', async () => {
+    const text = await collectTokens([
+      'data: {"delta":{"text":"alpha "}}\n\ndata: {"delta":{"text":"beta"}}\n\ndata: [DONE]\n\n',
+    ]);
+    expect(text).toBe('alpha beta');
+  });
+
+  test('a trailing event with no final blank line is flushed at stream end', async () => {
+    const text = await collectTokens([
+      'data: {"delta":{"text":"tail"}}',
+    ]);
+    expect(text).toBe('tail');
   });
 });

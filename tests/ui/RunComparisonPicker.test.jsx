@@ -1,0 +1,79 @@
+import { describe, test, expect, vi, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import RunComparisonPicker, { MAX_COMPARISON_RUNS } from '../../src/ui/execute/RunComparisonPicker.jsx';
+
+vi.mock('../../src/db/models.js', () => ({ getRuns: vi.fn() }));
+import { getRuns } from '../../src/db/models.js';
+
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+const runs = [
+  { id: 'r1', run_label: 'First run' },
+  { id: 'r2', run_label: 'Second run' },
+  { id: 'r3', run_label: 'Third run' },
+];
+
+describe('RunComparisonPicker — pre-loaded run list (runs prop)', () => {
+  test('shows "Compare saved runs" with none selected, never fetching (runs prop provided)', () => {
+    render(<RunComparisonPicker modelId="m1" runs={runs} selectedIds={new Set()} onToggle={vi.fn()} />);
+    expect(screen.getByText('Compare saved runs ▾')).toBeTruthy();
+    fireEvent.click(screen.getByText('Compare saved runs ▾'));
+    expect(getRuns).not.toHaveBeenCalled();
+    expect(screen.getByText('First run')).toBeTruthy();
+  });
+
+  test('the button label reflects the current selection count', () => {
+    render(<RunComparisonPicker modelId="m1" runs={runs} selectedIds={new Set(['r1', 'r2'])} onToggle={vi.fn()} />);
+    expect(screen.getByText('Comparing 2 runs ▾')).toBeTruthy();
+  });
+
+  test('checking a row calls onToggle with that run id', () => {
+    const onToggle = vi.fn();
+    render(<RunComparisonPicker modelId="m1" runs={runs} selectedIds={new Set()} onToggle={onToggle} />);
+    fireEvent.click(screen.getByText('Compare saved runs ▾'));
+    fireEvent.click(screen.getByLabelText('First run'));
+    expect(onToggle).toHaveBeenCalledWith('r1');
+  });
+
+  test('excludeRunId hides that run from the list (e.g. the run currently being viewed)', () => {
+    render(<RunComparisonPicker modelId="m1" runs={runs} selectedIds={new Set()} onToggle={vi.fn()} excludeRunId="r2" />);
+    fireEvent.click(screen.getByText('Compare saved runs ▾'));
+    expect(screen.getByText('First run')).toBeTruthy();
+    expect(screen.queryByText('Second run')).toBeNull();
+  });
+
+  test(`unchecked rows disable once ${MAX_COMPARISON_RUNS} are already selected, without disabling the checked ones`, () => {
+    const manyRuns = Array.from({ length: MAX_COMPARISON_RUNS + 1 }, (_, i) => ({ id: `r${i}`, run_label: `Run ${i}` }));
+    const selected = new Set(manyRuns.slice(0, MAX_COMPARISON_RUNS).map(r => r.id));
+    render(<RunComparisonPicker modelId="m1" runs={manyRuns} selectedIds={selected} onToggle={vi.fn()} />);
+    fireEvent.click(screen.getByText(`Comparing ${MAX_COMPARISON_RUNS} runs ▾`));
+    const lastRun = manyRuns[manyRuns.length - 1];
+    expect(screen.getByLabelText(lastRun.run_label).disabled).toBe(true);
+    expect(screen.getByLabelText(manyRuns[0].run_label).disabled).toBe(false); // already checked — stays clickable (to uncheck)
+    expect(screen.getByText(`Up to ${MAX_COMPARISON_RUNS} at a time.`)).toBeTruthy();
+  });
+
+  test('an empty run list (after excluding) shows a plain empty message, not a crash', () => {
+    render(<RunComparisonPicker modelId="m1" runs={[]} selectedIds={new Set()} onToggle={vi.fn()} />);
+    fireEvent.click(screen.getByText('Compare saved runs ▾'));
+    expect(screen.getByText('No other saved runs yet.')).toBeTruthy();
+  });
+});
+
+describe('RunComparisonPicker — lazy self-fetch (no runs prop)', () => {
+  test('fetches via getRuns only once opened, not on mount', async () => {
+    getRuns.mockResolvedValue({ data: runs });
+    render(<RunComparisonPicker modelId="m1" selectedIds={new Set()} onToggle={vi.fn()} />);
+    expect(getRuns).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Compare saved runs ▾'));
+    await waitFor(() => expect(screen.getByText('First run')).toBeTruthy());
+    expect(getRuns).toHaveBeenCalledWith('m1');
+  });
+
+  test('shows a loading state before the fetch resolves', async () => {
+    getRuns.mockReturnValue(new Promise(() => {})); // never resolves
+    render(<RunComparisonPicker modelId="m1" selectedIds={new Set()} onToggle={vi.fn()} />);
+    fireEvent.click(screen.getByText('Compare saved runs ▾'));
+    expect(screen.getByText('Loading…')).toBeTruthy();
+  });
+});

@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { parseUnitString, unitsEqual, formatUnit, inferUnits, UNKNOWN } from '../../src/engine/units.js';
+import { parseUnitString, unitsEqual, formatUnit, inferUnits, UNKNOWN, canonicalTimeSymbol } from '../../src/engine/units.js';
 import { parseEquation } from '../../src/engine/equations.js';
 
 describe('parseUnitString', () => {
@@ -184,5 +184,38 @@ describe('inferUnits', () => {
   test('RAMP is not unit-checked — returns UNKNOWN rather than guessing', () => {
     const { unit } = inferUnits(ast('RAMP(a, b)', ['a', 'b']), { a: { people: 1 }, b: {} });
     expect(unit).toBe(UNKNOWN);
+  });
+});
+
+// 3H (FN-10): synonym canonicalisation + the flow-vs-stock/time invariant.
+describe('unit synonyms & canonicalisation (3H)', () => {
+  test('case and plural spellings compare equal', () => {
+    expect(unitsEqual(parseUnitString('People/Weeks'), parseUnitString('people/week'))).toBe(true);
+    expect(unitsEqual(parseUnitString('person'), parseUnitString('people'))).toBe(true);
+    expect(unitsEqual(parseUnitString('Years'), parseUnitString('year'))).toBe(true);
+  });
+
+  test('dimensionless conventions all mean "no unit"', () => {
+    expect(parseUnitString('dmnl')).toEqual({});
+    expect(parseUnitString('dimensionless')).toEqual({});
+    expect(parseUnitString('unitless')).toEqual({});
+    expect(parseUnitString('1')).toEqual({});
+    expect(unitsEqual(parseUnitString('dmnl'), parseUnitString('1'))).toBe(true);
+  });
+
+  test('synonyms canonicalise inside compound units', () => {
+    expect(unitsEqual(parseUnitString('Persons/Months'), parseUnitString('people/month'))).toBe(true);
+  });
+
+  test('genuinely different units still differ', () => {
+    expect(unitsEqual(parseUnitString('people/week'), parseUnitString('people/month'))).toBe(false);
+  });
+
+  test('canonicalTimeSymbol maps the run-settings spellings and rejects unitless', () => {
+    expect(canonicalTimeSymbol('weeks')).toBe('week');
+    expect(canonicalTimeSymbol('months')).toBe('month');
+    expect(canonicalTimeSymbol('unitless')).toBeNull();
+    expect(canonicalTimeSymbol('')).toBeNull();
+    expect(canonicalTimeSymbol(undefined)).toBeNull();
   });
 });

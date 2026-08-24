@@ -20,8 +20,13 @@
 // default equation with every except-clause equation, since either can
 // introduce a real dependency edge.
 
-import { evaluateEquation, getComputeDependencies, parseEquation, getDelayTimeConstants, usesDelayOrInitial } from './equations.js';
-import { createDelay } from './delays.js';
+import { evaluateEquation, getComputeDependencies, parseEquation, getDelayTimeConstants, usesDelayOrInitial, usesStochastic } from './equations.js';
+// distributions.js is a leaf module (imports nothing), so a static import
+// here is cycle-safe — the inlined createPrng copy at the bottom of this
+// file predates that observation and stays for now (CR-24, Phase 5).
+import { sampleNormal, sampleUniform, sampleTriangular, sampleExponential, samplePoisson, sampleLognormal } from './distributions.js';
+import { createDelay, createStatefulState } from './delays.js';
+import { initialEvaluableAuxNames } from './initialEvaluation.js';
 import { interpolateTable } from './tableInterpolation.js';
 import { wholeDayCountForTime } from './calendarTime.js';
 import { getSubscripts, hasSubscripts, subscriptsEqualOrdered, elementsOfSubscripts } from './subscriptUtils.js';
@@ -136,6 +141,19 @@ export function runModel(model, config) {
     outputVariables = [],
     startDate = null,
     timeUnit = 'unitless',
+    // 3D (FN-23): INITIAL TIME — the run's TIME axis starts here, not at a
+    // hardcoded 0. Calendar-year models (2020–2050) no longer need mental
+    // rebasing, and STEP/PULSE timings in imported models keep their
+    // absolute meaning. startDate anchors at t = startTime (DATE measures
+    // elapsed time from the start of the run).
+    startTime = 0,
+    // 3D (FN-01): SAVEPER — snapshot recording cadence, decoupled from the
+    // integration step. null/undefined → record every DT step (exactly the
+    // pre-3D behaviour). Snapped to a whole multiple of DT (validator
+    // enforces; runModel rounds defensively) and implemented as an integer
+    // step-index modulo, never a float remainder on t — accumulated float
+    // drift would skip or duplicate frames.
+    savePer = null,
   } = config;
 
   // Guard against a bad DT/stopTime reaching the step loop below — the
@@ -152,9 +170,21 @@ export function runModel(model, config) {
   if (!Number.isFinite(stopTime)) {
     throw new Error(`Stop time must be a finite number (got ${stopTime}).`);
   }
-  if (!Number.isFinite(stopTime / dt)) {
-    throw new Error(`Stop time (${stopTime}) and DT (${dt}) combine to a non-finite step count.`);
+  if (!Number.isFinite(startTime)) {
+    throw new Error(`Start time must be a finite number (got ${startTime}).`);
   }
+  if (startTime >= stopTime) {
+    throw new Error(`Start time (${startTime}) must be less than stop time (${stopTime}).`);
+  }
+  if (!Number.isFinite((stopTime - startTime) / dt)) {
+    throw new Error(`Stop time (${stopTime}), start time (${startTime}) and DT (${dt}) combine to a non-finite step count.`);
+  }
+  if (savePer != null && (!Number.isFinite(savePer) || savePer <= 0)) {
+    throw new Error(`Save interval (SAVEPER) must be a positive, finite number (got ${savePer}).`);
+  }
+  // Whole-multiple-of-DT snapping (validator rejects non-multiples with a
+  // proper message; this is the defensive path for programmatic configs).
+  const saveEvery = savePer == null ? 1 : Math.max(1, Math.round(savePer / dt));
 
   const {
     stocks = [],
@@ -258,8 +288,11 @@ export function runModel(model, config) {
   // that will never call resolveDelay/resolveInitial, since that function
   // runs on the hottest path in the engine (every id, every RK4 sub-stage).
   function needsResolverFor(ast) {
-    if (usesDelayOrInitial(ast.default)) return true;
-    if (ast.exceptions) for (const ex of Object.values(ast.exceptions)) if (usesDelayOrInitial(ex)) return true;
+    // 3A (CR-10): stochastic calls need a resolver now too — their
+    // per-outer-step draw cache lives behind resolvers.sampleDraw.
+    const needs = a => usesDelayOrInitial(a) || usesStochastic(a);
+    if (needs(ast.default)) return true;
+    if (ast.exceptions) for (const ex of Object.values(ast.exceptions)) if (needs(ex)) return true;
     return false;
   }
   const computeById = {};
@@ -279,7 +312,19 @@ export function runModel(model, config) {
   // using a simple registry keyed by (variableId, [element,] callIndex)
   const delayStates = {}; // key → delay state
 
-  function getOrCreateDelay(key, fnName, currentInput, T, initialOverride) {
+  const delayWarnedKeys = new Set(); // per-call-site DELAY_FIXED drift warnings, pushed once each
+  let warnedEulerDelaysUnderRk4 = false;
+
+  function getOrCreateDelay(key, fnName, dArgs) {
+    const currentInput = dArgs[0] ?? 0;
+    const T = dArgs[1] ?? 1;
+    // 3E (FN-02): DELAY_N/SMOOTH_N carry their order as the 3rd argument
+    // and the optional initial as the 4th; every other delay's optional
+    // initial is the 3rd (the CR-04 plumbing, now documented for
+    // DELAY1/DELAY3/SMOOTH/SMOOTH3 too and aliased as DELAY1I etc.).
+    const isOrderN = fnName === 'DELAY_N' || fnName === 'SMOOTH_N';
+    const order = isOrderN ? Math.max(1, Math.round(dArgs[2] ?? 1)) : undefined;
+    const initialOverride = isOrderN ? dArgs[3] : dArgs[2];
     if (!delayStates[key]) {
       // Vensim/Stella semantics: a delay initialises to its input's own
       // first value, not a hardcoded 0 — a model already at equilibrium
@@ -289,10 +334,32 @@ export function runModel(model, config) {
       // default explicitly when the caller wants a different starting
       // buffer value.
       const initialValue = initialOverride !== undefined ? initialOverride : currentInput;
-      delayStates[key] = createDelay(fnName, initialValue, T, dt);
+      delayStates[key] = createDelay(fnName, initialValue, T, dt, order);
+      // 3A (FN-03/ADR-002): delay states advance by Euler regardless of
+      // the outer integration method — an accepted trade-off that degrades
+      // RK4's order for delay-heavy models and previously lived only in a
+      // code comment. Surfaced once per run, the first time any delay is
+      // created under RK4.
+      if (integrationMethod === 'rk4' && !warnedEulerDelaysUnderRk4) {
+        warnedEulerDelaysUnderRk4 = true;
+        warnings.push('DELAY/SMOOTH functions advance by Euler steps even under RK4 — for delay-heavy models, results are first-order accurate in DT.');
+      }
     }
-    delayStates[key].setInput(currentInput);
-    return delayStates[key].output();
+    const state = delayStates[key];
+    if (state.setDelayTime) {
+      // 3A (FN-03/D3): exponential delays track a time-varying T (e.g. a
+      // stock-dependent average_lifespan) instead of freezing it at its
+      // first value.
+      state.setDelayTime(T);
+    } else if (!delayWarnedKeys.has(key) && Math.abs(T - state.capturedDelayTime) > 1e-9) {
+      // DELAY_FIXED's pipeline buffer is physically sized at creation —
+      // a drifting T can't be honoured, so say so instead of silently
+      // using the captured value.
+      delayWarnedKeys.add(key);
+      warnings.push(`DELAY_FIXED: delay time changed from ${state.capturedDelayTime} to ${T} during the run — a fixed pipeline delay keeps its initial delay time; use DELAY1/DELAY3 for a variable delay.`);
+    }
+    state.setInput(currentInput);
+    return state.output();
   }
 
   // ── INITIAL() registry ──────────────────────────────────────────────────────
@@ -306,9 +373,152 @@ export function runModel(model, config) {
   // coincidence rather than stating the actual invariant.
   const initialStates = {}; // key → captured value
 
-  function getOrCreateInitial(key, freshValue) {
-    if (!(key in initialStates)) initialStates[key] = freshValue;
+  // 3A (CR-07): `getFresh` is a lazy thunk (see equations.js's INITIAL
+  // branch) — invoked only on first capture, so an argument that throws on
+  // its FIRST evaluation propagates a real error, while one that only
+  // starts throwing later in the run can't abort a run whose INITIAL was
+  // captured long ago (it's simply never evaluated again).
+  function getOrCreateInitial(key, getFresh) {
+    if (!(key in initialStates)) initialStates[key] = getFresh();
     return initialStates[key];
+  }
+
+  // ── Stochastic draw cache (3A, CR-10) ─────────────────────────────────────
+  // One draw per (call site, element, outer step): RK4 evaluates every
+  // equation four times per step (k1..k4), and NORMAL()/UNIFORM() used to
+  // draw fresh noise in each sub-stage — RK4 over discontinuous noise is
+  // not a valid integration scheme (results depended on integrator
+  // internals, not just seed+dt). The cache is keyed by the same
+  // parse-time callIndex identity delays use (robust to IF_THEN_ELSE
+  // branches diverging between sub-stages, unlike a draw-order tape), and
+  // invalidated by bumping drawEpoch once per OUTER step, so k2-k4 reuse
+  // k1's draw and every new step draws fresh.
+  const drawCache = {}; // key → { epoch, value }
+  let drawEpoch = 0;
+
+  function getOrCreateDraw(key, fnName, sArgs) {
+    const hit = drawCache[key];
+    if (hit && hit.epoch === drawEpoch) return hit.value;
+    const value = sampleByName(fnName, sArgs);
+    drawCache[key] = { epoch: drawEpoch, value };
+    return value;
+  }
+
+  function sampleByName(fnName, sArgs) {
+    switch (fnName) {
+      case 'NORMAL': return sampleNormal(sArgs[0], sArgs[1], rng);
+      case 'UNIFORM': return sampleUniform(sArgs[0], sArgs[1], rng);
+      // 3E (FN-13): the new samplers, same per-outer-step caching.
+      case 'TRIANGULAR': return sampleTriangular(sArgs[0], sArgs[1], sArgs[2], rng);
+      case 'EXPONENTIAL': return sampleExponential(sArgs[0], rng);
+      case 'POISSON': return samplePoisson(sArgs[0], rng);
+      case 'LOGNORMAL': return sampleLognormal(sArgs[0], sArgs[1], rng);
+      default: throw new Error(`Unknown stochastic function: ${fnName}`);
+    }
+  }
+
+  // ── Stateful non-delay builtins (3E, FN-02) ───────────────────────────────
+  // TREND/FORECAST/NPV/SAMPLE_IF_TRUE — created per call site on first
+  // evaluation (capturing initial arguments), evaluated with fresh
+  // arguments every pass, advanced by Euler once per outer step alongside
+  // the delays (the same ADR-002 trade-off, covered by the same run
+  // warning). SAMPLE_IF_TRUE additionally receives drawEpoch so its latch
+  // commits exactly once per outer step.
+  const statefulStates = {};
+
+  function getOrCreateStateful(key, fnName, args) {
+    if (!statefulStates[key]) statefulStates[key] = createStatefulState(fnName, args);
+    return statefulStates[key].evaluate(args, drawEpoch);
+  }
+
+  // ── Uniflow clamp + conservation-safe nonNegative stocks (3C, ADR-032) ────
+  const uniflowWarnedIds = new Set();
+  function warnUniflowClamped(ref) {
+    if (uniflowWarnedIds.has(ref.id)) return;
+    uniflowWarnedIds.add(ref.id);
+    warnings.push(`Flow '${ref.name}' computed a negative rate and was clamped at zero — it is one-way (uniflow). Mark it two-way (biflow) if reverse flow is intended.`);
+  }
+
+  const conservationWarnedKeys = new Set();
+  // 3C (FN-05/D8): constrain a nonNegative stock's outflows BEFORE
+  // integration instead of zeroing the stock after it. The old post-hoc
+  // clamp (applyClamps below, kept as a float-dust backstop) violated
+  // conservation: the overdrawing outflow still delivered its full value
+  // downstream, creating material from nothing. Here, when a step's
+  // projected outflows would overdraw the stock, every POSITIVE outflow of
+  // that stock is scaled by one common factor so the stock lands at
+  // exactly 0 (Stella semantics) — and because the scaled flow value is
+  // what reaches computeNetRates for BOTH its stocks, the destination
+  // receives exactly what the source gave up. Single pass in declaration
+  // order: scaling stock A's outflow reduces stock B's inflow, which can
+  // (rarely) newly overdraw B within the same step — the applyClamps
+  // backstop still catches that residue rather than iterating to a
+  // fixpoint. Auxiliaries computed earlier in the same evaluation saw the
+  // unscaled flow value (they were already evaluated in topological
+  // order); the recorded time series sees the applied (scaled) value.
+  const anyNonNegativeStock = stocks.some(s => s.nonNegative);
+  function constrainOutflowsForNonNegative(stockVals, flowValues, effDt) {
+    if (!anyNonNegativeStock) return;
+    for (const s of stocks) {
+      if (!s.nonNegative) continue;
+      const sSubs = getSubscripts(s);
+      if (sSubs.length === 0) {
+        let posOut = 0, rest = 0;
+        for (const f of flows) {
+          const v = flowValues[f.id];
+          if (typeof v !== 'number') continue; // arrayed flow on a scalar stock — computeNetRates ignores it too
+          if (f.destStockId === s.id) rest += v;
+          if (f.sourceStockId === s.id) {
+            if (v > 0) posOut += v;
+            else rest += -v; // a negative biflow "outflow" is really an inflow
+          }
+        }
+        if (posOut <= 0) continue;
+        const projected = stockVals[s.id] + effDt * (rest - posOut);
+        if (projected >= 0) continue;
+        const allowedOut = rest + stockVals[s.id] / effDt;
+        const factor = Math.min(1, Math.max(0, allowedOut / posOut));
+        for (const f of flows) {
+          if (f.sourceStockId === s.id && typeof flowValues[f.id] === 'number' && flowValues[f.id] > 0) {
+            flowValues[f.id] *= factor;
+          }
+        }
+        if (!conservationWarnedKeys.has(s.id)) {
+          conservationWarnedKeys.add(s.id);
+          warnings.push(`Stock '${s.name}': outflows were limited to what the stock could supply (non-negative, conservation-safe).`);
+        }
+      } else {
+        for (const e of elementsOf(sSubs)) {
+          let posOut = 0, rest = 0;
+          for (const f of flows) {
+            const fv = flowValues[f.id];
+            if (typeof fv !== 'object' || fv === null) continue;
+            const v = fv[e] ?? 0;
+            if (f.destStockId === s.id) rest += v;
+            if (f.sourceStockId === s.id) {
+              if (v > 0) posOut += v;
+              else rest += -v;
+            }
+          }
+          if (posOut <= 0) continue;
+          const projected = stockVals[s.id][e] + effDt * (rest - posOut);
+          if (projected >= 0) continue;
+          const allowedOut = rest + stockVals[s.id][e] / effDt;
+          const factor = Math.min(1, Math.max(0, allowedOut / posOut));
+          for (const f of flows) {
+            const fv = flowValues[f.id];
+            if (f.sourceStockId === s.id && typeof fv === 'object' && fv !== null && (fv[e] ?? 0) > 0) {
+              fv[e] *= factor;
+            }
+          }
+          const key = `${s.id}|${e}`;
+          if (!conservationWarnedKeys.has(key)) {
+            conservationWarnedKeys.add(key);
+            warnings.push(`Stock '${s.name}[${e}]': outflows were limited to what the stock could supply (non-negative, conservation-safe).`);
+          }
+        }
+      }
+    }
   }
 
   // ── Scope helpers ─────────────────────────────────────────────────────────────
@@ -327,7 +537,9 @@ export function runModel(model, config) {
     // this ever reaching a run, but this is what actually protects a model
     // that reaches here some other way (e.g. a direct engine call).
     if (startDate) {
-      const dateVal = wholeDayCountForTime(t, timeUnit);
+      // 3D (FN-23): DATE measures elapsed time from the run's start —
+      // startDate anchors at t = startTime, not at an absolute t of 0.
+      const dateVal = wholeDayCountForTime(t - startTime, timeUnit);
       if (dateVal != null) scope.DATE = dateVal;
     }
     for (const s of stocks) {
@@ -355,13 +567,29 @@ export function runModel(model, config) {
   // ── Initial stock values ──────────────────────────────────────────────────────
   const stockValues = {};
   {
-    const initialScope = { TIME: 0, ...constValues, __tableFunctions: tableByName };
+    const initialScope = { TIME: startTime, ...constValues, __tableFunctions: tableByName }; // 3D (FN-23): initials evaluate at the actual start time
     if (startDate) {
       const dateVal = wholeDayCountForTime(0, timeUnit);
       if (dateVal != null) initialScope.DATE = dateVal;
     }
     const initialArrays = { ...constArrayValues };
     initialScope.__arrays = initialArrays;
+    // 3G (FN-06): initial-time auxiliary pass — auxiliaries whose
+    // transitive dependencies are constants only (see
+    // initialEvaluation.js) are evaluated once, in topological order,
+    // into the initial scope, so stock initials like
+    // `Stock = desired_level` (the supply-line / equilibrium idiom) work.
+    // Evaluated with no rng and no resolvers: the classification already
+    // excludes stochastic and delay/INITIAL calls.
+    const initialAuxNames = initialEvaluableAuxNames(model);
+    if (initialAuxNames.size > 0) {
+      for (const id of computeOrder) {
+        const entry = computeById[id];
+        if (!entry || entry.kind !== 'aux' || !initialAuxNames.has(entry.ref.name)) continue;
+        const v = evaluateEquation(entry.ast.default, initialScope, null);
+        initialScope[entry.ref.name] = typeof v === 'number' ? v : 0;
+      }
+    }
     for (const s of stocks) {
       const sSubs = getSubscripts(s);
       if (sSubs.length === 0) {
@@ -470,13 +698,24 @@ export function runModel(model, config) {
         // allocation + two closures on every id, every RK4 sub-stage.
         const resolvers = needsResolver ? {
           resolveDelay: (fnName, dArgs, callIndex) =>
-            getOrCreateDelay(`${kind}_${id}_${callIndex}`, fnName, dArgs[0] ?? 0, dArgs[1] ?? 1, dArgs[2]),
-          resolveInitial: (val, callIndex) => getOrCreateInitial(`${kind}_${id}_init_${callIndex}`, val),
+            getOrCreateDelay(`${kind}_${id}_${callIndex}`, fnName, dArgs),
+          resolveInitial: (getFresh, callIndex) => getOrCreateInitial(`${kind}_${id}_init_${callIndex}`, getFresh),
+          sampleDraw: (fnName, sArgs, callIndex) => getOrCreateDraw(`${kind}_${id}_${callIndex}`, fnName, sArgs),
+          resolveStateful: (fnName, sfArgs, callIndex) => getOrCreateStateful(`${kind}_${id}_sf_${callIndex}`, fnName, sfArgs),
         } : null;
         const result = evaluateEquation(ast.default, scope, rng, resolvers);
-        const value = typeof result === 'number' ? result : 0;
+        let value = typeof result === 'number' ? result : 0;
         if (!Number.isFinite(value)) {
           throw new Error(`Variable '${ref.name}' evaluated to ${value} at TIME=${t} — check for a DELAY/SMOOTH/INITIAL call nested inside a larger expression, a division that can hit zero, or a negative input to SQRT/LN.`);
+        }
+        // 3C (FN-04/D7): a unidirectional (non-biflow) flow clamps at zero
+        // — Stella semantics. The clamp applies to the flow's VALUE, not
+        // just its stock application, so downstream equations, the
+        // recorded time series, and scrub badges all see what actually
+        // flowed. Warned once per flow per run.
+        if (kind === 'flow' && !ref.biflow && value < 0) {
+          value = 0;
+          warnUniflowClamped(ref);
         }
         scope[ref.name] = value;
         if (kind === 'flow') flowValues[id] = value;
@@ -487,13 +726,20 @@ export function runModel(model, config) {
           const elementAst = astForElement(ast, element);
           const resolvers = needsResolver ? {
             resolveDelay: (fnName, dArgs, callIndex) =>
-              getOrCreateDelay(`${kind}_${id}_${element}_${callIndex}`, fnName, dArgs[0] ?? 0, dArgs[1] ?? 1, dArgs[2]),
-            resolveInitial: (val, callIndex) => getOrCreateInitial(`${kind}_${id}_${element}_init_${callIndex}`, val),
+              getOrCreateDelay(`${kind}_${id}_${element}_${callIndex}`, fnName, dArgs),
+            resolveInitial: (getFresh, callIndex) => getOrCreateInitial(`${kind}_${id}_${element}_init_${callIndex}`, getFresh),
+            sampleDraw: (fnName, sArgs, callIndex) => getOrCreateDraw(`${kind}_${id}_${element}_${callIndex}`, fnName, sArgs),
+            resolveStateful: (fnName, sfArgs, callIndex) => getOrCreateStateful(`${kind}_${id}_${element}_sf_${callIndex}`, fnName, sfArgs),
           } : null;
           const result = evaluateEquation(elementAst, elementScope, rng, resolvers);
-          const value = typeof result === 'number' ? result : 0;
+          let value = typeof result === 'number' ? result : 0;
           if (!Number.isFinite(value)) {
             throw new Error(`Variable '${ref.name}[${element}]' evaluated to ${value} at TIME=${t} — check for a DELAY/SMOOTH/INITIAL call nested inside a larger expression, a division that can hit zero, or a negative input to SQRT/LN.`);
+          }
+          // 3C (FN-04/D7): same uniflow clamp as the scalar branch, per element.
+          if (kind === 'flow' && !ref.biflow && value < 0) {
+            value = 0;
+            warnUniflowClamped(ref);
           }
           values[element] = value;
         }
@@ -576,7 +822,9 @@ export function runModel(model, config) {
 
   // ── Helper: collect output snapshot ──────────────────────────────────────────
   function collectSnapshot(stockVals, flowVals, auxScope, arraysSnapshot, t) {
-    if (t < warmupPeriod - dt * 0.001) return;
+    // 3D (FN-23): warmup is RELATIVE to the start of the run — discard the
+    // first warmupPeriod time units after startTime, wherever that sits.
+    if (t < startTime + warmupPeriod - dt * 0.001) return;
     timeAxis.push(t);
     for (const id of outputSet) {
       const entry = outputLookup[id];
@@ -590,14 +838,24 @@ export function runModel(model, config) {
   }
 
   // ── Integration loop ──────────────────────────────────────────────────────────
-  const startTime = Date.now();
-  const nSteps = Math.round(stopTime / dt);
-  let t = 0;
+  const wallClockStart = Date.now(); // renamed from startTime — that name is the model time axis origin now (3D/FN-23)
+  const nSteps = Math.round((stopTime - startTime) / dt);
+  let t = startTime; // 3D (FN-23): the TIME axis runs [startTime, stopTime]
 
   if (integrationMethod === 'rk4') {
     for (let step = 0; step <= nSteps; step++) {
+      // 3A (CR-10): new outer step → new draws. The snapshot evaluation
+      // below doubles as k1, so bumping here means k1 populates this
+      // step's draw cache and k2-k4 reuse it (see getOrCreateDraw).
+      drawEpoch++;
       const { scope: sc, flowValues: fv, arraysSnapshot: as0 } = evaluateAuxsAndFlows(stockValues, t);
-      collectSnapshot(stockValues, fv, sc, as0, t);
+      // 3C (D8): constrain BEFORE the snapshot so the recorded series
+      // shows the applied (scaled) rates, and before computeNetRates so
+      // both ends of a scaled flow see the same conserved value.
+      constrainOutflowsForNonNegative(stockValues, fv, dt);
+      // 3D (FN-01): record only every saveEvery-th step (integer step-index
+      // modulo — see the savePer config comment), plus always the final step.
+      if (step % saveEvery === 0 || step === nSteps) collectSnapshot(stockValues, fv, sc, as0, t);
 
       if (step === nSteps) break;
 
@@ -621,18 +879,21 @@ export function runModel(model, config) {
       const sv2 = {};
       for (const s of stocks) sv2[s.id] = advance(stockValues[s.id], r1[s.id], dt / 2, hasSubscripts(s));
       const { flowValues: fv2 } = evaluateAuxsAndFlows(sv2, t + dt / 2);
+      constrainOutflowsForNonNegative(sv2, fv2, dt); // 3C (D8): same constraint per sub-stage, against that sub-stage's own stock values
       const r2 = computeNetRates(fv2);
 
       // k3
       const sv3 = {};
       for (const s of stocks) sv3[s.id] = advance(stockValues[s.id], r2[s.id], dt / 2, hasSubscripts(s));
       const { flowValues: fv3 } = evaluateAuxsAndFlows(sv3, t + dt / 2);
+      constrainOutflowsForNonNegative(sv3, fv3, dt); // 3C (D8): same constraint per sub-stage, against that sub-stage's own stock values
       const r3 = computeNetRates(fv3);
 
       // k4
       const sv4 = {};
       for (const s of stocks) sv4[s.id] = advance(stockValues[s.id], r3[s.id], dt, hasSubscripts(s));
       const { flowValues: fv4 } = evaluateAuxsAndFlows(sv4, t + dt);
+      constrainOutflowsForNonNegative(sv4, fv4, dt); // 3C (D8): same constraint per sub-stage, against that sub-stage's own stock values
       const r4 = computeNetRates(fv4);
 
       // Update stocks
@@ -643,14 +904,19 @@ export function runModel(model, config) {
 
       // Advance delay states (Euler for delays — see ADR-002)
       for (const ds of Object.values(delayStates)) ds.step(dt);
+      for (const ss of Object.values(statefulStates)) ss.step(dt); // 3E: TREND/FORECAST/NPV advance with the delays
 
       t = Math.round((t + dt) * 1e10) / 1e10; // avoid float drift
     }
   } else {
     // Euler
     for (let step = 0; step <= nSteps; step++) {
+      drawEpoch++; // 3A (CR-10): one evaluation per step under Euler, but the epoch keeps draw semantics uniform across methods
       const { scope: sc, flowValues: fv, arraysSnapshot: as0 } = evaluateAuxsAndFlows(stockValues, t);
-      collectSnapshot(stockValues, fv, sc, as0, t);
+      // 3C (D8): under Euler this constraint is exact — the stock lands at
+      // exactly 0 instead of overshooting and being clamped after the fact.
+      constrainOutflowsForNonNegative(stockValues, fv, dt);
+      if (step % saveEvery === 0 || step === nSteps) collectSnapshot(stockValues, fv, sc, as0, t); // 3D (FN-01)
 
       if (step === nSteps) break;
 
@@ -659,12 +925,13 @@ export function runModel(model, config) {
       applyClamps(stockValues);
 
       for (const ds of Object.values(delayStates)) ds.step(dt);
+      for (const ss of Object.values(statefulStates)) ss.step(dt); // 3E: TREND/FORECAST/NPV advance with the delays
 
       t = Math.round((t + dt) * 1e10) / 1e10;
     }
   }
 
-  const wallClockMs = Date.now() - startTime;
+  const wallClockMs = Date.now() - wallClockStart;
 
   // ── Final state ───────────────────────────────────────────────────────────────
   const finalState = {};
@@ -676,6 +943,7 @@ export function runModel(model, config) {
     finalState,
     meta: {
       stopTime, dt, integrationMethod, seed,
+      startTime, savePer: saveEvery * dt, // 3D: effective values (savePer reported post-snapping)
       warmupPeriod, stepsTotal: nSteps,
       stepsRecorded: timeAxis.length,
       wallClockMs,

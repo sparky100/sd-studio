@@ -107,6 +107,8 @@ Prerequisite for verifying everything else.
 
 ### Phase 3 — Engine parity with professional tools (2–3 sprints)
 
+> Execution-level detail — PR breakdown (3A–3J), which folds in the still-open Phase 1 remainder (CR-05/06/07/08/10, FN-03's variable-delay-time third, FN-04/D7, FN-05/D8, FN-06's second half, plus CR-13/17/18/19 and UX-18) ahead of the parity rows below — lives in **[phase-3-plan.md](phase-3-plan.md)**. **All ten PRs shipped 2026-08-24** — per-PR status paragraphs and the completion note are in that plan.
+
 | Action | Findings | Effort |
 |---|---|---|
 | SAVEPER / output save interval | FN-01 | S |
@@ -119,6 +121,8 @@ Prerequisite for verifying everything else.
 
 ### Phase 4 — Analyst-grade differentiators (quarter horizon)
 
+> Execution-level detail — PR breakdown (4A–4I), including the owner's widened FN-25 scope (baseline + saved-run comparison on the per-variable graphs and tables, not just one overlay chart) and the Phase 3 deferral pickups (RANDOM-family dialect mapping, WITH LOOKUP) — lives in **[phase-4-plan.md](phase-4-plan.md)**.
+
 | Action | Findings | Effort |
 |---|---|---|
 | Parameter calibration against empirical data (Nelder-Mead over existing fit metrics, in the existing worker/batch infra) | FN-12 | M |
@@ -126,7 +130,7 @@ Prerequisite for verifying everything else.
 | Vensim `.mdl` scalar import + 1-D arrayed XMILE import; block broken 1-D XMILE export | FN-20 | M |
 | Runtime causal tracing (causes strip, drill-down) | FN-14 | M |
 | Reality-check assertion goals + one-click extreme-condition battery | FN-15 | M |
-| Numeric overlay of saved historical runs | FN-25 | S-M |
+| Numeric comparison of baseline + saved historical runs on every results surface (overlay chart, per-variable graphs, data tables) | FN-25 (widened) | M |
 | Equation-derived polarity inference (trustworthy R/B labels) + loop-detection edge-tracking fixes | FN-16 + CR-12 | M |
 | Latin hypercube sampling + tornado sensitivity ranking | FN-13 | M |
 | Ground AI-insight prompts in deterministic analysis outputs (loops, levers, fit, warnings) | FN-29 | S |

@@ -24,16 +24,24 @@
 //    PULSE(start, duration), implicit height 1). Every other vendor, and
 //    every other argument count, degrades to a warning rather than a guess
 //    — see the PULSE handling below for why.
+//  - RANDOM UNIFORM(min, max, seed) / RANDOM NORMAL(min, max, mean, stdev,
+//    seed) (4H/FN-20) — Vensim's two-word RANDOM function names, remapped
+//    to Loop's own UNIFORM/NORMAL builtins with a warning about what got
+//    dropped (the seed always; RANDOM NORMAL's [min, max] clamp too, since
+//    Loop's NORMAL has none). See remapRandomArgs below.
+//  - Vensim's WITH LOOKUP(input, ((x,y),…)) inline-table syntax (4H/FN-20)
+//    — synthesizes a real table-function object, via the separate opt-in
+//    translateEquationWithTables() below (translateXmileEquation itself
+//    still leaves it untouched — see that function's own comment for why).
 //
 // Explicitly NOT attempted (real, remaining gaps, not silently dropped):
-//  - Vensim's WITH LOOKUP inline-table syntax — would need to synthesize a
-//    new table-function object from equation text, materially harder than
-//    a syntax rewrite, and was called out as its own follow-up when Phase 3
-//    was scoped.
 //  - the space-separated "IF THEN ELSE(cond, then, else)" FUNCTION-CALL
 //    variant some Vensim versions also accept alongside the infix form used
 //    here — only the infix form is handled.
 //  - any vendor's PULSE/PULSE TRAIN semantics beyond the one case above.
+//  - RANDOM POISSON/RANDOM EXPONENTIAL/RANDOM... beyond UNIFORM/NORMAL —
+//    left unchanged with a warning, same "only well-documented cases"
+//    restraint as PULSE.
 
 import { FUNCTION_CATALOG, BARE_IDENT_RE } from './equations.js';
 
@@ -159,6 +167,32 @@ function createParser(tokens, state) {
     return peek().type === TT.IDENT && !peek().quoted && peek().value.toUpperCase() === word;
   }
 
+  // Vensim WITH LOOKUP's second argument: a literal, parenthesized,
+  // comma-separated list of (x, y) NUMBER pairs — not general expressions
+  // (Vensim itself only allows literal numbers here), so this is a small
+  // dedicated grammar rather than reusing parseOr for the pair contents.
+  function parseLookupPairs() {
+    function parseSignedNum() {
+      const neg = peek().type === TT.MINUS;
+      if (neg) next();
+      const tok = expect(TT.NUM);
+      return neg ? -tok.value : tok.value;
+    }
+    function parsePair() {
+      expect(TT.LPAREN);
+      const x = parseSignedNum();
+      expect(TT.COMMA);
+      const y = parseSignedNum();
+      expect(TT.RPAREN);
+      return { x, y };
+    }
+    expect(TT.LPAREN);
+    const pairs = [parsePair()];
+    while (peek().type === TT.COMMA) { next(); pairs.push(parsePair()); }
+    expect(TT.RPAREN);
+    return pairs;
+  }
+
   function parseOr() {
     let left = parseAnd();
     while (identIs('OR')) { next(); left = { type: 'BinOp', op: 'OR', left, right: parseAnd() }; }
@@ -217,6 +251,61 @@ function createParser(tokens, state) {
         const elseVal = parseOr();
         state.transformed = true;
         return { type: 'Call', name: 'IF_THEN_ELSE', args: [cond, thenVal, elseVal] };
+      }
+
+      // 4H (FN-20): Vensim's WITH LOOKUP(input, ((x1,y1),(x2,y2),…)) inline
+      // table syntax — the one gap this file's own header used to call
+      // "Explicitly NOT attempted" (synthesizing a whole new table-function
+      // object is a bigger step than a syntax rewrite). Only fires when the
+      // caller opted in via `state.tables` (translateEquationWithTables,
+      // below) — an ordinary translateXmileEquation call still leaves this
+      // construct untouched (falls through to the generic identifier path,
+      // then a parse error, same as before this PR), since XMILE's own
+      // <eqn> text realistically never carries raw Vensim WITH LOOKUP
+      // syntax (a proper XMILE export already converts it to <gf>) — this
+      // is a `.mdl`-import-specific need, wired up in mdlImport.js.
+      if (identIs('WITH') && state.tables) {
+        const withLookahead = tokens[pos + 1];
+        if (withLookahead && withLookahead.type === TT.IDENT && !withLookahead.quoted && withLookahead.value.toUpperCase() === 'LOOKUP') {
+          next(); next(); // consume 'WITH' and 'LOOKUP'
+          expect(TT.LPAREN);
+          const inputExpr = parseOr();
+          expect(TT.COMMA);
+          const xyData = parseLookupPairs();
+          expect(TT.RPAREN);
+          state.transformed = true;
+          const tableName = state.makeTableName ? state.makeTableName() : `LookupTable${state.tables.length + 1}`;
+          state.tables.push({ name: tableName, xyData });
+          return { type: 'Call', name: 'LOOKUP', args: [{ type: 'Var', name: tableName }, inputExpr] };
+        }
+      }
+
+      // 4H (FN-20): Vensim's RANDOM UNIFORM(...)/RANDOM NORMAL(...) — a
+      // SPACE-separated two-word function name, not a single identifier,
+      // so it needs its own two-token lookahead rather than falling
+      // through to the generic single-name Call handling below. Only
+      // UNIFORM and NORMAL are remapped with real confidence (see
+      // remapRandomArgs) — the same "one well-documented case, everything
+      // else left alone and flagged" restraint PULSE already uses;
+      // "RANDOM" not followed by one of those two words falls through to
+      // the ordinary identifier path unchanged (surfaces as a parse error
+      // later if it genuinely isn't valid Loop syntax, same as any other
+      // untranslatable construct).
+      if (identIs('RANDOM')) {
+        const lookahead = tokens[pos + 1];
+        const kind = (lookahead && lookahead.type === TT.IDENT && !lookahead.quoted) ? lookahead.value.toUpperCase() : null;
+        if (kind === 'UNIFORM' || kind === 'NORMAL') {
+          next(); next(); // consume 'RANDOM' and 'UNIFORM'/'NORMAL'
+          expect(TT.LPAREN);
+          const args = [];
+          if (peek().type !== TT.RPAREN) {
+            args.push(parseOr());
+            while (peek().type === TT.COMMA) { next(); args.push(parseOr()); }
+          }
+          expect(TT.RPAREN);
+          state.transformed = true;
+          return remapRandomArgs(kind, args, state);
+        }
       }
 
       next();
@@ -282,6 +371,30 @@ function remapPulseArgs(args, state) {
   return args;
 }
 
+// 4H (FN-20): RANDOM UNIFORM(min, max, seed) -> UNIFORM(min, max) and
+// RANDOM NORMAL(min, max, mean, stdev, seed) -> NORMAL(mean, stdev), the two
+// well-documented Vensim RANDOM forms. Both drop the trailing seed
+// argument (Loop seeds an entire run, not one draw — see distributions.js's
+// createPrng) and warn about it; RANDOM NORMAL additionally drops the
+// [min, max] clamp, since Loop's NORMAL has no such parameter, and warns
+// about THAT separately since an unclamped draw is a real behavioural
+// difference, not just lost metadata. An argument count that doesn't match
+// either documented shape throws (caught by translateXmileEquation's own
+// try/catch, same "leave the original text, warn, never guess" contract
+// every other unrecognised construct gets) rather than silently mis-mapping
+// positional arguments.
+function remapRandomArgs(kind, args, state) {
+  if (kind === 'UNIFORM') {
+    if (args.length !== 3) throw new Error(`RANDOM UNIFORM: expected 3 arguments (min, max, seed), found ${args.length}.`);
+    state.warnings.push('RANDOM UNIFORM(min, max, seed) rewritten as UNIFORM(min, max) — Loop seeds an entire run, not one call, so the seed argument was dropped.');
+    return { type: 'Call', name: 'UNIFORM', args: [args[0], args[1]] };
+  }
+  // kind === 'NORMAL'
+  if (args.length !== 5) throw new Error(`RANDOM NORMAL: expected 5 arguments (min, max, mean, stdev, seed), found ${args.length}.`);
+  state.warnings.push("RANDOM NORMAL(min, max, mean, stdev, seed) rewritten as NORMAL(mean, stdev) — Loop's NORMAL has no [min, max] clamp and seeds an entire run rather than one call, so both the clamp and the seed argument were dropped; please verify the unclamped distribution is acceptable here.");
+  return { type: 'Call', name: 'NORMAL', args: [args[2], args[3]] };
+}
+
 // ── Serializer ────────────────────────────────────────────────────────────
 // Deliberately over-parenthesizes rather than trying to reproduce minimal,
 // precedence-aware output — a correctness/simplicity trade-off, not an
@@ -344,5 +457,84 @@ export function translateXmileEquation(eqnText, warnings, vendor) {
   } catch (e) {
     warnings.push(`Could not translate equation "${eqnText}" — imported as-is, please review: ${e.message}`);
     return eqnText;
+  }
+}
+
+// 4H (FN-20): translateXmileEquation's counterpart for a caller that also
+// wants Vensim's WITH LOOKUP(input, ((x,y),…)) synthesized into real table
+// functions — mdlImport.js, currently the only caller (see the WITH LOOKUP
+// handling in parseBase above for why this is opt-in rather than folded
+// into translateXmileEquation itself). Every other dialect transform
+// (IF/THEN/ELSE, :AND:/:OR:/:NOT:, RANDOM UNIFORM/NORMAL, PULSE, case
+// normalisation) still applies identically — this is a strict superset of
+// translateXmileEquation's own translation, not a separate code path.
+//
+// makeTableName(): () => string — called once per WITH LOOKUP found, must
+// return a fresh, unique table name (mdlImport.js's own slugId-backed
+// generator, so a synthesized table's id/name never collides with a real
+// model variable). Returns { text, tables }: `tables` is
+// `[{ name, xyData }]`, one entry per WITH LOOKUP synthesized from this ONE
+// equation (usually 0 or 1, never more than the equation's own WITH LOOKUP
+// call count) — empty when nothing was found.
+export function translateEquationWithTables(eqnText, warnings, vendor, makeTableName) {
+  if (typeof eqnText !== 'string' || eqnText.trim() === '') return { text: eqnText, tables: [] };
+  const state = { transformed: false, warnings, vendor, tables: [], makeTableName };
+  try {
+    const tokens = tokenise(eqnText.trim(), state);
+    const parser = createParser(tokens, state);
+    const ast = parser.parseOr();
+    const pos = parser.getPos();
+    if (tokens[pos].type !== TT.EOF) {
+      throw new Error(`Unexpected content after a complete expression (starting at '${tokens[pos].value || tokens[pos].type}').`);
+    }
+    if (!state.transformed) return { text: eqnText, tables: [] };
+    return { text: serialize(ast), tables: state.tables };
+  } catch (e) {
+    warnings.push(`Could not translate equation "${eqnText}" — imported as-is, please review: ${e.message}`);
+    return { text: eqnText, tables: [] };
+  }
+}
+
+// 4H (FN-20): mdlImport.js's own need — decomposing a Vensim stock's
+// INTEG(net, init) net expression into separately-signed +/- terms (each
+// becomes its own flow: a plain-addition term is an inflow, a subtracted
+// one an outflow). Kept here rather than in mdlImport.js so the tokenizer/
+// parser/serializer stay private to this file; the caller only ever sees
+// plain text in and text-with-sign out, same "opt-in helper on top of the
+// same shared grammar" shape translateEquationWithTables uses.
+//
+// Sign propagates correctly through arbitrary +/- nesting, parenthesized
+// or not (`a - (b - c)` and `a - b + c` both decompose to the same three
+// signed terms) — a term hits something OTHER than +/-/unary-minus (a
+// product, a function call, a bare reference used as one whole term) and
+// that whole subtree becomes ONE term, at whatever sign got propagated
+// down to it. Returns null (never partial/wrong output) when the text
+// doesn't parse at all — the caller's own documented fallback ("a
+// non-decomposable net expression becomes a single net biflow") applies.
+export function parseVensimNetTerms(text) {
+  if (typeof text !== 'string' || text.trim() === '') return null;
+  try {
+    const state = { transformed: false, warnings: [], vendor: undefined };
+    const tokens = tokenise(text.trim(), state);
+    const parser = createParser(tokens, state);
+    const ast = parser.parseOr();
+    const pos = parser.getPos();
+    if (tokens[pos].type !== TT.EOF) return null;
+
+    const terms = [];
+    function walk(node, sign) {
+      if (node.type === 'BinOp' && (node.op === '+' || node.op === '-')) {
+        walk(node.left, sign);
+        walk(node.right, node.op === '-' ? -sign : sign);
+      } else if (node.type === 'Unary') {
+        walk(node.operand, -sign);
+      } else {
+        terms.push({ sign, text: serialize(node) });
+      }
+    }
+    walk(ast, 1);
+    return terms;
+  } catch {
+    return null;
   }
 }

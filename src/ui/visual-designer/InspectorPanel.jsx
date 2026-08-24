@@ -2,6 +2,8 @@ import EquationEditor from '../shared/EquationEditor.jsx';
 import { getVariableNames } from '../editors/variableNames.js';
 import { updateVariableField } from '../editors/variableFieldUpdate.js';
 import { detectLoops } from '../../engine/loops.js';
+import { parseEquation } from '../../engine/equations.js';
+import { inferPolarity, constantValuesByName } from '../../engine/polarityInference.js';
 import SectorSelector from '../editors/SectorSelector.jsx';
 import DataPointsEditor from '../shared/DataPointsEditor.jsx';
 import ReferenceModeCurveEditor from '../shared/ReferenceModeCurveEditor.jsx';
@@ -198,6 +200,25 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
       if (onClose) onClose();
     }
 
+    // 4B (FN-16/ADR-034): show the equation's own inferred polarity next to
+    // the stored one — same conservative inference the sync step and the
+    // model-health scorecard's W23 warning use, so all three surfaces agree.
+    // Only meaningful for a link into a flow/auxiliary whose equation
+    // actually parses; 'unknown' (nonlinear, or the equation doesn't even
+    // reference the source — a stale arrow, W22's territory) shows nothing
+    // here rather than a guess.
+    let inferredPolarity = null;
+    const toVar = allVars.find(v => v.id === link.toId);
+    const isEquationOwner = (model.flows || []).some(f => f.id === toVar?.id) || (model.auxiliaries || []).some(a => a.id === toVar?.id);
+    if (isEquationOwner && toVar?.equation?.trim()) {
+      const allNames = new Set([...allVars.map(v => v.name), 'TIME', 'DATE']);
+      const result = parseEquation(toVar.equation, allNames);
+      if (result.ok) {
+        const inferred = inferPolarity(result.ast, nameOf(link.fromId), constantValuesByName(model.constants));
+        if (inferred !== 'unknown' && inferred !== (link.polarity || '+')) inferredPolarity = inferred;
+      }
+    }
+
     return (
       <div style={{ padding: t.space.md }}>
         <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, color: d.text, marginBottom: t.space.sm }}>Link Inspector</div>
@@ -238,6 +259,17 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
             <input type="number" min="0" max="1" step="0.1" value={link.confidence ?? ''} onChange={e => updateLink({ confidence: e.target.value === '' ? undefined : Number(e.target.value) })} style={inStyle} />,
           )}
         </div>
+
+        {inferredPolarity && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, marginTop: `-${t.space.xs}`, marginBottom: t.space.md, fontSize: t.fontSize.xs, color: d.textMuted }}>
+            <IconAlertTriangle size={12} />
+            <span>{`Equation suggests '${inferredPolarity}' here`}</span>
+            <button
+              onClick={() => updateLink({ polarity: inferredPolarity })}
+              style={{ padding: '2px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: 'none', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs }}
+            >Accept</button>
+          </div>
+        )}
 
         <BackingSection targetType="causal_link" targetId={selectedId} />
       </div>

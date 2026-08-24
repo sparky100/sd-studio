@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeAll } from 'vitest';
+import { describe, test, expect, beforeAll, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import ResultsPerVariableGrid from '../../src/ui/execute/ResultsPerVariableGrid.jsx';
 
@@ -49,5 +49,42 @@ describe('ResultsPerVariableGrid', () => {
     const noUnitSeries = [{ key: 'pop', id: 'pop', label: 'Population', unit: null }];
     render(<ResultsPerVariableGrid model={model} seriesList={noUnitSeries} chartData={chartData} hiddenKeys={new Set()} />);
     expect(screen.getByText('Population')).toBeTruthy();
+  });
+});
+
+// 4A (FN-25, widened): comparison-run overlay lines on the per-variable grid.
+describe('ResultsPerVariableGrid — comparison runs', () => {
+  const cmpChartData = chartData.map(row => ({ ...row, cmp_r1_pop: row.pop - 500 }));
+
+  test('renders without a comparisonRuns prop at all (default empty, no crash)', () => {
+    expect(() => render(<ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={new Set()} />)).not.toThrow();
+  });
+
+  test('a comparison run does not add extra tiles — one tile per variable regardless of comparison count', () => {
+    const { container } = render(
+      <ResultsPerVariableGrid
+        model={model} seriesList={seriesList} chartData={cmpChartData} hiddenKeys={new Set()}
+        comparisonRuns={[{ id: 'r1', label: 'Baseline' }]}
+      />,
+    );
+    // One tile == one title div; the comparison contributes an extra LINE
+    // inside the same tile, not a second tile.
+    expect(screen.getAllByText((_, el) => el.tagName === 'DIV' && el.children.length === 0 && el.textContent === 'Population (people)')).toHaveLength(1);
+    expect(container.querySelectorAll('.recharts-responsive-container')).toHaveLength(1);
+  });
+});
+
+// 4C (FN-14): the Trace affordance is opt-in via onTraceVariable.
+describe('ResultsPerVariableGrid — Trace affordance (4C)', () => {
+  test('no Trace button renders when onTraceVariable is omitted', () => {
+    render(<ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={new Set()} />);
+    expect(screen.queryByTitle(/Trace what drives/)).toBeNull();
+  });
+
+  test('clicking Trace calls onTraceVariable with the underlying variable id', () => {
+    const onTraceVariable = vi.fn();
+    render(<ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={new Set()} onTraceVariable={onTraceVariable} />);
+    fireEvent.click(screen.getByLabelText('Trace Population'));
+    expect(onTraceVariable).toHaveBeenCalledWith('pop');
   });
 });

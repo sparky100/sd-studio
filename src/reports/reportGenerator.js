@@ -3,6 +3,7 @@
 // See docs/decisions/ for the ADR.
 
 import { detectLoops } from '../engine/loops.js';
+import { computeLoopDominance } from '../engine/loopDominance.js';
 import { callLLM } from '../llm/apiClient.js';
 import { buildReportRecommendationsPrompt, parseReportRecommendations } from '../llm/prompts.js';
 import { getModelImageDataUrl } from '../ui/visual-designer/canvasExport.js';
@@ -31,10 +32,14 @@ export async function generateReport(model, result, experimentConfig, runMeta) {
   // Capture canvas image
   const imageDataUrl = await getModelImageDataUrl().catch(() => null);
 
-  // Get recommendations
+  // Get recommendations — 4I (FN-29): grounded in 4G's own loop-dominance
+  // shares for this result, same as AIInsightsPanel's Loops tab, so a
+  // recommendation citing "R1 dominates" agrees with what the Loops panel
+  // itself would show for this exact run.
   let recommendations = [];
   try {
-    const text = await callLLM(buildReportRecommendationsPrompt(model, result), 700);
+    const extras = result ? { loopDominance: computeLoopDominance(model, result) } : {};
+    const text = await callLLM(buildReportRecommendationsPrompt(model, result, extras), 700);
     recommendations = parseReportRecommendations(text);
   } catch (_) { /* graceful fallback */ }
 

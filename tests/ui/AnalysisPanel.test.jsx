@@ -57,4 +57,36 @@ describe('AnalysisPanel', () => {
     fireEvent.click(screen.getByText('reservoir'));
     expect(onSelect).toHaveBeenCalledWith('s1', 'stock');
   });
+
+  // 3J (FN-18): the Model health scorecard inside the same pill.
+  test('opening the pill shows the Model health section with categorised warnings', () => {
+    render(<AnalysisPanel model={modelWithContent} onSelect={onSelect} />);
+    fireEvent.click(screen.getByText(/^Analysis$/));
+    expect(screen.getByText('Model health')).toBeTruthy();
+    // Every variable in the fixture has empty units → W1 warnings, bucketed
+    // under the Units category.
+    expect(screen.getByText(/^Units: \d+ warnings?$/)).toBeTruthy();
+  });
+
+  test('validation errors surface as a badge on the pill without opening it', () => {
+    const broken = {
+      ...modelWithContent,
+      auxiliaries: [{ id: 'a1', name: 'rate', units: '', equation: '2 + * 3', description: '' }],
+    };
+    render(<AnalysisPanel model={broken} onSelect={onSelect} />);
+    expect(screen.getByText(/1 error/)).toBeTruthy();
+  });
+
+  test('a clean model reports all-clear instead of hiding the health section', () => {
+    const clean = {
+      ...modelWithContent,
+      stocks: [{ id: 's1', name: 'reservoir', units: 'litres', initialEquation: '100', description: '' }],
+      flows: [{ id: 'f1', name: 'outflow', units: 'litres', equation: 'reservoir * rate', sourceStockId: 's1', destStockId: null, biflow: false, description: '' }],
+      auxiliaries: [{ id: 'a1', name: 'rate', units: 'litres', equation: '0.1', description: '' }],
+      constants: [],
+    };
+    render(<AnalysisPanel model={clean} onSelect={onSelect} />);
+    fireEvent.click(screen.getByText(/^Analysis$/));
+    expect(screen.getByText(/No issues found/)).toBeTruthy();
+  });
 });

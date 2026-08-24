@@ -10,6 +10,7 @@
 // practice), so deletion stays an explicit user action on the canvas.
 
 import { parseEquation, getReferencedVariables } from '../../engine/equations.js';
+import { inferPolarity, constantValuesByName } from '../../engine/polarityInference.js';
 
 let _idCounter = 0;
 function uid() { return `cl_${Date.now()}_${_idCounter++}`; }
@@ -47,6 +48,15 @@ export function syncCausalLinksForEquation(model, ownerId, equationText) {
 
   const referenced = getReferencedVariables(result.ast);
   const existingPairs = new Set(existing.map(l => `${l.fromId}->${l.toId}`));
+  // 4B (FN-16/ADR-034): polarity is inferred from the equation's actual
+  // sign of ∂equation/∂ref, not hard-coded '+' — determinate cases
+  // (linear terms, product/divisor by a known-sign constant) get the real
+  // sign; anything nonlinear or magnitude-dependent still falls back to
+  // '+' (unchanged pre-4B behaviour, now an honest "couldn't tell" default
+  // rather than a guess dressed up as an answer — the InspectorPanel's new
+  // "equation suggests X" affordance is where an 'unknown' case gets a
+  // human's eyes instead).
+  const constantValues = constantValuesByName(model.constants);
   const newLinks = [];
   for (const name of referenced) {
     if (name === 'TIME' || name === 'DATE') continue;
@@ -55,7 +65,8 @@ export function syncCausalLinksForEquation(model, ownerId, equationText) {
     const key = `${entry.id}->${ownerId}`;
     if (existingPairs.has(key)) continue;
     existingPairs.add(key);
-    newLinks.push({ id: uid(), fromId: entry.id, toId: ownerId, polarity: '+' });
+    const inferred = inferPolarity(result.ast, name, constantValues);
+    newLinks.push({ id: uid(), fromId: entry.id, toId: ownerId, polarity: inferred === 'unknown' ? '+' : inferred });
   }
   return newLinks.length ? [...existing, ...newLinks] : existing;
 }

@@ -1,27 +1,35 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
+import { validateModel } from '../../../engine/validator.js';
 import EvidenceCoveragePanel, { hasCoverageItems, unbackedCount } from './EvidenceCoveragePanel.jsx';
 import LeveragePointsPanel, { hasLeverageData } from './LeveragePointsPanel.jsx';
+import ModelHealthPanel from './ModelHealthPanel.jsx';
 
-// Single "Analysis" pill that folds the evidence/assumption coverage audit
-// (EvidenceCoveragePanel) and the leverage-point audit (LeveragePointsPanel)
-// behind one toggle, instead of two separate pills stacking up in the
-// top-right overlay stack. Both stay individually collapsible-by-tap inside
-// via their own filters/tiers; this just owns the shared open state and the
-// shared pill. Each embedded block carries its own header (EvidenceCoverage
-// gets one from here since it has only filters otherwise; LeveragePointsPanel
-// renders its own) so stacked audits are distinguishable at a glance. Renders
-// nothing at all when neither audit has anything to show.
+// Single "Analysis" pill that folds the model-health scorecard (3J/FN-18 —
+// ModelHealthPanel, aggregating validateModel's errors/warnings by
+// category), the evidence/assumption coverage audit (EvidenceCoveragePanel)
+// and the leverage-point audit (LeveragePointsPanel) behind one toggle,
+// instead of separate pills stacking up in the top-right overlay stack. All
+// stay individually collapsible inside; this just owns the shared open
+// state and the shared pill. Each embedded block carries its own header so
+// stacked audits are distinguishable at a glance. Renders nothing at all on
+// an empty canvas (no variables → nothing to check, no audits to show).
 export default function AnalysisPanel({ model, onSelect }) {
   const { C: d } = useTheme();
   const [open, setOpen] = useState(false);
 
+  // Memoised per model identity — the same guard ModelDetail uses (CR-32),
+  // so canvas drags/re-renders don't re-validate an unchanged model.
+  const validation = useMemo(() => validateModel(model), [model]);
+
   const hasCoverage = hasCoverageItems(model);
   const hasLeverage = hasLeverageData(model);
-  if (!hasCoverage && !hasLeverage) return null;
+  const hasVariables = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])].length > 0;
+  if (!hasCoverage && !hasLeverage && !hasVariables) return null;
 
   const unbacked = hasCoverage ? unbackedCount(model) : 0;
+  const errorCount = validation.errors.length;
 
   const auditHeader = label => (
     <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, color: d.text, letterSpacing: '0.08em', textTransform: 'uppercase' }}>{label}</div>
@@ -40,6 +48,9 @@ export default function AnalysisPanel({ model, onSelect }) {
         }}
       >
         <span style={{ letterSpacing: '0.06em', textTransform: 'uppercase' }}>Analysis</span>
+        {errorCount > 0 && (
+          <span style={{ padding: '1px 6px', borderRadius: t.radius.full, background: d.danger + '22', color: d.danger, fontWeight: t.fontWeight.bold }}>{errorCount} error{errorCount === 1 ? '' : 's'}</span>
+        )}
         {unbacked > 0 && (
           <span style={{ padding: '1px 6px', borderRadius: t.radius.full, background: d.danger + '22', color: d.danger, fontWeight: t.fontWeight.bold }}>{unbacked} unbacked</span>
         )}
@@ -47,6 +58,12 @@ export default function AnalysisPanel({ model, onSelect }) {
 
       {open && (
         <div style={{ marginTop: '4px', display: 'flex', flexDirection: 'column', gap: t.space.sm }}>
+          {hasVariables && (
+            <div>
+              {auditHeader('Model health')}
+              <ModelHealthPanel validation={validation} />
+            </div>
+          )}
           {hasCoverage && (
             <div>
               {auditHeader('Evidence & assumptions')}
