@@ -12,6 +12,7 @@ import PipeFlowEdge from './edges/PipeFlowEdge.jsx';
 import { PIPE_STROKE_COLOR } from './edges/pipeStyle.js';
 import CausalLinkEditPopover from './edges/CausalLinkEditPopover.jsx';
 import ConfirmDeleteDialog from '../shared/ConfirmDeleteDialog.jsx';
+import ConfirmDialog from '../shared/ConfirmDialog.jsx';
 import InspectorPanel from './InspectorPanel.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import VariableExplorer from './VariableExplorer.jsx';
@@ -800,6 +801,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const [pulseNodeId, setPulseNodeId] = useState(null);
   const [guidedOpen, setGuidedOpen] = useState(false); // single "+ Add" guided-creation modal (NodePalette)
   const [pendingDelete, setPendingDelete] = useState(null); // { ids, items, summary } | null — see onNodesDelete/onBeforeDelete
+  const [confirmingRelayoutAll, setConfirmingRelayoutAll] = useState(false); // UX-26 — see handleRelayoutAll
   // Multi-selection (Shift-drag box or Ctrl/Cmd-click, both built into React
   // Flow) — only ids are kept here; the live node objects (position,
   // measured size) are re-derived from `nodes` every render below, so the
@@ -2274,15 +2276,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // "Re-layout all" (Ticket 2, ADR-026) — the escape hatch when pins have
   // accumulated (every drag implicitly pins — see onNodeDragStop) and the
   // user wants a genuinely fresh, unconstrained layout rather than
-  // fighting around whatever's already fixed in place. window.confirm
-  // matches this file's own existing precedent for a reversible-via-Undo
-  // destructive action (ModelLibrary.jsx's model delete, HistoryPanel.jsx's
-  // run-record delete) rather than a bespoke dialog component — clearing
-  // pins and relaying out the whole model is exactly that same risk class,
-  // not a data-loss action needing ConfirmDeleteDialog's heavier treatment.
+  // fighting around whatever's already fixed in place. Confirmed via the
+  // shared ConfirmDialog shell (UX-26) — this used to be a bare
+  // window.confirm, the only styling inconsistency between this action and
+  // ModelLibrary.jsx's model delete / HistoryPanel.jsx's run-record delete,
+  // which both already used a themed dialog for the same risk class
+  // (reversible via Undo, not a ConfirmDeleteDialog-grade cascade).
   function handleRelayoutAll() {
-    if (!window.confirm('Clear all pinned positions and re-layout the entire model?')) return;
-    handleSDAwareLayout({ ignorePins: true, clearPins: true });
+    setConfirmingRelayoutAll(true);
   }
 
   const visibleNodeIds = new Set([
@@ -2727,7 +2728,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         </ReactFlow>
         {nodes.length === 0 && (
           <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', color: d.textMuted, fontSize: t.fontSize.sm, textAlign: 'center', padding: t.space.lg }}>
-            {isMobile ? `Use the + buttons in Variables to add ${NODE_LABELS.stock.plural.toLowerCase()}, ${NODE_LABELS.flow.plural.toLowerCase()}, and other variables, or use Define` : 'Drag or click a shape in the Node Palette to add variables, or use Define'}
+            {isMobile ? `Use the + buttons in Variables to add ${NODE_LABELS.stock.plural.toLowerCase()}, ${NODE_LABELS.flow.plural.toLowerCase()}, and other variables, or use Define` : `Click + to add your first ${NODE_LABELS.stock.singular}, or drag from the Variables panel — or use Define`}
           </div>
         )}
 
@@ -2862,6 +2863,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               if (kind) { select(id, kind); setFocusNodeId(id); }
             }}
           />
+        )}
+
+        {!readOnly && confirmingRelayoutAll && (
+          <ConfirmDialog
+            title="Reset all positions?" confirmLabel="Reset all" danger
+            onClose={() => setConfirmingRelayoutAll(false)}
+            onConfirm={() => handleSDAwareLayout({ ignorePins: true, clearPins: true })}
+          >Clear all pinned positions and re-layout the entire model?</ConfirmDialog>
         )}
 
       </div>

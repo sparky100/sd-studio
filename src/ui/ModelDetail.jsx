@@ -24,11 +24,16 @@ import t from './shared/tokens.js';
 import { useTheme } from './shared/ThemeContext.jsx';
 import { IconLock, IconUndo, IconRedo } from './shared/Icon.jsx';
 import DismissibleHint from './shared/DismissibleHint.jsx';
+import ConfirmDialog from './shared/ConfirmDialog.jsx';
 
 // Bordered pill-style tab, matching DES Studio's tab treatment (as opposed
 // to this app's older underline-tab style, still used for the Table/Define/
 // Draw/Describe authoring sub-tabs one level down).
-function PillTab({ label, active, onClick, badge, isMobile }) {
+// badgeTone: 'warning' (default — validation error count on Design, amber/
+// alarming) or 'neutral' (a plain count that isn't a problem, e.g. UX-16's
+// goal count on Run — reusing the warning tone there would read as "3
+// errors in Run" instead of "3 goals defined").
+function PillTab({ label, active, onClick, badge, badgeTone = 'warning', isMobile }) {
   const { C: d } = useTheme();
   return React.createElement('button', {
     role: 'tab', 'aria-selected': active, onClick,
@@ -46,7 +51,9 @@ function PillTab({ label, active, onClick, badge, isMobile }) {
       style: {
         display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
         minWidth: '16px', height: '16px', padding: '0 4px', borderRadius: t.radius.full,
-        background: d.warning, color: '#1a1200', fontSize: '10px', fontWeight: t.fontWeight.bold,
+        background: badgeTone === 'neutral' ? d.accent : d.warning,
+        color: badgeTone === 'neutral' ? d.accentText : '#1a1200',
+        fontSize: '10px', fontWeight: t.fontWeight.bold,
       },
     }, badge),
   );
@@ -73,6 +80,20 @@ export function findNonFiniteNumbers(value, path = '') {
     }
   }
   return bad;
+}
+
+// Turns a findNonFiniteNumbers path like "constants[2].value" into
+// "kappa (value)" — the array index alone means nothing to a user staring
+// at an export-blocked dialog; the variable's own name (looked up the same
+// way integrator.js builds its id->name map, just keyed by array index
+// here since the path already gives us that) does.
+function describeBadPath(exportable, path) {
+  const m = /^([a-zA-Z]+)\[(\d+)\]\.?(.*)$/.exec(path);
+  if (!m) return path;
+  const [, arrayKey, indexStr, rest] = m;
+  const item = exportable[arrayKey]?.[Number(indexStr)];
+  if (!item?.name) return path;
+  return rest ? `${item.name} (${rest})` : item.name;
 }
 
 // Matches a keydown event against the global model-level undo/redo
@@ -141,6 +162,16 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
   const [saving, setSaving]         = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [tempName, setTempName]     = useState('');
+  // UX-26: the four window.confirm/window.alert sites this file used to
+  // have, now all routed through the shared ConfirmDialog shell (see
+  // ConfirmDialog.jsx and its render sites near the bottom of this
+  // component's return). confirmingLeave is a plain boolean (its message
+  // never varies); the other three carry whatever text the failure/warning
+  // produced, doubling as their own "is a dialog open" flag.
+  const [confirmingLeave, setConfirmingLeave] = useState(false);
+  const [saveError, setSaveError]         = useState('');
+  const [exportBadPaths, setExportBadPaths] = useState(null);
+  const [nameSaveError, setNameSaveError] = useState('');
 
   // Simulation result — produced by Run/Sensitivity/Scenarios sub-tabs.
   // Consumed by Draw (for editor reference) and Run's Diagram view.
@@ -214,7 +245,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
   }, [isDirty]);
 
   function handleBackToLibrary() {
-    if (isDirty && !window.confirm('You have unsaved changes. Leave without saving?')) return;
+    if (isDirty) { setConfirmingLeave(true); return; }
     onBackToLibrary();
   }
 
@@ -249,7 +280,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
       return;
     }
     if (error) {
-      window.alert(`Failed to save: ${error.message || 'unknown error'}`);
+      setSaveError(error.message || 'unknown error');
       return;
     }
     setSavedModel(model);
@@ -357,11 +388,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
     const { id, is_public, is_locked, ...exportable } = model;
     const badPaths = findNonFiniteNumbers(exportable);
     if (badPaths.length > 0) {
-      window.alert(
-        `Can't export — the following field(s) have an invalid number (NaN or Infinity), which would silently turn into null:\n\n` +
-        badPaths.join('\n') +
-        `\n\nFix them first, then export again.`
-      );
+      setExportBadPaths(badPaths.map(p => describeBadPath(exportable, p)));
       return;
     }
     const json = JSON.stringify(exportable, null, 2);
@@ -388,7 +415,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
       // docs/decisions/ADR-023-optimistic-concurrency.md.
       const { data, error } = await updateModelField(modelId, { name: newName }, rowVersion);
       if (error) {
-        window.alert(`Failed to save the name: ${error.message || 'unknown error'}`);
+        setNameSaveError(error.message || 'unknown error');
         return; // leave the local rename in place — isDirty picks it up for the normal Save flow
       }
       setRowVersion(data.row_version);
@@ -424,11 +451,25 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
   const TABS = [
     { key: 'overview', label: 'Overview' },
     { key: 'model',    label: 'Design',   badge: validationErrors.length },
-    { key: 'execute',  label: 'Run' },
-    { key: 'history',  label: 'Results' },
+    // UX-16: goals live inside the Run tab behind a toggle (see GoalsPanel/
+    // RunControls) with nothing in Design mentioning them — surfacing the
+    // count here at least makes their existence discoverable without
+    // opening the toggle first.
+    { key: 'execute',  label: 'Run', badge: (model.goals || []).length, badgeTone: 'neutral' },
+    { key: 'history',  label: 'Run History' },
     { key: 'access',   label: 'Access & Sharing' },
     { key: 'versions', label: 'Versions' },
   ];
+
+  // UX-35: undo/redo used to be gated on activeView === 'model', but every
+  // tab except Run History wires an onChange (or, for Versions, onRestore)
+  // straight into the same historyHook — Overview's name/description/notes
+  // fields, Access & Sharing's visibility/lock toggles, and Run's
+  // RunSettingsPanel/GoalsPanel all mutate the model just as Design does,
+  // and the global Ctrl+Z listener already fires there regardless of
+  // whether the buttons are visible. Run History (ResultsShell) is the one
+  // read-only-with-respect-to-the-model tab.
+  const showUndoRedo = activeView !== 'history';
 
   // 100dvh (not 100vh) — on mobile, the browser's address-bar chrome makes
   // 100vh taller than the actually-visible viewport, which pushed the
@@ -513,7 +554,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
       // entirely.
       isMobile
         ? React.createElement(React.Fragment, null,
-            activeView === 'model' && React.createElement('div', { style: { display: 'flex', gap: '6px', alignItems: 'center', flexShrink: 0 } },
+            showUndoRedo && React.createElement('div', { style: { display: 'flex', gap: '6px', alignItems: 'center', flexShrink: 0 } },
               React.createElement('button', {
                 onClick: historyHook.undo, disabled: !historyHook.canUndo, title: 'Undo (Ctrl+Z)', 'aria-label': 'Undo',
                 style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '7px 10px', minHeight: '36px', display: 'flex', alignItems: 'center', cursor: historyHook.canUndo ? 'pointer' : 'default', opacity: historyHook.canUndo ? 1 : 0.3, color: d.textMuted },
@@ -530,7 +571,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
           )
         : React.createElement('div', { style: { display: 'flex', gap: t.space.sm, alignItems: 'center', marginLeft: 'auto', flexShrink: 0 } },
             // Undo / Redo
-            activeView === 'model' && React.createElement('div', { style: { display: 'flex', gap: '2px' } },
+            showUndoRedo && React.createElement('div', { style: { display: 'flex', gap: '2px' } },
               React.createElement('button', {
                 onClick: historyHook.undo, disabled: !historyHook.canUndo, title: 'Undo (Ctrl+Z)',
                 style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '3px 8px', display: 'flex', alignItems: 'center', cursor: historyHook.canUndo ? 'pointer' : 'default', opacity: historyHook.canUndo ? 1 : 0.3, color: d.textMuted },
@@ -567,7 +608,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
       style: { display: 'flex', gap: isMobile ? t.space.xs : t.space.sm, padding: `${t.space.sm} ${t.space.lg}`, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, flexShrink: 0, overflowX: 'auto', WebkitOverflowScrolling: 'touch' },
     },
       ...TABS.map(tb => React.createElement(PillTab, {
-        key: tb.key, label: tb.label, badge: tb.badge, isMobile,
+        key: tb.key, label: tb.label, badge: tb.badge, badgeTone: tb.badgeTone, isMobile,
         active: activeView === tb.key, onClick: () => setActiveView(tb.key),
       })),
     ),
@@ -652,5 +693,34 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
       onKeepMine: handleConflictKeepMine, onTakeTheirs: handleConflictTakeTheirs,
       onClose: () => setConflict(null),
     }),
+
+    // UX-26: the four window.confirm/window.alert sites this component
+    // used to have — see the state declarations and their setters above.
+    confirmingLeave && React.createElement(ConfirmDialog, {
+      title: 'Leave without saving?', confirmLabel: 'Leave without saving', danger: true,
+      onClose: () => setConfirmingLeave(false),
+      onConfirm: onBackToLibrary,
+    }, 'You have unsaved changes. Leave without saving?'),
+
+    saveError && React.createElement(ConfirmDialog, {
+      title: 'Failed to save', cancelLabel: null, confirmLabel: 'OK',
+      onClose: () => setSaveError(''),
+    }, `Failed to save: ${saveError}`),
+
+    nameSaveError && React.createElement(ConfirmDialog, {
+      title: 'Failed to save the name', cancelLabel: null, confirmLabel: 'OK',
+      onClose: () => setNameSaveError(''),
+    }, `Failed to save the name: ${nameSaveError}`),
+
+    exportBadPaths && React.createElement(ConfirmDialog, {
+      title: "Can't export", cancelLabel: null, confirmLabel: 'OK',
+      onClose: () => setExportBadPaths(null),
+    },
+      React.createElement('p', { style: { margin: 0 } }, 'The following field(s) have an invalid number (NaN or Infinity), which would silently turn into null:'),
+      React.createElement('ul', { style: { margin: 0, paddingLeft: '20px' } },
+        ...exportBadPaths.map((p, i) => React.createElement('li', { key: i }, p)),
+      ),
+      React.createElement('p', { style: { margin: 0 } }, 'Fix them first, then export again.'),
+    ),
   );
 }

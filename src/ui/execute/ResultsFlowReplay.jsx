@@ -20,7 +20,9 @@ const SPLIT_MIN = 15; // % — floor for either the chart or table half
 const SPLIT_MAX = 85;
 const SPLIT_DEFAULT = 50; // "50/50" default requested for the chart/table split
 
-// The "Flow" results view — the model diagram in read-only replay mode, with
+// The "Diagram" results view (UX-11; internal id still 'Flow', see
+// RunControls.jsx/ResultsSummaryPanel.jsx's VIEW_LABELS) — the model
+// diagram in read-only replay mode, with
 // a floating time badge, a collapsible/resizable time-series chart, and a
 // scrubber to step through the recorded run. See
 // docs/decisions/ADR-010-canvas-replay.md.

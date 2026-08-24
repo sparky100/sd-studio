@@ -14,6 +14,7 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import { IconLink, IconLock, IconUnlock, IconSparkles, IconClipboard, IconPencil, IconFile, IconDuplicate, IconTrash } from '../shared/Icon.jsx';
+import ConfirmDialog from '../shared/ConfirmDialog.jsx';
 
 function relativeTime(dateStr) {
   const diff = Date.now() - new Date(dateStr).getTime();
@@ -42,6 +43,7 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleL
   const { C: d } = useTheme();
   const [editingTags, setEditingTags] = useState(false);
   const [tagsText, setTagsText] = useState((model.tags || []).join(', '));
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const mj = model.model_json || {};
   const stockCount = (mj.stocks || []).length;
   const flowCount  = (mj.flows  || []).length;
@@ -58,7 +60,8 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleL
   const healthLabel = errors.length > 0 ? 'Errors' : warnings.length > 0 ? 'Warnings' : 'Ready';
   const healthColor = errors.length > 0 ? d.danger : warnings.length > 0 ? d.warning : d.success;
 
-  return React.createElement('div', {
+  return React.createElement(React.Fragment, null,
+  React.createElement('div', {
     onClick: () => onOpen(model.id),
     style: {
       background: d.surface, border: `1px solid ${d.border}`,
@@ -94,7 +97,7 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleL
         }, model.is_locked ? React.createElement(IconLock, { size: 14 }) : React.createElement(IconUnlock, { size: 14 })),
         !readOnly && React.createElement('button', {
           style: { ...iconBtnStyle, color: d.textMuted },
-          onClick: e => { e.stopPropagation(); if (window.confirm(`Delete "${model.name}"?`)) onDelete(model.id); },
+          onClick: e => { e.stopPropagation(); setConfirmingDelete(true); },
           title: 'Delete', 'aria-label': 'Delete model',
         }, React.createElement(IconTrash, { size: 14 })),
       ),
@@ -131,6 +134,12 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleL
       React.createElement('span', { style: { fontSize: 10, color: d.textMuted, background: d.border + '66', borderRadius: 3, padding: '1px 5px' } }, `${flowCount} flow${flowCount !== 1 ? 's' : ''}`),
       React.createElement('span', { style: { fontSize: 10, color: d.textMuted, marginLeft: 'auto' } }, relativeTime(model.updated_at)),
     ),
+  ),
+  confirmingDelete && React.createElement(ConfirmDialog, {
+    title: 'Delete model?', confirmLabel: 'Delete', danger: true,
+    onClose: () => setConfirmingDelete(false),
+    onConfirm: () => onDelete(model.id),
+  }, `Delete "${model.name}"? This cannot be undone.`),
   );
 }
 

@@ -204,3 +204,55 @@ describe('VariableExplorer readOnly value column', () => {
     expect(screen.queryByTestId('formula-tooltip')).toBeNull();
   });
 });
+
+// UX-14: three cryptic glyph-compound buttons (⇄ Auto / ⇄ Stocks+Flows /
+// 📌⇄ All) replaced with one labelled "Layout" menu, same three handlers
+// underneath.
+describe('VariableExplorer — Layout menu (UX-14)', () => {
+  afterEach(() => localStorage.removeItem('sd.hint.layoutPinning'));
+
+  test('no Layout button at all when auto-layout is unavailable (e.g. readOnly)', () => {
+    render(<VariableExplorer {...baseProps} hasAutoLayout={false} />);
+    expect(screen.queryByTitle('Re-layout the canvas')).toBeNull();
+  });
+
+  test('opens a menu with all three operations, each wired to its own handler', () => {
+    const onAutoLayout = vi.fn();
+    const onAutoLayoutAmountsFlows = vi.fn();
+    const onRelayoutAll = vi.fn();
+    render(
+      <VariableExplorer
+        {...baseProps} hasAutoLayout
+        onAutoLayout={onAutoLayout} onAutoLayoutAmountsFlows={onAutoLayoutAmountsFlows} onRelayoutAll={onRelayoutAll}
+      />,
+    );
+    fireEvent.click(screen.getByTitle('Re-layout the canvas'));
+    expect(screen.getByText('Tidy unpinned')).toBeTruthy();
+    expect(screen.getByText('Tidy stocks & flows')).toBeTruthy();
+    expect(screen.getByText('Reset all (includes pinned…)')).toBeTruthy();
+
+    fireEvent.click(screen.getByText('Tidy stocks & flows'));
+    expect(onAutoLayoutAmountsFlows).toHaveBeenCalledTimes(1);
+    expect(onAutoLayout).not.toHaveBeenCalled();
+    expect(onRelayoutAll).not.toHaveBeenCalled();
+  });
+
+  test('omits an item whose handler prop is absent', () => {
+    render(<VariableExplorer {...baseProps} hasAutoLayout onAutoLayout={vi.fn()} />);
+    fireEvent.click(screen.getByTitle('Re-layout the canvas'));
+    expect(screen.getByText('Tidy unpinned')).toBeTruthy();
+    expect(screen.queryByText('Tidy stocks & flows')).toBeNull();
+    expect(screen.queryByText('Reset all (includes pinned…)')).toBeNull();
+  });
+
+  test('shows the pin-on-drag hint once, and it stays dismissed after being closed', () => {
+    render(<VariableExplorer {...baseProps} hasAutoLayout onAutoLayout={vi.fn()} />);
+    expect(screen.getByText(/Dragging a node pins it/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Dismiss hint'));
+    expect(screen.queryByText(/Dragging a node pins it/)).toBeNull();
+
+    cleanup();
+    render(<VariableExplorer {...baseProps} hasAutoLayout onAutoLayout={vi.fn()} />);
+    expect(screen.queryByText(/Dragging a node pins it/)).toBeNull();
+  });
+});

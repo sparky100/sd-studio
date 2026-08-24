@@ -2,8 +2,10 @@ import { useState, useMemo, useRef, useEffect } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
-import { IconTrendingUp, IconSearch, IconChevronsRight, IconChevronsLeft, IconKindStock, IconKindFlow, IconKindAux, IconKindConstant } from '../shared/Icon.jsx';
+import { IconTrendingUp, IconSearch, IconChevronsRight, IconChevronsLeft, IconChevronDown, IconKindStock, IconKindFlow, IconKindAux, IconKindConstant } from '../shared/Icon.jsx';
 import { formatDisplayNumber } from '../shared/charts/formatValue.js';
+import ContextMenu from './ContextMenu.jsx';
+import DismissibleHint from '../shared/DismissibleHint.jsx';
 
 // Every kind now uses a themeable SVG glyph (currentColor-driven, so it
 // tracks light/dark/high-contrast automatically) instead of a typographic
@@ -55,6 +57,11 @@ export default function VariableExplorer({
   const [expandedKinds, setExpandedKinds] = useState(() => new Set(['stock', 'flow']));
   const [hoveredId, setHoveredId] = useState(null);
   const itemRefs = useRef(new Map());
+  // UX-14: the three glyph-compound layout buttons (⇄ Auto / ⇄ Stocks+Flows
+  // / 📌⇄ All) folded into one labelled "Layout" menu — same three
+  // operations, same handlers, just discoverable words instead of glyphs.
+  const [layoutMenuAnchor, setLayoutMenuAnchor] = useState(null);
+  const layoutBtnRef = useRef(null);
 
   function toggleExpand(kind) {
     setExpandedKinds(prev => {
@@ -162,26 +169,28 @@ export default function VariableExplorer({
 
       {/* Footer actions — auto-layout is author-only (never passed in
           readOnly); Clear focus still applies since the hidden-dependency
-          badge (StockNode/FlowNode) can set focus in readOnly mode too. */}
+          badge (StockNode/FlowNode) can set focus in readOnly mode too.
+          UX-14: the old three glyph-compound buttons (⇄ Auto / ⇄
+          Stocks+Flows / 📌⇄ All — none of them self-explanatory, "📌⇄ All"
+          least of all) are one labelled "Layout" menu now; same three
+          handlers underneath, unchanged. */}
+      {hasAutoLayout && (
+        <DismissibleHint storageKey="layoutPinning">
+          Dragging a node pins it — Re-layout leaves pinned nodes exactly where they are. Use Layout → Reset all to clear every pin and start fresh.
+        </DismissibleHint>
+      )}
       {(hasAutoLayout || hasFocus) && (
         <div style={{ display: 'flex', gap: t.space.xs, padding: t.space.xs, borderTop: `1px solid ${d.border}` }}>
           {hasAutoLayout && (
             <button
-              onClick={onAutoLayout} title="Re-layout unpinned nodes (a manually dragged node stays put — see Re-layout all)"
-              style={{ flex: 1, padding: '4px 0', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' }}
-            >⇄ Auto</button>
-          )}
-          {hasAutoLayout && onAutoLayoutAmountsFlows && (
-            <button
-              onClick={onAutoLayoutAmountsFlows} title="Re-layout only Stocks and Flows (unpinned nodes only)"
-              style={{ flex: 1, padding: '4px 0', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' }}
-            >⇄ Stocks+Flows</button>
-          )}
-          {hasAutoLayout && onRelayoutAll && (
-            <button
-              onClick={onRelayoutAll} title="Clear all pinned positions and re-layout the entire model"
-              style={{ flex: 1, padding: '4px 0', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' }}
-            >📌⇄ All</button>
+              ref={layoutBtnRef}
+              onClick={() => {
+                const r = layoutBtnRef.current.getBoundingClientRect();
+                setLayoutMenuAnchor({ x: r.left, y: r.bottom + 4 });
+              }}
+              title="Re-layout the canvas"
+              style={{ flex: 1, padding: '4px 0', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' }}
+            >Layout <IconChevronDown size={11} /></button>
           )}
           {hasFocus && (
             <button
@@ -190,6 +199,17 @@ export default function VariableExplorer({
             >✕ Clear focus</button>
           )}
         </div>
+      )}
+      {layoutMenuAnchor && (
+        <ContextMenu
+          x={layoutMenuAnchor.x} y={layoutMenuAnchor.y}
+          onClose={() => setLayoutMenuAnchor(null)}
+          items={[
+            { label: 'Tidy unpinned', onClick: onAutoLayout },
+            onAutoLayoutAmountsFlows && { label: 'Tidy stocks & flows', onClick: onAutoLayoutAmountsFlows },
+            onRelayoutAll && { label: 'Reset all (includes pinned…)', onClick: onRelayoutAll, danger: true },
+          ].filter(Boolean)}
+        />
       )}
 
       {/* Sections */}

@@ -17,6 +17,11 @@ import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
 import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
 
 const VIEW_OPTIONS = ['Overlay', 'Per variable', 'Table', 'Flow'];
+// UX-11: "Table" and "Flow" collided with the Design tab's Table sub-tab
+// and the Flow variable kind respectively. Display labels only — `view`
+// state and every `view === 'Table'|'Flow'` comparison below keep the
+// original values as their stable id.
+const VIEW_LABELS = { Table: 'Data', Flow: 'Diagram' };
 
 const formatNumber = formatMetricNumber;
 
@@ -201,7 +206,7 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
                 color: view === v ? d.accent : d.textMuted, fontSize: t.fontSize.sm,
                 fontWeight: view === v ? t.fontWeight.semibold : t.fontWeight.normal, cursor: 'pointer',
               }}
-            >{v}</button>
+            >{VIEW_LABELS[v] || v}</button>
           ))}
           {canToggleTimeAxis && outputIds.length > 0 && (
             <div style={{ marginLeft: 'auto', marginBottom: t.space.sm }}>

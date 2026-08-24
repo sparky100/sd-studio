@@ -38,7 +38,7 @@ Once a model is open, six top-level tabs run across the top:
 | **Overview** | The model's name, description, and free-form notes (Markdown preview included) — a good place to document what the model is for |
 | **Design** | Build and edit the model — has its own five sub-tabs, see below |
 | **Run** | Simulate the model and see results — has its own five sub-tabs, see below |
-| **Results** | Pick a past run and inspect it — has its own Summary / History sub-tabs, see below |
+| **Run History** | Pick a past run and inspect it — has its own Summary / History sub-tabs, see below |
 | **Access & Sharing** | Who else can view or edit this model, plus export (JSON / XMILE) |
 | **Versions** | A history of saved versions you can roll back to |
 
@@ -62,9 +62,9 @@ Once a model is open, six top-level tabs run across the top:
 | **Model Fit** | Compare your simulation output against empirical data or a sketched reference-mode curve and see fit metrics (RMSE, MAE, MAPE, R²) |
 | **AI Insights** | AI-generated commentary on your simulation results |
 
-**Results** has two sub-tabs:
+**Run History** has two sub-tabs:
 
-| Results sub-tab | What it's for |
+| Run History sub-tab | What it's for |
 |---|---|
 | **Summary** | Choose a saved run and see its metadata, key metrics, chart/table/diagram views, and any goals you've defined |
 | **History** | The full list of saved runs — open one to see its summary |
@@ -87,7 +87,7 @@ These four building blocks are all you need for most models.
 
 On the **Draw** canvas, a **Variables** panel on the left lists every variable, grouped by type, with a search box — drag any row onto the canvas to place it, or click a row to jump to it on the canvas. Below it, the floating **Node Palette** has a **+ Add** button that opens a guided dialog for adding a Stock, Flow, Auxiliary, or Constant, plus direct **Table Function** and **Annotation** buttons. Hover any button to see a one-line description; drag a button onto the canvas to add that shape at that spot. Every node carries a small uppercase type label — **STOCK**, **FLOW**, **AUX**, **CONSTANT**, or **TABLE** — so you can tell the kinds apart at a glance even when names overlap.
 
-A **Design / Stocks & Flows** switcher sits at the top-right of the canvas. **Design** is the full canvas with every variable kind; **Stocks & Flows** narrows it to just the Stocks and Flows (Auxiliaries, Constants, and Table Functions are hidden) and auto-tidies their layout — the same view the Run tab's Flow view shows. Your view choice is remembered per model.
+A **Design / Stocks & Flows** switcher sits at the top-right of the canvas. **Design** is the full canvas with every variable kind; **Stocks & Flows** narrows it to just the Stocks and Flows (Auxiliaries, Constants, and Table Functions are hidden) and auto-tidies their layout — the same view the Run tab's Diagram view shows. Your view choice is remembered per model.
 
 To wire a Flow to a Stock: draw it near the Stock and drag the pipe endpoint onto the Stock's edge, or set **Source**/**Destination** directly in the Inspector panel (click the Flow to open it) or on the **Define** tab's Flow form. A Flow with no source is drawing from an implicit "cloud" (outside the model boundary); same for no destination.
 
@@ -126,8 +126,8 @@ Once a run completes, a **Metrics** section shows a quick-read card per output v
 
 - **Overlay** — every selected output variable on one chart, for comparing shapes/scales.
 - **Per variable** — one small chart per variable, easier to read exact values.
-- **Table** — the raw numbers, one row per time step, with a **⬇ Download CSV** button for getting the data out.
-- **Flow** — a read-only replay of the whole diagram over time, with a scrubber and an optional per-node sparkline toggle — watch every Stock's level and every Flow's rate animate as the simulated clock advances, with each variable's live value shown next to its name in the Variables panel as you scrub. (Despite the name, this replays the *entire* diagram, not just Flow variables.)
+- **Data** — the raw numbers, one row per time step, with a **⬇ Download CSV** button for getting the data out.
+- **Diagram** — a read-only replay of the whole diagram over time, with a scrubber and an optional per-node sparkline toggle — watch every Stock's level and every Flow's rate animate as the simulated clock advances, with each variable's live value shown next to its name in the Variables panel as you scrub.
 
 ## 9. Sensitivity & Scenarios
 
@@ -156,7 +156,7 @@ Everything below exists for larger or more rigorous models. None of it is requir
 
 - **Table Functions** (also called "lookup curves") — one of the tabs along the top of the **Define** editor. Lets you define a relationship as a hand-drawn curve (a lookup table) instead of a formula. Skip it unless you have a specific non-formulaic relationship to capture.
 - **Subscripts** (also called "groups") — one of the tabs along the top of the **Define** editor. Lets one variable stand in for several similar things at once (e.g. one "Region" variable covering North/South/East/West) instead of creating a separate variable for each. Only relevant once you have repeated structure. A variable can vary by more than one thing at a time (e.g. Region **and** Product) — pick each dimension in order on its edit form; order matters, since it's also the order Loop expects when you reference a specific combination as `Var[East, Widget]` elsewhere. A same-shape variable (varying by the exact same dimensions, in the exact same order) can be referenced bare inside another equation and it resolves per-combination automatically; anything else needs the explicit `Var[Element]` / `Var[ElementA, ElementB]` form. ⚠️ **Per-element overrides.** A subscripted Stock, Flow, or Auxiliary's edit form has an optional "Per-element overrides" section — every combination uses the same formula by default, but you can give one specific combination (e.g. just `East, Widget`) its own equation instead, without affecting the rest.
-- **Sub-models** — one of the tabs along the top of the **Define** editor (this used to be called "Sectors" — has zero effect on how the model runs, still purely organizational). Groups related variables into a named, colored container you can collapse to a single box on the **Draw** canvas, useful once a diagram has enough variables that you want to tuck away a finished section while working on another. Create one on the **Sub-models** tab, then assign variables to it either from that variable's own edit form or by selecting two or more nodes on the canvas and picking a sub-model from the "Add to sub-model…" toolbar that appears. Click the −/+ toggle in a sub-model's corner (or press Ctrl+Home / Ctrl+End with it selected) to collapse or expand it — collapsing hides its members and reroutes any arrow crossing the boundary to the container itself, so the rest of the diagram still reads correctly, and clicking the container opens the same right-hand editor panel as any other node (rename it, change its color, duplicate the whole group as an independent copy). Collapse state carries over to the **Run** tab's **Flow** replay too: pick a "headline variable" on the Sub-models tab, and a collapsed container shows that variable's live value and a small trend sparkline while you scrub through results, so a collapsed section still tells you something at a glance. The **Sub-models** panel on the canvas also has a **Flatten sub-models** checkbox — it temporarily expands every container and hides the colored boxes, rendering members flat on the canvas; unchecking it restores the containers and each one's own collapse state. Purely a view convenience, it never changes the model itself.
+- **Sub-models** — one of the tabs along the top of the **Define** editor (this used to be called "Sectors" — has zero effect on how the model runs, still purely organizational). Groups related variables into a named, colored container you can collapse to a single box on the **Draw** canvas, useful once a diagram has enough variables that you want to tuck away a finished section while working on another. Create one on the **Sub-models** tab, then assign variables to it either from that variable's own edit form or by selecting two or more nodes on the canvas and picking a sub-model from the "Add to sub-model…" toolbar that appears. Click the −/+ toggle in a sub-model's corner (or press Ctrl+Home / Ctrl+End with it selected) to collapse or expand it — collapsing hides its members and reroutes any arrow crossing the boundary to the container itself, so the rest of the diagram still reads correctly, and clicking the container opens the same right-hand editor panel as any other node (rename it, change its color, duplicate the whole group as an independent copy). Collapse state carries over to the **Run** tab's **Diagram** replay too: pick a "headline variable" on the Sub-models tab, and a collapsed container shows that variable's live value and a small trend sparkline while you scrub through results, so a collapsed section still tells you something at a glance. The **Sub-models** panel on the canvas also has a **Flatten sub-models** checkbox — it temporarily expands every container and hides the colored boxes, rendering members flat on the canvas; unchecking it restores the containers and each one's own collapse state. Purely a view convenience, it never changes the model itself.
 - ⚠️ **Analysis** pill (top-right of the canvas) — opens **Evidence & assumptions** and **Leverage points**. Evidence & assumptions shows which causal links are backed by cited evidence vs. bare assumptions vs. nothing at all; Leverage points audits your model against Donella Meadows' "places to intervene in a system" framework (numbers/parameters, delays, feedback loop strength, information flows, goals). Rigor/auditing tools for consulting-grade models, not something a first model needs.
 - ⚠️ **Reference Modes** — lets you attach a hand-sketched "this is the pattern I expect to see" curve to a variable, for comparing your simulation's actual behavior against expectations. The **Model Fit** run sub-tab compares your simulation output against these curves (or against empirical data points you've attached to a variable) and reports RMSE, MAE, MAPE, and R².
 - ⚠️ **Ghost (shadow) variables** — right-click the canvas → "Add ghost" creates a second visual copy of an existing variable elsewhere on the diagram (useful for reducing crossing arrows on a large model). A ghost shares its value with the original; it isn't a separate variable.
@@ -168,7 +168,7 @@ Everything below exists for larger or more rigorous models. None of it is requir
 - **Share model** — a **Private / Public** visibility toggle (anyone with the link can view a public model), and sharing with a collaborator: invite someone by email as a **Viewer** (can see the model and its results) or **Editor** (can also run, save, and create scenarios/versions).
 - **Export & publish** — **Export JSON** downloads the model as a JSON file that can be re-imported from the library; **Export XMILE** downloads it in the standard XMILE format for use in other system-dynamics tools.
 
-For raw numbers out of any saved run, open the **Results** tab → **Summary**, switch to the **Table** view, and click **⬇ Download CSV**.
+For raw numbers out of any saved run, open the **Run History** tab → **Summary**, switch to the **Table** view, and click **⬇ Download CSV**.
 
 The **Versions** tab keeps a history of saved checkpoints you can review or roll back to — useful before a big structural change.
 

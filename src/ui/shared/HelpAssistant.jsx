@@ -45,7 +45,7 @@ const SUGGESTED_QUESTIONS = {
   run: [
     'I ran the model and the chart is empty — why?',
     'What\'s the difference between the Overlay and Per variable views?',
-    'What does the Flow results view actually show?',
+    'What does the Diagram results view actually show?',
   ],
   sensitivity: [
     'What\'s Sensitivity for, and when would I use it?',

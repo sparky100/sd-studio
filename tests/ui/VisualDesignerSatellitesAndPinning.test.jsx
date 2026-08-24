@@ -178,36 +178,41 @@ describe('Node pinning (ADR-026)', () => {
     expect(onChange.mock.calls[0][0].graph.pinnedIds).toEqual([]);
   });
 
-  test('"Re-layout" (⇄ Auto) never moves a pinned node, but does move an unpinned one', () => {
+  test('"Re-layout" (Layout → Tidy unpinned) never moves a pinned node, but does move an unpinned one', () => {
     const onChange = vi.fn();
     render(<VisualDesigner model={twoStockModel(['s1'])} onChange={onChange} />);
-    fireEvent.click(screen.getByTitle(/^Re-layout unpinned nodes/));
+    fireEvent.click(screen.getByTitle('Re-layout the canvas')); // opens the Layout menu (UX-14)
+    fireEvent.click(screen.getByText('Tidy unpinned'));
     expect(onChange).toHaveBeenCalledTimes(1);
     const patch = onChange.mock.calls[0][0];
     expect(patch.graph.nodes.s1).toEqual({ x: 0, y: 0 }); // pinned — untouched
     expect(patch.graph.nodes.s2).not.toEqual({ x: 50, y: 0 }); // unpinned — laid out
   });
 
+  // Regression (UX-26): "Re-layout all" used to gate on a native
+  // window.confirm — now the same styled ConfirmDialog shell as the
+  // variable-delete/model-delete/run-delete confirms.
   test('"Re-layout all" clears every pin and lays out the previously-pinned node too, after a confirm', () => {
     const onChange = vi.fn();
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<VisualDesigner model={twoStockModel(['s1'])} onChange={onChange} />);
-    fireEvent.click(screen.getByTitle('Clear all pinned positions and re-layout the entire model'));
-    expect(window.confirm).toHaveBeenCalled();
+    fireEvent.click(screen.getByTitle('Re-layout the canvas')); // opens the Layout menu (UX-14)
+    fireEvent.click(screen.getByText('Reset all (includes pinned…)'));
+    expect(onChange).not.toHaveBeenCalled(); // not yet — the confirm dialog is up
+    expect(screen.getByText('Reset all positions?')).toBeTruthy();
+    fireEvent.click(screen.getByText('Reset all'));
     expect(onChange).toHaveBeenCalledTimes(1);
     const patch = onChange.mock.calls[0][0];
     expect(patch.graph.pinnedIds).toEqual([]);
     expect(patch.graph.nodes.s1).not.toEqual({ x: 0, y: 0 }); // no longer exempt — laid out too
-    window.confirm.mockRestore();
   });
 
   test('"Re-layout all" does nothing if the confirm is declined', () => {
     const onChange = vi.fn();
-    vi.spyOn(window, 'confirm').mockReturnValue(false);
     render(<VisualDesigner model={twoStockModel(['s1'])} onChange={onChange} />);
-    fireEvent.click(screen.getByTitle('Clear all pinned positions and re-layout the entire model'));
+    fireEvent.click(screen.getByTitle('Re-layout the canvas')); // opens the Layout menu (UX-14)
+    fireEvent.click(screen.getByText('Reset all (includes pinned…)'));
+    fireEvent.click(screen.getByText('Cancel'));
     expect(onChange).not.toHaveBeenCalled();
-    window.confirm.mockRestore();
   });
 
   // "Dragging IS the pin signal" (onNodeDragStop in VisualDesigner.jsx) is

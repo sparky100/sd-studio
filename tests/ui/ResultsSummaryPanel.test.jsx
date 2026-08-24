@@ -59,9 +59,9 @@ describe('ResultsSummaryPanel', () => {
     expect(screen.getByText('Goal one')).toBeTruthy();
   });
 
-  test('switches between Overlay and Table views', () => {
+  test('switches between Overlay and Data (Table id, UX-11) views', () => {
     render(<ResultsSummaryPanel model={modelSnapshot} run={run} />);
-    fireEvent.click(screen.getByText('Table'));
+    fireEvent.click(screen.getByText('Data'));
     expect(screen.getByRole('table')).toBeTruthy();
     fireEvent.click(screen.getByText('Overlay'));
     expect(screen.getByText(/Series/)).toBeTruthy();
@@ -122,17 +122,17 @@ describe('ResultsSummaryPanel', () => {
     expect(screen.getByText('Overlay')).toBeTruthy();
     fireEvent.click(screen.getByText('Overlay'));
     expect(screen.getByText('Model changes')).toBeTruthy();
-    fireEvent.click(screen.getByText('Flow'));
+    fireEvent.click(screen.getByText('Diagram'));
     expect(screen.queryByText('Model changes')).toBeNull();
   });
 
   // A run with no model_snapshot (older runs saved before snapshots
-  // existed) can't offer Flow at all -- falls back to Overlay instead of
-  // defaulting to a view with nothing to draw.
+  // existed) can't offer Diagram (id: 'Flow') at all -- falls back to
+  // Overlay instead of defaulting to a view with nothing to draw.
   test('falls back to Overlay by default when the run has no model_snapshot', () => {
     const runWithoutSnapshot = { ...run, model_snapshot: null };
     const { container } = render(<ResultsSummaryPanel model={modelSnapshot} run={runWithoutSnapshot} />);
-    expect(screen.queryByText('Flow')).toBeNull(); // not even offered
+    expect(screen.queryByText('Diagram')).toBeNull(); // not even offered
     // Overlay (a non-Flow view) is showing: the collapsible "Results"
     // section wrapper is present, and the root isn't clipped the way Flow
     // view's root would be.

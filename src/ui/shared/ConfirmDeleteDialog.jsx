@@ -1,7 +1,7 @@
-import { useEffect, useRef } from 'react';
 import t from './tokens.js';
 import { useTheme } from './ThemeContext.jsx';
 import { labelFor } from '../../shared/nodeLabels.js';
+import ConfirmDialog from './ConfirmDialog.jsx';
 
 function describeReference(ref) {
   // `breaking` refs (the only kind the dialog lists) are always equations —
@@ -33,7 +33,10 @@ function summarizeCascade(summary) {
 
 // Confirmation shown before a delete that affects more than the variable
 // itself (see engine/variableUsage.js's planVariableDelete — the caller
-// assembles `items`/`summary` from it).
+// assembles `items`/`summary` from it). Renders on ConfirmDialog.jsx's
+// shared shell (UX-26) — this component now owns only the specialized
+// cascade-preview content, not the overlay/dialog/Escape/focus/
+// double-click-guard mechanics, which live once in that shared component.
 //
 // `items`: [{ id, kind, name, breaking }] — variables whose equations still
 //   reference them. `breaking` is that list of equation refs (clickable via
@@ -46,100 +49,52 @@ function summarizeCascade(summary) {
 //   - `items` non-empty: the user is about to break equations — the dialog is
 //     a warning, listing those equations, and the confirm button is labeled
 //     "Delete anyway".
-//   - `items` empty (only structural cascade): a lighter confirm that still
-//     lists what will also be removed, labeled "Delete".
+//   - `items` empty (only structural cascade, or nothing at all beyond the
+//     variable itself): a lighter confirm, labeled "Delete".
 export default function ConfirmDeleteDialog({ items, summary, onConfirm, onGoTo, onClose }) {
   const { C: d } = useTheme();
-  const dialogRef = useRef(null);
   const hasBreaking = (items || []).length > 0;
   const cascadeParts = summarizeCascade(summary);
-  // Guards against a double-click/double-tap firing onConfirm twice — with
-  // nothing to disable the button synchronously, two fast clicks landing
-  // before the parent re-renders (and this dialog unmounts) would otherwise
-  // push two deletions onto the undo stack, silently requiring two Undos to
-  // fully recover from one accidental extra click.
-  const confirmedRef = useRef(false);
-  function handleConfirm() {
-    if (confirmedRef.current) return;
-    confirmedRef.current = true;
-    onConfirm();
-    onClose();
-  }
-
-  useEffect(() => {
-    function onKey(e) { if (e.key === 'Escape') onClose(); }
-    window.addEventListener('keydown', onKey);
-    const raf = requestAnimationFrame(() => dialogRef.current?.querySelector('button')?.focus());
-    return () => { window.removeEventListener('keydown', onKey); cancelAnimationFrame(raf); };
-  }, [onClose]);
 
   return (
-    <div
-      role="presentation"
-      onClick={e => { if (e.target === e.currentTarget) onClose(); }}
-      style={{ position: 'fixed', inset: 0, background: d.overlay, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: t.zIndex.modal, padding: t.space.lg, boxSizing: 'border-box' }}
+    <ConfirmDialog
+      title={hasBreaking ? 'Delete anyway?' : 'Delete?'}
+      confirmLabel={hasBreaking ? 'Delete anyway' : 'Delete'}
+      danger
+      onConfirm={onConfirm}
+      onClose={onClose}
     >
-      <div
-        ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="confirm-delete-heading"
-        style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.lg, width: 'min(480px, 100%)', maxHeight: '80vh', display: 'flex', flexDirection: 'column', boxShadow: t.shadow.xl }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: `${t.space.md} ${t.space.lg}`, borderBottom: `1px solid ${d.border}`, flexShrink: 0 }}>
-          <div id="confirm-delete-heading" style={{ fontSize: t.fontSize.lg, fontWeight: t.fontWeight.bold, color: d.text }}>
-            {hasBreaking ? 'Delete anyway?' : 'Delete?'}
+      {hasBreaking && items.map(item => (
+        <div key={item.id}>
+          <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: t.space.xs }}>
+            {`${labelFor(item.kind)} "${item.name}" is used by:`}
           </div>
-          <button
-            aria-label="Close" onClick={onClose}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '16px', lineHeight: 1, padding: '4px', borderRadius: t.radius.sm }}
-          >✕</button>
+          <ul style={{ margin: 0, paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            {item.breaking.map((ref, i) => (
+              <li key={i} style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
+                {onGoTo ? (
+                  <button
+                    onClick={() => { onGoTo(ref.id); onClose(); }}
+                    style={{ background: 'none', border: 'none', padding: 0, color: d.accent, textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }}
+                  >{describeReference(ref)}</button>
+                ) : describeReference(ref)}
+              </li>
+            ))}
+          </ul>
         </div>
+      ))}
 
-        <div style={{ padding: t.space.lg, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: t.space.md }}>
-          {hasBreaking ? (
-            items.map(item => (
-              <div key={item.id}>
-                <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: t.space.xs }}>
-                  {`${labelFor(item.kind)} "${item.name}" is used by:`}
-                </div>
-                <ul style={{ margin: 0, paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                  {item.breaking.map((ref, i) => (
-                    <li key={i} style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
-                      {onGoTo ? (
-                        <button
-                          onClick={() => { onGoTo(ref.id); onClose(); }}
-                          style={{ background: 'none', border: 'none', padding: 0, color: d.accent, textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }}
-                        >{describeReference(ref)}</button>
-                      ) : describeReference(ref)}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))
-          ) : null}
-
-          {cascadeParts.length > 0 && (
-            <div style={{ fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.5 }}>
-              {`This will also remove: ${cascadeParts.join(', ')}.`}
-            </div>
-          )}
-
-          {hasBreaking && (
-            <div style={{ fontSize: t.fontSize.xs, color: d.warning, lineHeight: 1.5 }}>
-              Deleting will leave the equations above referencing a variable that no longer exists. They will show a validation error until you update them — and anything that in turn depends on those equations will compute wrong results until then, even though it isn't listed here.
-            </div>
-          )}
+      {cascadeParts.length > 0 && (
+        <div style={{ fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.5 }}>
+          {`This will also remove: ${cascadeParts.join(', ')}.`}
         </div>
+      )}
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: t.space.sm, padding: `${t.space.md} ${t.space.lg}`, borderTop: `1px solid ${d.border}`, flexShrink: 0 }}>
-          <button
-            onClick={onClose}
-            style={{ padding: '8px 16px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.md, color: d.text, cursor: 'pointer', fontWeight: t.fontWeight.normal, fontSize: t.fontSize.sm }}
-          >Cancel</button>
-          <button
-            onClick={handleConfirm}
-            style={{ padding: '8px 16px', background: d.danger, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.bold, fontSize: t.fontSize.sm }}
-          >{hasBreaking ? 'Delete anyway' : 'Delete'}</button>
+      {hasBreaking && (
+        <div style={{ fontSize: t.fontSize.xs, color: d.warning, lineHeight: 1.5 }}>
+          Deleting will leave the equations above referencing a variable that no longer exists. They will show a validation error until you update them — and anything that in turn depends on those equations will compute wrong results until then, even though it isn't listed here.
         </div>
-      </div>
-    </div>
+      )}
+    </ConfirmDialog>
   );
 }

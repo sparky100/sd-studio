@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
 
 // ModelDetail pulls in every authoring/execute surface — mock the heavy
 // ones out so this stays a focused test of the export button's own logic
@@ -137,17 +137,71 @@ describe('ModelDetail — Export JSON', () => {
   // input produces NaN for a transient state like a lone "-". Exporting
   // that field used to succeed silently, replacing the real value with
   // null with no indication anything was wrong.
+  //
+  // Regression (UX-26): this warning used to be a native window.alert
+  // (raw "constants[0].value" path and all) — it's now the same styled
+  // ConfirmDialog shell as the rest of the app, with the path translated
+  // to the variable's own name via describeBadPath/idToName.
   test('refuses to export and warns when the model contains a NaN/Infinity field, instead of silently exporting null', async () => {
     mockModelJson = { ...baseModelJson(), constants: [{ id: 'c1', name: 'kappa', value: NaN }] };
     renderAtAccessTab();
     await screen.findByText('Export JSON');
     const capture = captureExportedBlob();
-    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
     fireEvent.click(screen.getByText('Export JSON'));
-    await waitFor(() => expect(alertSpy).toHaveBeenCalled());
-    expect(alertSpy.mock.calls[0][0]).toContain('constants[0].value');
+    await screen.findByText("Can't export");
+    expect(screen.getByText('kappa (value)')).toBeTruthy();
+    expect(screen.queryByText(/constants\[0\]/)).toBeNull();
     expect(capture.get()).toBeNull(); // nothing was downloaded
-    alertSpy.mockRestore();
+    fireEvent.click(screen.getByText('OK'));
+    expect(screen.queryByText("Can't export")).toBeNull();
     capture.restore();
+  });
+});
+
+// UX-16: goals live behind a toggle inside the Run tab with no mention of
+// them anywhere in Design — surface the count as a badge on the Run pill
+// itself so they're discoverable without opening the toggle first.
+describe('ModelDetail — goal count badge on the Run pill (UX-16)', () => {
+  // PillTab renders the badge digit as a sibling text node right next to
+  // the label with no separator — the button's accessible name ends up
+  // neither "Run" nor a predictable "Run2", so find it by its own
+  // textContent (distinct from "Run History"'s) rather than by role name.
+  async function findRunTab() {
+    await screen.findByRole('tab', { name: 'Overview' }); // wait for the tab bar to exist
+    return screen.getAllByRole('tab').find(el => el.textContent.startsWith('Run') && el.textContent !== 'Run History');
+  }
+
+  test('shows the goal count once goals exist', async () => {
+    mockModelJson = { ...baseModelJson(), goals: [{ id: 'g1', label: 'Stay positive' }, { id: 'g2', label: 'Stay low' }] };
+    render(<ModelDetail modelId="m1" userId="u1" userEmail="a@b.c" isAdmin={false} onSignOut={() => {}} onBackToLibrary={() => {}} />);
+    const runTab = await findRunTab();
+    expect(within(runTab).getByText('2')).toBeTruthy();
+  });
+
+  test('shows no badge when the model has no goals', async () => {
+    mockModelJson = baseModelJson();
+    render(<ModelDetail modelId="m1" userId="u1" userEmail="a@b.c" isAdmin={false} onSignOut={() => {}} onBackToLibrary={() => {}} />);
+    const runTab = await findRunTab();
+    expect(runTab.textContent).toBe('Run');
+  });
+});
+
+// UX-35: undo/redo used to be gated on activeView === 'model', but every
+// tab except Run History wires edits into the same historyHook.
+describe('ModelDetail — undo/redo visible wherever onChange is live (UX-35)', () => {
+  test('undo/redo are visible on Overview, not just Design', async () => {
+    mockModelJson = baseModelJson();
+    render(<ModelDetail modelId="m1" userId="u1" userEmail="a@b.c" isAdmin={false} initialModelView="overview" onSignOut={() => {}} onBackToLibrary={() => {}} />);
+    await screen.findByRole('tab', { name: 'Overview' });
+    expect(screen.getByTitle('Undo (Ctrl+Z)')).toBeTruthy();
+    expect(screen.getByTitle('Redo (Ctrl+Y)')).toBeTruthy();
+  });
+
+  test('undo/redo are hidden on Run History, where nothing edits the model', async () => {
+    mockModelJson = baseModelJson();
+    render(<ModelDetail modelId="m1" userId="u1" userEmail="a@b.c" isAdmin={false} initialModelView="history" onSignOut={() => {}} onBackToLibrary={() => {}} />);
+    await screen.findByRole('tab', { name: 'Run History' });
+    expect(screen.queryByTitle('Undo (Ctrl+Z)')).toBeNull();
+    expect(screen.queryByTitle('Redo (Ctrl+Y)')).toBeNull();
   });
 });

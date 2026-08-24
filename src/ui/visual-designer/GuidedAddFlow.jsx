@@ -31,9 +31,20 @@ const TITLES = {
   all: 'All variable types',
 };
 
+// UX-17: the two-question quiz is a genuine aid for a first-time user, but
+// a tax on everyone after model #1 — "Show all four types" is one click,
+// every single time, with nothing remembered. Persisting it here means the
+// *next* open lands straight on the flat 4-kind list, skipping the quiz
+// entirely, without NodePalette (or anything upstream) needing to know
+// this preference exists.
+const SHOW_ALL_KINDS_KEY = 'sd.pref.showAllKinds';
+
 export default function GuidedAddFlow({ onAdd, onClose }) {
   const { C: d } = useTheme();
-  const [step, setStep] = useState('q1');
+  const [step, setStep] = useState(() => {
+    try { return localStorage.getItem(SHOW_ALL_KINDS_KEY) === 'true' ? 'all' : 'q1'; }
+    catch { return 'q1'; }
+  });
 
   useEffect(() => {
     const onKey = e => { if (e.key === 'Escape') onClose(); };
@@ -91,7 +102,13 @@ export default function GuidedAddFlow({ onAdd, onClose }) {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <div style={{ display: 'flex', gap: 8 }}>
             {step === 'q1' ? (
-              <button onClick={() => setStep('all')} style={linkStyle(d)}>Show all four types</button>
+              <button
+                onClick={() => {
+                  try { localStorage.setItem(SHOW_ALL_KINDS_KEY, 'true'); } catch { /* storage unavailable */ }
+                  setStep('all');
+                }}
+                style={linkStyle(d)}
+              >Show all four types</button>
             ) : (
               <button onClick={() => setStep('q1')} style={linkStyle(d)}>Back</button>
             )}

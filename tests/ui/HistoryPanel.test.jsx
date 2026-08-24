@@ -50,15 +50,31 @@ describe('HistoryPanel list view', () => {
     expect(screen.getByText('Other run')).toBeTruthy();
   });
 
-  test('selects and deletes runs', async () => {
+  // Regression (UX-26): run deletion used to go through a native
+  // window.confirm — now the same styled ConfirmDialog shell as variable
+  // and model deletes.
+  test('selects and deletes runs, via a styled confirm dialog', async () => {
     getRuns.mockResolvedValue({ data: [makeRun()] });
     deleteRun.mockResolvedValue({});
-    window.confirm = vi.fn(() => true);
     render(<HistoryPanel modelId="m1" model={modelSnapshot} />);
     await screen.findByText('Test run');
     fireEvent.click(screen.getByRole('checkbox', { name: /Select all/i }));
     fireEvent.click(screen.getByText(/Delete 1 selected/));
+    expect(deleteRun).not.toHaveBeenCalled();
+    expect(screen.getByText('Delete run records?')).toBeTruthy();
+    fireEvent.click(screen.getByText('Delete'));
     expect(deleteRun).toHaveBeenCalledWith('run1');
+  });
+
+  test('cancelling the confirm dialog deletes nothing', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun()] });
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} />);
+    await screen.findByText('Test run');
+    fireEvent.click(screen.getByRole('checkbox', { name: /Select all/i }));
+    fireEvent.click(screen.getByText(/Delete 1 selected/));
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(deleteRun).not.toHaveBeenCalled();
+    expect(screen.getByText('Test run')).toBeTruthy();
   });
 
   test('shows empty state when there are no runs', async () => {

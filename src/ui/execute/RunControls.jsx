@@ -7,7 +7,14 @@ import { IconTarget, IconSave, IconMenu, IconGear, IconAlertTriangle, IconCheck 
 // The top control row: run/cancel, validation summary, settings/goals
 // toggles (collapsed into a hamburger menu on mobile), the slider-run save
 // prompt, seed display, baseline overlay toggle, and — once a result exists —
-// the results-view switcher (Overlay / Per variable / Table / Flow).
+// the results-view switcher (Overlay / Per variable / Data / Diagram).
+
+// UX-11: "Table" and "Flow" collided with the Design tab's Table sub-tab
+// and the Flow variable kind respectively. Display labels only — `view`
+// state, onViewChange, and every `view === 'Table'|'Flow'` comparison
+// elsewhere (ExecutePanel.jsx, ResultsSummaryPanel.jsx) keep the original
+// values as their stable id, unaffected by this rename.
+const VIEW_LABELS = { Table: 'Data', Flow: 'Diagram' };
 export default function RunControls({
   status, onRun, onCancel, validationErrors,
   isMobile,
@@ -104,7 +111,7 @@ export default function RunControls({
                 background: view === v ? d.accent : 'none', color: view === v ? d.accentText : d.textMuted,
                 cursor: 'pointer', fontSize: t.fontSize.xs, textTransform: 'capitalize',
               }}
-            >{v}</button>
+            >{VIEW_LABELS[v] || v}</button>
           ))}
         </div>
       )}
