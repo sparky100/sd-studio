@@ -126,7 +126,9 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
     if (data?.onOpenEditor) data.onOpenEditor(id, e.clientX, e.clientY);
   }
 
-  const badgeColor = polarity === '+' ? d.success : d.danger;
+  // UX-24: polarity is model semantics, not status — a "-" link isn't an
+  // error, so it no longer borrows d.danger/d.success.
+  const badgeColor = polarity === '+' ? d.polarityPositive : d.polarityNegative;
   // Cross-lane links (Ticket 3, ADR-027) are muted via opacity, not
   // dasharray -- unbacked already owns the dasharray channel (4 3), and a
   // link can be both at once; opacity composes with that instead of

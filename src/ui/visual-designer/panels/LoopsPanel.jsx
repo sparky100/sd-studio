@@ -68,7 +68,7 @@ export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks,
       </div>
       {showCausalLinks && causalLinkCount > 0 && (
         <div style={{ fontSize: '10px', color: d.textMuted, lineHeight: 1.4, marginBottom: t.space.xs }}>
-          Tap a link's <span style={{ color: d.success, fontWeight: t.fontWeight.bold }}>+</span>/<span style={{ color: d.danger, fontWeight: t.fontWeight.bold }}>−</span> badge to say whether it increases or decreases the target
+          Tap a link's <span style={{ color: d.polarityPositive, fontWeight: t.fontWeight.bold }}>+</span>/<span style={{ color: d.polarityNegative, fontWeight: t.fontWeight.bold }}>−</span> badge to say whether it increases or decreases the target
           {onDeleteLink && ', or delete it below'}.
         </div>
       )}
@@ -104,10 +104,11 @@ export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks,
                   border: `1px solid ${d.border}`,
                 }}
               >
+                {/* UX-24: polarity is model semantics, not status. */}
                 <span
                   style={{
                     fontSize: '11px', fontWeight: 'bold', flexShrink: 0,
-                    color: link.polarity === '+' ? d.success : d.danger,
+                    color: link.polarity === '+' ? d.polarityPositive : d.polarityNegative,
                   }}
                 >{link.polarity === '+' ? '+' : '−'}</span>
                 <span style={{ flex: 1, minWidth: 0, fontSize: t.fontSize.xs, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -160,10 +161,14 @@ export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks,
                     onMouseLeave={() => onHoverLoop && onHoverLoop(null)}
                     onClick={() => onSelectLoop && onSelectLoop(loop.stableId)}
                     style={{
+                      // UX-24: loop type (R/B) is model semantics, not
+                      // status — reinforcing isn't "success" and balancing
+                      // isn't "warning". Same blue/orange pair as polarity;
+                      // the R/B letter itself already carries the meaning.
                       padding: '3px 8px', borderRadius: t.radius.sm, cursor: onSelectLoop ? 'pointer' : 'default', marginBottom: '2px',
-                      background: loop.type === 'R' ? d.success + '22' : d.warning + '22',
-                      color: loop.type === 'R' ? d.success : d.warning,
-                      border: `1px solid ${loop.type === 'R' ? d.success : d.warning}${selectedLoopId === loop.stableId ? 'ff' : '44'}`,
+                      background: loop.type === 'R' ? d.polarityPositive + '22' : d.polarityNegative + '22',
+                      color: loop.type === 'R' ? d.polarityPositive : d.polarityNegative,
+                      border: `1px solid ${loop.type === 'R' ? d.polarityPositive : d.polarityNegative}${selectedLoopId === loop.stableId ? 'ff' : '44'}`,
                       fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.xs,
                       overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                     }}

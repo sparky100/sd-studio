@@ -234,7 +234,10 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
 
     const allVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
     const nameOf = id => allVars.find(v => v.id === id)?.name || id;
-    const loopColor = loop.type === 'R' ? d.success : d.warning;
+    // UX-24: loop type (R/B) is model semantics, not status — same
+    // blue/orange pair LoopsPanel.jsx's own chips use; the R/B letter
+    // already carries the meaning.
+    const loopColor = loop.type === 'R' ? d.polarityPositive : d.polarityNegative;
 
     return (
       <div style={{ padding: t.space.md }}>

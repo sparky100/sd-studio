@@ -17,10 +17,16 @@ export default function StockNode({ data, selected }) {
   const tankFill = rangeMin !== null && rangeMax !== null && rangeMax > rangeMin && typeof data.scrubValue === 'number'
     ? Math.max(0, Math.min(100, ((data.scrubValue - rangeMin) / (rangeMax - rangeMin)) * 100))
     : null;
-  // Heat color: extremes → red, middle → green
+  // Heat color (UX-31/CR-41): how close the scrubbed value sits to either
+  // extreme of this run's range — middle of the range reads as calm
+  // (`accent`), either extreme reads as hot (`heatHigh`), lerped between
+  // the two. Replaces a hard-coded, unthemed #ff4444..#44bb44 red/green
+  // ramp — besides not tracking the theme at all, red vs green is the
+  // classic protanopia/deuteranopia clash; tank-fill (the gradient below)
+  // already encodes the same level redundantly via height, not just hue.
   const heatPct = tankFill !== null ? tankFill / 100 : 0.5;
   const heatBorder = tankFill !== null
-    ? ['#ff4444','#ff6644','#ff8844','#44bb44','#44bb44','#ff8844','#ff6644','#ff4444'][Math.round(heatPct * 7)]
+    ? t.lerpColor(d.accent, d.heatHigh, Math.abs(heatPct - 0.5) * 2)
     : null;
 
   return (

@@ -78,6 +78,20 @@ export default function TimeScrubber({ result, index, onIndexChange, playing, on
     </label>
   );
 
+  // UX-31/CR-41: one-line legend for StockNode.jsx's replay "heat" border
+  // (the color, not the tank-fill height, is otherwise unexplained
+  // anywhere) — full explanation lives in the title tooltip, the visible
+  // text stays short enough not to fight the rest of this already-dense
+  // bar for room. Hidden on mobile: TimeScrubber's own layout comment below
+  // already worries about vertical space there, and this is the least
+  // essential item on the bar.
+  const heatLegend = !isMobile && (
+    <span
+      title="Node border color shows how close each stock's current value is to this run's own min/max for it."
+      style={{ fontSize: '10px', color: d.textMuted, flexShrink: 0, whiteSpace: 'nowrap' }}
+    >border = min/max</span>
+  );
+
   // Build rows based on screen size
   let rows;
   if (isMobile) {
@@ -102,6 +116,7 @@ export default function TimeScrubber({ result, index, onIndexChange, playing, on
         {scrub}
         {speedControl}
         {sparklinesToggle}
+        {heatLegend}
         <span style={{ fontSize: '10px', color: d.textMuted, minWidth: '100px', textAlign: 'right', flexShrink: 0 }}>
           {`t = ${Math.round(time * 1000) / 1000} (${index + 1}/${stepsRecorded})`}
         </span>
