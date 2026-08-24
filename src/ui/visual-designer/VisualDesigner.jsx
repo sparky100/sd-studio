@@ -64,7 +64,12 @@ const DropTargetNode = forwardRef(function DropTargetNode() {
 // instead of the line vanishing the instant the menu pops up.
 function DropGhostEdge({ id, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition }) {
   const [path] = getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition });
-  return <BaseEdge id={id} path={path} style={{ stroke: PIPE_STROKE_COLOR, strokeWidth: 2, strokeDasharray: '5 4', pointerEvents: 'none' }} />;
+  // strokeWidth 6 matches PipeFlowEdge.jsx's new outer stroke (2G1) — this
+  // preview line stands in for the connection about to be made, most
+  // often a pipe (dragging out from a stock), so it should already look
+  // like the heavy pipe it's likely about to become rather than the old,
+  // now-inconsistent thin line.
+  return <BaseEdge id={id} path={path} style={{ stroke: PIPE_STROKE_COLOR, strokeWidth: 6, strokeDasharray: '5 4', pointerEvents: 'none' }} />;
 }
 
 const NODE_TYPES = {
@@ -105,6 +110,16 @@ const STRUCTURE_VIEW_KINDS = ['stock', 'flow'];
 // reached a node's connection point versus just passing near it; sized up
 // for both edge kinds since pipes share this same marker.
 export const PIPE_DEFAULT_MARKER_END = { type: MarkerType.ArrowClosed, color: PIPE_STROKE_COLOR, width: 22, height: 22, markerUnits: 'userSpaceOnUse' };
+// 2G1 (ADR-031/UX-03): pipes got visibly heavier (6px outer stroke, was
+// 2px) — their arrowhead scales to match so it doesn't look undersized
+// against the new line weight, while causal links explicitly stay on
+// PIPE_DEFAULT_MARKER_END above, unchanged, per the plan ("causal links
+// unchanged (1.5px, curved)"). Set per-edge on pipeFlow edges themselves
+// (buildGraphFromModel, the only place they're created — pipes are
+// derived from flow.sourceStockId/destStockId, never hand-drawn via
+// onConnect) rather than in defaultEdgeOptions, since that default is
+// shared by both edge types and causal links must not inherit this size.
+export const PIPE_MARKER_END = { type: MarkerType.ArrowClosed, color: PIPE_STROKE_COLOR, width: 30, height: 30, markerUnits: 'userSpaceOnUse' };
 
 function autoPosition(kind, index) {
   const p = { stock: { y: 220, xBase: 100, xStep: 220 }, flow: { y: 220, xBase: 220, xStep: 220 }, auxiliary: { y: 420, xBase: 100, xStep: 180 }, constant: { y: 560, xBase: 100, xStep: 180 }, tableFunction: { y: 420, xBase: 300, xStep: 180 }, annotation: { y: 40, xBase: 100, xStep: 200 } }[kind] || { y: 300, xBase: 100, xStep: 180 };
@@ -348,8 +363,8 @@ export function buildGraphFromModel(model, { useStructureNodes = false, measured
       def = { x: (sp.x + dp.x) / 2, y: (sp.y + dp.y) / 2 - 60 };
     } else { def = autoPosition('flow', i); }
     nodes.push({ id: f.id, type: 'flow', position: sn[f.id] || def, data: { ...f }, ...hiddenIfCollapsed(f.subModelId) });
-    if (f.sourceStockId) edges.push({ id: `e-${f.sourceStockId}-${f.id}`, source: f.sourceStockId, target: f.id, sourceHandle: 'right', targetHandle: 'left', type: 'pipeFlow' });
-    if (f.destStockId)   edges.push({ id: `e-${f.id}-${f.destStockId}`, source: f.id, target: f.destStockId, sourceHandle: 'right', targetHandle: 'left', type: 'pipeFlow' });
+    if (f.sourceStockId) edges.push({ id: `e-${f.sourceStockId}-${f.id}`, source: f.sourceStockId, target: f.id, sourceHandle: 'right', targetHandle: 'left', type: 'pipeFlow', markerEnd: PIPE_MARKER_END });
+    if (f.destStockId)   edges.push({ id: `e-${f.id}-${f.destStockId}`, source: f.id, target: f.destStockId, sourceHandle: 'right', targetHandle: 'left', type: 'pipeFlow', markerEnd: PIPE_MARKER_END });
   });
 
   (model.auxiliaries    || []).forEach((a, i)  => nodes.push({ id: a.id,  type: 'auxiliary',     position: gn[a.id]  || autoPosition('auxiliary',    i), data: { ...a }, ...hiddenIfCollapsed(a.subModelId)  }));

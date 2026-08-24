@@ -1,15 +1,25 @@
 import { BaseEdge, useInternalNode } from '@xyflow/react';
 import { NODE_SHAPES, DEFAULT_SHAPE } from '../nodeShapes.js';
 import { getFloatingEdgeParamsWithBow, getFloatingCurvedPath, avoidChipRow, pullBackFromCenter } from '../edgeGeometry.js';
+import { useTheme } from '../../shared/ThemeContext.jsx';
 
-// A pipe's bow needs to be visibly gentler than a causal link's (see
-// getFloatingCurvedPath's default range) — a pipe is the stock/flow
-// "backbone," usually short and dense (several outflows fanning from one
-// stock), so a causal-link-sized bow would read as an unwarranted swerve
-// and could visually cross a neighboring pipe. Still nonzero (not a
-// perfectly straight line) to keep the same soft-curve aesthetic the rest
-// of the canvas (causal links) already uses.
-const PIPE_BOW_RANGE = { min: 10, max: 28 };
+// 2G1 (ADR-031/UX-03): pipes read as near-straight now — a stock/flow
+// "backbone" should look like a pipe, not share the same soft curve
+// causal links use to signal "this is information, not material." Still
+// nonzero at the high end (max: 6, was 28) rather than a perfectly
+// straight line, so several outflows fanning from one stock don't
+// literally overlap when their targets sit at slightly different angles;
+// in practice most pipes resolve close to the min end of this range.
+const PIPE_BOW_RANGE = { min: 0, max: 6 };
+
+// 2G1: classic double-line pipe effect — the same path rendered twice,
+// a wide outer stroke in the pipe color and a narrower inner stroke in
+// the canvas's own background color on top of it, giving a hollow-pipe
+// look with no new path geometry (no second curve to keep in sync, no
+// extra dagre/attachment-point math — see ADR-031's layout-safety
+// analysis: 2G1 is stroke-width/bow-curvature only).
+const PIPE_OUTER_STROKE_WIDTH = 6;
+const PIPE_INNER_STROKE_WIDTH = 3;
 
 function toNode(internalNode) {
   const def = NODE_SHAPES[internalNode.type] || DEFAULT_SHAPE;
@@ -39,6 +49,7 @@ function toNode(internalNode) {
 // border points handle any angle directly, with no snapping threshold to
 // get wrong.
 export default function PipeFlowEdge({ id, source, target, style, markerEnd }) {
+  const { C: d } = useTheme();
   const sourceNode = useInternalNode(source);
   const targetNode = useInternalNode(target);
 
@@ -70,5 +81,18 @@ export default function PipeFlowEdge({ id, source, target, style, markerEnd }) {
   ({ x: targetX, y: targetY } = pullBackFromCenter({ x: targetX, y: targetY }, tN.cx, tN.cy));
   const { path } = getFloatingCurvedPath(sourceX, sourceY, targetX, targetY, 0, PIPE_BOW_RANGE);
 
-  return <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} />;
+  return (
+    <>
+      {/* Outer stroke — keeps BaseEdge (id, click hit-area, everything it
+          already did) unchanged; only the width grows. This is the pipe's
+          real, interactive edge. */}
+      <BaseEdge id={id} path={path} style={{ ...style, strokeWidth: PIPE_OUTER_STROKE_WIDTH }} markerEnd={markerEnd} />
+      {/* Inner stroke — purely decorative (pointerEvents: none, no id, no
+          marker), the SAME path rendered again on top in the canvas's own
+          background color. This is what turns a wide solid line into the
+          classic hollow double-line pipe, with no second curve to keep in
+          sync with the outer one. */}
+      <path d={path} fill="none" stroke={d.bg} strokeWidth={PIPE_INNER_STROKE_WIDTH} pointerEvents="none" />
+    </>
+  );
 }
