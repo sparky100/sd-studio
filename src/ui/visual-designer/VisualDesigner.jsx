@@ -30,6 +30,8 @@ import { computeAutoLayout, relayoutKinds } from './autoLayout.js';
 import { buildDropConnectModel, dropConnectMenu } from './dropConnect.js';
 import { renameVariableEverywhere, planVariableDelete } from '../../engine/variableUsage.js';
 import SubModelNode from './nodes/SubModelNode.jsx';
+import CloudNode from './nodes/CloudNode.jsx';
+import { buildCloudOverlay, parseCloudNodeId } from './cloudOverlay.js';
 import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable, buildInstancesByVariableId, buildCollapsedContainerMap, resolveNearestInstancePair } from './ghosts.js';
 import { VARIABLE_LIST_KEY, createVariable } from '../shared/variableFactory.js';
 import { NODE_SHAPES, DEFAULT_SHAPE, SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT } from './nodeShapes.js';
@@ -81,6 +83,7 @@ const NODE_TYPES = {
   annotation: AnnotationNode,
   subModel: SubModelNode,
   dropTarget: DropTargetNode,
+  cloud: CloudNode,
 };
 // Kind → member-list key, restricted to the kinds that can belong to a
 // sub-model (annotations are excluded — they aren't variables at all; table
@@ -788,6 +791,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
   const [selectedId,   setSelectedId]   = useState(null);
   const [selectedType, setSelectedType] = useState(null);
+  // 2G2: set when a cloud is clicked, alongside select()-ing its
+  // underlying flow — tells InspectorPanel which of the flow's two
+  // source/dest dropdowns to focus, one-shot "focus prop + onClear"
+  // shape (same pattern as focusTableFunctionId/focusVariableId one level
+  // up in ModelDetail.jsx).
+  const [focusInspectorField, setFocusInspectorField] = useState(null);
   const [hoveredLoopId, setHoveredLoopId] = useState(null);
   const [hoveredPatternLoopIds, setHoveredPatternLoopIds] = useState(null); // string[] of loop stableIds | null
   const [activeSectorId, setActiveSectorId] = useState(null);
@@ -1107,6 +1116,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     setSelectedId(id);
     setSelectedType(kind);
     setInspectorOpen(true);
+    // 2G2: clears any stale focus-a-field request from a PRIOR cloud
+    // click — onNodeClick's cloud branch calls setFocusInspectorField
+    // right after this, in the same handler, so React batches both and
+    // the field only stays cleared for every OTHER selection path (which
+    // never sets it in the first place).
+    setFocusInspectorField(null);
   }, []);
 
   // Sync with Forms Editor changes. structureKey deliberately excludes node
@@ -1243,6 +1258,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     const docked = applySatelliteDocking(nodes, satelliteByConstantId);
     return refitSubModelContainers(docked, { boundingKinds: structureView ? STRUCTURE_VIEW_KINDS : null });
   }, [nodes, satelliteByConstantId, structureView]);
+
+  // 2G2 (ADR-031/UX-02): cloud sources/sinks — a pure function of the
+  // flows' CURRENT positions in fittedNodes, recomputed every render
+  // exactly like the docking/re-fit transforms above; never fed into
+  // dagre, never persisted to model.graph. See cloudOverlay.js's own
+  // header comment for why this can't reuse satellites.js's docking.
+  const cloudOverlay = useMemo(() => buildCloudOverlay(model.flows, fittedNodes), [model.flows, fittedNodes]);
 
   // Ghost/shadow variables — nearest-instance resolver for causal-link
   // edges (the actual declutter payoff: a widely-referenced variable's
@@ -1476,6 +1498,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // source node itself, cancels) the link instead of the ordinary select
     // behavior — see completeCausalLink below.
     if (linkingFromId) { completeCausalLink(linkingFromId, node.id); return; }
+    // 2G2: a cloud isn't a model variable — clicking it selects the FLOW
+    // it stands in for and tells InspectorPanel which of the two source/
+    // dest dropdowns to focus, rather than trying to select the cloud id
+    // itself (which resolveVariableId/getNodeType know nothing about).
+    const cloud = parseCloudNodeId(node.id);
+    if (cloud) { select(cloud.flowId, 'flow'); setFocusInspectorField(cloud.field); return; }
     select(resolveVariableId(node.id, model), getNodeType(node.id));
   }, [model, select, linkingFromId]); // eslint-disable-line react-hooks/exhaustive-deps
   // Also clears focus mode, same as the Escape-key handler above — tapping
@@ -1605,6 +1633,21 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // which used to be visible in read-only mode) would still mutate the
     // model through here.
     if (readOnly) return;
+    // 2G2: connecting a cloud to a stock (either drag direction) "fills
+    // in" the boundary flow's missing sourceStockId/destStockId — the
+    // cloud disappears next render since cloudOverlay.js only synthesizes
+    // one for a flow whose relevant field is still null. Checked before
+    // the ordinary variable-to-variable logic below, since a cloud id
+    // names a flow + which end, not a real model variable resolveVariableId
+    // would know what to do with.
+    const cloudEnd = parseCloudNodeId(source) || parseCloudNodeId(target);
+    if (cloudEnd) {
+      const stockId = parseCloudNodeId(source) ? target : source;
+      const stock = (model.stocks || []).find(s => s.id === stockId);
+      if (!stock) return; // only a real stock can fill a cloud's slot
+      onChange({ ...model, flows: (model.flows || []).map(f => f.id === cloudEnd.flowId ? { ...f, [cloudEnd.field]: stockId } : f) });
+      return;
+    }
     // A ghost's handle represents its underlying variable — resolve BEFORE
     // any of the branching below, including the self-loop guard (dragging
     // from a ghost of X back onto X's own primary is a self-loop and must
@@ -2307,6 +2350,15 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // organizational chrome, not a variable kind (ADR-024).
     ...fittedNodes.filter(n => effectiveVisibleTypes.has(n.type) || n.type === 'annotation' || n.type === 'subModel').map(n => n.id),
   ]);
+  // 2G2: a cloud attached to a currently-hidden flow (visibility toggle,
+  // not focus mode -- focusNodeId's own dimming handles that case the
+  // same way it does for every other node type) shouldn't float on
+  // screen alone -- filter clouds down to the ones whose flow actually
+  // renders, same visibleNodeIds gate every other kind already goes
+  // through.
+  const visibleCloudNodes = cloudOverlay.nodes.filter(n => focusNodeId || visibleNodeIds.has(n.data.flowId));
+  const visibleCloudNodeIds = new Set(visibleCloudNodes.map(n => n.id));
+  const visibleCloudEdges = cloudOverlay.edges.filter(e => visibleCloudNodeIds.has(e.source) || visibleCloudNodeIds.has(e.target));
   // Live selected-node objects (position, measured size) re-derived from
   // fittedNodes every render — see selectedNodeIds comment above. Off the
   // re-fitted array so a selected sub-model container reports the bounds
@@ -2376,6 +2428,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           : e;
       }),
     ...(dropPhantom ? [dropPhantom.edge] : []),
+    // 2G2: cloud<->flow pipe edges — same synthetic, never-persisted
+    // overlay as cloudOverlay.nodes above.
+    ...visibleCloudEdges,
   ];
 
   const causalLinkCount = edges.filter(e => e.type === 'causalLink').length;
@@ -2466,6 +2521,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       };
     }),
     ...(dropPhantom ? [dropPhantom.node] : []),
+    // 2G2: clouds render alongside every other node but bypass all the
+    // per-type data decoration above — they carry no model-variable data
+    // to decorate (no onRename, no scrubValue, nothing) and are excluded
+    // from focus-mode dimming/hilite/sector-filter styling for the same
+    // reason (those all key off a real variable id, which a cloud isn't).
+    ...visibleCloudNodes,
   ];
 
   // 12px explorer offset + its current width (44px collapsed / explorerWidth
@@ -2913,6 +2974,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
                 onFocus={setFocusNodeId}
                 onRequestRename={() => setRenameTriggerId(selectedId)}
                 onOpenMenu={(x, y) => setNodeMenu({ x, y, nodeId: selectedId, nodeType: selectedType })}
+                focusField={focusInspectorField} onClearFocusField={() => setFocusInspectorField(null)}
                 isMobile
               />
             </div>
@@ -2963,6 +3025,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
                 onFocus={setFocusNodeId}
                 onRequestRename={() => setRenameTriggerId(selectedId)}
                 onOpenMenu={(x, y) => setNodeMenu({ x, y, nodeId: selectedId, nodeType: selectedType })}
+                focusField={focusInspectorField} onClearFocusField={() => setFocusInspectorField(null)}
               />
             </div>
           </div>

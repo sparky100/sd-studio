@@ -22,6 +22,13 @@ export const NODE_SHAPES = {
   // their expanded bounds (draw.io's fold-to-a-box pattern) — used both as
   // the fallback here and as the actual rendered size in SubModelNode.jsx.
   subModelCollapsed: { shape: 'rect', width: 160, height: 64 },
+  // 2G2 (ADR-031/UX-02): a boundary flow's cloud source/sink. Never a
+  // dagre input (see cloudOverlay.js — clouds are a render-time overlay,
+  // not laid out), so this entry exists only so edgeGeometry.js's generic
+  // attachment-point math has a size to route the cloud<->flow pipe
+  // against — the one place a cloud touches shared geometry code, and
+  // it's read-only (attachment math), not a layout-algorithm input.
+  cloud:         { shape: 'circle', diameter: 36 },
 };
 
 export const DEFAULT_SHAPE = { shape: 'rect', width: 140, height: 60 };

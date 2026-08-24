@@ -9,12 +9,29 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import { IconTrash, IconSearch, IconPencil, IconMoreHorizontal, IconDuplicate, IconAlertTriangle } from '../shared/Icon.jsx';
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { PatternChips, PatternSlotForm } from '../shared/EquationPatternPicker.jsx';
 
-export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, onRequestRename, onOpenMenu, isMobile = false }) {
+// 2G2 (ADR-031/UX-02): focusField names which of the flow-only fields
+// below (see FIELD_REFS) a cloud click wants focused, on the NEXT render
+// after selecting the flow — see the useEffect below and
+// VisualDesigner.jsx's onNodeClick/select for how it's set/cleared.
+export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, onRequestRename, onOpenMenu, focusField, onClearFocusField, isMobile = false }) {
   const { C: d } = useTheme();
   const [selectedPattern, setSelectedPattern] = useState(null);
+  const sourceStockRef = useRef(null);
+  const destStockRef = useRef(null);
+
+  useEffect(() => {
+    if (!focusField) return;
+    const ref = focusField === 'sourceStockId' ? sourceStockRef : focusField === 'destStockId' ? destStockRef : null;
+    ref?.current?.focus();
+    onClearFocusField?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fires once
+    // per focusField request, not on every onClearFocusField identity
+    // change (that prop is an inline arrow at the call site, a stable
+    // dep would need useCallback there for no real benefit).
+  }, [focusField, selectedId]);
 
   function Field({ label }, children) {
     return (
@@ -444,13 +461,13 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
       {selectedType === 'flow' && (
         <div>
           {Field({ label: `Source ${NODE_LABELS.stock.singular}` },
-            <select value={item.sourceStockId || ''} onChange={e => updateItem({ sourceStockId: e.target.value || null })} style={inStyle}>
+            <select ref={sourceStockRef} value={item.sourceStockId || ''} onChange={e => updateItem({ sourceStockId: e.target.value || null })} style={inStyle}>
               <option value="">Cloud (exogenous)</option>
               {(model.stocks || []).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>,
           )}
           {Field({ label: `Dest ${NODE_LABELS.stock.singular}` },
-            <select value={item.destStockId || ''} onChange={e => updateItem({ destStockId: e.target.value || null })} style={inStyle}>
+            <select ref={destStockRef} value={item.destStockId || ''} onChange={e => updateItem({ destStockId: e.target.value || null })} style={inStyle}>
               <option value="">Cloud (exogenous)</option>
               {(model.stocks || []).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>,
