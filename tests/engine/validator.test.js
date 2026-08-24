@@ -46,7 +46,7 @@ describe('validateModel', () => {
     const m = minimal();
     m.stocks.push({ id: 's2', name: 'T', units: 'units', initialEquation: 'S', nonNegative: false });
     const { errors } = validateModel(m);
-    expect(errors.some(e => e.includes('must not reference another amount'))).toBe(true);
+    expect(errors.some(e => e.includes('must not reference another stock'))).toBe(true);
   });
 
   // Regression: the integrator's initial-time scope only contains TIME,
@@ -59,7 +59,7 @@ describe('validateModel', () => {
     m.auxiliaries.push({ id: 'a1', name: 'A', units: '', equation: '2 * S' });
     m.stocks[0].initialEquation = 'A * 2';
     const { errors } = validateModel(m);
-    expect(errors.some(e => e.includes("initial value must not reference calculation 'A'"))).toBe(true);
+    expect(errors.some(e => e.includes("initial value must not reference auxiliary 'A'"))).toBe(true);
   });
 
   test('E5: stock initial equation references a flow → error, not a runtime crash', () => {

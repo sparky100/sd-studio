@@ -24,8 +24,20 @@ import { updateVariableField } from './variableFieldUpdate.js';
 // matching how VARIABLE_LIST_KEY-shaped small tables already appear more
 // than once in this codebase (variableFactory.js, variableFieldUpdate.js,
 // variableUsage.js, csvExport.js) rather than being centralized.
-const KIND_BY_TYPE_LABEL = { amount: 'stock', flow: 'flow', calculation: 'auxiliary', 'fixed value': 'constant' };
-const TYPE_LABEL_FOR_KIND = { stock: 'Amount', flow: 'Flow', auxiliary: 'Calculation', constant: 'Fixed value' };
+//
+// 'amount'/'calculation'/'fixed value' are read-only synonyms for
+// 'stock'/'auxiliary'/'constant' — a CSV exported before the terminology
+// revert (nodeLabels.js: Stock/Auxiliary/Constant, previously
+// Amount/Calculation/Fixed value) must still import cleanly. New exports
+// only ever write the canonical labels (TableTab.jsx's TYPE_LABEL); the
+// synonyms exist purely for reading old files, never for writing new ones.
+const KIND_BY_TYPE_LABEL = {
+  stock: 'stock', amount: 'stock',
+  flow: 'flow',
+  auxiliary: 'auxiliary', calculation: 'auxiliary',
+  constant: 'constant', 'fixed value': 'constant',
+};
+const TYPE_LABEL_FOR_KIND = { stock: 'Stock', flow: 'Flow', auxiliary: 'Auxiliary', constant: 'Constant' };
 const KIND_LISTS = [['stock', 'stocks'], ['flow', 'flows'], ['auxiliary', 'auxiliaries'], ['constant', 'constants']];
 
 const HEADER_ALIASES = {

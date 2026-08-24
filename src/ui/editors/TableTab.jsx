@@ -16,20 +16,24 @@ import { hasSubscripts } from '../../engine/subscriptUtils.js';
 import { downloadText } from '../shared/downloadText.js';
 import { buildDefinitionsCsv } from '../../reports/csvExport.js';
 import { importDefinitionsCsv } from './definitionsCsvImport.js';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
-// Plain-English type labels for the table's group headers and type filter —
-// deliberately not NODE_LABELS.*.singular (which says "Constant" instead of
-// "Fixed value"): the table reads as a spreadsheet, so it favors wording
-// that pairs with "Amount"/"Calculation" as a matched set of four.
-const TYPE_LABEL = { stocks: 'Amount', flows: 'Flow', auxiliaries: 'Calculation', constants: 'Fixed value' };
+// Type labels for the table's group headers and type filter — derived from
+// NODE_LABELS (single source of truth) rather than a hand-duplicated map,
+// so this table can't drift out of sync with the rest of the app's
+// terminology the way it once did.
+const TYPE_LABEL = {
+  stocks: NODE_LABELS.stock.singular, flows: NODE_LABELS.flow.singular,
+  auxiliaries: NODE_LABELS.auxiliary.singular, constants: NODE_LABELS.constant.singular,
+};
 
 // Kinds exposed by the table's own "+ Add" menu. TableFunctions are not shown
 // in the table, so they aren't listed here — use Define or Draw to add one.
 const ADD_KINDS = [
-  { key: 'stocks', kind: 'stock', label: 'Amount' },
-  { key: 'flows', kind: 'flow', label: 'Flow' },
-  { key: 'auxiliaries', kind: 'auxiliary', label: 'Calculation' },
-  { key: 'constants', kind: 'constant', label: 'Fixed value' },
+  { key: 'stocks', kind: 'stock', label: TYPE_LABEL.stocks },
+  { key: 'flows', kind: 'flow', label: TYPE_LABEL.flows },
+  { key: 'auxiliaries', kind: 'auxiliary', label: TYPE_LABEL.auxiliaries },
+  { key: 'constants', kind: 'constant', label: TYPE_LABEL.constants },
 ];
 
 let _idCounter = 0;
@@ -68,7 +72,7 @@ function formulaText(item, cfg) {
 // is, via the engine's own parser (same primitives
 // syncCausalLinksForEquation uses). Constants have no eqField, so they're
 // always empty here (see buildRows). This is deliberately just the
-// equation graph — the physical flow topology that drives an Amount over
+// equation graph — the physical flow topology that drives a Stock over
 // time lives in its own Inflows/Outflows column (computeStockFlows below),
 // not mixed in here.
 function computeFormulaInputs(index, ownerId, equationText) {
@@ -86,7 +90,7 @@ function computeFormulaInputs(index, ownerId, equationText) {
   return names.sort((a, b) => a.localeCompare(b));
 }
 
-// An Amount's Inflows/Outflows are the Flows piped into/out of it
+// A Stock's Inflows/Outflows are the Flows piped into/out of it
 // (sourceStockId/destStockId) — pure topology, independent of what its
 // initialEquation says. Split by direction so "In:"/"Out:" reads clearly,
 // rather than one merged alphabetical list.
@@ -196,7 +200,7 @@ function sortValue(row, key) {
 
 // Column order — the Name column comes first and is frozen (sticky) so it
 // stays visible while the rest of the table scrolls horizontally. Each row
-// carries its type badge (Amount/Flow/Calculation/Fixed value) inline in that
+// carries its type badge (Stock/Flow/Auxiliary/Constant) inline in that
 // same sticky Name column, next to the variable name — the group headers also
 // label the type, but the per-row badge rides along with the frozen column so
 // it never scrolls out of view on long rows.
@@ -205,7 +209,7 @@ const COLUMNS = [
   { key: 'formula', label: 'Formula / Initial' },
   { key: 'units', label: 'Units' },
   { key: 'description', label: 'Description' },
-  { key: 'flows', label: 'Inflows / Outflows', title: 'Flows piped into/out of this Amount' },
+  { key: 'flows', label: 'Inflows / Outflows', title: 'Flows piped into/out of this Stock' },
   { key: 'influences', label: 'Influences (Outputs)', title: 'What this affects — by equation or by flow connection' },
   { key: 'dependents', label: 'Dependents (Inputs)', title: 'What this equation references' },
 ];
@@ -800,7 +804,7 @@ export default function TableTab({ model, onChange, onFocusVariable }) {
     return copy;
   }, [filtered, sortKey, sortDir]);
 
-  // Fixed KIND_CONFIG order (Amounts, Flows, Calculations, Fixed values) —
+  // Fixed KIND_CONFIG order (Stocks, Flows, Auxiliaries, Constants) —
   // the type axis is the grouping structure itself, not a sortable column.
   // Groups with nothing left after filtering are dropped entirely rather
   // than shown empty.
@@ -1011,7 +1015,7 @@ export default function TableTab({ model, onChange, onFocusVariable }) {
             <div style={{ fontSize: '18px', fontWeight: 700, color: d.text }}>Table</div>
             <div style={{ fontSize: '12px', color: d.textMuted, marginTop: '2px' }}>{sorted.length} of {rows.length} variable{rows.length !== 1 ? 's' : ''}</div>
             <p style={{ margin: `${t.space.xs} 0 0`, fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.5, maxWidth: '640px' }}>
-              Every Amount, Flow, Calculation, and Constant, grouped by type. Click a Name or Formula/Initial cell to edit it — Enter commits, Escape cancels, and Tab moves between Formula/Initial cells.
+              Every Stock, Flow, Auxiliary, and Constant, grouped by type. Click a Name or Formula/Initial cell to edit it — Enter commits, Escape cancels, and Tab moves between Formula/Initial cells.
             </p>
           </div>
 

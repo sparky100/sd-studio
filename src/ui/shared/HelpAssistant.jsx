@@ -25,7 +25,7 @@ const SUGGESTED_QUESTIONS = {
     'What does Documented mean here?',
   ],
   draw: [
-    'What\'s the difference between an Amount and a Calculation?',
+    'What\'s the difference between a Stock and an Auxiliary?',
     'Why can\'t I connect these two shapes?',
     'What are the causal-link arrows that keep appearing?',
   ],
@@ -49,7 +49,7 @@ const SUGGESTED_QUESTIONS = {
   ],
   sensitivity: [
     'What\'s Sensitivity for, and when would I use it?',
-    'Why can I only sweep Constants and Amounts?',
+    'Why can I only sweep Constants and Stocks?',
   ],
   scenarios: [
     'How is a Scenario different from just editing the model?',

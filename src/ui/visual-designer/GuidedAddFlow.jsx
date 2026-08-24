@@ -4,18 +4,18 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 
 const OPTIONS = {
   q1: [
-    { kind: 'stock', icon: '▭', title: 'It builds up or drains over time', desc: 'An Amount that holds its value — like a population, balance, or inventory level' },
+    { kind: 'stock', icon: '▭', title: 'It builds up or drains over time', desc: 'A Stock that holds its value — like a population, balance, or inventory level' },
     { kind: 'constant', icon: '⊙', title: "It's a fixed value I set once", desc: 'A Constant parameter — a price, a percentage, a starting assumption' },
     { next: 'q2', icon: '◯', title: 'It changes with the model', desc: 'A rate or value worked out from other variables' },
   ],
   q2: [
-    { kind: 'flow', icon: '▶', title: 'It moves an Amount up or down', desc: 'A Flow — the rate that fills or drains a stock' },
-    { kind: 'auxiliary', icon: '◯', title: 'It gets worked out from other variables', desc: 'A Calculation — a percentage, a rate, a combination' },
+    { kind: 'flow', icon: '▶', title: 'It moves a Stock up or down', desc: 'A Flow — the rate that fills or drains a stock' },
+    { kind: 'auxiliary', icon: '◯', title: 'It gets worked out from other variables', desc: 'An Auxiliary — a percentage, a rate, a combination' },
   ],
   all: [
-    { kind: 'stock', icon: '▭', title: 'Amount' },
+    { kind: 'stock', icon: '▭', title: 'Stock' },
     { kind: 'flow', icon: '▶', title: 'Flow' },
-    { kind: 'auxiliary', icon: '◯', title: 'Calculation' },
+    { kind: 'auxiliary', icon: '◯', title: 'Auxiliary' },
     { kind: 'constant', icon: '⊙', title: 'Constant' },
   ],
 };

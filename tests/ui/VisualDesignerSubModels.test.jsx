@@ -61,8 +61,8 @@ describe('SubModelNode — Design view', () => {
     expect(screen.getByTitle('Expand sub-model')).toBeTruthy();
     expect(screen.getByText(/2 variables/)).toBeTruthy();
     // Members are hidden — React Flow doesn't render a DOM node for a
-    // hidden node at all, so their AMOUNT/CALC badges shouldn't appear.
-    expect(container.textContent).not.toMatch(/AMOUNT/);
+    // hidden node at all, so their STOCK/AUX badges shouldn't appear.
+    expect(container.textContent).not.toMatch(/STOCK/);
   });
 });
 
@@ -131,10 +131,10 @@ describe('Flatten sub-models toggle (SectorFilterPanel)', () => {
     const collapsedModel = modelWithSubModel({ graph: { nodes: { s1: { x: 0, y: 0 }, a1: { x: 200, y: 0 } }, subModelLayout: { sm1: { collapsed: true } } } });
     const { container } = render(<VisualDesigner model={collapsedModel} onChange={() => {}} />);
     expect(screen.getByText(/2 variables/)).toBeTruthy(); // collapsed box is showing
-    expect(container.textContent).not.toMatch(/AMOUNT/);   // members hidden
+    expect(container.textContent).not.toMatch(/STOCK/);   // members hidden
     fireEvent.click(screen.getByLabelText('Flatten sub-models'));
     expect(screen.queryByText(/2 variables/)).toBeNull();  // container gone — members flat
-    expect(container.textContent).toMatch(/AMOUNT/);       // members now visible
+    expect(container.textContent).toMatch(/STOCK/);       // members now visible
   });
 
   test('unchecking Flatten sub-models restores the colored container and its fold state', () => {
@@ -145,7 +145,7 @@ describe('Flatten sub-models toggle (SectorFilterPanel)', () => {
     expect(screen.queryByText(/2 variables/)).toBeNull();
     fireEvent.click(screen.getByLabelText('Flatten sub-models'));
     expect(screen.getByText(/2 variables/)).toBeTruthy(); // still collapsed:true — the model was never touched
-    expect(container.textContent).not.toMatch(/AMOUNT/);
+    expect(container.textContent).not.toMatch(/STOCK/);
   });
 
   test('the flatten toggle is hidden in readOnly mode (panel is design-only)', () => {
@@ -177,7 +177,7 @@ describe('Table functions as sub-model members', () => {
     seedAllKindsVisible();
     const { container } = render(<VisualDesigner model={modelWithTableFunctionMember(false)} onChange={() => {}} />);
     expect(screen.getByText('3')).toBeTruthy(); // member count now includes the lookup curve
-    expect((container.textContent.match(/LOOKUP/g) || []).length).toBe(1);
+    expect((container.textContent.match(/TABLE/g) || []).length).toBe(1);
   });
 
   test('collapsing a sub-model hides its table-function member with the rest', () => {
@@ -185,16 +185,16 @@ describe('Table functions as sub-model members', () => {
     seedAllKindsVisible();
     const { container } = render(<VisualDesigner model={modelWithTableFunctionMember(true)} onChange={() => {}} />);
     expect(screen.getByText(/3 variables/)).toBeTruthy();
-    expect(container.textContent).not.toMatch(/LOOKUP/);
+    expect(container.textContent).not.toMatch(/TABLE/);
   });
 
   test('flattening a collapsed sub-model brings its table-function member back', () => {
     setMobile(false);
     seedAllKindsVisible();
     const { container } = render(<VisualDesigner model={modelWithTableFunctionMember(true)} onChange={() => {}} />);
-    expect(container.textContent).not.toMatch(/LOOKUP/);
+    expect(container.textContent).not.toMatch(/TABLE/);
     fireEvent.click(screen.getByLabelText('Flatten sub-models'));
-    expect(container.textContent).toMatch(/LOOKUP/);
+    expect(container.textContent).toMatch(/TABLE/);
   });
 });
 
@@ -226,14 +226,14 @@ describe('Ghosts of collapsed sub-model members', () => {
     setMobile(false);
     seedAllKindsVisible();
     const { container } = render(<VisualDesigner model={modelWithGhostedMember(false)} onChange={() => {}} />);
-    expect(countBadges(container, 'CALC')).toBe(2);
+    expect(countBadges(container, 'AUX')).toBe(2);
   });
 
   test('collapsed: both the primary and its ghost are hidden (zero CALC badges)', () => {
     setMobile(false);
     seedAllKindsVisible();
     const { container } = render(<VisualDesigner model={modelWithGhostedMember(true)} onChange={() => {}} />);
-    expect(countBadges(container, 'CALC')).toBe(0);
+    expect(countBadges(container, 'AUX')).toBe(0);
   });
 });
 

@@ -171,9 +171,9 @@ export default function VariableExplorer({
           )}
           {hasAutoLayout && onAutoLayoutAmountsFlows && (
             <button
-              onClick={onAutoLayoutAmountsFlows} title="Re-layout only Amounts and Flows (unpinned nodes only)"
+              onClick={onAutoLayoutAmountsFlows} title="Re-layout only Stocks and Flows (unpinned nodes only)"
               style={{ flex: 1, padding: '4px 0', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' }}
-            >⇄ Amounts+Flows</button>
+            >⇄ Stocks+Flows</button>
           )}
           {hasAutoLayout && onRelayoutAll && (
             <button

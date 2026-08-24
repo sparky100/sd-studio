@@ -45,20 +45,20 @@ describe('Per-model view preferences (causal links, visible kinds, Design/Amount
   test('widening which kinds are shown is remembered after reopening', () => {
     setMobile(false);
     const { container, unmount } = render(<VisualDesigner model={model} onChange={() => {}} />);
-    expect(container.textContent).not.toMatch(/CALC/); // default: hidden
-    fireEvent.click(container.querySelector('[title="Show Calculations on canvas"]'));
-    expect(container.textContent).toMatch(/CALC/);
+    expect(container.textContent).not.toMatch(/AUX/); // default: hidden
+    fireEvent.click(container.querySelector('[title="Show Auxiliaries on canvas"]'));
+    expect(container.textContent).toMatch(/AUX/);
     unmount();
 
     const reopened = render(<VisualDesigner model={model} onChange={() => {}} />);
-    expect(reopened.container.textContent).toMatch(/CALC/); // still shown, no click needed
+    expect(reopened.container.textContent).toMatch(/AUX/); // still shown, no click needed
   });
 
   test('switching to Amounts + Flows view is remembered after reopening', () => {
     setMobile(false);
     const seededModel = { ...model, graph: { ...model.graph, structureNodes: { s1: { x: 10, y: 20 }, f1: { x: 210, y: 20 } } } };
     const { getByTitle, unmount } = render(<VisualDesigner model={seededModel} onChange={() => {}} />);
-    fireEvent.click(getByTitle(/Amounts \+ Flows view/i));
+    fireEvent.click(getByTitle(/Stocks & Flows view/i));
     expect(getByTitle(/Design view/i)).toBeTruthy(); // switcher shows Amounts+Flows active (Design is the OTHER segment)
     unmount();
 
@@ -67,7 +67,7 @@ describe('Per-model view preferences (causal links, visible kinds, Design/Amount
     // later effect, must already know to render Amounts+Flows).
     const reopened = render(<VisualDesigner model={seededModel} onChange={() => {}} />);
     expect(reopened.getByTitle(/Design view/i)).toBeTruthy(); // still active on first paint
-    expect(reopened.container.textContent).not.toMatch(/CALC/); // Amounts+Flows kind filter already in effect
+    expect(reopened.container.textContent).not.toMatch(/AUX/); // Amounts+Flows kind filter already in effect
   });
 
   test('a model with no id at all never persists anything, and does not throw', () => {
@@ -90,16 +90,16 @@ describe('Per-model view preferences (causal links, visible kinds, Design/Amount
     const modelA = { ...model, id: 'model-A' };
     const modelB = { ...model, id: 'model-B' };
     const a = render(<VisualDesigner model={modelA} onChange={() => {}} />);
-    fireEvent.click(a.container.querySelector('[title="Show Calculations on canvas"]'));
-    expect(a.container.textContent).toMatch(/CALC/);
+    fireEvent.click(a.container.querySelector('[title="Show Auxiliaries on canvas"]'));
+    expect(a.container.textContent).toMatch(/AUX/);
     a.unmount();
 
     const b = render(<VisualDesigner model={modelB} onChange={() => {}} />);
-    expect(b.container.textContent).not.toMatch(/CALC/); // model B still on its own defaults
+    expect(b.container.textContent).not.toMatch(/AUX/); // model B still on its own defaults
     b.unmount();
 
     // model A's preference is still there when reopened.
     const aAgain = render(<VisualDesigner model={modelA} onChange={() => {}} />);
-    expect(aAgain.container.textContent).toMatch(/CALC/);
+    expect(aAgain.container.textContent).toMatch(/AUX/);
   });
 });

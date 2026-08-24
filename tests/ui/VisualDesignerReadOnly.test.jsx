@@ -33,7 +33,7 @@ describe('Flow/Replay (readOnly) diagram defaults', () => {
   test('canvas shows only the stock/flow backbone, not auxiliary/constant nodes', () => {
     setMobile(false);
     const { container } = render(<VisualDesigner model={model} readOnly />);
-    expect(container.textContent).toMatch(/AMOUNT/); // stock badge
+    expect(container.textContent).toMatch(/STOCK/); // stock badge
     expect(container.textContent).not.toMatch(/CALC/); // auxiliary badge — hidden by default
   });
 
@@ -41,7 +41,7 @@ describe('Flow/Replay (readOnly) diagram defaults', () => {
     setMobile(false);
     render(<VisualDesigner model={model} readOnly />);
     // NODE_LABELS: auxiliary.plural === 'Calculations', constant.plural === 'Constants'
-    expect(screen.getAllByText(/^Calculations$/i).length + screen.getAllByText(/^Constants$/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/^Auxiliaries$/i).length + screen.getAllByText(/^Constants$/i).length).toBeGreaterThan(0);
   });
 
   // Regression: the Calculations/Constants section-header icon used to
@@ -52,9 +52,9 @@ describe('Flow/Replay (readOnly) diagram defaults', () => {
   test('the Calculations section icon cannot pull auxiliary nodes onto the canvas', () => {
     setMobile(false);
     const { container } = render(<VisualDesigner model={model} readOnly />);
-    const icon = container.querySelector('[title="Calculations"]');
+    const icon = container.querySelector('[title="Auxiliaries"]');
     expect(icon).toBeTruthy(); // inert label, not "Show Calculations on canvas"
-    expect(container.querySelector('[title="Show Calculations on canvas"]')).toBeNull();
+    expect(container.querySelector('[title="Show Auxiliaries on canvas"]')).toBeNull();
     expect(() => fireEvent.click(icon)).not.toThrow();
     expect(container.textContent).not.toMatch(/CALC/); // still no auxiliary node on canvas
   });

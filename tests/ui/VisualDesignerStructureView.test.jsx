@@ -79,16 +79,16 @@ describe('Design canvas Amounts + Flows view switcher', () => {
     const { container, getByTitle } = render(<VisualDesigner model={seededModel} />);
     // Widen visibility to include Calculations first, same as a user who'd
     // already opted into seeing auxiliaries on canvas.
-    fireEvent.click(container.querySelector('[title="Show Calculations on canvas"]'));
-    expect(container.textContent).toMatch(/CALC/);
+    fireEvent.click(container.querySelector('[title="Show Auxiliaries on canvas"]'));
+    expect(container.textContent).toMatch(/AUX/);
 
-    fireEvent.click(getByTitle(/Amounts \+ Flows view/i));
-    expect(container.textContent).toMatch(/AMOUNT/);
+    fireEvent.click(getByTitle(/Stocks & Flows view/i));
+    expect(container.textContent).toMatch(/STOCK/);
     expect(container.textContent).toMatch(/FLOW/);
-    expect(container.textContent).not.toMatch(/CALC/); // forced back down to Amounts+Flows
+    expect(container.textContent).not.toMatch(/AUX/); // forced back down to Amounts+Flows
 
     fireEvent.click(getByTitle(/Design view/i)); // switch back
-    expect(container.textContent).toMatch(/CALC/); // restored exactly, no extra clicks
+    expect(container.textContent).toMatch(/AUX/); // restored exactly, no extra clicks
   });
 
   // Regression guard for the same "scattered layout" bug the readOnly view
@@ -105,8 +105,8 @@ describe('Design canvas Amounts + Flows view switcher', () => {
     };
     const onChange = vi.fn();
     const { container, getByTitle } = render(<VisualDesigner model={scatteredModel} onChange={onChange} />);
-    fireEvent.click(getByTitle(/Amounts \+ Flows view/i));
-    expect(container.textContent).toMatch(/AMOUNT/);
+    fireEvent.click(getByTitle(/Stocks & Flows view/i));
+    expect(container.textContent).toMatch(/STOCK/);
     expect(container.textContent).toMatch(/FLOW/);
     expect(onChange).toHaveBeenCalledTimes(1);
     const patched = onChange.mock.calls[0][0];
@@ -120,7 +120,7 @@ describe('Design canvas Amounts + Flows view switcher', () => {
     setMobile(false);
     const onChange = vi.fn();
     const { getByTitle } = render(<VisualDesigner model={seededModel} onChange={onChange} />);
-    fireEvent.click(getByTitle(/Amounts \+ Flows view/i));
+    fireEvent.click(getByTitle(/Stocks & Flows view/i));
     expect(onChange).not.toHaveBeenCalled();
   });
 
@@ -133,7 +133,7 @@ describe('Design canvas Amounts + Flows view switcher', () => {
     fireEvent.click(getByTitle(/Causal links/i));
     expect(container.querySelector('input[type="checkbox"]').checked).toBe(false);
 
-    fireEvent.click(getByTitle(/Amounts \+ Flows view/i));
+    fireEvent.click(getByTitle(/Stocks & Flows view/i));
     expect(container.querySelector('input[type="checkbox"]').checked).toBe(false); // not forced on by Amounts+Flows view
 
     fireEvent.click(getByTitle(/Design view/i)); // switch back
@@ -144,7 +144,7 @@ describe('Design canvas Amounts + Flows view switcher', () => {
     setMobile(false);
     const { container, getByTitle } = render(<VisualDesigner model={seededModel} />);
     expect(container.querySelector('.react-flow__controls-interactive')).toBeTruthy(); // Design view
-    fireEvent.click(getByTitle(/Amounts \+ Flows view/i));
+    fireEvent.click(getByTitle(/Stocks & Flows view/i));
     expect(container.querySelector('.react-flow__controls-interactive')).toBeTruthy(); // Amounts+Flows view, now also interactive
   });
 
@@ -152,36 +152,36 @@ describe('Design canvas Amounts + Flows view switcher', () => {
     setMobile(false);
     render(<VisualDesigner model={seededModel} readOnly />);
     expect(screen.queryByRole('group', { name: /canvas view/i })).toBeNull();
-    expect(screen.queryByTitle(/Amounts \+ Flows view/i)).toBeNull();
+    expect(screen.queryByTitle(/Stocks & Flows view/i)).toBeNull();
     expect(screen.queryByTitle(/Design view/i)).toBeNull();
   });
 
   test('clicking a VariableExplorer kind icon while active switches back to Design view and shows that kind', () => {
     setMobile(false);
     const { container, getByTitle } = render(<VisualDesigner model={seededModel} />);
-    fireEvent.click(getByTitle(/Amounts \+ Flows view/i));
-    expect(container.textContent).not.toMatch(/CALC/);
+    fireEvent.click(getByTitle(/Stocks & Flows view/i));
+    expect(container.textContent).not.toMatch(/AUX/);
 
-    fireEvent.click(container.querySelector('[title="Show Calculations on canvas"]'));
-    expect(container.textContent).toMatch(/CALC/); // the click's own effect took hold
+    fireEvent.click(container.querySelector('[title="Show Auxiliaries on canvas"]'));
+    expect(container.textContent).toMatch(/AUX/); // the click's own effect took hold
     expect(getByTitle(/Design view/i)).toBeTruthy(); // switcher shows Design as active again
   });
 
   test('toggling the LoopsPanel causal-links checkbox while in Amounts + Flows view stays there and reflects the click', () => {
     setMobile(false);
     const { container, getByTitle } = render(<VisualDesigner model={seededModel} />);
-    fireEvent.click(getByTitle(/Amounts \+ Flows view/i));
+    fireEvent.click(getByTitle(/Stocks & Flows view/i));
     fireEvent.click(getByTitle(/Causal links/i)); // expand the panel to reach the checkbox
     const checkbox = container.querySelector('input[type="checkbox"]');
     expect(checkbox.checked).toBe(false); // follows the preference, never forced on
 
     fireEvent.click(checkbox); // check it
     expect(checkbox.checked).toBe(true); // the click's own effect took hold, in place
-    expect(getByTitle(/Amounts \+ Flows view/i)).toBeTruthy(); // still in Amounts+Flows view — no jump back to Design
+    expect(getByTitle(/Stocks & Flows view/i)).toBeTruthy(); // still in Stocks & Flows view — no jump back to Design
 
     fireEvent.click(checkbox); // uncheck it again
     expect(checkbox.checked).toBe(false); // toggles off in place, too
-    expect(getByTitle(/Amounts \+ Flows view/i)).toBeTruthy(); // and still no jump back to Design
+    expect(getByTitle(/Stocks & Flows view/i)).toBeTruthy(); // and still no jump back to Design
   });
 
   // A real React Flow drag gesture isn't simulated anywhere in this test
@@ -215,7 +215,7 @@ describe('Design canvas Amounts + Flows view switcher', () => {
     const toggle = getByTitle(/Design view is active/i);
     expect(toggle.textContent).toBe('Design');
     fireEvent.click(toggle);
-    const toggledOn = getByTitle(/Amounts \+ Flows view is active/i);
-    expect(toggledOn.textContent).toBe('A+F');
+    const toggledOn = getByTitle(/Stocks & Flows view is active/i);
+    expect(toggledOn.textContent).toBe('S+F');
   });
 });

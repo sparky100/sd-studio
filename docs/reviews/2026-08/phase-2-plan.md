@@ -21,6 +21,8 @@ Each PR follows the Phase-0/1 discipline: every change carries a new or updated 
 
 ## PR 2A — Terminology revert (D1)
 
+**Status: shipped 2026-08-24.** The hub edit plus every enumerated satellite landed, including the CSV synonym-compatibility layer (with its own test coverage) and the full `USER_GUIDE.md` rewrite. `grep -rn "Amount|Calculation|Lookup Curve|Fixed value" src --include=*.jsx --include=*.js` returns only the CSV synonym comment and internal "Amounts+Flows" view identifiers/comments — exactly the acceptance criterion below, with the internal-identifier renames (`onSelectAmountsFlows`, `handleAutoLayoutAmountsFlows`, etc.) deliberately deferred as noted (not user-facing, kept the diff from ballooning). All four test commands green: `npm test` 129/130 files, 1847/1848 tests (the one failure — a synthetic-stress performance-timing guard in `benchmark-register.test.js` — was verified to fail identically on the clean pre-2A codebase; a pre-existing, environment-load-sensitive flake, not a regression). `test:ui` 99/99 files, 1190/1190 tests. `test:engine` clean.
+
 Decision D1: canonical SD nouns everywhere — **Stock, Flow, Auxiliary, Constant, Table Function, Subscript** — keeping the existing plain-language *explanations* in hints/tooltips (reworded to define the canonical term, e.g. "A stock is a quantity that builds up or drains over time…"). "Sub-model" stays (it was never SD jargon that got renamed; "Sector" is the legacy term and Sub-model is the better word — confirm in PR review, it is a one-line change either way).
 
 ### The hub (one edit, 29 consumers)

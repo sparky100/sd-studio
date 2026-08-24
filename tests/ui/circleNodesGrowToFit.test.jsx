@@ -27,9 +27,9 @@ const model = {
 };
 
 function showAllKinds(container) {
-  fireEvent.click(container.querySelector('[title="Show Calculations on canvas"]'));
+  fireEvent.click(container.querySelector('[title="Show Auxiliaries on canvas"]'));
   fireEvent.click(container.querySelector('[title="Show Constants on canvas"]'));
-  fireEvent.click(container.querySelector('[title="Show Lookup Curves on canvas"]'));
+  fireEvent.click(container.querySelector('[title="Show Table Functions on canvas"]'));
 }
 
 function circleWrapper(container, nodeId) {

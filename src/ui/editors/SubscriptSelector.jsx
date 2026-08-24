@@ -15,7 +15,7 @@ export function subscriptFieldPatch(rangeIds) {
   return { subscript: null, subscripts: rangeIds };
 }
 
-// Ordered multi-select "dimensions" picker for Amounts/Rates/Calculations/
+// Ordered multi-select "dimensions" picker for Stocks/Flows/Auxiliaries/
 // Constants tabs. Reused rather than duplicated 4x — see
 // docs/decisions/ADR-004-subscripts.md and the Phase 3 plan (multi-
 // dimensional subscripts). Order matters here — it's the declared order

@@ -695,14 +695,14 @@ function ViewSwitcher({ active, onSelectDesign, onSelectAmountsFlows, isMobile }
     return (
       <button
         onClick={active ? onSelectDesign : onSelectAmountsFlows}
-        title={active ? 'Amounts + Flows view is active — tap to switch to Design view' : 'Design view is active — tap to switch to Amounts + Flows view'}
+        title={active ? 'Stocks & Flows view is active — tap to switch to Design view' : 'Design view is active — tap to switch to Stocks & Flows view'}
         style={{
           flexShrink: 0, padding: '8px 10px', minHeight: '36px', whiteSpace: 'nowrap',
           background: d.accent, border: 'none', borderRadius: t.radius.md,
           color: d.surface, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold,
           cursor: 'pointer', boxShadow: t.shadow.sm,
         }}
-      >{active ? 'A+F' : 'Design'}</button>
+      >{active ? 'S+F' : 'Design'}</button>
     );
   }
   const segStyle = isActive => ({
@@ -721,7 +721,7 @@ function ViewSwitcher({ active, onSelectDesign, onSelectAmountsFlows, isMobile }
       }}
     >
       <button onClick={onSelectDesign} aria-pressed={!active} title="Design view — full canvas, all variable kinds" style={segStyle(!active)}>Design</button>
-      <button onClick={onSelectAmountsFlows} aria-pressed={active} title="Amounts + Flows view — stocks and flows only, with their own layout shared with Run/Replay" style={segStyle(active)}>Amounts + Flows</button>
+      <button onClick={onSelectAmountsFlows} aria-pressed={active} title="Stocks & Flows view — stocks and flows only, with their own layout shared with Run/Replay" style={segStyle(active)}>Stocks & Flows</button>
     </div>
   );
 }
@@ -2482,7 +2482,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           // X on canvas" / "Show X on canvas"), which must stay truthful to
           // what clicking it will actually do (toggle the real preference).
           // Showing the Structure-view-overridden value instead would make
-          // an aux icon read "Show Calculations on canvas" while the real
+          // an aux icon read "Show Auxiliaries on canvas" while the real
           // preference (and the canvas, once Structure view is later
           // exited) is already showing it -- a click would then silently
           // hide it, the opposite of what the tooltip promised.

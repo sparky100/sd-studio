@@ -95,7 +95,7 @@ describe('VariableExplorer interaction', () => {
   test('hovering a row shows a tooltip with the full formula/value', () => {
     render(<VariableExplorer {...baseProps} onSelect={vi.fn()} />);
     // Expand the Calculations section so birth_rate is rendered.
-    fireEvent.click(screen.getByText('Calculations'));
+    fireEvent.click(screen.getByText('Auxiliaries'));
     const row = screen.getByRole('button', { name: /Open birth_rate details/ });
     fireEvent.mouseEnter(row);
     expect(screen.getByTestId('formula-tooltip').textContent).toBe('0.1 * population');
@@ -126,7 +126,7 @@ describe('VariableExplorer interaction', () => {
   test('the section-header icon toggles canvas visibility when onToggleType is provided', () => {
     const onToggleType = vi.fn();
     const { container } = render(<VariableExplorer {...baseProps} onToggleType={onToggleType} />);
-    fireEvent.click(container.querySelector('[title="Hide Calculations on canvas"]'));
+    fireEvent.click(container.querySelector('[title="Hide Auxiliaries on canvas"]'));
     expect(onToggleType).toHaveBeenCalledWith('auxiliary');
   });
 
@@ -137,11 +137,11 @@ describe('VariableExplorer interaction', () => {
   // rather than throw when clicked with no handler.
   test('the section-header icon is inert (no crash, plain label) when onToggleType is absent (readOnly)', () => {
     const { container } = render(<VariableExplorer {...baseProps} readOnly onToggleType={null} />);
-    const icon = container.querySelector('[title="Calculations"]');
+    const icon = container.querySelector('[title="Auxiliaries"]');
     expect(icon).toBeTruthy();
     expect(() => fireEvent.click(icon)).not.toThrow();
-    expect(container.querySelector('[title="Hide Calculations on canvas"]')).toBeNull();
-    expect(container.querySelector('[title="Show Calculations on canvas"]')).toBeNull();
+    expect(container.querySelector('[title="Hide Auxiliaries on canvas"]')).toBeNull();
+    expect(container.querySelector('[title="Show Auxiliaries on canvas"]')).toBeNull();
   });
 });
 
@@ -152,45 +152,45 @@ describe('VariableExplorer interaction', () => {
 describe('VariableExplorer readOnly value column', () => {
   test('shows the value without hovering, unlike Design mode', () => {
     render(<VariableExplorer {...baseProps} readOnly onToggleType={null} />);
-    fireEvent.click(screen.getByText('Calculations'));
+    fireEvent.click(screen.getByText('Auxiliaries'));
     // No mouseEnter here -- the value must already be visible.
     expect(screen.getByTestId('variable-value').textContent).toBe('0.1 * population');
   });
 
   test('prefers the live scrubValues number over the raw equation when both are available', () => {
     render(<VariableExplorer {...baseProps} readOnly onToggleType={null} scrubValues={{ a1: 4.2 }} />);
-    fireEvent.click(screen.getByText('Calculations'));
+    fireEvent.click(screen.getByText('Auxiliaries'));
     expect(screen.getByTestId('variable-value').textContent).toBe('4.2'); // 1 dp in 1-10 range
   });
 
   test('fractional live values below 1 are shown with 2 dp, not rounded to a hidden 0', () => {
     render(<VariableExplorer {...baseProps} readOnly onToggleType={null} scrubValues={{ a1: 0.4 }} />);
-    fireEvent.click(screen.getByText('Calculations'));
+    fireEvent.click(screen.getByText('Auxiliaries'));
     expect(screen.getByTestId('variable-value').textContent).toBe('0.40');
   });
 
   test('negative fractional live values are shown too (not swallowed by falsy 0)', () => {
     render(<VariableExplorer {...baseProps} readOnly onToggleType={null} scrubValues={{ a1: -0.25 }} />);
-    fireEvent.click(screen.getByText('Calculations'));
+    fireEvent.click(screen.getByText('Auxiliaries'));
     expect(screen.getByTestId('variable-value').textContent).toBe('-0.25');
   });
 
   test('a live value of exactly 0 renders as 0.00, never the placeholder dash', () => {
     render(<VariableExplorer {...baseProps} readOnly onToggleType={null} scrubValues={{ a1: 0 }} />);
-    fireEvent.click(screen.getByText('Calculations'));
+    fireEvent.click(screen.getByText('Auxiliaries'));
     expect(screen.getByTestId('variable-value').textContent).toBe('0.00');
   });
 
   test('shows an em dash placeholder, not a blank cell, when there is no value at all', () => {
     const props = { ...baseProps, model: { ...baseProps.model, auxiliaries: [{ id: 'a2', name: 'no_formula_yet', equation: '' }] } };
     render(<VariableExplorer {...props} readOnly onToggleType={null} />);
-    fireEvent.click(screen.getByText('Calculations'));
+    fireEvent.click(screen.getByText('Auxiliaries'));
     expect(screen.getByTestId('variable-value').textContent).toBe('—');
   });
 
   test('no persistent value column outside readOnly (Design mode) -- hover tooltip is unaffected', () => {
     render(<VariableExplorer {...baseProps} readOnly={false} onSelect={vi.fn()} />);
-    fireEvent.click(screen.getByText('Calculations'));
+    fireEvent.click(screen.getByText('Auxiliaries'));
     // Not hovering: no floating tooltip, and no persistent value column either.
     expect(screen.queryByTestId('formula-tooltip')).toBeNull();
     expect(screen.queryByTestId('variable-value')).toBeNull();
@@ -198,7 +198,7 @@ describe('VariableExplorer readOnly value column', () => {
 
   test('readOnly hover no longer shows the old floating tooltip (redundant with the column)', () => {
     render(<VariableExplorer {...baseProps} readOnly onToggleType={null} />);
-    fireEvent.click(screen.getByText('Calculations'));
+    fireEvent.click(screen.getByText('Auxiliaries'));
     const row = screen.getByText('birth_rate').closest('div');
     fireEvent.mouseEnter(row);
     expect(screen.queryByTestId('formula-tooltip')).toBeNull();

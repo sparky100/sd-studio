@@ -169,7 +169,7 @@ export default function WelcomeModal({ onClose, onCreateModel, onBrowseTemplates
               icon={<span style={{ fontSize: `${iconSize}px`, lineHeight: 1, display: 'block' }} aria-hidden="true">?</span>}
               title="Get Help"
               subtitle="Learn how Loop works"
-              body="Open the Help Assistant for guidance on Amounts, Flows, Calculations, and how simulation works in Loop."
+              body="Open the Help Assistant for guidance on Stocks, Flows, Auxiliaries, and how simulation works in Loop."
             />
           </div>
         </div>
