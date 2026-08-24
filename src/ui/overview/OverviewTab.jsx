@@ -66,8 +66,7 @@ export default function OverviewTab({ model, onChange }) {
     fontFamily: t.fontFamily,
     fontSize: t.fontSize.base,
     color: d.text,
-    outline: 'none',
-  };
+      };
 
   const labelStyle = {
     display: 'block',

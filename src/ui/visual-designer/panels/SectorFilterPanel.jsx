@@ -19,7 +19,7 @@ export default function SectorFilterPanel({ sectors, activeSectorId, onSelectSec
   if (collapsed) {
     return (
       <button
-        onClick={() => onCollapsedChange(false)} title="Sub-models"
+        onClick={() => onCollapsedChange(false)} title="Sub-models" aria-label="Show Sub-models panel"
         style={{
           flexShrink: 0,
           width: '44px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center',

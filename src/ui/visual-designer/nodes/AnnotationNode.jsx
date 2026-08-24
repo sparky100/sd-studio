@@ -35,7 +35,7 @@ export default function AnnotationNode({ data }) {
       }}
     >
       <button
-        onClick={cycleColor} title="Change color"
+        onClick={cycleColor} title="Change color" aria-label="Change annotation color"
         style={{ position: 'absolute', top: '6px', right: '6px', width: '12px', height: '12px', borderRadius: '50%', background: color, border: 'none', cursor: 'pointer', padding: 0 }}
       />
       {editing
@@ -46,7 +46,7 @@ export default function AnnotationNode({ data }) {
             onBlur={commit}
             onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') { setDraft(data.text || ''); setEditing(false); } }}
             onClick={e => e.stopPropagation()}
-            style={{ width: '100%', height: '70px', boxSizing: 'border-box', background: 'transparent', border: 'none', outline: 'none', resize: 'none', font: 'inherit', fontSize: '12px', color: d.text, padding: 0 }}
+            style={{ width: '100%', height: '70px', boxSizing: 'border-box', background: 'transparent', border: 'none', resize: 'none', font: 'inherit', fontSize: '12px', color: d.text, padding: 0 }}
           />
         )
         : (

@@ -94,3 +94,28 @@ describe('InspectorPanel — Name field renames everywhere, not just the item', 
     expect(patched.stocks.find(s => s.id === 's1').units).toBe('people');
   });
 });
+
+// Regression (UX-28): a causal link's polarity used to be shown here
+// read-only, baked into the "fromId → toId (+/−)" summary line — the only
+// way to change it was the mouse-only badge on the canvas edge itself
+// (CausalLinkEdge.jsx). A dedicated, keyboard-reachable Polarity select
+// makes it editable from the Link Inspector too.
+describe('InspectorPanel — Link Inspector polarity is editable (UX-28)', () => {
+  afterEach(() => onChange.mockClear());
+
+  test('shows a Polarity select seeded from the link, defaulting to "+" when unset', () => {
+    const model = { ...baseModel, causalLinks: [{ id: 'cl1', fromId: 's1', toId: 'f1' }] };
+    render(<InspectorPanel selectedId="cl1" selectedType="causalLink" model={model} onChange={onChange} />);
+    const [polaritySelect] = screen.getAllByRole('combobox');
+    expect(polaritySelect.value).toBe('+');
+  });
+
+  test('switching Polarity to "-" patches the link', () => {
+    const model = { ...baseModel, causalLinks: [{ id: 'cl1', fromId: 's1', toId: 'f1', polarity: '+' }] };
+    render(<InspectorPanel selectedId="cl1" selectedType="causalLink" model={model} onChange={onChange} />);
+    const [polaritySelect] = screen.getAllByRole('combobox');
+    fireEvent.change(polaritySelect, { target: { value: '-' } });
+    const patched = onChange.mock.calls.at(-1)[0];
+    expect(patched.causalLinks.find(l => l.id === 'cl1').polarity).toBe('-');
+  });
+});

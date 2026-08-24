@@ -53,6 +53,7 @@ export default function TimeScrubber({ result, index, onIndexChange, playing, on
     <input
       key="scrub" type="range" min={0} max={stepsRecorded - 1} value={index}
       onChange={e => { onPlayingChange(false); onIndexChange(Number(e.target.value)); }}
+      aria-label="Time step"
       style={{ flex: 1, minWidth: '60px' }}
     />
   );
@@ -64,6 +65,7 @@ export default function TimeScrubber({ result, index, onIndexChange, playing, on
         type="range" min={0.1} max={5} step={0.1} value={speed}
         onChange={e => setSpeed(Number(e.target.value))}
         title="Playback speed"
+        aria-label="Playback speed"
         style={{ width: '60px' }}
       />
     </div>

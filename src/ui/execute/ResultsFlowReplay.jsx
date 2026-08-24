@@ -369,6 +369,7 @@ export default function ResultsFlowReplay({
             <button
               onClick={() => onZenModeChange(!zenMode)}
               aria-pressed={zenMode}
+              aria-label={zenMode ? 'Exit zen mode' : 'Enter zen mode — hide all chrome'}
               title={zenMode ? 'Exit zen mode (Esc)' : 'Zen mode — hide all chrome'}
               style={{
                 position: 'absolute', right: '12px', bottom: '12px', zIndex: 10,

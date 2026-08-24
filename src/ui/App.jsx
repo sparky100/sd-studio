@@ -18,8 +18,35 @@ const PROJECT_PATH_RE = /^\/project\/([^/]+)/;
 // current tab, not something that should linger across browser sessions.
 const PENDING_MODEL_STORAGE_KEY = 'loop:pendingDeepLinkModelId';
 
+// UX-32: every text input/textarea/select in this app disables the native
+// focus ring (`outline: 'none'` on each inline style object — there's no
+// app stylesheet to override, everything is inline) without replacing it
+// with anything, so a keyboard user tabbing through a form has no visual
+// indication of where they are. Fixed once, globally, here — rather than
+// hand-editing every one of those inline style objects across ~15 files —
+// by injecting a single `:focus-visible` rule that wins regardless of the
+// element's own inline `outline`. `:focus-visible` (not `:focus`) so a
+// mouse click still doesn't show the ring, only actual keyboard/AT focus.
+// `[tabindex]` is included alongside the three native form-control tags so
+// this also covers this app's several custom keyboard-operable controls
+// built on a plain div/span (ContextMenu's roving items are real buttons
+// and already get a browser-default ring; the resize-handle separators and
+// TableTab's inline-edit spans are the ones that needed this).
+export function useGlobalFocusRing(accent) {
+  useEffect(() => {
+    let styleEl = document.getElementById('sd-focus-ring');
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = 'sd-focus-ring';
+      document.head.appendChild(styleEl);
+    }
+    styleEl.textContent = `input:focus-visible, textarea:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid ${accent}; outline-offset: 1px; }`;
+  }, [accent]);
+}
+
 export default function App() {
   const { C, FONT } = useTheme();
+  useGlobalFocusRing(C.accent);
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);

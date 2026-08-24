@@ -25,7 +25,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
     );
   }
 
-  const inStyle = { width: '100%', boxSizing: 'border-box', padding: '9px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, fontSize: t.fontSize.base, color: d.text, outline: 'none' };
+  const inStyle = { width: '100%', boxSizing: 'border-box', padding: '9px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, fontSize: t.fontSize.base, color: d.text };
 
   // Touch-friendly (>=36px tall) action button used in the header row below.
   function ActionBtn({ label, icon, danger, onClick }) {
@@ -111,7 +111,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
                       <option value="expert_judgment">Expert judgment</option>
                       <option value="anecdote">Anecdote</option>
                     </select>
-                    <button onClick={() => detach(bl.id)} title="Detach" style={{ background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.danger, cursor: 'pointer', padding: '6px 10px' }}>✕</button>
+                    <button onClick={() => detach(bl.id)} title="Detach" aria-label="Detach evidence" style={{ background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.danger, cursor: 'pointer', padding: '6px 10px' }}>✕</button>
                   </div>
                   {ev.type === 'data' && (
                     <DataPointsEditor
@@ -194,9 +194,22 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
           </div>
         </div>
 
-        {Field({ label: '' }, <div style={{ fontSize: t.fontSize.sm, color: d.text, marginBottom: t.space.sm }}>{nameOf(link.fromId)} → {nameOf(link.toId)} ({link.polarity === '-' ? '−' : '+'})</div>)}
+        {Field({ label: '' }, <div style={{ fontSize: t.fontSize.sm, color: d.text, marginBottom: t.space.sm }}>{nameOf(link.fromId)} → {nameOf(link.toId)}</div>)}
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: t.space.sm }}>
+          {/* UX-28: polarity used to be shown here read-only (baked into the
+              summary line above, next to the fromId → toId names) — the
+              polarity BADGE on the canvas edge itself is the only place
+              that could ever change it, and that badge is mouse-only. This
+              is the keyboard-reachable equivalent: same '+'/'-' values
+              CausalLinkEdge.jsx's own toggle writes, so either control
+              stays in sync with the other. */}
+          {Field({ label: 'Polarity' },
+            <select value={link.polarity || '+'} onChange={e => updateLink({ polarity: e.target.value })} style={inStyle}>
+              <option value="+">+ (increases)</option>
+              <option value="-">− (decreases)</option>
+            </select>,
+          )}
           {Field({ label: 'Delay' },
             <select value={link.delay || 'none'} onChange={e => updateLink({ delay: e.target.value })} style={inStyle}>
               <option value="none">None</option>

@@ -73,7 +73,7 @@ export default function HistoryPanel({ modelId, model, onSelectRun }) {
           <input
             type="text" value={filter} placeholder="Filter by label, seed, method…"
             onChange={e => setFilter(e.target.value)}
-            style={{ flex: 1, padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text, outline: 'none' }}
+            style={{ flex: 1, padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text }}
           />
         </div>
       )}

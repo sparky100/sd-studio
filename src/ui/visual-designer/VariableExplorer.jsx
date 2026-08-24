@@ -92,7 +92,9 @@ export default function VariableExplorer({
     return (
       <div style={{ position: 'absolute', left: '12px', top: '12px', zIndex: 10, display: 'flex', flexDirection: 'column', gap: t.space.xs, pointerEvents: 'none' }}>
         <button
-          onClick={() => onCollapsedChange(false)} title={readOnly ? `Show ${NODE_LABELS.auxiliary.plural.toLowerCase()} & ${NODE_LABELS.constant.plural.toLowerCase()}` : 'Expand Variable Explorer'}
+          onClick={() => onCollapsedChange(false)}
+          title={readOnly ? `Show ${NODE_LABELS.auxiliary.plural.toLowerCase()} & ${NODE_LABELS.constant.plural.toLowerCase()}` : 'Expand Variable Explorer'}
+          aria-label={readOnly ? `Show ${NODE_LABELS.auxiliary.plural.toLowerCase()} & ${NODE_LABELS.constant.plural.toLowerCase()}` : 'Expand Variable Explorer'}
           style={{
             width: '44px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center',
             background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
@@ -150,7 +152,7 @@ export default function VariableExplorer({
         <input
           type="text" value={search} placeholder="Find…"
           onChange={e => setSearch(e.target.value)}
-          style={{ flex: 1, boxSizing: 'border-box', padding: '5px 8px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, fontSize: t.fontSize.xs, color: d.text, outline: 'none' }}
+          style={{ flex: 1, boxSizing: 'border-box', padding: '5px 8px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, fontSize: t.fontSize.xs, color: d.text }}
         />
         <button
           onClick={() => onCollapsedChange(true)} title="Collapse" aria-label="Collapse"
@@ -222,7 +224,11 @@ export default function VariableExplorer({
               >
                 <span
                   onClick={onToggleType ? (e => { e.stopPropagation(); onToggleType(sec.kind); }) : undefined}
+                  onKeyDown={onToggleType ? (e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onToggleType(sec.kind); } }) : undefined}
+                  role={onToggleType ? 'button' : undefined}
+                  tabIndex={onToggleType ? 0 : undefined}
                   title={onToggleType ? (isVisible ? `Hide ${sec.label} on canvas` : `Show ${sec.label} on canvas`) : sec.label}
+                  aria-label={onToggleType ? (isVisible ? `Hide ${sec.label} on canvas` : `Show ${sec.label} on canvas`) : undefined}
                   style={{ fontSize: '13px', opacity: isVisible ? 1 : 0.3, cursor: onToggleType ? 'pointer' : 'default' }}
                 >{sec.icon}</span>
                 <span style={{ flex: 1, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, letterSpacing: '0.03em' }}>{sec.label}</span>

@@ -100,7 +100,7 @@ function CardNameField({ item, tabKey, model, onChange }) {
         if (e.key === 'Enter') { e.preventDefault(); commit(); }
         else if (e.key === 'Escape') { e.preventDefault(); cancel(); }
       },
-      style: { width: '100%', boxSizing: 'border-box', background: 'transparent', border: `1px solid ${error ? d.danger : d.border}`, borderRadius: 4, color: d.text, fontSize: '12px', padding: '5px 8px', outline: 'none' },
+      style: { width: '100%', boxSizing: 'border-box', background: 'transparent', border: `1px solid ${error ? d.danger : d.border}`, borderRadius: 4, color: d.text, fontSize: '12px', padding: '5px 8px' },
     }),
     error && React.createElement('div', {
       style: { position: 'absolute', marginTop: 2, fontSize: t.fontSize.xs, color: d.danger, background: d.surface, padding: '2px 6px', borderRadius: t.radius.sm, boxShadow: t.shadow.sm, whiteSpace: 'nowrap', zIndex: t.zIndex.dropdown },
@@ -139,7 +139,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
     }
   }, [focusTableFunctionId]);
 
-  const inStyle = { width: '100%', boxSizing: 'border-box', padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text, outline: 'none' };
+  const inStyle = { width: '100%', boxSizing: 'border-box', padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text };
   const selectStyle = { ...inStyle };
 
   function sectionColor(key) {
@@ -674,7 +674,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
             type: 'text', value: search,
             onChange: e => setSearch(e.target.value),
             placeholder: 'Filter by name…',
-            style: { flex: 1, background: 'transparent', border: `1px solid ${d.border}`, borderRadius: 4, color: d.text, fontSize: '11px', padding: '5px 8px', outline: 'none' },
+            style: { flex: 1, background: 'transparent', border: `1px solid ${d.border}`, borderRadius: 4, color: d.text, fontSize: '11px', padding: '5px 8px' },
           }),
           React.createElement('button', {
             onClick: () => setExpandedIds(new Set(items.map(v => v.id))),

@@ -110,7 +110,7 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleL
           onBlur: commitTags,
           onKeyDown: e => e.key === 'Enter' && e.target.blur(),
           placeholder: 'tags, comma, separated',
-          style: { width: '100%', boxSizing: 'border-box', padding: '4px 8px', background: d.inputBg, border: `1px solid ${d.accent}`, borderRadius: 4, fontSize: 11, color: d.text, outline: 'none' },
+          style: { width: '100%', boxSizing: 'border-box', padding: '4px 8px', background: d.inputBg, border: `1px solid ${d.accent}`, borderRadius: 4, fontSize: 11, color: d.text },
         })
       : ((model.tags || []).length > 0 || (!readOnly && onSaveTags)) && React.createElement('div', { style: { display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }, onClick: e => e.stopPropagation() },
           (model.tags || []).map(tag => React.createElement('span', {
@@ -416,7 +416,7 @@ export default function ModelLibrary({ userId, userEmail, userName, isAdmin, onO
           React.createElement('input', {
             type: 'search', value: search, onChange: e => setSearch(e.target.value),
             placeholder: 'Search models…',
-            style: { width: '100%', padding: '6px 28px 6px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: 4, color: d.text, fontSize: 12, outline: 'none', boxSizing: 'border-box' },
+            style: { width: '100%', padding: '6px 28px 6px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: 4, color: d.text, fontSize: 12, boxSizing: 'border-box' },
           }),
           search && React.createElement('button', {
             onClick: () => setSearch(''),

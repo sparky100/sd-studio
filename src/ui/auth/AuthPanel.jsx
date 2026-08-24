@@ -35,8 +35,7 @@ export default function AuthPanel({ onAuth }) {
     borderRadius: t.radius.md,
     fontSize: t.fontSize.base,
     color: d.text,
-    outline: 'none',
-  };
+      };
 
   return React.createElement('div', {
     style: { minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: d.bg, fontFamily: t.fontFamily, padding: t.space.lg, boxSizing: 'border-box' },

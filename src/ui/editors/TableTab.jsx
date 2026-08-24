@@ -354,7 +354,7 @@ function FormulaCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit,
         onClick={onStartEdit}
         onKeyDown={e => { if (e.key === 'F2') { e.preventDefault(); onStartEdit(); } }}
         title="Click to edit"
-        style={{ cursor: 'text', display: 'block', color: row.formulaText ? d.text : d.textMuted, outline: 'none' }}
+        style={{ cursor: 'text', display: 'block', color: row.formulaText ? d.text : d.textMuted }}
       >
         {row.formulaText || '—'}
       </span>
@@ -391,7 +391,7 @@ function FormulaCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit,
           }
         }}
         onKeyDown={e => { if (e.key === 'Enter') onStopEdit(); }}
-        style={{ width: '100%', boxSizing: 'border-box', padding: '6px 8px', border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.base, outline: 'none' }}
+        style={{ width: '100%', boxSizing: 'border-box', padding: '6px 8px', border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.base }}
       />
     );
   }
@@ -467,7 +467,7 @@ function NameCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit }) 
         onClick={onStartEdit}
         onKeyDown={e => { if (e.key === 'F2') { e.preventDefault(); onStartEdit(); } }}
         title="Click to rename"
-        style={{ cursor: 'text', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1, outline: 'none' }}
+        style={{ cursor: 'text', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1 }}
       >
         {row.name}
       </span>
@@ -484,7 +484,7 @@ function NameCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit }) 
           if (e.key === 'Enter') { e.preventDefault(); commit(); }
           else if (e.key === 'Escape') { e.preventDefault(); cancel(); }
         }}
-        style={{ width: '100%', boxSizing: 'border-box', padding: '3px 6px', border: `1px solid ${error ? d.danger : d.accent}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, outline: 'none' }}
+        style={{ width: '100%', boxSizing: 'border-box', padding: '3px 6px', border: `1px solid ${error ? d.danger : d.accent}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium }}
       />
       {error && (
         <div style={{ position: 'absolute', marginTop: 2, fontSize: t.fontSize.xs, color: d.danger, background: d.surface, padding: '2px 6px', borderRadius: t.radius.sm, boxShadow: t.shadow.sm, whiteSpace: 'nowrap', zIndex: t.zIndex.dropdown }}>
@@ -526,7 +526,7 @@ function TextCell({ row, field, label, model, onChange, multiline = false }) {
         onKeyDown={e => { if (e.key === 'F2') { e.preventDefault(); start(); } }}
         title="Click to edit"
         aria-label={`${label} for ${row.name}`}
-        style={{ cursor: 'text', display: 'block', minHeight: 18, color: d.textMuted, fontSize: t.fontSize.xs, outline: 'none' }}
+        style={{ cursor: 'text', display: 'block', minHeight: 18, color: d.textMuted, fontSize: t.fontSize.xs }}
       >{value || '—'}</span>
     );
   }
@@ -534,7 +534,7 @@ function TextCell({ row, field, label, model, onChange, multiline = false }) {
   const inputStyle = {
     width: '100%', boxSizing: 'border-box', padding: '3px 6px',
     border: `1px solid ${d.accent}`, borderRadius: t.radius.sm,
-    background: d.inputBg, color: d.text, fontSize: t.fontSize.xs, outline: 'none',
+    background: d.inputBg, color: d.text, fontSize: t.fontSize.xs,
   };
   if (multiline) {
     return (
@@ -640,7 +640,7 @@ function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEd
             onChange={e => setDraftName(e.target.value)}
             onBlur={commitName}
             onKeyDown={e => { if (e.key === 'Enter') commitName(); }}
-            style={{ width: '100%', boxSizing: 'border-box', padding: '6px 8px', border: `1px solid ${nameError ? d.danger : d.inputBorder}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm, outline: 'none' }}
+            style={{ width: '100%', boxSizing: 'border-box', padding: '6px 8px', border: `1px solid ${nameError ? d.danger : d.inputBorder}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm }}
           />
           {nameError && (
             <div style={{ fontSize: t.fontSize.xs, color: d.danger, marginTop: 4 }}>
@@ -666,7 +666,7 @@ function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEd
             <input
               type="text" value={model[row.key]?.find(i => i.id === row.id)?.units || ''} aria-label="Units"
               onChange={e => updateField({ units: e.target.value })}
-              style={{ width: '100%', boxSizing: 'border-box', padding: '6px 8px', border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm, outline: 'none' }}
+              style={{ width: '100%', boxSizing: 'border-box', padding: '6px 8px', border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm }}
             />
           </MobileField>
         )}
@@ -677,7 +677,7 @@ function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEd
               value={model[row.key]?.find(i => i.id === row.id)?.description || ''} aria-label="Description"
               onChange={e => updateField({ description: e.target.value })}
               rows={3}
-              style={{ width: '100%', boxSizing: 'border-box', padding: '6px 8px', border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm, outline: 'none', resize: 'vertical' }}
+              style={{ width: '100%', boxSizing: 'border-box', padding: '6px 8px', border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm, resize: 'vertical' }}
             />
           </MobileField>
         )}
@@ -1043,7 +1043,7 @@ export default function TableTab({ model, onChange, onFocusVariable }) {
               type="text" value={nameFilter}
               onChange={e => setNameFilter(e.target.value)}
               placeholder="Filter by name…"
-              style={{ flex: 1, minWidth: 140, background: 'transparent', border: `1px solid ${d.border}`, borderRadius: 4, color: d.text, fontSize: '11px', padding: '5px 8px', outline: 'none' }}
+              style={{ flex: 1, minWidth: 140, background: 'transparent', border: `1px solid ${d.border}`, borderRadius: 4, color: d.text, fontSize: '11px', padding: '5px 8px' }}
             />
             <select
               value={typeFilter} onChange={e => setTypeFilter(e.target.value)}

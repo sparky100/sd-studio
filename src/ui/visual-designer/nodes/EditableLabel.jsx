@@ -58,7 +58,7 @@ export default function EditableLabel({ value, onCommit, style, placeholder, sta
           if (e.key === 'Escape') { e.preventDefault(); setDraft(value); setEditing(false); }
         }}
         onClick={e => e.stopPropagation()}
-        style={{ ...style, background: 'transparent', border: 'none', outline: 'none', textAlign: 'center', width: '100%', padding: 0, font: 'inherit', color: 'inherit' }}
+        style={{ ...style, background: 'transparent', border: 'none', textAlign: 'center', width: '100%', padding: 0, font: 'inherit', color: 'inherit' }}
       />
     );
   }

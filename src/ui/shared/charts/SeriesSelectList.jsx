@@ -49,7 +49,7 @@ export default function SeriesSelectList({ series, hiddenKeys, onChange }) {
             type="text" value={filter} placeholder="Filter series…" onChange={e => setFilter(e.target.value)}
             style={{
               flex: 1, maxWidth: '220px', padding: '5px 8px', background: d.inputBg, border: `1px solid ${d.inputBorder}`,
-              borderRadius: t.radius.sm, fontSize: t.fontSize.xs, color: d.text, outline: 'none',
+              borderRadius: t.radius.sm, fontSize: t.fontSize.xs, color: d.text,
             }}
           />
         )}

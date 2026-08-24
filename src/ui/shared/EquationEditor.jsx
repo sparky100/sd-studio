@@ -152,7 +152,7 @@ function FunctionPickerMenu({ onPick }) {
         style: {
           width: '100%', boxSizing: 'border-box', padding: '5px 8px', marginBottom: t.space.xs,
           border: `1px solid ${d.border}`, borderRadius: t.radius.sm, fontSize: t.fontSize.sm,
-          background: d.inputBg, color: d.text, outline: 'none',
+          background: d.inputBg, color: d.text,
         },
       }),
       filtered
@@ -470,8 +470,7 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
           position: 'relative',
           resize: 'none',
           overflow: 'hidden',
-          outline: 'none',
-        },
+                  },
         ...inputEvents,
       }),
       parseState && React.createElement('span', {

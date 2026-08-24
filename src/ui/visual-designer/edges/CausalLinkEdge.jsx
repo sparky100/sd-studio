@@ -1,9 +1,16 @@
+import { useEffect, useRef, useState } from 'react';
 import { EdgeLabelRenderer, useInternalNode } from '@xyflow/react';
 import { NODE_SHAPES, DEFAULT_SHAPE } from '../nodeShapes.js';
 import { getFloatingEdgeParamsWithBow, getFloatingCurvedPath, avoidChipRow, pullBackFromCenter } from '../edgeGeometry.js';
 import { getBundledEdgeParams } from '../edgeBundling.js';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
+
+// How long the "Polarity → −" confirmation stays up after a toggle
+// (UX-28) — a single accidental tap/keypress silently inverts model
+// meaning, so the badge flashes what it just became instead of relying
+// on the 11px +/− glyph swap alone.
+const POLARITY_FLASH_MS = 1400;
 
 // Floating edge: attaches to whichever point on each node's perimeter faces
 // the other end, computed live from node position/size, instead of routing
@@ -88,9 +95,27 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
   const polarity = data?.polarity || '+';
   const unbacked = !!data?.unbacked;
 
+  // Transient "Polarity → −" confirmation (UX-28) — cleared on unmount too,
+  // so a link deleted mid-flash doesn't leave a dangling timer.
+  const [flash, setFlash] = useState(null);
+  const flashTimerRef = useRef(null);
+  useEffect(() => () => { if (flashTimerRef.current) clearTimeout(flashTimerRef.current); }, []);
+
   function togglePolarity(e) {
     e.stopPropagation();
-    if (data?.onTogglePolarity) data.onTogglePolarity(id, polarity === '+' ? '-' : '+');
+    const next = polarity === '+' ? '-' : '+';
+    if (data?.onTogglePolarity) data.onTogglePolarity(id, next);
+    setFlash(next);
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = setTimeout(() => setFlash(null), POLARITY_FLASH_MS);
+  }
+
+  // Enter/Space activate the badge like a click (UX-28) — it's a real
+  // button now (role="button"/tabIndex below), not just a clickable div.
+  function onBadgeKeyDown(e) {
+    if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
+    e.preventDefault();
+    togglePolarity(e);
   }
 
   // Opens the edit popover (VisualDesigner.jsx) — an alternative to the
@@ -129,23 +154,51 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
         onClick={openEditor}
       />
       <EdgeLabelRenderer>
+        {/* 44px hit target (the app's own touch-target standard, IconButton.jsx)
+            wrapping a 24px visible badge — UX-28: the old 18px div was less
+            than half that standard and mouse-only. */}
         <div
+          role="button"
+          tabIndex={0}
           style={{
             position: 'absolute',
             transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
             pointerEvents: 'all', cursor: 'pointer', zIndex: 10,
-            background: d.surfaceAlt, border: `1px solid ${badgeColor}`,
-            borderRadius: '50%', width: '18px', height: '18px',
+            width: '44px', height: '44px',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: '11px', fontWeight: 'bold', color: badgeColor,
-            boxShadow: t.shadow.sm,
           }}
           className="nodrag nopan"
           onClick={togglePolarity}
+          onKeyDown={onBadgeKeyDown}
           title={`Polarity: ${polarity}. Click to toggle.`}
           aria-label={`Causal link polarity ${polarity}`}
         >
-          {polarity === '+' ? '+' : '−'}
+          <div
+            aria-hidden="true"
+            style={{
+              background: d.surfaceAlt, border: `1px solid ${badgeColor}`,
+              borderRadius: '50%', width: '24px', height: '24px',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              fontSize: '13px', fontWeight: 'bold', color: badgeColor,
+              boxShadow: t.shadow.sm,
+            }}
+          >
+            {polarity === '+' ? '+' : '−'}
+          </div>
+          {flash && (
+            <div
+              role="status"
+              style={{
+                position: 'absolute', bottom: '100%', left: '50%', transform: 'translateX(-50%)',
+                marginBottom: '4px', padding: '3px 8px', borderRadius: t.radius.sm,
+                background: d.surface, border: `1px solid ${d.border}`, boxShadow: t.shadow.md,
+                fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.text,
+                whiteSpace: 'nowrap', pointerEvents: 'none',
+              }}
+            >
+              {`Polarity → ${flash === '+' ? '+' : '−'}`}
+            </div>
+          )}
         </div>
       </EdgeLabelRenderer>
     </>

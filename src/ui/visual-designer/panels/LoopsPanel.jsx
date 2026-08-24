@@ -33,7 +33,7 @@ export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks,
   if (collapsed) {
     return (
       <button
-        onClick={() => onCollapsedChange(false)} title={`Causal links (${causalLinkCount})`}
+        onClick={() => onCollapsedChange(false)} title={`Causal links (${causalLinkCount})`} aria-label={`Show causal links panel (${causalLinkCount})`}
         style={{
           flexShrink: 0,
           width: '44px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center',

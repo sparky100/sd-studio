@@ -32,7 +32,7 @@ export function subscriptFieldPatch(rangeIds) {
 // the variable (see FormsEditor.jsx).
 export default function SubscriptSelector({ model, subscripts, onChange }) {
   const { C: d } = useTheme();
-  const inStyle = { width: '100%', boxSizing: 'border-box', padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text, outline: 'none' };
+  const inStyle = { width: '100%', boxSizing: 'border-box', padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text };
   const ranges = model.subscriptRanges || [];
   if (ranges.length === 0) return null;
 

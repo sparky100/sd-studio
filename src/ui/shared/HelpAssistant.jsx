@@ -275,7 +275,7 @@ export function HelpAssistant({ isOpen, onClose, currentTab, currentView }) {
         React.createElement('textarea', {
           ref: inputRef, 'aria-label': 'Your question', value: inputValue, onChange: e => setInputValue(e.target.value),
           rows: 2, placeholder: 'e.g. why is my chart empty?', onKeyDown: handleKeyDown, disabled: isLoading,
-          style: { flex: 1, background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, color: d.text, fontSize: t.fontSize.sm, padding: '8px 10px', outline: 'none', boxSizing: 'border-box', resize: 'none' },
+          style: { flex: 1, background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, color: d.text, fontSize: t.fontSize.sm, padding: '8px 10px', boxSizing: 'border-box', resize: 'none' },
         }),
         React.createElement('button', {
           type: 'button', 'aria-label': 'Send', onClick: () => handleSubmit(inputValue), disabled: !inputValue.trim() || isLoading,
