@@ -179,9 +179,10 @@ export function defaultMcRow(v) {
   const spread = Math.abs(base) * 0.15 || 1;
   return {
     id: v?.id || '',
-    kind: 'uniform', // 'uniform' | 'normal'
+    kind: 'uniform', // 'uniform' | 'normal' | 'triangular' (3E/FN-13)
     min: String(Math.round(base * 0.5 * 1000) / 1000),
     max: String(Math.round(base * 1.5 * 1000) / 1000),
+    mode: String(Math.round(base * 1000) / 1000), // triangular's most-likely value
     mean: String(Math.round(base * 1000) / 1000),
     stddev: String(Math.round(spread * 1000) / 1000),
   };
@@ -190,6 +191,11 @@ export function defaultMcRow(v) {
 export function mcRowValid(row) {
   if (!row.id) return false;
   if (row.kind === 'uniform') return row.min !== '' && row.max !== '' && Number(row.min) < Number(row.max);
+  if (row.kind === 'triangular') {
+    return row.min !== '' && row.mode !== '' && row.max !== ''
+      && Number(row.min) < Number(row.max)
+      && Number(row.mode) >= Number(row.min) && Number(row.mode) <= Number(row.max);
+  }
   return row.mean !== '' && row.stddev !== '' && Number(row.stddev) >= 0;
 }
 
@@ -342,7 +348,9 @@ export default function SensitivityPanel({ model, onResults }) {
         name: overridables.find(v => v.id === r.id)?.name || r.id,
         distribution: r.kind === 'uniform'
           ? { kind: 'uniform', min: Number(r.min), max: Number(r.max) }
-          : { kind: 'normal', mean: Number(r.mean), stddev: Number(r.stddev) },
+          : r.kind === 'triangular'
+            ? { kind: 'triangular', min: Number(r.min), mode: Number(r.mode), max: Number(r.max) }
+            : { kind: 'normal', mean: Number(r.mean), stddev: Number(r.stddev) },
       }));
       const nRuns = Math.max(2, Math.min(MAX_RUNS_MC, Number(mcNRuns) || 100));
       const seed = Number.isFinite(Number(mcSeed)) ? Number(mcSeed) : (ed.seed ?? 42);
@@ -526,7 +534,7 @@ export default function SensitivityPanel({ model, onResults }) {
             {mcRows.map((row, idx) => {
               const rowOptions = overridables.filter(v => v.id === row.id || !mcRows.some((r, i) => i !== idx && r.id === v.id));
               return (
-                <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1.3fr 0.9fr 1fr 1fr auto', gap: t.space.sm, alignItems: 'end', marginBottom: t.space.sm }}>
+                <div key={idx} style={{ display: 'grid', gridTemplateColumns: row.kind === 'triangular' ? '1.3fr 0.9fr 1fr 1fr 1fr auto' : '1.3fr 0.9fr 1fr 1fr auto', gap: t.space.sm, alignItems: 'end', marginBottom: t.space.sm }}>
                   <div>
                     {idx === 0 && <span style={{ ...labelStyle, color: d.textMuted }}>Parameter</span>}
                     <select value={row.id} onChange={e => updateMcRow(idx, { id: e.target.value })} style={selectStyle}>
@@ -538,9 +546,25 @@ export default function SensitivityPanel({ model, onResults }) {
                     <select value={row.kind} onChange={e => updateMcRow(idx, { kind: e.target.value })} style={selectStyle}>
                       <option value="uniform">Uniform</option>
                       <option value="normal">Normal</option>
+                      <option value="triangular">Triangular</option>
                     </select>
                   </div>
-                  {row.kind === 'uniform' ? (
+                  {row.kind === 'triangular' ? (
+                    <>
+                      <div>
+                        {idx === 0 && <span style={{ ...labelStyle, color: d.textMuted }}>Min</span>}
+                        <input type="number" step="any" value={row.min} onChange={e => updateMcRow(idx, { min: e.target.value })} style={selectStyle} />
+                      </div>
+                      <div>
+                        {idx === 0 && <span style={{ ...labelStyle, color: d.textMuted }}>Most likely</span>}
+                        <input type="number" step="any" value={row.mode} onChange={e => updateMcRow(idx, { mode: e.target.value })} style={selectStyle} />
+                      </div>
+                      <div>
+                        {idx === 0 && <span style={{ ...labelStyle, color: d.textMuted }}>Max</span>}
+                        <input type="number" step="any" value={row.max} onChange={e => updateMcRow(idx, { max: e.target.value })} style={selectStyle} />
+                      </div>
+                    </>
+                  ) : row.kind === 'uniform' ? (
                     <>
                       <div>
                         {idx === 0 && <span style={{ ...labelStyle, color: d.textMuted }}>Min</span>}

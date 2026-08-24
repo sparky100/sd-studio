@@ -328,6 +328,15 @@ export function validateModel(modelJson) {
           errors.push(`LOOKUP: '${node.args[0].name}' is not a table function.`);
         }
       }
+      // 3E (FN-02): DELAY_N/SMOOTH_N's order is fixed at state creation —
+      // a computed order would silently freeze at its first value (the
+      // exact frozen-parameter trap FN-03 just fixed for delay times), so
+      // require a plain number literal.
+      if (node.type === 'Call' && (node.name === 'DELAY_N' || node.name === 'SMOOTH_N')) {
+        if (!node.args[2] || node.args[2].type !== 'Num') {
+          errors.push(`${node.name}: the order (3rd argument) must be a plain number, e.g. ${node.name}(input, 6, 8).`);
+        }
+      }
       if (node.left) walk(node.left);
       if (node.right) walk(node.right);
       if (node.operand) walk(node.operand);

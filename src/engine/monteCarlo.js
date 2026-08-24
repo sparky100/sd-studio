@@ -6,13 +6,18 @@
 // those exist purely to dodge a circular import from inside the equation
 // evaluator; no such concern calling distributions.js from here).
 
-import { createPrng, sampleNormal, sampleUniform } from './distributions.js';
+import { createPrng, sampleNormal, sampleUniform, sampleTriangular, sampleLognormal } from './distributions.js';
 import { applyOverrides } from './applyOverrides.js';
 
 // distribution: { kind: 'uniform', min, max } | { kind: 'normal', mean, stddev }
+//   | { kind: 'triangular', min, mode, max } | { kind: 'lognormal', mu, sigma }
+// (3E/FN-13: triangular and lognormal — the judgmental-range favourites;
+// mu/sigma are log-space parameters, median e^mu.)
 export function sampleParameterValue(distribution, rng) {
   if (distribution.kind === 'normal') return sampleNormal(distribution.mean, distribution.stddev, rng);
   if (distribution.kind === 'uniform') return sampleUniform(distribution.min, distribution.max, rng);
+  if (distribution.kind === 'triangular') return sampleTriangular(distribution.min, distribution.mode, distribution.max, rng);
+  if (distribution.kind === 'lognormal') return sampleLognormal(distribution.mu, distribution.sigma, rng);
   throw new Error(`Unknown distribution kind '${distribution.kind}'`);
 }
 

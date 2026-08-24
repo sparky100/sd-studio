@@ -24,8 +24,8 @@ import { evaluateEquation, getComputeDependencies, parseEquation, getDelayTimeCo
 // distributions.js is a leaf module (imports nothing), so a static import
 // here is cycle-safe — the inlined createPrng copy at the bottom of this
 // file predates that observation and stays for now (CR-24, Phase 5).
-import { sampleNormal, sampleUniform } from './distributions.js';
-import { createDelay } from './delays.js';
+import { sampleNormal, sampleUniform, sampleTriangular, sampleExponential, samplePoisson, sampleLognormal } from './distributions.js';
+import { createDelay, createStatefulState } from './delays.js';
 import { interpolateTable } from './tableInterpolation.js';
 import { wholeDayCountForTime } from './calendarTime.js';
 import { getSubscripts, hasSubscripts, subscriptsEqualOrdered, elementsOfSubscripts } from './subscriptUtils.js';
@@ -314,7 +314,16 @@ export function runModel(model, config) {
   const delayWarnedKeys = new Set(); // per-call-site DELAY_FIXED drift warnings, pushed once each
   let warnedEulerDelaysUnderRk4 = false;
 
-  function getOrCreateDelay(key, fnName, currentInput, T, initialOverride) {
+  function getOrCreateDelay(key, fnName, dArgs) {
+    const currentInput = dArgs[0] ?? 0;
+    const T = dArgs[1] ?? 1;
+    // 3E (FN-02): DELAY_N/SMOOTH_N carry their order as the 3rd argument
+    // and the optional initial as the 4th; every other delay's optional
+    // initial is the 3rd (the CR-04 plumbing, now documented for
+    // DELAY1/DELAY3/SMOOTH/SMOOTH3 too and aliased as DELAY1I etc.).
+    const isOrderN = fnName === 'DELAY_N' || fnName === 'SMOOTH_N';
+    const order = isOrderN ? Math.max(1, Math.round(dArgs[2] ?? 1)) : undefined;
+    const initialOverride = isOrderN ? dArgs[3] : dArgs[2];
     if (!delayStates[key]) {
       // Vensim/Stella semantics: a delay initialises to its input's own
       // first value, not a hardcoded 0 — a model already at equilibrium
@@ -324,7 +333,7 @@ export function runModel(model, config) {
       // default explicitly when the caller wants a different starting
       // buffer value.
       const initialValue = initialOverride !== undefined ? initialOverride : currentInput;
-      delayStates[key] = createDelay(fnName, initialValue, T, dt);
+      delayStates[key] = createDelay(fnName, initialValue, T, dt, order);
       // 3A (FN-03/ADR-002): delay states advance by Euler regardless of
       // the outer integration method — an accepted trade-off that degrades
       // RK4's order for delay-heavy models and previously lived only in a
@@ -389,11 +398,36 @@ export function runModel(model, config) {
   function getOrCreateDraw(key, fnName, sArgs) {
     const hit = drawCache[key];
     if (hit && hit.epoch === drawEpoch) return hit.value;
-    const value = fnName === 'NORMAL'
-      ? sampleNormal(sArgs[0], sArgs[1], rng)
-      : sampleUniform(sArgs[0], sArgs[1], rng);
+    const value = sampleByName(fnName, sArgs);
     drawCache[key] = { epoch: drawEpoch, value };
     return value;
+  }
+
+  function sampleByName(fnName, sArgs) {
+    switch (fnName) {
+      case 'NORMAL': return sampleNormal(sArgs[0], sArgs[1], rng);
+      case 'UNIFORM': return sampleUniform(sArgs[0], sArgs[1], rng);
+      // 3E (FN-13): the new samplers, same per-outer-step caching.
+      case 'TRIANGULAR': return sampleTriangular(sArgs[0], sArgs[1], sArgs[2], rng);
+      case 'EXPONENTIAL': return sampleExponential(sArgs[0], rng);
+      case 'POISSON': return samplePoisson(sArgs[0], rng);
+      case 'LOGNORMAL': return sampleLognormal(sArgs[0], sArgs[1], rng);
+      default: throw new Error(`Unknown stochastic function: ${fnName}`);
+    }
+  }
+
+  // ── Stateful non-delay builtins (3E, FN-02) ───────────────────────────────
+  // TREND/FORECAST/NPV/SAMPLE_IF_TRUE — created per call site on first
+  // evaluation (capturing initial arguments), evaluated with fresh
+  // arguments every pass, advanced by Euler once per outer step alongside
+  // the delays (the same ADR-002 trade-off, covered by the same run
+  // warning). SAMPLE_IF_TRUE additionally receives drawEpoch so its latch
+  // commits exactly once per outer step.
+  const statefulStates = {};
+
+  function getOrCreateStateful(key, fnName, args) {
+    if (!statefulStates[key]) statefulStates[key] = createStatefulState(fnName, args);
+    return statefulStates[key].evaluate(args, drawEpoch);
   }
 
   // ── Uniflow clamp + conservation-safe nonNegative stocks (3C, ADR-032) ────
@@ -647,9 +681,10 @@ export function runModel(model, config) {
         // allocation + two closures on every id, every RK4 sub-stage.
         const resolvers = needsResolver ? {
           resolveDelay: (fnName, dArgs, callIndex) =>
-            getOrCreateDelay(`${kind}_${id}_${callIndex}`, fnName, dArgs[0] ?? 0, dArgs[1] ?? 1, dArgs[2]),
+            getOrCreateDelay(`${kind}_${id}_${callIndex}`, fnName, dArgs),
           resolveInitial: (getFresh, callIndex) => getOrCreateInitial(`${kind}_${id}_init_${callIndex}`, getFresh),
           sampleDraw: (fnName, sArgs, callIndex) => getOrCreateDraw(`${kind}_${id}_${callIndex}`, fnName, sArgs),
+          resolveStateful: (fnName, sfArgs, callIndex) => getOrCreateStateful(`${kind}_${id}_sf_${callIndex}`, fnName, sfArgs),
         } : null;
         const result = evaluateEquation(ast.default, scope, rng, resolvers);
         let value = typeof result === 'number' ? result : 0;
@@ -674,9 +709,10 @@ export function runModel(model, config) {
           const elementAst = astForElement(ast, element);
           const resolvers = needsResolver ? {
             resolveDelay: (fnName, dArgs, callIndex) =>
-              getOrCreateDelay(`${kind}_${id}_${element}_${callIndex}`, fnName, dArgs[0] ?? 0, dArgs[1] ?? 1, dArgs[2]),
+              getOrCreateDelay(`${kind}_${id}_${element}_${callIndex}`, fnName, dArgs),
             resolveInitial: (getFresh, callIndex) => getOrCreateInitial(`${kind}_${id}_${element}_init_${callIndex}`, getFresh),
             sampleDraw: (fnName, sArgs, callIndex) => getOrCreateDraw(`${kind}_${id}_${element}_${callIndex}`, fnName, sArgs),
+            resolveStateful: (fnName, sfArgs, callIndex) => getOrCreateStateful(`${kind}_${id}_${element}_sf_${callIndex}`, fnName, sfArgs),
           } : null;
           const result = evaluateEquation(elementAst, elementScope, rng, resolvers);
           let value = typeof result === 'number' ? result : 0;
@@ -851,6 +887,7 @@ export function runModel(model, config) {
 
       // Advance delay states (Euler for delays — see ADR-002)
       for (const ds of Object.values(delayStates)) ds.step(dt);
+      for (const ss of Object.values(statefulStates)) ss.step(dt); // 3E: TREND/FORECAST/NPV advance with the delays
 
       t = Math.round((t + dt) * 1e10) / 1e10; // avoid float drift
     }
@@ -871,6 +908,7 @@ export function runModel(model, config) {
       applyClamps(stockValues);
 
       for (const ds of Object.values(delayStates)) ds.step(dt);
+      for (const ss of Object.values(statefulStates)) ss.step(dt); // 3E: TREND/FORECAST/NPV advance with the delays
 
       t = Math.round((t + dt) * 1e10) / 1e10;
     }

@@ -40,7 +40,7 @@ export function createDelayRegistry(model, dt, integrationMethod) {
 
 // ── Delay state factories ─────────────────────────────────────────────────────
 
-function createDelayState(fnName, initialInput, T, dt) {
+function createDelayState(fnName, initialInput, T, dt, order) {
   switch (fnName) {
     case 'DELAY1':
     case 'SMOOTH':
@@ -48,6 +48,9 @@ function createDelayState(fnName, initialInput, T, dt) {
     case 'DELAY3':
     case 'SMOOTH3': // same three-stage cascade as DELAY3 — SMOOTH3 is DELAY3 under a "perception/averaging" name, same relationship as SMOOTH/DELAY1 above
       return createDelay3State(initialInput, T);
+    case 'DELAY_N':
+    case 'SMOOTH_N': // 3E (FN-02): arbitrary-order cascade — DELAY3 generalised to N stages
+      return createDelayNState(initialInput, T, order ?? 1);
     case 'DELAY_FIXED':
       return createDelayFixedState(initialInput, T, dt);
     default:
@@ -111,6 +114,136 @@ function createDelay3State(initialInput, T) {
   };
 }
 
+// 3E (FN-02): DELAY_N/SMOOTH_N — createDelay3State generalised to an
+// N-stage cascade, each stage a first-order lag with time constant T/N.
+// N is fixed at creation (the integrator validates it's a constant); T
+// tracks live via setDelayTime like the other exponential delays.
+function createDelayNState(initialInput, T, order) {
+  if (T <= 0) throw new Error(`DELAY_N: time constant T must be positive, got ${T}`);
+  const n = Math.max(1, Math.round(order));
+  let tn = T / n;
+  let levels = new Array(n).fill(initialInput);
+  let currentInput = initialInput;
+
+  return {
+    setInput(v) { currentInput = v; },
+    setDelayTime(T2) {
+      if (T2 <= 0) throw new Error(`DELAY_N: time constant T must be positive, got ${T2}`);
+      tn = T2 / n;
+    },
+    output() { return levels[n - 1]; },
+    step(dt) {
+      const next = new Array(n);
+      for (let i = 0; i < n; i++) {
+        const upstream = i === 0 ? currentInput : levels[i - 1];
+        next[i] = levels[i] + dt * (upstream - levels[i]) / tn;
+      }
+      levels = next;
+    },
+    reset() { levels = new Array(n).fill(initialInput); currentInput = initialInput; tn = T / n; },
+  };
+}
+
+// ── Stateful non-delay builtins (3E, FN-02) ──────────────────────────────────
+// TREND/FORECAST/NPV/SAMPLE_IF_TRUE — per-call-site state like delays,
+// advanced by Euler once per outer step alongside them (same ADR-002
+// trade-off). Each factory returns { evaluate(args, epoch) -> number,
+// step(dt) } — evaluate is called on every equation evaluation (RK4
+// sub-stages included) with the freshly-evaluated arguments; step advances
+// internal state once per outer step.
+
+// TREND(input, avgTime, [initialTrend=0]): fractional growth rate of input,
+// estimated against an exponential average of input. Vensim semantics:
+// the internal average initialises to input/(1 + initialTrend*avgTime) so
+// the reported trend starts at initialTrend.
+export function createTrendState(input0, avgTime0, initialTrend = 0) {
+  if (avgTime0 <= 0) throw new Error(`TREND: averaging time must be positive, got ${avgTime0}`);
+  let avg = input0 / (1 + initialTrend * avgTime0);
+  let currentInput = input0;
+  let currentT = avgTime0;
+  return {
+    evaluate(args) {
+      currentInput = args[0] ?? 0;
+      if ((args[1] ?? avgTime0) > 0) currentT = args[1] ?? avgTime0;
+      if (avg === 0 || currentT === 0) return 0; // no baseline yet — trend undefined, report 0
+      return (currentInput - avg) / (avg * currentT);
+    },
+    step(dt) { avg += dt * (currentInput - avg) / currentT; },
+  };
+}
+
+// FORECAST(input, avgTime, horizon): input extrapolated `horizon` time
+// units ahead along its TREND (initial trend 0).
+export function createForecastState(input0, avgTime0) {
+  if (avgTime0 <= 0) throw new Error(`FORECAST: averaging time must be positive, got ${avgTime0}`);
+  let avg = input0;
+  let currentInput = input0;
+  let currentT = avgTime0;
+  return {
+    evaluate(args) {
+      currentInput = args[0] ?? 0;
+      if ((args[1] ?? avgTime0) > 0) currentT = args[1] ?? avgTime0;
+      const horizon = args[2] ?? 0;
+      const trend = (avg === 0 || currentT === 0) ? 0 : (currentInput - avg) / (avg * currentT);
+      return currentInput * (1 + trend * horizon);
+    },
+    step(dt) { avg += dt * (currentInput - avg) / currentT; },
+  };
+}
+
+// NPV(stream, rate): running net present value of `stream` discounted at
+// `rate` (per time unit), accumulated from the start of the run. Returns
+// the value accumulated BEFORE the current step (0 at start), matching
+// Vensim's stock-like NPV.
+export function createNpvState() {
+  let acc = 0;
+  let df = 1;
+  let currentStream = 0;
+  let currentRate = 0;
+  return {
+    evaluate(args) {
+      currentStream = args[0] ?? 0;
+      currentRate = args[1] ?? 0;
+      return acc;
+    },
+    step(dt) {
+      acc += currentStream * df * dt;
+      df /= (1 + currentRate * dt);
+    },
+  };
+}
+
+// SAMPLE_IF_TRUE(condition, input, [initial]): holds its value; whenever
+// the condition is nonzero, resamples to the current input. The update
+// commits once per OUTER step (on that step's first evaluation, identified
+// by the epoch counter), so RK4's k2-k4 sub-stages see a stable value and
+// the recorded trajectory matches the Vensim definition
+// y(t) = cond(t) ? input(t) : y(t-dt).
+export function createSampleIfTrueState(cond0, input0, initial) {
+  let held = initial !== undefined ? initial : (cond0 !== 0 ? input0 : 0);
+  let lastEpoch = null;
+  return {
+    evaluate(args, epoch) {
+      if (epoch !== lastEpoch) {
+        lastEpoch = epoch;
+        if ((args[0] ?? 0) !== 0) held = args[1] ?? 0;
+      }
+      return held;
+    },
+    step() { /* epoch-driven — nothing to advance */ },
+  };
+}
+
+export function createStatefulState(fnName, args) {
+  switch (fnName) {
+    case 'TREND': return createTrendState(args[0] ?? 0, args[1] ?? 1, args[2] ?? 0);
+    case 'FORECAST': return createForecastState(args[0] ?? 0, args[1] ?? 1);
+    case 'NPV': return createNpvState();
+    case 'SAMPLE_IF_TRUE': return createSampleIfTrueState(args[0] ?? 0, args[1] ?? 0, args[2]);
+    default: throw new Error(`Unknown stateful function: ${fnName}`);
+  }
+}
+
 // DELAY_FIXED: pure pipeline (conveyor) delay
 // Output emerges exactly T time units after input entered
 function createDelayFixedState(initialInput, T, dt) {
@@ -144,6 +277,6 @@ function createDelayFixedState(initialInput, T, dt) {
 }
 
 // ── Convenience: create a single named delay ──────────────────────────────────
-export function createDelay(fnName, initialInput, T, dt) {
-  return createDelayState(fnName, initialInput, T, dt);
+export function createDelay(fnName, initialInput, T, dt, order) {
+  return createDelayState(fnName, initialInput, T, dt, order);
 }
