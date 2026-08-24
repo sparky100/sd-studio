@@ -70,3 +70,41 @@ describe('interpolateTable — duplicate-x defensive guard (CR-08)', () => {
     expect(interpolateTable(table, 7.5)).toBeCloseTo(5, 10);
   });
 });
+
+// 3F (FN-07): per-table extrapolation mode — 'clamp' (default, the only
+// pre-3F behaviour) vs 'linear' (project the first/last segment's slope).
+describe('interpolateTable — extrapolation modes (FN-07)', () => {
+  const xy = [{ x: 0, y: 10 }, { x: 10, y: 20 }, { x: 20, y: 40 }];
+
+  test("default ('clamp', or unset) holds the endpoint values — pre-3F behaviour unchanged", () => {
+    expect(interpolateTable(tf(xy), -5)).toBe(10);
+    expect(interpolateTable(tf(xy), 30)).toBe(40);
+    expect(interpolateTable({ ...tf(xy), extrapolation: 'clamp' }, 30)).toBe(40);
+  });
+
+  test("'linear' projects the first segment's slope below the range", () => {
+    // First segment slope: (20-10)/10 = 1 → at x=-5: 10 + 1*(-5) = 5.
+    expect(interpolateTable({ ...tf(xy), extrapolation: 'linear' }, -5)).toBeCloseTo(5, 10);
+  });
+
+  test("'linear' projects the last segment's slope above the range", () => {
+    // Last segment slope: (40-20)/10 = 2 → at x=30: 40 + 2*10 = 60.
+    expect(interpolateTable({ ...tf(xy), extrapolation: 'linear' }, 30)).toBeCloseTo(60, 10);
+  });
+
+  test('interior interpolation is identical in both modes', () => {
+    expect(interpolateTable({ ...tf(xy), extrapolation: 'linear' }, 5)).toBe(interpolateTable(tf(xy), 5));
+  });
+
+  test('discrete tables always clamp, whatever the extrapolation field says', () => {
+    const discrete = { ...tf(xy, 'discrete'), extrapolation: 'linear' };
+    expect(interpolateTable(discrete, -5)).toBe(10);
+    expect(interpolateTable(discrete, 99)).toBe(40);
+  });
+
+  test('a single-point table clamps in every mode (no segment to project)', () => {
+    const one = { ...tf([{ x: 5, y: 7 }]), extrapolation: 'linear' };
+    expect(interpolateTable(one, 0)).toBe(7);
+    expect(interpolateTable(one, 10)).toBe(7);
+  });
+});

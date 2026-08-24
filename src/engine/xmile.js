@@ -121,7 +121,9 @@ export function modelJsonToXmile(modelJson) {
         units: tf.outputUnits,
         doc: tf.description,
         gf: {
-          '@_type': tf.interpolation === 'discrete' ? 'discrete' : 'continuous',
+          // 3F (FN-07): XMILE's gf type natively expresses linear
+          // extrapolation as "extrapolate" (continuous + projected ends).
+          '@_type': tf.interpolation === 'discrete' ? 'discrete' : (tf.extrapolation === 'linear' ? 'extrapolate' : 'continuous'),
           xpts: (tf.xyData || []).map(p => p.x).join(','),
           ypts: (tf.xyData || []).map(p => p.y).join(','),
         },
@@ -260,6 +262,7 @@ export function xmileToModelJson(xmlString) {
       description: text(a.doc) || '',
       xyData,
       interpolation: a.gf['@_type'] === 'discrete' ? 'discrete' : 'linear',
+      ...(a.gf['@_type'] === 'extrapolate' ? { extrapolation: 'linear' } : {}), // 3F (FN-07)
       _inputName: text(a.eqn) || '',
     });
   }
@@ -323,7 +326,7 @@ export function xmileToModelJson(xmlString) {
     name: text(xmile.header?.name) || 'Imported Model',
     description: text(xmile.header?.doc) || '',
     stocks, flows, auxiliaries, constants,
-    tableFunctions: tableFunctions.map(({ id, name, inputVariableId, outputUnits, xyData, interpolation, description }) => ({ id, name, inputVariableId, outputUnits, xyData, interpolation, description })),
+    tableFunctions: tableFunctions.map(({ id, name, inputVariableId, outputUnits, xyData, interpolation, extrapolation, description }) => ({ id, name, inputVariableId, outputUnits, xyData, interpolation, ...(extrapolation ? { extrapolation } : {}), description })),
     causalLinks: [], goals: [],
     graph: { nodes: graphNodes, edges: [] },
     experimentDefaults: {

@@ -167,3 +167,42 @@ describe('XMILE — sim_specs start/savestep round-trip (3D)', () => {
     expect(back.experimentDefaults.savePer).toBeUndefined();
   });
 });
+
+// 3F (FN-07): extrapolation mode round-trips through XMILE's native gf
+// type="extrapolate" (kept in this file's XMILE describe-family since it
+// shares the export/import fixtures).
+describe('XMILE — gf extrapolate round-trip (3F)', () => {
+  test('a linear-extrapolation table exports as type="extrapolate" and imports back', () => {
+    const model = {
+      name: 'Curvy', description: '',
+      stocks: [], flows: [],
+      auxiliaries: [{ id: 'a1', name: 'driver', units: '', equation: 'TIME' }],
+      constants: [],
+      tableFunctions: [{ id: 'tf1', name: 'curve', inputVariableId: 'a1', outputUnits: '', xyData: [{ x: 0, y: 0 }, { x: 1, y: 1 }], interpolation: 'linear', extrapolation: 'linear', description: '' }],
+      causalLinks: [], goals: [], graph: { nodes: {}, edges: [] },
+      experimentDefaults: { stopTime: 10, dt: 1, integrationMethod: 'euler', warmupPeriod: 0, seed: null, stochasticTerms: false },
+    };
+    const xml = modelJsonToXmile(model);
+    expect(xml).toContain('type="extrapolate"');
+    const { model: back } = xmileToModelJson(xml);
+    const tf1 = back.tableFunctions.find(x => x.name === 'curve');
+    expect(tf1.interpolation).toBe('linear');
+    expect(tf1.extrapolation).toBe('linear');
+  });
+
+  test('a plain clamping table still exports as continuous with no extrapolation field on re-import', () => {
+    const model = {
+      name: 'Plain2', description: '',
+      stocks: [], flows: [],
+      auxiliaries: [{ id: 'a1', name: 'driver', units: '', equation: 'TIME' }],
+      constants: [],
+      tableFunctions: [{ id: 'tf1', name: 'curve', inputVariableId: 'a1', outputUnits: '', xyData: [{ x: 0, y: 0 }, { x: 1, y: 1 }], interpolation: 'linear', description: '' }],
+      causalLinks: [], goals: [], graph: { nodes: {}, edges: [] },
+      experimentDefaults: { stopTime: 10, dt: 1, integrationMethod: 'euler', warmupPeriod: 0, seed: null, stochasticTerms: false },
+    };
+    const xml = modelJsonToXmile(model);
+    expect(xml).toContain('type="continuous"');
+    const { model: back } = xmileToModelJson(xml);
+    expect(back.tableFunctions.find(x => x.name === 'curve').extrapolation).toBeUndefined();
+  });
+});
