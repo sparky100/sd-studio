@@ -11,7 +11,12 @@ function relativeTime(dateStr) {
   return new Date(dateStr).toLocaleDateString();
 }
 
-export default function HistoryPanel({ modelId, model, onSelectRun }) {
+// 4A (FN-25, widened): `comparisonIds`/`onToggleCompare` — optional, from
+// ResultsShell — let a row join the Summary tab's comparison set directly
+// from History, without needing to open RunComparisonPicker there too. Both
+// props are undefined when HistoryPanel is used standalone (no comparison
+// column rendered), so this stays backward compatible.
+export default function HistoryPanel({ modelId, model, onSelectRun, comparisonIds, onToggleCompare }) {
   const { C: d } = useTheme();
   const [runs, setRuns] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -99,6 +104,18 @@ export default function HistoryPanel({ modelId, model, onSelectRun }) {
                     {`${(cfg.integrationMethod || 'rk4').toUpperCase()} · DT=${cfg.dt} · Seed: ${run.base_seed} · ${relativeTime(run.run_at)}`}
                   </div>
                 </div>
+                {onToggleCompare && (
+                  <button
+                    onClick={() => onToggleCompare(run.id)}
+                    aria-pressed={comparisonIds?.has(run.id) || false}
+                    title="Compare this run against the currently viewed one"
+                    style={{
+                      padding: '6px 12px', border: `1px solid ${comparisonIds?.has(run.id) ? d.accent : d.border}`, borderRadius: t.radius.md,
+                      background: comparisonIds?.has(run.id) ? d.accent + '18' : 'none', cursor: 'pointer', fontSize: t.fontSize.xs,
+                      color: comparisonIds?.has(run.id) ? d.accent : d.textMuted, fontWeight: comparisonIds?.has(run.id) ? t.fontWeight.semibold : t.fontWeight.normal,
+                    }}
+                  >{comparisonIds?.has(run.id) ? 'Comparing ✓' : 'Compare'}</button>
+                )}
                 <button
                   onClick={() => onSelectRun?.(run.id)}
                   style={{ padding: '6px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.accent }}

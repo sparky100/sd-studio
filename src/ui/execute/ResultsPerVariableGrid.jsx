@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
-import { lineStyle } from './resultsSeries.js';
+import { lineStyle, comparisonLineStyle } from './resultsSeries.js';
 import { stableSeriesColor } from '../shared/charts/seriesColor.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -12,7 +12,14 @@ import { xAxisLabel } from '../shared/charts/dateAxis.js';
 // out in an auto-filling grid. Hovering any tile highlights the same time
 // point across every other tile (shared `syncId`). Variables hidden via the
 // chart legend click-to-hide are filtered out here.
-export default function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, dateMode }) {
+//
+// `comparisonRuns` (4A/FN-25, optional): [{ id, label }] — `chartData` must
+// already carry each run's `cmp_${id}_${key}` columns (see resultsSeries.js's
+// mergeComparisonData); this component only needs the id/label to build the
+// extra Line per tile. Unlike the Overlay chart there is no separate legacy
+// "baseline" prop here — a caller wanting the quick baseline shown in this
+// view passes it as an ordinary entry in comparisonRuns (id: 'baseline').
+export default function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, dateMode, comparisonRuns = [] }) {
   const { C: d, resolvedThemeId } = useTheme();
   // UX-39: each tile's single line, colored by that variable's position in
   // the FULL seriesList — same scheme SeriesSelectList's swatches and the
@@ -62,7 +69,19 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: gridColumns, gap: t.space.lg }}>
         {visible.map(s => {
-          const seriesData = chartData.map(row => ({ time: row.time, date: row.date, [s.key]: row[s.key] }));
+          const seriesData = chartData.map(row => {
+            const point = { time: row.time, date: row.date, [s.key]: row[s.key] };
+            for (const run of comparisonRuns) point[`cmp_${run.id}_${s.key}`] = row[`cmp_${run.id}_${s.key}`];
+            return point;
+          });
+          const comparisonLines = comparisonRuns.map((run, runIdx) => {
+            const style = comparisonLineStyle(runIdx);
+            return {
+              key: `cmp_${run.id}_${s.key}`, label: `${s.label} (${run.label})`, unit: s.unit,
+              color: stableSeriesColor(s.key, seriesList, chartPalette),
+              strokeWidth: 1.25, strokeDasharray: style.strokeDasharray, opacity: style.opacity,
+            };
+          });
           return (
             <div key={s.key} style={{ background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md }}>
               {/* Same "Name (unit)" convention as ResultsMetricCards' own
@@ -74,7 +93,7 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
               <ResultsChart
                 mode="small-multiple"
                 data={seriesData}
-                series={[{ key: s.key, label: s.label, unit: s.unit, color: stableSeriesColor(s.key, seriesList, chartPalette), ...lineStyle(s.id, model) }]}
+                series={[{ key: s.key, label: s.label, unit: s.unit, color: stableSeriesColor(s.key, seriesList, chartPalette), ...lineStyle(s.id, model) }, ...comparisonLines]}
                 syncId="pervar-grid"
                 showLegend={false}
                 xLabel={xLabel}

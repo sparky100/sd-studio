@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, Fragment } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { buildResultsCsv, expandOutputColumns, columnHeaderLabel } from '../../reports/csvExport.js';
@@ -7,7 +7,13 @@ import { downloadText } from '../shared/downloadText.js';
 import { isCalendarModeEnabled, dateForTime } from '../../engine/calendarTime.js';
 import { formatDateTick } from '../shared/charts/formatValue.js';
 
-export default function ResultsTable({ result, model, hiddenKeys, dateMode }) {
+// `comparisons` (4A/FN-25, optional): [{ id, label, chartData }] — each
+// chartData built via resultsSeries.js's buildChartData against that run's
+// OWN model/experimentDefaults (so a comparison run with a different
+// SAVEPER/time axis still aligns correctly — see mergeComparisonData's own
+// header). One extra column per base column per comparison, grouped
+// immediately after it and labelled with the run's name.
+export default function ResultsTable({ result, model, hiddenKeys, dateMode, comparisons = [] }) {
   const { C: d } = useTheme();
   const [copyStatus, setCopyStatus] = useState(null); // 'copied' | 'failed' | null
   if (!result || !result.timeAxis || result.timeAxis.length === 0) return null;
@@ -30,6 +36,16 @@ export default function ResultsTable({ result, model, hiddenKeys, dateMode }) {
   const columns = hiddenKeys
     ? allColumns.filter(c => !hiddenKeys.has(c.element !== null ? `${c.id}::${c.element}` : c.id))
     : allColumns;
+
+  // Index each comparison's chartData rows by time so a lookup per table
+  // row is O(1) — same time-value alignment as mergeComparisonData (not
+  // row index), since a comparison run can have a different SAVEPER/time
+  // axis (3D).
+  const comparisonsByTime = comparisons.map(c => {
+    const byTime = new Map();
+    for (const row of c.chartData || []) byTime.set(row.time, row);
+    return { id: c.id, label: c.label, byTime };
+  });
 
   const thStyle = {
     textAlign: 'right', padding: '6px 10px', borderBottom: `1px solid ${d.border}`,
@@ -74,24 +90,53 @@ export default function ResultsTable({ result, model, hiddenKeys, dateMode }) {
           <thead>
             <tr>
               <th style={thStyle}>{showDates ? 'Date' : 'Time'}</th>
-              {columns.map((c, i) => <th key={`${c.id}::${c.element ?? ''}::${i}`} style={thStyle}>{columnHeaderLabel(c)}</th>)}
+              {columns.map((c, i) => (
+                <Fragment key={`${c.id}::${c.element ?? ''}::${i}`}>
+                  <th style={thStyle}>{columnHeaderLabel(c)}</th>
+                  {comparisonsByTime.map(cmp => (
+                    <th key={`cmp::${cmp.id}`} style={{ ...thStyle, color: d.textMuted, fontWeight: t.fontWeight.normal }}>
+                      {`${columnHeaderLabel(c)} (${cmp.label})`}
+                    </th>
+                  ))}
+                </Fragment>
+              ))}
             </tr>
           </thead>
           <tbody>
-            {result.timeAxis.map((time, i) => (
-              <tr key={i}>
-                <td style={tdStyle}>
-                  {showDates
-                    ? formatDateTick(dateForTime(startDate, time, timeUnit).valueOf(), timeUnit)
-                    : Math.round(time * 1000) / 1000}
-                </td>
-                {columns.map((c, ci) => {
-                  const raw = result.timeSeries[c.id][i];
-                  const v = c.element !== null ? raw?.[c.element] : raw;
-                  return <td key={`${c.id}::${c.element ?? ''}::${ci}`} style={tdStyle}>{typeof v === 'number' ? Math.round(v * 10) / 10 : ''}</td>;
-                })}
-              </tr>
-            ))}
+            {result.timeAxis.map((time, i) => {
+              // Same time-value join key as mergeComparisonData/buildRow's
+              // rounding — matches the display value already computed below
+              // for the non-date case, so the join key IS the on-screen time.
+              const joinTime = Math.round(time * 1000) / 1000;
+              return (
+                <tr key={i}>
+                  <td style={tdStyle}>
+                    {showDates
+                      ? formatDateTick(dateForTime(startDate, time, timeUnit).valueOf(), timeUnit)
+                      : joinTime}
+                  </td>
+                  {columns.map((c, ci) => {
+                    const raw = result.timeSeries[c.id][i];
+                    const v = c.element !== null ? raw?.[c.element] : raw;
+                    const key = c.element !== null ? `${c.id}::${c.element}` : c.id;
+                    return (
+                      <Fragment key={`${c.id}::${c.element ?? ''}::${ci}`}>
+                        <td style={tdStyle}>{typeof v === 'number' ? Math.round(v * 10) / 10 : ''}</td>
+                        {comparisonsByTime.map(cmp => {
+                          const cmpRow = cmp.byTime.get(joinTime);
+                          const cv = cmpRow?.[key];
+                          return (
+                            <td key={`cmp::${cmp.id}`} style={{ ...tdStyle, color: d.textMuted }}>
+                              {typeof cv === 'number' ? Math.round(cv * 10) / 10 : ''}
+                            </td>
+                          );
+                        })}
+                      </Fragment>
+                    );
+                  })}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

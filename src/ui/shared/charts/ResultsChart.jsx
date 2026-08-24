@@ -263,6 +263,12 @@ export default function ResultsChart({
                   key={s.key} type="monotone" dataKey={s.key} name={s.label}
                   stroke={s.color ?? colorForId(s.colorKey ?? s.key, chartPalette)}
                   strokeWidth={s.strokeWidth ?? 2} strokeDasharray={s.strokeDasharray}
+                  // 4A: optional per-line opacity — additive, undefined for
+                  // every pre-4A caller (full opacity, unchanged). Lets
+                  // ResultsOverlayChart/ResultsPerVariableGrid render
+                  // comparison-run lines faded via the ordinary `series`
+                  // array instead of a separate baseline-only prop.
+                  strokeOpacity={s.opacity}
                   dot={false} hide={hiddenKeys?.has(s.key)}
                 />
               ))}

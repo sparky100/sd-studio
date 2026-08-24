@@ -1,5 +1,6 @@
 import { Fragment, useState } from 'react';
 import ValidationPanel from '../shared/ValidationPanel.jsx';
+import RunComparisonPicker from './RunComparisonPicker.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { IconTarget, IconSave, IconMenu, IconGear, IconAlertTriangle, IconCheck } from '../shared/Icon.jsx';
@@ -23,6 +24,11 @@ export default function RunControls({
   canSaveRun, onSaveRun, runSaved,
   resolvedSeed,
   hasBaseline, showBaseline, onShowBaselineChange,
+  // 4A: additional saved-run comparisons, alongside the existing baseline
+  // toggle — modelId gates rendering (RunComparisonPicker needs it to fetch
+  // the run list; undefined/no modelId means an unsaved model, nothing to
+  // compare against yet).
+  modelId, comparisonIds, onToggleComparison,
   showViewToggle, view, onViewChange, viewOptions,
 }) {
   const { C: d } = useTheme();
@@ -100,6 +106,9 @@ export default function RunControls({
           <input type="checkbox" checked={showBaseline} onChange={e => onShowBaselineChange(e.target.checked)} />
           Baseline
         </label>
+      )}
+      {modelId && comparisonIds && (
+        <RunComparisonPicker modelId={modelId} selectedIds={comparisonIds} onToggle={onToggleComparison} />
       )}
       {showViewToggle && (
         <div style={{ display: 'flex', gap: '2px', marginLeft: 'auto' }}>

@@ -51,3 +51,25 @@ describe('ResultsPerVariableGrid', () => {
     expect(screen.getByText('Population')).toBeTruthy();
   });
 });
+
+// 4A (FN-25, widened): comparison-run overlay lines on the per-variable grid.
+describe('ResultsPerVariableGrid — comparison runs', () => {
+  const cmpChartData = chartData.map(row => ({ ...row, cmp_r1_pop: row.pop - 500 }));
+
+  test('renders without a comparisonRuns prop at all (default empty, no crash)', () => {
+    expect(() => render(<ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={new Set()} />)).not.toThrow();
+  });
+
+  test('a comparison run does not add extra tiles — one tile per variable regardless of comparison count', () => {
+    const { container } = render(
+      <ResultsPerVariableGrid
+        model={model} seriesList={seriesList} chartData={cmpChartData} hiddenKeys={new Set()}
+        comparisonRuns={[{ id: 'r1', label: 'Baseline' }]}
+      />,
+    );
+    // One tile == one title div; the comparison contributes an extra LINE
+    // inside the same tile, not a second tile.
+    expect(screen.getAllByText((_, el) => el.tagName === 'DIV' && el.children.length === 0 && el.textContent === 'Population (people)')).toHaveLength(1);
+    expect(container.querySelectorAll('.recharts-responsive-container')).toHaveLength(1);
+  });
+});

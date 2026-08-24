@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { computeDefaultHiddenKeys, expandSeries, buildChartData } from '../../src/ui/execute/resultsSeries.js';
+import { computeDefaultHiddenKeys, expandSeries, buildChartData, mergeComparisonData, mergeBaselineData, comparisonLineStyle } from '../../src/ui/execute/resultsSeries.js';
 
 const seriesList = [
   { key: 's1', id: 's1' }, { key: 'f1', id: 'f1' }, { key: 'a1', id: 'a1' },
@@ -80,5 +80,97 @@ describe('expandSeries', () => {
     const seriesList = expandSeries(result, model).filter(s => s.element === 'East|Widget');
     const data = buildChartData(result, seriesList, {});
     expect(data.map(r => r['s1::East|Widget'])).toEqual([10, 20]);
+  });
+});
+
+// 4A (FN-25, widened): run-comparison merge helpers.
+describe('mergeComparisonData', () => {
+  test('merges one comparison run into cmp_<id>_<key> columns, aligned by exact time match', () => {
+    const base = [{ time: 0, pop: 10 }, { time: 1, pop: 20 }];
+    const comparisons = [{ id: 'r1', chartData: [{ time: 0, pop: 100 }, { time: 1, pop: 200 }] }];
+    const merged = mergeComparisonData(base, comparisons);
+    expect(merged).toEqual([
+      { time: 0, pop: 10, cmp_r1_pop: 100 },
+      { time: 1, pop: 20, cmp_r1_pop: 200 },
+    ]);
+  });
+
+  test('merges multiple comparison runs independently, each under its own id', () => {
+    const base = [{ time: 0, pop: 10 }];
+    const comparisons = [
+      { id: 'r1', chartData: [{ time: 0, pop: 100 }] },
+      { id: 'r2', chartData: [{ time: 0, pop: 999 }] },
+    ];
+    const merged = mergeComparisonData(base, comparisons);
+    expect(merged).toEqual([{ time: 0, pop: 10, cmp_r1_pop: 100, cmp_r2_pop: 999 }]);
+  });
+
+  // The core correctness fix 4A calls for: a comparison run recorded under
+  // a different SAVEPER/startTime (3D) doesn't line up 1:1 by row index —
+  // matching must be by TIME VALUE, leaving no cmp_ columns for a base
+  // timestamp the comparison never recorded.
+  test('a base timestamp with no matching comparison row gets no cmp_ columns (not a misaligned value)', () => {
+    const base = [{ time: 0, pop: 10 }, { time: 0.5, pop: 15 }, { time: 1, pop: 20 }];
+    const comparisons = [{ id: 'r1', chartData: [{ time: 0, pop: 100 }, { time: 1, pop: 200 }] }]; // coarser SAVEPER, no row at t=0.5
+    const merged = mergeComparisonData(base, comparisons);
+    expect(merged[0].cmp_r1_pop).toBe(100);
+    expect(merged[1].cmp_r1_pop).toBeUndefined();
+    expect(merged[2].cmp_r1_pop).toBe(200);
+  });
+
+  test('no comparisons returns the original array unchanged (reference-stable no-op)', () => {
+    const base = [{ time: 0, pop: 10 }];
+    expect(mergeComparisonData(base, [])).toBe(base);
+    expect(mergeComparisonData(base, undefined)).toBe(base);
+  });
+
+  test('never mutates the input base array', () => {
+    const base = [{ time: 0, pop: 10 }];
+    mergeComparisonData(base, [{ id: 'r1', chartData: [{ time: 0, pop: 100 }] }]);
+    expect(base[0]).toEqual({ time: 0, pop: 10 });
+  });
+});
+
+describe('mergeBaselineData', () => {
+  test('merges under the legacy baseline_ prefix, aligned by time value', () => {
+    const base = [{ time: 0, pop: 10 }, { time: 1, pop: 20 }];
+    const baselineChartData = [{ time: 0, pop: 5 }, { time: 1, pop: 8 }];
+    expect(mergeBaselineData(base, baselineChartData)).toEqual([
+      { time: 0, pop: 10, baseline_pop: 5 },
+      { time: 1, pop: 20, baseline_pop: 8 },
+    ]);
+  });
+
+  // Regression: the pre-4A merge paired rows by INDEX (chartData.map((row,
+  // i) => baselineChartData[i])), which silently mispairs whenever the two
+  // runs' time axes don't line up 1:1 — e.g. a baseline saved before a
+  // SAVEPER change was applied to the live model.
+  test('a baseline with a coarser time axis than the current run aligns by value, not index', () => {
+    const base = [{ time: 0, pop: 10 }, { time: 0.5, pop: 12 }, { time: 1, pop: 20 }];
+    const baselineChartData = [{ time: 0, pop: 5 }, { time: 1, pop: 8 }]; // half as many rows
+    const merged = mergeBaselineData(base, baselineChartData);
+    // Index-based merge would have wrongly paired base[1] (t=0.5) with
+    // baselineChartData[1] (t=1, value 8) — value-based alignment correctly
+    // finds no match for t=0.5 at all.
+    expect(merged[0].baseline_pop).toBe(5);
+    expect(merged[1].baseline_pop).toBeUndefined();
+    expect(merged[2].baseline_pop).toBe(8);
+  });
+});
+
+describe('comparisonLineStyle', () => {
+  test('slot 0 matches the legacy single-baseline look (solid, opacity 0.55)', () => {
+    expect(comparisonLineStyle(0)).toEqual({ strokeDasharray: undefined, opacity: 0.55 });
+  });
+
+  test('later slots are visually distinct from each other and from slot 0', () => {
+    const styles = [0, 1, 2].map(comparisonLineStyle);
+    const serialized = styles.map(s => `${s.strokeDasharray}|${s.opacity}`);
+    expect(new Set(serialized).size).toBe(3);
+  });
+
+  test('an index beyond the defined slots reuses the last style instead of throwing', () => {
+    expect(() => comparisonLineStyle(10)).not.toThrow();
+    expect(comparisonLineStyle(10)).toEqual(comparisonLineStyle(2));
   });
 });

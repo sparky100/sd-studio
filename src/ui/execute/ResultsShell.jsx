@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { getRuns, getRun } from '../../db/models.js';
+import { expandSeries, buildChartData } from './resultsSeries.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import ResultsSummaryPanel from './ResultsSummaryPanel.jsx';
@@ -32,6 +33,13 @@ export default function ResultsShell({ modelId, model, userId, zenMode, onZenMod
   const [selectedRunId, setSelectedRunId] = useState(null);
   const [selectedRun, setSelectedRun] = useState(null);
   const [loading, setLoading] = useState(true);
+  // 4A (FN-25, widened): comparison set for the currently-viewed saved run
+  // (Summary tab) — mirrors ExecutePanel's own comparisonRunIds/cache
+  // exactly, just scoped to this shell instead of the live Run tab.
+  // Deselecting the run currently open in Summary drops it from the
+  // comparison set too (selecting a run as its own comparison is meaningless).
+  const [comparisonRunIds, setComparisonRunIds] = useState(new Set());
+  const [comparisonRunCache, setComparisonRunCache] = useState(new Map());
 
   const loadRuns = useCallback(async () => {
     setLoading(true);
@@ -65,7 +73,49 @@ export default function ResultsShell({ modelId, model, userId, zenMode, onZenMod
   function handleSelectRun(runId) {
     setSelectedRunId(runId);
     setTab('summary');
+    // Comparing a run against itself is meaningless — if it was already in
+    // the comparison set, drop it now that it's the primary.
+    setComparisonRunIds(prev => {
+      if (!prev.has(runId)) return prev;
+      const next = new Set(prev);
+      next.delete(runId);
+      return next;
+    });
   }
+
+  // 4A (FN-25, widened): same shape/behaviour as ExecutePanel's own
+  // toggleComparisonRun — kept a separate copy rather than a shared hook
+  // since the two mounts (live Run tab vs Run History Summary tab) have
+  // independent comparison sets and no shared parent to hoist state into
+  // (see ModelDetail.jsx: ExecuteShell and ResultsShell are sibling
+  // top-level views, not nested).
+  function toggleComparisonRun(runId) {
+    if (runId === selectedRunId) return; // comparing a run against itself is meaningless
+    setComparisonRunIds(prev => {
+      const next = new Set(prev);
+      if (next.has(runId)) { next.delete(runId); return next; }
+      next.add(runId);
+      if (!comparisonRunCache.has(runId)) {
+        getRun(runId).then(({ data }) => {
+          if (!data) return;
+          setComparisonRunCache(cache => new Map(cache).set(runId, data));
+        });
+      }
+      return next;
+    });
+  }
+
+  const comparisons = useMemo(() => {
+    const out = [];
+    for (const id of comparisonRunIds) {
+      const run = comparisonRunCache.get(id);
+      if (!run || !run.results) continue;
+      const runModel = run.model_snapshot || model;
+      const series = expandSeries(run.results, runModel);
+      out.push({ id, label: run.run_label || 'Untitled run', series, chartData: buildChartData(run.results, series, run.experiment_config) });
+    }
+    return out;
+  }, [comparisonRunIds, comparisonRunCache, model]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
@@ -99,10 +149,13 @@ export default function ResultsShell({ modelId, model, userId, zenMode, onZenMod
           keeps scrolling unconditionally, exactly as before. */}
       <div style={{ flex: 1, overflowY: tab === 'summary' ? 'hidden' : 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', minHeight: 0, background: d.bg }}>
         {tab === 'summary' && (
-          <ResultsSummaryPanel model={model} run={selectedRun} zenMode={zenMode} onZenModeChange={onZenModeChange} />
+          <ResultsSummaryPanel
+            model={model} run={selectedRun} zenMode={zenMode} onZenModeChange={onZenModeChange}
+            comparisons={comparisons} allRuns={runs} comparisonIds={comparisonRunIds} onToggleComparison={toggleComparisonRun}
+          />
         )}
         {tab === 'history' && (
-          <HistoryPanel modelId={modelId} model={model} onSelectRun={handleSelectRun} />
+          <HistoryPanel modelId={modelId} model={model} onSelectRun={handleSelectRun} comparisonIds={comparisonRunIds} onToggleCompare={toggleComparisonRun} />
         )}
       </div>
     </div>

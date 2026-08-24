@@ -62,3 +62,18 @@ describe('RunControls — run-save status', () => {
     expect(screen.queryByText('Run saved')).toBeNull();
   });
 });
+
+// 4A (FN-25, widened): RunComparisonPicker only renders once both modelId
+// and a comparisonIds Set are supplied — an unsaved model (no id yet) has
+// no saved runs to compare against.
+describe('RunControls — comparison picker gating', () => {
+  test('no picker renders when modelId/comparisonIds are omitted (unsaved model)', () => {
+    renderControls(false);
+    expect(screen.queryByText(/Compare saved runs/)).toBeNull();
+  });
+
+  test('the picker renders once modelId and comparisonIds are both supplied', () => {
+    renderControls(false, { modelId: 'm1', comparisonIds: new Set(), onToggleComparison: () => {} });
+    expect(screen.getByText('Compare saved runs ▾')).toBeTruthy();
+  });
+});
