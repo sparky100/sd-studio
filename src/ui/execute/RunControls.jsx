@@ -85,6 +85,7 @@ export default function RunControls({
         ><IconSave size={12} style={{ marginRight: 4 }} />Save this preview</button>
       )}
       {runSaved === 'saved' && <span style={{ fontSize: t.fontSize.xs, color: d.success, fontWeight: t.fontWeight.medium }}>✓ Run saved</span>}
+      {runSaved === 'error' && <span title="The run finished but couldn't be written to Run History — check your connection and try again." style={{ fontSize: t.fontSize.xs, color: d.danger, fontWeight: t.fontWeight.medium }}>⚠ Couldn't save run</span>}
       {resolvedSeed !== null && <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>{`Seed: ${resolvedSeed}`}</span>}
       {hasBaseline && (
         <label style={{ display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', fontSize: '10px', color: d.textMuted }}>

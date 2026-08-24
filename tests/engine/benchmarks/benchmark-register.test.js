@@ -67,10 +67,16 @@ test('BM-4: DELAY1 step response — 10*(1-e^(-5)) ±1%', () => {
 
 // ── BM-5: DELAY3 peak later than DELAY1 ──────────────────────────────────────
 test('BM-5: DELAY3 peak later and sharper than DELAY1', () => {
+  // A delay now initialises to its input's own first value (Vensim/Stella
+  // semantics — see integrator.js's getOrCreateDelay), so a delay wrapped
+  // directly around a constant (the old `DELAY1(10, 5)` here) starts
+  // already at 10 and never shows a transient at all. Driving the delay
+  // with an explicit STEP gives it a real 0->10 transient to respond to,
+  // which is what this benchmark is actually testing.
   function delayModel(delayFn) {
     return buildModel(model({
       stocks: [{ id: 's', name: 'S', units: '', initialEquation: '0', nonNegative: false }],
-      flows: [{ id: 'f', name: 'inflow', units: '', equation: `${delayFn}(10, 5)`, sourceStockId: null, destStockId: 's', biflow: false }],
+      flows: [{ id: 'f', name: 'inflow', units: '', equation: `${delayFn}(STEP(10, 1), 5)`, sourceStockId: null, destStockId: 's', biflow: false }],
       experimentDefaults: { stopTime: 50, dt: 0.1, integrationMethod: 'euler', warmupPeriod: 0, seed: 42, stochasticTerms: false, outputVariables: ['f'] },
     }), { stopTime: 50, dt: 0.1, integrationMethod: 'euler', outputVariables: ['f'] });
   }

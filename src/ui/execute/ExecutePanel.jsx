@@ -62,7 +62,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   // scheduled, leaving the baseline-comparison overlay stale indefinitely.
   const [baselineRef, setBaselineRef] = useState(null);
   const [showBaseline, setShowBaseline] = useState(false);
-  const [runSaved, setRunSaved] = useState(null); // null | 'saved' | 'prompt'
+  const [runSaved, setRunSaved] = useState(null); // null | 'saved' | 'error'
   const [scrubIndex, setScrubIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [showSparklines, setShowSparklines] = useState(false);
@@ -143,11 +143,13 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
       },
       results: displayResult, run_label: runLabel, notes: '',
     }).then(({ error: err }) => {
-      if (err) console.error('Failed to save slider run:', err);
+      // Only ever report success once the write actually succeeds — this
+      // used to also fire unconditionally right after the call was
+      // scheduled (see below), so a failed save (offline, RLS denial)
+      // still showed "✓ Run saved" with no indication anything went wrong.
+      if (err) { console.error('Failed to save slider run:', err); setRunSaved('error'); setTimeout(() => setRunSaved(null), 6000); }
       else { setRunSaved('saved'); setTimeout(() => setRunSaved(null), 4000); }
     });
-    setRunSaved('saved');
-    setTimeout(() => setRunSaved(null), 4000);
   }
 
   // Write run record when complete (skip slider-triggered runs)
@@ -178,7 +180,11 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
       // Store baseline for comparison overlay
       setBaselineRef(result);
       createRun(runRecord).then(({ error: err }) => {
-        if (err) console.error('Failed to write run record:', err);
+        // R3 (Run Integrity): a failed write must be visible, not just
+        // logged — the whole point of Run History is that a completed run
+        // is durably recorded, so silently swallowing the error here would
+        // let a user believe a run is saved when it never reached the DB.
+        if (err) { console.error('Failed to write run record:', err); setRunSaved('error'); setTimeout(() => setRunSaved(null), 6000); }
         else { setRunSaved('saved'); setTimeout(() => setRunSaved(null), 4000); }
       });
     }

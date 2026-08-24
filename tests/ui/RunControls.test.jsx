@@ -4,7 +4,7 @@ import RunControls from '../../src/ui/execute/RunControls.jsx';
 
 afterEach(cleanup);
 
-function renderControls(isMobile) {
+function renderControls(isMobile, overrides = {}) {
   return render(
     <RunControls
       status="idle" onRun={() => {}} onCancel={() => {}} validationErrors={[]}
@@ -15,6 +15,7 @@ function renderControls(isMobile) {
       resolvedSeed={null}
       hasBaseline={false} showBaseline={false} onShowBaselineChange={() => {}}
       showViewToggle={false} view="Overlay" onViewChange={() => {}} viewOptions={[]}
+      {...overrides}
     />
   );
 }
@@ -37,5 +38,27 @@ describe('RunControls — Settings/Goals toggle layout', () => {
     fireEvent.click(screen.getByRole('button', { name: '☰' }));
     expect(screen.getByRole('button', { name: /⚙ Settings/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Goals/ })).toBeTruthy();
+  });
+});
+
+// Regression (CR-16/UX-34): a failed run-record save used to show the same
+// "✓ Run saved" text as a successful one — runSaved now distinguishes them.
+describe('RunControls — run-save status', () => {
+  test('runSaved=null shows neither the success nor the error indicator', () => {
+    renderControls(false, { runSaved: null });
+    expect(screen.queryByText(/Run saved/)).toBeNull();
+    expect(screen.queryByText(/Couldn.t save run/)).toBeNull();
+  });
+
+  test("runSaved='saved' shows the success indicator", () => {
+    renderControls(false, { runSaved: 'saved' });
+    expect(screen.getByText('✓ Run saved')).toBeTruthy();
+    expect(screen.queryByText(/Couldn.t save run/)).toBeNull();
+  });
+
+  test("runSaved='error' shows a distinct failure indicator, never the success text", () => {
+    renderControls(false, { runSaved: 'error' });
+    expect(screen.getByText(/Couldn.t save run/)).toBeTruthy();
+    expect(screen.queryByText('✓ Run saved')).toBeNull();
   });
 });

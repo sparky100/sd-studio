@@ -1,6 +1,6 @@
 import EquationEditor from '../shared/EquationEditor.jsx';
 import { getVariableNames } from '../editors/variableNames.js';
-import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
+import { updateVariableField } from '../editors/variableFieldUpdate.js';
 import { detectLoops } from '../../engine/loops.js';
 import SectorSelector from '../editors/SectorSelector.jsx';
 import DataPointsEditor from '../shared/DataPointsEditor.jsx';
@@ -305,13 +305,14 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
   const item = (model[listKey] || []).find(v => v.id === selectedId);
   if (!item) return null;
 
+  // Routes through the same updateVariableField every other editor uses
+  // (Define, Table) — critically, a `name` patch goes through
+  // renameVariableEverywhere instead of a bare merge, so retyping a
+  // variable's name here propagates to every equation that references it
+  // instead of silently orphaning them. Equation edits still get their
+  // causal-link resync the same way.
   function updateItem(patch) {
-    let newModel = { ...model, [listKey]: model[listKey].map(v => v.id === selectedId ? { ...v, ...patch } : v) };
-    const eqText = patch.equation !== undefined ? patch.equation : patch.initialEquation;
-    if (eqText !== undefined) {
-      newModel = { ...newModel, causalLinks: syncCausalLinksForEquation(newModel, selectedId, eqText) };
-    }
-    onChange(newModel);
+    onChange(updateVariableField(model, listKey, selectedId, patch));
   }
 
   const typeLabel = NODE_LABELS[selectedType]?.badge || selectedType.toUpperCase();

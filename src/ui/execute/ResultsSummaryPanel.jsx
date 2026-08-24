@@ -11,15 +11,13 @@ import ResultsSection from './ResultsSection.jsx';
 import ResultsOverlayChart from './ResultsOverlayChart.jsx';
 import { expandSeries, buildChartData, computeDefaultHiddenKeys } from './resultsSeries.js';
 import { evaluateGoals } from './GoalsPanel.jsx';
-import { formatDisplayNumber } from '../shared/charts/formatValue.js';
+import { formatMetricNumber } from '../shared/charts/formatValue.js';
 import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
 import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
 
 const VIEW_OPTIONS = ['Overlay', 'Per variable', 'Table', 'Flow'];
 
-function formatNumber(v) {
-  return formatDisplayNumber(v, { exponentialAbove: 100000 });
-}
+const formatNumber = formatMetricNumber;
 
 export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChange }) {
   const { C: d } = useTheme();

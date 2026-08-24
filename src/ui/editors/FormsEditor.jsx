@@ -241,10 +241,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
   const EQUATION_CONTEXT = { stocks: 'stock-initial', flows: 'flow', auxiliaries: 'auxiliary' };
 
   // Description/Subscript/Except-clauses/Sector are shared across stocks/
-  // flows/auxiliaries/constants but were never wired into this unified form
-  // when it replaced the old per-type Tab components (StocksTab.jsx etc.) —
-  // those still reference SubscriptSelector/SectorSelector directly and are
-  // kept only as a record of the fields this form needs to keep supporting.
+  // flows/auxiliaries/constants.
   // Subscript is omitted for constants here: unlike the other three types,
   // a subscripted constant's value is one number per (composite) element
   // rather than a single scalar, which needs its own value-shape editor —

@@ -138,6 +138,24 @@ export function runModel(model, config) {
     timeUnit = 'unitless',
   } = config;
 
+  // Guard against a bad DT/stopTime reaching the step loop below — the
+  // validator's E6 check (dt <= 0) only covers the model's own saved
+  // experimentDefaults; buildModel's `config` argument can override dt/
+  // stopTime programmatically (scenarios, sensitivity sweeps, Monte Carlo)
+  // with no re-validation, and a dt of 0 makes nSteps = Math.round(stopTime
+  // / dt) evaluate to Infinity — the step loop below (`step <= nSteps`)
+  // then never terminates, hanging the worker forever instead of failing
+  // with a clear error.
+  if (!Number.isFinite(dt) || dt <= 0) {
+    throw new Error(`DT must be a positive, finite number (got ${dt}).`);
+  }
+  if (!Number.isFinite(stopTime)) {
+    throw new Error(`Stop time must be a finite number (got ${stopTime}).`);
+  }
+  if (!Number.isFinite(stopTime / dt)) {
+    throw new Error(`Stop time (${stopTime}) and DT (${dt}) combine to a non-finite step count.`);
+  }
+
   const {
     stocks = [],
     flows = [],
@@ -261,11 +279,17 @@ export function runModel(model, config) {
   // using a simple registry keyed by (variableId, [element,] callIndex)
   const delayStates = {}; // key → delay state
 
-  function getOrCreateDelay(key, fnName, currentInput, T) {
+  function getOrCreateDelay(key, fnName, currentInput, T, initialOverride) {
     if (!delayStates[key]) {
-      // Initialize at 0 so step-response dynamics are visible from t=0.
-      // Models wanting pre-equilibrated delays should use a warmup period.
-      delayStates[key] = createDelay(fnName, 0, T, dt);
+      // Vensim/Stella semantics: a delay initialises to its input's own
+      // first value, not a hardcoded 0 — a model already at equilibrium
+      // (e.g. DELAY1(Orders, 4) where Orders starts steady) starts there
+      // too, instead of showing a spurious startup transient ramping up
+      // from zero. DELAY_FIXED's documented third argument overrides that
+      // default explicitly when the caller wants a different starting
+      // buffer value.
+      const initialValue = initialOverride !== undefined ? initialOverride : currentInput;
+      delayStates[key] = createDelay(fnName, initialValue, T, dt);
     }
     delayStates[key].setInput(currentInput);
     return delayStates[key].output();
@@ -446,7 +470,7 @@ export function runModel(model, config) {
         // allocation + two closures on every id, every RK4 sub-stage.
         const resolvers = needsResolver ? {
           resolveDelay: (fnName, dArgs) =>
-            getOrCreateDelay(`${kind}_${id}_${delayIdx++}`, fnName, dArgs[0] ?? 0, dArgs[1] ?? 1),
+            getOrCreateDelay(`${kind}_${id}_${delayIdx++}`, fnName, dArgs[0] ?? 0, dArgs[1] ?? 1, dArgs[2]),
           resolveInitial: (val) => getOrCreateInitial(`${kind}_${id}_init_${initialIdx++}`, val),
         } : null;
         const result = evaluateEquation(ast.default, scope, rng, resolvers);
@@ -463,7 +487,7 @@ export function runModel(model, config) {
           const elementAst = astForElement(ast, element);
           const resolvers = needsResolver ? {
             resolveDelay: (fnName, dArgs) =>
-              getOrCreateDelay(`${kind}_${id}_${element}_${delayIdx++}`, fnName, dArgs[0] ?? 0, dArgs[1] ?? 1),
+              getOrCreateDelay(`${kind}_${id}_${element}_${delayIdx++}`, fnName, dArgs[0] ?? 0, dArgs[1] ?? 1, dArgs[2]),
             resolveInitial: (val) => getOrCreateInitial(`${kind}_${id}_${element}_init_${initialIdx++}`, val),
           } : null;
           const result = evaluateEquation(elementAst, elementScope, rng, resolvers);
@@ -535,16 +559,15 @@ export function runModel(model, config) {
       if (sSubs.length === 0) {
         if (vals[s.id] < 0) {
           vals[s.id] = 0;
-          if (!warnings.includes(`Stock '${s.name}' clamped at zero`)) {
-            warnings.push(`Stock '${s.name}' clamped at zero (nonNegative)`);
-          }
+          const msg = `Stock '${s.name}' clamped at zero (nonNegative)`;
+          if (!warnings.includes(msg)) warnings.push(msg);
         }
       } else {
         for (const e of elementsOf(sSubs)) {
           if (vals[s.id][e] < 0) {
             vals[s.id][e] = 0;
-            const msg = `Stock '${s.name}[${e}]' clamped at zero`;
-            if (!warnings.includes(msg)) warnings.push(`${msg} (nonNegative)`);
+            const msg = `Stock '${s.name}[${e}]' clamped at zero (nonNegative)`;
+            if (!warnings.includes(msg)) warnings.push(msg);
           }
         }
       }

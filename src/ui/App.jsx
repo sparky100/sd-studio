@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { supabase } from '../db/supabase.js';
+import { supabase, isSupabaseConfigured } from '../db/supabase.js';
 import { getProfile, getModel } from '../db/models.js';
 import AuthPanel from './auth/AuthPanel.jsx';
 import ModelLibrary from './library/ModelLibrary.jsx';
@@ -32,6 +32,9 @@ export default function App() {
   // a session, or on confirmation that the model actually loads, before we
   // jump straight to it. Cleared once consumed (or abandoned).
   const [pendingModelId, setPendingModelId] = useState(null);
+  // Set only when Supabase itself is unreachable/unconfigured (missing env
+  // vars) — distinct from an auth failure, which AuthPanel already handles.
+  const [configError, setConfigError] = useState(null);
 
   // Shared with ModelLibrary's onOpenModel prop below — this is "open a
   // model", however we got the id (a library click or a deep link).
@@ -49,6 +52,12 @@ export default function App() {
     // it before falling back to the normal getSession() check, and strip
     // the tokens out of the visible URL immediately so they don't linger in
     // browser history or get shared accidentally.
+    if (!isSupabaseConfigured()) {
+      setConfigError('Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (see .env.example) and reload.');
+      setLoading(false);
+      return;
+    }
+
     async function init() {
       const params = new URLSearchParams(window.location.search);
       const access_token = params.get('access_token');
@@ -140,6 +149,15 @@ export default function App() {
     || session?.user?.user_metadata?.full_name
     || session?.user?.user_metadata?.name
     || null;
+
+  if (configError) {
+    return React.createElement('div', {
+      style: { display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100dvh', fontFamily: FONT, color: C.text, background: C.bg, padding: 24, textAlign: 'center' }
+    }, React.createElement('div', { style: { maxWidth: 420 } },
+      React.createElement('div', { style: { fontSize: 18, fontWeight: 600, marginBottom: 8 } }, 'Configuration needed'),
+      React.createElement('div', { style: { color: C.textMuted, fontSize: 14 } }, configError)
+    ));
+  }
 
   if (loading) {
     return React.createElement('div', {

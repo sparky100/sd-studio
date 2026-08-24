@@ -51,3 +51,46 @@ describe('InspectorPanel pattern chips', () => {
     expect(screen.queryByText('Pattern:')).toBeNull();
   });
 });
+
+// Regression (UX-19): the Name field used to commit a bare `{ name }` patch
+// that bypassed renameVariableEverywhere, so retyping a variable's name
+// here silently orphaned every equation that referenced the old name.
+describe('InspectorPanel — Name field renames everywhere, not just the item', () => {
+  afterEach(() => onChange.mockClear());
+
+  test('renaming a stock updates the flow equation that references it', () => {
+    const model = {
+      ...baseModel,
+      stocks: [{ id: 's1', name: 'Population', initialEquation: '100' }],
+      flows: [{ id: 'f1', name: 'births', equation: '0.1 * Population', sourceStockId: null, destStockId: 's1' }],
+    };
+    render(<InspectorPanel selectedId="s1" selectedType="stock" model={model} onChange={onChange} />);
+    fireEvent.change(screen.getByDisplayValue('Population'), { target: { value: 'Residents' } });
+    expect(onChange).toHaveBeenCalled();
+    const patched = onChange.mock.calls.at(-1)[0];
+    expect(patched.stocks.find(s => s.id === 's1').name).toBe('Residents');
+    // The whole point: the flow's equation followed the rename instead of
+    // being left referencing a now-nonexistent 'Population'.
+    expect(patched.flows.find(f => f.id === 'f1').equation).toBe('0.1 * Residents');
+  });
+
+  test('renaming to a name already taken by another variable is a no-op, not a collision', () => {
+    const model = {
+      ...baseModel,
+      stocks: [{ id: 's1', name: 'Population' }],
+      constants: [{ id: 'c1', name: 'birth_rate' }],
+    };
+    render(<InspectorPanel selectedId="s1" selectedType="stock" model={model} onChange={onChange} />);
+    fireEvent.change(screen.getByDisplayValue('Population'), { target: { value: 'birth_rate' } });
+    const patched = onChange.mock.calls.at(-1)[0];
+    expect(patched.stocks.find(s => s.id === 's1').name).toBe('Population');
+  });
+
+  test('editing a non-name field (e.g. Units) still works exactly as before', () => {
+    const model = { ...baseModel, stocks: [{ id: 's1', name: 'Population', units: 'kg' }] };
+    render(<InspectorPanel selectedId="s1" selectedType="stock" model={model} onChange={onChange} />);
+    fireEvent.change(screen.getByDisplayValue('kg'), { target: { value: 'people' } });
+    const patched = onChange.mock.calls.at(-1)[0];
+    expect(patched.stocks.find(s => s.id === 's1').units).toBe('people');
+  });
+});

@@ -883,8 +883,7 @@ export default function TableTab({ model, onChange, onFocusVariable }) {
   // Bulk create/update from a CSV file — see definitionsCsvImport.js's own
   // header comment for the exact matching/column rules (name-matched,
   // Inflows/Outflows/Influences/Dependents columns ignored, never renames).
-  // Same hidden-file-input + FileReader pattern already used by
-  // TableFunctionsTab.jsx's own "Import CSV" button.
+  // Hidden file input + FileReader, triggered by the "Import CSV" button.
   function handleImportFile(e) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -1071,8 +1070,8 @@ export default function TableTab({ model, onChange, onFocusVariable }) {
               onClick={handleCopyCsv}
               style={{ padding: '5px 12px', display: 'flex', alignItems: 'center', gap: '5px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
             ><IconClipboard size={13} />{copied ? 'Copied!' : 'Copy CSV'}</button>
-            {/* Same TableFunctionsTab.jsx "Import CSV" convention: a hidden
-                file input triggered by this button, read via FileReader.
+            {/* "Import CSV" button: a hidden file input triggered by this
+                button, read via FileReader.
                 See definitionsCsvImport.js for the create/update/skip rules
                 (matched by Name, never renames, ignores the computed
                 Inflows/Outflows/Influences/Dependents columns). */}

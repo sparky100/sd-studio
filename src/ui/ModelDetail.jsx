@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useMediaQuery } from './shared/useMediaQuery.js';
 import { getModel, updateModel, updateModelField, createModelVersion } from '../db/models.js';
 import { validateModel } from '../engine/validator.js';
@@ -73,6 +73,26 @@ export function findNonFiniteNumbers(value, path = '') {
     }
   }
   return bad;
+}
+
+// Matches a keydown event against the global model-level undo/redo
+// shortcut, returning 'undo' | 'redo' | null. Exported for unit testing —
+// see tests/ui/ModelDetail.undoRedoShortcut.test.js.
+//
+// e.key is 'Z' (uppercase) when Shift is held, not 'z' — comparing against
+// the lowercase literal directly used to make Ctrl+Shift+Z (redo) silently
+// do nothing. Also exempts text-editing targets (input/textarea/
+// contentEditable): without that, Ctrl+Z while typing in an equation or
+// description field triggered a model-level undo instead of the field's
+// own native undo, with no way to get the native behavior back.
+export function matchUndoRedoShortcut(e) {
+  if (!(e.ctrlKey || e.metaKey)) return null;
+  const key = e.key.toLowerCase();
+  if (key !== 'z' && key !== 'y') return null;
+  const target = e.target;
+  const tag = target?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return null;
+  return (key === 'y' || e.shiftKey) ? 'redo' : 'undo';
 }
 
 export default function ModelDetail({ modelId, userId, userEmail, userName, isAdmin, initialAuthoringMode, initialModelView, onSignOut, onBackToLibrary }) {
@@ -163,14 +183,24 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
   // Keyboard undo/redo
   useEffect(() => {
     function onKey(e) {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); historyHook.undo(); }
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || (e.shiftKey && e.key === 'z'))) { e.preventDefault(); historyHook.redo(); }
+      const action = matchUndoRedoShortcut(e);
+      if (!action) return;
+      e.preventDefault();
+      if (action === 'redo') historyHook.redo();
+      else historyHook.undo();
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [historyHook]);
 
-  const isDirty = model && savedModel && JSON.stringify(model) !== JSON.stringify(savedModel);
+  // Memoised on [model, savedModel] rather than recomputed every render —
+  // ModelDetail re-renders on every unrelated state change too (tab
+  // switches, panel toggles, hover state), and stringifying the whole
+  // model twice on each of those was pure waste for a model of any size.
+  const isDirty = useMemo(
+    () => model && savedModel && JSON.stringify(model) !== JSON.stringify(savedModel),
+    [model, savedModel]
+  );
 
   // Warn before an accidental reload/close/tab-close drops unsaved work.
   // Browsers ignore any custom message text here for security reasons and
@@ -366,7 +396,17 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
     }
   }
 
-  const { errors: validationErrors, warnings: validationWarnings } = model ? validateModel(model) : { errors: [], warnings: [] };
+  // Memoised on [model] — validateModel re-parses every equation, runs a
+  // full topological sort, loop detection (DFS from every node), and unit
+  // inference. Recomputing that on every render (tab switches, panel
+  // toggles, any state change unrelated to the model) rather than only
+  // when the model itself changes was the dominant cost on any
+  // reasonably-sized model.
+  const validationResult = useMemo(
+    () => model ? validateModel(model) : { errors: [], warnings: [] },
+    [model]
+  );
+  const { errors: validationErrors, warnings: validationWarnings } = validationResult;
 
   if (loading) return React.createElement('div', {
     style: { display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100dvh', color: d.textMuted, fontFamily: t.fontFamily, background: d.bg },

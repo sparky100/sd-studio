@@ -1,15 +1,9 @@
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { expandSeries } from './resultsSeries.js';
-import { formatDisplayNumber } from '../shared/charts/formatValue.js';
+import { formatMetricNumber } from '../shared/charts/formatValue.js';
 
-function formatNumber(v) {
-  // Magnitude-scaled precision (see formatDisplayNumber) means a value that's
-  // negligibly small — e.g. 7e-149 — just rounds to "0" instead of falling
-  // back to unreadable exponential notation for something that's zero in
-  // any practical sense. Exponential is reserved for genuinely huge values.
-  return formatDisplayNumber(v, { exponentialAbove: 100000 });
-}
+const formatNumber = formatMetricNumber;
 
 export default function ResultsMetricCards({ result, model, hiddenKeys }) {
   const { C: d } = useTheme();

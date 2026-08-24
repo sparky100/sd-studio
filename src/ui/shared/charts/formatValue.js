@@ -39,21 +39,42 @@ function round(v, decimals = 1) {
   return Math.round(v * f) / f;
 }
 
-// Shared on-screen number formatter for parameter sliders, metric cards and
-// stat rows: precision scales with magnitude (0 dp above 10, 1 dp from 1-10,
-// 2 dp below 1) so small values aren't over-precise and large ones aren't
-// under-precise, with comma grouping for readability. A genuinely nonzero
-// value that rounds away to "0" at that precision is negligible — show it
-// as plain 0, not exponential notation (which reads as "something is
-// happening" when nothing is). Exponential is reserved for magnitudes past
-// `exponentialAbove` (unset by default — callers with very large ranges,
-// e.g. simulation metrics, opt in explicitly).
+// Shared on-screen number formatter for parameter sliders and the variable
+// explorer's live-value column: precision scales with magnitude (0 dp above
+// 10, 1 dp from 1-10, 2 dp below 1, always shown — e.g. "0.40", "0.00") so a
+// value never looks less precise than its neighbours in the same column.
+// Exponential is reserved for magnitudes past `exponentialAbove` (unset by
+// default — callers with very large ranges opt in explicitly).
 export function formatDisplayNumber(v, { exponentialAbove = Infinity } = {}) {
   if (typeof v !== 'number' || !Number.isFinite(v)) return '—';
   const abs = Math.abs(v);
   if (abs > exponentialAbove) return v.toExponential(2);
   const decimals = abs > 10 ? 0 : abs >= 1 ? 1 : 2;
   return v.toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+}
+
+// Shared threshold for formatMetricNumber: large simulation values (metric
+// cards, summary stats) switch to exponential notation rather than an
+// unwieldy comma-grouped integer past this magnitude.
+export const LARGE_VALUE_EXPONENTIAL_ABOVE = 10000;
+
+// Metric-card/summary-stat formatter (Peak/Avg/Last and similar run-level
+// stats spanning many orders of magnitude in one row): rounds to 1 decimal
+// place, dropping a trailing ".0" for whole numbers so round figures like a
+// peak of 20 read as "20", not "20.0". A genuinely nonzero value that would
+// round away to "0" at that precision switches to exponential notation
+// instead — a bare "0" reads as "nothing happened", which is more misleading
+// than a compact "3.00e-2" for a small but real per-capita rate. The same
+// applies above `exponentialAbove` so a six-digit comma-grouped integer
+// doesn't read as more precise than it is.
+export function formatMetricNumber(v, { exponentialAbove = LARGE_VALUE_EXPONENTIAL_ABOVE } = {}) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return '—';
+  if (v === 0) return '0';
+  const abs = Math.abs(v);
+  if (abs > exponentialAbove) return v.toExponential(2);
+  const rounded = Math.round(v * 10) / 10;
+  if (rounded === 0) return v.toExponential(2);
+  return rounded.toLocaleString(undefined, { maximumFractionDigits: 1 });
 }
 
 // Chart tooltip value, with an optional unit suffix. Uses the same
