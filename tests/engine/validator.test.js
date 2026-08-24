@@ -549,3 +549,40 @@ describe('validateModel', () => {
     expect(warnings.some(w => w.includes('is used by') && w.includes('variables'))).toBe(false);
   });
 });
+
+// 3A (CR-08): table-function xyData is now validated at model build —
+// a duplicate x used to reach interpolateTable at run time and divide by
+// zero, killing the run with an unrelated-looking non-finite error.
+describe('table-function xyData validation (CR-08)', () => {
+  function withTable(xyData) {
+    const m = minimal();
+    m.auxiliaries.push({ id: 'a1', name: 'driver', units: '', equation: 'TIME' });
+    m.tableFunctions = [{ id: 'tf1', name: 'curve', units: '', inputVariableId: 'a1', xyData, interpolation: 'linear' }];
+    return m;
+  }
+
+  test('well-formed increasing points → no table errors', () => {
+    const { errors } = validateModel(withTable([{ x: 0, y: 1 }, { x: 5, y: 2 }, { x: 10, y: 3 }]));
+    expect(errors.filter(e => e.includes("Table function 'curve'"))).toHaveLength(0);
+  });
+
+  test('duplicate x → error naming the value', () => {
+    const { errors } = validateModel(withTable([{ x: 0, y: 1 }, { x: 5, y: 2 }, { x: 5, y: 7 }]));
+    expect(errors.some(e => e.includes('duplicate x value 5'))).toBe(true);
+  });
+
+  test('out-of-order x → error', () => {
+    const { errors } = validateModel(withTable([{ x: 0, y: 1 }, { x: 10, y: 2 }, { x: 5, y: 3 }]));
+    expect(errors.some(e => e.includes('increasing order'))).toBe(true);
+  });
+
+  test('non-numeric point → error', () => {
+    const { errors } = validateModel(withTable([{ x: 0, y: 1 }, { x: 'five', y: 2 }]));
+    expect(errors.some(e => e.includes('non-numeric'))).toBe(true);
+  });
+
+  test('empty xyData stays legal (interpolates to 0 by design)', () => {
+    const { errors } = validateModel(withTable([]));
+    expect(errors.filter(e => e.includes("Table function 'curve'"))).toHaveLength(0);
+  });
+});

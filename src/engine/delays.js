@@ -61,22 +61,32 @@ function createDelay1State(initialInput, T) {
   if (T <= 0) throw new Error(`DELAY1: time constant T must be positive, got ${T}`);
   let level = initialInput;
   let currentInput = initialInput;
+  let currentT = T;
 
   return {
     setInput(v) { currentInput = v; },
+    // 3A (FN-03/D3): variable delay times — T used to be captured once at
+    // creation, silently freezing a stock-dependent time constant (e.g.
+    // average_lifespan) at its first value for the whole run. The
+    // integrator now pushes the freshly-evaluated T alongside every
+    // setInput, so dOutput/dt tracks it, matching Vensim/Stella.
+    setDelayTime(T2) {
+      if (T2 <= 0) throw new Error(`DELAY1: time constant T must be positive, got ${T2}`);
+      currentT = T2;
+    },
     output() { return level; },
     step(dt) {
       // Euler step on the ODE
-      level += dt * (currentInput - level) / T;
+      level += dt * (currentInput - level) / currentT;
     },
-    reset() { level = initialInput; currentInput = initialInput; },
+    reset() { level = initialInput; currentInput = initialInput; currentT = T; },
   };
 }
 
 // DELAY3: three cascaded DELAY1 stages, each with time constant T/3
 function createDelay3State(initialInput, T) {
   if (T <= 0) throw new Error(`DELAY3: time constant T must be positive, got ${T}`);
-  const t3 = T / 3;
+  let t3 = T / 3;
   let l1 = initialInput;
   let l2 = initialInput;
   let l3 = initialInput;
@@ -84,6 +94,12 @@ function createDelay3State(initialInput, T) {
 
   return {
     setInput(v) { currentInput = v; },
+    // 3A (FN-03/D3): see createDelay1State's setDelayTime comment — each
+    // of the three cascaded stages tracks the live T/3.
+    setDelayTime(T2) {
+      if (T2 <= 0) throw new Error(`DELAY3: time constant T must be positive, got ${T2}`);
+      t3 = T2 / 3;
+    },
     output() { return l3; },
     step(dt) {
       const newL1 = l1 + dt * (currentInput - l1) / t3;
@@ -91,7 +107,7 @@ function createDelay3State(initialInput, T) {
       const newL3 = l3 + dt * (l2 - l3) / t3;
       l1 = newL1; l2 = newL2; l3 = newL3;
     },
-    reset() { l1 = l2 = l3 = initialInput; currentInput = initialInput; },
+    reset() { l1 = l2 = l3 = initialInput; currentInput = initialInput; t3 = T / 3; },
   };
 }
 
@@ -111,6 +127,13 @@ function createDelayFixedState(initialInput, T, dt) {
 
   return {
     setInput(v) { currentInput = v; },
+    // 3A (FN-03): deliberately NO setDelayTime here — a pipeline delay's
+    // buffer length is physically fixed at creation (T/dt slots), so a
+    // time-varying T can't be honoured the way the exponential delays now
+    // do. The integrator detects the absence of setDelayTime, compares
+    // the live T against this captured value, and pushes a run warning
+    // the first time it drifts, instead of silently ignoring it.
+    capturedDelayTime: T,
     output() { return buf[head]; },
     step(_dt) {
       buf[head] = currentInput;

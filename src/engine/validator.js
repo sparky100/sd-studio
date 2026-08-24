@@ -264,6 +264,30 @@ export function validateModel(modelJson) {
     }
   }
 
+  // 3A (CR-08): table x-points must be finite, strictly increasing, and
+  // duplicate-free — a duplicate x used to divide by zero inside
+  // interpolateTable at run time, killing the run with an unrelated-looking
+  // non-finite error, and unsorted points silently interpolate garbage.
+  // Errors (not warnings) per the contract: errors block runtime errors.
+  for (const tf of tableFunctions) {
+    const xy = tf.xyData;
+    if (!Array.isArray(xy)) continue; // empty/missing tables interpolate to 0 by design — not this check's concern
+    for (let i = 0; i < xy.length; i++) {
+      const p = xy[i];
+      if (!p || typeof p.x !== 'number' || !Number.isFinite(p.x) || typeof p.y !== 'number' || !Number.isFinite(p.y)) {
+        errors.push(`Table function '${tf.name}': point ${i + 1} has a non-numeric x or y value.`);
+        continue;
+      }
+      if (i > 0 && xy[i - 1] && typeof xy[i - 1].x === 'number') {
+        if (p.x === xy[i - 1].x) {
+          errors.push(`Table function '${tf.name}': duplicate x value ${p.x} — each x must appear once.`);
+        } else if (p.x < xy[i - 1].x) {
+          errors.push(`Table function '${tf.name}': x values must be in increasing order (${xy[i - 1].x} is followed by ${p.x}).`);
+        }
+      }
+    }
+  }
+
   // LOOKUP(tableName, x) — first argument must name an actual table function
   const tableFnNames = new Set(tableFunctions.map(t => t.name));
   const allParsedASTs = [...Object.values(parsedStockInitials), ...Object.values(parsedFlows), ...Object.values(parsedAuxs)];

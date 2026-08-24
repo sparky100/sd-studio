@@ -20,7 +20,11 @@
 // default equation with every except-clause equation, since either can
 // introduce a real dependency edge.
 
-import { evaluateEquation, getComputeDependencies, parseEquation, getDelayTimeConstants, usesDelayOrInitial } from './equations.js';
+import { evaluateEquation, getComputeDependencies, parseEquation, getDelayTimeConstants, usesDelayOrInitial, usesStochastic } from './equations.js';
+// distributions.js is a leaf module (imports nothing), so a static import
+// here is cycle-safe — the inlined createPrng copy at the bottom of this
+// file predates that observation and stays for now (CR-24, Phase 5).
+import { sampleNormal, sampleUniform } from './distributions.js';
 import { createDelay } from './delays.js';
 import { interpolateTable } from './tableInterpolation.js';
 import { wholeDayCountForTime } from './calendarTime.js';
@@ -258,8 +262,11 @@ export function runModel(model, config) {
   // that will never call resolveDelay/resolveInitial, since that function
   // runs on the hottest path in the engine (every id, every RK4 sub-stage).
   function needsResolverFor(ast) {
-    if (usesDelayOrInitial(ast.default)) return true;
-    if (ast.exceptions) for (const ex of Object.values(ast.exceptions)) if (usesDelayOrInitial(ex)) return true;
+    // 3A (CR-10): stochastic calls need a resolver now too — their
+    // per-outer-step draw cache lives behind resolvers.sampleDraw.
+    const needs = a => usesDelayOrInitial(a) || usesStochastic(a);
+    if (needs(ast.default)) return true;
+    if (ast.exceptions) for (const ex of Object.values(ast.exceptions)) if (needs(ex)) return true;
     return false;
   }
   const computeById = {};
@@ -279,6 +286,9 @@ export function runModel(model, config) {
   // using a simple registry keyed by (variableId, [element,] callIndex)
   const delayStates = {}; // key → delay state
 
+  const delayWarnedKeys = new Set(); // per-call-site DELAY_FIXED drift warnings, pushed once each
+  let warnedEulerDelaysUnderRk4 = false;
+
   function getOrCreateDelay(key, fnName, currentInput, T, initialOverride) {
     if (!delayStates[key]) {
       // Vensim/Stella semantics: a delay initialises to its input's own
@@ -290,9 +300,31 @@ export function runModel(model, config) {
       // buffer value.
       const initialValue = initialOverride !== undefined ? initialOverride : currentInput;
       delayStates[key] = createDelay(fnName, initialValue, T, dt);
+      // 3A (FN-03/ADR-002): delay states advance by Euler regardless of
+      // the outer integration method — an accepted trade-off that degrades
+      // RK4's order for delay-heavy models and previously lived only in a
+      // code comment. Surfaced once per run, the first time any delay is
+      // created under RK4.
+      if (integrationMethod === 'rk4' && !warnedEulerDelaysUnderRk4) {
+        warnedEulerDelaysUnderRk4 = true;
+        warnings.push('DELAY/SMOOTH functions advance by Euler steps even under RK4 — for delay-heavy models, results are first-order accurate in DT.');
+      }
     }
-    delayStates[key].setInput(currentInput);
-    return delayStates[key].output();
+    const state = delayStates[key];
+    if (state.setDelayTime) {
+      // 3A (FN-03/D3): exponential delays track a time-varying T (e.g. a
+      // stock-dependent average_lifespan) instead of freezing it at its
+      // first value.
+      state.setDelayTime(T);
+    } else if (!delayWarnedKeys.has(key) && Math.abs(T - state.capturedDelayTime) > 1e-9) {
+      // DELAY_FIXED's pipeline buffer is physically sized at creation —
+      // a drifting T can't be honoured, so say so instead of silently
+      // using the captured value.
+      delayWarnedKeys.add(key);
+      warnings.push(`DELAY_FIXED: delay time changed from ${state.capturedDelayTime} to ${T} during the run — a fixed pipeline delay keeps its initial delay time; use DELAY1/DELAY3 for a variable delay.`);
+    }
+    state.setInput(currentInput);
+    return state.output();
   }
 
   // ── INITIAL() registry ──────────────────────────────────────────────────────
@@ -306,9 +338,37 @@ export function runModel(model, config) {
   // coincidence rather than stating the actual invariant.
   const initialStates = {}; // key → captured value
 
-  function getOrCreateInitial(key, freshValue) {
-    if (!(key in initialStates)) initialStates[key] = freshValue;
+  // 3A (CR-07): `getFresh` is a lazy thunk (see equations.js's INITIAL
+  // branch) — invoked only on first capture, so an argument that throws on
+  // its FIRST evaluation propagates a real error, while one that only
+  // starts throwing later in the run can't abort a run whose INITIAL was
+  // captured long ago (it's simply never evaluated again).
+  function getOrCreateInitial(key, getFresh) {
+    if (!(key in initialStates)) initialStates[key] = getFresh();
     return initialStates[key];
+  }
+
+  // ── Stochastic draw cache (3A, CR-10) ─────────────────────────────────────
+  // One draw per (call site, element, outer step): RK4 evaluates every
+  // equation four times per step (k1..k4), and NORMAL()/UNIFORM() used to
+  // draw fresh noise in each sub-stage — RK4 over discontinuous noise is
+  // not a valid integration scheme (results depended on integrator
+  // internals, not just seed+dt). The cache is keyed by the same
+  // parse-time callIndex identity delays use (robust to IF_THEN_ELSE
+  // branches diverging between sub-stages, unlike a draw-order tape), and
+  // invalidated by bumping drawEpoch once per OUTER step, so k2-k4 reuse
+  // k1's draw and every new step draws fresh.
+  const drawCache = {}; // key → { epoch, value }
+  let drawEpoch = 0;
+
+  function getOrCreateDraw(key, fnName, sArgs) {
+    const hit = drawCache[key];
+    if (hit && hit.epoch === drawEpoch) return hit.value;
+    const value = fnName === 'NORMAL'
+      ? sampleNormal(sArgs[0], sArgs[1], rng)
+      : sampleUniform(sArgs[0], sArgs[1], rng);
+    drawCache[key] = { epoch: drawEpoch, value };
+    return value;
   }
 
   // ── Scope helpers ─────────────────────────────────────────────────────────────
@@ -471,7 +531,8 @@ export function runModel(model, config) {
         const resolvers = needsResolver ? {
           resolveDelay: (fnName, dArgs, callIndex) =>
             getOrCreateDelay(`${kind}_${id}_${callIndex}`, fnName, dArgs[0] ?? 0, dArgs[1] ?? 1, dArgs[2]),
-          resolveInitial: (val, callIndex) => getOrCreateInitial(`${kind}_${id}_init_${callIndex}`, val),
+          resolveInitial: (getFresh, callIndex) => getOrCreateInitial(`${kind}_${id}_init_${callIndex}`, getFresh),
+          sampleDraw: (fnName, sArgs, callIndex) => getOrCreateDraw(`${kind}_${id}_${callIndex}`, fnName, sArgs),
         } : null;
         const result = evaluateEquation(ast.default, scope, rng, resolvers);
         const value = typeof result === 'number' ? result : 0;
@@ -488,7 +549,8 @@ export function runModel(model, config) {
           const resolvers = needsResolver ? {
             resolveDelay: (fnName, dArgs, callIndex) =>
               getOrCreateDelay(`${kind}_${id}_${element}_${callIndex}`, fnName, dArgs[0] ?? 0, dArgs[1] ?? 1, dArgs[2]),
-            resolveInitial: (val, callIndex) => getOrCreateInitial(`${kind}_${id}_${element}_init_${callIndex}`, val),
+            resolveInitial: (getFresh, callIndex) => getOrCreateInitial(`${kind}_${id}_${element}_init_${callIndex}`, getFresh),
+            sampleDraw: (fnName, sArgs, callIndex) => getOrCreateDraw(`${kind}_${id}_${element}_${callIndex}`, fnName, sArgs),
           } : null;
           const result = evaluateEquation(elementAst, elementScope, rng, resolvers);
           const value = typeof result === 'number' ? result : 0;
@@ -596,6 +658,10 @@ export function runModel(model, config) {
 
   if (integrationMethod === 'rk4') {
     for (let step = 0; step <= nSteps; step++) {
+      // 3A (CR-10): new outer step → new draws. The snapshot evaluation
+      // below doubles as k1, so bumping here means k1 populates this
+      // step's draw cache and k2-k4 reuse it (see getOrCreateDraw).
+      drawEpoch++;
       const { scope: sc, flowValues: fv, arraysSnapshot: as0 } = evaluateAuxsAndFlows(stockValues, t);
       collectSnapshot(stockValues, fv, sc, as0, t);
 
@@ -649,6 +715,7 @@ export function runModel(model, config) {
   } else {
     // Euler
     for (let step = 0; step <= nSteps; step++) {
+      drawEpoch++; // 3A (CR-10): one evaluation per step under Euler, but the epoch keeps draw semantics uniform across methods
       const { scope: sc, flowValues: fv, arraysSnapshot: as0 } = evaluateAuxsAndFlows(stockValues, t);
       collectSnapshot(stockValues, fv, sc, as0, t);
 

@@ -59,6 +59,24 @@ function tokenise(src) {
     if ((c >= '0' && c <= '9') || c === '.') {
       let s = '';
       while (i < src.length && ((src[i] >= '0' && src[i] <= '9') || src[i] === '.')) s += src[i++];
+      // 3A (CR-05): '1.2.3' used to slip through here — parseFloat('1.2.3')
+      // returns 1.2, so the isNaN check passed and the typo silently became
+      // a different number in a running model.
+      if (s.split('.').length > 2) throw new Error(`'${s}' isn't a valid number — it has more than one decimal point.`);
+      // 3A (CR-05): scientific notation (1e5, 1.2e-7, 3E+4). The e/E is
+      // consumed only when digits actually follow (after an optional sign),
+      // so an identifier that happens to start right after a number (never
+      // valid syntax anyway — there's no implicit multiplication) can't be
+      // swallowed by accident.
+      if (i < src.length && (src[i] === 'e' || src[i] === 'E')) {
+        let j = i + 1;
+        if (j < src.length && (src[j] === '+' || src[j] === '-')) j++;
+        if (j < src.length && src[j] >= '0' && src[j] <= '9') {
+          while (j < src.length && src[j] >= '0' && src[j] <= '9') j++;
+          s += src.slice(i, j);
+          i = j;
+        }
+      }
       const v = parseFloat(s);
       if (isNaN(v)) throw new Error(`'${s}' isn't a valid number.`);
       tokens.push({ type: TT.NUM, value: v, start, end: i });
@@ -238,6 +256,10 @@ export const FUNCTION_CATALOG = [
     vsRelated: 'vs PULSE: PULSE fires exactly once; PULSE_TRAIN repeats every interval time units — use it for a recurring shock (e.g. a periodic promotion) instead of chaining several PULSE calls together.' },
 ];
 const DELAY_FNS = new Set(['DELAY1', 'DELAY3', 'SMOOTH', 'DELAY_FIXED', 'SMOOTH3']);
+// 3A (CR-10): stochastic builtins get a parse-time callIndex (see the Call
+// branch in createParser) so the integrator can key its per-outer-step draw
+// cache by call site — the RK4 fix for noise re-drawn inside sub-stages.
+const STOCHASTIC_FNS = new Set(['NORMAL', 'UNIFORM']);
 const BUILTIN_FNS = new Set(FUNCTION_CATALOG.map(f => f.name));
 
 // UI-facing display names for FUNCTION_CATALOG's `category` field — keeps
@@ -405,8 +427,12 @@ function createParser(tokens, variableNames) {
         const call = { type: 'Call', name, args };
         // Only stateful calls need a stable identity — everything else
         // (MAX, SQRT, IF_THEN_ELSE itself, ...) is a pure function of its
-        // args with no persistent state to key.
-        if (DELAY_FNS.has(name) || name === 'INITIAL') call.callIndex = callCounter++;
+        // args with no persistent state to key. Stochastic calls (3A/CR-10)
+        // count as stateful now too: their per-outer-step draw cache in the
+        // integrator is keyed by this same parse-time identity, so RK4's
+        // k2-k4 sub-stages reuse k1's draw for the SAME call site instead
+        // of drawing fresh noise per sub-stage.
+        if (DELAY_FNS.has(name) || name === 'INITIAL' || STOCHASTIC_FNS.has(name)) call.callIndex = callCounter++;
         return call;
       }
 
@@ -518,8 +544,11 @@ function sampleUniformInline(min, max, rng) {
 }
 
 // ── Public: evaluateEquation ──────────────────────────────────────────────────
-// `resolvers`, when supplied, is { resolveDelay(fnName, args) -> number,
-// resolveInitial(value) -> number } — the integrator's hook for turning a
+// `resolvers`, when supplied, is { resolveDelay(fnName, args, callIndex) ->
+// number, resolveInitial(getFresh: () => number, callIndex) -> number
+// (3A/CR-07: a lazy thunk, only invoked on first capture), and optionally
+// sampleDraw(fnName, args, callIndex) -> number (3A/CR-10: per-outer-step
+// draw cache for NORMAL/UNIFORM) } — the integrator's hook for turning a
 // DELAY1/DELAY3/SMOOTH/SMOOTH3/DELAY_FIXED or INITIAL call into its actual
 // numeric value *in place*, so it composes correctly no matter where in the
 // expression it appears (nested in arithmetic, passed to MAX/IF_THEN_ELSE,
@@ -583,7 +612,13 @@ function evalNode(node, scope, rng, resolvers) {
     case 'Call': {
       const { name, args } = node;
       if (DELAY_FNS.has(name)) {
-        const evArgs = args.map(a => { try { return evalNode(a, scope, rng, resolvers); } catch (_) { return 0; } });
+        // 3A (CR-07): argument errors propagate — the old
+        // try/catch-coerce-to-0 here meant DELAY1(Orders / Capacity, 4)
+        // with Capacity = 0 silently fed 0 into the delay instead of
+        // surfacing the same division error the expression would raise
+        // anywhere else in an equation. Silent numerical corruption is
+        // strictly worse than a run-stopping error with a good message.
+        const evArgs = args.map(a => evalNode(a, scope, rng, resolvers));
         // node.callIndex (assigned once at parse time — see createParser)
         // identifies this exact call site regardless of which branch of an
         // enclosing IF_THEN_ELSE happened to reach it this evaluation.
@@ -594,16 +629,21 @@ function evalNode(node, scope, rng, resolvers) {
         return { __delayRef: true, fnName: name, args: evArgs };
       }
       if (name === 'INITIAL') {
-        // The argument is evaluated eagerly every call (wrapped in
-        // try/catch, defaulting to 0 on failure) even after it's already
-        // captured — wasteful but harmless, since only the first
-        // successful evaluation's result is ever used; mirrors how the
-        // delay branch above already tolerates a throwing argument rather
-        // than special-casing it.
-        const val = (() => { try { return evalNode(args[0], scope, rng, resolvers); } catch (_) { return 0; } })();
-        if (resolvers?.resolveInitial) return resolvers.resolveInitial(val, node.callIndex);
-        // No resolver supplied — return sentinel (backward-compat path).
-        return { __initialRef: true, value: val };
+        // 3A (CR-07): the argument is now passed as a lazy thunk, not an
+        // eagerly-evaluated value. Two behaviours fall out, both wanted:
+        // an argument that throws on the FIRST evaluation (the capture)
+        // propagates its real error instead of being coerced to 0, while
+        // an argument that only starts throwing LATER in the run (e.g.
+        // 1/(10-TIME) once TIME reaches 10) can no longer abort a run
+        // whose INITIAL value was captured long ago — after capture the
+        // argument is simply never evaluated again (the old code
+        // re-evaluated it every call and threw the result away).
+        if (resolvers?.resolveInitial) {
+          return resolvers.resolveInitial(() => evalNode(args[0], scope, rng, resolvers), node.callIndex);
+        }
+        // No resolver supplied — return sentinel (backward-compat path,
+        // eager since there is no capture registry to defer to).
+        return { __initialRef: true, value: evalNode(args[0], scope, rng, resolvers) };
       }
       if (name === 'LOOKUP') {
         // LOOKUP(tableName, x) — first arg is a Var node naming a table
@@ -645,8 +685,16 @@ function evalNode(node, scope, rng, resolvers) {
         case 'STEP': return TIME >= a[1] ? a[0] : 0;
         case 'RAMP': return TIME >= a[1] ? a[0] * (TIME - a[1]) : 0;
         case 'PULSE': return (TIME >= a[1] && TIME < a[1] + a[2]) ? a[0] : 0;
-        case 'NORMAL': return rng ? sampleNormalInline(a[0], a[1], rng) : a[0];
-        case 'UNIFORM': return rng ? sampleUniformInline(a[0], a[1], rng) : (a[0] + a[1]) / 2;
+        // 3A (CR-10): when the integrator supplies a sampleDraw resolver,
+        // the draw is cached per (call site, outer step) there — RK4's
+        // k2-k4 sub-stages reuse k1's noise instead of re-drawing, which
+        // is what makes RK4 over stochastic terms a valid scheme (noise
+        // held constant across one step's sub-stages, per CLAUDE.md §5's
+        // "sample stochastic terms" as a distinct per-step stage). Without
+        // a resolver (stock initials, direct evaluateEquation callers) the
+        // draw happens inline, once, as before.
+        case 'NORMAL': return rng ? (resolvers?.sampleDraw ? resolvers.sampleDraw('NORMAL', a, node.callIndex) : sampleNormalInline(a[0], a[1], rng)) : a[0];
+        case 'UNIFORM': return rng ? (resolvers?.sampleDraw ? resolvers.sampleDraw('UNIFORM', a, node.callIndex) : sampleUniformInline(a[0], a[1], rng)) : (a[0] + a[1]) / 2;
         case 'SQRT': return Math.sqrt(a[0]);
         case 'EXP': return Math.exp(a[0]);
         case 'LN': return Math.log(a[0]);
@@ -745,6 +793,24 @@ export function usesDelayOrInitial(ast) {
   function walk(node) {
     if (!node) return false;
     if (node.type === 'Call' && (DELAY_FNS.has(node.name) || node.name === 'INITIAL')) return true;
+    if (node.left && walk(node.left)) return true;
+    if (node.right && walk(node.right)) return true;
+    if (node.operand && walk(node.operand)) return true;
+    if (node.args && node.args.some(walk)) return true;
+    return false;
+  }
+  return walk(ast);
+}
+
+// 3A (CR-10): same shape as usesDelayOrInitial above, for the same
+// hot-path reason — the integrator builds a resolvers object (allocation +
+// closures per equation per sub-stage) only for equations that actually
+// need one, and a stochastic call now needs one too (its per-outer-step
+// draw cache lives behind resolvers.sampleDraw).
+export function usesStochastic(ast) {
+  function walk(node) {
+    if (!node) return false;
+    if (node.type === 'Call' && STOCHASTIC_FNS.has(node.name)) return true;
     if (node.left && walk(node.left)) return true;
     if (node.right && walk(node.right)) return true;
     if (node.operand && walk(node.operand)) return true;
