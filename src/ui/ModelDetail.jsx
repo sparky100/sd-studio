@@ -129,6 +129,20 @@ export function formatSavedAgo(savedAtMs, nowMs) {
   return `Saved · ${Math.floor(mins / 60)}h ago`;
 }
 
+// 3B (CR-17): re-hydrates a restored version checkpoint into the same
+// flattened shape the mount-time loader and handleConflictTakeTheirs build.
+// A checkpoint's raw model_json carries name/description but NOT
+// id/is_public/is_locked (they're row-level state, not versioned content),
+// so passing it bare to handleModelChange left the Public/Locked badges and
+// the lock guard running against undefined until a reload — the exact
+// hazard the loader's own comment documents, fixed for the conflict path
+// but previously missed here. The CURRENT row's values are the correct
+// ones to keep: restoring an old checkpoint must not flip a model's
+// visibility or lock state.
+export function rehydrateRestoredModel(restored, current) {
+  return normalizeSubModels({ ...restored, id: current.id, is_public: current.is_public, is_locked: current.is_locked });
+}
+
 export default function ModelDetail({ modelId, userId, userEmail, userName, isAdmin, initialAuthoringMode, initialModelView, onSignOut, onBackToLibrary }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -215,8 +229,16 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
   const historyHook = useModelHistory(null);
 
   useEffect(() => {
+    // 3B (CR-18): cancelled flag + .catch — a rejected promise used to
+    // leave "Loading model…" up forever with an unhandled rejection, and
+    // a navigation mid-load could apply a stale model's state. (App.jsx
+    // also keys this component by modelId now, making the
+    // unmount-between-models guarantee explicit — this flag is the
+    // belt-and-braces for any future path that changes modelId in place.)
+    let cancelled = false;
     setLoading(true);
     getModel(modelId).then(({ data, error }) => {
+      if (cancelled) return;
       if (error || !data) { setLoadError('Failed to load model.'); setLoading(false); return; }
       // normalizeSubModels: one-time additive migration of legacy
       // sectors/sectorId to subModels/subModelId (ADR-024) — every other
@@ -241,7 +263,12 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
       setRowVersion(data.row_version ?? null);
       historyHook.pushChange(fullModel);
       setLoading(false);
+    }).catch(() => {
+      if (cancelled) return;
+      setLoadError('Failed to load model.');
+      setLoading(false);
     });
+    return () => { cancelled = true; };
   }, [modelId]);
 
   const model = historyHook.model || rawModel;
@@ -866,7 +893,9 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
       }),
       activeView === 'history' && React.createElement(ResultsShell, { modelId, model, userId, zenMode, onZenModeChange: setZenMode }),
       activeView === 'access' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(CollaboratorsPanel, { modelId, userId, model, onChange: handleModelChange, onExportXmile: handleExportXmile, onExportJson: handleExportJson, inline: true, rowVersion, onVersionChange: setRowVersion }))),
-      activeView === 'versions' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(VersionHistoryPanel, { modelId, userId, model, onRestore: handleModelChange }))),
+      activeView === 'versions' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(VersionHistoryPanel, { modelId, userId, model,
+        onRestore: restored => handleModelChange(rehydrateRestoredModel(restored, model)),
+      }))),
     ),
 
     // ADR-023: someone else saved this model since it was loaded.

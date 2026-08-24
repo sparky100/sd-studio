@@ -4,15 +4,30 @@ import { FUNCTION_CATALOG } from '../engine/equations.js';
 
 const SYSTEM_BASE = `You are an expert System Dynamics modeller. You are helping a practitioner using Loop, a browser-based modelling tool. Be precise, grounded in the data provided, and concise.`;
 
+function summariseSeries(label, vals) {
+  // Not Math.min/max(...vals): spreading a long time series as call
+  // arguments blows V8's call-stack limit past roughly 100k elements.
+  const min = vals.reduce((a, b) => Math.min(a, b), Infinity), max = vals.reduce((a, b) => Math.max(a, b), -Infinity), final = vals.at(-1);
+  const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+  return `${label}: min=${min.toFixed(2)}, max=${max.toFixed(2)}, mean=${mean.toFixed(2)}, final=${final.toFixed(2)}`;
+}
+
 function summariseResults(results) {
   if (!results?.timeSeries) return 'No results.';
   const parts = [];
   for (const [id, vals] of Object.entries(results.timeSeries)) {
-    // Not Math.min/max(...vals): spreading a long time series as call
-    // arguments blows V8's call-stack limit past roughly 100k elements.
-    const min = vals.reduce((a, b) => Math.min(a, b), Infinity), max = vals.reduce((a, b) => Math.max(a, b), -Infinity), final = vals.at(-1);
-    const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
-    parts.push(`${id}: min=${min.toFixed(2)}, max=${max.toFixed(2)}, mean=${mean.toFixed(2)}, final=${final.toFixed(2)}`);
+    // 3B (CR-13): a subscripted variable's series entries are
+    // {element: value} objects (integrator.js's collectSnapshot), not
+    // numbers — reducing them through Math.min/toFixed threw
+    // "final.toFixed is not a function" for ANY model with subscripts,
+    // killing every AI-insight call. Summarise per element instead.
+    if (vals.length && typeof vals[0] === 'object' && vals[0] !== null) {
+      for (const element of Object.keys(vals[0])) {
+        parts.push(summariseSeries(`${id}[${element}]`, vals.map(v => (v && typeof v === 'object' ? Number(v[element]) || 0 : 0))));
+      }
+    } else {
+      parts.push(summariseSeries(id, vals));
+    }
   }
   let summary = parts.join('; ');
   // result.warnings (e.g. "Stock 'X' clamped at zero (nonNegative)") is

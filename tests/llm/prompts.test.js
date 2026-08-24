@@ -83,6 +83,26 @@ describe('buildNarrativePrompt', () => {
     const p = buildNarrativePrompt(model, {}, { ...results, warnings: [] });
     expect(p).not.toMatch(/Warnings from this run/);
   });
+
+  // 3B (CR-13): a subscripted variable's series entries are
+  // {element: value} objects (integrator collectSnapshot), not numbers —
+  // summariseResults used to reduce them through Math.min/toFixed and
+  // throw "final.toFixed is not a function" for ANY model with
+  // subscripts, killing every AI-insight call.
+  test('subscripted (object-valued) series summarise per element instead of crashing', () => {
+    const subResults = {
+      timeSeries: {
+        pop: [{ North: 10, South: 20 }, { North: 12, South: 18 }, { North: 15, South: 15 }],
+        total: [30, 30, 30],
+      },
+      timeAxis: [0, 1, 2],
+    };
+    let p;
+    expect(() => { p = buildNarrativePrompt(model, {}, subResults); }).not.toThrow();
+    expect(p).toContain('pop[North]: min=10.00, max=15.00');
+    expect(p).toContain('pop[South]');
+    expect(p).toContain('total: min=30.00');
+  });
 });
 
 describe('buildReportRecommendationsPrompt', () => {

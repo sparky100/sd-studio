@@ -92,14 +92,24 @@ function extractTokenFromSsePayload(payload) {
   }
 }
 
-function consumeSseChunk(chunk, onToken) {
-  const events = chunk.split(/\n\n+/);
+// 3B (CR-19): processes every COMPLETE event in `buffer` and returns the
+// unconsumed tail (a possibly-incomplete final event) for the caller to
+// carry into the next network chunk. The old per-chunk version processed
+// each chunk in isolation — a `data:` line or JSON payload split across
+// two chunks failed JSON.parse and was silently dropped, so streamed Help
+// Assistant answers could be missing words nondeterministically under
+// real network conditions. With `flush: true` (stream end) the tail is
+// processed too instead of carried.
+function consumeSseEvents(buffer, onToken, { flush = false } = {}) {
+  const events = buffer.split(/\r?\n\r?\n/);
+  const tail = flush ? '' : (events.pop() ?? '');
   for (const event of events) {
     const dataLines = event.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trim());
     if (!dataLines.length) continue;
     const token = extractTokenFromSsePayload(dataLines.join('\n'));
     if (token) onToken(token);
   }
+  return tail;
 }
 
 // Streaming counterpart to callLLM() — used by the Help Assistant so a
@@ -145,12 +155,21 @@ export async function streamNarrative(prompt, { onToken, onComplete, onError, si
 
     const reader = resp.body.getReader();
     const decoder = new TextDecoder();
+    // 3B (CR-19): residual carries a partial trailing event (or a
+    // mid-payload split) from one network chunk into the next — see
+    // consumeSseEvents. decoder's stream flag likewise carries split
+    // multi-byte characters.
+    let residual = '';
     let done = false;
     while (!done) {
       const result = await reader.read();
       done = result.done;
-      if (result.value) consumeSseChunk(decoder.decode(result.value, { stream: !done }), token => onToken?.(token));
+      if (result.value) {
+        residual += decoder.decode(result.value, { stream: !done });
+        residual = consumeSseEvents(residual, token => onToken?.(token));
+      }
     }
+    if (residual) consumeSseEvents(residual, token => onToken?.(token), { flush: true });
     onComplete?.();
   } catch (error) {
     if (error?.name === 'AbortError') return;
