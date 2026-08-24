@@ -206,6 +206,72 @@ describe('Integrator — delay initial value (Vensim/Stella semantics)', () => {
   });
 });
 
+describe('Integrator — delay state keyed stably across evaluations (regression: CR-11)', () => {
+  // Delay/INITIAL state used to be keyed by a counter that incremented as
+  // each call site was REACHED during a fully-eager evaluation — correct
+  // only because nothing ever skipped evaluating part of an equation. Once
+  // IF_THEN_ELSE became lazy (only evaluating its taken branch), an earlier
+  // variable's delay call being conditionally skipped on some steps but not
+  // others would shift that shared counter, and since a LATER variable's
+  // own (unconditional, unrelated) delay call's key was built from the SAME
+  // counter, it would silently land on a DIFFERENT internal key exactly
+  // when the earlier variable's branch flipped — creating a brand new,
+  // freshly-initialized delay state out of nowhere and discarding
+  // whatever the real one had already accumulated. Delay-call indices are
+  // now assigned once at parse time (equations.js's createParser), immune
+  // to which branches happen to execute.
+  test("an unrelated variable's own delay trajectory is unaffected by an earlier variable's gated delay call turning on/off — same result with or without that earlier variable existing at all", () => {
+    // 'tracked' has NO dependency on 'gate' whatsoever, so its trajectory
+    // MUST be bit-identical whether or not 'gate' exists in the model at
+    // all — that's the actual invariant a key collision would violate
+    // (gate's delay call toggling on/off would shift the shared counter
+    // 'tracked' happened to land on, silently resetting its state). Uses a
+    // moving target (50 + TIME), not a constant, so a reset-to-current-
+    // input is numerically visible instead of hiding behind an
+    // already-at-equilibrium value.
+    function buildWith(includeGate) {
+      const auxiliaries = includeGate
+        ? [
+            { id: 'gate', name: 'gate', units: '', equation: 'IF_THEN_ELSE(TIME < 3, DELAY1(100, 1), 0)' },
+            { id: 'tracked', name: 'tracked', units: '', equation: 'DELAY1(50 + TIME, 4)' },
+          ]
+        : [{ id: 'tracked', name: 'tracked', units: '', equation: 'DELAY1(50 + TIME, 4)' }];
+      return buildModel({
+        stocks: [{ id: 's1', name: 'S', units: '', initialEquation: '0', nonNegative: false }],
+        auxiliaries,
+        flows: [{ id: 'f1', name: 'inflow', units: '', equation: '0', sourceStockId: null, destStockId: 's1', biflow: false }],
+        constants: [], tableFunctions: [], causalLinks: [], goals: [],
+        experimentDefaults: { stopTime: 8, dt: 0.5, integrationMethod: 'euler', warmupPeriod: 0, seed: 42, stochasticTerms: false, outputVariables: ['tracked'] },
+      }, { stopTime: 8, dt: 0.5, integrationMethod: 'euler', outputVariables: ['tracked'] }).run();
+    }
+    const withGate = buildWith(true).timeSeries['tracked'];
+    const withoutGate = buildWith(false).timeSeries['tracked'];
+    for (let i = 0; i < withGate.length; i++) {
+      expect(withGate[i]).toBeCloseTo(withoutGate[i], 8);
+    }
+  });
+
+  test('two different delay calls in the two branches of one IF_THEN_ELSE each keep independent, correctly-initialised state', () => {
+    const m = buildModel({
+      stocks: [{ id: 's1', name: 'S', units: '', initialEquation: '0', nonNegative: false }],
+      flows: [{
+        id: 'f1', name: 'inflow', units: '',
+        equation: 'IF_THEN_ELSE(TIME < 3, DELAY1(10, 1), DELAY1(20, 1))',
+        sourceStockId: null, destStockId: 's1', biflow: false,
+      }],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [], goals: [],
+      experimentDefaults: { stopTime: 6, dt: 0.5, integrationMethod: 'euler', warmupPeriod: 0, seed: 42, stochasticTerms: false, outputVariables: ['f1'] },
+    }, { stopTime: 6, dt: 0.5, integrationMethod: 'euler', outputVariables: ['f1'] });
+    const result = m.run();
+    // Each branch's DELAY1 initialises to ITS OWN input (10 vs 20) the
+    // first time IT is reached, not corrupted by the other branch's calls
+    // sharing a drifted key.
+    expect(result.timeSeries['f1'][0]).toBeCloseTo(10, 8); // TIME=0, first branch
+    const lastIdx = result.timeSeries['f1'].length - 1;
+    expect(result.timeSeries['f1'][lastIdx]).toBeCloseTo(20, 8); // TIME=6, second branch, long since relaxed
+  });
+});
+
 describe('Integrator — non-finite guard', () => {
   test('a flow/aux equation that evaluates to NaN throws a clear, variable-named error instead of silently propagating', () => {
     const m = buildModel({

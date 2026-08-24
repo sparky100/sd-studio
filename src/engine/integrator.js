@@ -434,8 +434,6 @@ export function runModel(model, config) {
     const arraysSnapshot = { ...constArrayValues };
     for (const s of stocks) if (hasSubscripts(s)) arraysSnapshot[s.name] = stockVals[s.id] || {};
     scope.__arrays = arraysSnapshot;
-    let delayIdx = 0;
-    let initialIdx = 0;
     const flowValues = {};
 
     for (const id of computeOrder) {
@@ -459,19 +457,21 @@ export function runModel(model, config) {
       // INITIAL calls to their actual numeric value *from inside evalNode*,
       // so they compose correctly no matter where they sit in the equation
       // (e.g. `rate * DELAY1(...)`, `MAX(DELAY1(...), 0)`) — not just when
-      // the call is the entire equation. delayIdx/initialIdx give each
-      // call-site within this id's equation a stable, distinct key across
-      // repeated evaluations (RK4's k1..k4 sub-stages all re-evaluate the
-      // same AST, so the same call site must always land on the same key).
+      // the call is the entire equation. Each call-site's own `callIndex`
+      // (assigned once at parse time — see createParser in equations.js)
+      // gives it a stable, distinct key across repeated evaluations (RK4's
+      // k1..k4 sub-stages all re-evaluate the same AST, and IF_THEN_ELSE
+      // only evaluates its taken branch, so a key derived from evaluation
+      // order rather than parse-time identity could drift between calls).
       const refSubs = getSubscripts(ref);
       if (refSubs.length === 0) {
         // Skip building a resolvers object at all for the common case (no
         // delay/INITIAL call anywhere in this equation) — avoids an
         // allocation + two closures on every id, every RK4 sub-stage.
         const resolvers = needsResolver ? {
-          resolveDelay: (fnName, dArgs) =>
-            getOrCreateDelay(`${kind}_${id}_${delayIdx++}`, fnName, dArgs[0] ?? 0, dArgs[1] ?? 1, dArgs[2]),
-          resolveInitial: (val) => getOrCreateInitial(`${kind}_${id}_init_${initialIdx++}`, val),
+          resolveDelay: (fnName, dArgs, callIndex) =>
+            getOrCreateDelay(`${kind}_${id}_${callIndex}`, fnName, dArgs[0] ?? 0, dArgs[1] ?? 1, dArgs[2]),
+          resolveInitial: (val, callIndex) => getOrCreateInitial(`${kind}_${id}_init_${callIndex}`, val),
         } : null;
         const result = evaluateEquation(ast.default, scope, rng, resolvers);
         const value = typeof result === 'number' ? result : 0;
@@ -486,9 +486,9 @@ export function runModel(model, config) {
           const elementScope = buildElementScope(scope, arraysSnapshot, refSubs, element);
           const elementAst = astForElement(ast, element);
           const resolvers = needsResolver ? {
-            resolveDelay: (fnName, dArgs) =>
-              getOrCreateDelay(`${kind}_${id}_${element}_${delayIdx++}`, fnName, dArgs[0] ?? 0, dArgs[1] ?? 1, dArgs[2]),
-            resolveInitial: (val) => getOrCreateInitial(`${kind}_${id}_${element}_init_${initialIdx++}`, val),
+            resolveDelay: (fnName, dArgs, callIndex) =>
+              getOrCreateDelay(`${kind}_${id}_${element}_${callIndex}`, fnName, dArgs[0] ?? 0, dArgs[1] ?? 1, dArgs[2]),
+            resolveInitial: (val, callIndex) => getOrCreateInitial(`${kind}_${id}_${element}_init_${callIndex}`, val),
           } : null;
           const result = evaluateEquation(elementAst, elementScope, rng, resolvers);
           const value = typeof result === 'number' ? result : 0;
