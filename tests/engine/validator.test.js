@@ -49,17 +49,27 @@ describe('validateModel', () => {
     expect(errors.some(e => e.includes('must not reference another stock'))).toBe(true);
   });
 
-  // Regression: the integrator's initial-time scope only contains TIME,
-  // DATE, constants, and table functions (see integrator.js's
-  // initialScope) — a stock initial equation referencing an auxiliary or a
-  // flow used to pass validation and only fail at run time with a raw
-  // "not found in scope" error.
-  test('E5: stock initial equation references an auxiliary → error, not a runtime crash', () => {
+  // Regression (CR-03), semantics widened by 3G (FN-06): a stock initial
+  // may now reference an auxiliary computed purely from constants (the
+  // integrator's initial-time pass evaluates those), but an auxiliary
+  // that depends on a stock/flow/delay still has no value before the
+  // first step — referencing THAT stays a validation error, not a
+  // runtime crash.
+  test('E5/3G: stock initial referencing a STOCK-dependent auxiliary → error, not a runtime crash', () => {
     const m = minimal();
     m.auxiliaries.push({ id: 'a1', name: 'A', units: '', equation: '2 * S' });
     m.stocks[0].initialEquation = 'A * 2';
     const { errors } = validateModel(m);
-    expect(errors.some(e => e.includes("initial value must not reference auxiliary 'A'"))).toBe(true);
+    expect(errors.some(e => e.includes("initial value can't use auxiliary 'A'"))).toBe(true);
+  });
+
+  test('E5/3G: stock initial referencing a constants-only auxiliary → no error', () => {
+    const m = minimal();
+    m.constants.push({ id: 'c1', name: 'target', units: '', value: 50 });
+    m.auxiliaries.push({ id: 'a1', name: 'desired', units: '', equation: 'target * 2' });
+    m.stocks[0].initialEquation = 'desired';
+    const { errors } = validateModel(m);
+    expect(errors).toHaveLength(0);
   });
 
   test('E5: stock initial equation references a flow → error, not a runtime crash', () => {

@@ -2,6 +2,7 @@
 // Never throws. Errors block execution. Warnings shown but do not block.
 
 import { parseEquation, getReferencedVariables, getDelayTimeConstants } from './equations.js';
+import { initialEvaluableAuxNames } from './initialEvaluation.js';
 import { topologicalSort } from './integrator.js';
 import { parseUnitString, formatUnit, inferUnits } from './units.js';
 import { detectLoops } from './loops.js';
@@ -76,6 +77,9 @@ export function validateModel(modelJson) {
   const parsedAuxs = {};
   const parsedFlows = {};
   const parsedStockInitials = {};
+  // 3G (FN-06): the auxiliaries stock initials may legally reference —
+  // shared classification with the integrator's initial-time pass.
+  const initialAuxNames = initialEvaluableAuxNames(modelJson);
 
   for (const s of stocks) {
     if (!s.initialEquation) continue;
@@ -84,12 +88,16 @@ export function validateModel(modelJson) {
       errors.push(`${labelFor('stock')} '${s.name}': equation parse error — ${result.error}`);
     } else {
       parsedStockInitials[s.id] = result.ast;
-      // E5: initial value must not reference another stock, auxiliary, or
-      // flow — at run time (integrator.js's initialScope) only TIME, DATE,
-      // constants, and table functions are available when initial equations
-      // are evaluated, so a reference to anything else parses fine here but
-      // throws "not found in scope" the moment the model actually runs.
-      // Catching it here turns that runtime crash into a validation error.
+      // E5: initial values are computed before the first step, so a
+      // reference must be resolvable at initial time. 3G (FN-06) widened
+      // what that means: TIME, DATE, constants, table functions (via
+      // LOOKUP), and — new — auxiliaries whose own transitive
+      // dependencies are constants only (initialEvaluation.js, the SAME
+      // classification the integrator's initial-time pass uses, so this
+      // check and the runtime can't drift apart). Stocks, flows, and
+      // stock/flow/delay-dependent auxiliaries remain errors — catching
+      // them here turns a runtime "not found in scope" crash into a
+      // validation message, per the errors-block-runtime-errors contract.
       const refs = getReferencedVariables(result.ast);
       for (const ref of refs) {
         if (ref === 'TIME' || ref === 'DATE') continue;
@@ -100,12 +108,12 @@ export function validateModel(modelJson) {
         }
         const referencedFlow = flows.find(f => f.name === ref);
         if (referencedFlow) {
-          errors.push(`${labelFor('stock')} '${s.name}': initial value must not reference a ${labelFor('flow').toLowerCase()} ('${ref}') — only constants and table functions are available when initial values are computed.`);
+          errors.push(`${labelFor('stock')} '${s.name}': initial value must not reference a ${labelFor('flow').toLowerCase()} ('${ref}') — flows have no value before the first step.`);
           continue;
         }
         const referencedAux = auxiliaries.find(a => a.name === ref);
-        if (referencedAux) {
-          errors.push(`${labelFor('stock')} '${s.name}': initial value must not reference ${labelFor('auxiliary').toLowerCase()} '${ref}' — only constants and table functions are available when initial values are computed.`);
+        if (referencedAux && !initialAuxNames.has(ref)) {
+          errors.push(`${labelFor('stock')} '${s.name}': initial value can't use ${labelFor('auxiliary').toLowerCase()} '${ref}' — it depends (directly or indirectly) on a ${labelFor('stock').toLowerCase()}, ${labelFor('flow').toLowerCase()}, delay, or random draw, none of which exist before the first step. Auxiliaries computed purely from constants are fine.`);
         }
       }
     }

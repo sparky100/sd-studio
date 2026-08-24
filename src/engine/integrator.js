@@ -26,6 +26,7 @@ import { evaluateEquation, getComputeDependencies, parseEquation, getDelayTimeCo
 // file predates that observation and stays for now (CR-24, Phase 5).
 import { sampleNormal, sampleUniform, sampleTriangular, sampleExponential, samplePoisson, sampleLognormal } from './distributions.js';
 import { createDelay, createStatefulState } from './delays.js';
+import { initialEvaluableAuxNames } from './initialEvaluation.js';
 import { interpolateTable } from './tableInterpolation.js';
 import { wholeDayCountForTime } from './calendarTime.js';
 import { getSubscripts, hasSubscripts, subscriptsEqualOrdered, elementsOfSubscripts } from './subscriptUtils.js';
@@ -573,6 +574,22 @@ export function runModel(model, config) {
     }
     const initialArrays = { ...constArrayValues };
     initialScope.__arrays = initialArrays;
+    // 3G (FN-06): initial-time auxiliary pass — auxiliaries whose
+    // transitive dependencies are constants only (see
+    // initialEvaluation.js) are evaluated once, in topological order,
+    // into the initial scope, so stock initials like
+    // `Stock = desired_level` (the supply-line / equilibrium idiom) work.
+    // Evaluated with no rng and no resolvers: the classification already
+    // excludes stochastic and delay/INITIAL calls.
+    const initialAuxNames = initialEvaluableAuxNames(model);
+    if (initialAuxNames.size > 0) {
+      for (const id of computeOrder) {
+        const entry = computeById[id];
+        if (!entry || entry.kind !== 'aux' || !initialAuxNames.has(entry.ref.name)) continue;
+        const v = evaluateEquation(entry.ast.default, initialScope, null);
+        initialScope[entry.ref.name] = typeof v === 'number' ? v : 0;
+      }
+    }
     for (const s of stocks) {
       const sSubs = getSubscripts(s);
       if (sSubs.length === 0) {
