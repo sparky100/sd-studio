@@ -12,7 +12,7 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 const WARNING_CATEGORIES = [
   { key: 'units', label: 'Units', patterns: [/incompatible units/, /no units defined/, /per time unit|should be measured in its/, /time constant/] },
   { key: 'structure', label: 'Structure & orphans', patterns: [/not referenced by any other variable/, /has no /, /is used by \d+ variables/, /reserved word/, /sub-model/i, /headline variable/, /no value set for element/] },
-  { key: 'drift', label: 'Diagram ↔ equation drift', patterns: [/the arrow is stale/] },
+  { key: 'drift', label: 'Diagram ↔ equation drift', patterns: [/the arrow is stale/, /polarity.*may be out of date/] },
   { key: 'evidence', label: 'Evidence & assumptions', patterns: [/^Evidence /, /^Assumption /, /^Backing link/, /feedback loops/] },
   { key: 'data', label: 'Data & reference modes', patterns: [/^Reference mode/, /dataPoints|sketchData/] },
   { key: 'simulation', label: 'Simulation settings', patterns: [/^DT=/, /duplicate element/, /before startTime|exceeds stopTime/] },

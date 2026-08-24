@@ -179,3 +179,50 @@ describe('W22 equation ↔ causal-link drift', () => {
     expect(validateModel(m).warnings.some(w => w.includes('arrow is stale'))).toBe(false);
   });
 });
+
+// 4B (FN-16/ADR-034): W23 — stored polarity contradicts a determinate inference.
+describe('W23 causal-link polarity contradicts a determinate inference', () => {
+  test('a link stored as + on a subtracted (negative-sign) term warns', () => {
+    const m = base({
+      constants: [{ id: 'c1', name: 'losses', units: '', value: 5 }],
+      auxiliaries: [{ id: 'a1', name: 'net', units: '', equation: '100 - losses' }],
+      causalLinks: [{ id: 'l1', fromId: 'c1', toId: 'a1', polarity: '+' }],
+      experimentDefaults: { stopTime: 10, dt: 1, outputVariables: ['a1'] },
+    });
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes("'losses' → 'net' (+)") && w.includes("implies '-'"))).toBe(true);
+  });
+
+  test('a link whose stored polarity already matches the inference does not warn', () => {
+    const m = base({
+      constants: [{ id: 'c1', name: 'losses', units: '', value: 5 }],
+      auxiliaries: [{ id: 'a1', name: 'net', units: '', equation: '100 - losses' }],
+      causalLinks: [{ id: 'l1', fromId: 'c1', toId: 'a1', polarity: '-' }],
+      experimentDefaults: { stopTime: 10, dt: 1, outputVariables: ['a1'] },
+    });
+    expect(validateModel(m).warnings.some(w => w.includes('may be out of date'))).toBe(false);
+  });
+
+  test('an indeterminate equation (multiplied by a non-constant of unknown sign) never warns — silence, not a false accusation', () => {
+    const m = base({
+      constants: [{ id: 'c1', name: 'price', units: '', value: 5 }],
+      auxiliaries: [
+        { id: 'a1', name: 'qty', units: '', equation: '10' }, // an AUXILIARY, not a constant — sign unresolvable
+        { id: 'a2', name: 'revenue', units: '', equation: 'price * qty' },
+      ],
+      causalLinks: [{ id: 'l1', fromId: 'c1', toId: 'a2', polarity: '-' }], // wrong if determinate, but qty's sign is unknown — must not warn
+      experimentDefaults: { stopTime: 10, dt: 1, outputVariables: ['a2'] },
+    });
+    expect(validateModel(m).warnings.some(w => w.includes('may be out of date'))).toBe(false);
+  });
+
+  test('a link into a stock/constant/table target (no equation of its own) is never inference-checked', () => {
+    const m = base({
+      stocks: [{ id: 's1', name: 'S', units: '', initialEquation: '0', nonNegative: false }],
+      flows: [{ id: 'f1', name: 'fill', units: '', equation: '1', sourceStockId: null, destStockId: 's1', biflow: false }],
+      constants: [{ id: 'c1', name: 'k', units: '', value: -5 }],
+      causalLinks: [{ id: 'l1', fromId: 'c1', toId: 's1', polarity: '+' }], // stock target, no equation to sign-check
+    });
+    expect(validateModel(m).warnings.some(w => w.includes('may be out of date'))).toBe(false);
+  });
+});

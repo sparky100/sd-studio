@@ -2,6 +2,7 @@
 // Never throws. Errors block execution. Warnings shown but do not block.
 
 import { parseEquation, getReferencedVariables, getDelayTimeConstants, AGGREGATION_FNS } from './equations.js';
+import { inferPolarity, constantValuesByName } from './polarityInference.js';
 import { initialEvaluableAuxNames } from './initialEvaluation.js';
 import { topologicalSort } from './integrator.js';
 import { parseUnitString, formatUnit, inferUnits, unitsEqual, canonicalTimeSymbol, UNKNOWN } from './units.js';
@@ -654,6 +655,33 @@ export function validateModel(modelJson) {
       if (!to.equation || !to.equation.trim() || !equationTargets.get(to.id)) continue; // sketch, or parse error already reported
       if (!refsByTargetId.get(to.id)?.has(from.name)) {
         warnings.push(`Causal link '${from.name}' → '${to.name}': the equation for '${to.name}' doesn't reference '${from.name}' — either the equation is missing this dependency, or the arrow is stale.`);
+      }
+    }
+
+    // ── W23: causal-link polarity contradicts a determinate inference (4B/FN-16) ─
+    // A sibling check to W22, same neutral framing: `inferPolarity` (see
+    // polarityInference.js/ADR-034) only ever returns a real sign for
+    // equations it's actually sure about — a wrong '+'/'-' here means the
+    // stored polarity was set by hand (or synced before 4B existed) and now
+    // disagrees with what the equation's own sign says. Scope: only the
+    // DEFAULT equation is inference-checked (not per-element overrides —
+    // a per-element sign disagreeing with the default is a rarer, more
+    // ambiguous case than this scorecard-level check is meant to catch).
+    // 'unknown' inferences never warn — silence, not a false accusation,
+    // when the equation is genuinely too nonlinear to sign-check.
+    {
+      const constantValues = constantValuesByName(constants);
+      for (const link of causalLinks) {
+        if (link.polarity !== '+' && link.polarity !== '-') continue; // no stored polarity to contradict
+        const from = varById.get(link.fromId);
+        const to = varById.get(link.toId);
+        if (!from || !to) continue;
+        const targetAst = equationTargets.get(to.id);
+        if (!targetAst) continue; // stock/constant/table target, sketch, or parse error — same scope as W22
+        const inferred = inferPolarity(targetAst, from.name, constantValues);
+        if (inferred !== 'unknown' && inferred !== link.polarity) {
+          warnings.push(`Causal link '${from.name}' → '${to.name}' (${link.polarity}): the equation for '${to.name}' implies '${inferred}' here — the arrow's polarity may be out of date.`);
+        }
       }
     }
   }

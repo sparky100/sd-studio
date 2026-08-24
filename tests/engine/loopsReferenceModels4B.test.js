@@ -1,0 +1,84 @@
+import { describe, test, expect } from 'vitest';
+import { referenceModels } from '../../src/data/referenceModels.js';
+import { backfillCausalLinks } from '../../src/ui/shared/equationCausalLinks.js';
+import { detectLoops } from '../../src/engine/loops.js';
+
+// 4B (FN-16+CR-12, ADR-034) acceptance criterion: detectLoops output for
+// the reference models, reviewed by hand once and pinned as a regression
+// fixture — computed AFTER backfillCausalLinks (4B's inferred-polarity
+// sync), the same pipeline a real model built purely through equations
+// goes through. These counts are a snapshot guard against an
+// UNINTENTIONAL future change to loops.js/polarityInference.js, not a
+// claim that every reported loop is the unique "ideal" decomposition of
+// each model's feedback structure — a backfilled causal link that
+// duplicates the direction an implicit pipe edge already carries (e.g.
+// Susceptible -> infection_rate exists both as the pipe edge AND as an
+// explicit sync-created link) now legitimately produces two distinct
+// edge-set loops rather than one, per the CR-12 dedup fix; that's an
+// accepted, understood corollary of edge-based dedup, not a bug.
+
+function findModel(name) {
+  const m = referenceModels.find(rm => rm.name === name);
+  if (!m) throw new Error(`reference model '${name}' not found — has referenceModels.js changed?`);
+  return m;
+}
+
+function loopsFor(name) {
+  const m = findModel(name);
+  const withLinks = { ...m, causalLinks: backfillCausalLinks(m) };
+  return detectLoops(withLinks);
+}
+
+describe('detectLoops on reference models (pinned counts)', () => {
+  // One test per model — a count changing is a real signal something in
+  // loops.js, polarityInference.js, or equationCausalLinks.js moved;
+  // update the pinned number deliberately (re-run and re-verify by hand),
+  // never just to make a failing test pass.
+  const EXPECTED = {
+    'SIR Epidemic': { reinforcing: 4, balancing: 4 },
+    'Bass Diffusion': { reinforcing: 1, balancing: 2 },
+    'Predator-Prey (Lotka-Volterra)': { reinforcing: 2, balancing: 5 },
+    'Inventory Oscillation (Beer Game)': { reinforcing: 3, balancing: 4 },
+    'Workforce Supply Chain': { reinforcing: 2, balancing: 3 },
+    'Thermostat': { reinforcing: 1, balancing: 2 },
+    'Order Fulfillment Delays': { reinforcing: 1, balancing: 0 },
+    'Population Collapse': { reinforcing: 1, balancing: 1 },
+  };
+
+  for (const [name, expected] of Object.entries(EXPECTED)) {
+    test(`${name}: R=${expected.reinforcing}, B=${expected.balancing}`, () => {
+      const { reinforcing, balancing } = loopsFor(name);
+      expect({ reinforcing: reinforcing.length, balancing: balancing.length }).toEqual(expected);
+    });
+  }
+
+  test('every reference model in referenceModels.js is covered by EXPECTED above (no silent gap if one is added)', () => {
+    const names = referenceModels.map(m => m.name);
+    expect(names.sort()).toEqual(Object.keys(EXPECTED).sort());
+  });
+});
+
+// Hand-verified spot check: SIR is the most canonical, well-understood SD
+// teaching model — its two textbook loops (reinforcing epidemic growth via
+// S+I -> infection_rate -> I; balancing susceptible depletion via
+// S -> infection_rate -> fewer S) must be present and correctly typed
+// among whatever else the backfill/dedup surfaces.
+describe('detectLoops on SIR — the two textbook loops are present and correctly typed', () => {
+  test('a reinforcing loop through infection_rate and Infected exists', () => {
+    const { reinforcing } = loopsFor('SIR Epidemic');
+    const hasGrowthLoop = reinforcing.some(l => l.nodeIds.includes('infection_rate') && l.nodeIds.includes('infected'));
+    expect(hasGrowthLoop).toBe(true);
+  });
+
+  test('a balancing loop through infection_rate and Susceptible exists', () => {
+    const { balancing } = loopsFor('SIR Epidemic');
+    const hasDepletionLoop = balancing.some(l => l.nodeIds.includes('infection_rate') && l.nodeIds.includes('susceptible'));
+    expect(hasDepletionLoop).toBe(true);
+  });
+
+  test('no loop is reported through recovered alone without recovery_rate — recovered has no outgoing flow', () => {
+    const { reinforcing, balancing } = loopsFor('SIR Epidemic');
+    const bogus = [...reinforcing, ...balancing].some(l => l.nodeIds.includes('recovered') && !l.nodeIds.includes('recovery_rate'));
+    expect(bogus).toBe(false);
+  });
+});
