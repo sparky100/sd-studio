@@ -78,3 +78,32 @@ was skipped for it.
 - `RAMP` isn't unit-checked (its result depends on `TIME`, which has no
   units concept in this model) — deliberately returns "unknown" rather than
   guessing.
+
+---
+
+## Amendment (August 2026 — Phase 3, PR 3H / FN-10)
+
+Two of the trade-offs above are now closed, exactly as this ADR's own
+"future ADR should address this" note anticipated:
+
+- **Flow-vs-stock rate consistency shipped.** The model-level time-unit
+  field this check was waiting on has existed since calendar mode
+  (`experimentDefaults.timeUnit`); the validator now warns (never blocks,
+  per this ADR's advisory-only rule) when a flow's units don't equal its
+  attached stock's units per time unit — `people` stock + `weeks` time →
+  flows in `people/week`. Skipped entirely when the time unit is
+  `unitless`/blank or either side's units are blank/unparseable. One
+  warning per flow, naming the expected units. A companion check warns
+  when a DELAY/SMOOTH time constant (a plain variable reference as the
+  2nd argument, with known units) doesn't carry the model's time unit.
+- **Synonyms killed the `month` vs `months` false positive.** Unit
+  symbols are canonicalised at parse time (`canonicalUnitSymbol`):
+  case-folded, a curated plural/singular + synonym table
+  (`person ≡ people`, `years ≡ year`, `usd ≡ dollar`, …), and the
+  dimensionless conventions (`dmnl`, `dimensionless`, `fraction`,
+  `unitless`, `1`) all parse to "no unit symbol". Deliberately a curated
+  table, not a naive trailing-s strip. Every downstream comparison
+  (`unitsEqual`, `inferUnits`, the new checks) sees canonical symbols.
+
+Unit **conversion** (factors between units) remains out of scope, as
+originally decided.

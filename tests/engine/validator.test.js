@@ -596,3 +596,46 @@ describe('table-function xyData validation (CR-08)', () => {
     expect(errors.filter(e => e.includes("Table function 'curve'"))).toHaveLength(0);
   });
 });
+
+// 3H (FN-10): the flow-vs-stock/time invariant + delay time-constant units.
+describe('units — flow/stock/time invariant (3H)', () => {
+  function timedModel(flowUnits, { timeUnit = 'weeks', stockUnits = 'people', delayConstUnits = null, flowEquation = '10' } = {}) {
+    const constants = [{ id: 'c1', name: 'k', units: '', value: 10 }];
+    if (delayConstUnits !== null) constants.push({ id: 'c2', name: 'adjTime', units: delayConstUnits, value: 4 });
+    return {
+      stocks: [{ id: 's1', name: 'Population', units: stockUnits, initialEquation: '100', nonNegative: false }],
+      flows: [{ id: 'f1', name: 'births', units: flowUnits, equation: flowEquation, sourceStockId: null, destStockId: 's1', biflow: false }],
+      auxiliaries: [], constants, tableFunctions: [], causalLinks: [], goals: [],
+      experimentDefaults: { stopTime: 100, dt: 0.25, integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, timeUnit },
+    };
+  }
+
+  test('a flow in stock-units per time unit passes, synonyms included', () => {
+    expect(validateModel(timedModel('people/week')).warnings.filter(w => w.includes('per time unit'))).toHaveLength(0);
+    expect(validateModel(timedModel('Persons/Weeks')).warnings.filter(w => w.includes('per time unit'))).toHaveLength(0);
+  });
+
+  test('a flow in bare stock units (missing the /time) warns with the expected units named', () => {
+    const { warnings } = validateModel(timedModel('people'));
+    const w = warnings.find(x => x.includes("'births'") && x.includes('per time unit'));
+    expect(w).toBeTruthy();
+    expect(w).toContain('people·week^-1');
+  });
+
+  test('unitless time skips the check entirely', () => {
+    const { warnings } = validateModel(timedModel('people', { timeUnit: 'unitless' }));
+    expect(warnings.filter(w => w.includes('per time unit'))).toHaveLength(0);
+  });
+
+  test('blank flow or stock units skip the check (advisory only, never guess)', () => {
+    expect(validateModel(timedModel('')).warnings.filter(w => w.includes('per time unit'))).toHaveLength(0);
+    expect(validateModel(timedModel('people/week', { stockUnits: '' })).warnings.filter(w => w.includes('per time unit'))).toHaveLength(0);
+  });
+
+  test('a delay time constant not carrying the time unit warns; one carrying it does not', () => {
+    const bad = validateModel(timedModel('people/week', { delayConstUnits: 'people', flowEquation: 'SMOOTH(k, adjTime)' }));
+    expect(bad.warnings.some(w => w.includes("time constant 'adjTime'") && w.includes('week'))).toBe(true);
+    const good = validateModel(timedModel('people/week', { delayConstUnits: 'weeks', flowEquation: 'SMOOTH(k, adjTime)' }));
+    expect(good.warnings.some(w => w.includes("time constant 'adjTime'"))).toBe(false);
+  });
+});

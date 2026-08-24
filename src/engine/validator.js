@@ -4,7 +4,7 @@
 import { parseEquation, getReferencedVariables, getDelayTimeConstants } from './equations.js';
 import { initialEvaluableAuxNames } from './initialEvaluation.js';
 import { topologicalSort } from './integrator.js';
-import { parseUnitString, formatUnit, inferUnits } from './units.js';
+import { parseUnitString, formatUnit, inferUnits, unitsEqual, canonicalTimeSymbol, UNKNOWN } from './units.js';
 import { detectLoops } from './loops.js';
 import { labelFor } from '../shared/nodeLabels.js';
 import { isCalendarModeEnabled } from './calendarTime.js';
@@ -433,6 +433,62 @@ export function validateModel(modelJson) {
     for (const s of stocks) if (parsedStockInitials[s.id]) reportMismatches(parsedStockInitials[s.id], `${labelFor('stock')} '${s.name}'`);
     for (const f of flows) if (parsedFlows[f.id]) reportMismatches(parsedFlows[f.id], `${labelFor('flow')} '${f.name}'`);
     for (const a of auxiliaries) if (parsedAuxs[a.id]) reportMismatches(parsedAuxs[a.id], `${labelFor('auxiliary')} '${a.name}'`);
+
+    // 3H (FN-10): the single most valuable SD units invariant — each
+    // flow's units must equal its stock's units per model time unit
+    // (people stock + weeks time → flows in people/week). Only checked
+    // when the model has a real time unit and both sides parse; warnings
+    // only, like every other units check (ADR-005: advisory, never
+    // blocks). Synonyms/case are already canonicalised at parse time, so
+    // 'People/Weeks' vs 'people/week' can't false-positive.
+    const timeSym = canonicalTimeSymbol(experimentDefaults.timeUnit);
+    if (timeSym) {
+      const stockById = Object.fromEntries(stocks.map(s => [s.id, s]));
+      const perTime = { [timeSym]: -1 };
+      for (const f of flows) {
+        const flowU = unitScope[f.name];
+        if (flowU === UNKNOWN) continue;
+        for (const stockId of [f.sourceStockId, f.destStockId]) {
+          const s = stockId && stockById[stockId];
+          if (!s) continue;
+          const stockU = unitScope[s.name];
+          if (stockU === UNKNOWN) continue;
+          const expected = { ...stockU };
+          for (const [k, v] of Object.entries(perTime)) expected[k] = (expected[k] || 0) + v;
+          for (const k of Object.keys(expected)) if (expected[k] === 0) delete expected[k];
+          if (!unitsEqual(flowU, expected)) {
+            warnings.push(`${labelFor('flow')} '${f.name}' (${formatUnit(flowU)}): should be measured in its ${labelFor('stock').toLowerCase()}'s units per time unit — '${s.name}' (${formatUnit(stockU)}) per ${timeSym} → ${formatUnit(expected)}.`);
+            break; // one warning per flow, not one per attached stock
+          }
+        }
+      }
+
+      // 3H (FN-10): a delay/smoothing time constant carries the model's
+      // time unit. Narrow by design: only a plain variable reference as
+      // the 2nd argument, with known units, is checked — literals have no
+      // units and expressions are inferred elsewhere.
+      const delayFnNames = new Set(['DELAY1', 'DELAY3', 'SMOOTH', 'SMOOTH3', 'DELAY_FIXED', 'DELAY_N', 'SMOOTH_N']);
+      const timeUnitMap = { [timeSym]: 1 };
+      function checkDelayTimeUnits(ast, ownerLabel) {
+        if (!ast) return;
+        function walk(node) {
+          if (!node) return;
+          if (node.type === 'Call' && delayFnNames.has(node.name) && node.args[1]?.type === 'Var') {
+            const argU = unitScope[node.args[1].name];
+            if (argU !== UNKNOWN && argU !== undefined && !unitsEqual(argU, timeUnitMap)) {
+              warnings.push(`${ownerLabel}: ${node.name}'s time constant '${node.args[1].name}' (${formatUnit(argU)}) should carry the model's time unit (${timeSym}).`);
+            }
+          }
+          if (node.left) walk(node.left);
+          if (node.right) walk(node.right);
+          if (node.operand) walk(node.operand);
+          if (node.args) node.args.forEach(walk);
+        }
+        walk(ast);
+      }
+      for (const f of flows) if (parsedFlows[f.id]) checkDelayTimeUnits(parsedFlows[f.id], `${labelFor('flow')} '${f.name}'`);
+      for (const a of auxiliaries) if (parsedAuxs[a.id]) checkDelayTimeUnits(parsedAuxs[a.id], `${labelFor('auxiliary')} '${a.name}'`);
+    }
   }
 
   // ── W8: Unknown sub-model reference (cosmetic only — never blocks) ───────────

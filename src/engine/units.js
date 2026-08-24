@@ -13,6 +13,38 @@
 
 export const UNKNOWN = null;
 
+// ── 3H (FN-10): unit synonyms ────────────────────────────────────────────────
+// Applied at parse time (see parseUnitFactor), so every comparison
+// downstream — unitsEqual, inferUnits, the flow/stock/time check — sees one
+// canonical symbol per concept. Case is folded (People ≡ people), a curated
+// plural/singular table collapses the common time and quantity spellings,
+// and the dimensionless conventions (dmnl, dimensionless, fraction,
+// unitless, "1") all mean "no unit symbol at all". Deliberately a curated
+// table, not a naive trailing-s strip — 'gas' is not the plural of 'ga'.
+const UNIT_SYNONYMS = {
+  person: 'people', persons: 'people',
+  years: 'year', quarters: 'quarter', months: 'month', weeks: 'week',
+  days: 'day', hours: 'hour', minutes: 'minute', seconds: 'second',
+  items: 'item', units: 'unit', orders: 'order', widgets: 'widget',
+  dollars: 'dollar', usd: 'dollar', euros: 'euro', pounds: 'pound',
+  dmnl: '', dimensionless: '', fraction: '', unitless: '',
+};
+
+export function canonicalUnitSymbol(sym) {
+  const k = String(sym).toLowerCase();
+  return UNIT_SYNONYMS[k] !== undefined ? UNIT_SYNONYMS[k] : k;
+}
+
+// The model's time unit as a canonical unit symbol, or null when it has no
+// unit meaning ('unitless', blank, unknown). Used by the validator's
+// flow-vs-stock/time check (3H) — the single most valuable SD units
+// invariant: each flow's units must equal its stock's units per time unit.
+export function canonicalTimeSymbol(timeUnitStr) {
+  if (!timeUnitStr) return null;
+  const c = canonicalUnitSymbol(String(timeUnitStr).trim());
+  return c === '' ? null : c;
+}
+
 // ── Unit-string mini-grammar: IDENT (('*'|'/') IDENT ('^' NUMBER)?)* ────────
 function tokeniseUnit(src) {
   const tokens = [];
@@ -69,8 +101,10 @@ function parseUnitTokens(tokens) {
       if (peek().type !== ')') throw new Error("Expected ')' in units");
       next();
     } else if (peek().type === 'IDENT') {
-      const name = next().value;
-      base = { [name]: 1 };
+      // 3H: canonicalised — case-folded, synonym-collapsed; the
+      // dimensionless spellings (dmnl etc.) canonicalise to no symbol.
+      const name = canonicalUnitSymbol(next().value);
+      base = name === '' ? {} : { [name]: 1 };
     } else if (peek().type === 'NUM') {
       next(); // a bare number in unit position (typically "1") is dimensionless
       base = {};
