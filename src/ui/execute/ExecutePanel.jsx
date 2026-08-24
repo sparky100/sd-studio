@@ -4,6 +4,7 @@ import ResultsTable from './ResultsTable.jsx';
 import RunControls from './RunControls.jsx';
 import RunSettingsPanel from './RunSettingsPanel.jsx';
 import GoalsPanel, { evaluateGoals } from './GoalsPanel.jsx';
+import RealityChecksPanel from './RealityChecksPanel.jsx';
 import LiveParameterSliders from './LiveParameterSliders.jsx';
 import ResultsOverlayChart from './ResultsOverlayChart.jsx';
 import ResultsPerVariableGrid from './ResultsPerVariableGrid.jsx';
@@ -44,6 +45,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const [view, setView] = useState('Flow'); // 'Overlay' | 'Per variable' | 'Table' | 'Flow' -- Flow (the diagram) is the default landing view
   const [showSettings, setShowSettings] = useState(false);
   const [showGoals, setShowGoals] = useState(false);
+  const [showRealityChecks, setShowRealityChecks] = useState(false);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   // Matches ResultsFlowReplay.jsx's own breakpoint for switching from the
   // side-by-side canvas/chart layout to its stacked fallback -- the
@@ -343,6 +345,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           isMobile={isMobile}
           showSettings={showSettings} onToggleSettings={() => setShowSettings(s => !s)}
           showGoals={showGoals} onToggleGoals={() => setShowGoals(s => !s)}
+          showRealityChecks={showRealityChecks} onToggleRealityChecks={() => setShowRealityChecks(s => !s)}
           canSaveRun={isSliderRun.current && status === 'complete' && !!displayResult} onSaveRun={saveSliderRun}
           runSaved={runSaved}
           resolvedSeed={resolvedSeed}
@@ -379,6 +382,8 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
       {showSettings && <RunSettingsPanel model={model} isMobile={isMobile} onChange={onChange} />}
 
       {showGoals && <GoalsPanel model={model} onChange={onChange} goalsEval={goalsEval} />}
+
+      {showRealityChecks && <RealityChecksPanel model={model} />}
 
       {/* Live Parameter Sliders sit above the results they drive (dragging
           one triggers a debounced re-run whose output appears below) rather

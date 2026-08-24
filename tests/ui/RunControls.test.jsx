@@ -1,4 +1,4 @@
-import { describe, test, expect, afterEach } from 'vitest';
+import { describe, test, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import RunControls from '../../src/ui/execute/RunControls.jsx';
 
@@ -11,6 +11,7 @@ function renderControls(isMobile, overrides = {}) {
       isMobile={isMobile}
       showSettings={false} onToggleSettings={() => {}}
       showGoals={false} onToggleGoals={() => {}}
+      showRealityChecks={false} onToggleRealityChecks={() => {}}
       canSaveRun={false} onSaveRun={() => {}} runSaved={null}
       resolvedSeed={null}
       hasBaseline={false} showBaseline={false} onShowBaselineChange={() => {}}
@@ -38,6 +39,25 @@ describe('RunControls — Settings/Goals toggle layout', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
     expect(screen.getByRole('button', { name: /Settings/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Goals/ })).toBeTruthy();
+  });
+});
+
+// 4E (FN-15): Reality Checks toggle sits beside Goals, same show/hide rules.
+describe('RunControls — Reality Checks toggle (4E)', () => {
+  test('desktop: Reality Checks is directly visible and calls onToggleRealityChecks', () => {
+    const onToggle = vi.fn();
+    renderControls(false, { onToggleRealityChecks: onToggle });
+    const btn = screen.getByRole('button', { name: /Reality Checks/ });
+    expect(btn).toBeTruthy();
+    fireEvent.click(btn);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+  });
+
+  test('mobile: Reality Checks is buried in the ☰ menu until opened', () => {
+    renderControls(true);
+    expect(screen.queryByRole('button', { name: /Reality Checks/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+    expect(screen.getByRole('button', { name: /Reality Checks/ })).toBeTruthy();
   });
 });
 

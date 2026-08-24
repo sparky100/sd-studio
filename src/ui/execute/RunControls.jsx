@@ -5,6 +5,11 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { IconTarget, IconSave, IconMenu, IconGear, IconAlertTriangle, IconCheck } from '../shared/Icon.jsx';
 
+// 4E: Reality Checks reuses the alert-triangle glyph (no dedicated icon in
+// Icon.jsx) — fitting for "stress-test the model at its edges", and
+// distinguished from the validation-error use of the same glyph by label.
+const IconRealityChecks = IconAlertTriangle;
+
 // The top control row: run/cancel, validation summary, settings/goals
 // toggles (collapsed into a hamburger menu on mobile), the slider-run save
 // prompt, seed display, baseline overlay toggle, and — once a result exists —
@@ -21,6 +26,7 @@ export default function RunControls({
   isMobile,
   showSettings, onToggleSettings,
   showGoals, onToggleGoals,
+  showRealityChecks, onToggleRealityChecks,
   canSaveRun, onSaveRun, runSaved,
   resolvedSeed,
   hasBaseline, showBaseline, onShowBaselineChange,
@@ -70,6 +76,10 @@ export default function RunControls({
                   onClick={() => { onToggleGoals(); setShowMenu(false); }}
                   style={{ padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: showGoals ? d.accent + '18' : 'none', color: showGoals ? d.accent : d.text, cursor: 'pointer', fontSize: t.fontSize.xs, textAlign: 'left' }}
                 ><IconTarget size={12} style={{ marginRight: 4 }} />Goals</button>
+                <button
+                  onClick={() => { onToggleRealityChecks(); setShowMenu(false); }}
+                  style={{ padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: showRealityChecks ? d.accent + '18' : 'none', color: showRealityChecks ? d.accent : d.text, cursor: 'pointer', fontSize: t.fontSize.xs, textAlign: 'left' }}
+                ><IconRealityChecks size={12} style={{ marginRight: 4 }} />Reality Checks</button>
               </div>
             )}
           </div>
@@ -84,6 +94,10 @@ export default function RunControls({
             onClick={onToggleGoals}
             style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: showGoals ? d.accent : 'none', color: showGoals ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs }}
           ><IconTarget size={12} style={{ marginRight: 4 }} />Goals</button>
+          <button
+            onClick={onToggleRealityChecks}
+            style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: showRealityChecks ? d.accent : 'none', color: showRealityChecks ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs }}
+          ><IconRealityChecks size={12} style={{ marginRight: 4 }} />Reality Checks</button>
         </Fragment>
       )}
       {/* Save prompt for slider runs — distinct from "Run & Save" above:
