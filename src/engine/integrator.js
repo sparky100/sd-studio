@@ -371,6 +371,96 @@ export function runModel(model, config) {
     return value;
   }
 
+  // ── Uniflow clamp + conservation-safe nonNegative stocks (3C, ADR-032) ────
+  const uniflowWarnedIds = new Set();
+  function warnUniflowClamped(ref) {
+    if (uniflowWarnedIds.has(ref.id)) return;
+    uniflowWarnedIds.add(ref.id);
+    warnings.push(`Flow '${ref.name}' computed a negative rate and was clamped at zero — it is one-way (uniflow). Mark it two-way (biflow) if reverse flow is intended.`);
+  }
+
+  const conservationWarnedKeys = new Set();
+  // 3C (FN-05/D8): constrain a nonNegative stock's outflows BEFORE
+  // integration instead of zeroing the stock after it. The old post-hoc
+  // clamp (applyClamps below, kept as a float-dust backstop) violated
+  // conservation: the overdrawing outflow still delivered its full value
+  // downstream, creating material from nothing. Here, when a step's
+  // projected outflows would overdraw the stock, every POSITIVE outflow of
+  // that stock is scaled by one common factor so the stock lands at
+  // exactly 0 (Stella semantics) — and because the scaled flow value is
+  // what reaches computeNetRates for BOTH its stocks, the destination
+  // receives exactly what the source gave up. Single pass in declaration
+  // order: scaling stock A's outflow reduces stock B's inflow, which can
+  // (rarely) newly overdraw B within the same step — the applyClamps
+  // backstop still catches that residue rather than iterating to a
+  // fixpoint. Auxiliaries computed earlier in the same evaluation saw the
+  // unscaled flow value (they were already evaluated in topological
+  // order); the recorded time series sees the applied (scaled) value.
+  const anyNonNegativeStock = stocks.some(s => s.nonNegative);
+  function constrainOutflowsForNonNegative(stockVals, flowValues, effDt) {
+    if (!anyNonNegativeStock) return;
+    for (const s of stocks) {
+      if (!s.nonNegative) continue;
+      const sSubs = getSubscripts(s);
+      if (sSubs.length === 0) {
+        let posOut = 0, rest = 0;
+        for (const f of flows) {
+          const v = flowValues[f.id];
+          if (typeof v !== 'number') continue; // arrayed flow on a scalar stock — computeNetRates ignores it too
+          if (f.destStockId === s.id) rest += v;
+          if (f.sourceStockId === s.id) {
+            if (v > 0) posOut += v;
+            else rest += -v; // a negative biflow "outflow" is really an inflow
+          }
+        }
+        if (posOut <= 0) continue;
+        const projected = stockVals[s.id] + effDt * (rest - posOut);
+        if (projected >= 0) continue;
+        const allowedOut = rest + stockVals[s.id] / effDt;
+        const factor = Math.min(1, Math.max(0, allowedOut / posOut));
+        for (const f of flows) {
+          if (f.sourceStockId === s.id && typeof flowValues[f.id] === 'number' && flowValues[f.id] > 0) {
+            flowValues[f.id] *= factor;
+          }
+        }
+        if (!conservationWarnedKeys.has(s.id)) {
+          conservationWarnedKeys.add(s.id);
+          warnings.push(`Stock '${s.name}': outflows were limited to what the stock could supply (non-negative, conservation-safe).`);
+        }
+      } else {
+        for (const e of elementsOf(sSubs)) {
+          let posOut = 0, rest = 0;
+          for (const f of flows) {
+            const fv = flowValues[f.id];
+            if (typeof fv !== 'object' || fv === null) continue;
+            const v = fv[e] ?? 0;
+            if (f.destStockId === s.id) rest += v;
+            if (f.sourceStockId === s.id) {
+              if (v > 0) posOut += v;
+              else rest += -v;
+            }
+          }
+          if (posOut <= 0) continue;
+          const projected = stockVals[s.id][e] + effDt * (rest - posOut);
+          if (projected >= 0) continue;
+          const allowedOut = rest + stockVals[s.id][e] / effDt;
+          const factor = Math.min(1, Math.max(0, allowedOut / posOut));
+          for (const f of flows) {
+            const fv = flowValues[f.id];
+            if (f.sourceStockId === s.id && typeof fv === 'object' && fv !== null && (fv[e] ?? 0) > 0) {
+              fv[e] *= factor;
+            }
+          }
+          const key = `${s.id}|${e}`;
+          if (!conservationWarnedKeys.has(key)) {
+            conservationWarnedKeys.add(key);
+            warnings.push(`Stock '${s.name}[${e}]': outflows were limited to what the stock could supply (non-negative, conservation-safe).`);
+          }
+        }
+      }
+    }
+  }
+
   // ── Scope helpers ─────────────────────────────────────────────────────────────
   // Base scope: TIME, scalar constants, and bare bindings for non-subscripted
   // stocks only. Subscripted variables are never bound bare in the base scope —
@@ -535,9 +625,18 @@ export function runModel(model, config) {
           sampleDraw: (fnName, sArgs, callIndex) => getOrCreateDraw(`${kind}_${id}_${callIndex}`, fnName, sArgs),
         } : null;
         const result = evaluateEquation(ast.default, scope, rng, resolvers);
-        const value = typeof result === 'number' ? result : 0;
+        let value = typeof result === 'number' ? result : 0;
         if (!Number.isFinite(value)) {
           throw new Error(`Variable '${ref.name}' evaluated to ${value} at TIME=${t} — check for a DELAY/SMOOTH/INITIAL call nested inside a larger expression, a division that can hit zero, or a negative input to SQRT/LN.`);
+        }
+        // 3C (FN-04/D7): a unidirectional (non-biflow) flow clamps at zero
+        // — Stella semantics. The clamp applies to the flow's VALUE, not
+        // just its stock application, so downstream equations, the
+        // recorded time series, and scrub badges all see what actually
+        // flowed. Warned once per flow per run.
+        if (kind === 'flow' && !ref.biflow && value < 0) {
+          value = 0;
+          warnUniflowClamped(ref);
         }
         scope[ref.name] = value;
         if (kind === 'flow') flowValues[id] = value;
@@ -553,9 +652,14 @@ export function runModel(model, config) {
             sampleDraw: (fnName, sArgs, callIndex) => getOrCreateDraw(`${kind}_${id}_${element}_${callIndex}`, fnName, sArgs),
           } : null;
           const result = evaluateEquation(elementAst, elementScope, rng, resolvers);
-          const value = typeof result === 'number' ? result : 0;
+          let value = typeof result === 'number' ? result : 0;
           if (!Number.isFinite(value)) {
             throw new Error(`Variable '${ref.name}[${element}]' evaluated to ${value} at TIME=${t} — check for a DELAY/SMOOTH/INITIAL call nested inside a larger expression, a division that can hit zero, or a negative input to SQRT/LN.`);
+          }
+          // 3C (FN-04/D7): same uniflow clamp as the scalar branch, per element.
+          if (kind === 'flow' && !ref.biflow && value < 0) {
+            value = 0;
+            warnUniflowClamped(ref);
           }
           values[element] = value;
         }
@@ -663,6 +767,10 @@ export function runModel(model, config) {
       // step's draw cache and k2-k4 reuse it (see getOrCreateDraw).
       drawEpoch++;
       const { scope: sc, flowValues: fv, arraysSnapshot: as0 } = evaluateAuxsAndFlows(stockValues, t);
+      // 3C (D8): constrain BEFORE the snapshot so the recorded series
+      // shows the applied (scaled) rates, and before computeNetRates so
+      // both ends of a scaled flow see the same conserved value.
+      constrainOutflowsForNonNegative(stockValues, fv, dt);
       collectSnapshot(stockValues, fv, sc, as0, t);
 
       if (step === nSteps) break;
@@ -687,18 +795,21 @@ export function runModel(model, config) {
       const sv2 = {};
       for (const s of stocks) sv2[s.id] = advance(stockValues[s.id], r1[s.id], dt / 2, hasSubscripts(s));
       const { flowValues: fv2 } = evaluateAuxsAndFlows(sv2, t + dt / 2);
+      constrainOutflowsForNonNegative(sv2, fv2, dt); // 3C (D8): same constraint per sub-stage, against that sub-stage's own stock values
       const r2 = computeNetRates(fv2);
 
       // k3
       const sv3 = {};
       for (const s of stocks) sv3[s.id] = advance(stockValues[s.id], r2[s.id], dt / 2, hasSubscripts(s));
       const { flowValues: fv3 } = evaluateAuxsAndFlows(sv3, t + dt / 2);
+      constrainOutflowsForNonNegative(sv3, fv3, dt); // 3C (D8): same constraint per sub-stage, against that sub-stage's own stock values
       const r3 = computeNetRates(fv3);
 
       // k4
       const sv4 = {};
       for (const s of stocks) sv4[s.id] = advance(stockValues[s.id], r3[s.id], dt, hasSubscripts(s));
       const { flowValues: fv4 } = evaluateAuxsAndFlows(sv4, t + dt);
+      constrainOutflowsForNonNegative(sv4, fv4, dt); // 3C (D8): same constraint per sub-stage, against that sub-stage's own stock values
       const r4 = computeNetRates(fv4);
 
       // Update stocks
@@ -717,6 +828,9 @@ export function runModel(model, config) {
     for (let step = 0; step <= nSteps; step++) {
       drawEpoch++; // 3A (CR-10): one evaluation per step under Euler, but the epoch keeps draw semantics uniform across methods
       const { scope: sc, flowValues: fv, arraysSnapshot: as0 } = evaluateAuxsAndFlows(stockValues, t);
+      // 3C (D8): under Euler this constraint is exact — the stock lands at
+      // exactly 0 instead of overshooting and being clamped after the fact.
+      constrainOutflowsForNonNegative(stockValues, fv, dt);
       collectSnapshot(stockValues, fv, sc, as0, t);
 
       if (step === nSteps) break;
