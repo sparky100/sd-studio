@@ -107,6 +107,8 @@ Prerequisite for verifying everything else.
 
 ### Phase 3 — Engine parity with professional tools (2–3 sprints)
 
+> Execution-level detail — PR breakdown (3A–3J), which folds in the still-open Phase 1 remainder (CR-05/06/07/08/10, FN-03's variable-delay-time third, FN-04/D7, FN-05/D8, FN-06's second half, plus CR-13/17/18/19 and UX-18) ahead of the parity rows below — lives in **[phase-3-plan.md](phase-3-plan.md)**.
+
 | Action | Findings | Effort |
 |---|---|---|
 | SAVEPER / output save interval | FN-01 | S |
