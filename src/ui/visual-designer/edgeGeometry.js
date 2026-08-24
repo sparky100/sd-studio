@@ -115,8 +115,26 @@ export function getCircleBorderPoint(ellipse, target) {
   return { x: ellipse.cx + dx * scale, y: ellipse.cy + dy * scale };
 }
 
-// node: { cx, cy, width, height, shape: 'rect'|'circle' }, target: { x, y }
+// node: { cx, cy, width, height, shape: 'rect'|'circle', attachAxis? },
+// target: { x, y }
+//
+// attachAxis: 'horizontal' (2G3, PipeFlowEdge.jsx only — a flow node's
+// pipe ends) skips the ordinary "toward target" clip entirely and always
+// attaches on the node's own horizontal center line, choosing only which
+// SIDE (left/right) faces the target. This is what makes stock->valve->
+// stock read as one continuous straight pipe through the valve glyph's
+// own fixed bow-tie axis (FlowNode.jsx) regardless of the connected
+// stock's exact vertical offset — without it, a stock sitting even a few
+// px off the flow's own center would clip the pipe to a slightly-off-axis
+// point on the rect's border, visibly breaking the valve-on-a-straight-
+// pipe illusion 2G1's near-zero bow was built to support. Causal links
+// never set this (CausalLinkEdge.jsx has its own, separate node-shape
+// resolution) — they still attach to the ordinary box border.
 export function getNodeBorderPoint(node, target) {
+  if (node.attachAxis === 'horizontal') {
+    const x = target.x >= node.cx ? node.cx + node.width / 2 : node.cx - node.width / 2;
+    return { x, y: node.cy };
+  }
   if (node.shape === 'circle') {
     return getCircleBorderPoint({ cx: node.cx, cy: node.cy, radiusX: node.width / 2, radiusY: node.height / 2 }, target);
   }

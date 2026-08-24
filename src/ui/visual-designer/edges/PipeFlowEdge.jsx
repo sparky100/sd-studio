@@ -29,6 +29,12 @@ function toNode(internalNode) {
     cx: internalNode.internals.positionAbsolute.x + width / 2,
     cy: internalNode.internals.positionAbsolute.y + height / 2,
     width, height, shape: def.shape,
+    // 2G3: only a flow END of a pipe attaches to the valve's fixed
+    // horizontal axis (edgeGeometry.js's getNodeBorderPoint) — a
+    // cloud<->flow pipe (2G2) goes through this SAME component, but its
+    // cloud end must keep ordinary floating attachment on its own small
+    // circle, not this hint.
+    attachAxis: internalNode.type === 'flow' ? 'horizontal' : undefined,
   };
 }
 

@@ -23,10 +23,10 @@ whichever links a fixture's author happened to hand-record.
 
 | Fixture | Nodes | Edges | Edge crossings | Total edge length (px) | Cross-subModel edges | Node overlaps | Min clearance (px) | Tight pairs (<24px) |
 |---|---|---|---|---|---|---|---|---|
-| mid-saas-support | 27 | 34 | 8 | 12260 | 4 | 0 | 60 | 0 |
-| small-predator-prey | 10 | 14 | 0 | 3974 | 0 | 0 | 60 | 0 |
-| table-fn-clinic | 14 | 18 | 4 | 5729 | 2 | 0 | 60 | 0 |
-| uk-power | 77 | 106 | 128 | 57076 | 18 | 0 | 60 | 0 |
+| mid-saas-support | 27 | 34 | 8 | 12348 | 4 | 0 | 60 | 0 |
+| small-predator-prey | 10 | 14 | 0 | 4009 | 0 | 0 | 60 | 0 |
+| table-fn-clinic | 14 | 18 | 4 | 5762 | 2 | 0 | 60 | 0 |
+| uk-power | 77 | 106 | 126 | 56897 | 18 | 0 | 60 | 0 |
 
 **How to read these columns** (see `src/ui/visual-designer/layoutMetrics.js`
 for the exact definitions):
@@ -73,10 +73,10 @@ leaves alone, which isn't something a one-shot baseline capture exercises.
 
 | Fixture | Nodes | Edges | Edge crossings | Total edge length (px) | Cross-subModel edges | Node overlaps | Min clearance (px) | Tight pairs (<24px) |
 |---|---|---|---|---|---|---|---|---|
-| mid-saas-support | 16 | 23 | 6 | 8535 | 4 | 0 | 60 | 0 |
-| small-predator-prey | 6 | 10 | 0 | 3013 | 0 | 0 | 60 | 0 |
-| table-fn-clinic | 10 | 14 | 0 | 4587 | 2 | 0 | 60 | 0 |
-| uk-power | 44 | 73 | 58 | 34667 | 18 | 0 | 60 | 0 |
+| mid-saas-support | 16 | 23 | 6 | 8618 | 4 | 0 | 60 | 0 |
+| small-predator-prey | 6 | 10 | 0 | 3029 | 0 | 0 | 60 | 0 |
+| table-fn-clinic | 10 | 14 | 0 | 4609 | 2 | 0 | 60 | 0 |
+| uk-power | 44 | 73 | 58 | 34377 | 18 | 0 | 60 | 0 |
 
 **How to read these columns** (see `src/ui/visual-designer/layoutMetrics.js`
 for the exact definitions):
@@ -123,10 +123,10 @@ place them adjacent).
 
 | Fixture | Nodes | Edges | Edge crossings | Total edge length (px) | Cross-subModel edges | Node overlaps | Min clearance (px) | Tight pairs (<24px) |
 |---|---|---|---|---|---|---|---|---|
-| mid-saas-support | 16 | 23 | 8 | 8659 | 4 | 0 | 60 | 0 |
-| small-predator-prey | 6 | 10 | 0 | 2242 | 0 | 0 | 88 | 0 |
-| table-fn-clinic | 10 | 14 | 12 | 5275 | 2 | 0 | 60 | 0 |
-| uk-power | 44 | 73 | 149 | 40927 | 18 | 0 | 60 | 0 |
+| mid-saas-support | 16 | 23 | 8 | 8565 | 4 | 0 | 60 | 0 |
+| small-predator-prey | 6 | 10 | 0 | 2237 | 0 | 0 | 88 | 0 |
+| table-fn-clinic | 10 | 14 | 12 | 5114 | 2 | 0 | 60 | 0 |
+| uk-power | 44 | 73 | 149 | 39433 | 18 | 0 | 60 | 0 |
 
 **How to read these columns** (see `src/ui/visual-designer/layoutMetrics.js`
 for the exact definitions):
@@ -194,10 +194,10 @@ raw dependency graph Phase 0-2 measured.
 
 | Fixture | Nodes | Edges | Edge crossings | Total edge length (px) | Cross-subModel edges | Node overlaps | Min clearance (px) | Tight pairs (<24px) |
 |---|---|---|---|---|---|---|---|---|
-| mid-saas-support | 18 | 23 | 7 | 7553 | 4 | 0 | 46 | 0 |
-| small-predator-prey | 6 | 10 | 0 | 2242 | 0 | 0 | 88 | 0 |
-| table-fn-clinic | 16 | 14 | 0 | 2657 | 2 | 0 | 24 | 0 |
-| uk-power | 54 | 73 | 71 | 27395 | 18 | 0 | 30 | 0 |
+| mid-saas-support | 18 | 23 | 7 | 7488 | 4 | 0 | 42 | 0 |
+| small-predator-prey | 6 | 10 | 0 | 2237 | 0 | 0 | 88 | 0 |
+| table-fn-clinic | 16 | 14 | 0 | 2630 | 2 | 0 | 24 | 0 |
+| uk-power | 54 | 73 | 74 | 26788 | 18 | 0 | 30 | 0 |
 
 New ghosts placed per fixture: mid-saas-support (2), small-predator-prey (0), table-fn-clinic (6), uk-power (10).
 
@@ -225,7 +225,7 @@ for the exact definitions):
   comparison points; Phase 4 on additionally passes chip-row/measured-size
   awareness (see that phase's own section).
 - **UK Power now meets the ticket pack's own 50%-crossing-reduction bar**:
-  71 crossings (−52.3% vs Phase 2's 149),
+  74 crossings (−50.3% vs Phase 2's 149),
   with 0 node overlaps — the first pass at ghost placement (anchor +
   fixed offset, no collision handling) actually regressed overlaps to 20;
   switching to the spiral search documented in `autoGhosting.js`'s own
@@ -280,10 +280,10 @@ comment).
 
 | Fixture | Nodes | Edges | Edge crossings | Total edge length (px) | Cross-subModel edges | Node overlaps | Min clearance (px) | Tight pairs (<24px) |
 |---|---|---|---|---|---|---|---|---|
-| mid-saas-support | 18 | 23 | 6 | 7598 | 4 | 0 | 36 | 0 |
-| small-predator-prey | 6 | 10 | 0 | 2246 | 0 | 0 | 60 | 0 |
-| table-fn-clinic | 16 | 14 | 0 | 2604 | 2 | 0 | 24 | 0 |
-| uk-power | 54 | 73 | 69 | 27510 | 18 | 0 | 30 | 0 |
+| mid-saas-support | 18 | 23 | 6 | 7524 | 4 | 0 | 38 | 0 |
+| small-predator-prey | 6 | 10 | 0 | 2241 | 0 | 0 | 60 | 0 |
+| table-fn-clinic | 16 | 14 | 0 | 2591 | 2 | 0 | 24 | 0 |
+| uk-power | 54 | 73 | 72 | 26922 | 18 | 0 | 24 | 0 |
 
 New ghosts placed per fixture: mid-saas-support (2), small-predator-prey (0), table-fn-clinic (6), uk-power (10).
 
@@ -315,7 +315,7 @@ for the exact definitions):
   above it all happen to contain zero table functions, so none of them
   could exercise `laneLayout.js`'s prior table-function placement
   omission, a genuine regression this phase also fixes). UK Power:
-  0 overlaps, 30px minimum
+  0 overlaps, 24px minimum
   clearance, 0 tight pairs — Phase 2/3 both already
   read 0 overlaps on this same fixture using the OLD chip/table-function-
   blind sizing, which is precisely the "0 while the canvas doesn't" gap
@@ -333,7 +333,7 @@ for the exact definitions):
   divergence-between-assumed-and-rendered-size bug this whole metrics
   module exists to catch, caught by it.
 - Edge crossings/total edge length shift somewhat from Phase 3 on most
-  fixtures (UK Power: 71→69 crossings)
+  fixtures (UK Power: 74→72 crossings)
   — NOT a layout-algorithm change (still the same `computeSDAwareLayout`
   call, same topology): the spacing constants themselves changed
   (`AUX_MIN_GAP`/`AUX_VERTICAL_GAP`/lane stacking, above), which moves

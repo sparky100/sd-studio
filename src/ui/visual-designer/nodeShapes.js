@@ -8,7 +8,15 @@
 // renders 84x84, not the old 64x64).
 export const NODE_SHAPES = {
   stock:         { shape: 'rect',   width: 140, height: 60 },
-  flow:          { shape: 'circle', diameter: 84 },
+  // 2G3 (ADR-031/UX-01): valve-on-pipe rendering, was { shape: 'circle',
+  // diameter: 84 } -- a flow used to be visually almost identical to an
+  // auxiliary (also an 84px circle), differing only by border color.
+  // shape stays 'rect' (not a new shape kind) so edge attachment targets
+  // the box's edges -- pipes attach to its left/right per
+  // PipeFlowEdge.jsx's attachAxis: 'horizontal' hint (edgeGeometry.js),
+  // causal links to the ordinary box border, same as every other rect
+  // node.
+  flow:          { shape: 'rect', width: 88, height: 64 },
   auxiliary:     { shape: 'circle', diameter: 84 },
   constant:      { shape: 'circle', diameter: 76 },
   tableFunction: { shape: 'circle', diameter: 76 },

@@ -321,7 +321,7 @@ describe('spacing amendments (ADR-030)', () => {
     const without = computeSDAwareLayout(twoLaneModel(false));
     const withChip = computeSDAwareLayout(twoLaneModel(true), { satelliteByConstantId: new Map([['c1', 'f1']]) });
     const dy = withChip.s2.y - without.s2.y;
-    // f1 (an 84px flow) is 'top' lane's bottom-bound-determining spine
+    // f1 (an 88x64 flow, 2G3 -- was an 84px circle) is 'top' lane's bottom-bound-determining spine
     // member; docking one chip under it grows the lane's bounds by exactly
     // chipRowExtent(1).height, which is passed straight through to how far
     // 'bottom' is pushed down (its own internal layout is unaffected).
@@ -339,7 +339,7 @@ describe('spacing amendments (ADR-030)', () => {
       subModels: [{ id: 'top', name: 'Top' }, { id: 'bottom', name: 'Bottom' }],
     };
     const positions = computeSDAwareLayout(model);
-    const topBottom = Math.max(positions.s1.y + 60, positions.f1.y + 84); // stock 60, flow 84
+    const topBottom = Math.max(positions.s1.y + 60, positions.f1.y + 64); // stock 60, flow 64 (2G3 -- was 84)
     const bottomTop = Math.min(positions.s2.y, positions.f2.y);
     const memberGap = bottomTop - topBottom;
     // A container's own border sits SUBMODEL_PADDING outside its members'

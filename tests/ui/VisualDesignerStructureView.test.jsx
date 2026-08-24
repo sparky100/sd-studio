@@ -84,7 +84,10 @@ describe('Design canvas Amounts + Flows view switcher', () => {
 
     fireEvent.click(getByTitle(/Stocks & Flows view/i));
     expect(container.textContent).toMatch(/STOCK/);
-    expect(container.textContent).toMatch(/FLOW/);
+    // 2G3: the valve-on-pipe redesign dropped FlowNode's "FLOW" text badge
+    // (the bow-tie glyph itself now carries that meaning, matching classic
+    // SD notation) -- assert the flow node is on canvas via its id instead.
+    expect(container.querySelector('.react-flow__node[data-id="f1"]')).toBeTruthy();
     expect(container.textContent).not.toMatch(/AUX/); // forced back down to Amounts+Flows
 
     fireEvent.click(getByTitle(/Design view/i)); // switch back
@@ -107,7 +110,9 @@ describe('Design canvas Amounts + Flows view switcher', () => {
     const { container, getByTitle } = render(<VisualDesigner model={scatteredModel} onChange={onChange} />);
     fireEvent.click(getByTitle(/Stocks & Flows view/i));
     expect(container.textContent).toMatch(/STOCK/);
-    expect(container.textContent).toMatch(/FLOW/);
+    // 2G3: see the identical comment above -- FlowNode no longer has a
+    // "FLOW" text badge, so assert its presence via node id instead.
+    expect(container.querySelector('.react-flow__node[data-id="f1"]')).toBeTruthy();
     expect(onChange).toHaveBeenCalledTimes(1);
     const patched = onChange.mock.calls[0][0];
     expect(Object.keys(patched.graph.structureNodes).sort()).toEqual(['f1', 's1']);
