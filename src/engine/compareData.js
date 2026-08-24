@@ -37,7 +37,12 @@ function computeMetrics(observed, simulated) {
   return { rmse, mae, mape, r2, count: n };
 }
 
-function gatherTargets(model) {
+// Exported for calibrate.js (4D): it needs the target LIST — which
+// variables have empirical backing at all — independent of any particular
+// run's results, to detect subscripted targets before spending an
+// evaluation budget on them (compareEmpiricalData itself only ever
+// answers "how well did THIS result fit", which needs a real result).
+export function gatherTargets(model) {
   const targets = new Map(); // variableId -> { name, kind, points, source }
   const evidenceById = Object.fromEntries((model.evidence || []).map(e => [e.id, e]));
 
