@@ -37,7 +37,7 @@ function SubTab({ label, active, onClick, d }) {
 // (scrubbing, sparklines) now renders directly on the Draw canvas instead of
 // a separate tab, so the result needs to be visible there too, not just in
 // this shell. See docs/decisions/ADR-010-canvas-replay.md.
-export default function ExecuteShell({ model, modelId, validationErrors, userId, onChange, simulationResult, onResult, onFocusVariable, zenMode, onZenModeChange }) {
+export default function ExecuteShell({ model, modelId, validationErrors, userId, onChange, simulationResult, onResult, onFocusVariable, zenMode, onZenModeChange, onBeforeRun }) {
   const { C: d } = useTheme();
   const [tab, setTab] = useState('run');
   const [sensitivityResults, setSensitivityResults] = useState(null);
@@ -60,7 +60,7 @@ export default function ExecuteShell({ model, modelId, validationErrors, userId,
           sub-tabs are untouched -- they still rely on this wrapper for
           their own scrolling, exactly as before. */}
       <div style={{ flex: 1, overflowY: tab === 'run' ? 'hidden' : 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', minHeight: 0, background: d.bg }}>
-        {tab === 'run' && <ExecutePanel model={model} validationErrors={validationErrors} userId={userId} onResult={onResult} simulationResult={simulationResult} onChange={onChange} onFocusVariable={onFocusVariable} zenMode={zenMode} onZenModeChange={onZenModeChange} />}
+        {tab === 'run' && <ExecutePanel model={model} validationErrors={validationErrors} userId={userId} onResult={onResult} simulationResult={simulationResult} onChange={onChange} onFocusVariable={onFocusVariable} zenMode={zenMode} onZenModeChange={onZenModeChange} onBeforeRun={onBeforeRun} />}
         {tab === 'sensitivity' && <SensitivityPanel model={model} onResults={setSensitivityResults} />}
         {tab === 'scenarios' && <ScenarioPanel model={model} modelId={modelId} userId={userId} onResults={setAllRunResults} />}
         {tab === 'fit' && <ModelFitPanel model={model} result={simulationResult} />}

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useMediaQuery } from './shared/useMediaQuery.js';
 import { getModel, updateModel, updateModelField, createModelVersion } from '../db/models.js';
 import { validateModel } from '../engine/validator.js';
@@ -116,6 +116,19 @@ export function matchUndoRedoShortcut(e) {
   return (key === 'y' || e.shiftKey) ? 'redo' : 'undo';
 }
 
+// PR 2E2 (D4): autosave debounce/backoff timing.
+const AUTOSAVE_DEBOUNCE_MS = 2500;
+const AUTOSAVE_RETRY_DELAYS_MS = [5000, 15000, 60000]; // 5s / 15s / 60s, capped
+
+// "Saved" -> "Saved · 2m ago", lazily -- exported for unit testing.
+export function formatSavedAgo(savedAtMs, nowMs) {
+  if (!savedAtMs) return 'Saved';
+  const mins = Math.floor((nowMs - savedAtMs) / 60000);
+  if (mins < 1) return 'Saved';
+  if (mins < 60) return `Saved · ${mins}m ago`;
+  return `Saved · ${Math.floor(mins / 60)}h ago`;
+}
+
 export default function ModelDetail({ modelId, userId, userEmail, userName, isAdmin, initialAuthoringMode, initialModelView, onSignOut, onBackToLibrary }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -172,6 +185,28 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
   const [saveError, setSaveError]         = useState('');
   const [exportBadPaths, setExportBadPaths] = useState(null);
   const [nameSaveError, setNameSaveError] = useState('');
+
+  // PR 2E2 (D4): autosave. 'idle' | 'saving' | 'saved' | 'retrying' — drives
+  // the header status chip (see its render site below), which replaces the
+  // old plain "unsaved changes" dot. lastSavedAt is updated by ANY
+  // successful save (auto or manual) so the chip never lies about freshness
+  // just because the two paths differ. autoSaveRetryCount both drives the
+  // 5s/15s/60s backoff schedule (see the retry effect below) and, via its
+  // presence in that effect's deps, re-arms the timer on every consecutive
+  // failure (a plain 'retrying'->'retrying' transition wouldn't re-fire a
+  // dependency-array effect on its own).
+  const [autoSaveState, setAutoSaveState] = useState('idle');
+  const [autoSaveRetryCount, setAutoSaveRetryCount] = useState(0);
+  const [lastSavedAt, setLastSavedAt] = useState(null);
+  // Bumped every 30s while autoSaveState is 'saved', purely to force
+  // formatSavedAgo's re-render as the "Xm ago" text goes stale — the value
+  // itself is never read.
+  const [, forceSavedAgoTick] = useState(0);
+  // Prevents two overlapping persistModel calls (e.g. the debounce timer
+  // and a flush-on-Run landing within the same tick of each other) from
+  // both hitting the network — whichever starts first wins, the other is a
+  // no-op that the next debounce cycle will retry if still needed.
+  const saveInFlightRef = useRef(false);
 
   // Simulation result — produced by Run/Sensitivity/Scenarios sub-tabs.
   // Consumed by Draw (for editor reference) and Run's Diagram view.
@@ -237,12 +272,20 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
   // Browsers ignore any custom message text here for security reasons and
   // just show their own generic "leave site?" prompt — the preventDefault +
   // returnValue combo is what actually triggers it, not the string itself.
+  //
+  // PR 2E2 (D4): now that autosave exists, most edits are persisted within
+  // AUTOSAVE_DEBOUNCE_MS on their own — warning on every `isDirty` tick
+  // (as before) would nag on the routine, harmless case of "closed the tab
+  // a second after typing," which autosave already covers. Only warn when
+  // a save is actually in flight or has failed and is awaiting retry —
+  // exactly the two states where closing right now could genuinely lose
+  // something.
   useEffect(() => {
-    if (!isDirty) return;
+    if (autoSaveState !== 'saving' && autoSaveState !== 'retrying') return;
     function onBeforeUnload(e) { e.preventDefault(); e.returnValue = ''; }
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [isDirty]);
+  }, [autoSaveState]);
 
   function handleBackToLibrary() {
     if (isDirty) { setConfirmingLeave(true); return; }
@@ -263,6 +306,16 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
     setActiveView('model');
   }
 
+  // Switches the top-level tab. Only wraps setActiveView (rather than
+  // calling it directly everywhere) so leaving Design can flush a pending
+  // autosave immediately (UX/D4: "immediate flush on tab switch away from
+  // Design") — arriving AT Design (handleFocusVariable, below) doesn't need
+  // this, there's nothing stale to flush on the way in.
+  function changeActiveView(next) {
+    if (activeView === 'model' && next !== 'model') handleSaveRef.current?.('auto');
+    setActiveView(next);
+  }
+
   // Shared by handleSave and handleConflictKeepMine — both ultimately write
   // the same shape, just with a different expected row_version.
   async function persistModel(m, expectedVersion) {
@@ -270,22 +323,121 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
     return updateModel(modelId, { model_json, name, description, is_public }, expectedVersion);
   }
 
-  async function handleSave() {
+  // PR 2E2 (D4): the one save path, used by both the manual "Save now"
+  // button (source: 'manual', the default) and every autosave trigger
+  // (source: 'auto' — the debounce timer, the retry backoff, and the
+  // flush points on tab-switch/visibilitychange/Run, all via
+  // handleSaveRef so they never close over a stale model/rowVersion). Only
+  // the failure-handling and in-flight bookkeeping differ by source — a
+  // manual failure surfaces the existing alert-style ConfirmDialog, since
+  // the user is right there watching; an auto failure never alert-spams,
+  // it just flips the header chip to "Not saved — retrying" and schedules
+  // a backoff retry. Success is handled identically either way, so the
+  // chip always reflects reality regardless of which path last saved.
+  async function handleSave(source = 'manual') {
     if (!isDirty || !model || model.is_locked) return;
-    setSaving(true);
+    // Autosave defers to the conflict dialog once it's open — repeatedly
+    // retrying underneath it would just race whatever the user is about to
+    // choose there. A manual Save can't reach this branch: the Save button
+    // is only rendered/enabled outside of that flow to begin with.
+    if (source === 'auto' && conflict) return;
+    // Guards against two overlapping attempts (e.g. the debounce timer and
+    // a flush-on-Run landing close together) both hitting the network —
+    // whichever got here first wins; if the other one still has something
+    // to save once this settles, the next debounce cycle picks it up.
+    if (saveInFlightRef.current) return;
+    saveInFlightRef.current = true;
+    if (source === 'auto') setAutoSaveState('saving'); else setSaving(true);
     const { data, error } = await persistModel(model, rowVersion);
-    setSaving(false);
+    saveInFlightRef.current = false;
+    if (source !== 'auto') setSaving(false);
     if (error?.code === 'SD_VERSION_CONFLICT') {
       setConflict({ mine: model, latest: error.latest });
+      if (source === 'auto') setAutoSaveState('idle');
       return;
     }
     if (error) {
-      setSaveError(error.message || 'unknown error');
+      if (source === 'auto') {
+        setAutoSaveState('retrying');
+        setAutoSaveRetryCount(c => c + 1);
+      } else {
+        setSaveError(error.message || 'unknown error');
+      }
       return;
     }
     setSavedModel(model);
     setRowVersion(data.row_version);
+    setAutoSaveState('saved');
+    setAutoSaveRetryCount(0);
+    setLastSavedAt(Date.now());
   }
+
+  // Timers (debounce, backoff retry) live across renders and must never
+  // call a stale closure of handleSave — this ref is repointed to the
+  // freshest one after every render (see the plain useEffect below with no
+  // dependency array) so a timer firing several renders after it was
+  // scheduled still saves the CURRENT model/rowVersion, not the ones that
+  // existed when the timer was armed.
+  const handleSaveRef = useRef(handleSave);
+  useEffect(() => { handleSaveRef.current = handleSave; });
+
+  // Debounced autosave trigger: (re)armed on every model change, cancelled
+  // and restarted by the effect cleanup if another edit lands before it
+  // fires — this is what collapses N rapid edits into a single save. Also
+  // re-evaluates whenever the guard conditions themselves change (locked,
+  // conflict dialog open/closed) so e.g. a conflict opening mid-countdown
+  // cancels the pending timer outright rather than letting it fire into a
+  // guard that will just reject it.
+  useEffect(() => {
+    if (!model || model.is_locked || conflict) return;
+    if (!isDirty) return;
+    // A fresh edit landing while the chip still reads "Saved · Xm ago"
+    // would keep showing that stale, now-inaccurate label for up to
+    // AUTOSAVE_DEBOUNCE_MS — clear it the moment we know there's something
+    // new to save, rather than waiting for the save itself to flip it.
+    if (autoSaveState === 'saved') setAutoSaveState('idle');
+    const timer = setTimeout(() => { handleSaveRef.current('auto'); }, AUTOSAVE_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- isDirty is
+    // derived from model+savedModel, both already deps; autoSaveState is
+    // read but deliberately excluded, or the setAutoSaveState('idle')
+    // above would re-trigger this same effect.
+  }, [model, savedModel, conflict]);
+
+  // Backoff retry: only armed while a prior autosave attempt just failed.
+  // Depends on autoSaveRetryCount (not just autoSaveState) because two
+  // consecutive failures both land on autoSaveState === 'retrying' — a
+  // dependency array only re-fires on a value that actually CHANGES, so
+  // without the counter a second failure wouldn't re-arm this effect at
+  // all.
+  useEffect(() => {
+    if (autoSaveState !== 'retrying') return;
+    const delayMs = AUTOSAVE_RETRY_DELAYS_MS[Math.min(autoSaveRetryCount - 1, AUTOSAVE_RETRY_DELAYS_MS.length - 1)];
+    const timer = setTimeout(() => { handleSaveRef.current('auto'); }, delayMs);
+    return () => clearTimeout(timer);
+  }, [autoSaveState, autoSaveRetryCount]);
+
+  // Flush on visibilitychange (best-effort stand-in for beforeunload, per
+  // the spec — an async fetch kicked off inside an actual `beforeunload`
+  // handler is not reliably given time to complete by the browser, while a
+  // tab being backgrounded/hidden is the same real-world moment with none
+  // of that risk).
+  useEffect(() => {
+    function onVisibilityChange() {
+      if (document.visibilityState === 'hidden') handleSaveRef.current('auto');
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, []);
+
+  // Keeps the "Saved · Xm ago" chip from going stale mid-session — the tick
+  // value itself is unused, this just forces a re-render every 30s while
+  // there's a relative timestamp on screen to update.
+  useEffect(() => {
+    if (autoSaveState !== 'saved') return;
+    const interval = setInterval(() => forceSavedAgoTick(x => x + 1), 30000);
+    return () => clearInterval(interval);
+  }, [autoSaveState]);
 
   // Checkpoints the model_json shape VersionHistoryPanel.jsx's own "Save
   // version" already uses (see its handleSave) so a restore from either path
@@ -330,6 +482,13 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
     }
     setSavedModel(mine);
     setRowVersion(data.row_version);
+    // The conflict path is its own persistModel call, outside handleSave —
+    // mirror its post-success chip bookkeeping so "Saved · Xm ago" reflects
+    // this save too, and any stale "retrying" state from before the
+    // conflict opened doesn't linger.
+    setAutoSaveState('saved');
+    setAutoSaveRetryCount(0);
+    setLastSavedAt(Date.now());
     setConflict(null);
   }
 
@@ -361,6 +520,12 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
     historyHook.pushChange(theirs);
     setSavedModel(theirs);
     setRowVersion(latest.row_version);
+    // No persistModel call on this branch (the server copy is already
+    // saved as-is) — but the local model now exactly matches it, so the
+    // chip should say so, same reasoning as handleConflictKeepMine above.
+    setAutoSaveState('saved');
+    setAutoSaveRetryCount(0);
+    setLastSavedAt(Date.now());
     setConflictBusy(false);
     setConflict(null);
   }
@@ -542,7 +707,18 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
         },
       }, React.createElement(IconLock, { size: 11 }), 'Locked'),
 
-      isDirty && React.createElement('span', { title: 'Unsaved changes', style: { width: '7px', height: '7px', borderRadius: '50%', background: d.warning, flexShrink: 0 } }),
+      // PR 2E2 (D4): replaces the old plain "unsaved changes" dot with a
+      // text status chip that actually says what's happening — the dot
+      // alone couldn't distinguish "about to autosave" from "autosave is
+      // failing," which matters a lot more once autosave means most users
+      // rarely touch the Save button at all.
+      autoSaveState !== 'idle' && React.createElement('span', {
+        title: autoSaveState === 'retrying' ? 'Autosave is failing and retrying — your changes are safe locally; use Save now to retry immediately.' : undefined,
+        style: {
+          fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium, whiteSpace: 'nowrap', flexShrink: 0,
+          color: autoSaveState === 'retrying' ? d.warning : d.textMuted,
+        },
+      }, autoSaveState === 'saving' ? 'Saving…' : autoSaveState === 'retrying' ? 'Not saved — retrying' : formatSavedAgo(lastSavedAt, Date.now())),
 
       // Mobile: Save is the one action people reach for constantly (every
       // edit dirties the model) and used to be buried a tap deep inside the
@@ -565,9 +741,9 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
               }, React.createElement(IconRedo, { size: 15 })),
             ),
             React.createElement('button', {
-              onClick: handleSave, disabled: !isDirty || saving,
+              onClick: () => handleSave(), disabled: !isDirty || saving,
               style: { padding: '7px 12px', minHeight: '36px', background: isDirty ? d.accent : 'transparent', color: isDirty ? d.accentText : d.textMuted, border: `1px solid ${isDirty ? d.accent : d.border}`, borderRadius: t.radius.md, cursor: isDirty ? 'pointer' : 'default', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, whiteSpace: 'nowrap', flexShrink: 0 },
-            }, saving ? 'Saving…' : 'Save'),
+            }, saving ? 'Saving…' : 'Save now'),
           )
         : React.createElement('div', { style: { display: 'flex', gap: t.space.sm, alignItems: 'center', marginLeft: 'auto', flexShrink: 0 } },
             // Undo / Redo
@@ -582,9 +758,9 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
               }, React.createElement(IconRedo, { size: 14 })),
             ),
             React.createElement('button', {
-              onClick: handleSave, disabled: !isDirty || saving,
+              onClick: () => handleSave(), disabled: !isDirty || saving,
               style: { padding: '7px 14px', minHeight: '36px', background: isDirty ? d.accent : 'transparent', color: isDirty ? d.accentText : d.textMuted, border: `1px solid ${isDirty ? d.accent : d.border}`, borderRadius: t.radius.md, cursor: isDirty ? 'pointer' : 'default', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, whiteSpace: 'nowrap' },
-            }, saving ? 'Saving…' : 'Save'),
+            }, saving ? 'Saving…' : 'Save now'),
           ),
     ),
 
@@ -609,7 +785,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
     },
       ...TABS.map(tb => React.createElement(PillTab, {
         key: tb.key, label: tb.label, badge: tb.badge, badgeTone: tb.badgeTone, isMobile,
-        active: activeView === tb.key, onClick: () => setActiveView(tb.key),
+        active: activeView === tb.key, onClick: () => changeActiveView(tb.key),
       })),
     ),
 
@@ -680,6 +856,13 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
         simulationResult, onResult: setSimulationResult,
         onFocusVariable: handleFocusVariable,
         zenMode, onZenModeChange: setZenMode,
+        // PR 2E2 (D4): "a run should never execute against unsaved
+        // structure" — the run itself already simulates the live in-memory
+        // `model` regardless (ExecutePanel snapshots it directly), so this
+        // isn't about correctness of THIS run; it's about the persisted
+        // record matching what ran, for anyone who looks at Run History
+        // later. Threaded down to ExecutePanel's handleRun via ExecuteShell.
+        onBeforeRun: () => handleSaveRef.current('auto'),
       }),
       activeView === 'history' && React.createElement(ResultsShell, { modelId, model, userId, zenMode, onZenModeChange: setZenMode }),
       activeView === 'access' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(CollaboratorsPanel, { modelId, userId, model, onChange: handleModelChange, onExportXmile: handleExportXmile, onExportJson: handleExportJson, inline: true, rowVersion, onVersionChange: setRowVersion }))),

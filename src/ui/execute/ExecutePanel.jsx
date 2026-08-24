@@ -35,7 +35,7 @@ const VIEW_OPTIONS = ['Overlay', 'Per variable', 'Table', 'Flow'];
 // data (displayResult, seriesList, chartData, goalsEval, …) that these pieces
 // need, since most of it depends on `result` from useSimulation() plus
 // `simulationResult` from the parent.
-export default function ExecutePanel({ model, validationErrors = [], userId, onResult, simulationResult, onChange, onFocusVariable, zenMode, onZenModeChange }) {
+export default function ExecutePanel({ model, validationErrors = [], userId, onResult, simulationResult, onChange, onFocusVariable, zenMode, onZenModeChange, onBeforeRun }) {
   const { C: d } = useTheme();
   const { run, cancel, status, result, error } = useSimulation();
   const [resolvedSeed, setResolvedSeed] = useState(null);
@@ -85,6 +85,14 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   }
 
   async function handleRun(overrides) {
+    // PR 2E2 (D4): flush any pending autosave so the persisted model_json
+    // matches what this run actually simulates against — the run itself
+    // already snapshots the live in-memory `model` below regardless, so
+    // this doesn't affect correctness of THIS run, only whether Run
+    // History later shows the model as it existed at run time. Fire-and-
+    // forget: nothing here waits on it, a slow/failed save shouldn't
+    // delay or block running the simulation.
+    onBeforeRun?.();
     const ed = model.experimentDefaults || {};
     const seed = ed.seed !== null && ed.seed !== undefined
       ? ed.seed
