@@ -92,6 +92,8 @@ Prerequisite for verifying everything else.
 
 ### Phase 2 — SD notation, vocabulary & UI standardisation (1–2 sprints, parallelisable with Phase 1)
 
+> Execution-level detail — PR breakdown (2A–2G4), enumerated terminology checklist, icon replacement inventory, autosave mini-spec, and the SD-notation design spec D2 requires — lives in **[phase-2-plan.md](phase-2-plan.md)**.
+
 | Action | Findings | Effort |
 |---|---|---|
 | **SD notation workstream**: valve-on-pipe flow rendering, cloud sources/sinks at model boundary, visually distinct heavy/straight pipes vs thin/curved causal links, delay marks on links, optional R/B loop labels on canvas | UX-01, UX-02, UX-03, UX-04, UX-05 | L |
