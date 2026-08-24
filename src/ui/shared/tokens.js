@@ -38,6 +38,20 @@ export const dark = {
   danger:       '#f85149',
   warning:      '#f0883e',
   success:      '#3fb950',
+  // UX-24: polarity (+/-) and loop type (R/B) are model semantics, not
+  // status — a negative link or a balancing loop is not an error. These
+  // borrow the CVD-safe chart palette's first two hues (chartColors[0]/[1]
+  // above) rather than danger/success, so danger/warning/success stay
+  // reserved for actual validation/status signalling everywhere else.
+  polarityPositive: '#3987e5',
+  polarityNegative: '#d95926',
+  // UX-31/CR-41: the replay "heat" ramp on StockNode.jsx's border — how far
+  // the current scrubbed value sits from the middle of this run's range —
+  // used to hard-code a raw #ff4444..#44bb44 red/green ramp (unthemed, and
+  // the classic protanopia/deuteranopia clash pair). Two-stop themed ramp
+  // instead: calm (mid-range) is `accent`, hot (near either extreme) is
+  // this token, lerped via t.lerpColor.
+  heatHigh:     '#f0883e',
   inputBg:      '#111820',
   inputBorder:  '#1e2d3d',
   overlay:      'rgba(0,0,0,0.67)',

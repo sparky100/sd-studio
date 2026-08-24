@@ -2,12 +2,19 @@ import { Fragment, useState } from 'react';
 import ValidationPanel from '../shared/ValidationPanel.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
-import { IconTarget, IconSave } from '../shared/Icon.jsx';
+import { IconTarget, IconSave, IconMenu, IconGear, IconAlertTriangle, IconCheck } from '../shared/Icon.jsx';
 
 // The top control row: run/cancel, validation summary, settings/goals
 // toggles (collapsed into a hamburger menu on mobile), the slider-run save
 // prompt, seed display, baseline overlay toggle, and — once a result exists —
-// the results-view switcher (Overlay / Per variable / Table / Flow).
+// the results-view switcher (Overlay / Per variable / Data / Diagram).
+
+// UX-11: "Table" and "Flow" collided with the Design tab's Table sub-tab
+// and the Flow variable kind respectively. Display labels only — `view`
+// state, onViewChange, and every `view === 'Table'|'Flow'` comparison
+// elsewhere (ExecutePanel.jsx, ResultsSummaryPanel.jsx) keep the original
+// values as their stable id, unaffected by this rename.
+const VIEW_LABELS = { Table: 'Data', Flow: 'Diagram' };
 export default function RunControls({
   status, onRun, onCancel, validationErrors,
   isMobile,
@@ -44,14 +51,15 @@ export default function RunControls({
           <div style={{ position: 'relative', flexShrink: 0 }}>
             <button
               onClick={() => setShowMenu(m => !m)}
-              style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', color: d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs }}
-            >☰</button>
+              aria-label="Menu"
+              style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', color: d.textMuted, cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+            ><IconMenu size={13} /></button>
             {showMenu && (
               <div style={{ position: 'absolute', top: '100%', left: 0, zIndex: 20, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, boxShadow: t.shadow.lg, padding: t.space.xs, display: 'flex', flexDirection: 'column', gap: '2px' }}>
                 <button
                   onClick={() => { onToggleSettings(); setShowMenu(false); }}
-                  style={{ padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: showSettings ? d.accent + '18' : 'none', color: showSettings ? d.accent : d.text, cursor: 'pointer', fontSize: t.fontSize.xs, textAlign: 'left' }}
-                >⚙ Settings</button>
+                  style={{ padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: showSettings ? d.accent + '18' : 'none', color: showSettings ? d.accent : d.text, cursor: 'pointer', fontSize: t.fontSize.xs, textAlign: 'left', display: 'flex', alignItems: 'center', gap: '4px' }}
+                ><IconGear size={12} />Settings</button>
                 <button
                   onClick={() => { onToggleGoals(); setShowMenu(false); }}
                   style={{ padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: showGoals ? d.accent + '18' : 'none', color: showGoals ? d.accent : d.text, cursor: 'pointer', fontSize: t.fontSize.xs, textAlign: 'left' }}
@@ -64,8 +72,8 @@ export default function RunControls({
         <Fragment>
           <button
             onClick={onToggleSettings}
-            style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: showSettings ? d.accent : 'none', color: showSettings ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs }}
-          >⚙ Settings</button>
+            style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: showSettings ? d.accent : 'none', color: showSettings ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs, display: 'flex', alignItems: 'center', gap: '4px' }}
+          ><IconGear size={12} />Settings</button>
           <button
             onClick={onToggleGoals}
             style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: showGoals ? d.accent : 'none', color: showGoals ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs }}
@@ -84,7 +92,8 @@ export default function RunControls({
           style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.accent}44`, borderRadius: t.radius.md, background: d.accent + '14', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold }}
         ><IconSave size={12} style={{ marginRight: 4 }} />Save this preview</button>
       )}
-      {runSaved === 'saved' && <span style={{ fontSize: t.fontSize.xs, color: d.success, fontWeight: t.fontWeight.medium }}>✓ Run saved</span>}
+      {runSaved === 'saved' && <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.success, fontWeight: t.fontWeight.medium }}><IconCheck size={12} />Run saved</span>}
+      {runSaved === 'error' && <span title="The run finished but couldn't be written to Run History — check your connection and try again." style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.danger, fontWeight: t.fontWeight.medium }}><IconAlertTriangle size={12} />Couldn't save run</span>}
       {resolvedSeed !== null && <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>{`Seed: ${resolvedSeed}`}</span>}
       {hasBaseline && (
         <label style={{ display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', fontSize: '10px', color: d.textMuted }}>
@@ -102,7 +111,7 @@ export default function RunControls({
                 background: view === v ? d.accent : 'none', color: view === v ? d.accentText : d.textMuted,
                 cursor: 'pointer', fontSize: t.fontSize.xs, textTransform: 'capitalize',
               }}
-            >{v}</button>
+            >{VIEW_LABELS[v] || v}</button>
           ))}
         </div>
       )}

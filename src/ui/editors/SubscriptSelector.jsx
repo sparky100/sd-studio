@@ -1,6 +1,7 @@
 import React from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { IconTrash } from '../shared/Icon.jsx';
 
 // Given an ORDERED list of chosen subscript-range ids, builds the patch to
 // merge into a variable — dual-writing the legacy singular `subscript`
@@ -15,7 +16,7 @@ export function subscriptFieldPatch(rangeIds) {
   return { subscript: null, subscripts: rangeIds };
 }
 
-// Ordered multi-select "dimensions" picker for Amounts/Rates/Calculations/
+// Ordered multi-select "dimensions" picker for Stocks/Flows/Auxiliaries/
 // Constants tabs. Reused rather than duplicated 4x — see
 // docs/decisions/ADR-004-subscripts.md and the Phase 3 plan (multi-
 // dimensional subscripts). Order matters here — it's the declared order
@@ -31,7 +32,7 @@ export function subscriptFieldPatch(rangeIds) {
 // the variable (see FormsEditor.jsx).
 export default function SubscriptSelector({ model, subscripts, onChange }) {
   const { C: d } = useTheme();
-  const inStyle = { width: '100%', boxSizing: 'border-box', padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text, outline: 'none' };
+  const inStyle = { width: '100%', boxSizing: 'border-box', padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text };
   const ranges = model.subscriptRanges || [];
   if (ranges.length === 0) return null;
 
@@ -69,7 +70,7 @@ export default function SubscriptSelector({ model, subscripts, onChange }) {
           React.createElement('span', { style: { flex: 1, color: d.text } }, range ? `${range.name} (${range.elements.length} elements)` : `Unknown range '${rangeId}'`),
           idx > 0 && React.createElement('button', { type: 'button', onClick: () => moveAt(idx, -1), style: rowBtnStyle, title: 'Move earlier' }, '↑'),
           idx < selected.length - 1 && React.createElement('button', { type: 'button', onClick: () => moveAt(idx, 1), style: rowBtnStyle, title: 'Move later' }, '↓'),
-          React.createElement('button', { type: 'button', onClick: () => removeAt(idx), style: { ...rowBtnStyle, color: d.danger }, title: 'Remove dimension' }, '✕'),
+          React.createElement('button', { type: 'button', onClick: () => removeAt(idx), style: { ...rowBtnStyle, color: d.danger, display: 'flex', alignItems: 'center' }, title: 'Remove dimension', 'aria-label': `Remove ${range ? range.name : rangeId} dimension` }, React.createElement(IconTrash, { size: 12 })),
         );
       }),
     ),

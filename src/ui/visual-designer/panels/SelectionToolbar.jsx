@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { NODE_SHAPES, DEFAULT_SHAPE } from '../nodeShapes.js';
-import { IconTrash } from '../../shared/Icon.jsx';
+import { IconTrash, IconDuplicate } from '../../shared/Icon.jsx';
 
 function nodeBounds(node) {
   const def = NODE_SHAPES[node.type] || DEFAULT_SHAPE;
@@ -73,7 +73,7 @@ export default function SelectionToolbar({ selectedNodes, reactFlowInstance, sec
           <div style={{ width: '1px', height: '18px', background: d.border }} />
         </>
       )}
-      <button style={btnStyle} onClick={onDuplicate} title="Duplicate selected nodes" aria-label="Duplicate selected nodes">⧉ Duplicate</button>
+      <button style={btnStyle} onClick={onDuplicate} title="Duplicate selected nodes" aria-label="Duplicate selected nodes"><IconDuplicate size={14} /> Duplicate</button>
       <button style={{ ...btnStyle, color: d.danger }} onClick={onDelete} title="Delete selected nodes" aria-label="Delete selected nodes"><IconTrash size={14} /> Delete</button>
     </div>,
     document.body,

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
 import { lineStyle } from './resultsSeries.js';
+import { stableSeriesColor } from '../shared/charts/seriesColor.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
@@ -12,7 +13,15 @@ import { xAxisLabel } from '../shared/charts/dateAxis.js';
 // point across every other tile (shared `syncId`). Variables hidden via the
 // chart legend click-to-hide are filtered out here.
 export default function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, dateMode }) {
-  const { C: d } = useTheme();
+  const { C: d, resolvedThemeId } = useTheme();
+  // UX-39: each tile's single line, colored by that variable's position in
+  // the FULL seriesList — same scheme SeriesSelectList's swatches and the
+  // Overlay chart's legend use, so a variable's color is consistent across
+  // every view that shows it, not just adjacency-safe within this one grid
+  // (a single-line tile has no adjacency-collision risk on its own, but a
+  // mismatched color between here and the Series panel checkbox right next
+  // to it would still be a visible inconsistency).
+  const chartPalette = resolvedThemeId === 'light' ? t.chartColorsLight : t.chartColors;
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const isTablet = useMediaQuery(`(max-width: ${t.breakpoints.tablet}px)`);
   const [startAtZero, setStartAtZero] = useState(false);
@@ -65,7 +74,7 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
               <ResultsChart
                 mode="small-multiple"
                 data={seriesData}
-                series={[{ key: s.key, label: s.label, unit: s.unit, ...lineStyle(s.id, model) }]}
+                series={[{ key: s.key, label: s.label, unit: s.unit, color: stableSeriesColor(s.key, seriesList, chartPalette), ...lineStyle(s.id, model) }]}
                 syncId="pervar-grid"
                 showLegend={false}
                 xLabel={xLabel}

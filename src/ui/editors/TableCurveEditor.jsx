@@ -14,7 +14,7 @@ function clientToViewBox(svg, clientX, clientY) {
 }
 
 // Graphical drag-the-curve editor for a table function's xyData — augments
-// (doesn't replace) the row-based numeric table in TableFunctionsTab.jsx.
+// (doesn't replace) the row-based numeric table in TableTab.jsx.
 // See docs/decisions/ADR-009-table-curve-editor.md.
 export default function TableCurveEditor({ xyData = [], interpolation, onChange }) {
   const { C: d } = useTheme();

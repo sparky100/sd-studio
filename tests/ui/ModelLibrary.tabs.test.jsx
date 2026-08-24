@@ -18,7 +18,7 @@ vi.mock('../../src/llm/prompts.js', () => ({
   buildPromptPackText: vi.fn(() => ''),
 }));
 
-import { getModels, getPublicModels, getSharedModels, getCollaboratedModelIds } from '../../src/db/models.js';
+import { getModels, getPublicModels, getSharedModels, getCollaboratedModelIds, deleteModel } from '../../src/db/models.js';
 
 function model(overrides) {
   return {
@@ -52,6 +52,26 @@ describe('ModelLibrary tab structure', () => {
     expect(screen.getByText('Shared')).toBeTruthy();
     expect(screen.getByLabelText('Delete model')).toBeTruthy();
     expect(screen.getByLabelText('Duplicate model')).toBeTruthy();
+  });
+
+  // Regression (UX-26): deleting a model used to go through a native
+  // window.confirm — this now routes through the same styled ConfirmDialog
+  // shell as variable deletes.
+  test('deleting a model shows a styled confirm dialog, not a native confirm, and only deletes once confirmed', async () => {
+    setup();
+    await screen.findByText('Inventory');
+    fireEvent.click(screen.getByLabelText('Delete model'));
+    expect(deleteModel).not.toHaveBeenCalled();
+    expect(screen.getByText('Delete model?')).toBeTruthy();
+    expect(screen.getByText('Delete "Inventory"? This cannot be undone.')).toBeTruthy();
+
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(deleteModel).not.toHaveBeenCalled();
+    expect(screen.queryByText('Delete model?')).toBeNull();
+
+    fireEvent.click(screen.getByLabelText('Delete model'));
+    fireEvent.click(screen.getByText('Delete'));
+    expect(deleteModel).toHaveBeenCalledWith('m1');
   });
 
   test('My Models card with no collaborator invite has no Shared badge', async () => {

@@ -10,7 +10,7 @@ import userGuide from '../../USER_GUIDE.md?raw';
 
 export function buildHelpAssistantSystemPrompt() {
   return [
-    'You are the Loop Help Assistant. You answer questions about the current model, how to use Loop, and system dynamics concepts (amounts, flows, calculations, constants, feedback loops).',
+    'You are the Loop Help Assistant. You answer questions about the current model, how to use Loop, and system dynamics concepts (stocks, flows, auxiliaries, constants, feedback loops).',
     '',
     '=== YOUR ROLE ===',
     '- Be helpful, concise, and practical',

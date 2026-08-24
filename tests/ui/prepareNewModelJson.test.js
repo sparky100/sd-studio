@@ -80,7 +80,7 @@ describe('prepareNewModelJson — imported/created models always get a layout', 
   // they'd all open on the autoPosition fallback. A template's own
   // graph.nodes: {} is exactly the "nothing positioned at all" case
   // (layoutPipeline.js's hasMeaningfulLayout), which now runs the SAME
-  // SD-aware pipeline the manual "⇄ Auto" button does — full parity
+  // SD-aware pipeline the manual "Layout → Tidy unpinned" menu item does — full parity
   // (ADR-030) includes that pipeline's own satellite exclusion: a
   // single-consumer constant renders docked to its consumer (a live
   // position, computed from the consumer every render, never stored) and

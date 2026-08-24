@@ -1,6 +1,7 @@
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
+import { IconCheck, IconCircleX } from '../shared/Icon.jsx';
 
 // Whitelisted comparison operators — never eval()/new Function() user data.
 // `goals` lives inside the freeform model_json blob and is writable directly
@@ -67,7 +68,7 @@ export default function GoalsPanel({ model, onChange, goalsEval }) {
             const ev = goalsEval.find(e => e.id === g.id);
             return (
               <div key={g.id} style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, background: d.bg, padding: '6px 10px', borderRadius: t.radius.sm, border: `1px solid ${d.border}` }}>
-                {ev?.evaluated && <span style={{ fontSize: '12px', color: ev.pass ? d.success : d.danger, flexShrink: 0 }}>{ev.pass ? '✓' : '✗'}</span>}
+                {ev?.evaluated && <span style={{ display: 'flex', color: ev.pass ? d.success : d.danger, flexShrink: 0 }}>{ev.pass ? <IconCheck size={12} /> : <IconCircleX size={12} />}</span>}
                 <input type="text" value={g.label || ''} placeholder="Label" onChange={e => updateGoal(g.id, { label: e.target.value })} style={{ width: '80px', padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }} />
                 <select value={g.metric || 'stock final value'} onChange={e => updateGoal(g.id, { metric: e.target.value, variableId: null })} style={{ padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }}>
                   <option value="stock final value">{`${NODE_LABELS.stock.singular} final`}</option>

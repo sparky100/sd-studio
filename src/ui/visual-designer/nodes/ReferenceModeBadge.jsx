@@ -38,11 +38,17 @@ export default function ReferenceModeBadge({ referenceMode, evidenceById, onSele
     : empiricalPoints;
   const spark = makeSparkline(points, d.accent);
 
+  function activate(e) { e.stopPropagation(); onSelect(referenceMode.id); }
+
   return (
     <div
       className="nodrag nopan"
+      role="button"
+      tabIndex={0}
       title="Reference mode — click to view"
-      onClick={e => { e.stopPropagation(); onSelect(referenceMode.id); }}
+      aria-label="View reference mode"
+      onClick={activate}
+      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(e); } }}
       style={{
         position: 'absolute', top: '-6px', left: '-6px', width: '16px', height: '16px',
         display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1,

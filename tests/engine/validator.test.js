@@ -46,7 +46,36 @@ describe('validateModel', () => {
     const m = minimal();
     m.stocks.push({ id: 's2', name: 'T', units: 'units', initialEquation: 'S', nonNegative: false });
     const { errors } = validateModel(m);
-    expect(errors.some(e => e.includes('must not reference another amount'))).toBe(true);
+    expect(errors.some(e => e.includes('must not reference another stock'))).toBe(true);
+  });
+
+  // Regression: the integrator's initial-time scope only contains TIME,
+  // DATE, constants, and table functions (see integrator.js's
+  // initialScope) — a stock initial equation referencing an auxiliary or a
+  // flow used to pass validation and only fail at run time with a raw
+  // "not found in scope" error.
+  test('E5: stock initial equation references an auxiliary → error, not a runtime crash', () => {
+    const m = minimal();
+    m.auxiliaries.push({ id: 'a1', name: 'A', units: '', equation: '2 * S' });
+    m.stocks[0].initialEquation = 'A * 2';
+    const { errors } = validateModel(m);
+    expect(errors.some(e => e.includes("initial value must not reference auxiliary 'A'"))).toBe(true);
+  });
+
+  test('E5: stock initial equation references a flow → error, not a runtime crash', () => {
+    const m = minimal();
+    m.stocks[0].initialEquation = 'outflow * 2';
+    const { errors } = validateModel(m);
+    expect(errors.some(e => e.includes("initial value must not reference a flow ('outflow')"))).toBe(true);
+  });
+
+  test('E5: stock initial equation referencing a constant or table function is still valid', () => {
+    const m = minimal();
+    m.constants.push({ id: 'c1', name: 'K', units: '', value: 5 });
+    m.tableFunctions.push({ id: 'tf1', name: 'lookup', inputVariableId: null, xyData: [{ x: 0, y: 0 }, { x: 1, y: 1 }], interpolation: 'linear' });
+    m.stocks[0].initialEquation = 'K + LOOKUP(lookup, 0.5)';
+    const { errors } = validateModel(m);
+    expect(errors.some(e => e.includes('initial value must not reference'))).toBe(false);
   });
 
   test('E6: DT=0 → error', () => {

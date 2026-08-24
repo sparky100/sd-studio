@@ -28,7 +28,7 @@ describe('Guided add from the palette', () => {
     expect(onChange).toHaveBeenCalledTimes(1);
     const updated = onChange.mock.calls[0][0];
     expect(updated.stocks).toHaveLength(1);
-    expect(updated.stocks[0]).toMatchObject({ name: 'Amount 1', initialEquation: '0' });
+    expect(updated.stocks[0]).toMatchObject({ name: 'Stock 1', initialEquation: '0' });
     expect(updated.graph.nodes[updated.stocks[0].id]).toBeTruthy(); // auto-placed
     // The modal closes itself after choosing.
     expect(screen.queryByText('What kind of variable are you adding?')).toBeNull();

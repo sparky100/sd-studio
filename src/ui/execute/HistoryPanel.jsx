@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { getRuns, deleteRun } from '../../db/models.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import ConfirmDialog from '../shared/ConfirmDialog.jsx';
 
 function relativeTime(dateStr) {
   const diff = Date.now() - new Date(dateStr).getTime();
@@ -16,6 +17,7 @@ export default function HistoryPanel({ modelId, model, onSelectRun }) {
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('');
   const [selectedIds, setSelectedIds] = useState(new Set());
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   useEffect(() => {
     setLoading(true);
@@ -48,8 +50,6 @@ export default function HistoryPanel({ modelId, model, onSelectRun }) {
   }
 
   async function deleteSelected() {
-    if (selectedIds.size === 0) return;
-    if (!window.confirm(`Delete ${selectedIds.size} run record(s)? This cannot be undone.`)) return;
     for (const id of selectedIds) await deleteRun(id);
     setRuns(prev => prev.filter(r => !selectedIds.has(r.id)));
     setSelectedIds(new Set());
@@ -63,7 +63,7 @@ export default function HistoryPanel({ modelId, model, onSelectRun }) {
         <h3 style={{ margin: 0, fontSize: t.fontSize.lg, color: d.text }}>{`Run History (${runs.length})`}</h3>
         {selectedIds.size > 0 && (
           <button
-            onClick={deleteSelected}
+            onClick={() => setConfirmingDelete(true)}
             style={{ padding: '7px 14px', border: `1px solid ${d.danger}`, borderRadius: t.radius.md, background: d.danger + '14', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.danger, fontWeight: t.fontWeight.semibold }}
           >{`Delete ${selectedIds.size} selected`}</button>
         )}
@@ -73,7 +73,7 @@ export default function HistoryPanel({ modelId, model, onSelectRun }) {
           <input
             type="text" value={filter} placeholder="Filter by label, seed, method…"
             onChange={e => setFilter(e.target.value)}
-            style={{ flex: 1, padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text, outline: 'none' }}
+            style={{ flex: 1, padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text }}
           />
         </div>
       )}
@@ -107,6 +107,13 @@ export default function HistoryPanel({ modelId, model, onSelectRun }) {
             );
           })}
         </div>
+      )}
+      {confirmingDelete && (
+        <ConfirmDialog
+          title="Delete run records?" confirmLabel="Delete" danger
+          onClose={() => setConfirmingDelete(false)}
+          onConfirm={deleteSelected}
+        >{`Delete ${selectedIds.size} run record(s)? This cannot be undone.`}</ConfirmDialog>
       )}
     </div>
   );

@@ -4,7 +4,7 @@ import { lineStyle } from './resultsSeries.js';
 import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
 import { xAxisLabel } from '../shared/charts/dateAxis.js';
 import { buildEmpiricalReferenceDots } from './empiricalData.js';
-import { colorForId } from '../shared/charts/seriesColor.js';
+import { stableSeriesColor } from '../shared/charts/seriesColor.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
@@ -57,7 +57,14 @@ export default function ResultsOverlayChart({
   const resolvedDateMode = dateMode !== undefined ? dateMode : isCalendarModeEnabled(model.experimentDefaults);
   const xLabel = xAxisLabel(model.experimentDefaults, resolvedDateMode);
 
-  const referenceDots = buildEmpiricalReferenceDots(model, result, id => colorForId(id, chartPalette));
+  // UX-39: colored by each series' fixed position in the FULL seriesList
+  // (not the filtered/visible-only arrays built below) — stable regardless
+  // of what's currently hidden, and shared with SeriesSelectList's own
+  // swatches (ResultsSummaryPanel feeds both the same seriesList
+  // reference), so a variable's dot in the Series panel always matches its
+  // line here.
+  const colorForKey = key => stableSeriesColor(key, seriesList, chartPalette);
+  const referenceDots = buildEmpiricalReferenceDots(model, result, colorForKey);
 
   // ResultsChart renders one <Line> (and, via Recharts' auto-legend, one
   // legend entry) per entry in `series` — hiddenKeys alone only strikes
@@ -70,9 +77,9 @@ export default function ResultsOverlayChart({
   // instead of only striking it through.
   const series = seriesList
     .filter(s => !hiddenKeys?.has(s.key))
-    .map(s => ({ key: s.key, label: s.label, unit: normalized ? '%' : s.unit, ...lineStyle(s.id, model) }));
+    .map(s => ({ key: s.key, label: s.label, unit: normalized ? '%' : s.unit, color: colorForKey(s.key), ...lineStyle(s.id, model) }));
   const visibleBaselineSeries = showBaseline
-    ? baselineSeries.filter(s => !hiddenKeys?.has(s.key)).map(s => ({ ...s, unit: normalized ? '%' : s.unit }))
+    ? baselineSeries.filter(s => !hiddenKeys?.has(s.key)).map(s => ({ ...s, unit: normalized ? '%' : s.unit, color: colorForKey(s.key) }))
     : undefined;
 
   const chartData = useMemo(

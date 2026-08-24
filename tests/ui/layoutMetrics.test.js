@@ -238,8 +238,8 @@ describe('buildLayoutMetricsInput — measuredSizeByNodeId / chipCountByConsumer
   test('omitting both options reproduces the exact NODE_SHAPES-only size (Phase 0-3 compatibility)', () => {
     const { nodes } = buildLayoutMetricsInput(model, positions);
     const f1 = nodes.find(n => n.id === 'f1');
-    expect(f1.width).toBe(84); // flow default diameter
-    expect(f1.height).toBe(84);
+    expect(f1.width).toBe(88); // flow default size (2G3 -- was an 84x84 circle)
+    expect(f1.height).toBe(64);
   });
 
   test('a measured size overrides the NODE_SHAPES default', () => {
@@ -252,11 +252,11 @@ describe('buildLayoutMetricsInput — measuredSizeByNodeId / chipCountByConsumer
   test('a docked chip row grows the node downward and widens it if the row is wider than the node', () => {
     const { nodes } = buildLayoutMetricsInput(model, positions, { chipCountByConsumerId: new Map([['f1', 2]]) });
     const f1 = nodes.find(n => n.id === 'f1');
-    expect(f1.height).toBeGreaterThan(84); // grew to fit the chip row below
-    expect(f1.width).toBeGreaterThan(84); // 2 chips (132px) wider than an 84px flow
+    expect(f1.height).toBeGreaterThan(64); // grew to fit the chip row below
+    expect(f1.width).toBeGreaterThan(88); // 2 chips (132px) wider than an 88px flow (2G3 -- was 84px)
     // Widening is centered on the node's own x -- the node's CENTER x is
     // unchanged even though its effective box is wider.
-    expect(f1.x + f1.width / 2).toBeCloseTo(0 + 84 / 2, 5);
+    expect(f1.x + f1.width / 2).toBeCloseTo(0 + 88 / 2, 5);
   });
 
   test('a chip row makes a previously-clean pair register as an overlap/tight pair', () => {
@@ -268,7 +268,7 @@ describe('buildLayoutMetricsInput — measuredSizeByNodeId / chipCountByConsumer
       auxiliaries: [{ id: 'a1', name: 'aux' }],
       causalLinks: [{ id: 'cl1', fromId: 'f1', toId: 'a1' }],
     };
-    const twoPositions = { f1: { x: 0, y: 0 }, a1: { x: 0, y: 84 } }; // sits right at f1's un-widened bottom edge
+    const twoPositions = { f1: { x: 0, y: 0 }, a1: { x: 0, y: 64 } }; // sits right at f1's un-widened bottom edge (2G3 -- flow height is 64, was 84)
     const chipCountByConsumerId = new Map([['f1', 1]]);
     const withoutChip = computeLayoutMetrics(buildLayoutMetricsInput(twoNodeModel, twoPositions));
     const withChip = computeLayoutMetrics(buildLayoutMetricsInput(twoNodeModel, twoPositions, { chipCountByConsumerId }));

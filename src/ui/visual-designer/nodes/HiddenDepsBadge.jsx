@@ -21,11 +21,18 @@ export default function HiddenDepsBadge({ hiddenDeps, onFocus }) {
   const { C: d } = useTheme();
   if (!hiddenDeps || hiddenDeps.length === 0) return null;
 
+  const label = `Fed by ${hiddenDeps.length} hidden variable${hiddenDeps.length === 1 ? '' : 's'}: ${hiddenDeps.map(dep => dep.name).join(', ')}`;
+  function activate(e) { e.stopPropagation(); onFocus(); }
+
   return (
     <div
       className="nodrag nopan"
-      title={`Fed by ${hiddenDeps.length} hidden variable${hiddenDeps.length === 1 ? '' : 's'}: ${hiddenDeps.map(dep => dep.name).join(', ')} — tap to see`}
-      onClick={e => { e.stopPropagation(); onFocus(); }}
+      role="button"
+      tabIndex={0}
+      title={`${label} — tap to see`}
+      aria-label={label}
+      onClick={activate}
+      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(e); } }}
       style={{
         position: 'absolute', bottom: '-16px', right: '-16px', width: '36px', height: '36px',
         display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer',

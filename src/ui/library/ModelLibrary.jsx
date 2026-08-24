@@ -13,7 +13,8 @@ import WelcomeModal, { welcomeModalSeen } from './WelcomeModal.jsx';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
-import { IconLink, IconLock, IconUnlock, IconSparkles, IconClipboard, IconPencil, IconFile } from '../shared/Icon.jsx';
+import { IconLink, IconLock, IconUnlock, IconSparkles, IconClipboard, IconPencil, IconFile, IconDuplicate, IconTrash } from '../shared/Icon.jsx';
+import ConfirmDialog from '../shared/ConfirmDialog.jsx';
 
 function relativeTime(dateStr) {
   const diff = Date.now() - new Date(dateStr).getTime();
@@ -42,6 +43,7 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleL
   const { C: d } = useTheme();
   const [editingTags, setEditingTags] = useState(false);
   const [tagsText, setTagsText] = useState((model.tags || []).join(', '));
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const mj = model.model_json || {};
   const stockCount = (mj.stocks || []).length;
   const flowCount  = (mj.flows  || []).length;
@@ -58,7 +60,8 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleL
   const healthLabel = errors.length > 0 ? 'Errors' : warnings.length > 0 ? 'Warnings' : 'Ready';
   const healthColor = errors.length > 0 ? d.danger : warnings.length > 0 ? d.warning : d.success;
 
-  return React.createElement('div', {
+  return React.createElement(React.Fragment, null,
+  React.createElement('div', {
     onClick: () => onOpen(model.id),
     style: {
       background: d.surface, border: `1px solid ${d.border}`,
@@ -85,7 +88,7 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleL
           style: { ...iconBtnStyle, color: d.textMuted },
           onClick: e => { e.stopPropagation(); onDuplicate(model); },
           title: 'Duplicate', 'aria-label': 'Duplicate model',
-        }, '⧉'),
+        }, React.createElement(IconDuplicate, { size: 15 })),
         !readOnly && React.createElement('button', {
           style: { ...iconBtnStyle, color: model.is_locked ? d.warning : d.textMuted },
           onClick: e => { e.stopPropagation(); onToggleLock(model); },
@@ -94,9 +97,9 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleL
         }, model.is_locked ? React.createElement(IconLock, { size: 14 }) : React.createElement(IconUnlock, { size: 14 })),
         !readOnly && React.createElement('button', {
           style: { ...iconBtnStyle, color: d.textMuted },
-          onClick: e => { e.stopPropagation(); if (window.confirm(`Delete "${model.name}"?`)) onDelete(model.id); },
+          onClick: e => { e.stopPropagation(); setConfirmingDelete(true); },
           title: 'Delete', 'aria-label': 'Delete model',
-        }, '✕'),
+        }, React.createElement(IconTrash, { size: 14 })),
       ),
     ),
     model.description && React.createElement('div', { style: { fontSize: 12, color: d.textMuted, lineHeight: 1.5, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' } }, model.description),
@@ -110,7 +113,7 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleL
           onBlur: commitTags,
           onKeyDown: e => e.key === 'Enter' && e.target.blur(),
           placeholder: 'tags, comma, separated',
-          style: { width: '100%', boxSizing: 'border-box', padding: '4px 8px', background: d.inputBg, border: `1px solid ${d.accent}`, borderRadius: 4, fontSize: 11, color: d.text, outline: 'none' },
+          style: { width: '100%', boxSizing: 'border-box', padding: '4px 8px', background: d.inputBg, border: `1px solid ${d.accent}`, borderRadius: 4, fontSize: 11, color: d.text },
         })
       : ((model.tags || []).length > 0 || (!readOnly && onSaveTags)) && React.createElement('div', { style: { display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }, onClick: e => e.stopPropagation() },
           (model.tags || []).map(tag => React.createElement('span', {
@@ -131,6 +134,12 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleL
       React.createElement('span', { style: { fontSize: 10, color: d.textMuted, background: d.border + '66', borderRadius: 3, padding: '1px 5px' } }, `${flowCount} flow${flowCount !== 1 ? 's' : ''}`),
       React.createElement('span', { style: { fontSize: 10, color: d.textMuted, marginLeft: 'auto' } }, relativeTime(model.updated_at)),
     ),
+  ),
+  confirmingDelete && React.createElement(ConfirmDialog, {
+    title: 'Delete model?', confirmLabel: 'Delete', danger: true,
+    onClose: () => setConfirmingDelete(false),
+    onConfirm: () => onDelete(model.id),
+  }, `Delete "${model.name}"? This cannot be undone.`),
   );
 }
 
@@ -416,7 +425,7 @@ export default function ModelLibrary({ userId, userEmail, userName, isAdmin, onO
           React.createElement('input', {
             type: 'search', value: search, onChange: e => setSearch(e.target.value),
             placeholder: 'Search models…',
-            style: { width: '100%', padding: '6px 28px 6px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: 4, color: d.text, fontSize: 12, outline: 'none', boxSizing: 'border-box' },
+            style: { width: '100%', padding: '6px 28px 6px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: 4, color: d.text, fontSize: 12, boxSizing: 'border-box' },
           }),
           search && React.createElement('button', {
             onClick: () => setSearch(''),

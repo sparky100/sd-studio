@@ -4,7 +4,7 @@ import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import { listOverridableVariables } from '../../engine/applyOverrides.js';
 
 // Inline stop-time/dt/integration-method/warmup/seed/stochastic-terms/output-
-// variables settings block, shown/hidden by ExecutePanel's "⚙ Settings"
+// variables settings block, shown/hidden by ExecutePanel's "Settings"
 // toggle. Edits go straight back to the model via onChange (experimentDefaults).
 export default function RunSettingsPanel({ model, isMobile, onChange }) {
   const { C: d } = useTheme();

@@ -6,7 +6,8 @@ import { classifySatelliteConstants } from '../../src/ui/visual-designer/satelli
 import { computeLayoutMetrics, buildLayoutMetricsInput } from '../../src/ui/visual-designer/layoutMetrics.js';
 import tableFnClinicRaw from '../fixtures/table-fn-clinic.json';
 
-// ADR-030 — the shared pipeline behind BOTH the manual "⇄ Auto" button
+// ADR-030 — the shared pipeline behind BOTH the manual "Layout → Tidy
+// unpinned" menu item
 // (VisualDesigner.jsx's handleSDAwareLayout, refactored to call
 // runSDAwareLayoutPipeline directly) and every import/open entry point
 // (via ensureImportedModelLayout below). "Import layout == button layout"

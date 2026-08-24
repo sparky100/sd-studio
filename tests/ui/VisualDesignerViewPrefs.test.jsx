@@ -45,20 +45,20 @@ describe('Per-model view preferences (causal links, visible kinds, Design/Amount
   test('widening which kinds are shown is remembered after reopening', () => {
     setMobile(false);
     const { container, unmount } = render(<VisualDesigner model={model} onChange={() => {}} />);
-    expect(container.textContent).not.toMatch(/CALC/); // default: hidden
-    fireEvent.click(container.querySelector('[title="Show Calculations on canvas"]'));
-    expect(container.textContent).toMatch(/CALC/);
+    expect(container.textContent).not.toMatch(/AUX/); // default: hidden
+    fireEvent.click(container.querySelector('[title="Show Auxiliaries on canvas"]'));
+    expect(container.textContent).toMatch(/AUX/);
     unmount();
 
     const reopened = render(<VisualDesigner model={model} onChange={() => {}} />);
-    expect(reopened.container.textContent).toMatch(/CALC/); // still shown, no click needed
+    expect(reopened.container.textContent).toMatch(/AUX/); // still shown, no click needed
   });
 
   test('switching to Amounts + Flows view is remembered after reopening', () => {
     setMobile(false);
     const seededModel = { ...model, graph: { ...model.graph, structureNodes: { s1: { x: 10, y: 20 }, f1: { x: 210, y: 20 } } } };
     const { getByTitle, unmount } = render(<VisualDesigner model={seededModel} onChange={() => {}} />);
-    fireEvent.click(getByTitle(/Amounts \+ Flows view/i));
+    fireEvent.click(getByTitle(/Stocks & Flows view/i));
     expect(getByTitle(/Design view/i)).toBeTruthy(); // switcher shows Amounts+Flows active (Design is the OTHER segment)
     unmount();
 
@@ -67,7 +67,7 @@ describe('Per-model view preferences (causal links, visible kinds, Design/Amount
     // later effect, must already know to render Amounts+Flows).
     const reopened = render(<VisualDesigner model={seededModel} onChange={() => {}} />);
     expect(reopened.getByTitle(/Design view/i)).toBeTruthy(); // still active on first paint
-    expect(reopened.container.textContent).not.toMatch(/CALC/); // Amounts+Flows kind filter already in effect
+    expect(reopened.container.textContent).not.toMatch(/AUX/); // Amounts+Flows kind filter already in effect
   });
 
   test('a model with no id at all never persists anything, and does not throw', () => {
@@ -90,16 +90,60 @@ describe('Per-model view preferences (causal links, visible kinds, Design/Amount
     const modelA = { ...model, id: 'model-A' };
     const modelB = { ...model, id: 'model-B' };
     const a = render(<VisualDesigner model={modelA} onChange={() => {}} />);
-    fireEvent.click(a.container.querySelector('[title="Show Calculations on canvas"]'));
-    expect(a.container.textContent).toMatch(/CALC/);
+    fireEvent.click(a.container.querySelector('[title="Show Auxiliaries on canvas"]'));
+    expect(a.container.textContent).toMatch(/AUX/);
     a.unmount();
 
     const b = render(<VisualDesigner model={modelB} onChange={() => {}} />);
-    expect(b.container.textContent).not.toMatch(/CALC/); // model B still on its own defaults
+    expect(b.container.textContent).not.toMatch(/AUX/); // model B still on its own defaults
     b.unmount();
 
     // model A's preference is still there when reopened.
     const aAgain = render(<VisualDesigner model={modelA} onChange={() => {}} />);
-    expect(aAgain.container.textContent).toMatch(/CALC/);
+    expect(aAgain.container.textContent).toMatch(/AUX/);
+  });
+});
+
+// 2G4 (ADR-031/UX-05): sd.pref.loopLabels -- unlike the four per-model
+// sd.viewPrefs.* entries above, this is a single global preference (same
+// convention as GuidedAddFlow.jsx's SHOW_ALL_KINDS_KEY), so these tests
+// don't need distinct model.ids the way "two different models" above does.
+describe('Loop-label overlay toggle (sd.pref.loopLabels) persists across reopens', () => {
+  const loopModel = {
+    ...model,
+    auxiliaries: [{ id: 'a1', name: 'rate', units: '', equation: '0.1' }, { id: 'a2', name: 'adjustment', units: '', equation: '0.1' }],
+    causalLinks: [
+      { id: 'cl1', fromId: 'a1', toId: 'a2', polarity: '+' },
+      { id: 'cl2', fromId: 'a2', toId: 'a1', polarity: '+' },
+    ],
+  };
+
+  test('defaults off', () => {
+    setMobile(false);
+    const { getByTitle, getByLabelText } = render(<VisualDesigner model={loopModel} onChange={() => {}} />);
+    fireEvent.click(getByTitle(/Causal links/i)); // expand the panel
+    expect(getByLabelText('Loop labels (R/B) on canvas').checked).toBe(false);
+  });
+
+  test('turning it on is remembered after unmounting and reopening', () => {
+    setMobile(false);
+    const { getByTitle, getByLabelText, unmount } = render(<VisualDesigner model={loopModel} onChange={() => {}} />);
+    fireEvent.click(getByTitle(/Causal links/i));
+    fireEvent.click(getByLabelText('Loop labels (R/B) on canvas'));
+    expect(getByLabelText('Loop labels (R/B) on canvas').checked).toBe(true);
+    unmount();
+
+    const reopened = render(<VisualDesigner model={loopModel} onChange={() => {}} />);
+    fireEvent.click(reopened.getByTitle(/Causal links/i));
+    expect(reopened.getByLabelText('Loop labels (R/B) on canvas').checked).toBe(true);
+  });
+
+  test('once on, renders an R1 chip on canvas for the detected reinforcing loop', () => {
+    setMobile(false);
+    const { getByTitle, getByLabelText, container } = render(<VisualDesigner model={loopModel} onChange={() => {}} />);
+    fireEvent.click(getByTitle(/Causal links/i));
+    fireEvent.click(getByLabelText('Loop labels (R/B) on canvas'));
+    expect(container.querySelector('.react-flow__node[data-id^="loop-label-"]')).toBeTruthy();
+    expect(container.textContent).toMatch(/R1/);
   });
 });

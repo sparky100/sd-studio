@@ -81,8 +81,8 @@ describe('New Model dialog options auto-create', () => {
 
   test('selecting a template creates the model from the template', async () => {
     const { onOpenModel } = setup();
-    await screen.findByText(/Templates/);
-    fireEvent.click(screen.getByText(/Templates/));
+    await screen.findByText(/^Templates/);
+    fireEvent.click(screen.getByText(/^Templates/));
     await screen.findAllByText('Use this template');
     fireEvent.click(screen.getAllByText('Use this template')[0]);
     await waitFor(() => expect(createModel).toHaveBeenCalledTimes(1));
@@ -121,8 +121,8 @@ describe('quick-start options guard against a double-click creating a duplicate 
 
   test('double-clicking a template card only creates one model', async () => {
     setup();
-    await screen.findByText(/Templates/);
-    fireEvent.click(screen.getByText(/Templates/));
+    await screen.findByText(/^Templates/);
+    fireEvent.click(screen.getByText(/^Templates/));
     await screen.findAllByText('Use this template');
     const useBtn = screen.getAllByText('Use this template')[0];
     fireEvent.click(useBtn);
@@ -133,8 +133,8 @@ describe('quick-start options guard against a double-click creating a duplicate 
 
   test('double-clicking the template card body (not just its button) only creates one model', async () => {
     setup();
-    await screen.findByText(/Templates/);
-    fireEvent.click(screen.getByText(/Templates/));
+    await screen.findByText(/^Templates/);
+    fireEvent.click(screen.getByText(/^Templates/));
     const [useBtn] = await screen.findAllByText('Use this template');
     const cardRoot = useBtn.parentElement; // the outer clickable card <div> wrapping the button
     fireEvent.click(cardRoot);

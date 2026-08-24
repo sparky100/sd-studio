@@ -50,7 +50,8 @@ describe('"Re-layout" uses the SD-aware lane algorithm (ADR-027)', () => {
   test('clicking Re-layout produces new positions for both lanes, one onChange call', () => {
     const onChange = vi.fn();
     render(<VisualDesigner model={laneModel()} onChange={onChange} />);
-    fireEvent.click(screen.getByTitle(/^Re-layout unpinned nodes/));
+    fireEvent.click(screen.getByTitle('Re-layout the canvas')); // opens the Layout menu (UX-14)
+    fireEvent.click(screen.getByText('Tidy unpinned'));
     expect(onChange).toHaveBeenCalledTimes(1);
     const patch = onChange.mock.calls[0][0];
     for (const id of ['s1', 'f1', 's2', 'f2', 'a1', 'a2']) expect(patch.graph.nodes[id]).toBeDefined();
@@ -60,7 +61,8 @@ describe('"Re-layout" uses the SD-aware lane algorithm (ADR-027)', () => {
     const onChange = vi.fn();
     const model = laneModel({ graph: { ...laneModel().graph, pinnedIds: ['s1'] } });
     render(<VisualDesigner model={model} onChange={onChange} />);
-    fireEvent.click(screen.getByTitle(/^Re-layout unpinned nodes/));
+    fireEvent.click(screen.getByTitle('Re-layout the canvas')); // opens the Layout menu (UX-14)
+    fireEvent.click(screen.getByText('Tidy unpinned'));
     const patch = onChange.mock.calls[0][0];
     expect(patch.graph.nodes.s1).toEqual({ x: 0, y: 0 });
   });

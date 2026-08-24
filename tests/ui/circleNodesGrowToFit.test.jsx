@@ -27,9 +27,9 @@ const model = {
 };
 
 function showAllKinds(container) {
-  fireEvent.click(container.querySelector('[title="Show Calculations on canvas"]'));
+  fireEvent.click(container.querySelector('[title="Show Auxiliaries on canvas"]'));
   fireEvent.click(container.querySelector('[title="Show Constants on canvas"]'));
-  fireEvent.click(container.querySelector('[title="Show Lookup Curves on canvas"]'));
+  fireEvent.click(container.querySelector('[title="Show Table Functions on canvas"]'));
 }
 
 function circleWrapper(container, nodeId) {
@@ -41,11 +41,12 @@ function circleWrapper(container, nodeId) {
 }
 
 describe('Circle-shaped nodes grow to fit a long name instead of overflowing', () => {
-  test('each kind sets minHeight (not a fixed height) on its circle, so a long wrapped name grows the box instead of overflowing it', () => {
+  test('each circle kind sets minHeight (not a fixed height) on its circle, so a long wrapped name grows the box instead of overflowing it', () => {
     const { container } = render(<VisualDesigner model={model} />);
     showAllKinds(container);
+    // flow is deliberately excluded here (2G3 -- it's a rect now, not a
+    // circle) -- see the dedicated flow test below.
     const expectations = [
-      { id: 'f1', diameter: '84px' },  // flow
       { id: 'a1', diameter: '84px' },  // auxiliary
       { id: 'c1', diameter: '76px' },  // constant
       { id: 'tf1', diameter: '76px' }, // tableFunction
@@ -56,6 +57,22 @@ describe('Circle-shaped nodes grow to fit a long name instead of overflowing', (
       expect(el.style.minHeight).toBe(diameter);
       expect(el.style.height).toBe(''); // not a fixed height -- would prevent growth
     }
+  });
+
+  // 2G3 (ADR-031/UX-01): flow's grow-to-fit shape changed from a circle to
+  // a fixed-width rect (see nodeShapes.js's NODE_SHAPES.flow and
+  // FlowNode.jsx) -- a long name now wraps and grows the box DOWNWARD
+  // under the valve glyph (label below, not centered inside a shrinking
+  // circle), so this needs its own assertions rather than reusing the
+  // diameter-based check above.
+  test('flow keeps a fixed width and grows only its minHeight, so a long wrapped name grows downward under the valve instead of overflowing sideways', () => {
+    const { container } = render(<VisualDesigner model={model} />);
+    showAllKinds(container);
+    const el = circleWrapper(container, 'f1');
+    expect(el).toBeTruthy();
+    expect(el.style.width).toBe('88px'); // fixed -- NODE_SHAPES.flow.width
+    expect(el.style.minHeight).toBe('64px'); // NODE_SHAPES.flow.height, not a fixed height
+    expect(el.style.height).toBe(''); // not a fixed height -- would prevent growth
   });
 
   test('each kind still renders its full (long) name in the DOM, not silently dropped', () => {

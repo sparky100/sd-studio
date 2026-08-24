@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useMediaQuery } from './shared/useMediaQuery.js';
 import { getModel, updateModel, updateModelField, createModelVersion } from '../db/models.js';
 import { validateModel } from '../engine/validator.js';
@@ -22,13 +22,18 @@ import { useModelHistory } from './shared/useModelHistory.js';
 import TopBarActions from './shared/TopBarActions.jsx';
 import t from './shared/tokens.js';
 import { useTheme } from './shared/ThemeContext.jsx';
-import { IconLock } from './shared/Icon.jsx';
+import { IconLock, IconUndo, IconRedo } from './shared/Icon.jsx';
 import DismissibleHint from './shared/DismissibleHint.jsx';
+import ConfirmDialog from './shared/ConfirmDialog.jsx';
 
 // Bordered pill-style tab, matching DES Studio's tab treatment (as opposed
 // to this app's older underline-tab style, still used for the Table/Define/
 // Draw/Describe authoring sub-tabs one level down).
-function PillTab({ label, active, onClick, badge, isMobile }) {
+// badgeTone: 'warning' (default — validation error count on Design, amber/
+// alarming) or 'neutral' (a plain count that isn't a problem, e.g. UX-16's
+// goal count on Run — reusing the warning tone there would read as "3
+// errors in Run" instead of "3 goals defined").
+function PillTab({ label, active, onClick, badge, badgeTone = 'warning', isMobile }) {
   const { C: d } = useTheme();
   return React.createElement('button', {
     role: 'tab', 'aria-selected': active, onClick,
@@ -46,7 +51,9 @@ function PillTab({ label, active, onClick, badge, isMobile }) {
       style: {
         display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
         minWidth: '16px', height: '16px', padding: '0 4px', borderRadius: t.radius.full,
-        background: d.warning, color: '#1a1200', fontSize: '10px', fontWeight: t.fontWeight.bold,
+        background: badgeTone === 'neutral' ? d.accent : d.warning,
+        color: badgeTone === 'neutral' ? d.accentText : '#1a1200',
+        fontSize: '10px', fontWeight: t.fontWeight.bold,
       },
     }, badge),
   );
@@ -73,6 +80,53 @@ export function findNonFiniteNumbers(value, path = '') {
     }
   }
   return bad;
+}
+
+// Turns a findNonFiniteNumbers path like "constants[2].value" into
+// "kappa (value)" — the array index alone means nothing to a user staring
+// at an export-blocked dialog; the variable's own name (looked up the same
+// way integrator.js builds its id->name map, just keyed by array index
+// here since the path already gives us that) does.
+function describeBadPath(exportable, path) {
+  const m = /^([a-zA-Z]+)\[(\d+)\]\.?(.*)$/.exec(path);
+  if (!m) return path;
+  const [, arrayKey, indexStr, rest] = m;
+  const item = exportable[arrayKey]?.[Number(indexStr)];
+  if (!item?.name) return path;
+  return rest ? `${item.name} (${rest})` : item.name;
+}
+
+// Matches a keydown event against the global model-level undo/redo
+// shortcut, returning 'undo' | 'redo' | null. Exported for unit testing —
+// see tests/ui/ModelDetail.undoRedoShortcut.test.js.
+//
+// e.key is 'Z' (uppercase) when Shift is held, not 'z' — comparing against
+// the lowercase literal directly used to make Ctrl+Shift+Z (redo) silently
+// do nothing. Also exempts text-editing targets (input/textarea/
+// contentEditable): without that, Ctrl+Z while typing in an equation or
+// description field triggered a model-level undo instead of the field's
+// own native undo, with no way to get the native behavior back.
+export function matchUndoRedoShortcut(e) {
+  if (!(e.ctrlKey || e.metaKey)) return null;
+  const key = e.key.toLowerCase();
+  if (key !== 'z' && key !== 'y') return null;
+  const target = e.target;
+  const tag = target?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return null;
+  return (key === 'y' || e.shiftKey) ? 'redo' : 'undo';
+}
+
+// PR 2E2 (D4): autosave debounce/backoff timing.
+const AUTOSAVE_DEBOUNCE_MS = 2500;
+const AUTOSAVE_RETRY_DELAYS_MS = [5000, 15000, 60000]; // 5s / 15s / 60s, capped
+
+// "Saved" -> "Saved · 2m ago", lazily -- exported for unit testing.
+export function formatSavedAgo(savedAtMs, nowMs) {
+  if (!savedAtMs) return 'Saved';
+  const mins = Math.floor((nowMs - savedAtMs) / 60000);
+  if (mins < 1) return 'Saved';
+  if (mins < 60) return `Saved · ${mins}m ago`;
+  return `Saved · ${Math.floor(mins / 60)}h ago`;
 }
 
 export default function ModelDetail({ modelId, userId, userEmail, userName, isAdmin, initialAuthoringMode, initialModelView, onSignOut, onBackToLibrary }) {
@@ -121,6 +175,38 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
   const [saving, setSaving]         = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [tempName, setTempName]     = useState('');
+  // UX-26: the four window.confirm/window.alert sites this file used to
+  // have, now all routed through the shared ConfirmDialog shell (see
+  // ConfirmDialog.jsx and its render sites near the bottom of this
+  // component's return). confirmingLeave is a plain boolean (its message
+  // never varies); the other three carry whatever text the failure/warning
+  // produced, doubling as their own "is a dialog open" flag.
+  const [confirmingLeave, setConfirmingLeave] = useState(false);
+  const [saveError, setSaveError]         = useState('');
+  const [exportBadPaths, setExportBadPaths] = useState(null);
+  const [nameSaveError, setNameSaveError] = useState('');
+
+  // PR 2E2 (D4): autosave. 'idle' | 'saving' | 'saved' | 'retrying' — drives
+  // the header status chip (see its render site below), which replaces the
+  // old plain "unsaved changes" dot. lastSavedAt is updated by ANY
+  // successful save (auto or manual) so the chip never lies about freshness
+  // just because the two paths differ. autoSaveRetryCount both drives the
+  // 5s/15s/60s backoff schedule (see the retry effect below) and, via its
+  // presence in that effect's deps, re-arms the timer on every consecutive
+  // failure (a plain 'retrying'->'retrying' transition wouldn't re-fire a
+  // dependency-array effect on its own).
+  const [autoSaveState, setAutoSaveState] = useState('idle');
+  const [autoSaveRetryCount, setAutoSaveRetryCount] = useState(0);
+  const [lastSavedAt, setLastSavedAt] = useState(null);
+  // Bumped every 30s while autoSaveState is 'saved', purely to force
+  // formatSavedAgo's re-render as the "Xm ago" text goes stale — the value
+  // itself is never read.
+  const [, forceSavedAgoTick] = useState(0);
+  // Prevents two overlapping persistModel calls (e.g. the debounce timer
+  // and a flush-on-Run landing within the same tick of each other) from
+  // both hitting the network — whichever starts first wins, the other is a
+  // no-op that the next debounce cycle will retry if still needed.
+  const saveInFlightRef = useRef(false);
 
   // Simulation result — produced by Run/Sensitivity/Scenarios sub-tabs.
   // Consumed by Draw (for editor reference) and Run's Diagram view.
@@ -163,28 +249,46 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
   // Keyboard undo/redo
   useEffect(() => {
     function onKey(e) {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); historyHook.undo(); }
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || (e.shiftKey && e.key === 'z'))) { e.preventDefault(); historyHook.redo(); }
+      const action = matchUndoRedoShortcut(e);
+      if (!action) return;
+      e.preventDefault();
+      if (action === 'redo') historyHook.redo();
+      else historyHook.undo();
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [historyHook]);
 
-  const isDirty = model && savedModel && JSON.stringify(model) !== JSON.stringify(savedModel);
+  // Memoised on [model, savedModel] rather than recomputed every render —
+  // ModelDetail re-renders on every unrelated state change too (tab
+  // switches, panel toggles, hover state), and stringifying the whole
+  // model twice on each of those was pure waste for a model of any size.
+  const isDirty = useMemo(
+    () => model && savedModel && JSON.stringify(model) !== JSON.stringify(savedModel),
+    [model, savedModel]
+  );
 
   // Warn before an accidental reload/close/tab-close drops unsaved work.
   // Browsers ignore any custom message text here for security reasons and
   // just show their own generic "leave site?" prompt — the preventDefault +
   // returnValue combo is what actually triggers it, not the string itself.
+  //
+  // PR 2E2 (D4): now that autosave exists, most edits are persisted within
+  // AUTOSAVE_DEBOUNCE_MS on their own — warning on every `isDirty` tick
+  // (as before) would nag on the routine, harmless case of "closed the tab
+  // a second after typing," which autosave already covers. Only warn when
+  // a save is actually in flight or has failed and is awaiting retry —
+  // exactly the two states where closing right now could genuinely lose
+  // something.
   useEffect(() => {
-    if (!isDirty) return;
+    if (autoSaveState !== 'saving' && autoSaveState !== 'retrying') return;
     function onBeforeUnload(e) { e.preventDefault(); e.returnValue = ''; }
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [isDirty]);
+  }, [autoSaveState]);
 
   function handleBackToLibrary() {
-    if (isDirty && !window.confirm('You have unsaved changes. Leave without saving?')) return;
+    if (isDirty) { setConfirmingLeave(true); return; }
     onBackToLibrary();
   }
 
@@ -202,6 +306,16 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
     setActiveView('model');
   }
 
+  // Switches the top-level tab. Only wraps setActiveView (rather than
+  // calling it directly everywhere) so leaving Design can flush a pending
+  // autosave immediately (UX/D4: "immediate flush on tab switch away from
+  // Design") — arriving AT Design (handleFocusVariable, below) doesn't need
+  // this, there's nothing stale to flush on the way in.
+  function changeActiveView(next) {
+    if (activeView === 'model' && next !== 'model') handleSaveRef.current?.('auto');
+    setActiveView(next);
+  }
+
   // Shared by handleSave and handleConflictKeepMine — both ultimately write
   // the same shape, just with a different expected row_version.
   async function persistModel(m, expectedVersion) {
@@ -209,22 +323,121 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
     return updateModel(modelId, { model_json, name, description, is_public }, expectedVersion);
   }
 
-  async function handleSave() {
+  // PR 2E2 (D4): the one save path, used by both the manual "Save now"
+  // button (source: 'manual', the default) and every autosave trigger
+  // (source: 'auto' — the debounce timer, the retry backoff, and the
+  // flush points on tab-switch/visibilitychange/Run, all via
+  // handleSaveRef so they never close over a stale model/rowVersion). Only
+  // the failure-handling and in-flight bookkeeping differ by source — a
+  // manual failure surfaces the existing alert-style ConfirmDialog, since
+  // the user is right there watching; an auto failure never alert-spams,
+  // it just flips the header chip to "Not saved — retrying" and schedules
+  // a backoff retry. Success is handled identically either way, so the
+  // chip always reflects reality regardless of which path last saved.
+  async function handleSave(source = 'manual') {
     if (!isDirty || !model || model.is_locked) return;
-    setSaving(true);
+    // Autosave defers to the conflict dialog once it's open — repeatedly
+    // retrying underneath it would just race whatever the user is about to
+    // choose there. A manual Save can't reach this branch: the Save button
+    // is only rendered/enabled outside of that flow to begin with.
+    if (source === 'auto' && conflict) return;
+    // Guards against two overlapping attempts (e.g. the debounce timer and
+    // a flush-on-Run landing close together) both hitting the network —
+    // whichever got here first wins; if the other one still has something
+    // to save once this settles, the next debounce cycle picks it up.
+    if (saveInFlightRef.current) return;
+    saveInFlightRef.current = true;
+    if (source === 'auto') setAutoSaveState('saving'); else setSaving(true);
     const { data, error } = await persistModel(model, rowVersion);
-    setSaving(false);
+    saveInFlightRef.current = false;
+    if (source !== 'auto') setSaving(false);
     if (error?.code === 'SD_VERSION_CONFLICT') {
       setConflict({ mine: model, latest: error.latest });
+      if (source === 'auto') setAutoSaveState('idle');
       return;
     }
     if (error) {
-      window.alert(`Failed to save: ${error.message || 'unknown error'}`);
+      if (source === 'auto') {
+        setAutoSaveState('retrying');
+        setAutoSaveRetryCount(c => c + 1);
+      } else {
+        setSaveError(error.message || 'unknown error');
+      }
       return;
     }
     setSavedModel(model);
     setRowVersion(data.row_version);
+    setAutoSaveState('saved');
+    setAutoSaveRetryCount(0);
+    setLastSavedAt(Date.now());
   }
+
+  // Timers (debounce, backoff retry) live across renders and must never
+  // call a stale closure of handleSave — this ref is repointed to the
+  // freshest one after every render (see the plain useEffect below with no
+  // dependency array) so a timer firing several renders after it was
+  // scheduled still saves the CURRENT model/rowVersion, not the ones that
+  // existed when the timer was armed.
+  const handleSaveRef = useRef(handleSave);
+  useEffect(() => { handleSaveRef.current = handleSave; });
+
+  // Debounced autosave trigger: (re)armed on every model change, cancelled
+  // and restarted by the effect cleanup if another edit lands before it
+  // fires — this is what collapses N rapid edits into a single save. Also
+  // re-evaluates whenever the guard conditions themselves change (locked,
+  // conflict dialog open/closed) so e.g. a conflict opening mid-countdown
+  // cancels the pending timer outright rather than letting it fire into a
+  // guard that will just reject it.
+  useEffect(() => {
+    if (!model || model.is_locked || conflict) return;
+    if (!isDirty) return;
+    // A fresh edit landing while the chip still reads "Saved · Xm ago"
+    // would keep showing that stale, now-inaccurate label for up to
+    // AUTOSAVE_DEBOUNCE_MS — clear it the moment we know there's something
+    // new to save, rather than waiting for the save itself to flip it.
+    if (autoSaveState === 'saved') setAutoSaveState('idle');
+    const timer = setTimeout(() => { handleSaveRef.current('auto'); }, AUTOSAVE_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- isDirty is
+    // derived from model+savedModel, both already deps; autoSaveState is
+    // read but deliberately excluded, or the setAutoSaveState('idle')
+    // above would re-trigger this same effect.
+  }, [model, savedModel, conflict]);
+
+  // Backoff retry: only armed while a prior autosave attempt just failed.
+  // Depends on autoSaveRetryCount (not just autoSaveState) because two
+  // consecutive failures both land on autoSaveState === 'retrying' — a
+  // dependency array only re-fires on a value that actually CHANGES, so
+  // without the counter a second failure wouldn't re-arm this effect at
+  // all.
+  useEffect(() => {
+    if (autoSaveState !== 'retrying') return;
+    const delayMs = AUTOSAVE_RETRY_DELAYS_MS[Math.min(autoSaveRetryCount - 1, AUTOSAVE_RETRY_DELAYS_MS.length - 1)];
+    const timer = setTimeout(() => { handleSaveRef.current('auto'); }, delayMs);
+    return () => clearTimeout(timer);
+  }, [autoSaveState, autoSaveRetryCount]);
+
+  // Flush on visibilitychange (best-effort stand-in for beforeunload, per
+  // the spec — an async fetch kicked off inside an actual `beforeunload`
+  // handler is not reliably given time to complete by the browser, while a
+  // tab being backgrounded/hidden is the same real-world moment with none
+  // of that risk).
+  useEffect(() => {
+    function onVisibilityChange() {
+      if (document.visibilityState === 'hidden') handleSaveRef.current('auto');
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, []);
+
+  // Keeps the "Saved · Xm ago" chip from going stale mid-session — the tick
+  // value itself is unused, this just forces a re-render every 30s while
+  // there's a relative timestamp on screen to update.
+  useEffect(() => {
+    if (autoSaveState !== 'saved') return;
+    const interval = setInterval(() => forceSavedAgoTick(x => x + 1), 30000);
+    return () => clearInterval(interval);
+  }, [autoSaveState]);
 
   // Checkpoints the model_json shape VersionHistoryPanel.jsx's own "Save
   // version" already uses (see its handleSave) so a restore from either path
@@ -269,6 +482,13 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
     }
     setSavedModel(mine);
     setRowVersion(data.row_version);
+    // The conflict path is its own persistModel call, outside handleSave —
+    // mirror its post-success chip bookkeeping so "Saved · Xm ago" reflects
+    // this save too, and any stale "retrying" state from before the
+    // conflict opened doesn't linger.
+    setAutoSaveState('saved');
+    setAutoSaveRetryCount(0);
+    setLastSavedAt(Date.now());
     setConflict(null);
   }
 
@@ -300,6 +520,12 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
     historyHook.pushChange(theirs);
     setSavedModel(theirs);
     setRowVersion(latest.row_version);
+    // No persistModel call on this branch (the server copy is already
+    // saved as-is) — but the local model now exactly matches it, so the
+    // chip should say so, same reasoning as handleConflictKeepMine above.
+    setAutoSaveState('saved');
+    setAutoSaveRetryCount(0);
+    setLastSavedAt(Date.now());
     setConflictBusy(false);
     setConflict(null);
   }
@@ -327,11 +553,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
     const { id, is_public, is_locked, ...exportable } = model;
     const badPaths = findNonFiniteNumbers(exportable);
     if (badPaths.length > 0) {
-      window.alert(
-        `Can't export — the following field(s) have an invalid number (NaN or Infinity), which would silently turn into null:\n\n` +
-        badPaths.join('\n') +
-        `\n\nFix them first, then export again.`
-      );
+      setExportBadPaths(badPaths.map(p => describeBadPath(exportable, p)));
       return;
     }
     const json = JSON.stringify(exportable, null, 2);
@@ -358,7 +580,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
       // docs/decisions/ADR-023-optimistic-concurrency.md.
       const { data, error } = await updateModelField(modelId, { name: newName }, rowVersion);
       if (error) {
-        window.alert(`Failed to save the name: ${error.message || 'unknown error'}`);
+        setNameSaveError(error.message || 'unknown error');
         return; // leave the local rename in place — isDirty picks it up for the normal Save flow
       }
       setRowVersion(data.row_version);
@@ -366,7 +588,17 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
     }
   }
 
-  const { errors: validationErrors, warnings: validationWarnings } = model ? validateModel(model) : { errors: [], warnings: [] };
+  // Memoised on [model] — validateModel re-parses every equation, runs a
+  // full topological sort, loop detection (DFS from every node), and unit
+  // inference. Recomputing that on every render (tab switches, panel
+  // toggles, any state change unrelated to the model) rather than only
+  // when the model itself changes was the dominant cost on any
+  // reasonably-sized model.
+  const validationResult = useMemo(
+    () => model ? validateModel(model) : { errors: [], warnings: [] },
+    [model]
+  );
+  const { errors: validationErrors, warnings: validationWarnings } = validationResult;
 
   if (loading) return React.createElement('div', {
     style: { display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100dvh', color: d.textMuted, fontFamily: t.fontFamily, background: d.bg },
@@ -384,11 +616,25 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
   const TABS = [
     { key: 'overview', label: 'Overview' },
     { key: 'model',    label: 'Design',   badge: validationErrors.length },
-    { key: 'execute',  label: 'Run' },
-    { key: 'history',  label: 'Results' },
+    // UX-16: goals live inside the Run tab behind a toggle (see GoalsPanel/
+    // RunControls) with nothing in Design mentioning them — surfacing the
+    // count here at least makes their existence discoverable without
+    // opening the toggle first.
+    { key: 'execute',  label: 'Run', badge: (model.goals || []).length, badgeTone: 'neutral' },
+    { key: 'history',  label: 'Run History' },
     { key: 'access',   label: 'Access & Sharing' },
     { key: 'versions', label: 'Versions' },
   ];
+
+  // UX-35: undo/redo used to be gated on activeView === 'model', but every
+  // tab except Run History wires an onChange (or, for Versions, onRestore)
+  // straight into the same historyHook — Overview's name/description/notes
+  // fields, Access & Sharing's visibility/lock toggles, and Run's
+  // RunSettingsPanel/GoalsPanel all mutate the model just as Design does,
+  // and the global Ctrl+Z listener already fires there regardless of
+  // whether the buttons are visible. Run History (ResultsShell) is the one
+  // read-only-with-respect-to-the-model tab.
+  const showUndoRedo = activeView !== 'history';
 
   // 100dvh (not 100vh) — on mobile, the browser's address-bar chrome makes
   // 100vh taller than the actually-visible viewport, which pushed the
@@ -461,7 +707,18 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
         },
       }, React.createElement(IconLock, { size: 11 }), 'Locked'),
 
-      isDirty && React.createElement('span', { title: 'Unsaved changes', style: { width: '7px', height: '7px', borderRadius: '50%', background: d.warning, flexShrink: 0 } }),
+      // PR 2E2 (D4): replaces the old plain "unsaved changes" dot with a
+      // text status chip that actually says what's happening — the dot
+      // alone couldn't distinguish "about to autosave" from "autosave is
+      // failing," which matters a lot more once autosave means most users
+      // rarely touch the Save button at all.
+      autoSaveState !== 'idle' && React.createElement('span', {
+        title: autoSaveState === 'retrying' ? 'Autosave is failing and retrying — your changes are safe locally; use Save now to retry immediately.' : undefined,
+        style: {
+          fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium, whiteSpace: 'nowrap', flexShrink: 0,
+          color: autoSaveState === 'retrying' ? d.warning : d.textMuted,
+        },
+      }, autoSaveState === 'saving' ? 'Saving…' : autoSaveState === 'retrying' ? 'Not saved — retrying' : formatSavedAgo(lastSavedAt, Date.now())),
 
       // Mobile: Save is the one action people reach for constantly (every
       // edit dirties the model) and used to be buried a tap deep inside the
@@ -473,37 +730,37 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
       // entirely.
       isMobile
         ? React.createElement(React.Fragment, null,
-            activeView === 'model' && React.createElement('div', { style: { display: 'flex', gap: '6px', alignItems: 'center', flexShrink: 0 } },
+            showUndoRedo && React.createElement('div', { style: { display: 'flex', gap: '6px', alignItems: 'center', flexShrink: 0 } },
               React.createElement('button', {
                 onClick: historyHook.undo, disabled: !historyHook.canUndo, title: 'Undo (Ctrl+Z)', 'aria-label': 'Undo',
-                style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '7px 10px', minHeight: '36px', cursor: historyHook.canUndo ? 'pointer' : 'default', opacity: historyHook.canUndo ? 1 : 0.3, fontSize: '13px', color: d.textMuted },
-              }, '↩'),
+                style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '7px 10px', minHeight: '36px', display: 'flex', alignItems: 'center', cursor: historyHook.canUndo ? 'pointer' : 'default', opacity: historyHook.canUndo ? 1 : 0.3, color: d.textMuted },
+              }, React.createElement(IconUndo, { size: 15 })),
               React.createElement('button', {
                 onClick: historyHook.redo, disabled: !historyHook.canRedo, title: 'Redo (Ctrl+Y)', 'aria-label': 'Redo',
-                style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '7px 10px', minHeight: '36px', cursor: historyHook.canRedo ? 'pointer' : 'default', opacity: historyHook.canRedo ? 1 : 0.3, fontSize: '13px', color: d.textMuted },
-              }, '↪'),
+                style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '7px 10px', minHeight: '36px', display: 'flex', alignItems: 'center', cursor: historyHook.canRedo ? 'pointer' : 'default', opacity: historyHook.canRedo ? 1 : 0.3, color: d.textMuted },
+              }, React.createElement(IconRedo, { size: 15 })),
             ),
             React.createElement('button', {
-              onClick: handleSave, disabled: !isDirty || saving,
+              onClick: () => handleSave(), disabled: !isDirty || saving,
               style: { padding: '7px 12px', minHeight: '36px', background: isDirty ? d.accent : 'transparent', color: isDirty ? d.accentText : d.textMuted, border: `1px solid ${isDirty ? d.accent : d.border}`, borderRadius: t.radius.md, cursor: isDirty ? 'pointer' : 'default', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, whiteSpace: 'nowrap', flexShrink: 0 },
-            }, saving ? 'Saving…' : 'Save'),
+            }, saving ? 'Saving…' : 'Save now'),
           )
         : React.createElement('div', { style: { display: 'flex', gap: t.space.sm, alignItems: 'center', marginLeft: 'auto', flexShrink: 0 } },
             // Undo / Redo
-            activeView === 'model' && React.createElement('div', { style: { display: 'flex', gap: '2px' } },
+            showUndoRedo && React.createElement('div', { style: { display: 'flex', gap: '2px' } },
               React.createElement('button', {
                 onClick: historyHook.undo, disabled: !historyHook.canUndo, title: 'Undo (Ctrl+Z)',
-                style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '3px 8px', cursor: historyHook.canUndo ? 'pointer' : 'default', opacity: historyHook.canUndo ? 1 : 0.3, fontSize: '13px', color: d.textMuted },
-              }, '↩'),
+                style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '3px 8px', display: 'flex', alignItems: 'center', cursor: historyHook.canUndo ? 'pointer' : 'default', opacity: historyHook.canUndo ? 1 : 0.3, color: d.textMuted },
+              }, React.createElement(IconUndo, { size: 14 })),
               React.createElement('button', {
                 onClick: historyHook.redo, disabled: !historyHook.canRedo, title: 'Redo (Ctrl+Y)',
-                style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '3px 8px', cursor: historyHook.canRedo ? 'pointer' : 'default', opacity: historyHook.canRedo ? 1 : 0.3, fontSize: '13px', color: d.textMuted },
-              }, '↪'),
+                style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '3px 8px', display: 'flex', alignItems: 'center', cursor: historyHook.canRedo ? 'pointer' : 'default', opacity: historyHook.canRedo ? 1 : 0.3, color: d.textMuted },
+              }, React.createElement(IconRedo, { size: 14 })),
             ),
             React.createElement('button', {
-              onClick: handleSave, disabled: !isDirty || saving,
+              onClick: () => handleSave(), disabled: !isDirty || saving,
               style: { padding: '7px 14px', minHeight: '36px', background: isDirty ? d.accent : 'transparent', color: isDirty ? d.accentText : d.textMuted, border: `1px solid ${isDirty ? d.accent : d.border}`, borderRadius: t.radius.md, cursor: isDirty ? 'pointer' : 'default', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, whiteSpace: 'nowrap' },
-            }, saving ? 'Saving…' : 'Save'),
+            }, saving ? 'Saving…' : 'Save now'),
           ),
     ),
 
@@ -527,8 +784,8 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
       style: { display: 'flex', gap: isMobile ? t.space.xs : t.space.sm, padding: `${t.space.sm} ${t.space.lg}`, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, flexShrink: 0, overflowX: 'auto', WebkitOverflowScrolling: 'touch' },
     },
       ...TABS.map(tb => React.createElement(PillTab, {
-        key: tb.key, label: tb.label, badge: tb.badge, isMobile,
-        active: activeView === tb.key, onClick: () => setActiveView(tb.key),
+        key: tb.key, label: tb.label, badge: tb.badge, badgeTone: tb.badgeTone, isMobile,
+        active: activeView === tb.key, onClick: () => changeActiveView(tb.key),
       })),
     ),
 
@@ -599,6 +856,13 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
         simulationResult, onResult: setSimulationResult,
         onFocusVariable: handleFocusVariable,
         zenMode, onZenModeChange: setZenMode,
+        // PR 2E2 (D4): "a run should never execute against unsaved
+        // structure" — the run itself already simulates the live in-memory
+        // `model` regardless (ExecutePanel snapshots it directly), so this
+        // isn't about correctness of THIS run; it's about the persisted
+        // record matching what ran, for anyone who looks at Run History
+        // later. Threaded down to ExecutePanel's handleRun via ExecuteShell.
+        onBeforeRun: () => handleSaveRef.current('auto'),
       }),
       activeView === 'history' && React.createElement(ResultsShell, { modelId, model, userId, zenMode, onZenModeChange: setZenMode }),
       activeView === 'access' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(CollaboratorsPanel, { modelId, userId, model, onChange: handleModelChange, onExportXmile: handleExportXmile, onExportJson: handleExportJson, inline: true, rowVersion, onVersionChange: setRowVersion }))),
@@ -612,5 +876,34 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
       onKeepMine: handleConflictKeepMine, onTakeTheirs: handleConflictTakeTheirs,
       onClose: () => setConflict(null),
     }),
+
+    // UX-26: the four window.confirm/window.alert sites this component
+    // used to have — see the state declarations and their setters above.
+    confirmingLeave && React.createElement(ConfirmDialog, {
+      title: 'Leave without saving?', confirmLabel: 'Leave without saving', danger: true,
+      onClose: () => setConfirmingLeave(false),
+      onConfirm: onBackToLibrary,
+    }, 'You have unsaved changes. Leave without saving?'),
+
+    saveError && React.createElement(ConfirmDialog, {
+      title: 'Failed to save', cancelLabel: null, confirmLabel: 'OK',
+      onClose: () => setSaveError(''),
+    }, `Failed to save: ${saveError}`),
+
+    nameSaveError && React.createElement(ConfirmDialog, {
+      title: 'Failed to save the name', cancelLabel: null, confirmLabel: 'OK',
+      onClose: () => setNameSaveError(''),
+    }, `Failed to save the name: ${nameSaveError}`),
+
+    exportBadPaths && React.createElement(ConfirmDialog, {
+      title: "Can't export", cancelLabel: null, confirmLabel: 'OK',
+      onClose: () => setExportBadPaths(null),
+    },
+      React.createElement('p', { style: { margin: 0 } }, 'The following field(s) have an invalid number (NaN or Infinity), which would silently turn into null:'),
+      React.createElement('ul', { style: { margin: 0, paddingLeft: '20px' } },
+        ...exportBadPaths.map((p, i) => React.createElement('li', { key: i }, p)),
+      ),
+      React.createElement('p', { style: { margin: 0 } }, 'Fix them first, then export again.'),
+    ),
   );
 }

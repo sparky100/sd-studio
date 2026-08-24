@@ -1,6 +1,6 @@
 import EquationEditor from '../shared/EquationEditor.jsx';
 import { getVariableNames } from '../editors/variableNames.js';
-import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
+import { updateVariableField } from '../editors/variableFieldUpdate.js';
 import { detectLoops } from '../../engine/loops.js';
 import SectorSelector from '../editors/SectorSelector.jsx';
 import DataPointsEditor from '../shared/DataPointsEditor.jsx';
@@ -8,13 +8,30 @@ import ReferenceModeCurveEditor from '../shared/ReferenceModeCurveEditor.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
-import { IconTrash, IconSearch, IconPencil, IconMoreHorizontal } from '../shared/Icon.jsx';
-import { useState } from 'react';
+import { IconTrash, IconSearch, IconPencil, IconMoreHorizontal, IconDuplicate, IconAlertTriangle } from '../shared/Icon.jsx';
+import { useState, useRef, useEffect } from 'react';
 import { PatternChips, PatternSlotForm } from '../shared/EquationPatternPicker.jsx';
 
-export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, onRequestRename, onOpenMenu, isMobile = false }) {
+// 2G2 (ADR-031/UX-02): focusField names which of the flow-only fields
+// below (see FIELD_REFS) a cloud click wants focused, on the NEXT render
+// after selecting the flow — see the useEffect below and
+// VisualDesigner.jsx's onNodeClick/select for how it's set/cleared.
+export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, onRequestRename, onOpenMenu, focusField, onClearFocusField, isMobile = false }) {
   const { C: d } = useTheme();
   const [selectedPattern, setSelectedPattern] = useState(null);
+  const sourceStockRef = useRef(null);
+  const destStockRef = useRef(null);
+
+  useEffect(() => {
+    if (!focusField) return;
+    const ref = focusField === 'sourceStockId' ? sourceStockRef : focusField === 'destStockId' ? destStockRef : null;
+    ref?.current?.focus();
+    onClearFocusField?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fires once
+    // per focusField request, not on every onClearFocusField identity
+    // change (that prop is an inline arrow at the call site, a stable
+    // dep would need useCallback there for no real benefit).
+  }, [focusField, selectedId]);
 
   function Field({ label }, children) {
     return (
@@ -25,7 +42,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
     );
   }
 
-  const inStyle = { width: '100%', boxSizing: 'border-box', padding: '9px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, fontSize: t.fontSize.base, color: d.text, outline: 'none' };
+  const inStyle = { width: '100%', boxSizing: 'border-box', padding: '9px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, fontSize: t.fontSize.base, color: d.text };
 
   // Touch-friendly (>=36px tall) action button used in the header row below.
   function ActionBtn({ label, icon, danger, onClick }) {
@@ -111,7 +128,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
                       <option value="expert_judgment">Expert judgment</option>
                       <option value="anecdote">Anecdote</option>
                     </select>
-                    <button onClick={() => detach(bl.id)} title="Detach" style={{ background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.danger, cursor: 'pointer', padding: '6px 10px' }}>✕</button>
+                    <button onClick={() => detach(bl.id)} title="Detach" aria-label="Detach evidence" style={{ background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.danger, cursor: 'pointer', padding: '6px 10px' }}>✕</button>
                   </div>
                   {ev.type === 'data' && (
                     <DataPointsEditor
@@ -140,7 +157,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
                   <input type="text" value={as.text || ''} placeholder="What's being assumed?" onChange={e => updateAssumption(as.id, { text: e.target.value })} style={{ ...inStyle, marginBottom: t.space.xs }} />
                   <label style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, cursor: 'pointer', color: as.contested ? d.warning : d.text, fontSize: t.fontSize.xs }}>
                     <input type="checkbox" checked={!!as.contested} onChange={e => updateAssumption(as.id, { contested: e.target.checked })} />
-                    {as.contested ? '⚠ Contested' : 'Contested?'}
+                    {as.contested ? <><IconAlertTriangle size={12} /> Contested</> : 'Contested?'}
                   </label>
                   <button onClick={() => detach(bl.id)} title="Detach" style={{ marginTop: t.space.xs, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.danger, cursor: 'pointer', padding: '4px 10px', fontSize: t.fontSize.xs }}>Detach</button>
                   {backCount > 1 && <div style={{ fontSize: '10px', color: d.textMuted, marginTop: '2px' }}>Also backs {backCount - 1} other element{backCount - 1 === 1 ? '' : 's'}</div>}
@@ -194,9 +211,22 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
           </div>
         </div>
 
-        {Field({ label: '' }, <div style={{ fontSize: t.fontSize.sm, color: d.text, marginBottom: t.space.sm }}>{nameOf(link.fromId)} → {nameOf(link.toId)} ({link.polarity === '-' ? '−' : '+'})</div>)}
+        {Field({ label: '' }, <div style={{ fontSize: t.fontSize.sm, color: d.text, marginBottom: t.space.sm }}>{nameOf(link.fromId)} → {nameOf(link.toId)}</div>)}
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: t.space.sm }}>
+          {/* UX-28: polarity used to be shown here read-only (baked into the
+              summary line above, next to the fromId → toId names) — the
+              polarity BADGE on the canvas edge itself is the only place
+              that could ever change it, and that badge is mouse-only. This
+              is the keyboard-reachable equivalent: same '+'/'-' values
+              CausalLinkEdge.jsx's own toggle writes, so either control
+              stays in sync with the other. */}
+          {Field({ label: 'Polarity' },
+            <select value={link.polarity || '+'} onChange={e => updateLink({ polarity: e.target.value })} style={inStyle}>
+              <option value="+">+ (increases)</option>
+              <option value="-">− (decreases)</option>
+            </select>,
+          )}
           {Field({ label: 'Delay' },
             <select value={link.delay || 'none'} onChange={e => updateLink({ delay: e.target.value })} style={inStyle}>
               <option value="none">None</option>
@@ -221,7 +251,10 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
 
     const allVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
     const nameOf = id => allVars.find(v => v.id === id)?.name || id;
-    const loopColor = loop.type === 'R' ? d.success : d.warning;
+    // UX-24: loop type (R/B) is model semantics, not status — same
+    // blue/orange pair LoopsPanel.jsx's own chips use; the R/B letter
+    // already carries the meaning.
+    const loopColor = loop.type === 'R' ? d.polarityPositive : d.polarityNegative;
 
     return (
       <div style={{ padding: t.space.md }}>
@@ -305,13 +338,14 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
   const item = (model[listKey] || []).find(v => v.id === selectedId);
   if (!item) return null;
 
+  // Routes through the same updateVariableField every other editor uses
+  // (Define, Table) — critically, a `name` patch goes through
+  // renameVariableEverywhere instead of a bare merge, so retyping a
+  // variable's name here propagates to every equation that references it
+  // instead of silently orphaning them. Equation edits still get their
+  // causal-link resync the same way.
   function updateItem(patch) {
-    let newModel = { ...model, [listKey]: model[listKey].map(v => v.id === selectedId ? { ...v, ...patch } : v) };
-    const eqText = patch.equation !== undefined ? patch.equation : patch.initialEquation;
-    if (eqText !== undefined) {
-      newModel = { ...newModel, causalLinks: syncCausalLinksForEquation(newModel, selectedId, eqText) };
-    }
-    onChange(newModel);
+    onChange(updateVariableField(model, listKey, selectedId, patch));
   }
 
   const typeLabel = NODE_LABELS[selectedType]?.badge || selectedType.toUpperCase();
@@ -327,7 +361,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
         <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: typeColor, padding: '4px 8px', background: typeColor + '18', borderRadius: t.radius.sm }}>{typeLabel}</span>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.xs, alignItems: 'center' }}>
           {/* Icons match SelectionToolbar.jsx's multi-select toolbar (Icon.jsx's
-              IconTrash/⧉), which established this icon set first — keep them in sync. */}
+              IconTrash/IconDuplicate), which established this icon set first — keep them in sync. */}
           {onFocus && <ActionBtn icon={<IconSearch size={13} />} label="Focus" onClick={() => onFocus(selectedId)} />}
           {/* Rename (R3): triggers the same on-canvas EditableLabel edit mode
               double-click already opens — see EditableLabel.jsx's
@@ -347,7 +381,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
               onClick={e => { const r = e.currentTarget.getBoundingClientRect(); onOpenMenu(r.left, r.bottom + 4); }}
             />
           )}
-          {onDuplicate && <ActionBtn label="⧉ Duplicate" onClick={() => onDuplicate(selectedId, selectedType)} />}
+          {onDuplicate && <ActionBtn icon={<IconDuplicate size={13} />} label="Duplicate" onClick={() => onDuplicate(selectedId, selectedType)} />}
           {onDelete && <ActionBtn icon={<IconTrash size={13} />} label="Delete" danger onClick={() => onDelete(selectedId, selectedType)} />}
           {onClose && (
             <button
@@ -427,14 +461,14 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
       {selectedType === 'flow' && (
         <div>
           {Field({ label: `Source ${NODE_LABELS.stock.singular}` },
-            <select value={item.sourceStockId || ''} onChange={e => updateItem({ sourceStockId: e.target.value || null })} style={inStyle}>
-              <option value="">Cloud ☁ (exogenous)</option>
+            <select ref={sourceStockRef} value={item.sourceStockId || ''} onChange={e => updateItem({ sourceStockId: e.target.value || null })} style={inStyle}>
+              <option value="">Cloud (exogenous)</option>
               {(model.stocks || []).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>,
           )}
           {Field({ label: `Dest ${NODE_LABELS.stock.singular}` },
-            <select value={item.destStockId || ''} onChange={e => updateItem({ destStockId: e.target.value || null })} style={inStyle}>
-              <option value="">Cloud ☁ (exogenous)</option>
+            <select ref={destStockRef} value={item.destStockId || ''} onChange={e => updateItem({ destStockId: e.target.value || null })} style={inStyle}>
+              <option value="">Cloud (exogenous)</option>
               {(model.stocks || []).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>,
           )}

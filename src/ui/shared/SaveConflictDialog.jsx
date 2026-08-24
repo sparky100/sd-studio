@@ -53,8 +53,13 @@ export default function SaveConflictDialog({ theirName, theirUpdatedAt, busy, er
     return () => { window.removeEventListener('keydown', onKey); cancelAnimationFrame(raf); };
   }, [onClose, busy]);
 
+  // UX-36: both actions are equal-weight — accent-filling "Keep mine" as
+  // the primary action implied it was the recommended/default choice,
+  // when overwriting a collaborator's save is exactly as consequential as
+  // discarding your own. The automatic version backup (see this dialog's
+  // own explanatory copy above) is what actually makes either choice safe,
+  // not a visual nudge toward one of them.
   const btnStyle = { padding: '8px 16px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.md, color: d.text, cursor: busy ? 'default' : 'pointer', fontWeight: t.fontWeight.normal, fontSize: t.fontSize.sm, opacity: busy ? 0.5 : 1 };
-  const primaryBtnStyle = { ...btnStyle, background: d.accent, color: d.accentText, border: 'none', fontWeight: t.fontWeight.bold };
 
   return (
     <div
@@ -94,7 +99,7 @@ export default function SaveConflictDialog({ theirName, theirUpdatedAt, busy, er
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: t.space.sm, padding: `${t.space.md} ${t.space.lg}`, borderTop: `1px solid ${d.border}`, flexShrink: 0 }}>
           <button onClick={handleTakeTheirs} disabled={busy} style={btnStyle}>Discard my changes — load theirs</button>
-          <button onClick={handleKeepMine} disabled={busy} style={primaryBtnStyle}>Keep my changes — overwrite theirs</button>
+          <button onClick={handleKeepMine} disabled={busy} style={btnStyle}>Keep my changes — overwrite theirs</button>
         </div>
       </div>
     </div>

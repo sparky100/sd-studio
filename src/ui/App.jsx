@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { supabase } from '../db/supabase.js';
+import { supabase, isSupabaseConfigured } from '../db/supabase.js';
 import { getProfile, getModel } from '../db/models.js';
 import AuthPanel from './auth/AuthPanel.jsx';
 import ModelLibrary from './library/ModelLibrary.jsx';
@@ -18,8 +18,35 @@ const PROJECT_PATH_RE = /^\/project\/([^/]+)/;
 // current tab, not something that should linger across browser sessions.
 const PENDING_MODEL_STORAGE_KEY = 'loop:pendingDeepLinkModelId';
 
+// UX-32: every text input/textarea/select in this app disables the native
+// focus ring (`outline: 'none'` on each inline style object — there's no
+// app stylesheet to override, everything is inline) without replacing it
+// with anything, so a keyboard user tabbing through a form has no visual
+// indication of where they are. Fixed once, globally, here — rather than
+// hand-editing every one of those inline style objects across ~15 files —
+// by injecting a single `:focus-visible` rule that wins regardless of the
+// element's own inline `outline`. `:focus-visible` (not `:focus`) so a
+// mouse click still doesn't show the ring, only actual keyboard/AT focus.
+// `[tabindex]` is included alongside the three native form-control tags so
+// this also covers this app's several custom keyboard-operable controls
+// built on a plain div/span (ContextMenu's roving items are real buttons
+// and already get a browser-default ring; the resize-handle separators and
+// TableTab's inline-edit spans are the ones that needed this).
+export function useGlobalFocusRing(accent) {
+  useEffect(() => {
+    let styleEl = document.getElementById('sd-focus-ring');
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = 'sd-focus-ring';
+      document.head.appendChild(styleEl);
+    }
+    styleEl.textContent = `input:focus-visible, textarea:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid ${accent}; outline-offset: 1px; }`;
+  }, [accent]);
+}
+
 export default function App() {
   const { C, FONT } = useTheme();
+  useGlobalFocusRing(C.accent);
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -32,6 +59,9 @@ export default function App() {
   // a session, or on confirmation that the model actually loads, before we
   // jump straight to it. Cleared once consumed (or abandoned).
   const [pendingModelId, setPendingModelId] = useState(null);
+  // Set only when Supabase itself is unreachable/unconfigured (missing env
+  // vars) — distinct from an auth failure, which AuthPanel already handles.
+  const [configError, setConfigError] = useState(null);
 
   // Shared with ModelLibrary's onOpenModel prop below — this is "open a
   // model", however we got the id (a library click or a deep link).
@@ -49,6 +79,12 @@ export default function App() {
     // it before falling back to the normal getSession() check, and strip
     // the tokens out of the visible URL immediately so they don't linger in
     // browser history or get shared accidentally.
+    if (!isSupabaseConfigured()) {
+      setConfigError('Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (see .env.example) and reload.');
+      setLoading(false);
+      return;
+    }
+
     async function init() {
       const params = new URLSearchParams(window.location.search);
       const access_token = params.get('access_token');
@@ -140,6 +176,15 @@ export default function App() {
     || session?.user?.user_metadata?.full_name
     || session?.user?.user_metadata?.name
     || null;
+
+  if (configError) {
+    return React.createElement('div', {
+      style: { display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100dvh', fontFamily: FONT, color: C.text, background: C.bg, padding: 24, textAlign: 'center' }
+    }, React.createElement('div', { style: { maxWidth: 420 } },
+      React.createElement('div', { style: { fontSize: 18, fontWeight: 600, marginBottom: 8 } }, 'Configuration needed'),
+      React.createElement('div', { style: { color: C.textMuted, fontSize: 14 } }, configError)
+    ));
+  }
 
   if (loading) {
     return React.createElement('div', {

@@ -138,6 +138,24 @@ export function runModel(model, config) {
     timeUnit = 'unitless',
   } = config;
 
+  // Guard against a bad DT/stopTime reaching the step loop below — the
+  // validator's E6 check (dt <= 0) only covers the model's own saved
+  // experimentDefaults; buildModel's `config` argument can override dt/
+  // stopTime programmatically (scenarios, sensitivity sweeps, Monte Carlo)
+  // with no re-validation, and a dt of 0 makes nSteps = Math.round(stopTime
+  // / dt) evaluate to Infinity — the step loop below (`step <= nSteps`)
+  // then never terminates, hanging the worker forever instead of failing
+  // with a clear error.
+  if (!Number.isFinite(dt) || dt <= 0) {
+    throw new Error(`DT must be a positive, finite number (got ${dt}).`);
+  }
+  if (!Number.isFinite(stopTime)) {
+    throw new Error(`Stop time must be a finite number (got ${stopTime}).`);
+  }
+  if (!Number.isFinite(stopTime / dt)) {
+    throw new Error(`Stop time (${stopTime}) and DT (${dt}) combine to a non-finite step count.`);
+  }
+
   const {
     stocks = [],
     flows = [],
@@ -261,11 +279,17 @@ export function runModel(model, config) {
   // using a simple registry keyed by (variableId, [element,] callIndex)
   const delayStates = {}; // key → delay state
 
-  function getOrCreateDelay(key, fnName, currentInput, T) {
+  function getOrCreateDelay(key, fnName, currentInput, T, initialOverride) {
     if (!delayStates[key]) {
-      // Initialize at 0 so step-response dynamics are visible from t=0.
-      // Models wanting pre-equilibrated delays should use a warmup period.
-      delayStates[key] = createDelay(fnName, 0, T, dt);
+      // Vensim/Stella semantics: a delay initialises to its input's own
+      // first value, not a hardcoded 0 — a model already at equilibrium
+      // (e.g. DELAY1(Orders, 4) where Orders starts steady) starts there
+      // too, instead of showing a spurious startup transient ramping up
+      // from zero. DELAY_FIXED's documented third argument overrides that
+      // default explicitly when the caller wants a different starting
+      // buffer value.
+      const initialValue = initialOverride !== undefined ? initialOverride : currentInput;
+      delayStates[key] = createDelay(fnName, initialValue, T, dt);
     }
     delayStates[key].setInput(currentInput);
     return delayStates[key].output();
@@ -410,8 +434,6 @@ export function runModel(model, config) {
     const arraysSnapshot = { ...constArrayValues };
     for (const s of stocks) if (hasSubscripts(s)) arraysSnapshot[s.name] = stockVals[s.id] || {};
     scope.__arrays = arraysSnapshot;
-    let delayIdx = 0;
-    let initialIdx = 0;
     const flowValues = {};
 
     for (const id of computeOrder) {
@@ -435,19 +457,21 @@ export function runModel(model, config) {
       // INITIAL calls to their actual numeric value *from inside evalNode*,
       // so they compose correctly no matter where they sit in the equation
       // (e.g. `rate * DELAY1(...)`, `MAX(DELAY1(...), 0)`) — not just when
-      // the call is the entire equation. delayIdx/initialIdx give each
-      // call-site within this id's equation a stable, distinct key across
-      // repeated evaluations (RK4's k1..k4 sub-stages all re-evaluate the
-      // same AST, so the same call site must always land on the same key).
+      // the call is the entire equation. Each call-site's own `callIndex`
+      // (assigned once at parse time — see createParser in equations.js)
+      // gives it a stable, distinct key across repeated evaluations (RK4's
+      // k1..k4 sub-stages all re-evaluate the same AST, and IF_THEN_ELSE
+      // only evaluates its taken branch, so a key derived from evaluation
+      // order rather than parse-time identity could drift between calls).
       const refSubs = getSubscripts(ref);
       if (refSubs.length === 0) {
         // Skip building a resolvers object at all for the common case (no
         // delay/INITIAL call anywhere in this equation) — avoids an
         // allocation + two closures on every id, every RK4 sub-stage.
         const resolvers = needsResolver ? {
-          resolveDelay: (fnName, dArgs) =>
-            getOrCreateDelay(`${kind}_${id}_${delayIdx++}`, fnName, dArgs[0] ?? 0, dArgs[1] ?? 1),
-          resolveInitial: (val) => getOrCreateInitial(`${kind}_${id}_init_${initialIdx++}`, val),
+          resolveDelay: (fnName, dArgs, callIndex) =>
+            getOrCreateDelay(`${kind}_${id}_${callIndex}`, fnName, dArgs[0] ?? 0, dArgs[1] ?? 1, dArgs[2]),
+          resolveInitial: (val, callIndex) => getOrCreateInitial(`${kind}_${id}_init_${callIndex}`, val),
         } : null;
         const result = evaluateEquation(ast.default, scope, rng, resolvers);
         const value = typeof result === 'number' ? result : 0;
@@ -462,9 +486,9 @@ export function runModel(model, config) {
           const elementScope = buildElementScope(scope, arraysSnapshot, refSubs, element);
           const elementAst = astForElement(ast, element);
           const resolvers = needsResolver ? {
-            resolveDelay: (fnName, dArgs) =>
-              getOrCreateDelay(`${kind}_${id}_${element}_${delayIdx++}`, fnName, dArgs[0] ?? 0, dArgs[1] ?? 1),
-            resolveInitial: (val) => getOrCreateInitial(`${kind}_${id}_${element}_init_${initialIdx++}`, val),
+            resolveDelay: (fnName, dArgs, callIndex) =>
+              getOrCreateDelay(`${kind}_${id}_${element}_${callIndex}`, fnName, dArgs[0] ?? 0, dArgs[1] ?? 1, dArgs[2]),
+            resolveInitial: (val, callIndex) => getOrCreateInitial(`${kind}_${id}_${element}_init_${callIndex}`, val),
           } : null;
           const result = evaluateEquation(elementAst, elementScope, rng, resolvers);
           const value = typeof result === 'number' ? result : 0;
@@ -535,16 +559,15 @@ export function runModel(model, config) {
       if (sSubs.length === 0) {
         if (vals[s.id] < 0) {
           vals[s.id] = 0;
-          if (!warnings.includes(`Stock '${s.name}' clamped at zero`)) {
-            warnings.push(`Stock '${s.name}' clamped at zero (nonNegative)`);
-          }
+          const msg = `Stock '${s.name}' clamped at zero (nonNegative)`;
+          if (!warnings.includes(msg)) warnings.push(msg);
         }
       } else {
         for (const e of elementsOf(sSubs)) {
           if (vals[s.id][e] < 0) {
             vals[s.id][e] = 0;
-            const msg = `Stock '${s.name}[${e}]' clamped at zero`;
-            if (!warnings.includes(msg)) warnings.push(`${msg} (nonNegative)`);
+            const msg = `Stock '${s.name}[${e}]' clamped at zero (nonNegative)`;
+            if (!warnings.includes(msg)) warnings.push(msg);
           }
         }
       }

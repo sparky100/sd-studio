@@ -5,6 +5,7 @@ import { useTheme } from './ThemeContext.jsx';
 import { classifyFormulaSpans, formulaSpanColor } from './formulaHighlight.js';
 import { PatternMenu, PatternSlotForm } from './EquationPatternPicker.jsx';
 import { getVariableTypes } from '../editors/variableNames.js';
+import { IconCheck, IconCircleX } from './Icon.jsx';
 
 // Extract the partial identifier word at/just-before `pos` in `str`.
 function getPrefix(str, pos) {
@@ -151,7 +152,7 @@ function FunctionPickerMenu({ onPick }) {
         style: {
           width: '100%', boxSizing: 'border-box', padding: '5px 8px', marginBottom: t.space.xs,
           border: `1px solid ${d.border}`, borderRadius: t.radius.sm, fontSize: t.fontSize.sm,
-          background: d.inputBg, color: d.text, outline: 'none',
+          background: d.inputBg, color: d.text,
         },
       }),
       filtered
@@ -469,14 +470,13 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
           position: 'relative',
           resize: 'none',
           overflow: 'hidden',
-          outline: 'none',
-        },
+                  },
         ...inputEvents,
       }),
       parseState && React.createElement('span', {
-        style: { position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', fontSize: '13px', color: parseState === 'ok' ? d.success : d.danger },
+        style: { position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', display: 'flex', color: parseState === 'ok' ? d.success : d.danger },
         'aria-hidden': 'true',
-      }, parseState === 'ok' ? '✓' : '✗'),
+      }, parseState === 'ok' ? React.createElement(IconCheck, { size: 13 }) : React.createElement(IconCircleX, { size: 13 })),
 
       // ── Autocomplete dropdown ─────────────────────────────────────────
       suggestState && React.createElement('div', {

@@ -84,13 +84,28 @@ export function validateModel(modelJson) {
       errors.push(`${labelFor('stock')} '${s.name}': equation parse error — ${result.error}`);
     } else {
       parsedStockInitials[s.id] = result.ast;
-      // E5: initial value must not reference another stock
+      // E5: initial value must not reference another stock, auxiliary, or
+      // flow — at run time (integrator.js's initialScope) only TIME, DATE,
+      // constants, and table functions are available when initial equations
+      // are evaluated, so a reference to anything else parses fine here but
+      // throws "not found in scope" the moment the model actually runs.
+      // Catching it here turns that runtime crash into a validation error.
       const refs = getReferencedVariables(result.ast);
       for (const ref of refs) {
         if (ref === 'TIME' || ref === 'DATE') continue;
         const referencedStock = stocks.find(st => st.name === ref && st.id !== s.id);
         if (referencedStock) {
           errors.push(`${labelFor('stock')} '${s.name}': initial value must not reference another ${labelFor('stock').toLowerCase()} ('${ref}').`);
+          continue;
+        }
+        const referencedFlow = flows.find(f => f.name === ref);
+        if (referencedFlow) {
+          errors.push(`${labelFor('stock')} '${s.name}': initial value must not reference a ${labelFor('flow').toLowerCase()} ('${ref}') — only constants and table functions are available when initial values are computed.`);
+          continue;
+        }
+        const referencedAux = auxiliaries.find(a => a.name === ref);
+        if (referencedAux) {
+          errors.push(`${labelFor('stock')} '${s.name}': initial value must not reference ${labelFor('auxiliary').toLowerCase()} '${ref}' — only constants and table functions are available when initial values are computed.`);
         }
       }
     }

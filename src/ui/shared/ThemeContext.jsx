@@ -46,6 +46,10 @@ export const PALETTES = {
     danger:       '#dc2626',
     warning:      '#d97706',
     success:      '#16a34a',
+    // UX-24/UX-31 — see the matching comment on tokens.js's `dark` export.
+    polarityPositive: '#2a78d6',
+    polarityNegative: '#eb6834',
+    heatHigh:     '#d97706',
     inputBg:      '#ffffff',
     inputBorder:  '#c5d0dc',
     overlay:      'rgba(0,0,0,0.5)',
@@ -67,6 +71,13 @@ export const PALETTES = {
     danger:       '#ff6b6b',
     warning:      '#f0a050',
     success:      '#56d364',
+    // UX-24/UX-31 — see the matching comment on tokens.js's `dark` export.
+    // Brightened versions of the dark-theme pair (same convention this
+    // theme's other tokens already follow — e.g. accent '#00d4f5' vs
+    // dark's '#06b6d4') so they hold contrast against the pure-black bg.
+    polarityPositive: '#5dadeb',
+    polarityNegative: '#ffa64d',
+    heatHigh:     '#f0a050',
     inputBg:      '#0a0a0a',
     inputBorder:  '#3a5a7a',
     overlay:      'rgba(0,0,0,0.75)',

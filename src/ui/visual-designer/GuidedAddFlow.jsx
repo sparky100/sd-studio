@@ -1,22 +1,23 @@
 import { useEffect, useState } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { IconKindStock, IconKindFlow, IconKindAux, IconKindConstant } from '../shared/Icon.jsx';
 
 const OPTIONS = {
   q1: [
-    { kind: 'stock', icon: '▭', title: 'It builds up or drains over time', desc: 'An Amount that holds its value — like a population, balance, or inventory level' },
-    { kind: 'constant', icon: '⊙', title: "It's a fixed value I set once", desc: 'A Constant parameter — a price, a percentage, a starting assumption' },
-    { next: 'q2', icon: '◯', title: 'It changes with the model', desc: 'A rate or value worked out from other variables' },
+    { kind: 'stock', icon: IconKindStock, title: 'It builds up or drains over time', desc: 'A Stock that holds its value — like a population, balance, or inventory level' },
+    { kind: 'constant', icon: IconKindConstant, title: "It's a fixed value I set once", desc: 'A Constant parameter — a price, a percentage, a starting assumption' },
+    { next: 'q2', icon: IconKindAux, title: 'It changes with the model', desc: 'A rate or value worked out from other variables' },
   ],
   q2: [
-    { kind: 'flow', icon: '▶', title: 'It moves an Amount up or down', desc: 'A Flow — the rate that fills or drains a stock' },
-    { kind: 'auxiliary', icon: '◯', title: 'It gets worked out from other variables', desc: 'A Calculation — a percentage, a rate, a combination' },
+    { kind: 'flow', icon: IconKindFlow, title: 'It moves a Stock up or down', desc: 'A Flow — the rate that fills or drains a stock' },
+    { kind: 'auxiliary', icon: IconKindAux, title: 'It gets worked out from other variables', desc: 'An Auxiliary — a percentage, a rate, a combination' },
   ],
   all: [
-    { kind: 'stock', icon: '▭', title: 'Amount' },
-    { kind: 'flow', icon: '▶', title: 'Flow' },
-    { kind: 'auxiliary', icon: '◯', title: 'Calculation' },
-    { kind: 'constant', icon: '⊙', title: 'Constant' },
+    { kind: 'stock', icon: IconKindStock, title: 'Stock' },
+    { kind: 'flow', icon: IconKindFlow, title: 'Flow' },
+    { kind: 'auxiliary', icon: IconKindAux, title: 'Auxiliary' },
+    { kind: 'constant', icon: IconKindConstant, title: 'Constant' },
   ],
 };
 
@@ -30,9 +31,20 @@ const TITLES = {
   all: 'All variable types',
 };
 
+// UX-17: the two-question quiz is a genuine aid for a first-time user, but
+// a tax on everyone after model #1 — "Show all four types" is one click,
+// every single time, with nothing remembered. Persisting it here means the
+// *next* open lands straight on the flat 4-kind list, skipping the quiz
+// entirely, without NodePalette (or anything upstream) needing to know
+// this preference exists.
+const SHOW_ALL_KINDS_KEY = 'sd.pref.showAllKinds';
+
 export default function GuidedAddFlow({ onAdd, onClose }) {
   const { C: d } = useTheme();
-  const [step, setStep] = useState('q1');
+  const [step, setStep] = useState(() => {
+    try { return localStorage.getItem(SHOW_ALL_KINDS_KEY) === 'true' ? 'all' : 'q1'; }
+    catch { return 'q1'; }
+  });
 
   useEffect(() => {
     const onKey = e => { if (e.key === 'Escape') onClose(); };
@@ -79,7 +91,7 @@ export default function GuidedAddFlow({ onAdd, onClose }) {
               onMouseEnter={e => { e.currentTarget.style.background = d.surfaceHover; e.currentTarget.style.borderColor = d.accent; }}
               onMouseLeave={e => { e.currentTarget.style.background = d.surfaceAlt; e.currentTarget.style.borderColor = d.border; }}
             >
-              <span style={{ color: option.kind ? d[COLOR[option.kind]].border : d.textMuted, fontSize: '18px', flexShrink: 0 }}>{option.icon}</span>
+              <span style={{ color: option.kind ? d[COLOR[option.kind]].border : d.textMuted, display: 'flex', flexShrink: 0 }}><option.icon size={18} /></span>
               <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                 <span style={{ fontWeight: t.fontWeight.medium }}>{option.title}</span>
                 {option.desc && <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>{option.desc}</span>}
@@ -90,7 +102,13 @@ export default function GuidedAddFlow({ onAdd, onClose }) {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <div style={{ display: 'flex', gap: 8 }}>
             {step === 'q1' ? (
-              <button onClick={() => setStep('all')} style={linkStyle(d)}>Show all four types</button>
+              <button
+                onClick={() => {
+                  try { localStorage.setItem(SHOW_ALL_KINDS_KEY, 'true'); } catch { /* storage unavailable */ }
+                  setStep('all');
+                }}
+                style={linkStyle(d)}
+              >Show all four types</button>
             ) : (
               <button onClick={() => setStep('q1')} style={linkStyle(d)}>Back</button>
             )}

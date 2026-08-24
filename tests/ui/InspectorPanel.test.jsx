@@ -51,3 +51,71 @@ describe('InspectorPanel pattern chips', () => {
     expect(screen.queryByText('Pattern:')).toBeNull();
   });
 });
+
+// Regression (UX-19): the Name field used to commit a bare `{ name }` patch
+// that bypassed renameVariableEverywhere, so retyping a variable's name
+// here silently orphaned every equation that referenced the old name.
+describe('InspectorPanel — Name field renames everywhere, not just the item', () => {
+  afterEach(() => onChange.mockClear());
+
+  test('renaming a stock updates the flow equation that references it', () => {
+    const model = {
+      ...baseModel,
+      stocks: [{ id: 's1', name: 'Population', initialEquation: '100' }],
+      flows: [{ id: 'f1', name: 'births', equation: '0.1 * Population', sourceStockId: null, destStockId: 's1' }],
+    };
+    render(<InspectorPanel selectedId="s1" selectedType="stock" model={model} onChange={onChange} />);
+    fireEvent.change(screen.getByDisplayValue('Population'), { target: { value: 'Residents' } });
+    expect(onChange).toHaveBeenCalled();
+    const patched = onChange.mock.calls.at(-1)[0];
+    expect(patched.stocks.find(s => s.id === 's1').name).toBe('Residents');
+    // The whole point: the flow's equation followed the rename instead of
+    // being left referencing a now-nonexistent 'Population'.
+    expect(patched.flows.find(f => f.id === 'f1').equation).toBe('0.1 * Residents');
+  });
+
+  test('renaming to a name already taken by another variable is a no-op, not a collision', () => {
+    const model = {
+      ...baseModel,
+      stocks: [{ id: 's1', name: 'Population' }],
+      constants: [{ id: 'c1', name: 'birth_rate' }],
+    };
+    render(<InspectorPanel selectedId="s1" selectedType="stock" model={model} onChange={onChange} />);
+    fireEvent.change(screen.getByDisplayValue('Population'), { target: { value: 'birth_rate' } });
+    const patched = onChange.mock.calls.at(-1)[0];
+    expect(patched.stocks.find(s => s.id === 's1').name).toBe('Population');
+  });
+
+  test('editing a non-name field (e.g. Units) still works exactly as before', () => {
+    const model = { ...baseModel, stocks: [{ id: 's1', name: 'Population', units: 'kg' }] };
+    render(<InspectorPanel selectedId="s1" selectedType="stock" model={model} onChange={onChange} />);
+    fireEvent.change(screen.getByDisplayValue('kg'), { target: { value: 'people' } });
+    const patched = onChange.mock.calls.at(-1)[0];
+    expect(patched.stocks.find(s => s.id === 's1').units).toBe('people');
+  });
+});
+
+// Regression (UX-28): a causal link's polarity used to be shown here
+// read-only, baked into the "fromId → toId (+/−)" summary line — the only
+// way to change it was the mouse-only badge on the canvas edge itself
+// (CausalLinkEdge.jsx). A dedicated, keyboard-reachable Polarity select
+// makes it editable from the Link Inspector too.
+describe('InspectorPanel — Link Inspector polarity is editable (UX-28)', () => {
+  afterEach(() => onChange.mockClear());
+
+  test('shows a Polarity select seeded from the link, defaulting to "+" when unset', () => {
+    const model = { ...baseModel, causalLinks: [{ id: 'cl1', fromId: 's1', toId: 'f1' }] };
+    render(<InspectorPanel selectedId="cl1" selectedType="causalLink" model={model} onChange={onChange} />);
+    const [polaritySelect] = screen.getAllByRole('combobox');
+    expect(polaritySelect.value).toBe('+');
+  });
+
+  test('switching Polarity to "-" patches the link', () => {
+    const model = { ...baseModel, causalLinks: [{ id: 'cl1', fromId: 's1', toId: 'f1', polarity: '+' }] };
+    render(<InspectorPanel selectedId="cl1" selectedType="causalLink" model={model} onChange={onChange} />);
+    const [polaritySelect] = screen.getAllByRole('combobox');
+    fireEvent.change(polaritySelect, { target: { value: '-' } });
+    const patched = onChange.mock.calls.at(-1)[0];
+    expect(patched.causalLinks.find(l => l.id === 'cl1').polarity).toBe('-');
+  });
+});

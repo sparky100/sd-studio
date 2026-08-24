@@ -67,6 +67,22 @@ describe('Integrator — nonNegative clamp', () => {
     const result = m.run();
     for (const v of result.timeSeries['s1']) expect(v).toBeGreaterThanOrEqual(0);
   });
+
+  // Regression: the dedup check compared against a warning string that was
+  // never actually pushed (missing the "(nonNegative)" suffix), so the
+  // dedup never matched and the same warning piled up once per clamped
+  // step instead of appearing once for the whole run.
+  test('clamping the same stock across many steps produces exactly one warning', () => {
+    const m = buildModel({
+      stocks: [{ id: 's1', name: 'S', units: '', initialEquation: '10', nonNegative: true }],
+      flows: [{ id: 'f1', name: 'outflow', units: '', equation: '20', sourceStockId: 's1', destStockId: null, biflow: false }],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [], goals: [],
+      experimentDefaults: { stopTime: 5, dt: 0.25, integrationMethod: 'euler', warmupPeriod: 0, seed: 42, stochasticTerms: false, outputVariables: ['s1'] },
+    }, { stopTime: 5, dt: 0.25, integrationMethod: 'euler', outputVariables: ['s1'] });
+    const result = m.run();
+    const clampWarnings = result.warnings.filter(w => w.includes('clamped at zero'));
+    expect(clampWarnings).toEqual(["Stock 'S' clamped at zero (nonNegative)"]);
+  });
 });
 
 describe('Integrator — INITIAL()', () => {
@@ -151,6 +167,111 @@ describe('Integrator — DELAY1 nested inside an expression (regression: used to
   });
 });
 
+describe('Integrator — delay initial value (Vensim/Stella semantics)', () => {
+  // Regression: delays used to hard-initialise to 0 regardless of the
+  // input's own starting value, so a delay wrapped directly around an
+  // already-steady input showed a spurious ramp-up transient instead of
+  // starting at equilibrium.
+  test('DELAY1 around a constant input starts at that value, not 0', () => {
+    const result = buildModel({
+      stocks: [{ id: 's1', name: 'S', units: '', initialEquation: '0', nonNegative: false }],
+      flows: [{ id: 'f1', name: 'inflow', units: '', equation: 'DELAY1(10, 3)', sourceStockId: null, destStockId: 's1', biflow: false }],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [], goals: [],
+      experimentDefaults: { stopTime: 5, dt: 0.5, integrationMethod: 'euler', warmupPeriod: 0, seed: 42, stochasticTerms: false, outputVariables: ['f1'] },
+    }, { stopTime: 5, dt: 0.5, integrationMethod: 'euler', outputVariables: ['f1'] }).run();
+    // No ramp-up: every sample is already 10, including the very first.
+    for (const v of result.timeSeries['f1']) expect(v).toBeCloseTo(10, 8);
+  });
+
+  test("DELAY_FIXED's third argument sets the initial buffer value instead of being ignored", () => {
+    const result = buildModel({
+      stocks: [{ id: 's1', name: 'S', units: '', initialEquation: '0', nonNegative: false }],
+      flows: [{ id: 'f1', name: 'inflow', units: '', equation: 'DELAY_FIXED(20, 2, 100)', sourceStockId: null, destStockId: 's1', biflow: false }],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [], goals: [],
+      experimentDefaults: { stopTime: 1, dt: 0.5, integrationMethod: 'euler', warmupPeriod: 0, seed: 42, stochasticTerms: false, outputVariables: ['f1'] },
+    }, { stopTime: 1, dt: 0.5, integrationMethod: 'euler', outputVariables: ['f1'] }).run();
+    // Buffer starts at the explicit initial (100), not the input (20) and
+    // not 0 — the 2-time-unit delay hasn't elapsed yet within this 1-unit run.
+    expect(result.timeSeries['f1'][0]).toBeCloseTo(100, 8);
+  });
+
+  test('DELAY_FIXED without a third argument falls back to the input value, not 0', () => {
+    const result = buildModel({
+      stocks: [{ id: 's1', name: 'S', units: '', initialEquation: '0', nonNegative: false }],
+      flows: [{ id: 'f1', name: 'inflow', units: '', equation: 'DELAY_FIXED(20, 2)', sourceStockId: null, destStockId: 's1', biflow: false }],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [], goals: [],
+      experimentDefaults: { stopTime: 1, dt: 0.5, integrationMethod: 'euler', warmupPeriod: 0, seed: 42, stochasticTerms: false, outputVariables: ['f1'] },
+    }, { stopTime: 1, dt: 0.5, integrationMethod: 'euler', outputVariables: ['f1'] }).run();
+    expect(result.timeSeries['f1'][0]).toBeCloseTo(20, 8);
+  });
+});
+
+describe('Integrator — delay state keyed stably across evaluations (regression: CR-11)', () => {
+  // Delay/INITIAL state used to be keyed by a counter that incremented as
+  // each call site was REACHED during a fully-eager evaluation — correct
+  // only because nothing ever skipped evaluating part of an equation. Once
+  // IF_THEN_ELSE became lazy (only evaluating its taken branch), an earlier
+  // variable's delay call being conditionally skipped on some steps but not
+  // others would shift that shared counter, and since a LATER variable's
+  // own (unconditional, unrelated) delay call's key was built from the SAME
+  // counter, it would silently land on a DIFFERENT internal key exactly
+  // when the earlier variable's branch flipped — creating a brand new,
+  // freshly-initialized delay state out of nowhere and discarding
+  // whatever the real one had already accumulated. Delay-call indices are
+  // now assigned once at parse time (equations.js's createParser), immune
+  // to which branches happen to execute.
+  test("an unrelated variable's own delay trajectory is unaffected by an earlier variable's gated delay call turning on/off — same result with or without that earlier variable existing at all", () => {
+    // 'tracked' has NO dependency on 'gate' whatsoever, so its trajectory
+    // MUST be bit-identical whether or not 'gate' exists in the model at
+    // all — that's the actual invariant a key collision would violate
+    // (gate's delay call toggling on/off would shift the shared counter
+    // 'tracked' happened to land on, silently resetting its state). Uses a
+    // moving target (50 + TIME), not a constant, so a reset-to-current-
+    // input is numerically visible instead of hiding behind an
+    // already-at-equilibrium value.
+    function buildWith(includeGate) {
+      const auxiliaries = includeGate
+        ? [
+            { id: 'gate', name: 'gate', units: '', equation: 'IF_THEN_ELSE(TIME < 3, DELAY1(100, 1), 0)' },
+            { id: 'tracked', name: 'tracked', units: '', equation: 'DELAY1(50 + TIME, 4)' },
+          ]
+        : [{ id: 'tracked', name: 'tracked', units: '', equation: 'DELAY1(50 + TIME, 4)' }];
+      return buildModel({
+        stocks: [{ id: 's1', name: 'S', units: '', initialEquation: '0', nonNegative: false }],
+        auxiliaries,
+        flows: [{ id: 'f1', name: 'inflow', units: '', equation: '0', sourceStockId: null, destStockId: 's1', biflow: false }],
+        constants: [], tableFunctions: [], causalLinks: [], goals: [],
+        experimentDefaults: { stopTime: 8, dt: 0.5, integrationMethod: 'euler', warmupPeriod: 0, seed: 42, stochasticTerms: false, outputVariables: ['tracked'] },
+      }, { stopTime: 8, dt: 0.5, integrationMethod: 'euler', outputVariables: ['tracked'] }).run();
+    }
+    const withGate = buildWith(true).timeSeries['tracked'];
+    const withoutGate = buildWith(false).timeSeries['tracked'];
+    for (let i = 0; i < withGate.length; i++) {
+      expect(withGate[i]).toBeCloseTo(withoutGate[i], 8);
+    }
+  });
+
+  test('two different delay calls in the two branches of one IF_THEN_ELSE each keep independent, correctly-initialised state', () => {
+    const m = buildModel({
+      stocks: [{ id: 's1', name: 'S', units: '', initialEquation: '0', nonNegative: false }],
+      flows: [{
+        id: 'f1', name: 'inflow', units: '',
+        equation: 'IF_THEN_ELSE(TIME < 3, DELAY1(10, 1), DELAY1(20, 1))',
+        sourceStockId: null, destStockId: 's1', biflow: false,
+      }],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [], goals: [],
+      experimentDefaults: { stopTime: 6, dt: 0.5, integrationMethod: 'euler', warmupPeriod: 0, seed: 42, stochasticTerms: false, outputVariables: ['f1'] },
+    }, { stopTime: 6, dt: 0.5, integrationMethod: 'euler', outputVariables: ['f1'] });
+    const result = m.run();
+    // Each branch's DELAY1 initialises to ITS OWN input (10 vs 20) the
+    // first time IT is reached, not corrupted by the other branch's calls
+    // sharing a drifted key.
+    expect(result.timeSeries['f1'][0]).toBeCloseTo(10, 8); // TIME=0, first branch
+    const lastIdx = result.timeSeries['f1'].length - 1;
+    expect(result.timeSeries['f1'][lastIdx]).toBeCloseTo(20, 8); // TIME=6, second branch, long since relaxed
+  });
+});
+
 describe('Integrator — non-finite guard', () => {
   test('a flow/aux equation that evaluates to NaN throws a clear, variable-named error instead of silently propagating', () => {
     const m = buildModel({
@@ -183,6 +304,40 @@ describe('Integrator — non-finite guard', () => {
       experimentDefaults: { stopTime: 1, dt: 0.5, integrationMethod: 'euler', warmupPeriod: 0, seed: 42, stochasticTerms: false, outputVariables: ['s1'] },
     }, { stopTime: 1, dt: 0.5, integrationMethod: 'euler', outputVariables: ['s1'] });
     expect(() => m.run()).toThrow(/Stock 'S' initial equation evaluated to NaN/);
+  });
+});
+
+describe('Integrator — DT/stopTime guard (regression: DT=0 hung the step loop forever)', () => {
+  function tinyModel(overrideConfig) {
+    return buildModel({
+      stocks: [{ id: 's1', name: 'S', units: '', initialEquation: '0', nonNegative: false }],
+      flows: [{ id: 'f1', name: 'inflow', units: '', equation: '1', sourceStockId: null, destStockId: 's1', biflow: false }],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [], goals: [],
+      experimentDefaults: { stopTime: 10, dt: 0.5, integrationMethod: 'euler', warmupPeriod: 0, seed: 42, stochasticTerms: false, outputVariables: ['s1'] },
+    }, { stopTime: 10, dt: 0.5, integrationMethod: 'euler', outputVariables: ['s1'], ...overrideConfig });
+  }
+
+  // Math.round(stopTime / 0) === Infinity, and the step loop's own
+  // termination condition is `step <= nSteps` — with dt=0 that never
+  // becomes false, so before this guard the run hung the worker forever
+  // instead of failing. Scenario/sensitivity/Monte Carlo overrides reach
+  // runModel's config with no re-validation (see buildModel in index.js),
+  // so this can't be caught by form-level validation alone.
+  test('dt = 0 throws immediately instead of hanging', () => {
+    expect(() => tinyModel({ dt: 0 }).run()).toThrow(/DT must be a positive, finite number/);
+  });
+
+  test('negative dt throws', () => {
+    expect(() => tinyModel({ dt: -0.5 }).run()).toThrow(/DT must be a positive, finite number/);
+  });
+
+  test('non-finite dt throws', () => {
+    expect(() => tinyModel({ dt: Infinity }).run()).toThrow(/DT must be a positive, finite number/);
+    expect(() => tinyModel({ dt: NaN }).run()).toThrow(/DT must be a positive, finite number/);
+  });
+
+  test('non-finite stopTime throws', () => {
+    expect(() => tinyModel({ stopTime: Infinity }).run()).toThrow(/Stop time must be a finite number/);
   });
 });
 

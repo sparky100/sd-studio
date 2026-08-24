@@ -12,6 +12,7 @@ import PipeFlowEdge from './edges/PipeFlowEdge.jsx';
 import { PIPE_STROKE_COLOR } from './edges/pipeStyle.js';
 import CausalLinkEditPopover from './edges/CausalLinkEditPopover.jsx';
 import ConfirmDeleteDialog from '../shared/ConfirmDeleteDialog.jsx';
+import ConfirmDialog from '../shared/ConfirmDialog.jsx';
 import InspectorPanel from './InspectorPanel.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import VariableExplorer from './VariableExplorer.jsx';
@@ -29,6 +30,10 @@ import { computeAutoLayout, relayoutKinds } from './autoLayout.js';
 import { buildDropConnectModel, dropConnectMenu } from './dropConnect.js';
 import { renameVariableEverywhere, planVariableDelete } from '../../engine/variableUsage.js';
 import SubModelNode from './nodes/SubModelNode.jsx';
+import CloudNode from './nodes/CloudNode.jsx';
+import LoopLabelNode from './nodes/LoopLabelNode.jsx';
+import { buildCloudOverlay, parseCloudNodeId } from './cloudOverlay.js';
+import { buildLoopLabelOverlay, parseLoopLabelNodeId } from './loopLabelOverlay.js';
 import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable, buildInstancesByVariableId, buildCollapsedContainerMap, resolveNearestInstancePair } from './ghosts.js';
 import { VARIABLE_LIST_KEY, createVariable } from '../shared/variableFactory.js';
 import { NODE_SHAPES, DEFAULT_SHAPE, SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT } from './nodeShapes.js';
@@ -63,7 +68,12 @@ const DropTargetNode = forwardRef(function DropTargetNode() {
 // instead of the line vanishing the instant the menu pops up.
 function DropGhostEdge({ id, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition }) {
   const [path] = getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition });
-  return <BaseEdge id={id} path={path} style={{ stroke: PIPE_STROKE_COLOR, strokeWidth: 2, strokeDasharray: '5 4', pointerEvents: 'none' }} />;
+  // strokeWidth 6 matches PipeFlowEdge.jsx's new outer stroke (2G1) — this
+  // preview line stands in for the connection about to be made, most
+  // often a pipe (dragging out from a stock), so it should already look
+  // like the heavy pipe it's likely about to become rather than the old,
+  // now-inconsistent thin line.
+  return <BaseEdge id={id} path={path} style={{ stroke: PIPE_STROKE_COLOR, strokeWidth: 6, strokeDasharray: '5 4', pointerEvents: 'none' }} />;
 }
 
 const NODE_TYPES = {
@@ -75,6 +85,8 @@ const NODE_TYPES = {
   annotation: AnnotationNode,
   subModel: SubModelNode,
   dropTarget: DropTargetNode,
+  cloud: CloudNode,
+  loopLabel: LoopLabelNode,
 };
 // Kind → member-list key, restricted to the kinds that can belong to a
 // sub-model (annotations are excluded — they aren't variables at all; table
@@ -94,6 +106,15 @@ export const ALL_VISIBLE_TYPES = ['stock', 'flow', 'auxiliary', 'constant', 'tab
 // effectiveVisibleTypes below) -- same set relayoutKinds is scoped to.
 const STRUCTURE_VIEW_KINDS = ['stock', 'flow'];
 
+// 2G4 (ADR-031/UX-05): loop labels default OFF (a canvas full of R/B chips
+// on top of an already-busy diagram is a lot to opt INTO, not out of) --
+// same localStorage-preference convention GuidedAddFlow.jsx's own
+// SHOW_ALL_KINDS_KEY already uses (a plain lazy useState initializer +
+// one write-through effect, not the four-preference showCausalLinks/
+// visibleTypes/structureView/flattenSubModels bundle further down, since
+// this is the only one of its kind).
+const LOOP_LABELS_KEY = 'sd.pref.loopLabels';
+
 // markerUnits: 'userSpaceOnUse' keeps this a fixed-size arrowhead no matter
 // what strokeWidth the edge it terminates ends up with -- SVG's own default
 // ('strokeWidth') scales the marker proportionally to the referencing
@@ -104,6 +125,16 @@ const STRUCTURE_VIEW_KINDS = ['stock', 'flow'];
 // reached a node's connection point versus just passing near it; sized up
 // for both edge kinds since pipes share this same marker.
 export const PIPE_DEFAULT_MARKER_END = { type: MarkerType.ArrowClosed, color: PIPE_STROKE_COLOR, width: 22, height: 22, markerUnits: 'userSpaceOnUse' };
+// 2G1 (ADR-031/UX-03): pipes got visibly heavier (6px outer stroke, was
+// 2px) — their arrowhead scales to match so it doesn't look undersized
+// against the new line weight, while causal links explicitly stay on
+// PIPE_DEFAULT_MARKER_END above, unchanged, per the plan ("causal links
+// unchanged (1.5px, curved)"). Set per-edge on pipeFlow edges themselves
+// (buildGraphFromModel, the only place they're created — pipes are
+// derived from flow.sourceStockId/destStockId, never hand-drawn via
+// onConnect) rather than in defaultEdgeOptions, since that default is
+// shared by both edge types and causal links must not inherit this size.
+export const PIPE_MARKER_END = { type: MarkerType.ArrowClosed, color: PIPE_STROKE_COLOR, width: 30, height: 30, markerUnits: 'userSpaceOnUse' };
 
 function autoPosition(kind, index) {
   const p = { stock: { y: 220, xBase: 100, xStep: 220 }, flow: { y: 220, xBase: 220, xStep: 220 }, auxiliary: { y: 420, xBase: 100, xStep: 180 }, constant: { y: 560, xBase: 100, xStep: 180 }, tableFunction: { y: 420, xBase: 300, xStep: 180 }, annotation: { y: 40, xBase: 100, xStep: 200 } }[kind] || { y: 300, xBase: 100, xStep: 180 };
@@ -347,8 +378,8 @@ export function buildGraphFromModel(model, { useStructureNodes = false, measured
       def = { x: (sp.x + dp.x) / 2, y: (sp.y + dp.y) / 2 - 60 };
     } else { def = autoPosition('flow', i); }
     nodes.push({ id: f.id, type: 'flow', position: sn[f.id] || def, data: { ...f }, ...hiddenIfCollapsed(f.subModelId) });
-    if (f.sourceStockId) edges.push({ id: `e-${f.sourceStockId}-${f.id}`, source: f.sourceStockId, target: f.id, sourceHandle: 'right', targetHandle: 'left', type: 'pipeFlow' });
-    if (f.destStockId)   edges.push({ id: `e-${f.id}-${f.destStockId}`, source: f.id, target: f.destStockId, sourceHandle: 'right', targetHandle: 'left', type: 'pipeFlow' });
+    if (f.sourceStockId) edges.push({ id: `e-${f.sourceStockId}-${f.id}`, source: f.sourceStockId, target: f.id, sourceHandle: 'right', targetHandle: 'left', type: 'pipeFlow', markerEnd: PIPE_MARKER_END });
+    if (f.destStockId)   edges.push({ id: `e-${f.id}-${f.destStockId}`, source: f.id, target: f.destStockId, sourceHandle: 'right', targetHandle: 'left', type: 'pipeFlow', markerEnd: PIPE_MARKER_END });
   });
 
   (model.auxiliaries    || []).forEach((a, i)  => nodes.push({ id: a.id,  type: 'auxiliary',     position: gn[a.id]  || autoPosition('auxiliary',    i), data: { ...a }, ...hiddenIfCollapsed(a.subModelId)  }));
@@ -391,7 +422,11 @@ export function buildGraphFromModel(model, { useStructureNodes = false, measured
     const pairKey = [l.fromId, l.toId].sort().join('|');
     const parallelIndex = parallelIndexByPairKey[pairKey] || 0;
     parallelIndexByPairKey[pairKey] = parallelIndex + 1;
-    edges.push({ id: l.id, source: l.fromId, target: l.toId, type: 'causalLink', reconnectable: true, data: { polarity: l.polarity, onTogglePolarity: null, unbacked: !backedCausalLinkIds.has(l.id), parallelIndex, opposePipe: pipePairs.has(pairKey) } });
+    // 2G4 (ADR-031/UX-04): l.delay ('none'/'short'/'long', already editable
+    // in InspectorPanel) passed straight through — CausalLinkEdge.jsx does
+    // the actual rendering, this is just plumbing the model attribute onto
+    // the edge, same as polarity/unbacked above.
+    edges.push({ id: l.id, source: l.fromId, target: l.toId, type: 'causalLink', reconnectable: true, data: { polarity: l.polarity, onTogglePolarity: null, unbacked: !backedCausalLinkIds.has(l.id), parallelIndex, opposePipe: pipePairs.has(pairKey), delay: l.delay } });
   });
 
   // Ghost/shadow variables — extra placements of an already-built
@@ -695,14 +730,14 @@ function ViewSwitcher({ active, onSelectDesign, onSelectAmountsFlows, isMobile }
     return (
       <button
         onClick={active ? onSelectDesign : onSelectAmountsFlows}
-        title={active ? 'Amounts + Flows view is active — tap to switch to Design view' : 'Design view is active — tap to switch to Amounts + Flows view'}
+        title={active ? 'Stocks & Flows view is active — tap to switch to Design view' : 'Design view is active — tap to switch to Stocks & Flows view'}
         style={{
           flexShrink: 0, padding: '8px 10px', minHeight: '36px', whiteSpace: 'nowrap',
           background: d.accent, border: 'none', borderRadius: t.radius.md,
           color: d.surface, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold,
           cursor: 'pointer', boxShadow: t.shadow.sm,
         }}
-      >{active ? 'A+F' : 'Design'}</button>
+      >{active ? 'S+F' : 'Design'}</button>
     );
   }
   const segStyle = isActive => ({
@@ -721,7 +756,7 @@ function ViewSwitcher({ active, onSelectDesign, onSelectAmountsFlows, isMobile }
       }}
     >
       <button onClick={onSelectDesign} aria-pressed={!active} title="Design view — full canvas, all variable kinds" style={segStyle(!active)}>Design</button>
-      <button onClick={onSelectAmountsFlows} aria-pressed={active} title="Amounts + Flows view — stocks and flows only, with their own layout shared with Run/Replay" style={segStyle(active)}>Amounts + Flows</button>
+      <button onClick={onSelectAmountsFlows} aria-pressed={active} title="Stocks & Flows view — stocks and flows only, with their own layout shared with Run/Replay" style={segStyle(active)}>Stocks & Flows</button>
     </div>
   );
 }
@@ -772,8 +807,22 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
   const [selectedId,   setSelectedId]   = useState(null);
   const [selectedType, setSelectedType] = useState(null);
+  // 2G2: set when a cloud is clicked, alongside select()-ing its
+  // underlying flow — tells InspectorPanel which of the flow's two
+  // source/dest dropdowns to focus, one-shot "focus prop + onClear"
+  // shape (same pattern as focusTableFunctionId/focusVariableId one level
+  // up in ModelDetail.jsx).
+  const [focusInspectorField, setFocusInspectorField] = useState(null);
   const [hoveredLoopId, setHoveredLoopId] = useState(null);
   const [hoveredPatternLoopIds, setHoveredPatternLoopIds] = useState(null); // string[] of loop stableIds | null
+  // 2G4: opt-in R/B loop-label overlay toggle (LOOP_LABELS_KEY above).
+  const [showLoopLabels, setShowLoopLabels] = useState(() => {
+    try { return localStorage.getItem(LOOP_LABELS_KEY) === 'true'; }
+    catch { return false; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem(LOOP_LABELS_KEY, String(showLoopLabels)); } catch { /* ignore */ }
+  }, [showLoopLabels]);
   const [activeSectorId, setActiveSectorId] = useState(null);
   const [rfInstance, setRfInstance] = useState(null);
   const [paneMenu, setPaneMenu] = useState(null); // { x, y, flowPos }
@@ -800,6 +849,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const [pulseNodeId, setPulseNodeId] = useState(null);
   const [guidedOpen, setGuidedOpen] = useState(false); // single "+ Add" guided-creation modal (NodePalette)
   const [pendingDelete, setPendingDelete] = useState(null); // { ids, items, summary } | null — see onNodesDelete/onBeforeDelete
+  const [confirmingRelayoutAll, setConfirmingRelayoutAll] = useState(false); // UX-26 — see handleRelayoutAll
   // Multi-selection (Shift-drag box or Ctrl/Cmd-click, both built into React
   // Flow) — only ids are kept here; the live node objects (position,
   // measured size) are re-derived from `nodes` every render below, so the
@@ -1090,6 +1140,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     setSelectedId(id);
     setSelectedType(kind);
     setInspectorOpen(true);
+    // 2G2: clears any stale focus-a-field request from a PRIOR cloud
+    // click — onNodeClick's cloud branch calls setFocusInspectorField
+    // right after this, in the same handler, so React batches both and
+    // the field only stays cleared for every OTHER selection path (which
+    // never sets it in the first place).
+    setFocusInspectorField(null);
   }, []);
 
   // Sync with Forms Editor changes. structureKey deliberately excludes node
@@ -1226,6 +1282,23 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     const docked = applySatelliteDocking(nodes, satelliteByConstantId);
     return refitSubModelContainers(docked, { boundingKinds: structureView ? STRUCTURE_VIEW_KINDS : null });
   }, [nodes, satelliteByConstantId, structureView]);
+
+  // 2G2 (ADR-031/UX-02): cloud sources/sinks — a pure function of the
+  // flows' CURRENT positions in fittedNodes, recomputed every render
+  // exactly like the docking/re-fit transforms above; never fed into
+  // dagre, never persisted to model.graph. See cloudOverlay.js's own
+  // header comment for why this can't reuse satellites.js's docking.
+  const cloudOverlay = useMemo(() => buildCloudOverlay(model.flows, fittedNodes), [model.flows, fittedNodes]);
+
+  // 2G4 (ADR-031/UX-05): opt-in R/B loop-label chips — same "pure function
+  // of fittedNodes, recomputed every render" shape as cloudOverlay above.
+  // Skipped entirely (empty array, no work) while the toggle is off, the
+  // common case — loop detection itself (loops, above) still always runs
+  // since LoopsPanel's own list needs it regardless of this toggle.
+  const loopLabelOverlayNodes = useMemo(
+    () => (showLoopLabels ? buildLoopLabelOverlay(loops, fittedNodes) : []),
+    [showLoopLabels, loops, fittedNodes],
+  );
 
   // Ghost/shadow variables — nearest-instance resolver for causal-link
   // edges (the actual declutter payoff: a widely-referenced variable's
@@ -1459,8 +1532,22 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // source node itself, cancels) the link instead of the ordinary select
     // behavior — see completeCausalLink below.
     if (linkingFromId) { completeCausalLink(linkingFromId, node.id); return; }
+    // 2G2: a cloud isn't a model variable — clicking it selects the FLOW
+    // it stands in for and tells InspectorPanel which of the two source/
+    // dest dropdowns to focus, rather than trying to select the cloud id
+    // itself (which resolveVariableId/getNodeType know nothing about).
+    const cloud = parseCloudNodeId(node.id);
+    if (cloud) { select(cloud.flowId, 'flow'); setFocusInspectorField(cloud.field); return; }
+    // 2G4: a loop-label chip isn't a model variable either — clicking it
+    // selects the loop itself (opens InspectorPanel's feedbackLoop view),
+    // same target select(stableId, 'feedbackLoop') already reaches from a
+    // LoopsPanel row click. Meaningless in readOnly (no Inspector there,
+    // same reasoning LoopsPanel's own onSelectLoop={readOnly ? null : ...}
+    // already applies) -- guarded the same way.
+    const loopStableId = parseLoopLabelNodeId(node.id);
+    if (loopStableId) { if (!readOnly) select(loopStableId, 'feedbackLoop'); return; }
     select(resolveVariableId(node.id, model), getNodeType(node.id));
-  }, [model, select, linkingFromId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [model, select, linkingFromId, readOnly]); // eslint-disable-line react-hooks/exhaustive-deps
   // Also clears focus mode, same as the Escape-key handler above — tapping
   // empty canvas is the natural "back out" gesture on a touchscreen, where
   // there's no keyboard to press Escape on and the Auxiliaries panel's own
@@ -1588,6 +1675,21 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // which used to be visible in read-only mode) would still mutate the
     // model through here.
     if (readOnly) return;
+    // 2G2: connecting a cloud to a stock (either drag direction) "fills
+    // in" the boundary flow's missing sourceStockId/destStockId — the
+    // cloud disappears next render since cloudOverlay.js only synthesizes
+    // one for a flow whose relevant field is still null. Checked before
+    // the ordinary variable-to-variable logic below, since a cloud id
+    // names a flow + which end, not a real model variable resolveVariableId
+    // would know what to do with.
+    const cloudEnd = parseCloudNodeId(source) || parseCloudNodeId(target);
+    if (cloudEnd) {
+      const stockId = parseCloudNodeId(source) ? target : source;
+      const stock = (model.stocks || []).find(s => s.id === stockId);
+      if (!stock) return; // only a real stock can fill a cloud's slot
+      onChange({ ...model, flows: (model.flows || []).map(f => f.id === cloudEnd.flowId ? { ...f, [cloudEnd.field]: stockId } : f) });
+      return;
+    }
     // A ghost's handle represents its underlying variable — resolve BEFORE
     // any of the branching below, including the self-loop guard (dragging
     // from a ghost of X back onto X's own primary is a self-loop and must
@@ -2274,15 +2376,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // "Re-layout all" (Ticket 2, ADR-026) — the escape hatch when pins have
   // accumulated (every drag implicitly pins — see onNodeDragStop) and the
   // user wants a genuinely fresh, unconstrained layout rather than
-  // fighting around whatever's already fixed in place. window.confirm
-  // matches this file's own existing precedent for a reversible-via-Undo
-  // destructive action (ModelLibrary.jsx's model delete, HistoryPanel.jsx's
-  // run-record delete) rather than a bespoke dialog component — clearing
-  // pins and relaying out the whole model is exactly that same risk class,
-  // not a data-loss action needing ConfirmDeleteDialog's heavier treatment.
+  // fighting around whatever's already fixed in place. Confirmed via the
+  // shared ConfirmDialog shell (UX-26) — this used to be a bare
+  // window.confirm, the only styling inconsistency between this action and
+  // ModelLibrary.jsx's model delete / HistoryPanel.jsx's run-record delete,
+  // which both already used a themed dialog for the same risk class
+  // (reversible via Undo, not a ConfirmDeleteDialog-grade cascade).
   function handleRelayoutAll() {
-    if (!window.confirm('Clear all pinned positions and re-layout the entire model?')) return;
-    handleSDAwareLayout({ ignorePins: true, clearPins: true });
+    setConfirmingRelayoutAll(true);
   }
 
   const visibleNodeIds = new Set([
@@ -2291,6 +2392,15 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // organizational chrome, not a variable kind (ADR-024).
     ...fittedNodes.filter(n => effectiveVisibleTypes.has(n.type) || n.type === 'annotation' || n.type === 'subModel').map(n => n.id),
   ]);
+  // 2G2: a cloud attached to a currently-hidden flow (visibility toggle,
+  // not focus mode -- focusNodeId's own dimming handles that case the
+  // same way it does for every other node type) shouldn't float on
+  // screen alone -- filter clouds down to the ones whose flow actually
+  // renders, same visibleNodeIds gate every other kind already goes
+  // through.
+  const visibleCloudNodes = cloudOverlay.nodes.filter(n => focusNodeId || visibleNodeIds.has(n.data.flowId));
+  const visibleCloudNodeIds = new Set(visibleCloudNodes.map(n => n.id));
+  const visibleCloudEdges = cloudOverlay.edges.filter(e => visibleCloudNodeIds.has(e.source) || visibleCloudNodeIds.has(e.target));
   // Live selected-node objects (position, measured size) re-derived from
   // fittedNodes every render — see selectedNodeIds comment above. Off the
   // re-fitted array so a selected sub-model container reports the bounds
@@ -2360,6 +2470,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           : e;
       }),
     ...(dropPhantom ? [dropPhantom.edge] : []),
+    // 2G2: cloud<->flow pipe edges — same synthetic, never-persisted
+    // overlay as cloudOverlay.nodes above.
+    ...visibleCloudEdges,
   ];
 
   const causalLinkCount = edges.filter(e => e.type === 'causalLink').length;
@@ -2450,6 +2563,17 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       };
     }),
     ...(dropPhantom ? [dropPhantom.node] : []),
+    // 2G2: clouds render alongside every other node but bypass all the
+    // per-type data decoration above — they carry no model-variable data
+    // to decorate (no onRename, no scrubValue, nothing) and are excluded
+    // from focus-mode dimming/hilite/sector-filter styling for the same
+    // reason (those all key off a real variable id, which a cloud isn't).
+    ...visibleCloudNodes,
+    // 2G4: R/B loop-label chips, same bypass-per-type-decoration treatment
+    // as clouds above — no model-variable data, no focus/hilite/sector
+    // styling (a loop spans multiple variables, so none of those single-
+    // node concepts apply to it).
+    ...loopLabelOverlayNodes,
   ];
 
   // 12px explorer offset + its current width (44px collapsed / explorerWidth
@@ -2482,7 +2606,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           // X on canvas" / "Show X on canvas"), which must stay truthful to
           // what clicking it will actually do (toggle the real preference).
           // Showing the Structure-view-overridden value instead would make
-          // an aux icon read "Show Calculations on canvas" while the real
+          // an aux icon read "Show Auxiliaries on canvas" while the real
           // preference (and the canvas, once Structure view is later
           // exited) is already showing it -- a click would then silently
           // hide it, the opposite of what the tooltip promised.
@@ -2635,6 +2759,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             nameOf={nameOf}
             causalLinks={causalLinksList}
             onDeleteLink={readOnly ? null : deleteCausalLink}
+            showLoopLabels={showLoopLabels}
+            onToggleShowLoopLabels={setShowLoopLabels}
           />
           {!readOnly && (
             <SectorFilterPanel
@@ -2727,7 +2853,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         </ReactFlow>
         {nodes.length === 0 && (
           <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', color: d.textMuted, fontSize: t.fontSize.sm, textAlign: 'center', padding: t.space.lg }}>
-            {isMobile ? `Use the + buttons in Variables to add ${NODE_LABELS.stock.plural.toLowerCase()}, ${NODE_LABELS.flow.plural.toLowerCase()}, and other variables, or use Define` : 'Drag or click a shape in the Node Palette to add variables, or use Define'}
+            {isMobile ? `Use the + buttons in Variables to add ${NODE_LABELS.stock.plural.toLowerCase()}, ${NODE_LABELS.flow.plural.toLowerCase()}, and other variables, or use Define` : `Click + to add your first ${NODE_LABELS.stock.singular}, or drag from the Variables panel — or use Define`}
           </div>
         )}
 
@@ -2864,6 +2990,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           />
         )}
 
+        {!readOnly && confirmingRelayoutAll && (
+          <ConfirmDialog
+            title="Reset all positions?" confirmLabel="Reset all" danger
+            onClose={() => setConfirmingRelayoutAll(false)}
+            onConfirm={() => handleSDAwareLayout({ ignorePins: true, clearPins: true })}
+          >Clear all pinned positions and re-layout the entire model?</ConfirmDialog>
+        )}
+
       </div>
 
       {/* ── Inspector (hidden in read-only mode) ───────────────────────────── */}
@@ -2889,6 +3023,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
                 onFocus={setFocusNodeId}
                 onRequestRename={() => setRenameTriggerId(selectedId)}
                 onOpenMenu={(x, y) => setNodeMenu({ x, y, nodeId: selectedId, nodeType: selectedType })}
+                focusField={focusInspectorField} onClearFocusField={() => setFocusInspectorField(null)}
                 isMobile
               />
             </div>
@@ -2939,6 +3074,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
                 onFocus={setFocusNodeId}
                 onRequestRename={() => setRenameTriggerId(selectedId)}
                 onOpenMenu={(x, y) => setNodeMenu({ x, y, nodeId: selectedId, nodeType: selectedType })}
+                focusField={focusInspectorField} onClearFocusField={() => setFocusInspectorField(null)}
               />
             </div>
           </div>

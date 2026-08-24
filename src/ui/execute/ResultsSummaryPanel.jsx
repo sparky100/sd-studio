@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
+import { IconCheck, IconCircleX } from '../shared/Icon.jsx';
 import SeriesSelectList from '../shared/charts/SeriesSelectList.jsx';
 import ResultsTable from './ResultsTable.jsx';
 import ResultsPerVariableGrid from './ResultsPerVariableGrid.jsx';
@@ -11,15 +12,18 @@ import ResultsSection from './ResultsSection.jsx';
 import ResultsOverlayChart from './ResultsOverlayChart.jsx';
 import { expandSeries, buildChartData, computeDefaultHiddenKeys } from './resultsSeries.js';
 import { evaluateGoals } from './GoalsPanel.jsx';
-import { formatDisplayNumber } from '../shared/charts/formatValue.js';
+import { formatMetricNumber } from '../shared/charts/formatValue.js';
 import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
 import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
 
 const VIEW_OPTIONS = ['Overlay', 'Per variable', 'Table', 'Flow'];
+// UX-11: "Table" and "Flow" collided with the Design tab's Table sub-tab
+// and the Flow variable kind respectively. Display labels only — `view`
+// state and every `view === 'Table'|'Flow'` comparison below keep the
+// original values as their stable id.
+const VIEW_LABELS = { Table: 'Data', Flow: 'Diagram' };
 
-function formatNumber(v) {
-  return formatDisplayNumber(v, { exponentialAbove: 100000 });
-}
+const formatNumber = formatMetricNumber;
 
 export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChange }) {
   const { C: d } = useTheme();
@@ -175,7 +179,7 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
               const fail = g.evaluated && !g.pass;
               return (
                 <div key={g.id} style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, background: d.bg, padding: '6px 10px', borderRadius: t.radius.sm, border: `1px solid ${d.border}` }}>
-                  <span style={{ fontSize: '12px', color: pass ? d.success : fail ? d.danger : d.textMuted, flexShrink: 0 }}>{g.evaluated ? (pass ? '✓' : '✗') : '—'}</span>
+                  <span style={{ display: 'flex', alignItems: 'center', fontSize: '12px', color: pass ? d.success : fail ? d.danger : d.textMuted, flexShrink: 0 }}>{g.evaluated ? (pass ? <IconCheck size={12} /> : <IconCircleX size={12} />) : '—'}</span>
                   <span style={{ flex: 1, fontSize: t.fontSize.sm, color: d.text }}>{g.label}</span>
                   <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>{g.actual != null ? formatNumber(g.actual) : '—'} {g.operator} {g.target}</span>
                 </div>
@@ -202,7 +206,7 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
                 color: view === v ? d.accent : d.textMuted, fontSize: t.fontSize.sm,
                 fontWeight: view === v ? t.fontWeight.semibold : t.fontWeight.normal, cursor: 'pointer',
               }}
-            >{v}</button>
+            >{VIEW_LABELS[v] || v}</button>
           ))}
           {canToggleTimeAxis && outputIds.length > 0 && (
             <div style={{ marginLeft: 'auto', marginBottom: t.space.sm }}>

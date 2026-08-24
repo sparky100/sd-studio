@@ -90,10 +90,10 @@ describe('drag-to-create (VisualDesigner)', () => {
     // are offered. Regression: a pane click fired right after the release
     // used to clear pendingConnectDrop before this menu ever showed.
     expect(screen.getByText('Add Flow')).toBeTruthy();
-    expect(screen.getByText('Add Amount')).toBeTruthy();
-    expect(screen.getByText('Add Calculation')).toBeTruthy();
+    expect(screen.getByText('Add Stock')).toBeTruthy();
+    expect(screen.getByText('Add Auxiliary')).toBeTruthy();
     expect(screen.getByText('Add Constant')).toBeTruthy();
-    expect(screen.getByText('Add Lookup Curve')).toBeTruthy();
+    expect(screen.getByText('Add Table Function')).toBeTruthy();
     expect(onChange).not.toHaveBeenCalled();
   });
 
@@ -130,7 +130,7 @@ describe('drag-to-create (VisualDesigner)', () => {
     };
     const { container } = render(<VisualDesigner model={model} onChange={onChange} />);
     await dragConnectionToEmptyCanvasAndRelease(container, 'f1');
-    fireEvent.click(screen.getByText('Add Amount'));
+    fireEvent.click(screen.getByText('Add Stock'));
     expect(onChange).toHaveBeenCalledTimes(1);
     const updated = onChange.mock.calls[0][0];
     expect(updated.stocks).toHaveLength(1);

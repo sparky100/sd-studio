@@ -2,19 +2,21 @@ import { useState, useMemo, useRef, useEffect } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
-import { IconTrendingUp, IconSearch, IconChevronsRight } from '../shared/Icon.jsx';
+import { IconTrendingUp, IconSearch, IconChevronsRight, IconChevronsLeft, IconChevronDown, IconKindStock, IconKindFlow, IconKindAux, IconKindConstant } from '../shared/Icon.jsx';
 import { formatDisplayNumber } from '../shared/charts/formatValue.js';
+import ContextMenu from './ContextMenu.jsx';
+import DismissibleHint from '../shared/DismissibleHint.jsx';
 
+// Every kind now uses a themeable SVG glyph (currentColor-driven, so it
+// tracks light/dark/high-contrast automatically) instead of a typographic
+// stand-in or a color emoji — the latter renders differently per OS and
+// can't be recolored at all. See Icon.jsx's header.
 const SECTIONS = [
-  { kind: 'stock',         label: NODE_LABELS.stock.plural,         icon: '▭',  colorKey: 'sdStock' },
-  { kind: 'flow',          label: NODE_LABELS.flow.plural,          icon: '▶',  colorKey: 'sdFlow' },
-  { kind: 'auxiliary',     label: NODE_LABELS.auxiliary.plural,     icon: '◯',  colorKey: 'sdAux' },
-  { kind: 'constant',      label: NODE_LABELS.constant.plural,      icon: '⊙',  colorKey: 'sdConstant' },
-  // The other four kinds use monochrome typographic glyphs (consistent,
-  // theme-colored via currentColor) — 📈 was the odd one out, a color emoji
-  // that renders differently per OS. IconTrendingUp keeps the same "this is
-  // the line-chart kind" meaning as a themeable stroke icon instead.
-  { kind: 'tableFunction', label: NODE_LABELS.tableFunction.plural, icon: <IconTrendingUp size={13} />, colorKey: 'sdTable' },
+  { kind: 'stock',         label: NODE_LABELS.stock.plural,         icon: <IconKindStock size={13} />,    colorKey: 'sdStock' },
+  { kind: 'flow',          label: NODE_LABELS.flow.plural,          icon: <IconKindFlow size={13} />,     colorKey: 'sdFlow' },
+  { kind: 'auxiliary',     label: NODE_LABELS.auxiliary.plural,     icon: <IconKindAux size={13} />,      colorKey: 'sdAux' },
+  { kind: 'constant',      label: NODE_LABELS.constant.plural,      icon: <IconKindConstant size={13} />, colorKey: 'sdConstant' },
+  { kind: 'tableFunction', label: NODE_LABELS.tableFunction.plural, icon: <IconTrendingUp size={13} />,   colorKey: 'sdTable' },
 ];
 
 const LIST_KEY = { stock: 'stocks', flow: 'flows', auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions' };
@@ -55,6 +57,11 @@ export default function VariableExplorer({
   const [expandedKinds, setExpandedKinds] = useState(() => new Set(['stock', 'flow']));
   const [hoveredId, setHoveredId] = useState(null);
   const itemRefs = useRef(new Map());
+  // UX-14: the three glyph-compound layout buttons (⇄ Auto / ⇄ Stocks+Flows
+  // / 📌⇄ All) folded into one labelled "Layout" menu — same three
+  // operations, same handlers, just discoverable words instead of glyphs.
+  const [layoutMenuAnchor, setLayoutMenuAnchor] = useState(null);
+  const layoutBtnRef = useRef(null);
 
   function toggleExpand(kind) {
     setExpandedKinds(prev => {
@@ -92,13 +99,15 @@ export default function VariableExplorer({
     return (
       <div style={{ position: 'absolute', left: '12px', top: '12px', zIndex: 10, display: 'flex', flexDirection: 'column', gap: t.space.xs, pointerEvents: 'none' }}>
         <button
-          onClick={() => onCollapsedChange(false)} title={readOnly ? `Show ${NODE_LABELS.auxiliary.plural.toLowerCase()} & ${NODE_LABELS.constant.plural.toLowerCase()}` : 'Expand Variable Explorer'}
+          onClick={() => onCollapsedChange(false)}
+          title={readOnly ? `Show ${NODE_LABELS.auxiliary.plural.toLowerCase()} & ${NODE_LABELS.constant.plural.toLowerCase()}` : 'Expand Variable Explorer'}
+          aria-label={readOnly ? `Show ${NODE_LABELS.auxiliary.plural.toLowerCase()} & ${NODE_LABELS.constant.plural.toLowerCase()}` : 'Expand Variable Explorer'}
           style={{
             width: '44px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center',
             background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
-            color: d.textMuted, fontSize: '15px', cursor: 'pointer', boxShadow: t.shadow.sm, pointerEvents: 'auto',
+            color: d.textMuted, cursor: 'pointer', boxShadow: t.shadow.sm, pointerEvents: 'auto',
           }}
-        >{readOnly ? '⊙' : <IconChevronsRight size={18} />}</button>
+        >{readOnly ? <IconKindConstant size={18} /> : <IconChevronsRight size={18} />}</button>
       </div>
     );
   }
@@ -150,36 +159,38 @@ export default function VariableExplorer({
         <input
           type="text" value={search} placeholder="Find…"
           onChange={e => setSearch(e.target.value)}
-          style={{ flex: 1, boxSizing: 'border-box', padding: '5px 8px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, fontSize: t.fontSize.xs, color: d.text, outline: 'none' }}
+          style={{ flex: 1, boxSizing: 'border-box', padding: '5px 8px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, fontSize: t.fontSize.xs, color: d.text }}
         />
         <button
-          onClick={() => onCollapsedChange(true)} title="Collapse"
-          style={{ background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '14px', minWidth: '44px', minHeight: '44px', padding: 0, lineHeight: 1 }}
-        >✕</button>
+          onClick={() => onCollapsedChange(true)} title="Collapse" aria-label="Collapse"
+          style={{ background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, display: 'flex', alignItems: 'center', justifyContent: 'center', minWidth: '44px', minHeight: '44px', padding: 0, lineHeight: 1 }}
+        ><IconChevronsLeft size={16} /></button>
       </div>
 
       {/* Footer actions — auto-layout is author-only (never passed in
           readOnly); Clear focus still applies since the hidden-dependency
-          badge (StockNode/FlowNode) can set focus in readOnly mode too. */}
+          badge (StockNode/FlowNode) can set focus in readOnly mode too.
+          UX-14: the old three glyph-compound buttons (⇄ Auto / ⇄
+          Stocks+Flows / 📌⇄ All — none of them self-explanatory, "📌⇄ All"
+          least of all) are one labelled "Layout" menu now; same three
+          handlers underneath, unchanged. */}
+      {hasAutoLayout && (
+        <DismissibleHint storageKey="layoutPinning">
+          Dragging a node pins it — Re-layout leaves pinned nodes exactly where they are. Use Layout → Reset all to clear every pin and start fresh.
+        </DismissibleHint>
+      )}
       {(hasAutoLayout || hasFocus) && (
         <div style={{ display: 'flex', gap: t.space.xs, padding: t.space.xs, borderTop: `1px solid ${d.border}` }}>
           {hasAutoLayout && (
             <button
-              onClick={onAutoLayout} title="Re-layout unpinned nodes (a manually dragged node stays put — see Re-layout all)"
-              style={{ flex: 1, padding: '4px 0', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' }}
-            >⇄ Auto</button>
-          )}
-          {hasAutoLayout && onAutoLayoutAmountsFlows && (
-            <button
-              onClick={onAutoLayoutAmountsFlows} title="Re-layout only Amounts and Flows (unpinned nodes only)"
-              style={{ flex: 1, padding: '4px 0', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' }}
-            >⇄ Amounts+Flows</button>
-          )}
-          {hasAutoLayout && onRelayoutAll && (
-            <button
-              onClick={onRelayoutAll} title="Clear all pinned positions and re-layout the entire model"
-              style={{ flex: 1, padding: '4px 0', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' }}
-            >📌⇄ All</button>
+              ref={layoutBtnRef}
+              onClick={() => {
+                const r = layoutBtnRef.current.getBoundingClientRect();
+                setLayoutMenuAnchor({ x: r.left, y: r.bottom + 4 });
+              }}
+              title="Re-layout the canvas"
+              style={{ flex: 1, padding: '4px 0', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' }}
+            >Layout <IconChevronDown size={11} /></button>
           )}
           {hasFocus && (
             <button
@@ -188,6 +199,17 @@ export default function VariableExplorer({
             >✕ Clear focus</button>
           )}
         </div>
+      )}
+      {layoutMenuAnchor && (
+        <ContextMenu
+          x={layoutMenuAnchor.x} y={layoutMenuAnchor.y}
+          onClose={() => setLayoutMenuAnchor(null)}
+          items={[
+            { label: 'Tidy unpinned', onClick: onAutoLayout },
+            onAutoLayoutAmountsFlows && { label: 'Tidy stocks & flows', onClick: onAutoLayoutAmountsFlows },
+            onRelayoutAll && { label: 'Reset all (includes pinned…)', onClick: onRelayoutAll, danger: true },
+          ].filter(Boolean)}
+        />
       )}
 
       {/* Sections */}
@@ -222,7 +244,11 @@ export default function VariableExplorer({
               >
                 <span
                   onClick={onToggleType ? (e => { e.stopPropagation(); onToggleType(sec.kind); }) : undefined}
+                  onKeyDown={onToggleType ? (e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onToggleType(sec.kind); } }) : undefined}
+                  role={onToggleType ? 'button' : undefined}
+                  tabIndex={onToggleType ? 0 : undefined}
                   title={onToggleType ? (isVisible ? `Hide ${sec.label} on canvas` : `Show ${sec.label} on canvas`) : sec.label}
+                  aria-label={onToggleType ? (isVisible ? `Hide ${sec.label} on canvas` : `Show ${sec.label} on canvas`) : undefined}
                   style={{ fontSize: '13px', opacity: isVisible ? 1 : 0.3, cursor: onToggleType ? 'pointer' : 'default' }}
                 >{sec.icon}</span>
                 <span style={{ flex: 1, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, letterSpacing: '0.03em' }}>{sec.label}</span>

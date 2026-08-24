@@ -25,7 +25,7 @@ const SUGGESTED_QUESTIONS = {
     'What does Documented mean here?',
   ],
   draw: [
-    'What\'s the difference between an Amount and a Calculation?',
+    'What\'s the difference between a Stock and an Auxiliary?',
     'Why can\'t I connect these two shapes?',
     'What are the causal-link arrows that keep appearing?',
   ],
@@ -45,11 +45,11 @@ const SUGGESTED_QUESTIONS = {
   run: [
     'I ran the model and the chart is empty — why?',
     'What\'s the difference between the Overlay and Per variable views?',
-    'What does the Flow results view actually show?',
+    'What does the Diagram results view actually show?',
   ],
   sensitivity: [
     'What\'s Sensitivity for, and when would I use it?',
-    'Why can I only sweep Constants and Amounts?',
+    'Why can I only sweep Constants and Stocks?',
   ],
   scenarios: [
     'How is a Scenario different from just editing the model?',
@@ -275,7 +275,7 @@ export function HelpAssistant({ isOpen, onClose, currentTab, currentView }) {
         React.createElement('textarea', {
           ref: inputRef, 'aria-label': 'Your question', value: inputValue, onChange: e => setInputValue(e.target.value),
           rows: 2, placeholder: 'e.g. why is my chart empty?', onKeyDown: handleKeyDown, disabled: isLoading,
-          style: { flex: 1, background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, color: d.text, fontSize: t.fontSize.sm, padding: '8px 10px', outline: 'none', boxSizing: 'border-box', resize: 'none' },
+          style: { flex: 1, background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, color: d.text, fontSize: t.fontSize.sm, padding: '8px 10px', boxSizing: 'border-box', resize: 'none' },
         }),
         React.createElement('button', {
           type: 'button', 'aria-label': 'Send', onClick: () => handleSubmit(inputValue), disabled: !inputValue.trim() || isLoading,

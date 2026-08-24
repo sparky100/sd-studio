@@ -1,9 +1,27 @@
+import { useEffect, useRef, useState } from 'react';
 import { EdgeLabelRenderer, useInternalNode } from '@xyflow/react';
 import { NODE_SHAPES, DEFAULT_SHAPE } from '../nodeShapes.js';
 import { getFloatingEdgeParamsWithBow, getFloatingCurvedPath, avoidChipRow, pullBackFromCenter } from '../edgeGeometry.js';
 import { getBundledEdgeParams } from '../edgeBundling.js';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
+
+// How long the "Polarity → −" confirmation stays up after a toggle
+// (UX-28) — a single accidental tap/keypress silently inverts model
+// meaning, so the badge flashes what it just became instead of relying
+// on the 11px +/− glyph swap alone.
+const POLARITY_FLASH_MS = 1400;
+
+// 2G4 (ADR-031/UX-04): classic delay marks -- a short set of hash marks
+// perpendicular to the curve at its midpoint, short = one pair (‖), long =
+// two pairs. Offsets are distances (px) along the link's own direction
+// from the midpoint, one hash per offset; DELAY_MARK_HALF_LEN is each
+// hash's own half-length, perpendicular to that direction.
+const DELAY_MARK_HALF_LEN = 6;
+const DELAY_MARK_OFFSETS = {
+  short: [-2, 2],
+  long: [-7, -3, 3, 7],
+};
 
 // Floating edge: attaches to whichever point on each node's perimeter faces
 // the other end, computed live from node position/size, instead of routing
@@ -87,10 +105,55 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
   }
   const polarity = data?.polarity || '+';
   const unbacked = !!data?.unbacked;
+  const delay = data?.delay || 'none';
+
+  // 2G4: hash marks centered on labelX/labelY (the curve's own t=0.5
+  // point, already computed above for the polarity badge), oriented off
+  // the STRAIGHT chord between sourceX/sourceY and targetX/targetY rather
+  // than the curve's exact tangent there. For a plain quadratic bow
+  // (getFloatingCurvedPath) those happen to be identical -- a quadratic
+  // bezier's derivative at t=0.5 reduces to targetPoint-sourcePoint,
+  // independent of the control point -- and for a bundled cubic
+  // (getBundledEdgeParams) they're a close approximation for the gentle
+  // curves this app renders; exact enough for a small decorative glyph
+  // that doesn't need to be pixel-true to the curve.
+  const delayOffsets = DELAY_MARK_OFFSETS[delay];
+  let delayMarks = null;
+  if (delayOffsets) {
+    const cdx = targetX - sourceX;
+    const cdy = targetY - sourceY;
+    const clen = Math.hypot(cdx, cdy) || 1;
+    const ux = cdx / clen, uy = cdy / clen; // along the link
+    const px = -uy, py = ux;                // perpendicular to it
+    delayMarks = delayOffsets.map(along => ({
+      x1: labelX + along * ux - px * DELAY_MARK_HALF_LEN,
+      y1: labelY + along * uy - py * DELAY_MARK_HALF_LEN,
+      x2: labelX + along * ux + px * DELAY_MARK_HALF_LEN,
+      y2: labelY + along * uy + py * DELAY_MARK_HALF_LEN,
+    }));
+  }
+
+  // Transient "Polarity → −" confirmation (UX-28) — cleared on unmount too,
+  // so a link deleted mid-flash doesn't leave a dangling timer.
+  const [flash, setFlash] = useState(null);
+  const flashTimerRef = useRef(null);
+  useEffect(() => () => { if (flashTimerRef.current) clearTimeout(flashTimerRef.current); }, []);
 
   function togglePolarity(e) {
     e.stopPropagation();
-    if (data?.onTogglePolarity) data.onTogglePolarity(id, polarity === '+' ? '-' : '+');
+    const next = polarity === '+' ? '-' : '+';
+    if (data?.onTogglePolarity) data.onTogglePolarity(id, next);
+    setFlash(next);
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = setTimeout(() => setFlash(null), POLARITY_FLASH_MS);
+  }
+
+  // Enter/Space activate the badge like a click (UX-28) — it's a real
+  // button now (role="button"/tabIndex below), not just a clickable div.
+  function onBadgeKeyDown(e) {
+    if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
+    e.preventDefault();
+    togglePolarity(e);
   }
 
   // Opens the edit popover (VisualDesigner.jsx) — an alternative to the
@@ -101,7 +164,9 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
     if (data?.onOpenEditor) data.onOpenEditor(id, e.clientX, e.clientY);
   }
 
-  const badgeColor = polarity === '+' ? d.success : d.danger;
+  // UX-24: polarity is model semantics, not status — a "-" link isn't an
+  // error, so it no longer borrows d.danger/d.success.
+  const badgeColor = polarity === '+' ? d.polarityPositive : d.polarityNegative;
   // Cross-lane links (Ticket 3, ADR-027) are muted via opacity, not
   // dasharray -- unbacked already owns the dasharray channel (4 3), and a
   // link can be both at once; opacity composes with that instead of
@@ -128,24 +193,63 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
         style={{ stroke: 'transparent', strokeWidth: 14, fill: 'none', cursor: 'pointer' }}
         onClick={openEditor}
       />
+      {/* 2G4 (ADR-031/UX-04): classic delay marks -- short = one hash pair,
+          long = two pairs, at the curve's own midpoint. Pure SVG (not
+          EdgeLabelRenderer's HTML overlay, which is screen-space) since
+          this needs to live in the same flow-space coordinates as the
+          path above. */}
+      {delayMarks && (
+        <g stroke={d.borderLight} strokeWidth={1.5} strokeOpacity={crossesLane ? 0.45 : 1} pointerEvents="none">
+          <title>{delay === 'long' ? 'Long delay' : 'Short delay'}</title>
+          {delayMarks.map((m, i) => <line key={i} x1={m.x1} y1={m.y1} x2={m.x2} y2={m.y2} />)}
+        </g>
+      )}
       <EdgeLabelRenderer>
+        {/* 44px hit target (the app's own touch-target standard, IconButton.jsx)
+            wrapping a 24px visible badge — UX-28: the old 18px div was less
+            than half that standard and mouse-only. */}
         <div
+          role="button"
+          tabIndex={0}
           style={{
             position: 'absolute',
             transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
             pointerEvents: 'all', cursor: 'pointer', zIndex: 10,
-            background: d.surfaceAlt, border: `1px solid ${badgeColor}`,
-            borderRadius: '50%', width: '18px', height: '18px',
+            width: '44px', height: '44px',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: '11px', fontWeight: 'bold', color: badgeColor,
-            boxShadow: t.shadow.sm,
           }}
           className="nodrag nopan"
           onClick={togglePolarity}
+          onKeyDown={onBadgeKeyDown}
           title={`Polarity: ${polarity}. Click to toggle.`}
           aria-label={`Causal link polarity ${polarity}`}
         >
-          {polarity === '+' ? '+' : '−'}
+          <div
+            aria-hidden="true"
+            style={{
+              background: d.surfaceAlt, border: `1px solid ${badgeColor}`,
+              borderRadius: '50%', width: '24px', height: '24px',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              fontSize: '13px', fontWeight: 'bold', color: badgeColor,
+              boxShadow: t.shadow.sm,
+            }}
+          >
+            {polarity === '+' ? '+' : '−'}
+          </div>
+          {flash && (
+            <div
+              role="status"
+              style={{
+                position: 'absolute', bottom: '100%', left: '50%', transform: 'translateX(-50%)',
+                marginBottom: '4px', padding: '3px 8px', borderRadius: t.radius.sm,
+                background: d.surface, border: `1px solid ${d.border}`, boxShadow: t.shadow.md,
+                fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.text,
+                whiteSpace: 'nowrap', pointerEvents: 'none',
+              }}
+            >
+              {`Polarity → ${flash === '+' ? '+' : '−'}`}
+            </div>
+          )}
         </div>
       </EdgeLabelRenderer>
     </>

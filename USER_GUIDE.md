@@ -8,7 +8,7 @@
 
 ## 1. What Loop actually does
 
-You're modeling something that changes over time and depends on itself — the more inventory you have, the more you can ship, which drains the inventory; the more people already have a disease, the faster it spreads. Loop lets you build a small diagram of the things that build up or drain (**Amounts**), the rates that move between them (**Flows**), and the calculations that connect them (**Calculations** and **Constants**), then simulate it forward in time and see the result as a chart.
+You're modeling something that changes over time and depends on itself — the more inventory you have, the more you can ship, which drains the inventory; the more people already have a disease, the faster it spreads. Loop lets you build a small diagram of the things that build up or drain (**Stocks**), the rates that move between them (**Flows**), and the values that connect them (**Auxiliaries** and **Constants**), then simulate it forward in time and see the result as a chart.
 
 You don't have to build the diagram by hand — the fastest path for a first model is: describe what you're modeling in plain language on the **Describe** tab, let AI draft a first version, review it, then simulate it on the **Run** tab.
 
@@ -38,7 +38,7 @@ Once a model is open, six top-level tabs run across the top:
 | **Overview** | The model's name, description, and free-form notes (Markdown preview included) — a good place to document what the model is for |
 | **Design** | Build and edit the model — has its own five sub-tabs, see below |
 | **Run** | Simulate the model and see results — has its own five sub-tabs, see below |
-| **Results** | Pick a past run and inspect it — has its own Summary / History sub-tabs, see below |
+| **Run History** | Pick a past run and inspect it — has its own Summary / History sub-tabs, see below |
 | **Access & Sharing** | Who else can view or edit this model, plus export (JSON / XMILE) |
 | **Versions** | A history of saved versions you can roll back to |
 
@@ -46,7 +46,7 @@ Once a model is open, six top-level tabs run across the top:
 
 | Design sub-tab | What it's for |
 |---|---|
-| **Table** | Every Amount, Flow, Calculation, and Constant in one sortable, filterable spreadsheet — click a Formula/Value cell to edit it inline. The toolbar's **Download CSV** / **Copy CSV** / **Import CSV** buttons export the current view or bulk-create/update variables from a spreadsheet |
+| **Table** | Every Stock, Flow, Auxiliary, and Constant in one sortable, filterable spreadsheet — click a Formula/Value cell to edit it inline. The toolbar's **Download CSV** / **Copy CSV** / **Import CSV** buttons export the current view or bulk-create/update variables from a spreadsheet |
 | **Draw** | The visual canvas — drag shapes from the palette, connect them, see the diagram |
 | **Define** | Spreadsheet-style forms — one form per item, precise control over every field |
 | **Describe** | Chat with AI to draft or edit the model in plain language |
@@ -62,34 +62,34 @@ Once a model is open, six top-level tabs run across the top:
 | **Model Fit** | Compare your simulation output against empirical data or a sketched reference-mode curve and see fit metrics (RMSE, MAE, MAPE, R²) |
 | **AI Insights** | AI-generated commentary on your simulation results |
 
-**Results** has two sub-tabs:
+**Run History** has two sub-tabs:
 
-| Results sub-tab | What it's for |
+| Run History sub-tab | What it's for |
 |---|---|
 | **Summary** | Choose a saved run and see its metadata, key metrics, chart/table/diagram views, and any goals you've defined |
 | **History** | The full list of saved runs — open one to see its summary |
 
-## 4. Amounts, Flows, Calculations, Constants
+## 4. Stocks, Flows, Auxiliaries, Constants
 
 These four building blocks are all you need for most models.
 
-**Amount** — a quantity that builds up or drains over time and holds its value in between, like the level of water sitting in a bathtub, the balance in a bank account, or the number of people in a population right now. It only changes when a Flow feeds it or drains it. On the canvas, Amounts are rectangles.
+**Stock** — a quantity that builds up or drains over time and holds its value in between, like the level of water sitting in a bathtub, the balance in a bank account, or the number of people in a population right now. It only changes when a Flow feeds it or drains it. On the canvas, Stocks are rectangles.
 
-**Flow** — the rate at which an Amount changes, like how fast water pours from a tap into the tub, or how much interest gets paid into an account each period. Flows are the *only* things that change an Amount's value — you can't edit an Amount directly while a simulation runs, only its Flows. On the canvas, Flows are circles connected to the Amount(s) they fill or drain, drawn with a pipe.
+**Flow** — the rate at which a Stock changes, like how fast water pours from a tap into the tub, or how much interest gets paid into an account each period. Flows are the *only* things that change a Stock's value — you can't edit a Stock directly while a simulation runs, only its Flows. On the canvas, Flows are circles connected to the Stock(s) they fill or drain, drawn with a pipe.
 
-**Calculation** — a value worked out from other variables, like a percentage, a rate, or a combination of other numbers. It doesn't build up over time; it's recalculated fresh at every moment, purely as a function of whatever it depends on. On the canvas, Calculations are circles with no pipe connections (only thin causal-link arrows, if anything references them).
+**Auxiliary** — a value worked out from other variables, like a percentage, a rate, or a combination of other numbers. It doesn't build up over time; it's recalculated fresh at every moment, purely as a function of whatever it depends on. On the canvas, Auxiliaries are circles with no pipe connections (only thin causal-link arrows, if anything references them).
 
 **Constant** — a fixed number you set once and it stays the same for the whole run, like a price, a percentage, or a starting assumption — unless you go in and change it yourself between runs. On the canvas, Constants are dashed circles.
 
-⚠️ **A worked example.** Model a simple bathtub: an Amount called `Water` (initial value: `50`), a Flow called `Tap` with no source (a "cloud", meaning water comes from outside the model) flowing into `Water`, and a Flow called `Drain` flowing out of `Water` with an equation like `0.1 * Water` (the more water, the faster it drains — this is what makes it a *feedback* system rather than just arithmetic). Run it, and you'll see `Water` rise while the tap wins, then level off as the drain catches up.
+⚠️ **A worked example.** Model a simple bathtub: a Stock called `Water` (initial value: `50`), a Flow called `Tap` with no source (a "cloud", meaning water comes from outside the model) flowing into `Water`, and a Flow called `Drain` flowing out of `Water` with an equation like `0.1 * Water` (the more water, the faster it drains — this is what makes it a *feedback* system rather than just arithmetic). Run it, and you'll see `Water` rise while the tap wins, then level off as the drain catches up.
 
 ## 5. Building on the Draw canvas
 
-On the **Draw** canvas, a **Variables** panel on the left lists every variable, grouped by type, with a search box — drag any row onto the canvas to place it, or click a row to jump to it on the canvas. Below it, the floating **Node Palette** has a **+ Add** button that opens a guided dialog for adding an Amount, Flow, Calculation, or Constant, plus direct **Lookup Curve** and **Annotation** buttons. Hover any button to see a one-line description; drag a button onto the canvas to add that shape at that spot. Every node carries a small uppercase type label — **AMOUNT**, **FLOW**, **CALC**, **CONSTANT**, or **LOOKUP** — so you can tell the kinds apart at a glance even when names overlap.
+On the **Draw** canvas, a **Variables** panel on the left lists every variable, grouped by type, with a search box — drag any row onto the canvas to place it, or click a row to jump to it on the canvas. Below it, the floating **Node Palette** has a **+ Add** button that opens a guided dialog for adding a Stock, Flow, Auxiliary, or Constant, plus direct **Table Function** and **Annotation** buttons. Hover any button to see a one-line description; drag a button onto the canvas to add that shape at that spot. Every node carries a small uppercase type label — **STOCK**, **FLOW**, **AUX**, **CONSTANT**, or **TABLE** — so you can tell the kinds apart at a glance even when names overlap.
 
-A **Design / Amounts + Flows** switcher sits at the top-right of the canvas. **Design** is the full canvas with every variable kind; **Amounts + Flows** narrows it to just the Amounts and Flows (Calculations, Constants, and Lookup Curves are hidden) and auto-tidies their layout — the same view the Run tab's Flow view shows. Your view choice is remembered per model.
+A **Design / Stocks & Flows** switcher sits at the top-right of the canvas. **Design** is the full canvas with every variable kind; **Stocks & Flows** narrows it to just the Stocks and Flows (Auxiliaries, Constants, and Table Functions are hidden) and auto-tidies their layout — the same view the Run tab's Diagram view shows. Your view choice is remembered per model.
 
-To wire a Flow to an Amount: draw it near the Amount and drag the pipe endpoint onto the Amount's edge, or set **Source**/**Destination** directly in the Inspector panel (click the Flow to open it) or on the **Define** tab's Flow form. A Flow with no source is drawing from an implicit "cloud" (outside the model boundary); same for no destination.
+To wire a Flow to a Stock: draw it near the Stock and drag the pipe endpoint onto the Stock's edge, or set **Source**/**Destination** directly in the Inspector panel (click the Flow to open it) or on the **Define** tab's Flow form. A Flow with no source is drawing from an implicit "cloud" (outside the model boundary); same for no destination.
 
 ⚠️ **Causal-link arrows appear automatically.** As soon as you reference one variable's name inside another's equation, a thin arrow connecting them appears on the canvas — you don't draw these by hand. If enough of these arrows form a cycle, a floating **Loops** panel appears labeling it **(R)** (Reinforcing — a loop that amplifies change, like compound interest) or **(B)** (Balancing — a loop that resists change and pushes toward equilibrium, like a thermostat). The same panel also lists every individual causal link, each with its +/− polarity and a delete button, so you can find and remove a specific link without hunting for its curve on a busy canvas. You don't need to do anything with this panel for a basic model; it's diagnostic, not something you have to fill in.
 
@@ -97,14 +97,14 @@ To wire a Flow to an Amount: draw it near the Amount and drag the pipe endpoint 
 
 ## 6. Writing equations
 
-Every Flow, Calculation, and Constant (except the plain-number kind) has an **equation** field — the formula that defines it. Under the equation box are four buttons:
+Every Flow, Auxiliary, and Constant (except the plain-number kind) has an **equation** field — the formula that defines it. Under the equation box are four buttons:
 
 - **Insert Pattern ▾** — a menu of ready-made, plain-language equation shapes (proportional growth/decay, net flow, logistic growth, gap closure, ratio, and more). Pick one and Loop fills in as many of its slots as it can from your model; you assign the rest and insert the finished equation. A fast way to write a common structure without remembering the exact form.
 - **Insert Variable ▾** — every other variable in your model, click to insert its name.
 - **Insert Function ƒ(x) ▾** — built-in functions grouped by purpose (Math, Delays & Smoothing, Test Inputs, Logic & Comparison, Randomness, Lookup), searchable, each with a plain-language name, an example, and — for the easily-confused delay functions — a note on when to use which one. Click the ▸ next to any function to expand its details before inserting. **Math** covers the standard set: square root, exponential, natural/base-10 log, sine/cosine/tangent, remainder, round, truncate, and two safe-division helpers (`XIDZ`/`ZIDZ`) that return a fallback value instead of stopping the run when the denominator is zero — use one of those instead of a bare `/` whenever the bottom of a fraction could plausibly hit zero.
 - **Insert Operator ▾** — comparison and logic operators (`<`, `>=`, `AND`, `OR`, etc.).
 
-Amounts have an **Initial Value** field instead of an equation — the starting value the simulation begins with, which can itself be a formula (as long as it doesn't reference another Amount).
+Stocks have an **Initial Value** field instead of an equation — the starting value the simulation begins with, which can itself be a formula (as long as it doesn't reference another Stock).
 
 ⚠️ **Units are optional but recommended.** Leaving units blank produces only a warning, never an error — but filling them in (e.g. `people`, `$/month`) lets Loop catch unit-mismatch mistakes in your equations that would otherwise fail silently.
 
@@ -112,7 +112,7 @@ Amounts have an **Initial Value** field instead of an equation — the starting 
 
 Open the **Run** tab, then its **Run** sub-tab, and click **▶ Run & Save**. If your model has validation errors (shown at the top of **Define**, e.g. a missing equation), the Run button stays disabled until they're fixed — but *warnings* don't block you.
 
-⚠️ **The single most common "nothing happened" moment: output variables.** Unlike almost everything else in this app, picking which variables to chart is *not* required to run a simulation — and if you skip it, the run completes with no error, but the results area shows "No output variables declared" and nothing to look at. Before your first run, open **⚙ Settings** (in the Run sub-tab) and check the box next to at least one Amount, Flow, or Calculation you want to see charted.
+⚠️ **The single most common "nothing happened" moment: output variables.** Unlike almost everything else in this app, picking which variables to chart is *not* required to run a simulation — and if you skip it, the run completes with no error, but the results area shows "No output variables declared" and nothing to look at. Before your first run, open **⚙ Settings** (in the Run sub-tab) and check the box next to at least one Stock, Flow, or Auxiliary you want to see charted.
 
 If you don't touch **⚙ Settings** at all, Loop still runs using sensible defaults (stop time 100, time step DT 0.25, RK4 integration) — you only need to open it to pick output variables. Settings also lets you change the **Time unit** (unitless, seconds, days, weeks, months, quarters, years), set an optional **Start date** (turns the time axis into a calendar), add a **Warmup** period, fix the random **Seed**, and enable **Stochastic terms**.
 
@@ -126,12 +126,12 @@ Once a run completes, a **Metrics** section shows a quick-read card per output v
 
 - **Overlay** — every selected output variable on one chart, for comparing shapes/scales.
 - **Per variable** — one small chart per variable, easier to read exact values.
-- **Table** — the raw numbers, one row per time step, with a **⬇ Download CSV** button for getting the data out.
-- **Flow** — a read-only replay of the whole diagram over time, with a scrubber and an optional per-node sparkline toggle — watch every Amount's level and every Flow's rate animate as the simulated clock advances, with each variable's live value shown next to its name in the Variables panel as you scrub. (Despite the name, this replays the *entire* diagram, not just Flow variables.)
+- **Data** — the raw numbers, one row per time step, with a **⬇ Download CSV** button for getting the data out.
+- **Diagram** — a read-only replay of the whole diagram over time, with a scrubber and an optional per-node sparkline toggle — watch every Stock's level and every Flow's rate animate as the simulated clock advances, with each variable's live value shown next to its name in the Variables panel as you scrub.
 
 ## 9. Sensitivity & Scenarios
 
-**Sensitivity** answers "what if this one number were different?" A row of buttons at the top — **1 Parameter**, **2 Parameters**, **Monte Carlo** — picks which kind of sweep to run; only Constants and Amounts' initial values can be swept (Flows and Calculations are derived from other variables, so they can't be independently set).
+**Sensitivity** answers "what if this one number were different?" A row of buttons at the top — **1 Parameter**, **2 Parameters**, **Monte Carlo** — picks which kind of sweep to run; only Constants and Stocks' initial values can be swept (Flows and Auxiliaries are derived from other variables, so they can't be independently set).
 
 - **1 Parameter** — pick one input, a min/max range, and a number of steps (up to 10); Loop runs the model once per step and charts how the output responds across the range. Use this to find out which inputs actually matter.
 - **2 Parameters** — pick a second input too (each axis capped at 6 steps, so up to 36 runs) and Loop shows the result as a colour-shaded heatmap — rows and columns are the two parameters' values, cell shading follows the output's final (or min/max) value — alongside the usual overlay chart and table.
@@ -145,7 +145,7 @@ Once a run completes, a **Metrics** section shows a quick-read card per output v
 
 If you don't know where to start, these two tabs are built to be more forgiving than Draw/Define:
 
-- **Describe** is a chat: tell it what you're modeling in plain language ("hospital bed occupancy, patients arrive, some are discharged each day, capacity is fixed at 200 beds") and it drafts a candidate model — a set of Amounts, Flows, and Constants — for you to review and accept or reject before it touches your actual model.
+- **Describe** is a chat: tell it what you're modeling in plain language ("hospital bed occupancy, patients arrive, some are discharged each day, capacity is fixed at 200 beds") and it drafts a candidate model — a set of Stocks, Flows, and Constants — for you to review and accept or reject before it touches your actual model.
 - **Interview** asks one question at a time and builds the model incrementally from your answers, rather than requiring one big up-front description. Use this if you're not sure how to describe the whole thing at once.
 
 Both are reachable any time from the **Design** tab, not just at model creation — you can start on **Draw** and switch to **Describe** later if you get stuck, or vice versa.
@@ -154,9 +154,9 @@ Both are reachable any time from the **Design** tab, not just at model creation 
 
 Everything below exists for larger or more rigorous models. None of it is required for a basic model, and several of these panels appear automatically once your model has any data for them — you didn't have to open a menu to trigger them.
 
-- **Lookup Curves** (still called "table functions" in other system-dynamics tools) — one of the tabs along the top of the **Define** editor. Lets you define a relationship as a hand-drawn curve (a lookup table) instead of a formula. Skip it unless you have a specific non-formulaic relationship to capture.
-- **Groups** (still called "subscripts" in other system-dynamics tools) — one of the tabs along the top of the **Define** editor. Lets one variable stand in for several similar things at once (e.g. one "Region" variable covering North/South/East/West) instead of creating a separate variable for each. Only relevant once you have repeated structure. A variable can vary by more than one thing at a time (e.g. Region **and** Product) — pick each dimension in order on its edit form; order matters, since it's also the order Loop expects when you reference a specific combination as `Var[East, Widget]` elsewhere. A same-shape variable (varying by the exact same dimensions, in the exact same order) can be referenced bare inside another equation and it resolves per-combination automatically; anything else needs the explicit `Var[Element]` / `Var[ElementA, ElementB]` form. ⚠️ **Per-element overrides.** A subscripted Amount, Flow, or Calculation's edit form has an optional "Per-element overrides" section — every combination uses the same formula by default, but you can give one specific combination (e.g. just `East, Widget`) its own equation instead, without affecting the rest.
-- **Sub-models** — one of the tabs along the top of the **Define** editor (this used to be called "Sectors" — has zero effect on how the model runs, still purely organizational). Groups related variables into a named, colored container you can collapse to a single box on the **Draw** canvas, useful once a diagram has enough variables that you want to tuck away a finished section while working on another. Create one on the **Sub-models** tab, then assign variables to it either from that variable's own edit form or by selecting two or more nodes on the canvas and picking a sub-model from the "Add to sub-model…" toolbar that appears. Click the −/+ toggle in a sub-model's corner (or press Ctrl+Home / Ctrl+End with it selected) to collapse or expand it — collapsing hides its members and reroutes any arrow crossing the boundary to the container itself, so the rest of the diagram still reads correctly, and clicking the container opens the same right-hand editor panel as any other node (rename it, change its color, duplicate the whole group as an independent copy). Collapse state carries over to the **Run** tab's **Flow** replay too: pick a "headline variable" on the Sub-models tab, and a collapsed container shows that variable's live value and a small trend sparkline while you scrub through results, so a collapsed section still tells you something at a glance. The **Sub-models** panel on the canvas also has a **Flatten sub-models** checkbox — it temporarily expands every container and hides the colored boxes, rendering members flat on the canvas; unchecking it restores the containers and each one's own collapse state. Purely a view convenience, it never changes the model itself.
+- **Table Functions** (also called "lookup curves") — one of the tabs along the top of the **Define** editor. Lets you define a relationship as a hand-drawn curve (a lookup table) instead of a formula. Skip it unless you have a specific non-formulaic relationship to capture.
+- **Subscripts** (also called "groups") — one of the tabs along the top of the **Define** editor. Lets one variable stand in for several similar things at once (e.g. one "Region" variable covering North/South/East/West) instead of creating a separate variable for each. Only relevant once you have repeated structure. A variable can vary by more than one thing at a time (e.g. Region **and** Product) — pick each dimension in order on its edit form; order matters, since it's also the order Loop expects when you reference a specific combination as `Var[East, Widget]` elsewhere. A same-shape variable (varying by the exact same dimensions, in the exact same order) can be referenced bare inside another equation and it resolves per-combination automatically; anything else needs the explicit `Var[Element]` / `Var[ElementA, ElementB]` form. ⚠️ **Per-element overrides.** A subscripted Stock, Flow, or Auxiliary's edit form has an optional "Per-element overrides" section — every combination uses the same formula by default, but you can give one specific combination (e.g. just `East, Widget`) its own equation instead, without affecting the rest.
+- **Sub-models** — one of the tabs along the top of the **Define** editor (this used to be called "Sectors" — has zero effect on how the model runs, still purely organizational). Groups related variables into a named, colored container you can collapse to a single box on the **Draw** canvas, useful once a diagram has enough variables that you want to tuck away a finished section while working on another. Create one on the **Sub-models** tab, then assign variables to it either from that variable's own edit form or by selecting two or more nodes on the canvas and picking a sub-model from the "Add to sub-model…" toolbar that appears. Click the −/+ toggle in a sub-model's corner (or press Ctrl+Home / Ctrl+End with it selected) to collapse or expand it — collapsing hides its members and reroutes any arrow crossing the boundary to the container itself, so the rest of the diagram still reads correctly, and clicking the container opens the same right-hand editor panel as any other node (rename it, change its color, duplicate the whole group as an independent copy). Collapse state carries over to the **Run** tab's **Diagram** replay too: pick a "headline variable" on the Sub-models tab, and a collapsed container shows that variable's live value and a small trend sparkline while you scrub through results, so a collapsed section still tells you something at a glance. The **Sub-models** panel on the canvas also has a **Flatten sub-models** checkbox — it temporarily expands every container and hides the colored boxes, rendering members flat on the canvas; unchecking it restores the containers and each one's own collapse state. Purely a view convenience, it never changes the model itself.
 - ⚠️ **Analysis** pill (top-right of the canvas) — opens **Evidence & assumptions** and **Leverage points**. Evidence & assumptions shows which causal links are backed by cited evidence vs. bare assumptions vs. nothing at all; Leverage points audits your model against Donella Meadows' "places to intervene in a system" framework (numbers/parameters, delays, feedback loop strength, information flows, goals). Rigor/auditing tools for consulting-grade models, not something a first model needs.
 - ⚠️ **Reference Modes** — lets you attach a hand-sketched "this is the pattern I expect to see" curve to a variable, for comparing your simulation's actual behavior against expectations. The **Model Fit** run sub-tab compares your simulation output against these curves (or against empirical data points you've attached to a variable) and reports RMSE, MAE, MAPE, and R².
 - ⚠️ **Ghost (shadow) variables** — right-click the canvas → "Add ghost" creates a second visual copy of an existing variable elsewhere on the diagram (useful for reducing crossing arrows on a large model). A ghost shares its value with the original; it isn't a separate variable.
@@ -168,7 +168,7 @@ Everything below exists for larger or more rigorous models. None of it is requir
 - **Share model** — a **Private / Public** visibility toggle (anyone with the link can view a public model), and sharing with a collaborator: invite someone by email as a **Viewer** (can see the model and its results) or **Editor** (can also run, save, and create scenarios/versions).
 - **Export & publish** — **Export JSON** downloads the model as a JSON file that can be re-imported from the library; **Export XMILE** downloads it in the standard XMILE format for use in other system-dynamics tools.
 
-For raw numbers out of any saved run, open the **Results** tab → **Summary**, switch to the **Table** view, and click **⬇ Download CSV**.
+For raw numbers out of any saved run, open the **Run History** tab → **Summary**, switch to the **Table** view, and click **⬇ Download CSV**.
 
 The **Versions** tab keeps a history of saved checkpoints you can review or roll back to — useful before a big structural change.
 

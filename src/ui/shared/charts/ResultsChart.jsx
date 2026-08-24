@@ -100,6 +100,25 @@ export default function ResultsChart({
   const tickFontSize = mode === 'small-multiple' ? t.chartTick.small : t.chartTick.base;
   const unitByKey = Object.fromEntries((series || []).map(s => [s.key, s.unit]));
 
+  // UX-38: units never appeared on the axis itself, only in the tooltip —
+  // scoped to 'overlay' mode only ("closes the overlay gap" per the
+  // review; small-multiple tiles already show "Name (unit)" as their own
+  // title in ResultsPerVariableGrid, and Metric cards show units too, so
+  // this would be redundant there). Only *visible* series count — a
+  // hidden line's unit shouldn't force a "mixed units" warning that
+  // disappears the moment the reader hides the one outlier.
+  const visibleUnits = mode === 'overlay'
+    ? new Set((series || []).filter(s => !hiddenKeys?.has(s.key)).map(s => s.unit).filter(Boolean))
+    : new Set();
+  const singleUnit = visibleUnits.size === 1 ? [...visibleUnits][0] : null;
+  const mixedUnits = visibleUnits.size > 1;
+  // Only suffix legend/tooltip labels when units are actually mixed — if
+  // there's one shared unit it's already on the axis, repeating it on
+  // every entry would just be noise.
+  const seriesForRender = mixedUnits
+    ? series.map(s => (s.unit ? { ...s, label: `${s.label} (${s.unit})` } : s))
+    : series;
+
   function handleLegendClick(entry) {
     if (!onToggleKey) return;
     onToggleKey(stripBaselinePrefix(entry.dataKey));
@@ -108,7 +127,13 @@ export default function ResultsChart({
   function legendFormatter(value, entry) {
     const hidden = onToggleKey && hiddenKeys?.has(stripBaselinePrefix(entry.dataKey));
     return (
-      <span style={{ textDecoration: hidden ? 'line-through' : 'none', opacity: hidden ? 0.5 : 1, cursor: onToggleKey ? 'pointer' : 'default' }}>
+      // UX-40: strikethrough alone only communicates "this one's hidden"
+      // AFTER the fact — nothing signalled beforehand that clicking a
+      // legend entry does anything at all.
+      <span
+        title={onToggleKey ? (hidden ? 'Click to show' : 'Click to hide') : undefined}
+        style={{ textDecoration: hidden ? 'line-through' : 'none', opacity: hidden ? 0.5 : 1, cursor: onToggleKey ? 'pointer' : 'default' }}
+      >
         {value}
       </span>
     );
@@ -178,6 +203,7 @@ export default function ResultsChart({
                 stroke={d.textMuted} tick={{ fontSize: tickFontSize, fill: d.textMuted }}
                 width={mode === 'small-multiple' ? 40 : undefined} tickFormatter={formatAxisTick}
                 domain={yDomain ?? paddedAutoDomain}
+                label={singleUnit ? { value: singleUnit, angle: -90, position: 'insideLeft', fontSize: tickFontSize, fill: d.textMuted } : undefined}
               />
               {showTooltip && (
                 <Tooltip
@@ -232,7 +258,7 @@ export default function ResultsChart({
                   />
                 ),
               ].filter(Boolean))}
-              {series.map(s => (
+              {seriesForRender.map(s => (
                 <Line
                   key={s.key} type="monotone" dataKey={s.key} name={s.label}
                   stroke={s.color ?? colorForId(s.colorKey ?? s.key, chartPalette)}
@@ -240,11 +266,20 @@ export default function ResultsChart({
                   dot={false} hide={hiddenKeys?.has(s.key)}
                 />
               ))}
+              {/* UX-39: baseline used to reuse the same 6 3 dash as the
+                  flow-kind line style, so a dashed flow's baseline overlay
+                  was visually indistinguishable from an ordinary (non-
+                  baseline) flow line. Reduced opacity + a thinner stroke
+                  reads as "the same line, faded" regardless of the
+                  primary line's own dash — leaving dash exclusively a
+                  kind signal (solid stock / dashed flow / dotted
+                  auxiliary, see UX-40's legend key below). */}
               {baselineSeries?.map(s => (
                 <Line
-                  key={`baseline_${s.key}`} type="monotone" dataKey={`baseline_${s.key}`} name={`${s.label} (baseline)`}
+                  key={`baseline_${s.key}`} type="monotone" dataKey={`baseline_${s.key}`}
+                  name={mixedUnits && s.unit ? `${s.label} (baseline, ${s.unit})` : `${s.label} (baseline)`}
                   stroke={s.color ?? colorForId(s.colorKey ?? s.key, chartPalette)}
-                  strokeWidth={2} strokeDasharray="6 3" opacity={0.7}
+                  strokeWidth={1.25} opacity={0.55}
                   dot={false} hide={hiddenKeys?.has(s.key)}
                 />
               ))}
@@ -263,6 +298,23 @@ export default function ResultsChart({
               {brush && <Brush dataKey={xKey} tickFormatter={dateMode ? v => formatDateTick(v, timeUnit) : undefined} height={20} stroke={d.accent} fill={d.surfaceAlt} travellerWidth={8} />}
             </LineChart>
           </ResponsiveContainer>
+        )}
+        {/* UX-38: visible series don't share one unit — the axis can't
+            state it for them, so say so explicitly instead of leaving a
+            unitless axis to imply everything's comparable. UX-40: the
+            solid/dashed/dotted kind encoding (see resultsSeries.js's
+            lineStyle) is otherwise undocumented anywhere on the chart
+            itself. Both scoped to 'overlay' + showLegend specifically —
+            not just showLegend — because ModelFitPanel's MiniFitChart is a
+            small-multiple chart that also sets showLegend, but its two
+            series ("Observed"/"Simulated") aren't stock/flow/auxiliary
+            kinds at all; the kind-encoding key would be actively wrong
+            there, not just redundant. */}
+        {mode === 'overlay' && showLegend && !loading && !isEmpty && (
+          <div style={{ textAlign: 'center', fontSize: '10px', color: d.textMuted, flexShrink: 0, paddingTop: '2px', lineHeight: 1.6 }}>
+            {mixedUnits && <div>Mixed units — see legend</div>}
+            <div>— stock · - - flow · ··· auxiliary</div>
+          </div>
         )}
       </div>
     </div>

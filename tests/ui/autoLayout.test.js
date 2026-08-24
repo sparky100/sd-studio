@@ -106,10 +106,10 @@ describe('computeAutoLayout', () => {
       [{ id: 's', kind: 'stock' }, { id: 'f', kind: 'flow' }],
       [{ source: 's', target: 'f' }],
     );
-    // Stock renders 140x60, flow 84x84 — their top-left y must differ by
-    // exactly half the height difference so their centers line up. Under
-    // the old uniform sizing they were identical.
-    expect(positions.f.y + 84 / 2).toBeCloseTo(positions.s.y + 60 / 2);
+    // Stock renders 140x60, flow 88x64 (2G3 — was 84x84) — their top-left
+    // y must differ by exactly half the height difference so their
+    // centers line up. Under the old uniform sizing they were identical.
+    expect(positions.f.y + 64 / 2).toBeCloseTo(positions.s.y + 60 / 2);
     expect(positions.f.y).not.toBe(positions.s.y);
   });
 
@@ -142,13 +142,15 @@ describe('nodeDim', () => {
   });
 
   test('omitting a size override falls back to the fixed per-kind table, exactly as before this option existed', () => {
-    expect(nodeDim('flow')).toEqual({ width: 84, height: 84 });
+    // 2G3: flow's table entry is now { width: 88, height: 64 } (was 84x84
+    // circle) — see nodeShapes.js's NODE_SHAPES.flow.
+    expect(nodeDim('flow')).toEqual({ width: 88, height: 64 });
     expect(nodeDim('stock')).toEqual({ width: 140, height: 60 });
   });
 
   test('a partial override (missing width or height) is ignored, falling back to the table rather than laying out at an incomplete size', () => {
-    expect(nodeDim('flow', { width: 84 })).toEqual({ width: 84, height: 84 });
-    expect(nodeDim('flow', { height: 200 })).toEqual({ width: 84, height: 84 });
+    expect(nodeDim('flow', { width: 84 })).toEqual({ width: 88, height: 64 });
+    expect(nodeDim('flow', { height: 200 })).toEqual({ width: 88, height: 64 });
   });
 });
 
@@ -170,9 +172,10 @@ describe('backfillGraphPositions', () => {
     // destination stock must not land at the exact same position.
     expect(updated.graph.nodes.s1).not.toEqual(updated.graph.nodes.f1);
     // backfillGraphPositions must tag each variable with its kind so the
-    // flow is laid out at its real 84x84 size and shares the stock's
-    // center line (would fail if it fell back to the uniform 140x60 box).
-    expect(updated.graph.nodes.f1.y + 84 / 2).toBeCloseTo(updated.graph.nodes.s1.y + 60 / 2);
+    // flow is laid out at its real 88x64 size (2G3 -- was 84x84) and
+    // shares the stock's center line (would fail if it fell back to the
+    // uniform 140x60 box).
+    expect(updated.graph.nodes.f1.y + 64 / 2).toBeCloseTo(updated.graph.nodes.s1.y + 60 / 2);
   });
 
   test('a model with some existing positions keeps those untouched and only fills the gaps', () => {

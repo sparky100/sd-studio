@@ -1,6 +1,6 @@
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
-import { IconTag } from '../../shared/Icon.jsx';
+import { IconTag, IconChevronsLeft } from '../../shared/Icon.jsx';
 
 // Floating sub-model filter — hidden in read-only mode. Purely a canvas
 // display aid (dims non-member nodes); zero model/engine impact. The
@@ -19,7 +19,7 @@ export default function SectorFilterPanel({ sectors, activeSectorId, onSelectSec
   if (collapsed) {
     return (
       <button
-        onClick={() => onCollapsedChange(false)} title="Sub-models"
+        onClick={() => onCollapsedChange(false)} title="Sub-models" aria-label="Show Sub-models panel"
         style={{
           flexShrink: 0,
           width: '44px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -42,9 +42,9 @@ export default function SectorFilterPanel({ sectors, activeSectorId, onSelectSec
         <div style={{ flex: 1, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Sub-models</div>
         {onCollapsedChange && (
           <button
-            onClick={() => onCollapsedChange(true)} title="Collapse"
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '13px', minWidth: '32px', minHeight: '32px', padding: 0, lineHeight: 1, flexShrink: 0 }}
-          >✕</button>
+            onClick={() => onCollapsedChange(true)} title="Collapse" aria-label="Collapse"
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, display: 'flex', alignItems: 'center', justifyContent: 'center', minWidth: '32px', minHeight: '32px', padding: 0, lineHeight: 1, flexShrink: 0 }}
+          ><IconChevronsLeft size={13} /></button>
         )}
       </div>
       {sectors.map(sec => (

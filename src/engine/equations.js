@@ -134,7 +134,7 @@ export const FUNCTION_CATALOG = [
   { name: 'IF_THEN_ELSE', signature: 'IF_THEN_ELSE(cond, a, b)', description: 'a if cond is nonzero, else b',
     category: 'logic', plainName: 'Conditional (if/then/else)',
     example: 'IF_THEN_ELSE(Temperature > Setpoint, 0, Heater_Power)',
-    whenToUse: 'Use for a hard switch between two formulas based on a condition.' },
+    whenToUse: 'Use for a hard switch between two formulas based on a condition. Only the branch actually taken is evaluated, so it doubles as a division-by-zero guard, e.g. IF_THEN_ELSE(denominator = 0, 0, numerator / denominator) — the other branch never runs, even if it would otherwise error.' },
   { name: 'STEP', signature: 'STEP(height, time)', description: 'Step from 0 to height at the given time',
     category: 'test-inputs', plainName: 'Step input',
     example: 'STEP(100, 10)',
@@ -158,19 +158,19 @@ export const FUNCTION_CATALOG = [
   { name: 'DELAY1', signature: 'DELAY1(input, delayTime)', description: 'First-order exponential delay',
     category: 'delays', plainName: 'Simple exponential delay',
     example: 'DELAY1(Orders, 4)',
-    vsRelated: 'vs DELAY3: DELAY1 responds faster to changes but has a less realistic "S-shaped" ramp-up. vs SMOOTH: identical math — use DELAY1 to describe a lag in material/information flow, SMOOTH to describe averaging out noise (same formula, different intent).' },
+    vsRelated: 'vs DELAY3: DELAY1 responds faster to changes but has a less realistic "S-shaped" ramp-up. vs SMOOTH: identical math — use DELAY1 to describe a lag in material/information flow, SMOOTH to describe averaging out noise (same formula, different intent). Starts at the input\'s own value at t=0 (equilibrium), not 0 — drive it with a STEP/RAMP input if you want to see a startup transient.' },
   { name: 'DELAY3', signature: 'DELAY3(input, delayTime)', description: 'Third-order exponential delay',
     category: 'delays', plainName: 'Smoothed (3-stage) exponential delay',
     example: 'DELAY3(Orders, 4)',
-    vsRelated: 'vs DELAY1: more realistic S-shaped response for something that takes multiple stages (e.g. hiring → training → productive) — same total delay time, smoother ramp-up.' },
+    vsRelated: 'vs DELAY1: more realistic S-shaped response for something that takes multiple stages (e.g. hiring → training → productive) — same total delay time, smoother ramp-up. Starts at the input\'s own value at t=0 (equilibrium), not 0.' },
   { name: 'SMOOTH', signature: 'SMOOTH(input, smoothTime)', description: 'Exponential smoothing (first-order)',
     category: 'delays', plainName: 'Exponential smoothing',
     example: 'SMOOTH(Perceived_Demand, 3)',
-    vsRelated: 'Mathematically identical to DELAY1 — use SMOOTH when modeling perception/averaging (e.g. "perceived demand"), DELAY1 when modeling a physical/informational lag.' },
+    vsRelated: 'Mathematically identical to DELAY1 — use SMOOTH when modeling perception/averaging (e.g. "perceived demand"), DELAY1 when modeling a physical/informational lag. Starts at the input\'s own value at t=0 (equilibrium), not 0.' },
   { name: 'DELAY_FIXED', signature: 'DELAY_FIXED(input, delayTime, initial)', description: 'Fixed-length (pipeline) delay',
     category: 'delays', plainName: 'Fixed (pipeline) delay',
     example: 'DELAY_FIXED(Shipments_Sent, 2, 0)',
-    vsRelated: 'vs DELAY1/DELAY3: those spread input over a range of past times (exponential); DELAY_FIXED reproduces the input exactly N time units later with no spreading — use for things that always take exactly that long, like a fixed shipping time.' },
+    vsRelated: 'vs DELAY1/DELAY3: those spread input over a range of past times (exponential); DELAY_FIXED reproduces the input exactly N time units later with no spreading — use for things that always take exactly that long, like a fixed shipping time. Omit `initial` to start the pipeline filled with the input\'s own value at t=0; pass it explicitly to start empty (0) or at any other value.' },
   { name: 'LOOKUP', signature: 'LOOKUP(tableName, x)', description: 'Look up x in a table function by name',
     category: 'lookup', plainName: 'Table lookup',
     example: 'LOOKUP(Price_Sensitivity_Table, Price)',
@@ -269,6 +269,20 @@ export const OPERATOR_CATALOG = [
 // ── Parser ────────────────────────────────────────────────────────────────────
 function createParser(tokens, variableNames) {
   let pos = 0;
+  // Assigns each DELAY1/DELAY3/SMOOTH/SMOOTH3/DELAY_FIXED/INITIAL call site
+  // a stable index at parse time, once — see the Call-node construction
+  // below and integrator.js's getOrCreateDelay/getOrCreateInitial, which key
+  // each call's persistent state by this index rather than by the order
+  // calls happen to be reached during a given evaluation. That distinction
+  // matters because IF_THEN_ELSE only evaluates its taken branch (lazy —
+  // see evalNode): a delay call inside the other branch simply isn't
+  // visited on a given step, so an evaluation-order-derived counter would
+  // silently drift and re-key already-running delay state. A parse-time
+  // index can't drift — it's baked into the AST once, before any branch is
+  // ever taken. Reset per equation (fresh parser per parseEquation call);
+  // only needs to be unique within one equation, not globally, since the
+  // caller's key also includes the variable's own id.
+  let callCounter = 0;
 
   const peek  = () => tokens[pos];
   const next  = () => tokens[pos++];
@@ -388,7 +402,12 @@ function createParser(tokens, variableNames) {
           while (peek().type === TT.COMMA) { next(); args.push(parseOr()); }
         }
         expect(TT.RPAREN);
-        return { type: 'Call', name, args };
+        const call = { type: 'Call', name, args };
+        // Only stateful calls need a stable identity — everything else
+        // (MAX, SQRT, IF_THEN_ELSE itself, ...) is a pure function of its
+        // args with no persistent state to key.
+        if (DELAY_FNS.has(name) || name === 'INITIAL') call.callIndex = callCounter++;
+        return call;
       }
 
       if (name !== 'TIME' && name !== 'DATE' && !variableNames.has(name)) {
@@ -565,7 +584,10 @@ function evalNode(node, scope, rng, resolvers) {
       const { name, args } = node;
       if (DELAY_FNS.has(name)) {
         const evArgs = args.map(a => { try { return evalNode(a, scope, rng, resolvers); } catch (_) { return 0; } });
-        if (resolvers?.resolveDelay) return resolvers.resolveDelay(name, evArgs);
+        // node.callIndex (assigned once at parse time — see createParser)
+        // identifies this exact call site regardless of which branch of an
+        // enclosing IF_THEN_ELSE happened to reach it this evaluation.
+        if (resolvers?.resolveDelay) return resolvers.resolveDelay(name, evArgs, node.callIndex);
         // No resolver supplied — return sentinel (backward-compat path;
         // integrator routes this to the delay registry when it's the
         // whole equation).
@@ -579,7 +601,7 @@ function evalNode(node, scope, rng, resolvers) {
         // delay branch above already tolerates a throwing argument rather
         // than special-casing it.
         const val = (() => { try { return evalNode(args[0], scope, rng, resolvers); } catch (_) { return 0; } })();
-        if (resolvers?.resolveInitial) return resolvers.resolveInitial(val);
+        if (resolvers?.resolveInitial) return resolvers.resolveInitial(val, node.callIndex);
         // No resolver supplied — return sentinel (backward-compat path).
         return { __initialRef: true, value: val };
       }
@@ -597,13 +619,29 @@ function evalNode(node, scope, rng, resolvers) {
         const x = evalNode(args[1], scope, rng, resolvers);
         return interpolateTable(tf, x);
       }
+      if (name === 'IF_THEN_ELSE') {
+        // Lazy: evaluate ONLY the taken branch. Evaluating both branches
+        // unconditionally (as every other builtin below does, since they're
+        // all pure functions of already-available values) defeated the
+        // engine's own documented div-by-zero guard — the '/' operator's
+        // error message tells users to write
+        // IF_THEN_ELSE(denominator = 0, 0, numerator / denominator), but
+        // eager evaluation ran `numerator / denominator` regardless of which
+        // branch the condition selected, throwing anyway. `args[1]`/
+        // `args[2]` can be undefined for a malformed 2-arg call (the parser
+        // doesn't enforce arity) — evalNode(undefined) would throw, so this
+        // falls back to the old behavior for that case (a[2] undefined ->
+        // returns undefined, same as before).
+        const cond = args[0] !== undefined ? evalNode(args[0], scope, rng, resolvers) : undefined;
+        const branch = cond !== 0 ? args[1] : args[2];
+        return branch !== undefined ? evalNode(branch, scope, rng, resolvers) : undefined;
+      }
       const a = args.map(arg => evalNode(arg, scope, rng, resolvers));
       const TIME = scope.TIME ?? 0;
       switch (name) {
         case 'MAX': return Math.max(a[0], a[1]);
         case 'MIN': return Math.min(a[0], a[1]);
         case 'ABS': return Math.abs(a[0]);
-        case 'IF_THEN_ELSE': return a[0] !== 0 ? a[1] : a[2];
         case 'STEP': return TIME >= a[1] ? a[0] : 0;
         case 'RAMP': return TIME >= a[1] ? a[0] * (TIME - a[1]) : 0;
         case 'PULSE': return (TIME >= a[1] && TIME < a[1] + a[2]) ? a[0] : 0;

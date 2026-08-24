@@ -175,6 +175,47 @@ describe('evaluateEquation', () => {
   test('ABS(-4) = 4', () => expect(evaluateEquation(p('ABS(-4)'), {})).toBe(4));
   test('IF_THEN_ELSE(1, 10, 20) = 10', () => expect(evaluateEquation(p('IF_THEN_ELSE(1,10,20)'), {})).toBe(10));
   test('IF_THEN_ELSE(0, 10, 20) = 20', () => expect(evaluateEquation(p('IF_THEN_ELSE(0,10,20)'), {})).toBe(20));
+
+  // Regression (CR-01): IF_THEN_ELSE used to evaluate BOTH branches
+  // unconditionally, so the exact div-by-zero guard the '/' operator's own
+  // error message recommends (IF_THEN_ELSE(denominator = 0, 0,
+  // numerator / denominator)) still threw. IF_THEN_ELSE must evaluate only
+  // its taken branch.
+  describe('IF_THEN_ELSE is lazy — only the taken branch is evaluated', () => {
+    test("the documented div-by-zero guard idiom doesn't throw when the guarded branch is skipped", () => {
+      const ast = p('IF_THEN_ELSE(X = 0, 0, 1 / X)', new Set(['X']));
+      expect(() => evaluateEquation(ast, { X: 0 })).not.toThrow();
+      expect(evaluateEquation(ast, { X: 0 })).toBe(0);
+    });
+
+    test('the taken branch (the "then" side this time) still evaluates correctly', () => {
+      const ast = p('IF_THEN_ELSE(X = 0, 0, 1 / X)', new Set(['X']));
+      expect(evaluateEquation(ast, { X: 5 })).toBeCloseTo(0.2);
+    });
+
+    test('a division-by-zero in the NOT-taken branch never throws, regardless of which side it is on', () => {
+      // Division on the "then" side this time (the first test above has it
+      // on the "else" side) — condition is false when X=0, so '1 / X' is
+      // the NOT-taken branch here.
+      const thenGuarded = p('IF_THEN_ELSE(X <> 0, 1 / X, 0)', new Set(['X']));
+      expect(evaluateEquation(thenGuarded, { X: 0 })).toBe(0);
+    });
+
+    test('SQRT of a negative value in the NOT-taken branch never throws', () => {
+      const ast = p('IF_THEN_ELSE(X >= 0, SQRT(X), 0)', new Set(['X']));
+      expect(() => evaluateEquation(ast, { X: -4 })).not.toThrow();
+      expect(evaluateEquation(ast, { X: -4 })).toBe(0);
+      expect(evaluateEquation(ast, { X: 4 })).toBe(2);
+    });
+
+    test('a malformed 2-arg call still falls back to the pre-fix behavior (undefined -> 0 downstream), not a crash', () => {
+      const ast = p('IF_THEN_ELSE(1, 10)', new Set());
+      expect(() => evaluateEquation(ast, {})).not.toThrow();
+      expect(evaluateEquation(ast, {})).toBe(10);
+      const astElse = p('IF_THEN_ELSE(0, 10)', new Set());
+      expect(evaluateEquation(astElse, {})).toBeUndefined();
+    });
+  });
   test('RAMP(2, 5) with TIME=8 → 6', () => expect(evaluateEquation(p('RAMP(2,5)'), { TIME: 8 })).toBeCloseTo(6));
   test('RAMP(2, 5) with TIME=3 → 0', () => expect(evaluateEquation(p('RAMP(2,5)'), { TIME: 3 })).toBe(0));
   test('PULSE(10, 5, 2) with TIME=6 → 10', () => expect(evaluateEquation(p('PULSE(10,5,2)'), { TIME: 6 })).toBe(10));

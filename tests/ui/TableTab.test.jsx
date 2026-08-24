@@ -98,10 +98,10 @@ function firePointer(el, type, init) {
 }
 
 describe('TableTab', () => {
-  test('groups rows into collapsible sections by type, Amounts first', () => {
+  test('groups rows into collapsible sections by type, Stocks first', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     const groupHeaders = within(tbody()).getAllByText(/item/);
-    expect(groupHeaders).toHaveLength(4); // Amounts, Flows, Calculations, Fixed values
+    expect(groupHeaders).toHaveLength(4); // Stocks, Flows, Auxiliaries, Constants
     expect(rowFor('reservoir')).toBeTruthy();
     expect(rowFor('outflow')).toBeTruthy();
   });
@@ -109,7 +109,7 @@ describe('TableTab', () => {
   test('each row shows its type badge inline in the sticky Name column (no separate Type column)', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     const cells = within(rowFor('reservoir')).getAllByRole('cell');
-    expect(cells[0].textContent).toContain('Amount');
+    expect(cells[0].textContent).toContain('Stock');
     expect(cells[0].textContent).toContain('reservoir');
     expect(cells).toHaveLength(7); // Name, Formula/Initial, Units, Description, Inflows/Outflows, Influences, Dependents
   });
@@ -266,7 +266,7 @@ describe('TableTab', () => {
 
   test('clicking a group header collapses and re-expands its rows', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
-    const amountsToggle = within(groupHeaderByType('Amount')).getByRole('button');
+    const amountsToggle = within(groupHeaderByType('Stock')).getByRole('button');
     expect(rowFor('reservoir')).toBeTruthy();
     fireEvent.click(amountsToggle);
     expect(rowFor('reservoir')).toBeUndefined();
@@ -278,9 +278,9 @@ describe('TableTab', () => {
 
   test('a group header toggle is keyboard-focusable, unlike a bare clickable row', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
-    const amountsToggle = within(groupHeaderByType('Amount')).getByRole('button');
+    const amountsToggle = within(groupHeaderByType('Stock')).getByRole('button');
     expect(amountsToggle.tagName).toBe('BUTTON');
-    expect(amountsToggle.getAttribute('aria-label')).toMatch(/Amount group/);
+    expect(amountsToggle.getAttribute('aria-label')).toMatch(/Stock group/);
   });
 
   test('Collapse all / Expand all buttons toggle every section', () => {
@@ -292,13 +292,13 @@ describe('TableTab', () => {
     expect(rowFor('outflow')).toBeTruthy();
   });
 
-  test("an Amount's Inflows/Outflows are the Flows piped into/out of it", () => {
+  test("a Stock's Inflows/Outflows are the Flows piped into/out of it", () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     const reservoirCells = within(rowFor('reservoir')).getAllByRole('cell');
     expect(reservoirCells[CELL.flows].textContent).toBe('In: inflow · Out: outflow');
   });
 
-  test("an Amount's Dependents (Inputs) is equation-derived from its initial equation, not from its piped flows", () => {
+  test("a Stock's Dependents (Inputs) is equation-derived from its initial equation, not from its piped flows", () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     const reservoirCells = within(rowFor('reservoir')).getAllByRole('cell');
     // reservoir's initialEquation is "kappa" (a constant) — that's now its
@@ -307,14 +307,14 @@ describe('TableTab', () => {
     expect(reservoirCells[CELL.dependents].textContent).toBe('kappa');
   });
 
-  test('non-Amount rows show — in the Inflows/Outflows column, since only Amounts have pipes', () => {
+  test('non-Stock rows show — in the Inflows/Outflows column, since only Stocks have pipes', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     expect(within(rowFor('outflow')).getAllByRole('cell')[CELL.flows].textContent).toBe('—');
     expect(within(rowFor('rate')).getAllByRole('cell')[CELL.flows].textContent).toBe('—');
     expect(within(rowFor('kappa')).getAllByRole('cell')[CELL.flows].textContent).toBe('—');
   });
 
-  test("a Flow/Calculation's Dependents still come from parsing its own equation", () => {
+  test("a Flow/Auxiliary's Dependents still come from parsing its own equation", () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     const outflowCells = within(rowFor('outflow')).getAllByRole('cell');
     expect(outflowCells[CELL.dependents].textContent).toBe('rate, reservoir');
@@ -356,7 +356,7 @@ describe('TableTab', () => {
     expect(rowFor('kappa')).toBeTruthy();
   });
 
-  test('a Flow/Calculation formula cell is staged: typing does not commit until Enter', () => {
+  test('a Flow/Auxiliary formula cell is staged: typing does not commit until Enter', () => {
     const onChange = vi.fn();
     render(<TableTab model={baseModel()} onChange={onChange} />);
     fireEvent.click(within(rowFor('rate')).getByText('0.1'));
@@ -586,7 +586,7 @@ describe('TableTab', () => {
       const onChange = vi.fn();
       const { rerender } = render(<TableTab model={baseModel()} onChange={onChange} />);
       fireEvent.click(screen.getByLabelText('Add variable'));
-      fireEvent.click(screen.getByRole('button', { name: 'Fixed value' })); // disambiguate from the type-filter <option> of the same text
+      fireEvent.click(screen.getByRole('button', { name: 'Constant' })); // disambiguate from the type-filter <option> of the same text
       const created = onChange.mock.calls[0][0];
       const newConstant = created.constants[created.constants.length - 1];
       rerender(<TableTab model={created} onChange={onChange} />);
@@ -608,11 +608,11 @@ describe('TableTab', () => {
     const onChange = vi.fn();
     render(<TableTab model={baseModel()} onChange={onChange} />);
     fireEvent.click(screen.getByRole('button', { name: 'Add variable' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Amount' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stock' }));
     expect(onChange).toHaveBeenCalledTimes(1);
     const updated = onChange.mock.calls[0][0];
     expect(updated.stocks.length).toBe(2);
-    expect(updated.stocks[1].name).toMatch(/^Amount \d+$/);
+    expect(updated.stocks[1].name).toMatch(/^Stock \d+$/);
     expect(updated.graph?.nodes?.[updated.stocks[1].id]).toBeTruthy();
   });
 
@@ -828,7 +828,7 @@ describe('TableTab', () => {
 
     test('group headers collapse and expand the card list', () => {
       render(<TableTab model={baseModel()} onChange={() => {}} />);
-      const amountHeader = screen.getByRole('button', { name: /Amount group/ });
+      const amountHeader = screen.getByRole('button', { name: /Stock group/ });
       expect(screen.getByRole('button', { name: 'Expand reservoir' })).toBeTruthy();
       fireEvent.click(amountHeader);
       expect(screen.queryByRole('button', { name: 'Expand reservoir' })).toBeNull();
@@ -840,11 +840,11 @@ describe('TableTab', () => {
       const onChange = vi.fn();
       render(<TableTab model={baseModel()} onChange={onChange} />);
       fireEvent.click(screen.getByRole('button', { name: 'Add variable' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Amount' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Stock' }));
       expect(onChange).toHaveBeenCalledTimes(1);
       const updated = onChange.mock.calls[0][0];
       expect(updated.stocks.length).toBe(2);
-      expect(updated.stocks[1].name).toMatch(/^Amount \d+$/);
+      expect(updated.stocks[1].name).toMatch(/^Stock \d+$/);
       expect(updated.graph?.nodes?.[updated.stocks[1].id]).toBeTruthy();
     });
 
@@ -852,11 +852,11 @@ describe('TableTab', () => {
       const onChange = vi.fn();
       render(<TableTab model={baseModel()} onChange={onChange} />);
       fireEvent.click(screen.getByRole('button', { name: 'Add variable' }));
-      const amountBtn = screen.getByRole('button', { name: 'Amount' });
+      const amountBtn = screen.getByRole('button', { name: 'Stock' });
       // Simulate the real touch/mouse sequence: mousedown on the item, then click.
       // The dropdown must stay mounted through the mousedown so the click fires.
       fireEvent.mouseDown(amountBtn);
-      expect(screen.getByRole('button', { name: 'Amount' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Stock' })).toBeTruthy();
       fireEvent.click(amountBtn);
       expect(onChange).toHaveBeenCalledTimes(1);
     });
@@ -932,7 +932,7 @@ describe('TableTab CSV import', () => {
   test('creates a new variable and reports a summary, calling onChange once', async () => {
     const onChange = vi.fn();
     render(<TableTab model={baseModel()} onChange={onChange} />);
-    importFile(`${HEADER}\nSignal,Calculation,rate * 2,,,,,,,,`);
+    importFile(`${HEADER}\nSignal,Auxiliary,rate * 2,,,,,,,,`);
     await screen.findByText(/1 created/);
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange.mock.calls[0][0].auxiliaries.some(a => a.name === 'Signal')).toBe(true);
@@ -941,7 +941,7 @@ describe('TableTab CSV import', () => {
   test('updates an existing variable matched by name, without touching onChange for a no-op field', async () => {
     const onChange = vi.fn();
     render(<TableTab model={baseModel()} onChange={onChange} />);
-    importFile(`${HEADER}\nkappa,Fixed value,42,,,,,,,,`);
+    importFile(`${HEADER}\nkappa,Constant,42,,,,,,,,`);
     await screen.findByText(/1 updated/);
     expect(onChange.mock.calls[0][0].constants.find(c => c.name === 'kappa').value).toBe(42);
   });
