@@ -1,6 +1,7 @@
 // All prompt builder functions for Loop LLM calls.
 
 import { FUNCTION_CATALOG } from '../engine/equations.js';
+import { buildAnalysisGrounding, groundingBlockText } from './analysisGrounding.js';
 
 const SYSTEM_BASE = `You are an expert System Dynamics modeller. You are helping a practitioner using Loop, a browser-based modelling tool. Be precise, grounded in the data provided, and concise.`;
 
@@ -62,26 +63,39 @@ Describe the following SD model in 120-180 words of plain English for a non-tech
 ${modelSummary(model)}`;
 }
 
-export function buildNarrativePrompt(model, config, results) {
+// 4I (FN-29): `extras` — { loopDominance?, sensitivityRanking? } — is an
+// optional pass-through to buildAnalysisGrounding for whichever of 4F's
+// tornado ranking / 4G's loop dominance the caller already has computed
+// for this specific run/sweep (see analysisGrounding.js's own comment for
+// why neither is computed here). Every existing call site keeps working
+// unchanged (extras defaults to {}) — this is a strict addition, not a
+// signature-breaking change.
+export function buildNarrativePrompt(model, config, results, extras = {}) {
+  const grounding = buildAnalysisGrounding(model, results, extras);
   return `${SYSTEM_BASE}
 
 Interpret the following System Dynamics simulation results in 150-200 words. Identify the key dynamics: any oscillations, overshoot, equilibria, or S-curves. Reference specific variable names and time periods. Be grounded in the numbers. Do not speculate beyond the data.
 
 ${modelSummary(model)}
 Stop time: ${config?.stopTime}, DT: ${config?.dt}, method: ${config?.integrationMethod}
-Results summary: ${summariseResults(results)}`;
+Results summary: ${summariseResults(results)}
+
+${groundingBlockText(grounding)}`;
 }
 
-export function buildLoopAnalysisPrompt(model, results) {
+export function buildLoopAnalysisPrompt(model, results, extras = {}) {
+  const grounding = buildAnalysisGrounding(model, results, extras);
   return `${SYSTEM_BASE}
 
-Analyse which feedback loops in this model are dominating at different phases of the simulation. For each detected loop, describe when it dominates and what behaviour it produces. Reference specific time periods and variable values.
+Analyse which feedback loops in this model are dominating at different phases of the simulation. For each detected loop, describe when it dominates and what behaviour it produces. Reference specific time periods and variable values. Reference detected loops by the EXACT ids given in the "loops" field below (e.g. "R1", "B2") — never invent a loop id, and never describe a loop structure that doesn't appear there. If "loopDominance" gives per-loop shares, ground your "when does X dominate" claims in those numbers rather than eyeballing the results summary.
 
 ${modelSummary(model)}
-Results summary: ${summariseResults(results)}`;
+Results summary: ${summariseResults(results)}
+
+${groundingBlockText(grounding)}`;
 }
 
-export function buildSensitivityPrompt(model, results, sensitivityResults) {
+export function buildSensitivityPrompt(model, results, sensitivityResults, extras = {}) {
   const summary = !sensitivityResults
     ? 'No sensitivity results available.'
     : sensitivityResults.isMonteCarlo
@@ -93,14 +107,17 @@ export function buildSensitivityPrompt(model, results, sensitivityResults) {
       : `Parameter: ${sensitivityResults.parameterName}, range: ${sensitivityResults.min}–${sensitivityResults.max}`
         + (sensitivityResults.parameterBName ? `, Parameter B: ${sensitivityResults.parameterBName}, range B: ${sensitivityResults.minB}–${sensitivityResults.maxB}` : '')
         + `, output: ${sensitivityResults.outputName}`;
+  const grounding = buildAnalysisGrounding(model, results, extras);
   return `${SYSTEM_BASE}
 
-Explain the sensitivity of this model to parameter variation. For each parameter varied, describe the direction and magnitude of its effect on the key output. Identify which parameter has the largest effect.${
+Explain the sensitivity of this model to parameter variation. For each parameter varied, describe the direction and magnitude of its effect on the key output. Identify which parameter has the largest effect — when "sensitivityRanking" below gives a computed Spearman ranking, cite it directly (the parameter with the largest |ρ|) rather than re-deriving "largest effect" from the summary alone.${
     sensitivityResults?.isMonteCarlo ? ' Since this is a Monte Carlo run, also comment on the width of the resulting uncertainty band (5th-95th percentile) — is the output tightly or loosely constrained by the sampled parameters?' : ''
   }
 
 ${modelSummary(model)}
-Sensitivity: ${summary}`;
+Sensitivity: ${summary}
+
+${groundingBlockText(grounding)}`;
 }
 
 export function buildComparisonPrompt(modelName, runA, runB) {
@@ -124,17 +141,20 @@ Results: ${summariseResults(results)}
 Question: ${question}`;
 }
 
-export function buildReportRecommendationsPrompt(model, results) {
+export function buildReportRecommendationsPrompt(model, results, extras = {}) {
+  const grounding = buildAnalysisGrounding(model, results, extras);
   return `${SYSTEM_BASE}
 
-Generate exactly 3 prioritised recommendations based on this simulation. Each recommendation must be grounded in the results data. Respond ONLY with a JSON array, no preamble, no markdown fences.
+Generate exactly 3 prioritised recommendations based on this simulation. Each recommendation must be grounded in the results data — and specifically, each "finding" must cite something from the deterministic analysis block below (a loop id, a validator warning, a goal/assertion outcome, a fit metric, a leverage tier) rather than an observation invented purely from the results summary. Respond ONLY with a JSON array, no preamble, no markdown fences.
 
 Schema: [{"priority": 1, "headline": "≤10 words", "finding": "1-2 sentences with numbers", "action": "1-2 sentences, concrete", "expectedImpact": "1 sentence", "confidence": "HIGH|MEDIUM|LOW"}]
 
 confidence: HIGH if finding supported by clear trend, MEDIUM if directional but uncertain, LOW if inferred.
 
 ${modelSummary(model)}
-Results: ${summariseResults(results)}`;
+Results: ${summariseResults(results)}
+
+${groundingBlockText(grounding)}`;
 }
 
 function isEmptyModel(model) {

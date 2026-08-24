@@ -387,6 +387,11 @@ export default function SensitivityPanel({ model, onResults }) {
         paramSpecs: mcDims.paramSpecs,
         nRuns: mcDims.nRuns,
         outputName, results,
+        // 4I (FN-29): draws + the raw outputId/outputElement (outputName is
+        // a DISPLAY string, not usable for lookup) — AIInsightsPanel.jsx
+        // needs all three to compute rankParameterSensitivity itself and
+        // ground the Sensitivity AI prompt in 4F's own tornado ranking.
+        draws: mcDims.draws, outputId, outputElement: outputElement || null,
       });
       return;
     }
