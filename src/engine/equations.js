@@ -295,6 +295,21 @@ export const FUNCTION_CATALOG = [
     category: 'delays', plainName: 'Conditional sample-and-hold',
     example: 'SAMPLE_IF_TRUE(Order_Placed > 0, Price, 100)',
     whenToUse: 'Use to freeze a value at the moment something happens (the price when an order was placed) and hold it until the condition next fires.' },
+  { name: 'SUM', signature: 'SUM(variable)', description: "Total of a subscripted variable's elements",
+    category: 'arrays', plainName: 'Total across elements',
+    example: 'SUM(population)',
+    whenToUse: 'Use to total a subscripted (array) variable over every element — total population across all regions. The argument is the bare variable name.' },
+  { name: 'MEAN', signature: 'MEAN(variable)', description: "Average of a subscripted variable's elements",
+    category: 'arrays', plainName: 'Average across elements',
+    example: 'MEAN(regional_price)' },
+  { name: 'VMAX', signature: 'VMAX(variable)', description: "Largest of a subscripted variable's elements",
+    category: 'arrays', plainName: 'Largest element',
+    example: 'VMAX(inventory_by_site)',
+    vsRelated: 'vs MAX: MAX compares two scalar values; VMAX scans every element of one subscripted variable.' },
+  { name: 'VMIN', signature: 'VMIN(variable)', description: "Smallest of a subscripted variable's elements",
+    category: 'arrays', plainName: 'Smallest element',
+    example: 'VMIN(inventory_by_site)',
+    vsRelated: 'vs MIN: MIN compares two scalar values; VMIN scans every element of one subscripted variable.' },
   { name: 'PULSE_TRAIN', signature: 'PULSE_TRAIN(height, start, width, interval)', description: 'Repeating pulse of the given height and width, every interval',
     category: 'test-inputs', plainName: 'Repeating pulse input',
     example: 'PULSE_TRAIN(50, 5, 1, 10)',
@@ -314,6 +329,13 @@ const STOCHASTIC_FNS = new Set(['NORMAL', 'UNIFORM', 'TRIANGULAR', 'EXPONENTIAL'
 // Import compatibility only — the equation editor's picker shows the
 // canonical names.
 export const FN_ALIASES = { DELAY1I: 'DELAY1', DELAY3I: 'DELAY3', SMOOTHI: 'SMOOTH', SMOOTH3I: 'SMOOTH3' };
+// 3I (FN-08/ADR-033): aggregations over a subscripted variable's elements.
+// The argument is a BARE variable name (SUM(population)) — the one context
+// where a bare reference to a subscripted variable is legal from any
+// owner; always a FULL reduction over every element. Exported for the
+// validator's checkEquationSubscripts, which exempts exactly this context
+// from the strict no-bare-reference rule.
+export const AGGREGATION_FNS = new Set(['SUM', 'MEAN', 'VMAX', 'VMIN']);
 const BUILTIN_FNS = new Set(FUNCTION_CATALOG.map(f => f.name));
 
 // UI-facing display names for FUNCTION_CATALOG's `category` field — keeps
@@ -325,6 +347,7 @@ export const FUNCTION_CATEGORY_LABELS = {
   randomness: 'Randomness',
   lookup: 'Lookup',
   math: 'Math',
+  arrays: 'Arrays (Subscripts)', // 3I (FN-08)
 };
 
 // UI-facing only (unlike FUNCTION_CATALOG, this does NOT drive the parser —
@@ -684,6 +707,25 @@ function evalNode(node, scope, rng, resolvers) {
         // integrator routes this to the delay registry when it's the
         // whole equation).
         return { __delayRef: true, fnName: name, args: evArgs };
+      }
+      if (AGGREGATION_FNS.has(name)) {
+        // 3I (FN-08): full reduction over every element of a subscripted
+        // variable — the value map is read straight from scope.__arrays
+        // (subscripted constants, stocks, and every already-evaluated
+        // aux/flow array live there; topological ordering guarantees a
+        // referenced array is present before its consumer evaluates).
+        const arg = args[0];
+        if (!arg || arg.type !== 'Var') throw new Error(`${name}: the argument must be a subscripted variable's name, e.g. ${name}(population).`);
+        const arr = scope.__arrays?.[arg.name];
+        if (arr === undefined) throw new Error(`${name}: '${arg.name}' isn't a subscripted variable — ${name} aggregates a variable's elements.`);
+        const vals = Object.values(arr).map(Number);
+        if (vals.length === 0) return 0;
+        switch (name) {
+          case 'SUM': return vals.reduce((x, y) => x + y, 0);
+          case 'MEAN': return vals.reduce((x, y) => x + y, 0) / vals.length;
+          case 'VMAX': return vals.reduce((x, y) => Math.max(x, y), -Infinity);
+          case 'VMIN': return vals.reduce((x, y) => Math.min(x, y), Infinity);
+        }
       }
       if (STATEFUL_FNS.has(name)) {
         // 3E (FN-02): TREND/FORECAST/NPV/SAMPLE_IF_TRUE — per-call-site

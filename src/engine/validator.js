@@ -1,7 +1,7 @@
 // validateModel(modelJson) → { errors: string[], warnings: string[] }
 // Never throws. Errors block execution. Warnings shown but do not block.
 
-import { parseEquation, getReferencedVariables, getDelayTimeConstants } from './equations.js';
+import { parseEquation, getReferencedVariables, getDelayTimeConstants, AGGREGATION_FNS } from './equations.js';
 import { initialEvaluableAuxNames } from './initialEvaluation.js';
 import { topologicalSort } from './integrator.js';
 import { parseUnitString, formatUnit, inferUnits, unitsEqual, canonicalTimeSymbol, UNKNOWN } from './units.js';
@@ -217,6 +217,24 @@ export function validateModel(modelJson) {
   function checkEquationSubscripts(ast, ownerName, ownerSubscripts) {
     function walk(node) {
       if (!node) return;
+      // 3I (FN-08/ADR-033): inside an aggregation call, a BARE subscripted
+      // reference is the point, not a mistake — SUM(population) totals
+      // every element. Validate the argument's shape here and skip the
+      // strict no-bare-reference rule for it; a scalar argument is an
+      // error (there's nothing to aggregate).
+      if (node.type === 'Call' && AGGREGATION_FNS.has(node.name)) {
+        const arg = node.args[0];
+        if (!arg || arg.type !== 'Var') {
+          errors.push(`'${ownerName}': ${node.name} expects a subscripted variable's name as its argument, e.g. ${node.name}(population).`);
+        } else {
+          const targetSubs = varsByName[arg.name]?.subscripts || [];
+          if (targetSubs.length === 0) {
+            errors.push(`'${ownerName}': ${node.name}('${arg.name}') — '${arg.name}' isn't subscripted; ${node.name} aggregates a variable's elements.`);
+          }
+        }
+        node.args.slice(1).forEach(walk);
+        return;
+      }
       if (node.type === 'IndexedVar') {
         const target = varsByName[node.name];
         const targetSubscripts = target?.subscripts || [];

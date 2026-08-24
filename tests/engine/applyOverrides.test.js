@@ -70,8 +70,8 @@ describe('listOverridableVariables', () => {
   test('lists constants and stocks only', () => {
     const list = listOverridableVariables(baseModel());
     expect(list).toEqual([
-      { id: 'c1', name: 'rate', kind: 'constant', value: 0.5 },
-      { id: 's1', name: 'S', kind: 'stock-initial', value: 10 },
+      { id: 'c1', baseId: 'c1', name: 'rate', kind: 'constant', value: 0.5 },
+      { id: 's1', baseId: 's1', name: 'S', kind: 'stock-initial', value: 10 },
     ]);
   });
 

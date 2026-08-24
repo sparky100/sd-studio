@@ -2,12 +2,28 @@
 // Used by sensitivity analysis (item 1) and scenario comparison (item 2) to build
 // the N model variants passed into batchRun(). No React, no DOM, no Supabase.
 
-import { hasSubscripts } from './subscriptUtils.js';
+import { hasSubscripts, getSubscripts, elementsOfSubscripts } from './subscriptUtils.js';
 
-// overrides: { [variableId]: number } — only constants (value) and stock initial
-// conditions (initialEquation, as a numeric literal) may be overridden. Unknown
-// ids (e.g. a variable deleted since a scenario was saved) are ignored, and their
-// ids are returned in `skipped` so callers can warn the user.
+// overrides: { [overrideKey]: number } — only constants (value) and stock
+// initial conditions (initialEquation, as a numeric literal) may be
+// overridden. 3I (FN-08/ADR-033) override-key forms:
+//   'id'            — a scalar variable, or a subscripted one applied
+//                     UNIFORMLY to every element
+//   'id::element'   — one composite element of a subscripted variable
+//                     (composeElementKey format, e.g. 'c1::North' or
+//                     'c1::North|Widget')
+// Unknown ids/elements (e.g. a variable or element deleted since a scenario
+// was saved) are ignored, and their keys are returned in `skipped` so
+// callers can warn the user.
+
+export const OVERRIDE_ELEMENT_SEP = '::';
+
+export function parseOverrideKey(key) {
+  const i = key.indexOf(OVERRIDE_ELEMENT_SEP);
+  return i === -1
+    ? { id: key, element: null }
+    : { id: key.slice(0, i), element: key.slice(i + OVERRIDE_ELEMENT_SEP.length) };
+}
 
 export function applyOverrides(modelJson, overrides = {}) {
   const entries = Object.entries(overrides || {});
@@ -15,24 +31,61 @@ export function applyOverrides(modelJson, overrides = {}) {
     return { model: modelJson, skipped: [] };
   }
 
+  const rangeById = Object.fromEntries((modelJson.subscriptRanges || []).map(r => [r.id, r]));
   const constants = [...(modelJson.constants || [])];
   const stocks = [...(modelJson.stocks || [])];
   const skipped = [];
 
-  for (const [id, value] of entries) {
+  for (const [key, value] of entries) {
+    const { id, element } = parseOverrideKey(key);
+
     const cIdx = constants.findIndex(c => c.id === id);
     if (cIdx !== -1) {
-      if (hasSubscripts(constants[cIdx])) { skipped.push(id); continue; } // subscripted (any dimension) — see listOverridableVariables
-      constants[cIdx] = { ...constants[cIdx], value };
+      const c = constants[cIdx];
+      if (!hasSubscripts(c)) {
+        if (element) { skipped.push(key); continue; } // scalar constant has no elements
+        constants[cIdx] = { ...c, value };
+        continue;
+      }
+      const elements = elementsOfSubscripts(getSubscripts(c), rangeById);
+      if (elements.length === 0) { skipped.push(key); continue; } // ranges missing/deleted — nothing addressable, never clobber the map
+      if (element) {
+        if (!elements.includes(element)) { skipped.push(key); continue; }
+        constants[cIdx] = { ...c, value: { ...(c.value || {}), [element]: value } };
+      } else {
+        // Uniform: one value for every element.
+        constants[cIdx] = { ...c, value: Object.fromEntries(elements.map(e => [e, value])) };
+      }
       continue;
     }
+
     const sIdx = stocks.findIndex(s => s.id === id);
     if (sIdx !== -1) {
-      if (hasSubscripts(stocks[sIdx])) { skipped.push(id); continue; }
-      stocks[sIdx] = { ...stocks[sIdx], initialEquation: String(value) };
+      const s = stocks[sIdx];
+      if (!hasSubscripts(s)) {
+        if (element) { skipped.push(key); continue; }
+        stocks[sIdx] = { ...s, initialEquation: String(value) };
+        continue;
+      }
+      const elements = elementsOfSubscripts(getSubscripts(s), rangeById);
+      if (elements.length === 0) { skipped.push(key); continue; } // ranges missing/deleted — see the constants branch
+      if (element) {
+        if (!elements.includes(element)) { skipped.push(key); continue; }
+        // A subscripted stock's per-element initial lives in its
+        // except-equations (the same per-element override mechanism the
+        // editor uses) — the default initialEquation still covers every
+        // other element.
+        stocks[sIdx] = { ...s, exceptEquations: { ...(s.exceptEquations || {}), [element]: String(value) } };
+      } else {
+        // Uniform: one initial for every element — the default equation
+        // covers all, so per-element exceptions are cleared (this operates
+        // on the run's snapshot copy, never the saved model).
+        stocks[sIdx] = { ...s, initialEquation: String(value), exceptEquations: {} };
+      }
       continue;
     }
-    skipped.push(id);
+
+    skipped.push(key);
   }
 
   return { model: { ...modelJson, constants, stocks }, skipped };
@@ -40,14 +93,49 @@ export function applyOverrides(modelJson, overrides = {}) {
 
 // Variables a sensitivity sweep or scenario override may target — constants and
 // stock initial conditions only (flows/auxiliaries are derived, not parameters).
-// Subscripted (array) variables are excluded, single- or multi-dimensional
-// alike: applyOverrides() sets a single numeric value, which would silently
-// clobber a subscripted constant's per-element value map. Sweeping/overriding
-// individual (composite) elements isn't supported yet (see
-// docs/decisions/ADR-004-subscripts.md and the Phase 3 plan).
+// 3I (FN-08): subscripted variables are included now — expanded to one row
+// per composite element ('id::element' keys) when the element count is
+// small enough for a usable slider/scenario list, else offered as a single
+// uniform row ('id' key, applied to every element). `baseId` always names
+// the underlying model variable, for callers that join back to
+// model.constants/stocks (e.g. LiveParameterSliders' isBoolean lookup).
+const EXPAND_ELEMENT_LIMIT = 12;
+
 export function listOverridableVariables(modelJson) {
-  return [
-    ...(modelJson.constants || []).filter(c => !hasSubscripts(c)).map(c => ({ id: c.id, name: c.name, kind: 'constant', value: Number(c.value ?? 0) })),
-    ...(modelJson.stocks || []).filter(s => !hasSubscripts(s)).map(s => ({ id: s.id, name: s.name, kind: 'stock-initial', value: Number(s.initialEquation) || 0 })),
-  ];
+  const rangeById = Object.fromEntries((modelJson.subscriptRanges || []).map(r => [r.id, r]));
+  const out = [];
+
+  for (const c of modelJson.constants || []) {
+    if (!hasSubscripts(c)) {
+      out.push({ id: c.id, baseId: c.id, name: c.name, kind: 'constant', value: Number(c.value ?? 0) });
+      continue;
+    }
+    const elements = elementsOfSubscripts(getSubscripts(c), rangeById);
+    if (elements.length === 0) continue; // ranges deleted/empty — nothing addressable
+    if (elements.length <= EXPAND_ELEMENT_LIMIT) {
+      for (const e of elements) {
+        out.push({ id: `${c.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: c.id, name: `${c.name}[${e}]`, kind: 'constant', value: Number(c.value?.[e] ?? 0) });
+      }
+    } else {
+      out.push({ id: c.id, baseId: c.id, name: `${c.name} (all elements)`, kind: 'constant', value: Number(Object.values(c.value || {})[0] ?? 0) });
+    }
+  }
+
+  for (const s of modelJson.stocks || []) {
+    if (!hasSubscripts(s)) {
+      out.push({ id: s.id, baseId: s.id, name: s.name, kind: 'stock-initial', value: Number(s.initialEquation) || 0 });
+      continue;
+    }
+    const elements = elementsOfSubscripts(getSubscripts(s), rangeById);
+    if (elements.length === 0) continue;
+    if (elements.length <= EXPAND_ELEMENT_LIMIT) {
+      for (const e of elements) {
+        out.push({ id: `${s.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: s.id, name: `${s.name}[${e}]`, kind: 'stock-initial', value: Number(s.exceptEquations?.[e] ?? s.initialEquation) || 0 });
+      }
+    } else {
+      out.push({ id: s.id, baseId: s.id, name: `${s.name} (all elements)`, kind: 'stock-initial', value: Number(s.initialEquation) || 0 });
+    }
+  }
+
+  return out;
 }
