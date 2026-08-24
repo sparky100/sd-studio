@@ -145,6 +145,32 @@ export function validateModel(modelJson) {
     }
   }
 
+  // 3D (FN-23/FN-01): startTime must precede stopTime, and the save
+  // interval must be a positive whole multiple of DT (the recording
+  // cadence is an integer step-index modulo — see integrator.js).
+  {
+    const st = experimentDefaults.startTime;
+    if (st !== undefined && st !== null && st !== 0) {
+      if (!Number.isFinite(Number(st))) {
+        errors.push('Experiment: start time must be a finite number.');
+      } else if (Number(st) >= Number(experimentDefaults.stopTime ?? 100)) {
+        errors.push(`Experiment: start time (${st}) must be less than stop time (${experimentDefaults.stopTime ?? 100}).`);
+      }
+    }
+    const sp = experimentDefaults.savePer;
+    const dtv = Number(experimentDefaults.dt ?? 0.25);
+    if (sp !== undefined && sp !== null && sp !== '' && dtv > 0) {
+      if (!Number.isFinite(Number(sp)) || Number(sp) <= 0) {
+        errors.push('Experiment: save interval (SAVEPER) must be a positive number.');
+      } else {
+        const ratio = Number(sp) / dtv;
+        if (Math.abs(ratio - Math.round(ratio)) > 1e-9) {
+          errors.push(`Experiment: save interval (${sp}) must be a whole multiple of DT (${dtv}).`);
+        }
+      }
+    }
+  }
+
   // ── E7-E11: Subscript/array checks ────────────────────────────────────────────
   // A subscripted variable's equation is evaluated once per element (or, for
   // 2+ dimensions, once per composite element — see subscriptUtils.js), using
@@ -645,6 +671,12 @@ export function validateModel(modelJson) {
             warnings.push(`${label}: duplicate time ${p.time}.`);
           }
           seenTimes.add(p.time);
+          // 3D (FN-23): the symmetric check — a data point before the
+          // run's start time can never be compared against results.
+          const startTime = Number(experimentDefaults.startTime ?? 0);
+          if (startTime !== 0 && p.time < startTime) {
+            warnings.push(`${label}: time ${p.time} is before startTime (${startTime}).`);
+          }
           if (stopTime > 0 && p.time > stopTime) {
             warnings.push(`${label}: time ${p.time} exceeds stopTime (${stopTime}).`);
           }

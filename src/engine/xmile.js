@@ -161,9 +161,14 @@ export function modelJsonToXmile(modelJson) {
       },
       sim_specs: {
         '@_method': (experimentDefaults.integrationMethod || 'rk4').toUpperCase(),
-        start: '0',
+        // 3D (FN-23/FN-01): start was hardcoded '0' and the save interval
+        // absent — a calendar-year model exported here lost its time axis.
+        // savestep is XMILE's sim_specs child for the save interval; the
+        // importer below accepts savestep or saveper spellings.
+        start: String(experimentDefaults.startTime ?? 0),
         stop: String(experimentDefaults.stopTime ?? 100),
         dt: String(experimentDefaults.dt ?? 0.25),
+        ...(experimentDefaults.savePer != null ? { savestep: String(experimentDefaults.savePer) } : {}),
       },
       model: {
         variables,
@@ -324,6 +329,11 @@ export function xmileToModelJson(xmlString) {
     experimentDefaults: {
       stopTime: Number(text(simSpecs.stop)) || 100,
       dt: Number(text(simSpecs.dt)) || 0.25,
+      // 3D (FN-23/FN-01): sim_specs start/savestep were previously
+      // discarded — a model starting at year 2020 silently shifted to 0.
+      startTime: Number(text(simSpecs.start)) || 0,
+      ...(Number(text(simSpecs.savestep ?? simSpecs.saveper)) > 0
+        ? { savePer: Number(text(simSpecs.savestep ?? simSpecs.saveper)) } : {}),
       integrationMethod: ['rk4', 'euler'].includes(method) ? method : 'rk4',
       warmupPeriod: 0, seed: null, stochasticTerms: false,
       outputVariables: stocks.map(s => s.id),

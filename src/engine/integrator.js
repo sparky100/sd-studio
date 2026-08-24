@@ -140,6 +140,19 @@ export function runModel(model, config) {
     outputVariables = [],
     startDate = null,
     timeUnit = 'unitless',
+    // 3D (FN-23): INITIAL TIME — the run's TIME axis starts here, not at a
+    // hardcoded 0. Calendar-year models (2020–2050) no longer need mental
+    // rebasing, and STEP/PULSE timings in imported models keep their
+    // absolute meaning. startDate anchors at t = startTime (DATE measures
+    // elapsed time from the start of the run).
+    startTime = 0,
+    // 3D (FN-01): SAVEPER — snapshot recording cadence, decoupled from the
+    // integration step. null/undefined → record every DT step (exactly the
+    // pre-3D behaviour). Snapped to a whole multiple of DT (validator
+    // enforces; runModel rounds defensively) and implemented as an integer
+    // step-index modulo, never a float remainder on t — accumulated float
+    // drift would skip or duplicate frames.
+    savePer = null,
   } = config;
 
   // Guard against a bad DT/stopTime reaching the step loop below — the
@@ -156,9 +169,21 @@ export function runModel(model, config) {
   if (!Number.isFinite(stopTime)) {
     throw new Error(`Stop time must be a finite number (got ${stopTime}).`);
   }
-  if (!Number.isFinite(stopTime / dt)) {
-    throw new Error(`Stop time (${stopTime}) and DT (${dt}) combine to a non-finite step count.`);
+  if (!Number.isFinite(startTime)) {
+    throw new Error(`Start time must be a finite number (got ${startTime}).`);
   }
+  if (startTime >= stopTime) {
+    throw new Error(`Start time (${startTime}) must be less than stop time (${stopTime}).`);
+  }
+  if (!Number.isFinite((stopTime - startTime) / dt)) {
+    throw new Error(`Stop time (${stopTime}), start time (${startTime}) and DT (${dt}) combine to a non-finite step count.`);
+  }
+  if (savePer != null && (!Number.isFinite(savePer) || savePer <= 0)) {
+    throw new Error(`Save interval (SAVEPER) must be a positive, finite number (got ${savePer}).`);
+  }
+  // Whole-multiple-of-DT snapping (validator rejects non-multiples with a
+  // proper message; this is the defensive path for programmatic configs).
+  const saveEvery = savePer == null ? 1 : Math.max(1, Math.round(savePer / dt));
 
   const {
     stocks = [],
@@ -477,7 +502,9 @@ export function runModel(model, config) {
     // this ever reaching a run, but this is what actually protects a model
     // that reaches here some other way (e.g. a direct engine call).
     if (startDate) {
-      const dateVal = wholeDayCountForTime(t, timeUnit);
+      // 3D (FN-23): DATE measures elapsed time from the run's start —
+      // startDate anchors at t = startTime, not at an absolute t of 0.
+      const dateVal = wholeDayCountForTime(t - startTime, timeUnit);
       if (dateVal != null) scope.DATE = dateVal;
     }
     for (const s of stocks) {
@@ -505,7 +532,7 @@ export function runModel(model, config) {
   // ── Initial stock values ──────────────────────────────────────────────────────
   const stockValues = {};
   {
-    const initialScope = { TIME: 0, ...constValues, __tableFunctions: tableByName };
+    const initialScope = { TIME: startTime, ...constValues, __tableFunctions: tableByName }; // 3D (FN-23): initials evaluate at the actual start time
     if (startDate) {
       const dateVal = wholeDayCountForTime(0, timeUnit);
       if (dateVal != null) initialScope.DATE = dateVal;
@@ -742,7 +769,9 @@ export function runModel(model, config) {
 
   // ── Helper: collect output snapshot ──────────────────────────────────────────
   function collectSnapshot(stockVals, flowVals, auxScope, arraysSnapshot, t) {
-    if (t < warmupPeriod - dt * 0.001) return;
+    // 3D (FN-23): warmup is RELATIVE to the start of the run — discard the
+    // first warmupPeriod time units after startTime, wherever that sits.
+    if (t < startTime + warmupPeriod - dt * 0.001) return;
     timeAxis.push(t);
     for (const id of outputSet) {
       const entry = outputLookup[id];
@@ -756,9 +785,9 @@ export function runModel(model, config) {
   }
 
   // ── Integration loop ──────────────────────────────────────────────────────────
-  const startTime = Date.now();
-  const nSteps = Math.round(stopTime / dt);
-  let t = 0;
+  const wallClockStart = Date.now(); // renamed from startTime — that name is the model time axis origin now (3D/FN-23)
+  const nSteps = Math.round((stopTime - startTime) / dt);
+  let t = startTime; // 3D (FN-23): the TIME axis runs [startTime, stopTime]
 
   if (integrationMethod === 'rk4') {
     for (let step = 0; step <= nSteps; step++) {
@@ -771,7 +800,9 @@ export function runModel(model, config) {
       // shows the applied (scaled) rates, and before computeNetRates so
       // both ends of a scaled flow see the same conserved value.
       constrainOutflowsForNonNegative(stockValues, fv, dt);
-      collectSnapshot(stockValues, fv, sc, as0, t);
+      // 3D (FN-01): record only every saveEvery-th step (integer step-index
+      // modulo — see the savePer config comment), plus always the final step.
+      if (step % saveEvery === 0 || step === nSteps) collectSnapshot(stockValues, fv, sc, as0, t);
 
       if (step === nSteps) break;
 
@@ -831,7 +862,7 @@ export function runModel(model, config) {
       // 3C (D8): under Euler this constraint is exact — the stock lands at
       // exactly 0 instead of overshooting and being clamped after the fact.
       constrainOutflowsForNonNegative(stockValues, fv, dt);
-      collectSnapshot(stockValues, fv, sc, as0, t);
+      if (step % saveEvery === 0 || step === nSteps) collectSnapshot(stockValues, fv, sc, as0, t); // 3D (FN-01)
 
       if (step === nSteps) break;
 
@@ -845,7 +876,7 @@ export function runModel(model, config) {
     }
   }
 
-  const wallClockMs = Date.now() - startTime;
+  const wallClockMs = Date.now() - wallClockStart;
 
   // ── Final state ───────────────────────────────────────────────────────────────
   const finalState = {};
@@ -857,6 +888,7 @@ export function runModel(model, config) {
     finalState,
     meta: {
       stopTime, dt, integrationMethod, seed,
+      startTime, savePer: saveEvery * dt, // 3D: effective values (savePer reported post-snapping)
       warmupPeriod, stepsTotal: nSteps,
       stepsRecorded: timeAxis.length,
       wallClockMs,
