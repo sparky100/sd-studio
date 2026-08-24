@@ -404,12 +404,15 @@ export function validateModel(modelJson) {
     if (dupes.length > 0) warnings.push(`Subscript range '${r.name}': duplicate element name(s) ${[...new Set(dupes)].join(', ')}.`);
   }
 
-  // W6: subscripted constant missing a value for one or more elements
+  // W6: subscripted constant missing a value for one or more elements.
+  // CR-40 (3J): reads through getSubscripts/elementsOfSubscripts — the
+  // sanctioned accessors — instead of the legacy singular `.subscript`
+  // field, so multi-dimensional constants (plural `subscripts`, composite
+  // element keys) get the missing-element warning too. For 1-D constants
+  // elementsOfSubscripts returns exactly the range's elements, unchanged.
   for (const c of constants) {
-    if (!c.subscript) continue;
-    const range = rangeById[c.subscript];
-    if (!range) continue;
-    const missing = range.elements.filter(e => c.value?.[e] === undefined);
+    if (!hasSubscripts(c)) continue;
+    const missing = elementsOfSubscripts(getSubscripts(c), rangeById).filter(e => c.value?.[e] === undefined);
     if (missing.length > 0) warnings.push(`Constant '${c.name}': no value set for element(s) ${missing.join(', ')} — defaults to 0.`);
   }
 
@@ -586,33 +589,72 @@ export function validateModel(modelJson) {
 
   // ── W3: Orphaned variable (aux not referenced anywhere and not in outputs) ────
   const outputIds = new Set(experimentDefaults.outputVariables || []);
-  const allEqText = [
-    ...flows.map(f => f.equation || ''),
-    ...auxiliaries.map(a => a.equation || ''),
-    ...stocks.map(s => s.initialEquation || ''),
-  ].join(' ');
   // A table function's lookup input is a real reference too — but it's stored
-  // as inputVariableId (a variable id), not as equation text, so the name-scan
-  // below can never see it. Any aux feeding a table function's x-axis counts
+  // as inputVariableId (a variable id), not as equation text, so an equation
+  // walk can never see it. Any aux feeding a table function's x-axis counts
   // as referenced even if no equation mentions it by name.
   const tableInputIds = new Set(tableFunctions.map(t => t.inputVariableId).filter(Boolean));
+
+  // CR-39 (3J): reference detection walks the ASTs already parsed above
+  // (getReferencedVariables), never raw equation text — the old substring
+  // scan marked an aux named 'rate' as "referenced" by an equation that
+  // only mentioned 'growth_rate'. Referencing contexts: flow and auxiliary
+  // equations, stock INITIAL equations (an aux may exist solely to seed a
+  // stock — that's real work, not an orphan), and per-element equation
+  // overrides. Kept as (ownerId, refs) pairs so a variable can't count as
+  // its own reference. Also shared with the W22 drift check below.
+  const referenceSets = [];
+  for (const s of stocks) if (parsedStockInitials[s.id]) referenceSets.push([s.id, getReferencedVariables(parsedStockInitials[s.id])]);
+  for (const f of flows) if (parsedFlows[f.id]) referenceSets.push([f.id, getReferencedVariables(parsedFlows[f.id])]);
+  for (const a of auxiliaries) if (parsedAuxs[a.id]) referenceSets.push([a.id, getReferencedVariables(parsedAuxs[a.id])]);
+  for (const v of [...stocks, ...flows, ...auxiliaries]) {
+    for (const eqnText of Object.values(v.exceptEquations || {})) {
+      const r = eqnText ? parseEquation(eqnText, allNames) : null;
+      if (r?.ok) referenceSets.push([v.id, getReferencedVariables(r.ast)]);
+    }
+  }
 
   for (const a of auxiliaries) {
     if (outputIds.has(a.id)) continue;
     if (tableInputIds.has(a.id)) continue;
-    // Check if aux name appears in any other equation
-    let referenced = false;
-    for (const otherA of auxiliaries) {
-      if (otherA.id === a.id || !otherA.equation) continue;
-      if (otherA.equation.includes(a.name)) { referenced = true; break; }
-    }
-    if (!referenced) {
-      for (const f of flows) {
-        if (f.equation && f.equation.includes(a.name)) { referenced = true; break; }
-      }
-    }
+    const referenced = referenceSets.some(([ownerId, refs]) => ownerId !== a.id && refs.has(a.name));
     if (!referenced) {
       warnings.push(`${labelFor('auxiliary')} '${a.name}': not referenced by any other variable and not declared as an output.`);
+    }
+  }
+
+  // ── W22: Equation ↔ causal-link drift (3J/FN-18) ─────────────────────────────
+  // equationCausalLinks.js's sync is add-only by design: committing an
+  // equation ADDS missing arrows but never removes one when a reference is
+  // edited away (an arrow may validly precede its formula — CLD-first
+  // sketching is normal SD practice). The cost is silent drift: a stale
+  // arrow keeps telling a story the equations no longer back. Sync-created
+  // and hand-drawn links carry no provenance field and are
+  // indistinguishable, so the warning is phrased neutrally — either the
+  // equation is missing a real dependency or the arrow is stale; only the
+  // modeller knows which. Scope: only links INTO equation-bearing targets
+  // (flows/auxiliaries) whose equation parsed. An arrow into a stock or
+  // constant is conceptual by nature (stocks change via their flows, not an
+  // equation of their own), an empty-equation target is a CLD sketch, and a
+  // parse failure is already an E2 error above.
+  {
+    const varById = new Map([...stocks, ...flows, ...auxiliaries, ...constants, ...tableFunctions].map(v => [v.id, v]));
+    const equationTargets = new Map([...flows.map(f => [f.id, parsedFlows[f.id]]), ...auxiliaries.map(a => [a.id, parsedAuxs[a.id]])]);
+    const refsByTargetId = new Map(); // default equation + per-element overrides, merged
+    for (const [ownerId, refs] of referenceSets) {
+      const set = refsByTargetId.get(ownerId) || new Set();
+      for (const n of refs) set.add(n);
+      refsByTargetId.set(ownerId, set);
+    }
+    for (const link of causalLinks) {
+      const from = varById.get(link.fromId);
+      const to = varById.get(link.toId);
+      if (!from || !to) continue;
+      if (!equationTargets.has(to.id)) continue; // stock/constant/table target — conceptual arrow
+      if (!to.equation || !to.equation.trim() || !equationTargets.get(to.id)) continue; // sketch, or parse error already reported
+      if (!refsByTargetId.get(to.id)?.has(from.name)) {
+        warnings.push(`Causal link '${from.name}' → '${to.name}': the equation for '${to.name}' doesn't reference '${from.name}' — either the equation is missing this dependency, or the arrow is stale.`);
+      }
     }
   }
 
