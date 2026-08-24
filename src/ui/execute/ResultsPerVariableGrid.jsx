@@ -7,6 +7,7 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
 import { xAxisLabel } from '../shared/charts/dateAxis.js';
+import { IconSearch } from '../shared/Icon.jsx';
 
 // The "Per variable" results view — one small chart per output series, laid
 // out in an auto-filling grid. Hovering any tile highlights the same time
@@ -19,7 +20,11 @@ import { xAxisLabel } from '../shared/charts/dateAxis.js';
 // extra Line per tile. Unlike the Overlay chart there is no separate legacy
 // "baseline" prop here — a caller wanting the quick baseline shown in this
 // view passes it as an ordinary entry in comparisonRuns (id: 'baseline').
-export default function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, dateMode, comparisonRuns = [] }) {
+// `onTraceVariable` (4C/FN-14, optional): id => void — when supplied, each
+// tile gets a small "Trace" affordance opening the causes strip rooted on
+// that variable. Omitted entirely when not supplied (e.g. a caller that
+// hasn't wired the strip yet), so this stays additive.
+export default function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, dateMode, comparisonRuns = [], onTraceVariable }) {
   const { C: d, resolvedThemeId } = useTheme();
   // UX-39: each tile's single line, colored by that variable's position in
   // the FULL seriesList — same scheme SeriesSelectList's swatches and the
@@ -89,7 +94,17 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
                   s.unit is already resolved by resultsSeries.js's
                   expandSeries (v.units ?? v.outputUnits off the model
                   variable), no new plumbing needed. */}
-              <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: t.space.sm }}>{s.label}{s.unit ? ` (${s.unit})` : ''}</div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.xs, marginBottom: t.space.sm }}>
+                <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text }}>{s.label}{s.unit ? ` (${s.unit})` : ''}</div>
+                {onTraceVariable && (
+                  <button
+                    onClick={() => onTraceVariable(s.id)}
+                    title={`Trace what drives ${s.label}`}
+                    aria-label={`Trace ${s.label}`}
+                    style={{ padding: '3px', display: 'flex', border: 'none', background: 'none', color: d.textMuted, cursor: 'pointer', flexShrink: 0 }}
+                  ><IconSearch size={13} /></button>
+                )}
+              </div>
               <ResultsChart
                 mode="small-multiple"
                 data={seriesData}

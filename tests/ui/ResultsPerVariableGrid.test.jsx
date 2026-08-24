@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeAll } from 'vitest';
+import { describe, test, expect, beforeAll, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import ResultsPerVariableGrid from '../../src/ui/execute/ResultsPerVariableGrid.jsx';
 
@@ -71,5 +71,20 @@ describe('ResultsPerVariableGrid — comparison runs', () => {
     // inside the same tile, not a second tile.
     expect(screen.getAllByText((_, el) => el.tagName === 'DIV' && el.children.length === 0 && el.textContent === 'Population (people)')).toHaveLength(1);
     expect(container.querySelectorAll('.recharts-responsive-container')).toHaveLength(1);
+  });
+});
+
+// 4C (FN-14): the Trace affordance is opt-in via onTraceVariable.
+describe('ResultsPerVariableGrid — Trace affordance (4C)', () => {
+  test('no Trace button renders when onTraceVariable is omitted', () => {
+    render(<ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={new Set()} />);
+    expect(screen.queryByTitle(/Trace what drives/)).toBeNull();
+  });
+
+  test('clicking Trace calls onTraceVariable with the underlying variable id', () => {
+    const onTraceVariable = vi.fn();
+    render(<ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={new Set()} onTraceVariable={onTraceVariable} />);
+    fireEvent.click(screen.getByLabelText('Trace Population'));
+    expect(onTraceVariable).toHaveBeenCalledWith('pop');
   });
 });

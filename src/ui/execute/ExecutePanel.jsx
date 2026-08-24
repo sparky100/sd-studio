@@ -8,6 +8,7 @@ import LiveParameterSliders from './LiveParameterSliders.jsx';
 import ResultsOverlayChart from './ResultsOverlayChart.jsx';
 import ResultsPerVariableGrid from './ResultsPerVariableGrid.jsx';
 import ResultsFlowReplay from './ResultsFlowReplay.jsx';
+import CausesStripPanel from './CausesStripPanel.jsx';
 import ResultsMetricCards from './ResultsMetricCards.jsx';
 import ResultsSection from './ResultsSection.jsx';
 import { expandSeries, buildChartData, computeDefaultHiddenKeys, mergeComparisonData, mergeBaselineData } from './resultsSeries.js';
@@ -71,6 +72,11 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const [comparisonRunIds, setComparisonRunIds] = useState(new Set());
   const [comparisonRunCache, setComparisonRunCache] = useState(new Map());
   const [runSaved, setRunSaved] = useState(null); // null | 'saved' | 'error'
+  // 4C (FN-14): causes-strip trace root — null when closed. Keyed on this
+  // value in the render below so opening a NEW trace (a different root id)
+  // remounts CausesStripPanel with a fresh drill path, instead of carrying
+  // over a stale breadcrumb from whatever was traced before.
+  const [traceRootId, setTraceRootId] = useState(null);
   const [scrubIndex, setScrubIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [showSparklines, setShowSparklines] = useState(false);
@@ -437,7 +443,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
               ) : view === 'Overlay' ? (
                 <ResultsOverlayChart model={model} seriesList={seriesList} combinedChartData={overlayChartData} showBaseline={showBaseline} baselineSeries={baselineSeries} comparisonRuns={comparisonRuns} hiddenKeys={hiddenKeys} onToggleKey={toggleSeriesKey} result={displayResult} dateMode={dateMode} />
               ) : view === 'Per variable' ? (
-                <ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={gridChartData} comparisonRuns={gridTableComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} />
+                <ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={gridChartData} comparisonRuns={gridTableComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} onTraceVariable={setTraceRootId} />
               ) : (
                 <ResultsTable result={displayResult} model={model} comparisons={gridTableComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} />
               )}
@@ -448,6 +454,29 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
               )}
             </ResultsSection>
           )}
+        </div>
+      )}
+
+      {/* 4C (FN-14): the causes strip renders as a modal overlay — same
+          fixed-inset/backdrop convention as ConfirmDialog — rather than
+          inline in the results flow, since a drill session can run several
+          hops deep and shouldn't fight the page for vertical space. Keyed
+          on traceRootId so a NEW trace (different root) starts its own
+          fresh drill path instead of resuming a stale one. */}
+      {traceRootId && displayResult && (
+        <div
+          style={{ position: 'fixed', inset: 0, background: d.overlay, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', zIndex: t.zIndex.modal, padding: t.space.lg, boxSizing: 'border-box', overflowY: 'auto' }}
+          onClick={e => { if (e.target === e.currentTarget) setTraceRootId(null); }}
+        >
+          <div style={{ width: '100%', maxWidth: '960px', marginTop: t.space.xl }}>
+            <CausesStripPanel
+              key={traceRootId}
+              model={model} result={displayResult} rootId={traceRootId}
+              onClose={() => setTraceRootId(null)}
+              comparisonRuns={gridTableComparisons}
+              dateMode={dateMode}
+            />
+          </div>
         </div>
       )}
     </div>

@@ -11,6 +11,7 @@ import ResultsMetricCards from './ResultsMetricCards.jsx';
 import ResultsSection from './ResultsSection.jsx';
 import ResultsOverlayChart from './ResultsOverlayChart.jsx';
 import RunComparisonPicker from './RunComparisonPicker.jsx';
+import CausesStripPanel from './CausesStripPanel.jsx';
 import { expandSeries, buildChartData, computeDefaultHiddenKeys, mergeComparisonData } from './resultsSeries.js';
 import { evaluateGoals } from './GoalsPanel.jsx';
 import { formatMetricNumber } from '../shared/charts/formatValue.js';
@@ -50,6 +51,7 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
   const [scrubIndex, setScrubIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [showSparklines, setShowSparklines] = useState(false);
+  const [traceRootId, setTraceRootId] = useState(null); // 4C (FN-14)
 
   const snapshot = run?.model_snapshot || model;
   const cfg = run?.experiment_config || {};
@@ -267,7 +269,7 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
             {view === 'Table' ? (
               <ResultsTable result={result} model={snapshot} comparisons={comparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} />
             ) : view === 'Per variable' ? (
-              <ResultsPerVariableGrid model={snapshot} seriesList={seriesForChart} chartData={comparisonChartData} comparisonRuns={comparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} />
+              <ResultsPerVariableGrid model={snapshot} seriesList={seriesForChart} chartData={comparisonChartData} comparisonRuns={comparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} onTraceVariable={setTraceRootId} />
             ) : (
               <ResultsOverlayChart
                 model={snapshot}
@@ -330,6 +332,24 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
         </ResultsSection>
       )}
 
+      {/* 4C (FN-14): same modal-overlay convention as ExecutePanel's own
+          causes strip. */}
+      {traceRootId && result && (
+        <div
+          style={{ position: 'fixed', inset: 0, background: d.overlay, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', zIndex: t.zIndex.modal, padding: t.space.lg, boxSizing: 'border-box', overflowY: 'auto' }}
+          onClick={e => { if (e.target === e.currentTarget) setTraceRootId(null); }}
+        >
+          <div style={{ width: '100%', maxWidth: '960px', marginTop: t.space.xl }}>
+            <CausesStripPanel
+              key={traceRootId}
+              model={snapshot} result={result} rootId={traceRootId}
+              onClose={() => setTraceRootId(null)}
+              comparisonRuns={comparisons}
+              dateMode={dateMode}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
