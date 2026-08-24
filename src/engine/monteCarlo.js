@@ -6,7 +6,7 @@
 // those exist purely to dodge a circular import from inside the equation
 // evaluator; no such concern calling distributions.js from here).
 
-import { createPrng, sampleNormal, sampleUniform, sampleTriangular, sampleLognormal } from './distributions.js';
+import { createPrng, sampleNormal, sampleUniform, sampleTriangular, sampleLognormal, uniformQuantile, triangularQuantile, normalQuantile, lognormalQuantile } from './distributions.js';
 import { applyOverrides } from './applyOverrides.js';
 
 // distribution: { kind: 'uniform', min, max } | { kind: 'normal', mean, stddev }
@@ -21,6 +21,28 @@ export function sampleParameterValue(distribution, rng) {
   throw new Error(`Unknown distribution kind '${distribution.kind}'`);
 }
 
+// 4F (FN-13, remaining half): the inverse-CDF counterpart to
+// sampleParameterValue above — maps an externally-supplied u in [0,1)
+// (one LHS stratum) through the chosen distribution's quantile function,
+// rather than drawing its own rng() call.
+export function sampleParameterQuantile(distribution, u) {
+  if (distribution.kind === 'normal') return normalQuantile(distribution.mean, distribution.stddev, u);
+  if (distribution.kind === 'uniform') return uniformQuantile(distribution.min, distribution.max, u);
+  if (distribution.kind === 'triangular') return triangularQuantile(distribution.min, distribution.mode, distribution.max, u);
+  if (distribution.kind === 'lognormal') return lognormalQuantile(distribution.mu, distribution.sigma, u);
+  throw new Error(`Unknown distribution kind '${distribution.kind}'`);
+}
+
+// Fisher-Yates, driven by the SAME shared PRNG buildMonteCarloRuns advances
+// sequentially for every draw — preserves the "same seed reproduces the
+// exact same run list byte-for-byte" guarantee for the LHS path too.
+function shuffleInPlace(arr, rng) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
+  }
+}
+
 // paramSpecs: [{ id, name, distribution }] — every run draws EVERY listed
 // parameter independently from its own distribution (joint/multi-parameter
 // sampling — the standard meaning of "Monte Carlo uncertainty analysis" in
@@ -31,25 +53,62 @@ export function sampleParameterValue(distribution, rng) {
 // run (param 0's draw, param 1's draw, ..., then run 2's draws, ...) so the
 // same seed always reproduces the exact same run list byte-for-byte — the
 // same reproducibility guarantee the deterministic sweeps already have via
-// linspace, just extended to the sampled case.
-export function buildMonteCarloRuns(paramSpecs, model, config, nRuns, seed) {
+// linspace, just extended to the sampled case (and, below, to LHS too).
+//
+// options.sampling: 'independent' (default) | 'lhs'. Latin Hypercube
+// Sampling partitions each parameter's [0,1) into nRuns strata, draws one
+// uniform within each stratum, independently shuffles that parameter's
+// stratum order, then maps every value through the distribution's own
+// quantile function — better coverage than independent sampling at equal N
+// (every stratum of every parameter's marginal is guaranteed to be hit
+// exactly once, rather than left to chance), at the cost of needing a real
+// inverse-CDF per distribution kind (see distributions.js). Independent
+// sampling stays the default: LHS is offered as an explicit, labelled
+// choice rather than silently changing existing callers' behaviour.
+//
+// Returns { runs, draws }: `runs` is runBatch-ready, `draws[i]` is
+// `{ [paramId]: value }` for runs[i] — returned structurally (not just
+// baked into the label string) so sensitivityRanking.js can correlate each
+// parameter's actual drawn value against the run's output without
+// re-parsing it back out of display text.
+export function buildMonteCarloRuns(paramSpecs, model, config, nRuns, seed, options = {}) {
+  const sampling = options.sampling === 'lhs' ? 'lhs' : 'independent';
   const rng = createPrng(seed);
   const runs = [];
+  const draws = [];
+
+  // perParamValues[p][i] = parameter p's value for run i, precomputed for
+  // every parameter before any run is assembled (LHS's stratification is a
+  // property of the whole draw sequence for a parameter, not of one run).
+  let perParamValues = null;
+  if (sampling === 'lhs') {
+    perParamValues = paramSpecs.map(spec => {
+      const strataU = [];
+      for (let i = 0; i < nRuns; i++) strataU.push((i + rng()) / nRuns);
+      shuffleInPlace(strataU, rng);
+      return strataU.map(u => sampleParameterQuantile(spec.distribution, u));
+    });
+  }
+
   for (let i = 0; i < nRuns; i++) {
     const overrides = {};
     const labelParts = [];
-    for (const spec of paramSpecs) {
-      const value = sampleParameterValue(spec.distribution, rng);
+    const drawn = {};
+    for (let p = 0; p < paramSpecs.length; p++) {
+      const spec = paramSpecs[p];
+      const value = sampling === 'lhs' ? perParamValues[p][i] : sampleParameterValue(spec.distribution, rng);
       overrides[spec.id] = value;
+      drawn[spec.id] = value;
       labelParts.push(`${spec.name}=${Math.round(value * 1000) / 1000}`);
     }
+    draws.push(drawn);
     runs.push({
       label: `Run ${i + 1} (${labelParts.join(', ')})`,
       modelJson: applyOverrides(model, overrides).model,
       config,
     });
   }
-  return runs;
+  return { runs, draws };
 }
 
 // runResults: [{ label, result, error }] from useBatchSimulation. Percentile

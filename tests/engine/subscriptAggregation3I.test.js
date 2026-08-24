@@ -179,7 +179,7 @@ describe('arrayed overrides (applyOverrides + listOverridableVariables)', () => 
 
   test('Monte Carlo per-element paramSpecs flow through buildMonteCarloRuns', () => {
     const specs = [{ id: 'c1::North', name: 'pop[North]', distribution: { kind: 'uniform', min: 5, max: 6 } }];
-    const runs = buildMonteCarloRuns(specs, arrModel(), defaults, 3, 42);
+    const { runs } = buildMonteCarloRuns(specs, arrModel(), defaults, 3, 42);
     expect(runs).toHaveLength(3);
     for (const rn of runs) {
       const v = rn.modelJson.constants[0].value;
