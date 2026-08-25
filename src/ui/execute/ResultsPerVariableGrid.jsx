@@ -65,11 +65,37 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: t.space.sm }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md, marginBottom: t.space.sm, flexWrap: 'wrap' }}>
+        {/* Each tile below is a small-multiple chart with its own legend
+            turned off (repeating "Current" + a comparison run's name on
+            every one of a dozen tiles is more noise than signal) — so
+            without this, a comparison line's dashing/fade is meaningless
+            to anyone who hasn't read the code. One shared key instead,
+            matching each run's actual on-chart style exactly
+            (comparisonLineStyle(runIdx) — same call the tiles below use). */}
+        {comparisonRuns.length > 0 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: t.space.md, flexWrap: 'wrap', fontSize: t.fontSize.xs, color: d.textMuted }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+              <svg width="20" height="2" aria-hidden="true"><line x1="0" y1="1" x2="20" y2="1" stroke={d.text} strokeWidth="1.5" /></svg>
+              This run
+            </span>
+            {comparisonRuns.map((run, runIdx) => {
+              const style = comparisonLineStyle(runIdx);
+              return (
+                <span key={run.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                  <svg width="20" height="2" aria-hidden="true">
+                    <line x1="0" y1="1" x2="20" y2="1" stroke={d.textMuted} strokeWidth="1.25" strokeDasharray={style.strokeDasharray} opacity={style.opacity} />
+                  </svg>
+                  {run.label}
+                </span>
+              );
+            })}
+          </div>
+        )}
         <button
           onClick={() => setStartAtZero(z => !z)}
           aria-pressed={startAtZero}
-          style={{ padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: startAtZero ? d.accent : 'none', color: startAtZero ? d.accentText : d.text, cursor: 'pointer', fontSize: t.fontSize.xs }}
+          style={{ padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: startAtZero ? d.accent : 'none', color: startAtZero ? d.accentText : d.text, cursor: 'pointer', fontSize: t.fontSize.xs, marginLeft: 'auto' }}
         >{startAtZero ? 'Fit to data' : 'Start at zero'}</button>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: gridColumns, gap: t.space.lg }}>

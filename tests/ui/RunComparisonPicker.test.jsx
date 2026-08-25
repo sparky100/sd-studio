@@ -58,6 +58,21 @@ describe('RunComparisonPicker — pre-loaded run list (runs prop)', () => {
     fireEvent.click(screen.getByText('Compare saved runs ▾'));
     expect(screen.getByText('No other saved runs yet.')).toBeTruthy();
   });
+
+  // Regression: a user reported not understanding what selecting a saved
+  // run here actually does to the charts below — the dropdown offered no
+  // explanation beyond a hover-only title tooltip on the closed button.
+  test('explains what selecting a run does, once at least one is selectable', () => {
+    render(<RunComparisonPicker modelId="m1" runs={runs} selectedIds={new Set()} onToggle={vi.fn()} />);
+    fireEvent.click(screen.getByText('Compare saved runs ▾'));
+    expect(screen.getByText(/overlay as dashed lines on the charts below/i)).toBeTruthy();
+  });
+
+  test('no explanatory hint when there is nothing selectable yet', () => {
+    render(<RunComparisonPicker modelId="m1" runs={[]} selectedIds={new Set()} onToggle={vi.fn()} />);
+    fireEvent.click(screen.getByText('Compare saved runs ▾'));
+    expect(screen.queryByText(/overlay as dashed lines/i)).toBeNull();
+  });
 });
 
 describe('RunComparisonPicker — lazy self-fetch (no runs prop)', () => {

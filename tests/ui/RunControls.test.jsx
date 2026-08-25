@@ -83,6 +83,29 @@ describe('RunControls — run-save status', () => {
   });
 });
 
+// Regression: "Compare vs. previous run" used to be omitted entirely
+// (hasBaseline && ...) until a second run existed, so it appeared out of
+// nowhere with nothing to hint at it beforehand — a user reported not
+// seeing any such toggle at all. It's now always rendered, disabled with
+// an explanatory tooltip until there's something to compare against.
+describe('RunControls — "Compare vs. previous run" is always visible', () => {
+  test('present but disabled and unchecked-looking when there is no baseline yet', () => {
+    renderControls(false, { hasBaseline: false, showBaseline: false });
+    const checkbox = screen.getByRole('checkbox', { name: /Compare vs\. previous run/ });
+    expect(checkbox).toBeTruthy();
+    expect(checkbox.disabled).toBe(true);
+  });
+
+  test('enabled and toggleable once a baseline exists', () => {
+    const onShowBaselineChange = vi.fn();
+    renderControls(false, { hasBaseline: true, showBaseline: false, onShowBaselineChange });
+    const checkbox = screen.getByRole('checkbox', { name: /Compare vs\. previous run/ });
+    expect(checkbox.disabled).toBe(false);
+    fireEvent.click(checkbox);
+    expect(onShowBaselineChange).toHaveBeenCalledWith(true);
+  });
+});
+
 // 4A (FN-25, widened): RunComparisonPicker only renders once both modelId
 // and a comparisonIds Set are supplied — an unsaved model (no id yet) has
 // no saved runs to compare against.
