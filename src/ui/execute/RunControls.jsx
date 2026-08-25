@@ -115,15 +115,24 @@ export default function RunControls({
       {runSaved === 'saved' && <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.success, fontWeight: t.fontWeight.medium }}><IconCheck size={12} />Run saved</span>}
       {runSaved === 'error' && <span title="The run finished but couldn't be written to Run History — check your connection and try again." style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.danger, fontWeight: t.fontWeight.medium }}><IconAlertTriangle size={12} />Couldn't save run</span>}
       {resolvedSeed !== null && <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>{`Seed: ${resolvedSeed}`}</span>}
-      {hasBaseline && (
-        <label
-          title="Overlay this run's previous result on the chart for comparison."
-          style={{ display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: showBaseline ? t.fontWeight.semibold : t.fontWeight.normal, color: showBaseline ? d.accent : d.textMuted }}
-        >
-          <input type="checkbox" checked={showBaseline} onChange={e => onShowBaselineChange(e.target.checked)} />
-          Compare vs. previous run
-        </label>
-      )}
+      {/* Always rendered (not just once hasBaseline is true) so the feature
+          is discoverable before it's usable — it used to appear out of
+          nowhere only after a second run, with nothing to hint at it
+          existing before that. Disabled + tooltipped instead of hidden
+          when there's nothing to compare against yet. */}
+      <label
+        title={hasBaseline ? "Overlay the previous run's result on the chart for comparison." : 'Run the model again to compare this result against the one before it.'}
+        style={{
+          display: 'flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs,
+          cursor: hasBaseline ? 'pointer' : 'default',
+          fontWeight: showBaseline ? t.fontWeight.semibold : t.fontWeight.normal,
+          color: showBaseline ? d.accent : d.textMuted,
+          opacity: hasBaseline ? 1 : 0.5,
+        }}
+      >
+        <input type="checkbox" checked={showBaseline} disabled={!hasBaseline} onChange={e => onShowBaselineChange(e.target.checked)} />
+        Compare vs. previous run
+      </label>
       {modelId && comparisonIds && (
         <RunComparisonPicker modelId={modelId} selectedIds={comparisonIds} onToggle={onToggleComparison} />
       )}

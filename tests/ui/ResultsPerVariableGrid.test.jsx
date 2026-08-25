@@ -72,6 +72,26 @@ describe('ResultsPerVariableGrid — comparison runs', () => {
     expect(screen.getAllByText((_, el) => el.tagName === 'DIV' && el.children.length === 0 && el.textContent === 'Population (people)')).toHaveLength(1);
     expect(container.querySelectorAll('.recharts-responsive-container')).toHaveLength(1);
   });
+
+  // Each tile's own legend is off (showLegend={false} — repeating it on a
+  // dozen small-multiple tiles is noise), so without a shared key the
+  // comparison line's dashing/fade means nothing to anyone reading the
+  // chart rather than the code. Regression for that gap.
+  test('a shared legend key names "This run" plus every comparison run label, once, not per tile', () => {
+    render(
+      <ResultsPerVariableGrid
+        model={model} seriesList={seriesList} chartData={cmpChartData} hiddenKeys={new Set()}
+        comparisonRuns={[{ id: 'r1', label: 'Previous run' }]}
+      />,
+    );
+    expect(screen.getByText('This run')).toBeTruthy();
+    expect(screen.getAllByText('Previous run')).toHaveLength(1);
+  });
+
+  test('no legend key renders when there are no comparison runs', () => {
+    render(<ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={new Set()} />);
+    expect(screen.queryByText('This run')).toBeNull();
+  });
 });
 
 // 4C (FN-14): the Trace affordance is opt-in via onTraceVariable.

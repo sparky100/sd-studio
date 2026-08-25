@@ -35,7 +35,7 @@ export default function RunComparisonPicker({ modelId, runs: providedRuns, selec
       <button
         onClick={() => setOpen(o => !o)}
         aria-expanded={open}
-        title={`Compare against up to ${MAX_COMPARISON_RUNS} saved runs`}
+        title={`Overlay up to ${MAX_COMPARISON_RUNS} saved runs from Run History as dashed comparison lines on the charts below.`}
         style={{
           padding: '5px 10px', minHeight: '28px', border: `1px solid ${d.border}`, borderRadius: t.radius.md,
           background: selectedIds.size > 0 ? d.accent + '18' : 'none', color: selectedIds.size > 0 ? d.accent : d.textMuted,
@@ -50,6 +50,11 @@ export default function RunComparisonPicker({ modelId, runs: providedRuns, selec
             boxShadow: t.shadow.md, padding: t.space.sm,
           }}
         >
+          {!loading && selectable.length > 0 && (
+            <div style={{ fontSize: '10px', color: d.textMuted, padding: '2px 2px 8px', lineHeight: 1.4 }}>
+              Selected runs overlay as dashed lines on the charts below.
+            </div>
+          )}
           {loading ? (
             <div style={{ fontSize: t.fontSize.xs, color: d.textMuted, padding: '4px' }}>Loading…</div>
           ) : selectable.length === 0 ? (
