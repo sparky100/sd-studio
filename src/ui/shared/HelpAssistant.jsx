@@ -78,9 +78,14 @@ function getWorkflowMode(currentTab, currentView) {
   return modes[currentTab] || 'Draw';
 }
 
-// Minimal Markdown rendering — numbered/bulleted lists and **bold** only,
-// matching the small subset the system prompt is instructed to actually
-// produce (see buildHelpAssistantSystemPrompt's RESPONSE STYLE section).
+// Minimal Markdown rendering — numbered/bulleted lists, **bold**, and
+// #/##/### headers. The system prompt's RESPONSE STYLE section doesn't ask
+// the model to use headers, but longer answers reach for them anyway (e.g.
+// to break up a multi-step answer into sections) — without this, a "## "
+// line rendered as a literal "## Some Heading" paragraph instead of a
+// heading.
+const HEADER_SIZE = { 1: t.fontSize.lg, 2: t.fontSize.md, 3: t.fontSize.base };
+
 function renderLine(line, key) {
   const parts = line.split(/(\*\*[^*]+\*\*)/g);
   return React.createElement('span', { key },
@@ -92,13 +97,19 @@ function renderLine(line, key) {
   );
 }
 
-function MarkdownContent({ text, d }) {
+export function MarkdownContent({ text, d }) {
   const lines = String(text || '').split('\n');
   const nodes = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (line.trim() === '') {
       nodes.push(React.createElement('div', { key: `gap-${i}`, style: { height: 6 } }));
+    } else if (/^#{1,6}\s+/.test(line)) {
+      const [, hashes, rest] = line.match(/^(#{1,6})\s+(.*)$/);
+      nodes.push(React.createElement('div', {
+        key: i,
+        style: { fontSize: HEADER_SIZE[hashes.length] || t.fontSize.sm, fontWeight: t.fontWeight.bold, color: d.text, margin: i === 0 ? '0 0 4px' : '10px 0 4px' },
+      }, renderLine(rest, 0)));
     } else if (/^\d+\.\s/.test(line)) {
       const [, num, rest] = line.match(/^(\d+)\.\s(.*)$/);
       nodes.push(React.createElement('div', { key: i, style: { display: 'flex', gap: 6, marginBottom: 2 } },

@@ -116,9 +116,12 @@ export default function RunControls({
       {runSaved === 'error' && <span title="The run finished but couldn't be written to Run History — check your connection and try again." style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.danger, fontWeight: t.fontWeight.medium }}><IconAlertTriangle size={12} />Couldn't save run</span>}
       {resolvedSeed !== null && <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>{`Seed: ${resolvedSeed}`}</span>}
       {hasBaseline && (
-        <label style={{ display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', fontSize: '10px', color: d.textMuted }}>
+        <label
+          title="Overlay this run's previous result on the chart for comparison."
+          style={{ display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: showBaseline ? t.fontWeight.semibold : t.fontWeight.normal, color: showBaseline ? d.accent : d.textMuted }}
+        >
           <input type="checkbox" checked={showBaseline} onChange={e => onShowBaselineChange(e.target.checked)} />
-          Baseline
+          Compare vs. previous run
         </label>
       )}
       {modelId && comparisonIds && (
