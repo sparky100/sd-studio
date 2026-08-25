@@ -65,6 +65,10 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   // scheduled, leaving the baseline-comparison overlay stale indefinitely.
   const [baselineRef, setBaselineRef] = useState(null);
   const [showBaseline, setShowBaseline] = useState(false);
+  // Tracks the most recent non-slider run's own result, independent of
+  // baselineRef — see the bug note by setBaselineRef below for why this
+  // can't just be "whatever baselineRef currently holds".
+  const lastRealResultRef = useRef(null);
   // 4A (FN-25, widened): additional saved-run comparisons beyond the single
   // in-memory baseline above — picked via RunComparisonPicker (RunControls).
   // comparisonRunIds is the selection; comparisonRunCache holds each picked
@@ -219,8 +223,17 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
         run_label: runLabel,
         notes: '',
       };
-      // Store baseline for comparison overlay
-      setBaselineRef(result);
+      // Store the PREVIOUS non-slider run as the comparison baseline, not
+      // this one — a since-fixed bug here set baselineRef to `result`,
+      // i.e. this run's own just-computed output, which is also exactly
+      // what displayResult already equals at this point. The "Baseline"
+      // toggle in RunControls therefore always overlaid a run against
+      // itself: identical lines, no visible difference, indistinguishable
+      // from doing nothing. lastRealResultRef holds the previous run
+      // across any slider previews in between (which never update it),
+      // so this rolls the baseline forward one real run at a time.
+      setBaselineRef(lastRealResultRef.current);
+      lastRealResultRef.current = result;
       createRun(runRecord).then(({ error: err }) => {
         // R3 (Run Integrity): a failed write must be visible, not just
         // logged — the whole point of Run History is that a completed run

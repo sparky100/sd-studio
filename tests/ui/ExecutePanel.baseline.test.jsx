@@ -4,8 +4,16 @@ import { render, screen, waitFor, cleanup, act } from '@testing-library/react';
 
 // useSimulation drives a real Web Worker, unavailable in jsdom — mock it
 // with a controllable fake that still uses real React state, so `run()`
-// can flip status/result the same way the real hook does (just
-// synchronously instead of via a worker's postMessage).
+// can flip status/result the same way the real hook does. 'complete' is
+// deferred to a microtask (not set synchronously alongside 'running' in
+// the same batch) so each run genuinely commits 'running' before
+// 'complete' — collapsing both into one React commit (as an earlier
+// version of this mock did) makes a SECOND run's status appear unchanged
+// ('complete' -> 'complete') to React's dependency check, since it never
+// observes the intervening 'running' commit, silently skipping any effect
+// keyed on `[status]` for that second run. Real runs go through an actual
+// Web Worker round-trip and never hit this collapse; only the synchronous
+// mock could.
 vi.mock('../../src/ui/execute/useSimulation.js', () => ({
   useSimulation: () => {
     const [status, setStatus] = React.useState('idle');
@@ -15,8 +23,10 @@ vi.mock('../../src/ui/execute/useSimulation.js', () => ({
       run: () => {
         setStatus('running');
         setResult(null);
-        setStatus('complete');
-        setResult({ timeAxis: [0, 1], timeSeries: { s1: [10, 20] } });
+        Promise.resolve().then(() => {
+          setStatus('complete');
+          setResult({ timeAxis: [0, 1], timeSeries: { s1: [10, 20] } });
+        });
       },
     };
   },
@@ -131,9 +141,29 @@ describe('ExecutePanel — baseline availability (regression)', () => {
   // real state (setBaselineRef) makes the update deterministic on its own
   // terms rather than by accident. createRun here never resolves, isolating
   // the assertion from that particular (already-fine) save-driven path.
-  test('hasBaseline flips to true immediately when a run completes, even while the save is still pending', async () => {
+  //
+  // A SECOND bug (reported by a user as "I thought the run view let me
+  // compare against a baseline .. not obvious") sat right next to this
+  // fix: the effect stored THIS run's own just-computed `result` as the
+  // baseline, which is also exactly what displayResult already equals —
+  // so the "Baseline" overlay always compared a run against itself
+  // (identical lines, no visible difference), never against a genuinely
+  // previous run. The fix rolls a real previous-run snapshot forward via
+  // lastRealResultRef instead — see ExecutePanel.jsx.
+  test('the first run alone does not yet have a baseline to compare against', async () => {
     render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} />);
     expect(screen.getByText('NO_BASELINE')).toBeTruthy();
+    act(() => { screen.getByText('Run').click(); });
+    await waitFor(() => expect(screen.getByText('METRIC_CARDS')).toBeTruthy());
+    expect(screen.getByText('NO_BASELINE')).toBeTruthy();
+  });
+
+  test('a second run makes the first run available as its baseline', async () => {
+    render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} />);
+    act(() => { screen.getByText('Run').click(); });
+    await waitFor(() => expect(screen.getByText('METRIC_CARDS')).toBeTruthy());
+    expect(screen.getByText('NO_BASELINE')).toBeTruthy();
+
     act(() => { screen.getByText('Run').click(); });
     await waitFor(() => expect(screen.getByText('HAS_BASELINE')).toBeTruthy());
   });
