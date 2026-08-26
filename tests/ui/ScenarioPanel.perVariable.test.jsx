@@ -1,0 +1,152 @@
+import React from 'react';
+import { describe, test, expect, vi, afterEach } from 'vitest';
+import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
+
+// A: Scenarios' comparison chart used to lock onto a single dropdown-picked
+// output variable ("a scenario gives 1 variable output that's too
+// restrictive" — user report). It now reuses ResultsPerVariableGrid, the
+// same multi-variable small-multiple grid the Run tab's own "Per variable"
+// view uses, with every selected scenario riding comparisonRuns. Mirrors
+// ExecutePanel.comparison.test.jsx's mocking convention: mock db/models.js
+// and useBatchSimulation.js with a controllable fake, stub
+// ResultsPerVariableGrid to a <div> surfacing the props under test as text.
+
+vi.mock('../../src/db/models.js', () => ({
+  getScenarios: vi.fn(),
+  createScenario: vi.fn(() => Promise.resolve({})),
+  updateScenario: vi.fn(() => Promise.resolve({})),
+  deleteScenario: vi.fn(() => Promise.resolve({})),
+}));
+import { getScenarios } from '../../src/db/models.js';
+
+// 'complete' deferred to a microtask (not set synchronously alongside
+// 'running') so React observes a genuine 'running' -> 'complete' transition
+// on every call to run() — see ExecutePanel.baseline.test.jsx's identical
+// note for why a same-batch synchronous flip silently breaks a SECOND run.
+vi.mock('../../src/ui/execute/useBatchSimulation.js', () => ({
+  useBatchSimulation: () => {
+    const [status, setStatus] = React.useState('idle');
+    const [results, setResults] = React.useState(null);
+    const [progress, setProgress] = React.useState({ done: 0, total: 0 });
+    return {
+      status, results, progress, error: null, cancel: () => {},
+      run: (runs) => {
+        setStatus('running');
+        setResults(null);
+        Promise.resolve().then(() => {
+          setResults(runs.map(r => ({
+            label: r.label,
+            result: {
+              timeAxis: [0, 1],
+              timeSeries: Object.fromEntries((r.modelJson.stocks || []).map(s => [s.id, [1, 2]])),
+            },
+          })));
+          setStatus('complete');
+          setProgress({ done: runs.length, total: runs.length });
+        });
+      },
+    };
+  },
+}));
+
+vi.mock('../../src/ui/execute/ResultsPerVariableGrid.jsx', () => ({
+  default: ({ seriesList, comparisonRuns }) => (
+    <div>{`grid seriesList:${seriesList.length} comparisonRuns:${comparisonRuns.map(c => c.label).join(',')}`}</div>
+  ),
+}));
+
+const { default: ScenarioPanel } = await import('../../src/ui/execute/ScenarioPanel.jsx');
+
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+function model() {
+  return {
+    id: 'm1', name: 'Test',
+    stocks: [{ id: 's1', name: 'S1', initialEquation: '10' }, { id: 's2', name: 'S2', initialEquation: '20' }],
+    flows: [], auxiliaries: [],
+    constants: [{ id: 'c1', name: 'rate', value: 0.1 }],
+    experimentDefaults: {},
+  };
+}
+
+function fourScenarios() {
+  return [
+    { id: 'sc1', name: 'Scenario A', overrides: { c1: 0.2 } },
+    { id: 'sc2', name: 'Scenario B', overrides: { c1: 0.3 } },
+    { id: 'sc3', name: 'Scenario C', overrides: { c1: 0.4 } },
+    { id: 'sc4', name: 'Scenario D', overrides: { c1: 0.5 } },
+  ];
+}
+
+describe('ScenarioPanel — multi-variable comparison (A)', () => {
+  test('selecting 2 scenarios and running surfaces every output variable (not 1), with both scenario labels', async () => {
+    getScenarios.mockResolvedValue({ data: fourScenarios() });
+    render(<ScenarioPanel model={model()} modelId="m1" userId="u1" />);
+    await waitFor(() => expect(screen.getByText('Scenario A')).toBeTruthy());
+
+    fireEvent.click(screen.getByLabelText('Scenario A'));
+    fireEvent.click(screen.getByLabelText('Scenario B'));
+    act(() => { screen.getByText(/Run Comparison/).click(); });
+
+    await waitFor(() => expect(screen.getByText(/grid seriesList:/)).toBeTruthy());
+    expect(screen.getByText('grid seriesList:2 comparisonRuns:Scenario A,Scenario B')).toBeTruthy();
+  });
+
+  // Regression guard: the old single-output dropdown must not reappear.
+  test('the old "Output to chart" dropdown is gone', async () => {
+    getScenarios.mockResolvedValue({ data: fourScenarios() });
+    render(<ScenarioPanel model={model()} modelId="m1" userId="u1" />);
+    await waitFor(() => expect(screen.getByText('Scenario A')).toBeTruthy());
+    expect(screen.queryByText('Output to chart')).toBeNull();
+  });
+});
+
+describe('ScenarioPanel — comparison cap (MAX_COMPARISON_RUNS = 3)', () => {
+  test('a 4th scenario\'s checkbox disables once 3 are checked; already-checked ones stay clickable; a footnote appears', async () => {
+    getScenarios.mockResolvedValue({ data: fourScenarios() });
+    render(<ScenarioPanel model={model()} modelId="m1" userId="u1" />);
+    await waitFor(() => expect(screen.getByText('Scenario A')).toBeTruthy());
+
+    fireEvent.click(screen.getByLabelText('Scenario A'));
+    fireEvent.click(screen.getByLabelText('Scenario B'));
+    fireEvent.click(screen.getByLabelText('Scenario C'));
+
+    expect(screen.getByLabelText('Scenario D').disabled).toBe(true);
+    expect(screen.getByLabelText('Scenario A').disabled).toBe(false); // already checked — stays clickable (to uncheck)
+    expect(screen.getByText(/Up to 3 scenarios at a time/)).toBeTruthy();
+  });
+
+  test('baseline never counts toward the cap — it is not a checkbox at all', async () => {
+    getScenarios.mockResolvedValue({ data: fourScenarios().slice(0, 3) }); // exactly 3 scenarios
+    render(<ScenarioPanel model={model()} modelId="m1" userId="u1" />);
+    await waitFor(() => expect(screen.getByText('Scenario A')).toBeTruthy());
+
+    fireEvent.click(screen.getByLabelText('Scenario A'));
+    fireEvent.click(screen.getByLabelText('Scenario B'));
+    fireEvent.click(screen.getByLabelText('Scenario C'));
+    // All 3 selectable scenarios checked (at the cap) — none of them
+    // should themselves be disabled, since baseline (implicit, unlisted)
+    // never occupies a slot in the cap.
+    expect(screen.getByLabelText('Scenario A').disabled).toBe(false);
+    expect(screen.getByLabelText('Scenario B').disabled).toBe(false);
+    expect(screen.getByLabelText('Scenario C').disabled).toBe(false);
+  });
+});
+
+// B1: contrast line explaining what a Scenario gives you over sliders/
+// direct editing — always visible, not just in the empty state.
+describe('ScenarioPanel — B1 contrast line', () => {
+  test('renders with no scenarios yet', async () => {
+    getScenarios.mockResolvedValue({ data: [] });
+    render(<ScenarioPanel model={model()} modelId="m1" userId="u1" />);
+    await waitFor(() => expect(screen.getByText(/No scenarios yet/)).toBeTruthy());
+    expect(screen.getByText(/unlike the Live Parameter Sliders/i)).toBeTruthy();
+  });
+
+  test('renders once scenarios exist too', async () => {
+    getScenarios.mockResolvedValue({ data: fourScenarios() });
+    render(<ScenarioPanel model={model()} modelId="m1" userId="u1" />);
+    await waitFor(() => expect(screen.getByText('Scenario A')).toBeTruthy());
+    expect(screen.getByText(/unlike the Live Parameter Sliders/i)).toBeTruthy();
+  });
+});

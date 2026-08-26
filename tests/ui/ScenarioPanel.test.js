@@ -8,7 +8,7 @@ vi.mock('../../src/db/supabase.js', () => ({
   supabase: { from: vi.fn(() => ({ select: vi.fn().mockReturnThis(), insert: vi.fn().mockReturnThis(), update: vi.fn().mockReturnThis(), delete: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), limit: vi.fn().mockReturnThis(), single: vi.fn().mockResolvedValue({ data: null, error: null }) })) },
 }));
 
-import { staleOverrideIds, buildScenarioRuns, buildOverlayChartData } from '../../src/ui/execute/ScenarioPanel.jsx';
+import { staleOverrideIds, buildScenarioRuns, buildComparisonRuns } from '../../src/ui/execute/ScenarioPanel.jsx';
 
 const model = {
   stocks: [{ id: 's1', name: 'S', initialEquation: '10' }],
@@ -53,15 +53,46 @@ describe('buildScenarioRuns', () => {
   });
 });
 
-describe('buildOverlayChartData (Scenario)', () => {
-  test('merges Baseline and scenario time series onto a shared time axis', () => {
-    const runResults = [
-      { label: 'Baseline', result: { timeAxis: [0, 1], timeSeries: { s1: [10, 11] } } },
-      { label: 'High rate', result: { timeAxis: [0, 1], timeSeries: { s1: [10, 15] } } },
+// A: buildComparisonRuns replaces buildOverlayChartData — instead of one
+// series-per-run-label chart for a single dropdown-picked output variable,
+// it produces the {id, label, chartData} shape ResultsPerVariableGrid's
+// comparisonRuns prop expects, covering every output variable at once.
+describe('buildComparisonRuns', () => {
+  const seriesList = [{ key: 's1', id: 's1', element: null, label: 'S', unit: '' }];
+  const results = [
+    { label: 'Baseline', result: { timeAxis: [0, 1], timeSeries: { s1: [10, 11] } } },
+    { label: 'High rate', result: { timeAxis: [0, 1], timeSeries: { s1: [10, 15] } } },
+  ];
+
+  test('a baseline-only run (no scenarios ran) produces no comparison entries', () => {
+    expect(buildComparisonRuns(results, [], seriesList, {})).toEqual([]);
+  });
+
+  test('one ran scenario produces one entry, built from results[1] not results[0]', () => {
+    const ranScenarios = [{ id: 'sc1', name: 'High rate' }];
+    const out = buildComparisonRuns(results, ranScenarios, seriesList, {});
+    expect(out).toHaveLength(1);
+    expect(out[0].id).toBe('sc1');
+    expect(out[0].label).toBe('High rate');
+    expect(out[0].chartData).toEqual([{ time: 0, s1: 10 }, { time: 1, s1: 15 }]);
+  });
+
+  test('a scenario whose run failed (no .result) is skipped, not pushed with undefined chartData', () => {
+    const failedResults = [
+      { label: 'Baseline', result: { timeAxis: [0], timeSeries: { s1: [10] } } },
+      { label: 'Bad scenario', error: 'validation failed' },
     ];
-    expect(buildOverlayChartData(runResults, 's1')).toEqual([
-      { time: 0, Baseline: 10, 'High rate': 10 },
-      { time: 1, Baseline: 11, 'High rate': 15 },
-    ]);
+    const ranScenarios = [{ id: 'sc1', name: 'Bad scenario' }];
+    expect(buildComparisonRuns(failedResults, ranScenarios, seriesList, {})).toEqual([]);
+  });
+
+  test('entry id comes from the scenario\'s real id, not its name — avoids merge-key collisions when two scenarios share a display name', () => {
+    const ranScenarios = [{ id: 'sc-real-id-123', name: 'High rate' }];
+    const out = buildComparisonRuns(results, ranScenarios, seriesList, {});
+    expect(out[0].id).toBe('sc-real-id-123');
+  });
+
+  test('no results yet returns []', () => {
+    expect(buildComparisonRuns(null, [{ id: 'sc1', name: 'X' }], seriesList, {})).toEqual([]);
   });
 });

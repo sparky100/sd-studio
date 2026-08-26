@@ -1,6 +1,7 @@
 import { describe, test, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import ResultsSummaryPanel from '../../src/ui/execute/ResultsSummaryPanel.jsx';
+import t from '../../src/ui/shared/tokens.js';
 
 beforeAll(() => {
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
@@ -38,6 +39,38 @@ describe('ResultsSummaryPanel', () => {
     expect(screen.getByText('Test run')).toBeTruthy();
     expect(screen.getByText('RK4')).toBeTruthy();
     expect(screen.getByText('0.25')).toBeTruthy();
+  });
+
+  // D: Run details used to render Label/Method/DT/Stop time/Seed/Warmup/
+  // Stochastic/Engine/Run at with identical visual weight, burying the
+  // fields a user actually scans for (name, when, how long it took) under
+  // technical config that matters far less (user report, screenshot).
+  test('Label, Run at, and Duration render in the promoted style; the rest render demoted', () => {
+    const runWithDuration = { ...run, results: { ...run.results, meta: { wallClockMs: 2500 } } };
+    render(<ResultsSummaryPanel model={modelSnapshot} run={runWithDuration} />);
+    expect(screen.getByText('Test run').style.fontSize).toBe(t.fontSize.lg);
+    expect(screen.getByText('2.5s').style.fontSize).toBe(t.fontSize.lg);
+    const runAtValue = screen.getByText(new Date(runWithDuration.run_at).toLocaleString());
+    expect(runAtValue.style.fontSize).toBe(t.fontSize.lg);
+    // Demoted: small, muted value text — Method as a representative field.
+    expect(screen.getByText('RK4').style.fontSize).toBe(t.fontSize.xs);
+  });
+
+  describe('Run details — Duration field', () => {
+    test('shows a formatted duration when result.meta.wallClockMs is present', () => {
+      const runWithDuration = { ...run, results: { ...run.results, meta: { wallClockMs: 1234 } } };
+      render(<ResultsSummaryPanel model={modelSnapshot} run={runWithDuration} />);
+      expect(screen.getByText('1.2s')).toBeTruthy();
+    });
+
+    // Regression: older saved runs predate result.meta.wallClockMs existing
+    // at all (this file's own `run.results.meta = {}` fixture is exactly
+    // that case) — must never render "undefinedms".
+    test('renders "—", not "undefinedms", for an older run missing wallClockMs', () => {
+      render(<ResultsSummaryPanel model={modelSnapshot} run={run} />);
+      expect(screen.getByText('—')).toBeTruthy();
+      expect(screen.queryByText(/undefined/)).toBeNull();
+    });
   });
 
   test('renders metric cards with peak, avg and last values', () => {

@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { computeDefaultHiddenKeys, expandSeries, buildChartData, mergeComparisonData, mergeBaselineData, comparisonLineStyle } from '../../src/ui/execute/resultsSeries.js';
+import { computeDefaultHiddenKeys, expandSeries, buildChartData, mergeComparisonData, mergeBaselineData, comparisonLineStyle, describeOverrides } from '../../src/ui/execute/resultsSeries.js';
 
 const seriesList = [
   { key: 's1', id: 's1' }, { key: 'f1', id: 'f1' }, { key: 'a1', id: 'a1' },
@@ -172,5 +172,38 @@ describe('comparisonLineStyle', () => {
   test('an index beyond the defined slots reuses the last style instead of throwing', () => {
     expect(() => comparisonLineStyle(10)).not.toThrow();
     expect(comparisonLineStyle(10)).toEqual(comparisonLineStyle(2));
+  });
+});
+
+// C: prefills SaveSliderRunDialog's default name.
+describe('describeOverrides', () => {
+  const model = {
+    stocks: [{ id: 's1', name: 'population' }],
+    flows: [], auxiliaries: [],
+    constants: [{ id: 'c1', name: 'growth_rate' }],
+  };
+
+  test('a single override', () => {
+    expect(describeOverrides(model, { c1: 0.15 })).toBe('growth_rate = 0.15');
+  });
+
+  test('multiple overrides, comma-joined, insertion order preserved', () => {
+    expect(describeOverrides(model, { s1: 500, c1: 0.15 })).toBe('population = 500, growth_rate = 0.15');
+  });
+
+  test('an id with no matching variable in the model falls back to the raw id', () => {
+    expect(describeOverrides(model, { unknown_id: 42 })).toBe('unknown_id = 42');
+  });
+
+  test('undefined or empty overrides return an empty string', () => {
+    expect(describeOverrides(model, undefined)).toBe('');
+    expect(describeOverrides(model, {})).toBe('');
+  });
+
+  // A subscripted constant's per-element override key is 'id::element' —
+  // the element still displays even though the name lookup is keyed on
+  // the base id.
+  test('a subscripted per-element override key names the element too', () => {
+    expect(describeOverrides(model, { 'c1::North': 0.2 })).toBe('growth_rate[North] = 0.2');
   });
 });

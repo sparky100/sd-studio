@@ -2,7 +2,7 @@ import { useState } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
-export default function ResultsSection({ id, label, badge, defaultOpen = true, children }) {
+export default function ResultsSection({ id, label, badge, badgeTitle, defaultOpen = true, children }) {
   const { C: d } = useTheme();
   const [isOpen, setIsOpen] = useState(defaultOpen);
 
@@ -36,7 +36,7 @@ export default function ResultsSection({ id, label, badge, defaultOpen = true, c
         }}>▶</span>
         <span style={{ flex: 1, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.08em', color: d.accent, textTransform: 'uppercase' }}>{label}</span>
         {badge != null && badge > 0 && (
-          <span style={{
+          <span title={badgeTitle} style={{
             fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold,
             color: d.textMuted, background: d.bg, border: `1px solid ${d.border}`, borderRadius: t.radius.full,
             padding: '1px 7px',

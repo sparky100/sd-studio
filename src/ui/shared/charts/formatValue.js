@@ -108,3 +108,17 @@ export function formatConstantBadgeValue(value, { maxChars = 9 } = {}) {
   const s = String(value);
   return s.length <= maxChars ? s : value.toExponential(2);
 }
+
+// Simulation compute-time display (Run History's "Run details" primary
+// row). Sub-second values show as whole ms; otherwise seconds to 1 decimal,
+// dropping a trailing ".0" for round figures (2500 -> "2.5s", 900 -> "900ms",
+// 3000 -> "3s"). Returns '—' for anything non-numeric — older saved runs
+// recorded before integrator.js began setting result.meta.wallClockMs have
+// no value here at all, and "undefinedms"/"NaNms" would be worse than an
+// honest placeholder.
+export function formatDuration(ms) {
+  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return '—';
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  const seconds = Math.round(ms / 100) / 10;
+  return `${seconds.toLocaleString(undefined, { maximumFractionDigits: 1 })}s`;
+}

@@ -36,4 +36,20 @@ describe('ResultsSection', () => {
     expect(content.style.display).toBe('');
     expect(content.style.minHeight).toBe('');
   });
+
+  // Regression: the badge (e.g. Metrics' "46") is often a different count
+  // than what's actually rendered below it (ResultsMetricCards filters to
+  // curated Output Variables) — badgeTitle exists to explain that gap via
+  // a tooltip instead of leaving it silently confusing.
+  describe('badge tooltip', () => {
+    test('badgeTitle sets the badge span\'s title attribute', () => {
+      render(<ResultsSection id="s1" label="Section" badge={46} badgeTitle="46 total, showing 8 curated"><div>content</div></ResultsSection>);
+      expect(screen.getByText('46').title).toBe('46 total, showing 8 curated');
+    });
+
+    test('no title attribute when badgeTitle is omitted', () => {
+      render(<ResultsSection id="s1" label="Section" badge={46}><div>content</div></ResultsSection>);
+      expect(screen.getByText('46').title).toBe('');
+    });
+  });
 });
