@@ -57,11 +57,11 @@ describe('Individual causal links list (LoopsPanel) — mobile-friendly alternat
     expect(updated.causalLinks.map(l => l.id)).toEqual(['cl1']); // cl2 (deaths) gone, cl1 (births) untouched
   });
 
-  test('an unbacked link (no evidence/assumption) shows the same tooltip the canvas edge uses', () => {
+  test('an unbacked link (no evidence/assumption) includes the same warning the canvas edge uses, alongside its full name', () => {
     const { container, getByTitle, getByText } = render(<VisualDesigner model={model} />);
     expandAndShowLinks(container, getByTitle);
     const row = getByText('deaths → Population').closest('div');
-    expect(row.title).toBe('No evidence or assumption backs this link yet');
+    expect(row.title).toBe('deaths → Population — no evidence or assumption backs this link yet');
   });
 
   test('the list is visible but delete buttons are absent in readOnly Flow/Replay', () => {

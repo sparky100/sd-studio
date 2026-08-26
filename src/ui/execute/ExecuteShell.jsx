@@ -60,7 +60,7 @@ export default function ExecuteShell({ model, modelId, validationErrors, userId,
           own root can be the scroll owner instead (see its `height:'100%'`
           + conditional `overflowY`) -- Flow view needs a real bounded,
           non-scrolling ancestor for its canvas to fill via flex, matching
-          how the Design tab's canvas fills the viewport. The other 4
+          how the Detail tab's canvas fills the viewport. The other 4
           sub-tabs are untouched -- they still rely on this wrapper for
           their own scrolling, exactly as before. */}
       <div style={{ flex: 1, overflowY: tab === 'run' ? 'hidden' : 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', minHeight: 0, background: d.bg }}>

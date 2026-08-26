@@ -36,15 +36,15 @@ Once a model is open, six top-level tabs run across the top:
 | Tab | What it's for |
 |---|---|
 | **Overview** | The model's name, description, and free-form notes (Markdown preview included) — a good place to document what the model is for |
-| **Design** | Build and edit the model — has its own five sub-tabs, see below |
+| **Detail** | Build and edit the model — has its own five sub-tabs, see below |
 | **Run** | Simulate the model and see results — has its own five sub-tabs, see below |
 | **Run History** | Pick a past run and inspect it — has its own Summary / History sub-tabs, see below |
 | **Access & Sharing** | Who else can view or edit this model, plus export (JSON / XMILE) |
 | **Versions** | A history of saved versions you can roll back to |
 
-**Design** has five sub-tabs, switchable at any time — none is "locked in" by which one you picked when creating the model. **Table** is where you land by default when you open Design:
+**Detail** has five sub-tabs, switchable at any time — none is "locked in" by which one you picked when creating the model. **Table** is where you land by default when you open Detail:
 
-| Design sub-tab | What it's for |
+| Detail sub-tab | What it's for |
 |---|---|
 | **Table** | Every Stock, Flow, Auxiliary, and Constant in one sortable, filterable spreadsheet — click a Formula/Value cell to edit it inline. The toolbar's **Download CSV** / **Copy CSV** / **Import CSV** buttons export the current view or bulk-create/update variables from a spreadsheet |
 | **Draw** | The visual canvas — drag shapes from the palette, connect them, see the diagram |
@@ -148,7 +148,7 @@ If you don't know where to start, these two tabs are built to be more forgiving 
 - **Describe** is a chat: tell it what you're modeling in plain language ("hospital bed occupancy, patients arrive, some are discharged each day, capacity is fixed at 200 beds") and it drafts a candidate model — a set of Stocks, Flows, and Constants — for you to review and accept or reject before it touches your actual model.
 - **Interview** asks one question at a time and builds the model incrementally from your answers, rather than requiring one big up-front description. Use this if you're not sure how to describe the whole thing at once.
 
-Both are reachable any time from the **Design** tab, not just at model creation — you can start on **Draw** and switch to **Describe** later if you get stuck, or vice versa.
+Both are reachable any time from the **Detail** tab, not just at model creation — you can start on **Draw** and switch to **Describe** later if you get stuck, or vice versa.
 
 ## 11. Advanced features you can ignore at first
 
