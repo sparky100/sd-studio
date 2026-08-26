@@ -1847,6 +1847,35 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     return id;
   }
 
+  // Repositions an EXISTING variable at pos, without touching model[listKey]
+  // at all -- the position-writing half of addNode above, minus the
+  // create-a-new-variable half. Used by onDrop when a drag payload names an
+  // id (dragging a row out of VariableExplorer), as opposed to a bare kind
+  // string (dragging out of NodePalette, which still means "create new" --
+  // see onDrop). Bug fix: onDrop used to call addNode for BOTH cases, so
+  // dragging an existing variable out of the Explorer silently created a
+  // second, blank one instead of moving the one you dragged.
+  function placeExistingNode(kind, id, pos) {
+    let updated = { ...model };
+    // Write into whichever position map the CURRENT view actually reads
+    // (buildGraphFromModel's own useStructureNodes condition) so the drop
+    // lands where you dropped it, not in some other view's map. No
+    // seeded-lockstep nuance to replicate here (unlike addNode's own
+    // structureNodes mirroring) -- that logic exists only to protect a
+    // brand-new variable's first Structure-view seeding, which doesn't
+    // apply to repositioning one that already exists.
+    if (structureView && STRUCTURE_VIEW_KINDS.includes(kind)) {
+      updated.graph = { ...(updated.graph || {}), structureNodes: { ...(updated.graph?.structureNodes || {}), [id]: pos } };
+    } else {
+      updated.graph = { ...(updated.graph || {}), nodes: { ...(updated.graph?.nodes || {}), [id]: pos } };
+    }
+    onChange(updated);
+    // Select it, matching addNode -- but no pulse: a deliberate drag-drop
+    // already IS the "reposition me" action addNode's pulse invites for an
+    // auto-positioned new node, so there's nothing left to invite here.
+    setTimeout(() => { select(id, kind); }, 50);
+  }
+
   // Adds a new ghost entry for variableId, offset (+30/+30, same convention
   // as duplicateNode below) from origPos, then selects the underlying
   // variable so the Inspector opens on it (same as duplicateNode/addNode).
@@ -2214,9 +2243,22 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
 
   function onDrop(event) {
     event.preventDefault();
-    const kind = event.dataTransfer.getData('text/plain');
-    if (!kind || !VARIABLE_LIST_KEY[kind]) return;
+    const raw = event.dataTransfer.getData('text/plain');
+    if (!raw) return;
     const flowPos = rfInstance ? rfInstance.screenToFlowPosition({ x: event.clientX, y: event.clientY }) : { x: 100, y: 100 };
+    // VariableExplorer drags a JSON {kind, id} payload (place the exact
+    // variable dragged); NodePalette drags a bare kind string (create a
+    // new one). A bare kind string like "stock" isn't valid JSON, so
+    // JSON.parse failing is itself the unambiguous signal this is
+    // NodePalette's format, not a new payload-version flag to maintain.
+    let payload = null;
+    try { payload = JSON.parse(raw); } catch { /* bare kind string */ }
+    if (payload && payload.kind && payload.id && VARIABLE_LIST_KEY[payload.kind]) {
+      placeExistingNode(payload.kind, payload.id, flowPos);
+      return;
+    }
+    const kind = raw;
+    if (!kind || !VARIABLE_LIST_KEY[kind]) return;
     addNode(kind, flowPos);
   }
 

@@ -92,6 +92,28 @@ describe('VariableExplorer interaction', () => {
     expect(auxRow).toBeTruthy();
   });
 
+  // Bug fix: dragging an existing row used to only carry its kind, giving
+  // the drop handler no way to tell "place this exact variable" apart from
+  // "create a new one" — VisualDesigner.jsx's onDrop always minted a brand-
+  // new blank variable regardless. The payload must carry the row's own id.
+  test('dragging a row puts a JSON {kind, id} payload on the drag event, not a bare kind string', () => {
+    render(<VariableExplorer {...baseProps} onSelect={vi.fn()} />);
+    const row = screen.getByRole('button', { name: /Open reservoir details/ });
+    const setData = vi.fn();
+    fireEvent.dragStart(row, { dataTransfer: { setData, effectAllowed: '' } });
+    expect(setData).toHaveBeenCalledWith('text/plain', JSON.stringify({ kind: 'stock', id: 's1' }));
+  });
+
+  test('readOnly rows are not draggable at all (no onDragStart wired)', () => {
+    // readOnly restricts VariableExplorer to auxiliary/constant sections only
+    // (no stocks/flows) — use birth_rate (an auxiliary) rather than the
+    // stock row the other tests here use.
+    render(<VariableExplorer {...baseProps} readOnly onSelect={vi.fn()} />);
+    fireEvent.click(screen.getByText('Auxiliaries')); // section starts collapsed
+    const row = screen.getByRole('button', { name: /Open birth_rate details/ });
+    expect(row.getAttribute('draggable')).toBe('false');
+  });
+
   test('hovering a row shows a tooltip with the full formula/value', () => {
     render(<VariableExplorer {...baseProps} onSelect={vi.fn()} />);
     // Expand the Calculations section so birth_rate is rendered.

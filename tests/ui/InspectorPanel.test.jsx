@@ -176,3 +176,57 @@ describe('InspectorPanel — Link Inspector inferred-polarity affordance (4B)', 
     expect(screen.queryByText(/Equation suggests/)).toBeNull();
   });
 });
+
+// Bug fix: the constant "Value" field used to be a single unconditional
+// number input bound straight to item.value. For a subscripted constant,
+// item.value is a per-element object -- touching that field replaced the
+// whole object with Number(e.target.value) (NaN if ever left empty),
+// silently destroying every element's value. It also ignored isBoolean.
+describe('InspectorPanel — constant Value field respects subscripted/boolean shape', () => {
+  afterEach(() => onChange.mockClear());
+
+  function subscriptedModel() {
+    return {
+      ...baseModel,
+      constants: [{ id: 'c1', name: 'demand', subscripts: ['region'], value: { Boston: 10, NYC: 20 } }],
+      subscriptRanges: [{ id: 'region', name: 'Region', elements: ['Boston', 'NYC'] }],
+    };
+  }
+
+  test('a subscripted constant renders its per-element values read-only, with no corrupting number input', () => {
+    render(<InspectorPanel selectedId="c1" selectedType="constant" model={subscriptedModel()} onChange={onChange} />);
+    expect(screen.getByText('Boston')).toBeTruthy();
+    expect(screen.getByText('10')).toBeTruthy();
+    expect(screen.getByText('NYC')).toBeTruthy();
+    expect(screen.getByText('20')).toBeTruthy();
+    // The regression itself: no numeric input anywhere that could clobber
+    // item.value wholesale. Units stays a text input, so scope the query to
+    // number inputs specifically.
+    expect(document.querySelectorAll('input[type="number"]').length).toBe(0);
+    expect(screen.getByText(/Per-element values are edited on the Detail tab/)).toBeTruthy();
+  });
+
+  test('a boolean constant renders a checkbox, not a number input, and toggling never calls Number() on the value', () => {
+    const model = { ...baseModel, constants: [{ id: 'c1', name: 'active', isBoolean: true, value: 0 }] };
+    render(<InspectorPanel selectedId="c1" selectedType="constant" model={model} onChange={onChange} />);
+    expect(document.querySelectorAll('input[type="number"]').length).toBe(0);
+    const checkbox = document.querySelector('input[type="checkbox"]');
+    expect(checkbox).toBeTruthy();
+    expect(screen.getByText('OFF')).toBeTruthy();
+    fireEvent.click(checkbox);
+    expect(onChange).toHaveBeenCalled();
+    const patched = onChange.mock.calls.at(-1)[0];
+    expect(patched.constants.find(c => c.id === 'c1').value).toBe(1); // exact 1, never NaN
+  });
+
+  test('a plain scalar constant keeps its ordinary editable number input (no regression on the common case)', () => {
+    const model = { ...baseModel, constants: [{ id: 'c1', name: 'total_population', value: 100 }] };
+    render(<InspectorPanel selectedId="c1" selectedType="constant" model={model} onChange={onChange} />);
+    const input = document.querySelector('input[type="number"]');
+    expect(input).toBeTruthy();
+    expect(input.value).toBe('100');
+    fireEvent.change(input, { target: { value: '150' } });
+    expect(onChange).toHaveBeenCalled();
+    expect(onChange.mock.calls.at(-1)[0].constants.find(c => c.id === 'c1').value).toBe(150);
+  });
+});
