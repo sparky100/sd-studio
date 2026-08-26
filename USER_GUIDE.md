@@ -37,7 +37,7 @@ Once a model is open, six top-level tabs run across the top:
 |---|---|
 | **Overview** | The model's name, description, and free-form notes (Markdown preview included) — a good place to document what the model is for |
 | **Detail** | Build and edit the model — has its own five sub-tabs, see below |
-| **Run** | Simulate the model and see results — has its own five sub-tabs, see below |
+| **Run** | Simulate the model and see results — has its own seven sub-tabs, see below |
 | **Run History** | Pick a past run and inspect it — has its own Summary / History sub-tabs, see below |
 | **Access & Sharing** | Who else can view or edit this model, plus export (JSON / XMILE) |
 | **Versions** | A history of saved versions you can roll back to |
@@ -52,7 +52,7 @@ Once a model is open, six top-level tabs run across the top:
 | **Describe** | Chat with AI to draft or edit the model in plain language |
 | **Interview** | A guided, one-question-at-a-time conversation that builds the model as you answer |
 
-**Run** has five sub-tabs:
+**Run** has seven sub-tabs:
 
 | Run sub-tab | What it's for |
 |---|---|
@@ -60,6 +60,8 @@ Once a model is open, six top-level tabs run across the top:
 | **Sensitivity** | Sweep one input (or two, as a grid) across a range and see how the output responds |
 | **Scenarios** | Save and compare named sets of input overrides side by side |
 | **Model Fit** | Compare your simulation output against empirical data or a sketched reference-mode curve and see fit metrics (RMSE, MAE, MAPE, R²) |
+| **Calibrate** | Pick parameters and bounds, then let Loop search for the values that best fit your model's own empirical/reference-mode data (Nelder-Mead) — never applied automatically, review and apply the result yourself |
+| **Loops** | After a run, see which feedback loop actually drove the behavior, and when it took over from another — distinct from the Draw canvas's own Loops panel, which only shows loop *structure*, not which one dominates over time |
 | **AI Insights** | AI-generated commentary on your simulation results |
 
 **Run History** has two sub-tabs:
@@ -68,6 +70,8 @@ Once a model is open, six top-level tabs run across the top:
 |---|---|
 | **Summary** | Choose a saved run and see its metadata, key metrics, chart/table/diagram views, and any goals you've defined |
 | **History** | The full list of saved runs — open one to see its summary |
+
+The **History** list supports inline rename (click a run's name to edit it in place), groups entries under a date header once there's more than a handful from the same day, and tags each one with where it came from — a direct run vs. a saved slider preview. The **Summary** view's own "Run details" puts the name, timestamp, and duration front and center; the technical run configuration (method, DT, seed, and the rest) sits below it, demoted, since it matters far less once you're just picking a run out of history.
 
 ## 4. Stocks, Flows, Auxiliaries, Constants
 
@@ -118,6 +122,8 @@ If you don't touch **⚙ Settings** at all, Loop still runs using sensible defau
 
 Next to **⚙ Settings** is **🎯 Goals**. Goals are pass/fail checks you define against a run — e.g. "stock final value > 1000" or "flow mean < 5" — and the results show a ✓ or ✗ for each against your latest run.
 
+A third toggle, **Reality Checks**, runs Sterman's standard extreme-conditions battery in one click: every selected Constant is forced to 0 and to an extreme, twice the runs each, and Loop reports a pass/fail matrix — a fast sanity check that the model still behaves sensibly at its boundaries, without you having to hand-craft those runs yourself.
+
 After your first run, the **Run** sub-tab also shows **Live Parameter Sliders** for every Constant — drag a slider to re-run the model instantly with that value, which is the fastest way to explore "what if". Slider previews are *not* saved to run history automatically; click **💾 Save this preview**, give it a name, and it's kept as both a Run History entry and a Scenario.
 
 ## 8. Understanding results
@@ -140,6 +146,10 @@ Once a run completes, a **Metrics** section shows a quick-read card per output v
 ⚠️ **A subscripted output needs an Element picked too.** If the variable you choose to chart varies by something (e.g. `Population` by Region), an **Element** dropdown appears next to the output selector — pick the one specific combination (e.g. `East`, or `East, Widget` for a variable that varies by two things at once) you want to sweep or run Monte Carlo against. There's no single number to plot for the variable as a whole, so a choice is required before you can run.
 
 **Scenarios** let you save a named set of overrides (e.g. "Aggressive growth": `growth_rate = 0.15`) and compare several side by side against your baseline run, without editing the model itself each time. Like Sensitivity, only Constants and Stocks' initial values can be overridden — never Flows or Auxiliaries. A Scenario is saved permanently and its comparison run charts *every* output variable at once, the same **Per variable** view Results uses. This differs from the **Live Parameter Sliders** on the Run tab (a fast, temporary, one-variant-at-a-time preview that's gone once you navigate away unless explicitly saved — and saving one *creates* a Scenario, so the two aren't really separate mechanisms) and from editing a variable's equation directly on **Define**/**Table** (a permanent model change, and the only path that can touch Flows/Auxiliaries).
+
+**Calibrate** goes a step further than Model Fit: instead of just scoring how well your current parameters match the empirical data or reference-mode curves you've attached, pick the parameters and a min/max bound for each, and Loop searches (Nelder-Mead) for the values that fit that data best. It never changes your model on its own — review the fit it found and click **Apply** yourself if you want to keep it.
+
+**Loops** is a post-run view of which feedback loop actually drove the model's behavior, and when — a growth phase might be dominated by one reinforcing loop before a balancing loop takes over as it levels off, for instance. This is a different thing from the **Loops** panel on the Draw canvas: that one shows loop *structure* (which loops exist, R or B) any time, with no run required; this one shows which of those loops actually *dominated*, and needs a completed simulation to compute.
 
 ## 10. Describe (AI) and Interview — the easier on-ramps
 
