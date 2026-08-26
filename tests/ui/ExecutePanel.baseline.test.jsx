@@ -59,7 +59,9 @@ vi.mock('../../src/ui/execute/ResultsPerVariableGrid.jsx', () => ({ default: () 
 vi.mock('../../src/ui/execute/ResultsFlowReplay.jsx', () => ({ default: () => <div>FLOW_REPLAY</div> }));
 vi.mock('../../src/ui/execute/ResultsMetricCards.jsx', () => ({ default: () => <div>METRIC_CARDS</div> }));
 vi.mock('../../src/ui/execute/ResultsTable.jsx', () => ({ default: () => null }));
-vi.mock('../../src/ui/execute/ResultsSection.jsx', () => ({ default: ({ label, children }) => <div>{label}{children}</div> }));
+vi.mock('../../src/ui/execute/ResultsSection.jsx', () => ({
+  default: ({ label, badge, badgeTitle, children }) => <div>{label}{badge != null && <span title={badgeTitle}>{badge}</span>}{children}</div>,
+}));
 
 const { default: ExecutePanel } = await import('../../src/ui/execute/ExecutePanel.jsx');
 
@@ -124,6 +126,30 @@ describe('ExecutePanel — zen mode hides RunControls, LiveParameterSliders, and
     // Flow, so that's ResultsFlowReplay (mocked), not a "Results" section
     // label (Flow renders as a direct child, no ResultsSection wrapper).
     expect(screen.getByText('FLOW_REPLAY')).toBeTruthy();
+  });
+});
+
+// Regression: the Metrics badge is the TOTAL recorded series count, which
+// rarely matches how many cards ResultsMetricCards actually shows (it
+// filters to the curated Output Variables) — badgeTitle exists so that gap
+// is explained via tooltip instead of silently confusing.
+describe('ExecutePanel — Metrics badge tooltip explains total vs. curated count', () => {
+  test('badge shows the total series count; its title explains how many are actually shown', async () => {
+    // The mocked useSimulation (top of file) always returns a fixed
+    // single-series result ({timeSeries: {s1: [...]}}) regardless of the
+    // model, so seriesList is always length 1 here — the mismatch this test
+    // exercises is total(1) vs. curated(0), by curating a DIFFERENT
+    // variable ('s2', never actually recorded) so s1 ends up hidden.
+    const m = {
+      id: 'm1', name: 'Test',
+      stocks: [{ id: 's1', name: 'S1' }], flows: [], auxiliaries: [], constants: [],
+      experimentDefaults: { stopTime: 1, dt: 1, integrationMethod: 'euler', outputVariables: ['s2'] },
+    };
+    render(<ExecutePanel model={m} userId="u1" onResult={() => {}} onChange={() => {}} />);
+    act(() => { screen.getByText('Run').click(); });
+    await waitFor(() => expect(screen.getByText('METRIC_CARDS')).toBeTruthy());
+    const badge = screen.getByText('1'); // total recorded: s1
+    expect(badge.title).toMatch(/1 variables recorded.*showing 0 curated output variables/);
   });
 });
 

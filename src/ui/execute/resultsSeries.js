@@ -11,6 +11,28 @@ export function findVar(id, model) {
   return all.find(v => v.id === id);
 }
 
+// C: human-readable override summary, e.g. "growth_rate = 0.15" — prefills
+// SaveSliderRunDialog's default name so it isn't pure friction to use.
+// Overrides only ever target Constants and Stocks' initial values
+// (listOverridableVariables/applyOverrides.js) — findVar deliberately
+// doesn't search model.constants (it's meant for the recorded time-series
+// variables charted elsewhere), so this looks constants up separately
+// rather than silently falling back to a bare id for the single most
+// common case (every Live Parameter Slider override is a constant).
+// A subscripted per-element override key is 'id::element'
+// (OVERRIDE_ELEMENT_SEP, applyOverrides.js) — split it so the element
+// portion still displays (e.g. "growth_rate[North] = 0.15") even though
+// the name lookup itself is keyed on the base id.
+export function describeOverrides(model, overrides) {
+  if (!overrides || Object.keys(overrides).length === 0) return '';
+  const constants = model.constants || [];
+  return Object.entries(overrides).map(([key, v]) => {
+    const [id, element] = key.split('::');
+    const name = constants.find(c => c.id === id)?.name || findVar(id, model)?.name || id;
+    return `${name}${element ? `[${element}]` : ''} = ${v}`;
+  }).join(', ');
+}
+
 export function lineStyle(id, model) {
   if ((model.stocks || []).find(s => s.id === id)) return { strokeWidth: 2, strokeDasharray: undefined };
   if ((model.flows || []).find(f => f.id === id)) return { strokeWidth: 1.5, strokeDasharray: '5 3' };

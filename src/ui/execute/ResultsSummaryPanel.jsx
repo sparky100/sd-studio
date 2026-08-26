@@ -14,7 +14,7 @@ import RunComparisonPicker from './RunComparisonPicker.jsx';
 import CausesStripPanel from './CausesStripPanel.jsx';
 import { expandSeries, buildChartData, computeDefaultHiddenKeys, mergeComparisonData } from './resultsSeries.js';
 import { evaluateGoals } from './GoalsPanel.jsx';
-import { formatMetricNumber } from '../shared/charts/formatValue.js';
+import { formatMetricNumber, formatDuration } from '../shared/charts/formatValue.js';
 import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
 import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
 
@@ -163,16 +163,28 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
       {/* Run metadata */}
       {!zenMode && (
         <ResultsSection id="metadata" label="Run details" defaultOpen={true}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: t.space.md }}>
-            <MetadataItem label="Label" value={run.run_label || 'Untitled run'} />
-            <MetadataItem label="Method" value={(cfg.integrationMethod || 'rk4').toUpperCase()} />
-            <MetadataItem label="DT" value={String(cfg.dt ?? '—')} />
-            <MetadataItem label="Stop time" value={String(cfg.stopTime ?? '—')} />
-            <MetadataItem label="Seed" value={String(run.base_seed ?? '—')} />
-            <MetadataItem label="Warmup" value={String(cfg.warmupPeriod ?? '0')} />
-            <MetadataItem label="Stochastic" value={cfg.stochasticTerms ? 'Yes' : 'No'} />
-            <MetadataItem label="Engine" value={`v${run.engine_version}`} />
-            <MetadataItem label="Run at" value={new Date(run.run_at).toLocaleString()} spanAll />
+          {/* Primary: the three things a user actually scans for when
+              picking a run out of history. Everything below used to render
+              at identical visual weight (same bordered box, same 9px/12px
+              type) as these three, which is what made the section read as
+              "primary data" and eat a full grid's worth of screen
+              regardless of how little of it mattered (user report). */}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.xl, marginBottom: t.space.md }}>
+            <PromotedMetadataItem label="Label" value={run.run_label || 'Untitled run'} />
+            <PromotedMetadataItem label="Run at" value={new Date(run.run_at).toLocaleString()} />
+            <PromotedMetadataItem label="Duration" value={formatDuration(result?.meta?.wallClockMs)} />
+          </div>
+          {/* Secondary: run-configuration detail that matters far less
+              often once a run is being browsed in history — compact,
+              unboxed, muted, wrapped inline rather than one-per-grid-cell. */}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: `${t.space.xs} ${t.space.lg}`, paddingTop: t.space.sm, borderTop: `1px solid ${d.border}` }}>
+            <SecondaryMetadataItem label="Method" value={(cfg.integrationMethod || 'rk4').toUpperCase()} />
+            <SecondaryMetadataItem label="DT" value={String(cfg.dt ?? '—')} />
+            <SecondaryMetadataItem label="Stop time" value={String(cfg.stopTime ?? '—')} />
+            <SecondaryMetadataItem label="Seed" value={String(run.base_seed ?? '—')} />
+            <SecondaryMetadataItem label="Warmup" value={String(cfg.warmupPeriod ?? '0')} />
+            <SecondaryMetadataItem label="Stochastic" value={cfg.stochasticTerms ? 'Yes' : 'No'} />
+            <SecondaryMetadataItem label="Engine" value={`v${run.engine_version}`} />
           </div>
         </ResultsSection>
       )}
@@ -354,12 +366,28 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
   );
 }
 
-function MetadataItem({ label, value, spanAll }) {
+// D: Label/Run at/Duration — the three things actually scanned for when
+// picking a run out of history.
+function PromotedMetadataItem({ label, value }) {
   const { C: d } = useTheme();
   return (
-    <div style={{ gridColumn: spanAll ? '1 / -1' : undefined, background: d.bg, border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: t.space.sm }}>
-      <div style={{ fontSize: '9px', fontWeight: t.fontWeight.bold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '2px' }}>{label}</div>
-      <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{value}</div>
+    <div>
+      <div style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '2px' }}>{label}</div>
+      <div style={{ fontSize: t.fontSize.lg, fontWeight: t.fontWeight.bold, color: d.text }}>{value}</div>
+    </div>
+  );
+}
+
+// D: run-configuration detail (Method/DT/Stop time/Seed/Warmup/Stochastic/
+// Engine) — matters far less often once a run is being browsed in history,
+// so it's compact/muted/unboxed rather than sharing the promoted fields'
+// visual weight.
+function SecondaryMetadataItem({ label, value }) {
+  const { C: d } = useTheme();
+  return (
+    <div style={{ display: 'flex', alignItems: 'baseline', gap: '4px' }}>
+      <span style={{ fontSize: '10px', color: d.textMuted }}>{`${label}:`}</span>
+      <span style={{ fontSize: t.fontSize.xs, color: d.textMuted, fontWeight: t.fontWeight.medium }}>{value}</span>
     </div>
   );
 }

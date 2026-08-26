@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { getRuns, deleteRun } from '../../db/models.js';
+import { getRuns, deleteRun, updateRun } from '../../db/models.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import ConfirmDialog from '../shared/ConfirmDialog.jsx';
@@ -9,6 +9,37 @@ function relativeTime(dateStr) {
   const h = Math.floor(diff / 3600000);
   if (h < 24) return `${h}h ago`;
   return new Date(dateStr).toLocaleDateString();
+}
+
+function isSameCalendarDay(a, b) {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+function dayLabelFor(dateStr) {
+  const d = new Date(dateStr);
+  const today = new Date();
+  if (isSameCalendarDay(d, today)) return 'Today';
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (isSameCalendarDay(d, yesterday)) return 'Yesterday';
+  return d.toLocaleDateString();
+}
+
+// E: buckets an already date-sorted run list (getRuns orders by run_at
+// desc; this does not itself sort) into one group per calendar day, in
+// arrival order — lets the list render a single date header per day
+// instead of repeating the date in every row's own subtitle, which is what
+// made a run history full of same-day runs (e.g. an unrenamed model run
+// repeatedly) read as a wall of near-identical rows.
+export function groupRunsByDay(runs) {
+  const groups = [];
+  for (const run of runs) {
+    const dayLabel = dayLabelFor(run.run_at);
+    const last = groups[groups.length - 1];
+    if (last && last.dayLabel === dayLabel) last.runs.push(run);
+    else groups.push({ dayLabel, runs: [run] });
+  }
+  return groups;
 }
 
 // 4A (FN-25, widened): `comparisonIds`/`onToggleCompare` — optional, from
@@ -37,6 +68,7 @@ export default function HistoryPanel({ modelId, model, onSelectRun, comparisonId
           || (r.experiment_config?.integrationMethod || '').toLowerCase().includes(q);
       })
     : runs;
+  const groups = groupRunsByDay(filtered);
 
   function toggleSelect(id) {
     setSelectedIds(prev => {
@@ -58,6 +90,18 @@ export default function HistoryPanel({ modelId, model, onSelectRun, comparisonId
     for (const id of selectedIds) await deleteRun(id);
     setRuns(prev => prev.filter(r => !selectedIds.has(r.id)));
     setSelectedIds(new Set());
+  }
+
+  // E: inline rename — mirrors VersionHistoryPanel.jsx's own
+  // onBlur-commit input + optimistic local-state patch exactly, rather than
+  // a separate edit-mode toggle or modal. Root cause this addresses: every
+  // run defaults to an auto-generated "<model name> — <date> — <seed>"
+  // label, so an unrenamed model's history reads as a wall of near-
+  // identical rows differing only by a meaningless seed number, with no way
+  // to fix a name after the fact.
+  async function handleRename(id, label) {
+    await updateRun(id, { run_label: label });
+    setRuns(rs => rs.map(r => r.id === id ? { ...r, run_label: label } : r));
   }
 
   if (loading) return <div style={{ padding: t.space.lg, color: d.textMuted }}>Loading run history…</div>;
@@ -93,36 +137,83 @@ export default function HistoryPanel({ modelId, model, onSelectRun, comparisonId
               Select all
             </label>
           </div>
-          {filtered.map(run => {
-            const cfg = run.experiment_config || {};
-            return (
-              <div key={run.id} style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm, alignItems: 'center', padding: '10px 0', borderBottom: `1px solid ${d.border}22` }}>
-                <input type="checkbox" checked={selectedIds.has(run.id)} onChange={() => toggleSelect(run.id)} />
-                <div style={{ flex: '1 1 180px', minWidth: 0 }}>
-                  <div style={{ fontWeight: t.fontWeight.medium, fontSize: t.fontSize.sm, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{run.run_label || 'Untitled run'}</div>
-                  <div style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
-                    {`${(cfg.integrationMethod || 'rk4').toUpperCase()} · DT=${cfg.dt} · Seed: ${run.base_seed} · ${relativeTime(run.run_at)}`}
-                  </div>
-                </div>
-                {onToggleCompare && (
-                  <button
-                    onClick={() => onToggleCompare(run.id)}
-                    aria-pressed={comparisonIds?.has(run.id) || false}
-                    title="Compare this run against the currently viewed one"
-                    style={{
-                      padding: '6px 12px', border: `1px solid ${comparisonIds?.has(run.id) ? d.accent : d.border}`, borderRadius: t.radius.md,
-                      background: comparisonIds?.has(run.id) ? d.accent + '18' : 'none', cursor: 'pointer', fontSize: t.fontSize.xs,
-                      color: comparisonIds?.has(run.id) ? d.accent : d.textMuted, fontWeight: comparisonIds?.has(run.id) ? t.fontWeight.semibold : t.fontWeight.normal,
-                    }}
-                  >{comparisonIds?.has(run.id) ? 'Comparing ✓' : 'Compare'}</button>
-                )}
-                <button
-                  onClick={() => onSelectRun?.(run.id)}
-                  style={{ padding: '6px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.accent }}
-                >View</button>
+          {groups.map(group => (
+            <div key={group.dayLabel + group.runs[0].id}>
+              <div style={{ padding: '10px 0 4px', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                {group.dayLabel}
               </div>
-            );
-          })}
+              {group.runs.map(run => {
+                const cfg = run.experiment_config || {};
+                const displayLabel = run.run_label || 'Untitled run';
+                return (
+                  <div key={run.id} style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm, alignItems: 'center', padding: '10px 0', borderBottom: `1px solid ${d.border}22` }}>
+                    <input type="checkbox" checked={selectedIds.has(run.id)} onChange={() => toggleSelect(run.id)} />
+                    <div style={{ flex: '1 1 180px', minWidth: 0 }}>
+                      <input
+                        type="text" defaultValue={displayLabel} aria-label={`Rename ${displayLabel}`}
+                        onBlur={e => e.target.value !== displayLabel && e.target.value.trim() && handleRename(run.id, e.target.value)}
+                        onFocus={e => { e.target.style.border = `1px solid ${d.border}`; }}
+                        style={{
+                          width: '100%', boxSizing: 'border-box', padding: '2px 4px', margin: '-2px -4px 0',
+                          fontWeight: t.fontWeight.medium, fontSize: t.fontSize.sm, color: d.text,
+                          border: '1px solid transparent', borderRadius: t.radius.sm, background: 'none',
+                          overflow: 'hidden', textOverflow: 'ellipsis',
+                        }}
+                      />
+                      {/* Duration (result.meta.wallClockMs, formatDuration
+                          from D) is deliberately NOT shown here — getRuns()
+                          intentionally omits the `results` column from its
+                          select (it's the full simulation time-series blob)
+                          to keep this list query light for up to 50 rows;
+                          adding duration would mean either fetching that
+                          blob per row just to read one nested field, or a
+                          nested jsonb-path select (`results->meta->>...`)
+                          with no precedent anywhere in db/models.js to
+                          verify against. Left as a follow-up needing either
+                          a dedicated lightweight column or a verified query
+                          shape, not folded into this pass. */}
+                      <div style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
+                        {`${(cfg.integrationMethod || 'rk4').toUpperCase()} · DT=${cfg.dt} · Seed: ${run.base_seed} · ${relativeTime(run.run_at)}`}
+                      </div>
+                    </div>
+                    {/* E follow-up: only rendered for the minority
+                        slider-originated case, not a "Run"/"Slider" badge
+                        on every row — a badge on every single row would
+                        reintroduce exactly the visual noise this whole
+                        pass was meant to cut down. Reads
+                        experiment_config.sourceType (set by section C's
+                        saveSliderRun) rather than sniffing run_label for a
+                        literal "Slider" prefix, so it survives an inline
+                        rename intact and isn't fooled by a user naming
+                        their own run "Slider test". Falls back to 'run'
+                        for older rows saved before this marker existed. */}
+                    {(run.experiment_config?.sourceType || 'run') === 'slider' && (
+                      <span
+                        title="Saved from a Live Parameter Slider preview"
+                        style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, color: d.textMuted, background: d.bg, border: `1px solid ${d.border}`, borderRadius: t.radius.full, padding: '1px 7px', flexShrink: 0 }}
+                      >Slider</span>
+                    )}
+                    {onToggleCompare && (
+                      <button
+                        onClick={() => onToggleCompare(run.id)}
+                        aria-pressed={comparisonIds?.has(run.id) || false}
+                        title="Compare this run against the currently viewed one"
+                        style={{
+                          padding: '6px 12px', border: `1px solid ${comparisonIds?.has(run.id) ? d.accent : d.border}`, borderRadius: t.radius.md,
+                          background: comparisonIds?.has(run.id) ? d.accent + '18' : 'none', cursor: 'pointer', fontSize: t.fontSize.xs,
+                          color: comparisonIds?.has(run.id) ? d.accent : d.textMuted, fontWeight: comparisonIds?.has(run.id) ? t.fontWeight.semibold : t.fontWeight.normal,
+                        }}
+                      >{comparisonIds?.has(run.id) ? 'Comparing ✓' : 'Compare'}</button>
+                    )}
+                    <button
+                      onClick={() => onSelectRun?.(run.id)}
+                      style={{ padding: '6px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.accent }}
+                    >View</button>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
         </div>
       )}
       {confirmingDelete && (

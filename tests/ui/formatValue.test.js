@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { formatConstantBadgeValue, formatDateTick } from '../../src/ui/shared/charts/formatValue.js';
+import { formatConstantBadgeValue, formatDateTick, formatDuration } from '../../src/ui/shared/charts/formatValue.js';
 
 describe('formatDateTick', () => {
   const JAN_2026 = Date.parse('2026-01-15');
@@ -79,5 +79,25 @@ describe('formatConstantBadgeValue', () => {
     expect(formatConstantBadgeValue(-Infinity)).toBeNull();
     expect(formatConstantBadgeValue(null)).toBeNull();
     expect(formatConstantBadgeValue(undefined)).toBeNull();
+  });
+});
+
+// D: simulation compute-time display in Run History's "Run details" panel.
+describe('formatDuration', () => {
+  test('sub-second values show whole milliseconds', () => {
+    expect(formatDuration(900)).toBe('900ms');
+    expect(formatDuration(0)).toBe('0ms');
+  });
+
+  test('one second and above shows seconds to 1 decimal, dropping a trailing .0', () => {
+    expect(formatDuration(2500)).toBe('2.5s');
+    expect(formatDuration(3000)).toBe('3s');
+  });
+
+  test('missing/invalid values (older saved runs, or a run with no meta) render "—", never "undefinedms"', () => {
+    expect(formatDuration(undefined)).toBe('—');
+    expect(formatDuration(null)).toBe('—');
+    expect(formatDuration(NaN)).toBe('—');
+    expect(formatDuration(-5)).toBe('—');
   });
 });

@@ -99,7 +99,15 @@ export default function AIInsightsPanel({ model, result, sensitivityResults = nu
         <Tab label="Narrative" active={activeTab === 'Narrative'} onClick={() => setActiveTab('Narrative')} disabled={!result} d={d} />
         <Tab label="Loops" active={activeTab === 'Loops'} onClick={() => setActiveTab('Loops')} disabled={!result || !hasLoops} d={d} />
         <Tab label="Sensitivity" active={activeTab === 'Sensitivity'} onClick={() => setActiveTab('Sensitivity')} disabled={!sensitivityResults} d={d} />
-        <Tab label="Compare" active={activeTab === 'Compare'} onClick={() => setActiveTab('Compare')} disabled={allRunResults.length < 2} d={d} />
+        {/* Display label only ("Compare Scenarios", not "Compare") — the
+            internal activeTab value stays 'Compare' unchanged. This tab is
+            narrower than it sounds: an LLM narrative over Scenario batch
+            results specifically (allRunResults, populated only from
+            ScenarioPanel's onResults), not Run History — its old bare
+            "Compare" label collided in name with RunControls' "Compare vs.
+            previous run" and RunComparisonPicker's "Compare saved runs ▾",
+            which are both broader, different mechanisms. */}
+        <Tab label="Compare Scenarios" active={activeTab === 'Compare'} onClick={() => setActiveTab('Compare')} disabled={allRunResults.length < 2} d={d} />
         <Tab label="Ask" active={activeTab === 'Ask'} onClick={() => setActiveTab('Ask')} disabled={!result} d={d} />
       </div>
       <div style={{ flex: 1, overflowY: 'auto', padding: t.space.lg }}>

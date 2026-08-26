@@ -118,7 +118,7 @@ If you don't touch **⚙ Settings** at all, Loop still runs using sensible defau
 
 Next to **⚙ Settings** is **🎯 Goals**. Goals are pass/fail checks you define against a run — e.g. "stock final value > 1000" or "flow mean < 5" — and the results show a ✓ or ✗ for each against your latest run.
 
-After your first run, the **Run** sub-tab also shows **Live Parameter Sliders** for every Constant — drag a slider to re-run the model instantly with that value, which is the fastest way to explore "what if". Slider previews are *not* saved to run history automatically; click **💾 Save this preview** to keep one.
+After your first run, the **Run** sub-tab also shows **Live Parameter Sliders** for every Constant — drag a slider to re-run the model instantly with that value, which is the fastest way to explore "what if". Slider previews are *not* saved to run history automatically; click **💾 Save this preview**, give it a name, and it's kept as both a Run History entry and a Scenario.
 
 ## 8. Understanding results
 
@@ -139,7 +139,7 @@ Once a run completes, a **Metrics** section shows a quick-read card per output v
 
 ⚠️ **A subscripted output needs an Element picked too.** If the variable you choose to chart varies by something (e.g. `Population` by Region), an **Element** dropdown appears next to the output selector — pick the one specific combination (e.g. `East`, or `East, Widget` for a variable that varies by two things at once) you want to sweep or run Monte Carlo against. There's no single number to plot for the variable as a whole, so a choice is required before you can run.
 
-**Scenarios** let you save a named set of overrides (e.g. "Aggressive growth": `growth_rate = 0.15`) and compare several side by side against your baseline run, without editing the model itself each time.
+**Scenarios** let you save a named set of overrides (e.g. "Aggressive growth": `growth_rate = 0.15`) and compare several side by side against your baseline run, without editing the model itself each time. Like Sensitivity, only Constants and Stocks' initial values can be overridden — never Flows or Auxiliaries. A Scenario is saved permanently and its comparison run charts *every* output variable at once, the same **Per variable** view Results uses. This differs from the **Live Parameter Sliders** on the Run tab (a fast, temporary, one-variant-at-a-time preview that's gone once you navigate away unless explicitly saved — and saving one *creates* a Scenario, so the two aren't really separate mechanisms) and from editing a variable's equation directly on **Define**/**Table** (a permanent model change, and the only path that can touch Flows/Auxiliaries).
 
 ## 10. Describe (AI) and Interview — the easier on-ramps
 

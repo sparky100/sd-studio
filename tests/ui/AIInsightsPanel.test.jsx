@@ -26,6 +26,19 @@ function makeResult(overrides = {}) {
   };
 }
 
+// Regression: the tab's old bare "Compare" label collided in name with two
+// other, broader Run-tab mechanisms also called "Compare..." (RunControls'
+// "Compare vs. previous run", RunComparisonPicker's "Compare saved runs ▾"),
+// despite this tab being a narrower LLM narrative over Scenario batch
+// results specifically.
+describe('AIInsightsPanel — Compare tab label disambiguates from Run tab\'s other "Compare" mechanisms', () => {
+  test('renders "Compare Scenarios", not the bare "Compare"', () => {
+    render(<AIInsightsPanel model={model} result={makeResult()} allRunResults={[{ label: 'A' }, { label: 'B' }]} />);
+    expect(screen.getByText('Compare Scenarios')).toBeTruthy();
+    expect(screen.queryByText('Compare')).toBeNull();
+  });
+});
+
 describe('AIInsightsPanel — Narrative generation', () => {
   test('clicking Generate Narrative shows the LLM text', async () => {
     callLLM.mockResolvedValue('The stock S grows steadily from 1 to 3 over the run.');

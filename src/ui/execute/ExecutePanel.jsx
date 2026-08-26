@@ -12,7 +12,8 @@ import ResultsFlowReplay from './ResultsFlowReplay.jsx';
 import CausesStripPanel from './CausesStripPanel.jsx';
 import ResultsMetricCards from './ResultsMetricCards.jsx';
 import ResultsSection from './ResultsSection.jsx';
-import { expandSeries, buildChartData, computeDefaultHiddenKeys, mergeComparisonData, mergeBaselineData } from './resultsSeries.js';
+import SaveSliderRunDialog from './SaveSliderRunDialog.jsx';
+import { expandSeries, buildChartData, computeDefaultHiddenKeys, mergeComparisonData, mergeBaselineData, describeOverrides } from './resultsSeries.js';
 import { createRun, createScenario, getRun } from '../../db/models.js';
 import { applyOverrides } from '../../engine/applyOverrides.js';
 import { findErrorVariable } from './errorVariableLink.js';
@@ -54,6 +55,10 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const isTablet = useMediaQuery(`(max-width: ${t.breakpoints.tablet}px)`);
   const isSliderRun = useRef(false);
   const sliderOverridesRef = useRef(null); // stores current slider overrides for scenario save
+  // C: "Save this preview" now opens SaveSliderRunDialog to ask for a name
+  // instead of calling saveSliderRun directly — see the dialog's own render
+  // below and its onConfirm/onClose wiring.
+  const [savingSliderRun, setSavingSliderRun] = useState(false);
   // Stores the last non-slider run for comparison — real state, not a plain
   // ref: baselineSeries/baselineChartData below (useMemo) depend on this
   // value, and a useMemo's dependency check only runs at render time.
@@ -165,14 +170,21 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     if (status === 'complete' && result) onResult?.(result);
   }, [status]);
 
-  // Save a slider-run result as a permanent run record and scenario (user-initiated)
-  function saveSliderRun() {
+  // Save a slider-run result as a permanent run record and scenario
+  // (user-initiated). `name` (C): user-supplied via SaveSliderRunDialog —
+  // applied to BOTH writes below, replacing the old unconditional literal
+  // "Slider <time>"/"Slider <date>" auto-names, which told a user nothing
+  // about what a saved preview actually contained ("saving as Slide[r]
+  // isn't helpful" — user report). The date/seed provenance suffix on the
+  // run label is kept, matching the non-slider auto-save's own
+  // "<name> — date — seed" convention below.
+  function saveSliderRun(name) {
     if (!displayResult || !snapshotRef || !userId) return;
     const ed = snapshotRef.experimentDefaults || {};
-    const runLabel = `Slider — ${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} — ${resolvedSeed}`;
+    const runLabel = `${name} — ${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} — ${resolvedSeed}`;
     // Save as scenario for comparison
     if (snapshotRef.id && sliderOverridesRef.current) {
-      createScenario(snapshotRef.id, userId, `Slider ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`, sliderOverridesRef.current);
+      createScenario(snapshotRef.id, userId, name, sliderOverridesRef.current);
     }
     createRun({
       model_id: snapshotRef.id, user_id: userId,
@@ -186,6 +198,10 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
         outputVariables: ed.outputVariables || [],
         timeUnit: ed.timeUnit,
         startDate: ed.startDate,
+        // E follow-up: lets HistoryPanel show a "Slider" source badge
+        // without sniffing the run_label string for a literal "Slider"
+        // prefix — a real marker survives an inline rename intact.
+        sourceType: 'slider',
       },
       results: displayResult, run_label: runLabel, notes: '',
     }).then(({ error: err }) => {
@@ -246,6 +262,11 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   }, [status]);
 
   const seriesList = useMemo(() => expandSeries(displayResult, model), [displayResult, model]);
+  // Metrics section badge is the TOTAL recorded series count (below), which
+  // rarely matches how many cards ResultsMetricCards actually renders (it
+  // filters to the curated Output Variables via hiddenKeys) — this drives
+  // the badge's tooltip so that gap is explained rather than silent.
+  const visibleMetricCount = seriesList.filter(s => !hiddenKeys.has(s.key)).length;
 
   // Reset scrub position and series-visibility when a new result arrives —
   // see computeDefaultHiddenKeys for why a fresh run doesn't start with
@@ -359,7 +380,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           showSettings={showSettings} onToggleSettings={() => setShowSettings(s => !s)}
           showGoals={showGoals} onToggleGoals={() => setShowGoals(s => !s)}
           showRealityChecks={showRealityChecks} onToggleRealityChecks={() => setShowRealityChecks(s => !s)}
-          canSaveRun={isSliderRun.current && status === 'complete' && !!displayResult} onSaveRun={saveSliderRun}
+          canSaveRun={isSliderRun.current && status === 'complete' && !!displayResult} onSaveRun={() => setSavingSliderRun(true)}
           runSaved={runSaved}
           resolvedSeed={resolvedSeed}
           hasBaseline={!!baselineRef} showBaseline={showBaseline} onShowBaselineChange={setShowBaseline}
@@ -431,7 +452,11 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           )}
 
           {!zenMode && (
-            <ResultsSection id="live-metrics" label="Metrics" badge={seriesList.length} defaultOpen={true}>
+            <ResultsSection
+              id="live-metrics" label="Metrics" badge={seriesList.length}
+              badgeTitle={`${seriesList.length} variables recorded in this model — showing ${visibleMetricCount} curated output variable${visibleMetricCount === 1 ? '' : 's'} below (change these in ⚙ Settings → Output Variables)`}
+              defaultOpen={true}
+            >
               <ResultsMetricCards result={displayResult} model={model} hiddenKeys={hiddenKeys} />
             </ResultsSection>
           )}
@@ -496,6 +521,20 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
             />
           </div>
         </div>
+      )}
+
+      {/* C: prompts for a name before actually saving — the
+          describeOverrides(...) fallback keeps a sensible non-blank
+          default even if sliderOverridesRef.current is somehow empty. */}
+      {savingSliderRun && (
+        <SaveSliderRunDialog
+          defaultName={
+            describeOverrides(snapshotRef, sliderOverridesRef.current)
+            || `Slider — ${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}`
+          }
+          onConfirm={name => { saveSliderRun(name); setSavingSliderRun(false); }}
+          onClose={() => setSavingSliderRun(false)}
+        />
       )}
     </div>
   );
