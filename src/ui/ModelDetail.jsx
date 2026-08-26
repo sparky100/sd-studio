@@ -642,9 +642,9 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
 
   const TABS = [
     { key: 'overview', label: 'Overview' },
-    { key: 'model',    label: 'Design',   badge: validationErrors.length },
+    { key: 'model',    label: 'Detail',   badge: validationErrors.length },
     // UX-16: goals live inside the Run tab behind a toggle (see GoalsPanel/
-    // RunControls) with nothing in Design mentioning them — surfacing the
+    // RunControls) with nothing in Detail mentioning them — surfacing the
     // count here at least makes their existence discoverable without
     // opening the toggle first.
     { key: 'execute',  label: 'Run', badge: (model.goals || []).length, badgeTone: 'neutral' },
@@ -816,7 +816,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
       })),
     ),
 
-    // ── Authoring-mode sub-tabs (only in Design view) ──────────────────────
+    // ── Authoring-mode sub-tabs (only in Detail view) ──────────────────────
     activeView === 'model' && React.createElement('div', {
       style: { display: 'flex', background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, paddingLeft: t.space.lg, flexShrink: 0, overflowX: 'auto', WebkitOverflowScrolling: 'touch' },
     },

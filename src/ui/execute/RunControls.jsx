@@ -15,7 +15,7 @@ const IconRealityChecks = IconAlertTriangle;
 // prompt, seed display, baseline overlay toggle, and — once a result exists —
 // the results-view switcher (Overlay / Per variable / Data / Diagram).
 
-// UX-11: "Table" and "Flow" collided with the Design tab's Table sub-tab
+// UX-11: "Table" and "Flow" collided with the Detail tab's Table sub-tab
 // and the Flow variable kind respectively. Display labels only — `view`
 // state, onViewChange, and every `view === 'Table'|'Flow'` comparison
 // elsewhere (ExecutePanel.jsx, ResultsSummaryPanel.jsx) keep the original

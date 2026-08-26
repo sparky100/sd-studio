@@ -1112,7 +1112,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
 
   // Belt-and-suspenders re-sync if this same component instance ever ends
   // up rendering a DIFFERENT model.id without unmounting first (today's
-  // two call sites -- ModelDetail.jsx's Design tab and
+  // two call sites -- ModelDetail.jsx's Detail tab and
   // ResultsFlowReplay.jsx's Run/Results tabs -- each mount their own
   // VisualDesigner fresh per model, so the lazy useState initializers
   // above already cover the normal case; this only matters if that ever
