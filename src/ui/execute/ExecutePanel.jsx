@@ -356,7 +356,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   return (
     // height:'100%' + this component being the scroll owner (overflowY
     // below) is what lets Flow view's canvas fill the viewport like the
-    // Detail tab's does -- ExecuteShell.jsx's wrapper is now bounded and
+    // Design tab's does -- ExecuteShell.jsx's wrapper is now bounded and
     // non-scrolling for the 'run' tab specifically, so this root needs to
     // both resolve a real height against it AND decide whether to scroll
     // itself. Non-Flow views (Overlay/Per variable/Table) keep scrolling
