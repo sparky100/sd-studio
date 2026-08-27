@@ -831,7 +831,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
             borderBottom: authoringMode === mode ? `2px solid ${d.accent}` : '2px solid transparent',
             marginBottom: '-1px',
           },
-        }, mode === 'table' ? 'Table' : mode === 'forms' ? 'Define' : mode === 'visual' ? 'Draw' : mode === 'ai' ? 'Describe' : 'Interview'),
+        }, mode === 'table' ? 'Edit' : mode === 'forms' ? 'Define' : mode === 'visual' ? 'Draw' : mode === 'ai' ? 'Describe' : 'Interview'),
       ),
     ),
 
@@ -845,8 +845,13 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
     // both AI tabs "from scratch": Describe greets with a summary of the
     // current model and is explicitly built for editing it (AIDesigner.jsx),
     // only Interview is a from-scratch guided elicitation.
+    // Tab label is "Edit", not "Table" -- the internal authoringMode key
+    // (also 'table', still used for routing/tests) stayed put, only the
+    // printed label changed: "Table" named the UI widget instead of the
+    // activity like every sibling tab does, and collided with "Table
+    // Functions" one level deeper in Define.
     activeView === 'model' && React.createElement(DismissibleHint, { storageKey: 'tabsExplainedV2' },
-      'Table, Draw, and Define all edit the same model — pick whichever fits the task. Describe drafts or edits the model from a plain-language description; Interview is a guided Q&A for building structure from scratch when you don\'t know it yet.',
+      'Edit, Draw, and Define all change the same model — pick whichever fits the task. Describe drafts or edits the model from a plain-language description; Interview is a guided Q&A for building structure from scratch when you don\'t know it yet.',
     ),
 
     // R6: Draw's node sizes are fixed regardless of viewport, so a

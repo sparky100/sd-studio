@@ -97,7 +97,16 @@ export default function AIInsightsPanel({ model, result, sensitivityResults = nu
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', fontFamily: t.fontFamily }}>
       <div style={{ display: 'flex', borderBottom: `1px solid ${d.border}`, flexShrink: 0, overflowX: 'auto' }}>
         <Tab label="Narrative" active={activeTab === 'Narrative'} onClick={() => setActiveTab('Narrative')} disabled={!result} d={d} />
-        <Tab label="Loops" active={activeTab === 'Loops'} onClick={() => setActiveTab('Loops')} disabled={!result || !hasLoops} d={d} />
+        {/* Display label only ("Dominance", not "Loops") -- the internal
+            activeTab/texts/loading/errors key stays 'Loops' unchanged.
+            Mirrors "Compare Scenarios" below: the old bare "Loops" label
+            collided with both the Draw canvas's own Loops panel (structure
+            detection, no run needed) and the Run tab's own "Loops" sub-tab,
+            itself renamed to "Dominance" for the same reason -- this tab is
+            an LLM narrative over that same dominance data, so matching its
+            name keeps the two obviously connected instead of coincidentally
+            homonymous. */}
+        <Tab label="Dominance" active={activeTab === 'Loops'} onClick={() => setActiveTab('Loops')} disabled={!result || !hasLoops} d={d} />
         <Tab label="Sensitivity" active={activeTab === 'Sensitivity'} onClick={() => setActiveTab('Sensitivity')} disabled={!sensitivityResults} d={d} />
         {/* Display label only ("Compare Scenarios", not "Compare") — the
             internal activeTab value stays 'Compare' unchanged. This tab is
@@ -135,7 +144,7 @@ export default function AIInsightsPanel({ model, result, sensitivityResults = nu
                   onClick={() => generate('Loops', buildLoopAnalysisPrompt(model, result, { loopDominance: computeLoopDominance(model, result) }), 500)}
                   disabled={loading.Loops}
                   style={btnStyle}
-                >{loading.Loops ? 'Analysing…' : 'Analyse Loops'}</button>
+                >{loading.Loops ? 'Analysing…' : 'Analyse Dominance'}</button>
                 <TextArea text={texts.Loops} loading={loading.Loops} error={errors.Loops} d={d} />
               </div>
             )}

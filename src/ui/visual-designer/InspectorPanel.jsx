@@ -13,6 +13,7 @@ import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import { IconTrash, IconSearch, IconPencil, IconMoreHorizontal, IconDuplicate, IconAlertTriangle } from '../shared/Icon.jsx';
 import { useState, useRef, useEffect } from 'react';
 import { PatternChips, PatternSlotForm } from '../shared/EquationPatternPicker.jsx';
+import { getSubscripts, hasSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
 
 // 2G2 (ADR-031/UX-02): focusField names which of the flow-only fields
 // below (see FIELD_REFS) a cloud click wants focused, on the NEXT render
@@ -507,12 +508,59 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
         </div>
       )}
 
-      {selectedType === 'constant' && (
-        <div>
-          {Field({ label: 'Units' }, <input type="text" value={item.units || ''} onChange={e => updateItem({ units: e.target.value })} style={inStyle} />)}
-          {Field({ label: 'Value' }, <input type="number" step="any" value={item.value ?? ''} onChange={e => updateItem({ value: Number(e.target.value) })} style={inStyle} />)}
-        </div>
-      )}
+      {selectedType === 'constant' && (() => {
+        // Bug fix: this used to be a single unconditional number input
+        // bound straight to item.value, regardless of shape. For a
+        // subscripted constant, item.value is a per-element object (e.g.
+        // {Boston: 10, NYC: 20}, see FormsEditor.jsx's own constant editor)
+        // -- touching that input replaced the whole object with a single
+        // Number() (NaN if the field was ever empty), silently destroying
+        // every element's value. It also ignored isBoolean entirely. Now
+        // mirrors FormsEditor.jsx's exact three-way branch (subscripted /
+        // boolean / plain scalar), using the same getSubscripts/
+        // hasSubscripts helpers it does.
+        const itemHasSubs = hasSubscripts(item);
+        const rangeById = Object.fromEntries((model.subscriptRanges || []).map(r => [r.id, r]));
+        const compositeElements = itemHasSubs ? elementsOfSubscripts(getSubscripts(item), rangeById) : [];
+        return (
+          <div>
+            {Field({ label: 'Units' }, <input type="text" value={item.units || ''} onChange={e => updateItem({ units: e.target.value })} style={inStyle} />)}
+            {itemHasSubs ? (
+              <>
+                {/* Read-only, same "preview here, edit for real elsewhere"
+                    treatment as the Table Function block below -- there is
+                    no per-element editing UI in the Inspector at all, so
+                    there's nothing here that could clobber an element's
+                    value. */}
+                {Field({ label: 'Value per element' },
+                  <div style={{ maxHeight: '140px', overflowY: 'auto', border: `1px solid ${d.border}`, borderRadius: t.radius.sm }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: t.fontSize.xs }}>
+                      <tbody>
+                        {compositeElements.map(key =>
+                          <tr key={key}>
+                            <td style={{ padding: '2px 6px', color: d.textMuted }}>{key.split('|').join(', ')}</td>
+                            <td style={{ padding: '2px 6px', textAlign: 'right' }}>{item.value?.[key] ?? ''}</td>
+                          </tr>,
+                        )}
+                      </tbody>
+                    </table>
+                  </div>,
+                )}
+                <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: `-${t.space.sm}` }}>Per-element values are edited on the Detail tab's Define → Constants form.</p>
+              </>
+            ) : item.isBoolean ? (
+              Field({ label: 'Value' },
+                <label style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, cursor: 'pointer', fontSize: t.fontSize.base, color: d.text }}>
+                  <input type="checkbox" checked={!!item.value} onChange={e => updateItem({ value: e.target.checked ? 1 : 0 })} />
+                  {item.value ? 'ON' : 'OFF'}
+                </label>,
+              )
+            ) : (
+              Field({ label: 'Value' }, <input type="number" step="any" value={item.value ?? ''} onChange={e => updateItem({ value: Number(e.target.value) })} style={inStyle} />)
+            )}
+          </div>
+        );
+      })()}
 
       {/* Every stock/flow/auxiliary/constant/table-function row carries
           description/subModelId fields, editable here as well as from Define →

@@ -20,7 +20,7 @@ import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
 
 const VIEW_OPTIONS = ['Overlay', 'Per variable', 'Table', 'Flow'];
 // UX-11: "Table" and "Flow" collided with the Detail tab's Table sub-tab
-// and the Flow variable kind respectively. Display labels only — `view`
+// (since renamed "Edit") and the Flow variable kind respectively. Display labels only — `view`
 // state and every `view === 'Table'|'Flow'` comparison below keep the
 // original values as their stable id.
 const VIEW_LABELS = { Table: 'Data', Flow: 'Diagram' };

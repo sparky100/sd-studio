@@ -72,7 +72,12 @@ function getSuggestedQuestions(currentTab, currentView) {
 function getWorkflowMode(currentTab, currentView) {
   if (currentView === 'library') return 'Library';
   const modes = {
-    table: 'Table', draw: 'Draw', define: 'Define', describe: 'Describe', interview: 'Interview',
+    // 'table' key (internal, still matches ModelDetail's authoringMode)
+    // maps to the 'Edit' label -- the Detail tab's Table sub-tab was
+    // renamed to "Edit" on-screen; this is what actually reaches the LLM
+    // as "Current workflow mode: ..." and must match helpAssistant.js's
+    // WORKFLOW MODES prose exactly.
+    table: 'Edit', draw: 'Draw', define: 'Define', describe: 'Describe', interview: 'Interview',
     run: 'Run', sensitivity: 'Sensitivity', scenarios: 'Scenarios', aiInsights: 'AIInsights',
   };
   return modes[currentTab] || 'Draw';

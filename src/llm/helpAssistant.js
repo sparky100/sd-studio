@@ -32,7 +32,7 @@ export function buildHelpAssistantSystemPrompt() {
     '',
     '=== WORKFLOW MODES ===',
     '- Library: user is on the Model Library screen, no model open',
-    '- Table: user is on the Detail tab\'s Table sub-tab (the default landing view), viewing/editing every variable as a spreadsheet',
+    '- Edit: user is on the Detail tab\'s Edit sub-tab (the default landing view), viewing/editing every variable as a spreadsheet',
     '- Draw: user is on the Detail tab\'s Draw sub-tab, building/editing the visual canvas',
     '- Define: user is on the Detail tab\'s Define sub-tab, editing forms directly',
     '- Describe: user is on the Detail tab\'s Describe sub-tab, chatting with AI to draft the model',

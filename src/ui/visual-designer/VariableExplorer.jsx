@@ -273,7 +273,18 @@ export default function VariableExplorer({
                     onClick={() => onSelect && onSelect(item.id, sec.kind)}
                     onMouseEnter={() => setHoveredId(`${sec.kind}:${item.id}`)}
                     onMouseLeave={() => setHoveredId(h => h === `${sec.kind}:${item.id}` ? null : h)}
-                    onDragStart={readOnly ? undefined : e => { e.dataTransfer.setData('text/plain', sec.kind); e.dataTransfer.effectAllowed = 'copy'; }}
+                    // Carries the dragged item's own id, not just its kind
+                    // (bug fix: a bare-kind payload gave the drop handler no
+                    // way to tell "place this exact variable" apart from
+                    // "create a new one of this kind", so dropping an
+                    // existing row here used to silently mint a brand-new
+                    // blank variable instead of moving the one you dragged —
+                    // see VisualDesigner.jsx's onDrop). JSON-encoded so the
+                    // drop handler can tell this apart from NodePalette's
+                    // own bare-kind-string drag payload (a bare kind like
+                    // "stock" isn't valid JSON, so a parse failure there
+                    // means "NodePalette, create new" unambiguously).
+                    onDragStart={readOnly ? undefined : e => { e.dataTransfer.setData('text/plain', JSON.stringify({ kind: sec.kind, id: item.id })); e.dataTransfer.effectAllowed = 'copy'; }}
                     role={onSelect ? 'button' : undefined}
                     aria-label={onSelect ? `Open ${item.name} details` : undefined}
                     title={onSelect ? val || item.name : undefined}
