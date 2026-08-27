@@ -203,7 +203,7 @@ describe('InspectorPanel — constant Value field respects subscripted/boolean s
     // item.value wholesale. Units stays a text input, so scope the query to
     // number inputs specifically.
     expect(document.querySelectorAll('input[type="number"]').length).toBe(0);
-    expect(screen.getByText(/Per-element values are edited on the Detail tab/)).toBeTruthy();
+    expect(screen.getByText(/Per-element values are edited on the Design tab/)).toBeTruthy();
   });
 
   test('a boolean constant renders a checkbox, not a number input, and toggling never calls Number() on the value', () => {

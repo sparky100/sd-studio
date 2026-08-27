@@ -98,7 +98,7 @@ function firePointer(el, type, init) {
 }
 
 describe('TableTab', () => {
-  // Regression: the Detail tab's "Table" sub-tab was renamed "Edit" this
+  // Regression: the Design tab's "Table" sub-tab was renamed "Edit" this
   // session (it named the UI widget instead of the activity, unlike its
   // siblings Draw/Define/Describe/Interview, and collided with "Table
   // Functions" one level deeper in Define) -- this heading is the one place

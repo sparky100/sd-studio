@@ -546,7 +546,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
                     </table>
                   </div>,
                 )}
-                <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: `-${t.space.sm}` }}>Per-element values are edited on the Detail tab's Define → Constants form.</p>
+                <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: `-${t.space.sm}` }}>Per-element values are edited on the Design tab's Define → Constants form.</p>
               </>
             ) : item.isBoolean ? (
               Field({ label: 'Value' },

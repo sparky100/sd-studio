@@ -73,7 +73,7 @@ function getWorkflowMode(currentTab, currentView) {
   if (currentView === 'library') return 'Library';
   const modes = {
     // 'table' key (internal, still matches ModelDetail's authoringMode)
-    // maps to the 'Edit' label -- the Detail tab's Table sub-tab was
+    // maps to the 'Edit' label -- the Design tab's Table sub-tab was
     // renamed to "Edit" on-screen; this is what actually reaches the LLM
     // as "Current workflow mode: ..." and must match helpAssistant.js's
     // WORKFLOW MODES prose exactly.
