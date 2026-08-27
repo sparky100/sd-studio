@@ -16,7 +16,7 @@ const IconRealityChecks = IconAlertTriangle;
 // the results-view switcher (Overlay / Per variable / Data / Diagram).
 
 // UX-11: "Table" and "Flow" collided with the Detail tab's Table sub-tab
-// and the Flow variable kind respectively. Display labels only — `view`
+// (since renamed "Edit") and the Flow variable kind respectively. Display labels only — `view`
 // state, onViewChange, and every `view === 'Table'|'Flow'` comparison
 // elsewhere (ExecutePanel.jsx, ResultsSummaryPanel.jsx) keep the original
 // values as their stable id, unaffected by this rename.

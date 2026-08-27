@@ -39,6 +39,21 @@ describe('AIInsightsPanel — Compare tab label disambiguates from Run tab\'s ot
   });
 });
 
+// Regression: the tab's old bare "Loops" label collided in name with the
+// Draw canvas's own Loops panel (structure detection, no run needed) and
+// the Run tab's own "Loops" sub-tab, itself renamed "Dominance" for the
+// same reason -- this tab is an LLM narrative over that same dominance
+// data, so matching the name keeps the two connected instead of
+// coincidentally homonymous. Internal activeTab/texts/loading/errors key
+// stays 'Loops' unchanged (display label only).
+describe('AIInsightsPanel — Loops tab label disambiguates from the Draw canvas\'s Loops panel and the Run tab\'s Dominance sub-tab', () => {
+  test('renders "Dominance", not the bare "Loops"', () => {
+    render(<AIInsightsPanel model={model} result={makeResult()} />);
+    expect(screen.getByText('Dominance')).toBeTruthy();
+    expect(screen.queryByText('Loops')).toBeNull();
+  });
+});
+
 describe('AIInsightsPanel — Narrative generation', () => {
   test('clicking Generate Narrative shows the LLM text', async () => {
     callLLM.mockResolvedValue('The stock S grows steadily from 1 to 3 over the run.');

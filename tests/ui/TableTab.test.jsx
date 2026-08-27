@@ -98,6 +98,18 @@ function firePointer(el, type, init) {
 }
 
 describe('TableTab', () => {
+  // Regression: the Detail tab's "Table" sub-tab was renamed "Edit" this
+  // session (it named the UI widget instead of the activity, unlike its
+  // siblings Draw/Define/Describe/Interview, and collided with "Table
+  // Functions" one level deeper in Define) -- this heading is the one place
+  // TableTab.jsx prints its own tab name, independent of ModelDetail.jsx's
+  // own tab-bar label.
+  test('heading reads "Edit", not "Table"', () => {
+    render(<TableTab model={baseModel()} onChange={() => {}} />);
+    expect(screen.getByText('Edit')).toBeTruthy();
+    expect(screen.queryByText('Table')).toBeNull();
+  });
+
   test('groups rows into collapsible sections by type, Stocks first', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     const groupHeaders = within(tbody()).getAllByText(/item/);

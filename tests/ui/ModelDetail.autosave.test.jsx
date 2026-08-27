@@ -4,14 +4,16 @@ import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 
 // ModelDetail pulls in every authoring/execute surface — mock the heavy
 // ones out, same set ModelDetail.export.test.jsx uses, plus TableTab
-// (Design's default landing sub-tab) is replaced with a minimal stand-in
-// that exposes a single "Edit" button wired straight to onChange, so tests
-// can dirty the model deterministically without depending on any of
-// TableTab's own UI.
+// (Detail's default landing sub-tab, itself labelled "Edit" on-screen) is
+// replaced with a minimal stand-in that exposes a single "Dirty model"
+// button wired straight to onChange, so tests can dirty the model
+// deterministically without depending on any of TableTab's own UI. Named
+// "Dirty model" rather than "Edit" specifically so it can't collide with
+// the real Edit tab in ModelDetail's own tab bar, rendered alongside it.
 vi.mock('../../src/ui/editors/FormsEditor.jsx', () => ({ default: () => null }));
 vi.mock('../../src/ui/editors/TableTab.jsx', () => ({
   default: ({ model, onChange }) => (
-    <button onClick={() => onChange({ ...model, description: `${model.description || ''}x` })}>Edit</button>
+    <button onClick={() => onChange({ ...model, description: `${model.description || ''}x` })}>Dirty model</button>
   ),
 }));
 vi.mock('../../src/ui/visual-designer/VisualDesigner.jsx', () => ({ default: () => null }));
@@ -70,7 +72,7 @@ function baseModelJson() {
 
 async function renderAndLoad() {
   render(<ModelDetail modelId="m1" userId="u1" userEmail="a@b.c" isAdmin={false} onSignOut={() => {}} onBackToLibrary={() => {}} />);
-  return screen.findByText('Edit');
+  return screen.findByText('Dirty model');
 }
 
 // Lets pending promises (updateModel's mocked resolution and handleSave's
@@ -90,9 +92,9 @@ describe('ModelDetail — autosave (PR 2E2 / D4)', () => {
 
     vi.useFakeTimers();
     try {
-      fireEvent.click(screen.getByText('Edit'));
-      fireEvent.click(screen.getByText('Edit'));
-      fireEvent.click(screen.getByText('Edit'));
+      fireEvent.click(screen.getByText('Dirty model'));
+      fireEvent.click(screen.getByText('Dirty model'));
+      fireEvent.click(screen.getByText('Dirty model'));
 
       // Still short of the 2.5s debounce window since the LAST edit.
       await act(async () => { vi.advanceTimersByTime(2499); });
@@ -114,7 +116,7 @@ describe('ModelDetail — autosave (PR 2E2 / D4)', () => {
 
     vi.useFakeTimers();
     try {
-      fireEvent.click(screen.getByText('Edit'));
+      fireEvent.click(screen.getByText('Dirty model'));
       await act(async () => { vi.advanceTimersByTime(2500); });
       await flushMicrotasks();
       expect(updateModel).toHaveBeenCalledTimes(1);
@@ -141,7 +143,7 @@ describe('ModelDetail — autosave (PR 2E2 / D4)', () => {
 
     vi.useFakeTimers();
     try {
-      fireEvent.click(screen.getByText('Edit'));
+      fireEvent.click(screen.getByText('Dirty model'));
       await act(async () => { vi.advanceTimersByTime(2500); });
       await flushMicrotasks();
       expect(updateModel).toHaveBeenCalledTimes(1);
@@ -165,8 +167,8 @@ describe('ModelDetail — autosave (PR 2E2 / D4)', () => {
 
     vi.useFakeTimers();
     try {
-      fireEvent.click(screen.getByText('Edit'));
-      fireEvent.click(screen.getByText('Edit'));
+      fireEvent.click(screen.getByText('Dirty model'));
+      fireEvent.click(screen.getByText('Dirty model'));
       await act(async () => { vi.advanceTimersByTime(70000); });
       await flushMicrotasks();
       expect(updateModel).not.toHaveBeenCalled();
@@ -180,7 +182,7 @@ describe('ModelDetail — autosave (PR 2E2 / D4)', () => {
     updateModel.mockResolvedValue({ data: { row_version: 2 }, error: null });
     await renderAndLoad();
 
-    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('Dirty model'));
     // Well short of the 2.5s debounce — only the tab switch should trigger
     // this save.
     fireEvent.click(screen.getByRole('tab', { name: 'Overview' }));
@@ -193,7 +195,7 @@ describe('ModelDetail — autosave (PR 2E2 / D4)', () => {
     updateModel.mockResolvedValue({ data: { row_version: 2 }, error: null });
     await renderAndLoad();
 
-    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('Dirty model'));
     fireEvent.click(screen.getByText('Save now'));
     expect(screen.getByText('Saving…')).toBeTruthy();
     await flushMicrotasks();

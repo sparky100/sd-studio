@@ -53,10 +53,15 @@ describe('ExecuteShell — Calibrate tab (4D)', () => {
   });
 });
 
-describe('ExecuteShell — Loops tab (4G)', () => {
-  test('switching to Loops renders LoopDominancePanel', () => {
+// Display label renamed 'Loops' -> 'Dominance' this session (disambiguates
+// from the Draw canvas's own Loops panel and AI Insights' inner tab, both
+// also called "Loops" before this rename) -- the tab's own `key` ('loops')
+// and this file's mocked component ('LOOPS_PANEL') are internal ids,
+// unaffected.
+describe('ExecuteShell — Dominance tab (4G)', () => {
+  test('switching to Dominance renders LoopDominancePanel', () => {
     render(<ExecuteShell model={model()} />);
-    fireEvent.click(screen.getByText('Loops'));
+    fireEvent.click(screen.getByText('Dominance'));
     expect(screen.getByText('LOOPS_PANEL')).toBeTruthy();
   });
 });

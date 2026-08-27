@@ -15,7 +15,15 @@ const TABS = [
   { key: 'scenarios', label: 'Scenarios' },
   { key: 'fit', label: 'Model Fit' },
   { key: 'calibrate', label: 'Calibrate' },
-  { key: 'loops', label: 'Loops' },
+  // Display label only -- 'Loops' collided with the Draw canvas's own
+  // Loops panel (structure detection, always available, no run needed)
+  // and, one level deeper, AI Insights' own inner "Loops" tab (LLM
+  // narrative over this same dominance data). "Dominance" says what this
+  // sub-tab actually computes (which loop drove the behavior, and when)
+  // and leaves the Draw canvas's Loops panel as the sole thing still
+  // called "Loops" in the app. Internal `key` stays 'loops' -- nothing
+  // downstream (tab routing, LoopDominancePanel) needs to change.
+  { key: 'loops', label: 'Dominance' },
   { key: 'ai', label: 'AI Insights' },
 ];
 
