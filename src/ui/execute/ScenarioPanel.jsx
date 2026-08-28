@@ -105,7 +105,7 @@ function NewScenarioForm({ model, onCreate, onCancel }) {
   );
 }
 
-export default function ScenarioPanel({ model, modelId, userId, onResults }) {
+export default function ScenarioPanel({ model, modelId, userId, onResults, onOpenRunHistory }) {
   const { C: d } = useTheme();
   const rowStyle = { display: 'flex', alignItems: 'center', gap: t.space.sm, padding: '8px 0', borderBottom: `1px solid ${d.border}` };
   const btnStyle = { padding: '4px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text };
@@ -278,6 +278,20 @@ export default function ScenarioPanel({ model, modelId, userId, onResults }) {
             {failedResults.length > 0 && (
               <p style={{ color: d.danger, fontSize: t.fontSize.xs, marginTop: t.space.sm }}>
                 {`${failedResults.length} run(s) failed validation: ${failedResults.map(r => r.label).join(', ')}`}
+              </p>
+            )}
+            {/* Cross-link to the app's other comparison surface — scenario
+                results here are ephemeral (never written to sd_runs), so
+                this can't deep-link them; it just points at where SAVED
+                runs are compared, for anyone who arrived here wanting
+                that instead. */}
+            {onOpenRunHistory && (
+              <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm }}>
+                Comparing saved runs instead?{' '}
+                <button
+                  onClick={onOpenRunHistory}
+                  style={{ background: 'none', border: 'none', padding: 0, color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs, textDecoration: 'underline' }}
+                >Open Run History →</button>
               </p>
             )}
           </div>
