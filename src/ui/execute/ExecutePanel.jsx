@@ -14,7 +14,8 @@ import ResultsMetricCards from './ResultsMetricCards.jsx';
 import ResultsSection from './ResultsSection.jsx';
 import SaveSliderRunDialog from './SaveSliderRunDialog.jsx';
 import { expandSeries, buildChartData, computeDefaultHiddenKeys, mergeComparisonData, mergeBaselineData, describeOverrides } from './resultsSeries.js';
-import { createRun, createScenario, getRun } from '../../db/models.js';
+import { createRun, createScenario } from '../../db/models.js';
+import { useRunComparison } from './useRunComparison.js';
 import { applyOverrides } from '../../engine/applyOverrides.js';
 import { findErrorVariable } from './errorVariableLink.js';
 import t from '../shared/tokens.js';
@@ -38,7 +39,7 @@ const VIEW_OPTIONS = ['Overlay', 'Per variable', 'Table', 'Flow'];
 // data (displayResult, seriesList, chartData, goalsEval, …) that these pieces
 // need, since most of it depends on `result` from useSimulation() plus
 // `simulationResult` from the parent.
-export default function ExecutePanel({ model, validationErrors = [], userId, onResult, simulationResult, onChange, onFocusVariable, zenMode, onZenModeChange, onBeforeRun }) {
+export default function ExecutePanel({ model, validationErrors = [], userId, onResult, simulationResult, onChange, onFocusVariable, zenMode, onZenModeChange, onBeforeRun, runComparison }) {
   const { C: d } = useTheme();
   const { run, cancel, status, result, error } = useSimulation();
   const [resolvedSeed, setResolvedSeed] = useState(null);
@@ -76,12 +77,14 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const lastRealResultRef = useRef(null);
   // 4A (FN-25, widened): additional saved-run comparisons beyond the single
   // in-memory baseline above — picked via RunComparisonPicker (RunControls).
-  // comparisonRunIds is the selection; comparisonRunCache holds each picked
-  // run's fetched row (id -> full sd_runs row incl. results/model_snapshot/
-  // experiment_config), populated lazily on selection so unselecting and
-  // reselecting the same run doesn't refetch.
-  const [comparisonRunIds, setComparisonRunIds] = useState(new Set());
-  const [comparisonRunCache, setComparisonRunCache] = useState(new Map());
+  // The selection + cache now live in the shared useRunComparison hook,
+  // normally instantiated by ModelDetail and threaded in as `runComparison`
+  // so the Run tab and Run History share ONE selection (and it survives
+  // top-level tab switches, which unmount this whole subtree). The local
+  // instance is only a standalone fallback for direct mounts (tests) — the
+  // hook must be called unconditionally either way, so this costs nothing.
+  const localRunComparison = useRunComparison();
+  const { ids: comparisonRunIds, cache: comparisonRunCache, toggle: toggleComparisonRun } = runComparison ?? localRunComparison;
   const [runSaved, setRunSaved] = useState(null); // null | 'saved' | 'error'
   // 4C (FN-14): causes-strip trace root — null when closed. Keyed on this
   // value in the render below so opening a NEW trace (a different root id)
@@ -105,24 +108,6 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     setHiddenKeys(prev => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key); else next.add(key);
-      return next;
-    });
-  }
-
-  // 4A: add/remove a saved run from the comparison set. Fetching happens
-  // here (on select), not in a useEffect keyed on the whole Set, so
-  // deselecting one run never triggers a refetch of the others.
-  function toggleComparisonRun(runId) {
-    setComparisonRunIds(prev => {
-      const next = new Set(prev);
-      if (next.has(runId)) { next.delete(runId); return next; }
-      next.add(runId);
-      if (!comparisonRunCache.has(runId)) {
-        getRun(runId).then(({ data }) => {
-          if (!data) return;
-          setComparisonRunCache(cache => new Map(cache).set(runId, data));
-        });
-      }
       return next;
     });
   }

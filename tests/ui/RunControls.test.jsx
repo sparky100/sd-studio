@@ -83,15 +83,22 @@ describe('RunControls — run-save status', () => {
   });
 });
 
-// Regression: "Compare vs. previous run" used to be omitted entirely
-// (hasBaseline && ...) until a second run existed, so it appeared out of
-// nowhere with nothing to hint at it beforehand — a user reported not
-// seeing any such toggle at all. It's now always rendered, disabled with
-// an explanatory tooltip until there's something to compare against.
-describe('RunControls — "Compare vs. previous run" is always visible', () => {
-  test('present but disabled and unchecked-looking when there is no baseline yet', () => {
+// The old standalone "Compare vs. previous run" toolbar checkbox is now
+// the picker's pinned "Previous run" preset row — one widget for every way
+// of comparing, instead of two adjacent controls doing overlapping jobs.
+// Its predecessor's rules carry over: always discoverable (disabled with an
+// explanatory tooltip until a second run exists, never hidden), and the
+// PR #115 previous-non-slider-run semantics live untouched in ExecutePanel
+// (this component only forwards hasBaseline/showBaseline/onShowBaselineChange).
+describe('RunControls — "Previous run" preset inside the comparison picker', () => {
+  function openPicker() {
+    fireEvent.click(screen.getByText(/Compare saved runs|Comparing \d/));
+  }
+
+  test('present but disabled when there is no baseline yet', () => {
     renderControls(false, { hasBaseline: false, showBaseline: false });
-    const checkbox = screen.getByRole('checkbox', { name: /Compare vs\. previous run/ });
+    openPicker();
+    const checkbox = screen.getByRole('checkbox', { name: /Previous run/ });
     expect(checkbox).toBeTruthy();
     expect(checkbox.disabled).toBe(true);
   });
@@ -99,20 +106,39 @@ describe('RunControls — "Compare vs. previous run" is always visible', () => {
   test('enabled and toggleable once a baseline exists', () => {
     const onShowBaselineChange = vi.fn();
     renderControls(false, { hasBaseline: true, showBaseline: false, onShowBaselineChange });
-    const checkbox = screen.getByRole('checkbox', { name: /Compare vs\. previous run/ });
+    openPicker();
+    const checkbox = screen.getByRole('checkbox', { name: /Previous run/ });
     expect(checkbox.disabled).toBe(false);
     fireEvent.click(checkbox);
     expect(onShowBaselineChange).toHaveBeenCalledWith(true);
   });
+
+  test('a checked preset counts in the trigger button\'s "Comparing N" label', () => {
+    renderControls(false, { hasBaseline: true, showBaseline: true });
+    expect(screen.getByText('Comparing 1 run ▾')).toBeTruthy();
+  });
+
+  test('the old standalone toolbar checkbox is gone', () => {
+    renderControls(false, { hasBaseline: true, showBaseline: false });
+    expect(screen.queryByText('Compare vs. previous run')).toBeNull();
+  });
 });
 
-// 4A (FN-25, widened): RunComparisonPicker only renders once both modelId
-// and a comparisonIds Set are supplied — an unsaved model (no id yet) has
-// no saved runs to compare against.
+// 4A (FN-25, widened): the picker renders whenever EITHER half's props are
+// supplied — saved-run comparison (modelId + comparisonIds) or the
+// previous-run preset (onShowBaselineChange). renderControls' base props
+// always include onShowBaselineChange, so the picker is present even for an
+// unsaved model (its preset row still applies there); only stripping BOTH
+// halves removes it.
 describe('RunControls — comparison picker gating', () => {
-  test('no picker renders when modelId/comparisonIds are omitted (unsaved model)', () => {
-    renderControls(false);
+  test('no picker at all when both the saved-run props and the preset callback are absent', () => {
+    renderControls(false, { onShowBaselineChange: undefined });
     expect(screen.queryByText(/Compare saved runs/)).toBeNull();
+  });
+
+  test('the preset callback alone renders the picker (unsaved model keeps the previous-run affordance)', () => {
+    renderControls(false); // base props: onShowBaselineChange set, no modelId/comparisonIds
+    expect(screen.getByText('Compare saved runs ▾')).toBeTruthy();
   });
 
   test('the picker renders once modelId and comparisonIds are both supplied', () => {

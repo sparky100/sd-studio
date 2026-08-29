@@ -133,6 +133,41 @@ describe('ScenarioPanel — comparison cap (MAX_COMPARISON_RUNS = 3)', () => {
   });
 });
 
+// Option A (compare consolidation): a pointer under the results grid to
+// the app's other comparison surface — scenario results are ephemeral
+// (never written to sd_runs), so this is a plain navigation link to Run
+// History, not a deep link.
+describe('ScenarioPanel — "Open Run History" pointer under results', () => {
+  async function runComparison(props = {}) {
+    getScenarios.mockResolvedValue({ data: fourScenarios() });
+    render(<ScenarioPanel model={model()} modelId="m1" userId="u1" {...props} />);
+    await waitFor(() => expect(screen.getByText('Scenario A')).toBeTruthy());
+    fireEvent.click(screen.getByLabelText('Scenario A'));
+    act(() => { screen.getByText(/Run Comparison/).click(); });
+    await waitFor(() => expect(screen.getByText(/grid seriesList:/)).toBeTruthy());
+  }
+
+  test('renders with results when onOpenRunHistory is provided, and clicking it navigates', async () => {
+    const onOpenRunHistory = vi.fn();
+    await runComparison({ onOpenRunHistory });
+    const link = screen.getByText('Open Run History →');
+    fireEvent.click(link);
+    expect(onOpenRunHistory).toHaveBeenCalledTimes(1);
+  });
+
+  test('absent without the callback (standalone mounts)', async () => {
+    await runComparison();
+    expect(screen.queryByText('Open Run History →')).toBeNull();
+  });
+
+  test('absent before any comparison has completed', async () => {
+    getScenarios.mockResolvedValue({ data: fourScenarios() });
+    render(<ScenarioPanel model={model()} modelId="m1" userId="u1" onOpenRunHistory={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText('Scenario A')).toBeTruthy());
+    expect(screen.queryByText('Open Run History →')).toBeNull();
+  });
+});
+
 // B1: contrast line explaining what a Scenario gives you over sliders/
 // direct editing — always visible, not just in the empty state.
 describe('ScenarioPanel — B1 contrast line', () => {

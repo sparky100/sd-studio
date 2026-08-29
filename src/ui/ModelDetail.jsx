@@ -13,6 +13,7 @@ import AIDesigner from './ai-designer/AIDesigner.jsx';
 import InterviewDesigner from './interview-designer/InterviewDesigner.jsx';
 import ExecuteShell from './execute/ExecuteShell.jsx';
 import ResultsShell from './execute/ResultsShell.jsx';
+import { useRunComparison } from './execute/useRunComparison.js';
 import VersionHistoryPanel from './shared/VersionHistoryPanel.jsx';
 import CollaboratorsPanel from './shared/CollaboratorsPanel.jsx';
 import SaveConflictDialog from './shared/SaveConflictDialog.jsx';
@@ -225,6 +226,12 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
   // Simulation result — produced by Run/Sensitivity/Scenarios sub-tabs.
   // Consumed by Draw (for editor reference) and Run's Diagram view.
   const [simulationResult, setSimulationResult] = useState(null);
+
+  // The saved-run comparison selection, hoisted here (same reasoning as
+  // simulationResult above) so the Run tab's picker and Run History's
+  // picker/Compare buttons share ONE set — and so the selection survives
+  // switching between those tabs, which unmounts each shell entirely.
+  const runComparison = useRunComparison();
 
   const historyHook = useModelHistory(null);
 
@@ -895,8 +902,12 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
         // record matching what ran, for anyone who looks at Run History
         // later. Threaded down to ExecutePanel's handleRun via ExecuteShell.
         onBeforeRun: () => handleSaveRef.current('auto'),
+        runComparison,
+        // Scenarios' "Comparing saved runs instead?" pointer — same
+        // thread-a-navigation-callback pattern as handleFocusVariable above.
+        onOpenRunHistory: () => changeActiveView('history'),
       }),
-      activeView === 'history' && React.createElement(ResultsShell, { modelId, model, userId, zenMode, onZenModeChange: setZenMode }),
+      activeView === 'history' && React.createElement(ResultsShell, { modelId, model, userId, zenMode, onZenModeChange: setZenMode, runComparison }),
       activeView === 'access' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(CollaboratorsPanel, { modelId, userId, model, onChange: handleModelChange, onExportXmile: handleExportXmile, onExportJson: handleExportJson, inline: true, rowVersion, onVersionChange: setRowVersion }))),
       activeView === 'versions' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(VersionHistoryPanel, { modelId, userId, model,
         onRestore: restored => handleModelChange(rehydrateRestoredModel(restored, model)),

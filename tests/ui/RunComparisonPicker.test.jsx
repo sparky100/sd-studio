@@ -92,3 +92,60 @@ describe('RunComparisonPicker — lazy self-fetch (no runs prop)', () => {
     expect(screen.getByText('Loading…')).toBeTruthy();
   });
 });
+
+// The Run tab's old standalone "Compare vs. previous run" checkbox now
+// lives here as a pinned preset row above the saved-run list — a
+// comparison that isn't a saved-run id (the in-memory previous-run
+// baseline), so it bypasses onToggle/selectedIds entirely and never
+// counts against MAX_COMPARISON_RUNS.
+describe('RunComparisonPicker — preset row', () => {
+  const preset = (overrides = {}) => ({
+    label: 'Previous run', checked: false, disabled: false, title: 'tip', onToggle: vi.fn(), ...overrides,
+  });
+
+  test('renders as the first dropdown row when the preset prop is given, absent otherwise', () => {
+    const { unmount } = render(<RunComparisonPicker modelId="m1" runs={runs} selectedIds={new Set()} onToggle={vi.fn()} preset={preset()} />);
+    fireEvent.click(screen.getByText('Compare saved runs ▾'));
+    expect(screen.getByLabelText('Previous run')).toBeTruthy();
+    unmount();
+    render(<RunComparisonPicker modelId="m1" runs={runs} selectedIds={new Set()} onToggle={vi.fn()} />);
+    fireEvent.click(screen.getByText('Compare saved runs ▾'));
+    expect(screen.queryByLabelText('Previous run')).toBeNull();
+  });
+
+  test('toggling the preset calls its own onToggle with the new boolean, never the saved-run onToggle', () => {
+    const presetToggle = vi.fn();
+    const runToggle = vi.fn();
+    render(<RunComparisonPicker modelId="m1" runs={runs} selectedIds={new Set()} onToggle={runToggle} preset={preset({ onToggle: presetToggle })} />);
+    fireEvent.click(screen.getByText('Compare saved runs ▾'));
+    fireEvent.click(screen.getByLabelText('Previous run'));
+    expect(presetToggle).toHaveBeenCalledWith(true);
+    expect(runToggle).not.toHaveBeenCalled();
+  });
+
+  test('a disabled preset renders unclickable with its tooltip', () => {
+    render(<RunComparisonPicker modelId="m1" runs={runs} selectedIds={new Set()} onToggle={vi.fn()} preset={preset({ disabled: true, title: 'Run again to compare' })} />);
+    fireEvent.click(screen.getByText('Compare saved runs ▾'));
+    const checkbox = screen.getByLabelText('Previous run');
+    expect(checkbox.disabled).toBe(true);
+    expect(checkbox.closest('label').title).toBe('Run again to compare');
+  });
+
+  test('a checked preset counts in the trigger label but not against the saved-run cap', () => {
+    const manyRuns = Array.from({ length: MAX_COMPARISON_RUNS }, (_, i) => ({ id: `r${i}`, run_label: `Run ${i}` }));
+    render(<RunComparisonPicker modelId="m1" runs={manyRuns} selectedIds={new Set(['r0'])} onToggle={vi.fn()} preset={preset({ checked: true })} />);
+    // 1 saved run + checked preset = "Comparing 2 runs"
+    fireEvent.click(screen.getByText('Comparing 2 runs ▾'));
+    // Cap is about selectedIds.size (1 of 3) — remaining saved-run rows stay enabled.
+    expect(screen.getByLabelText('Run 1').disabled).toBe(false);
+    expect(screen.getByLabelText('Run 2').disabled).toBe(false);
+  });
+
+  test('preset-only mount with no modelId shows the empty-list message, not an endless loading state', () => {
+    render(<RunComparisonPicker selectedIds={new Set()} onToggle={vi.fn()} preset={preset()} />);
+    fireEvent.click(screen.getByText('Compare saved runs ▾'));
+    expect(screen.getByLabelText('Previous run')).toBeTruthy();
+    expect(screen.getByText('No other saved runs yet.')).toBeTruthy();
+    expect(screen.queryByText('Loading…')).toBeNull();
+  });
+});

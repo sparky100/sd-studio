@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { getRuns, getRun } from '../../db/models.js';
+import { useRunComparison } from './useRunComparison.js';
 import { expandSeries, buildChartData } from './resultsSeries.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -26,20 +27,25 @@ function SubTab({ label, active, onClick, d }) {
   );
 }
 
-export default function ResultsShell({ modelId, model, userId, zenMode, onZenModeChange }) {
+export default function ResultsShell({ modelId, model, userId, zenMode, onZenModeChange, runComparison }) {
   const { C: d } = useTheme();
   const [tab, setTab] = useState('summary');
   const [runs, setRuns] = useState([]);
   const [selectedRunId, setSelectedRunId] = useState(null);
   const [selectedRun, setSelectedRun] = useState(null);
   const [loading, setLoading] = useState(true);
-  // 4A (FN-25, widened): comparison set for the currently-viewed saved run
-  // (Summary tab) — mirrors ExecutePanel's own comparisonRunIds/cache
-  // exactly, just scoped to this shell instead of the live Run tab.
-  // Deselecting the run currently open in Summary drops it from the
-  // comparison set too (selecting a run as its own comparison is meaningless).
-  const [comparisonRunIds, setComparisonRunIds] = useState(new Set());
-  const [comparisonRunCache, setComparisonRunCache] = useState(new Map());
+  // 4A (FN-25, widened): the saved-run comparison set, shared with the Run
+  // tab — ModelDetail instantiates useRunComparison once and threads it
+  // into both this shell and ExecuteShell/ExecutePanel, so picking runs in
+  // either place shows the same "Comparing N runs" everywhere and the
+  // selection survives top-level tab switches (this shell unmounts on
+  // switch). The local instance is a standalone fallback for direct mounts
+  // (tests); the hook must be called unconditionally either way. This
+  // shell's own rule stays: the run currently open in Summary is never in
+  // the set (comparing a run against itself is meaningless) — enforced by
+  // the guard in toggleComparisonRun and the eviction in handleSelectRun.
+  const localRunComparison = useRunComparison();
+  const { ids: comparisonRunIds, cache: comparisonRunCache, toggle: sharedToggle, evict: evictComparisonRun } = runComparison ?? localRunComparison;
 
   const loadRuns = useCallback(async () => {
     setLoading(true);
@@ -75,34 +81,15 @@ export default function ResultsShell({ modelId, model, userId, zenMode, onZenMod
     setTab('summary');
     // Comparing a run against itself is meaningless — if it was already in
     // the comparison set, drop it now that it's the primary.
-    setComparisonRunIds(prev => {
-      if (!prev.has(runId)) return prev;
-      const next = new Set(prev);
-      next.delete(runId);
-      return next;
-    });
+    evictComparisonRun(runId);
   }
 
-  // 4A (FN-25, widened): same shape/behaviour as ExecutePanel's own
-  // toggleComparisonRun — kept a separate copy rather than a shared hook
-  // since the two mounts (live Run tab vs Run History Summary tab) have
-  // independent comparison sets and no shared parent to hoist state into
-  // (see ModelDetail.jsx: ExecuteShell and ResultsShell are sibling
-  // top-level views, not nested).
+  // Thin wrapper over the shared toggle: this shell's self-comparison
+  // guard is its own rule (the Run tab has no "primary run" concept), so
+  // it stays here rather than in the shared hook.
   function toggleComparisonRun(runId) {
     if (runId === selectedRunId) return; // comparing a run against itself is meaningless
-    setComparisonRunIds(prev => {
-      const next = new Set(prev);
-      if (next.has(runId)) { next.delete(runId); return next; }
-      next.add(runId);
-      if (!comparisonRunCache.has(runId)) {
-        getRun(runId).then(({ data }) => {
-          if (!data) return;
-          setComparisonRunCache(cache => new Map(cache).set(runId, data));
-        });
-      }
-      return next;
-    });
+    sharedToggle(runId);
   }
 
   const comparisons = useMemo(() => {
