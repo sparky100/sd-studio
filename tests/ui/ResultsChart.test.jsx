@@ -116,6 +116,33 @@ describe('ResultsChart xDomain/cursorX props', () => {
   });
 });
 
+// `s.endLabel` — the short "R1"/"R2" tag printed at a comparison line's own
+// last plotted point (see resultsSeries.js's comparisonRunBadge). Same jsdom
+// constraint as every other describe block here: ResponsiveContainer never
+// gets real dimensions, so there's no rendered <text> to assert against —
+// only that supplying/omitting it never throws, including the edge cases
+// its own last-valid-index scan has to handle without crashing.
+describe('ResultsChart endLabel prop', () => {
+  test('renders without crashing when a series has an endLabel', () => {
+    expect(() => render(
+      <ResultsChart mode="small-multiple" data={seriesData} series={[{ key: 's1', label: 'S1', endLabel: 'R1' }]} showLegend={false} />
+    )).not.toThrow();
+  });
+
+  test('renders without crashing when the endLabel series has no valid (non-null) data points', () => {
+    const allNull = [{ time: 0, s1: null }, { time: 1, s1: null }];
+    expect(() => render(
+      <ResultsChart mode="small-multiple" data={allNull} series={[{ key: 's1', label: 'S1', endLabel: 'R1' }]} showLegend={false} />
+    )).not.toThrow();
+  });
+
+  test('every existing caller (no endLabel passed) renders unaffected', () => {
+    expect(() => render(
+      <ResultsChart mode="small-multiple" data={seriesData} series={[{ key: 's1', label: 'S1' }]} showLegend={false} />
+    )).not.toThrow();
+  });
+});
+
 describe('paddedAutoDomain (default y-axis domain — not force-zeroed)', () => {
   // A narrow, far-from-zero range (e.g. temperature 15.0-16.2) is the
   // reported bug: Recharts' own default domain is [0, 'auto'], which would

@@ -103,4 +103,26 @@ describe('CausesStripPanel', () => {
     }];
     expect(() => render(<CausesStripPanel model={model()} result={result()} rootId="f1" onClose={vi.fn()} comparisonRuns={comparisonRuns} />)).not.toThrow();
   });
+
+  // Regression: every tile's own legend is off (showLegend={false}), so
+  // without a shared key naming "This run" + each comparison run's "R1"
+  // badge, a comparison line's dashing/fade/end-of-line tag means nothing
+  // to anyone reading the chart — same gap ResultsPerVariableGrid's own key
+  // was built to close.
+  test('a shared key names "This run" and tags each comparison run with its "R1" badge', () => {
+    const comparisonRuns = [{
+      id: 'baseline', label: 'Baseline',
+      series: [{ key: 'f1', label: 'reorder', unit: undefined }],
+      chartData: [{ time: 0, f1: 3 }, { time: 1, f1: 3 }, { time: 2, f1: 3 }],
+    }];
+    render(<CausesStripPanel model={model()} result={result()} rootId="f1" onClose={vi.fn()} comparisonRuns={comparisonRuns} />);
+    expect(screen.getByText('This run')).toBeTruthy();
+    expect(screen.getByText('R1')).toBeTruthy();
+    expect(screen.getByText('Baseline')).toBeTruthy();
+  });
+
+  test('no shared key renders when there are no comparison runs', () => {
+    render(<CausesStripPanel model={model()} result={result()} rootId="f1" onClose={vi.fn()} />);
+    expect(screen.queryByText('This run')).toBeNull();
+  });
 });

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
-import { lineStyle, comparisonLineStyle } from './resultsSeries.js';
+import { lineStyle, comparisonLineStyle, comparisonRunBadge } from './resultsSeries.js';
 import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
 import { xAxisLabel } from '../shared/charts/dateAxis.js';
 import { buildEmpiricalReferenceDots } from './empiricalData.js';
@@ -117,6 +117,16 @@ export default function ResultsOverlayChart({
           key: `cmp_${run.id}_${s.key}`, label: `${s.label} (${run.label})`,
           unit: normalized ? '%' : s.unit, color: colorForKey(s.key),
           strokeWidth: 1.25, strokeDasharray: style.strokeDasharray, opacity: style.opacity,
+          // Same "R1"/"R2" tag ResultsPerVariableGrid prints at a comparison
+          // line's own end — with several output variables (each its own
+          // color) all overlaid alongside their comparison runs on one
+          // chart, the full "<name> (<run label>)" legend entry is one hop
+          // away, but reading it back onto the right curve among many is
+          // still a dash-pattern-matching exercise; the on-chart tag
+          // shortcuts that. Numbered by position in `comparisonRuns`, not
+          // by the +1-offset dash tier below (the tag names the run, not
+          // its tier).
+          endLabel: comparisonRunBadge(runIdx),
         };
       }),
   );

@@ -88,6 +88,21 @@ describe('ResultsPerVariableGrid — comparison runs', () => {
     expect(screen.getAllByText('Previous run')).toHaveLength(1);
   });
 
+  // Regression: a run's line-end tag ("R1") must match the badge shown next
+  // to its label in the shared key, so reading a tag off a tile's own curve
+  // and cross-referencing the key above unambiguously resolves to the right
+  // run — no dash-pattern/opacity guessing required.
+  test('the shared key tags each comparison run with the same "R1"/"R2" badge printed on its line', () => {
+    render(
+      <ResultsPerVariableGrid
+        model={model} seriesList={seriesList} chartData={cmpChartData} hiddenKeys={new Set()}
+        comparisonRuns={[{ id: 'r1', label: 'Previous run' }, { id: 'r2', label: 'Another run' }]}
+      />,
+    );
+    expect(screen.getByText('R1')).toBeTruthy();
+    expect(screen.getByText('R2')).toBeTruthy();
+  });
+
   test('no legend key renders when there are no comparison runs', () => {
     render(<ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={new Set()} />);
     expect(screen.queryByText('This run')).toBeNull();

@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { findDrivers, findUses } from '../../engine/causalTracing.js';
-import { expandSeries, buildChartData, mergeComparisonData, lineStyle, comparisonLineStyle } from './resultsSeries.js';
+import { expandSeries, buildChartData, mergeComparisonData, lineStyle, comparisonLineStyle, comparisonRunBadge } from './resultsSeries.js';
 import { getSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
 import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
 import { xAxisLabel } from '../shared/charts/dateAxis.js';
@@ -83,6 +83,7 @@ export default function CausesStripPanel({ model, result, rootId, onClose, compa
           key: `cmp_${run.id}_${key}`, label: `${name}${el ? `[${el}]` : ''} (${run.label})`, unit: undefined,
           color: stableSeriesColor(key, seriesList, chartPalette),
           strokeWidth: 1.25, strokeDasharray: style.strokeDasharray, opacity: style.opacity,
+          endLabel: comparisonRunBadge(i),
         };
       });
       const tileLabel = `${name}${el ? `[${el}]` : ''}`;
@@ -186,6 +187,34 @@ export default function CausesStripPanel({ model, result, rootId, onClose, compa
           )}
         </div>
       </div>
+
+      {/* Every tile below is a small-multiple chart with its own legend
+          off (showLegend={false} — repeating "This run" + every comparison
+          label on each of a dozen tiles is noise, same reasoning as
+          ResultsPerVariableGrid's identical key). Without this, a
+          comparison line's dashing/fade/end-of-line "R1"/"R2" tag means
+          nothing to anyone who hasn't read the code. */}
+      {comparisonRuns.length > 0 && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: t.space.md, flexWrap: 'wrap', fontSize: t.fontSize.xs, color: d.textMuted, marginBottom: t.space.sm }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+            <svg width="20" height="2" aria-hidden="true"><line x1="0" y1="1" x2="20" y2="1" stroke={d.text} strokeWidth="1.5" /></svg>
+            This run
+          </span>
+          {comparisonRuns.map((run, runIdx) => {
+            const style = comparisonLineStyle(runIdx);
+            const badge = comparisonRunBadge(runIdx);
+            return (
+              <span key={run.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                <svg width="20" height="2" aria-hidden="true">
+                  <line x1="0" y1="1" x2="20" y2="1" stroke={d.textMuted} strokeWidth="1.25" strokeDasharray={style.strokeDasharray} opacity={style.opacity} />
+                </svg>
+                <span style={{ fontWeight: t.fontWeight.bold, color: d.text }}>{badge}</span>
+                <span>{run.label}</span>
+              </span>
+            );
+          })}
+        </div>
+      )}
 
       {/* Target variable's own chart(s) on top. */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: t.space.sm, marginBottom: t.space.md }}>
