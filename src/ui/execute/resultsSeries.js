@@ -151,3 +151,20 @@ const COMPARISON_LINE_STYLES = [
 export function comparisonLineStyle(index) {
   return COMPARISON_LINE_STYLES[Math.min(index, COMPARISON_LINE_STYLES.length - 1)];
 }
+
+// Short on-chart identifier for a comparison run's line ("R1", "R2", …) —
+// printed directly at the end of its own line in small-multiple tiles
+// (ResultsPerVariableGrid, CausesStripPanel), where a full Recharts
+// <Legend> is deliberately turned off (repeating "This run" + every
+// comparison label on a dozen tiles would be noise, not signal — see those
+// components' own comments). The shared key rendered once above the tiles
+// already spells out "R1 = <run label>", but reading a dash pattern or
+// opacity level back off a real, curving, often-anti-aliased line is
+// unreliable at that size; a short label printed on the line itself isn't.
+// Index is the run's position in the `comparisonRuns` array — independent
+// of comparisonLineStyle's own tier numbering (ResultsOverlayChart offsets
+// that by 1 to reserve its legacy-baseline look; the badge doesn't need to
+// track that, it just names which run, not which dash tier).
+export function comparisonRunBadge(index) {
+  return `R${index + 1}`;
+}

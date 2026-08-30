@@ -119,6 +119,42 @@ export default function ResultsChart({
     ? series.map(s => (s.unit ? { ...s, label: `${s.label} (${s.unit})` } : s))
     : series;
 
+  // A short `s.endLabel` (e.g. "R1") prints right at that series' own last
+  // plotted point — see resultsSeries.js's comparisonRunBadge for why: on a
+  // small-multiple tile the legend is off and the shared run-style key
+  // lives elsewhere on the page, so decoding "which run is this curve"
+  // otherwise means reading a dash pattern back off a real, curving,
+  // often-anti-aliased line. Additive/opt-in — undefined `endLabel` (every
+  // pre-existing caller) renders nothing extra.
+  function lastValidIndex(dataKey) {
+    if (!data) return -1;
+    for (let i = data.length - 1; i >= 0; i--) {
+      const v = data[i]?.[dataKey];
+      if (typeof v === 'number' && Number.isFinite(v)) return i;
+    }
+    return -1;
+  }
+
+  function endLabelRenderer(s) {
+    const lastIdx = lastValidIndex(s.key);
+    const color = s.color ?? colorForId(s.colorKey ?? s.key, chartPalette);
+    return (props) => {
+      if (lastIdx < 0 || props.index !== lastIdx) return null;
+      return (
+        <text
+          key={`${s.key}-endlabel`}
+          x={props.x} y={props.y}
+          dx={-4} dy={-4}
+          fontSize={9} fontWeight={700}
+          fill={color}
+          textAnchor="end"
+        >
+          {s.endLabel}
+        </text>
+      );
+    };
+  }
+
   function handleLegendClick(entry) {
     if (!onToggleKey) return;
     onToggleKey(stripBaselinePrefix(entry.dataKey));
@@ -270,6 +306,7 @@ export default function ResultsChart({
                   // array instead of a separate baseline-only prop.
                   strokeOpacity={s.opacity}
                   dot={false} hide={hiddenKeys?.has(s.key)}
+                  label={s.endLabel ? endLabelRenderer(s) : undefined}
                 />
               ))}
               {/* UX-39: baseline used to reuse the same 6 3 dash as the

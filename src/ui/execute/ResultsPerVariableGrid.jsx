@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
-import { lineStyle, comparisonLineStyle } from './resultsSeries.js';
+import { lineStyle, comparisonLineStyle, comparisonRunBadge } from './resultsSeries.js';
 import { stableSeriesColor } from '../shared/charts/seriesColor.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -81,12 +81,20 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
             </span>
             {comparisonRuns.map((run, runIdx) => {
               const style = comparisonLineStyle(runIdx);
+              const badge = comparisonRunBadge(runIdx);
               return (
                 <span key={run.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
                   <svg width="20" height="2" aria-hidden="true">
                     <line x1="0" y1="1" x2="20" y2="1" stroke={d.textMuted} strokeWidth="1.25" strokeDasharray={style.strokeDasharray} opacity={style.opacity} />
                   </svg>
-                  {run.label}
+                  {/* Matches the "R1"/"R2" label printed at that run's own
+                      line-end in every tile below (ResultsChart's
+                      `endLabel`) — a short on-chart tag is far easier to
+                      read back against a real, curving line than the dash
+                      pattern alone, especially once the run's own label is
+                      a long override summary like the ones here. */}
+                  <span style={{ fontWeight: t.fontWeight.bold, color: d.text }}>{badge}</span>
+                  <span>{run.label}</span>
                 </span>
               );
             })}
@@ -111,6 +119,7 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
               key: `cmp_${run.id}_${s.key}`, label: `${s.label} (${run.label})`, unit: s.unit,
               color: stableSeriesColor(s.key, seriesList, chartPalette),
               strokeWidth: 1.25, strokeDasharray: style.strokeDasharray, opacity: style.opacity,
+              endLabel: comparisonRunBadge(runIdx),
             };
           });
           return (

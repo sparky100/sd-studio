@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { computeDefaultHiddenKeys, expandSeries, buildChartData, mergeComparisonData, mergeBaselineData, comparisonLineStyle, describeOverrides } from '../../src/ui/execute/resultsSeries.js';
+import { computeDefaultHiddenKeys, expandSeries, buildChartData, mergeComparisonData, mergeBaselineData, comparisonLineStyle, comparisonRunBadge, describeOverrides } from '../../src/ui/execute/resultsSeries.js';
 
 const seriesList = [
   { key: 's1', id: 's1' }, { key: 'f1', id: 'f1' }, { key: 'a1', id: 'a1' },
@@ -172,6 +172,14 @@ describe('comparisonLineStyle', () => {
   test('an index beyond the defined slots reuses the last style instead of throwing', () => {
     expect(() => comparisonLineStyle(10)).not.toThrow();
     expect(comparisonLineStyle(10)).toEqual(comparisonLineStyle(2));
+  });
+});
+
+describe('comparisonRunBadge', () => {
+  test('numbers runs 1-based ("R1", "R2", …) matching their position in comparisonRuns', () => {
+    expect(comparisonRunBadge(0)).toBe('R1');
+    expect(comparisonRunBadge(1)).toBe('R2');
+    expect(comparisonRunBadge(2)).toBe('R3');
   });
 });
 
