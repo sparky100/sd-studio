@@ -181,26 +181,30 @@ describe('ResultsSummaryPanel', () => {
   // defaulting it on) is what keeps a user from getting stuck in zen mode
   // with no visible way to turn it back off.
   describe('Diagram (Flow) view drives zen mode automatically', () => {
-    test('mounting on the default Flow view turns zen mode on', () => {
+    test('mounting on the default (Per variable) view does not turn zen mode on', () => {
       const onZenModeChange = vi.fn();
       render(<ResultsSummaryPanel model={modelSnapshot} run={run} onZenModeChange={onZenModeChange} />);
-      expect(onZenModeChange).toHaveBeenCalledWith(true);
+      expect(onZenModeChange).toHaveBeenCalledWith(false);
     });
 
-    test('switching away from Flow to another view turns zen mode back off', () => {
+    test('switching to Diagram turns zen mode on; switching away turns it back off', () => {
       const onZenModeChange = vi.fn();
       render(<ResultsSummaryPanel model={modelSnapshot} run={run} onZenModeChange={onZenModeChange} />);
+      onZenModeChange.mockClear();
+      fireEvent.click(screen.getByText('Diagram'));
+      expect(onZenModeChange).toHaveBeenCalledWith(true);
       onZenModeChange.mockClear();
       fireEvent.click(screen.getByText('Overlay'));
       expect(onZenModeChange).toHaveBeenCalledWith(false);
     });
 
-    test('a run with no model_snapshot (Diagram unavailable, defaults to Overlay) never turns zen mode on', () => {
+    test('a run with no model_snapshot (Diagram unavailable) never turns zen mode on', () => {
       const onZenModeChange = vi.fn();
       const runWithoutSnapshot = { ...run, model_snapshot: null };
       render(<ResultsSummaryPanel model={modelSnapshot} run={runWithoutSnapshot} onZenModeChange={onZenModeChange} />);
       expect(onZenModeChange).toHaveBeenCalledWith(false);
       expect(onZenModeChange).not.toHaveBeenCalledWith(true);
+      expect(screen.queryByText('Diagram')).toBeNull();
     });
   });
 

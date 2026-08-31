@@ -124,16 +124,48 @@ describe('ExecutePanel — root height/scroll (Flow-canvas fill fix)', () => {
 // that control with it. Tying zen mode's lifecycle to `view` (not just
 // defaulting it on) is what keeps a user from getting stuck in zen mode
 // with no visible way to turn it back off.
-describe('ExecutePanel — Diagram (Flow) view drives zen mode automatically', () => {
-  test('mounting on the default Flow view turns zen mode on', () => {
+describe('ExecutePanel — Diagram (Flow) view drives zen mode automatically (only once there is a result to show)', () => {
+  test('mounting on the default (Per variable) view does not turn zen mode on', () => {
     const onZenModeChange = vi.fn();
     render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} onZenModeChange={onZenModeChange} />);
+    expect(onZenModeChange).toHaveBeenCalledWith(false);
+  });
+
+  // Regression: zen mode used to auto-engage the instant `view` became
+  // 'Flow', even before any run had completed -- hiding RunControls (the
+  // Run button) with nothing rendered underneath (the results block,
+  // including ResultsFlowReplay's own zen-exit toggle) able to turn it
+  // back off. A genuine dead end on first load. Requiring `showResults`
+  // too means zen mode only engages once Flow view actually has
+  // something to show, i.e. once its own exit control is guaranteed to
+  // be mounted.
+  test('switching to Flow before any run has completed does NOT turn zen mode on', () => {
+    const onZenModeChange = vi.fn();
+    render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} onZenModeChange={onZenModeChange} />);
+    onZenModeChange.mockClear();
+    act(() => { screen.getByText('Switch to Diagram').click(); });
+    expect(onZenModeChange).toHaveBeenCalledWith(false);
+    expect(onZenModeChange).not.toHaveBeenCalledWith(true);
+    // RunControls (the Run button) must stay reachable -- the actual bug.
+    expect(screen.getByText('Run')).toBeTruthy();
+  });
+
+  test('switching to Flow after a run has completed turns zen mode on', async () => {
+    const onZenModeChange = vi.fn();
+    render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} onZenModeChange={onZenModeChange} />);
+    act(() => { screen.getByText('Run').click(); });
+    await waitFor(() => expect(screen.getByText('METRIC_CARDS')).toBeTruthy());
+    onZenModeChange.mockClear();
+    act(() => { screen.getByText('Switch to Diagram').click(); });
     expect(onZenModeChange).toHaveBeenCalledWith(true);
   });
 
-  test('switching away from Flow to another view turns zen mode back off', () => {
+  test('switching away from a shown Flow view to another view turns zen mode back off', async () => {
     const onZenModeChange = vi.fn();
     render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} onZenModeChange={onZenModeChange} />);
+    act(() => { screen.getByText('Run').click(); });
+    await waitFor(() => expect(screen.getByText('METRIC_CARDS')).toBeTruthy());
+    act(() => { screen.getByText('Switch to Diagram').click(); });
     onZenModeChange.mockClear();
     act(() => { screen.getByText('Switch to Overlay').click(); });
     expect(onZenModeChange).toHaveBeenCalledWith(false);
