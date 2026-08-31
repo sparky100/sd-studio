@@ -37,7 +37,9 @@ import { IconSearch } from '../shared/Icon.jsx';
 // height — for a caller with a genuinely bounded height to fill (a flex
 // column with height already resolved down to it, e.g.
 // ResultsFlowReplay.jsx's side-by-side panel), not the default page-flow
-// stacking every other caller relies on.
+// stacking every other caller relies on. Its row-height floor matches this
+// component's own smallest fixed tier (mobile, below) so neither path ever
+// renders a tile so short its curve reads as a flat line.
 export default function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, dateMode, comparisonRuns = [], onTraceVariable, xDomain, cursorX, fillHeight = false }) {
   const { C: d, resolvedThemeId } = useTheme();
   // UX-39: each tile's single line, colored by that variable's position in
@@ -67,15 +69,17 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
     );
   }
 
-  // Responsive layout: phone = 1 column / short charts, tablet = 2 columns /
-  // medium charts, desktop = 3+ columns / tall charts so the available space
-  // is used instead of many tiny 120px tiles.
+  // Responsive layout: phone = 1 column, tablet = 2 columns, desktop = 3+
+  // columns so the available space is used instead of many tiny tiles.
+  // Heights are kept tall enough at every tier that a curve with real
+  // variation doesn't visually compress into a flat line (regression:
+  // shorter tiers here used to do exactly that).
   const gridColumns = isMobile
     ? 'minmax(280px, 1fr)'
     : isTablet
       ? 'repeat(auto-fill, minmax(320px, 1fr))'
       : 'repeat(auto-fill, minmax(380px, 1fr))';
-  const chartHeight = fillHeight ? '100%' : isMobile ? 140 : isTablet ? 170 : 220;
+  const chartHeight = fillHeight ? '100%' : isMobile ? 220 : isTablet ? 240 : 280;
 
   return (
     <div style={fillHeight ? { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } : undefined}>
@@ -124,11 +128,11 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
         style={{
           display: 'grid', gridTemplateColumns: gridColumns, gap: t.space.lg,
           // fillHeight: rows share whatever height is actually available
-          // (CSS Grid `1fr`), down to a 120px legibility floor (matches
+          // (CSS Grid `1fr`), down to a 200px legibility floor (matches
           // this component's own smallest fixed tier, the mobile default
           // above) before falling back to scrolling — a genuine "fit until
           // it'd become illegible" compromise, not fit-at-any-size.
-          ...(fillHeight ? { flex: '1 1 0%', minHeight: 0, gridAutoRows: 'minmax(120px, 1fr)', overflowY: 'auto' } : {}),
+          ...(fillHeight ? { flex: '1 1 0%', minHeight: 0, gridAutoRows: 'minmax(200px, 1fr)', overflowY: 'auto' } : {}),
         }}
       >
         {visible.map(s => {
