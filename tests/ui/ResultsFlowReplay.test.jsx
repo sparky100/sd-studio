@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import ResultsFlowReplay from '../../src/ui/execute/ResultsFlowReplay.jsx';
 
 beforeAll(() => {
@@ -52,7 +52,19 @@ function baseProps(overrides = {}) {
   };
 }
 
-describe('ResultsFlowReplay — time-series chart section', () => {
+describe('ResultsFlowReplay — time-series panel (per-variable tiles)', () => {
+  // `reservoir` is both the fixture's variable name AND the label
+  // VisualDesigner (real, unmocked here) draws on the diagram node for it
+  // — screen.getByText('reservoir') alone would ambiguously match both.
+  // The panel (side-by-side column OR stacked ResultsSection, whichever
+  // layout is active) is always contentRow's 2nd child when it renders at
+  // all — same navigation convention the "side-by-side layout" describe
+  // block below already uses — so scoping into it disambiguates from the
+  // canvas's own copy.
+  function getPanel(container) {
+    return container.firstChild.children[0].children[1];
+  }
+
   test('hidden entirely when chartData is empty', () => {
     setViewport({ isMobile: false, isTablet: false });
     render(<ResultsFlowReplay {...baseProps({ chartData: [] })} />);
@@ -61,38 +73,33 @@ describe('ResultsFlowReplay — time-series chart section', () => {
 
   test('present at true desktop width (side-by-side column)', () => {
     setViewport({ isMobile: false, isTablet: false });
-    render(<ResultsFlowReplay {...baseProps()} />);
+    const { container } = render(<ResultsFlowReplay {...baseProps()} />);
     expect(screen.getByText('Time series')).toBeTruthy();
-    expect(screen.getByText('Normalize scales')).toBeTruthy();
+    expect(within(getPanel(container)).getByText('reservoir')).toBeTruthy();
   });
 
   test('present but collapsed by default at mobile width (stacked fallback)', () => {
     setViewport({ isMobile: true, isTablet: true });
-    render(<ResultsFlowReplay {...baseProps()} />);
+    const { container } = render(<ResultsFlowReplay {...baseProps()} />);
     expect(screen.getByText('Time series')).toBeTruthy();
     // Collapsed -- ResultsSection only renders children (including the
-    // normalize button) while open.
-    expect(screen.queryByText('Normalize scales')).toBeNull();
+    // per-variable tiles) while open.
+    expect(within(getPanel(container)).queryByText('reservoir')).toBeNull();
   });
 
   test('clicking the section header expands it on mobile (stacked fallback)', () => {
     setViewport({ isMobile: true, isTablet: true });
-    render(<ResultsFlowReplay {...baseProps()} />);
+    const { container } = render(<ResultsFlowReplay {...baseProps()} />);
     fireEvent.click(screen.getByText('Time series'));
-    expect(screen.getByText('Normalize scales')).toBeTruthy();
+    expect(within(getPanel(container)).getByText('reservoir')).toBeTruthy();
   });
 
-  test('normalize toggle swaps its own label between the two states', () => {
-    setViewport({ isMobile: false, isTablet: false });
-    render(<ResultsFlowReplay {...baseProps()} />);
-    const button = screen.getByText('Normalize scales');
-    fireEvent.click(button);
-    expect(screen.getByText('Show absolute values')).toBeTruthy();
-    fireEvent.click(screen.getByText('Show absolute values'));
-    expect(screen.getByText('Normalize scales')).toBeTruthy();
-  });
+  // "Normalize scales" (the old single Overlay chart's own toggle) is gone
+  // along with that chart — normalizing several variables onto one shared
+  // 0-100% axis has nothing to apply to once every tile already has its
+  // own independent scale (ResultsFlowReplay.jsx's own comment).
 
-  test('"Start at zero" toggle swaps its own label between the two states', () => {
+  test('"Start at zero" toggle (ResultsPerVariableGrid\'s own) swaps its own label between the two states', () => {
     setViewport({ isMobile: false, isTablet: false });
     render(<ResultsFlowReplay {...baseProps()} />);
     const button = screen.getByText('Start at zero');
@@ -105,7 +112,8 @@ describe('ResultsFlowReplay — time-series chart section', () => {
   test('time-series content is still centered with a max width in the stacked fallback (true tablet)', () => {
     setViewport({ isMobile: false, isTablet: true });
     render(<ResultsFlowReplay {...baseProps()} />);
-    const wrapper = screen.getByText('Normalize scales').closest('div').parentElement;
+    const wrapper = screen.getByText('Start at zero').closest('div[style*="max-width"]');
+    expect(wrapper).toBeTruthy();
     expect(wrapper.style.maxWidth).toBe('900px');
     expect(wrapper.style.marginLeft).toBe('auto');
     expect(wrapper.style.marginRight).toBe('auto');
@@ -114,13 +122,19 @@ describe('ResultsFlowReplay — time-series chart section', () => {
   test('no max-width centering wrapper in the side-by-side column (true desktop)', () => {
     setViewport({ isMobile: false, isTablet: false });
     render(<ResultsFlowReplay {...baseProps()} />);
-    const wrapper = screen.getByText('Normalize scales').closest('div').parentElement;
-    expect(wrapper.style.maxWidth).toBe('');
+    const wrapper = screen.getByText('Start at zero').closest('div[style*="max-width"]');
+    expect(wrapper).toBeNull();
   });
 
   test('renders without crashing when there is no result yet', () => {
     setViewport({ isMobile: false, isTablet: false });
     expect(() => render(<ResultsFlowReplay {...baseProps({ displayResult: null, chartData: [] })} />)).not.toThrow();
+  });
+
+  test('no tile when there is no result yet (the canvas still draws the variable node, just not a tile)', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    render(<ResultsFlowReplay {...baseProps({ displayResult: null, chartData: [] })} />);
+    expect(screen.getAllByText('reservoir')).toHaveLength(1); // canvas node label only
   });
 });
 
@@ -149,12 +163,12 @@ describe('ResultsFlowReplay — side-by-side layout (true desktop)', () => {
 
     fireEvent.click(screen.getByLabelText('Collapse time series panel'));
     expect(contentRow.children[1].style.flex).toBe('0 0 44px');
-    expect(screen.queryByText('Normalize scales')).toBeNull();
+    expect(screen.queryByText('Start at zero')).toBeNull();
     expect(screen.getByLabelText('Show time series panel')).toBeTruthy();
 
     fireEvent.click(screen.getByLabelText('Show time series panel'));
     expect(contentRow.children[1].style.flex).toBe('0 0 420px');
-    expect(screen.getByText('Normalize scales')).toBeTruthy();
+    expect(screen.getByText('Start at zero')).toBeTruthy();
   });
 
   test('the resize handle grows the chart column via ArrowLeft and shrinks via ArrowRight', () => {
@@ -216,88 +230,32 @@ describe('ResultsFlowReplay — side-by-side layout (true desktop)', () => {
   });
 });
 
-describe('ResultsFlowReplay — table under the graph', () => {
-  test('renders under the graph in the side-by-side column (true desktop)', () => {
+// The chart/table split-resize mechanic (chartSplitPercent, SPLIT_MIN/MAX,
+// the drag handle between them) is gone along with the table it split
+// against — ResultsPerVariableGrid now fills the whole panel on its own,
+// sized via its own `fillHeight` prop (covered in
+// ResultsPerVariableGrid.test.jsx) rather than a user-adjustable split.
+describe('ResultsFlowReplay — per-variable tiles reveal scrub-truncated data', () => {
+  // Recharts' ResponsiveContainer never mounts under jsdom (see this
+  // file's own beforeAll comment) — there's no rendered line/point DOM to
+  // assert a truncated series against directly. What IS verifiable without
+  // that: ResultsPerVariableGrid still receives revealedData (not the
+  // full, untruncated chartData) — covered structurally by
+  // ResultsPerVariableGrid.test.jsx's own xDomain/cursorX prop-threading
+  // tests, so this file only needs to confirm the tile itself still
+  // renders correctly at different scrub positions, not crash or vanish.
+  test('a tile still renders at scrubIndex 0 (only the first point revealed)', () => {
     setViewport({ isMobile: false, isTablet: false });
-    render(<ResultsFlowReplay {...baseProps()} />);
-    expect(screen.getByRole('table')).toBeTruthy();
+    const { container } = render(<ResultsFlowReplay {...baseProps({ scrubIndex: 0 })} />);
+    const panel = container.firstChild.children[0].children[1];
+    expect(within(panel).getByText('reservoir')).toBeTruthy();
   });
 
-  test('renders under the graph in the stacked fallback (true tablet)', () => {
-    setViewport({ isMobile: false, isTablet: true });
-    render(<ResultsFlowReplay {...baseProps()} />);
-    expect(screen.getByRole('table')).toBeTruthy();
-  });
-
-  test('only shows rows revealed so far (scrubIndex), matching the chart', () => {
+  test('a tile still renders once scrubbed to the end', () => {
     setViewport({ isMobile: false, isTablet: false });
-    render(<ResultsFlowReplay {...baseProps({ scrubIndex: 1 })} />); // timeAxis has 3 points
-    // Header row + 2 revealed rows (time 0, 1) -- not the 3rd (time 2) yet.
-    expect(screen.getAllByRole('row').length).toBe(3);
-  });
-
-  test('shows every row once scrubbed to the end', () => {
-    setViewport({ isMobile: false, isTablet: false });
-    render(<ResultsFlowReplay {...baseProps({ scrubIndex: 2 })} />);
-    expect(screen.getAllByRole('row').length).toBe(4); // header + all 3 rows
-  });
-
-  test('no table when there is no result yet', () => {
-    setViewport({ isMobile: false, isTablet: false });
-    render(<ResultsFlowReplay {...baseProps({ displayResult: null, chartData: [] })} />);
-    expect(screen.queryByRole('table')).toBeNull();
-  });
-});
-
-describe('ResultsFlowReplay — chart/table split (side-by-side only)', () => {
-  test('defaults to a 50/50 split', () => {
-    setViewport({ isMobile: false, isTablet: false });
-    const { container } = render(<ResultsFlowReplay {...baseProps()} />);
-    const splitArea = screen.getByLabelText('Resize chart/table split').parentElement;
-    expect(splitArea.children[1].style.flex).toBe('0 0 50%'); // chart panel
-  });
-
-  test('the resize handle grows the chart via ArrowDown and shrinks via ArrowUp', () => {
-    setViewport({ isMobile: false, isTablet: false });
-    render(<ResultsFlowReplay {...baseProps()} />);
-    const handle = screen.getByLabelText('Resize chart/table split');
-    const splitArea = handle.parentElement;
-
-    fireEvent.keyDown(handle, { key: 'ArrowDown' });
-    expect(splitArea.children[1].style.flex).toBe('0 0 55%');
-
-    fireEvent.keyDown(handle, { key: 'ArrowUp' });
-    expect(splitArea.children[1].style.flex).toBe('0 0 50%');
-  });
-
-  test('the resize handle clamps to SPLIT_MIN/MAX', () => {
-    setViewport({ isMobile: false, isTablet: false });
-    render(<ResultsFlowReplay {...baseProps()} />);
-    const handle = screen.getByLabelText('Resize chart/table split');
-    const splitArea = handle.parentElement;
-
-    for (let i = 0; i < 20; i++) fireEvent.keyDown(handle, { key: 'ArrowUp' });
-    expect(splitArea.children[1].style.flex).toBe('0 0 15%');
-
-    for (let i = 0; i < 20; i++) fireEvent.keyDown(handle, { key: 'ArrowDown' });
-    expect(splitArea.children[1].style.flex).toBe('0 0 85%');
-  });
-
-  test('a resized split persists to localStorage and survives remount', () => {
-    setViewport({ isMobile: false, isTablet: false });
-    const { unmount } = render(<ResultsFlowReplay {...baseProps()} />);
-    fireEvent.keyDown(screen.getByLabelText('Resize chart/table split'), { key: 'ArrowDown' });
-    unmount();
-
-    render(<ResultsFlowReplay {...baseProps()} />);
-    const splitArea2 = screen.getByLabelText('Resize chart/table split').parentElement;
-    expect(splitArea2.children[1].style.flex).toBe('0 0 55%');
-  });
-
-  test('no split resize handle in the stacked fallback (true tablet)', () => {
-    setViewport({ isMobile: false, isTablet: true });
-    render(<ResultsFlowReplay {...baseProps()} />);
-    expect(screen.queryByLabelText('Resize chart/table split')).toBeNull();
+    const { container } = render(<ResultsFlowReplay {...baseProps({ scrubIndex: 2 })} />);
+    const panel = container.firstChild.children[0].children[1];
+    expect(within(panel).getByText('reservoir')).toBeTruthy();
   });
 });
 

@@ -1,12 +1,8 @@
 import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import VisualDesigner from '../visual-designer/VisualDesigner.jsx';
 import TimeScrubber from './TimeScrubber.jsx';
-import ResultsChart from '../shared/charts/ResultsChart.jsx';
 import ResultsSection from './ResultsSection.jsx';
-import ResultsTable from './ResultsTable.jsx';
-import { normalizeOverlayData } from './ResultsOverlayChart.jsx';
-import { lineStyle } from './resultsSeries.js';
-import { stableSeriesColor } from '../shared/charts/seriesColor.js';
+import ResultsPerVariableGrid from './ResultsPerVariableGrid.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -16,10 +12,6 @@ import { formatDateTick } from '../shared/charts/formatValue.js';
 const CHART_WIDTH_MIN = 280; // legibility floor for the legend/axis labels
 const CHART_WIDTH_MAX = 700; // don't let it swallow the canvas
 const CHART_WIDTH_DEFAULT = 420; // roughly the ~1/3 split this layout started at
-
-const SPLIT_MIN = 15; // % — floor for either the chart or table half
-const SPLIT_MAX = 85;
-const SPLIT_DEFAULT = 50; // "50/50" default requested for the chart/table split
 
 // The "Diagram" results view (UX-11; internal id still 'Flow', see
 // RunControls.jsx/ResultsSummaryPanel.jsx's VIEW_LABELS) — the model
@@ -42,21 +34,13 @@ const SPLIT_DEFAULT = 50; // "50/50" default requested for the chart/table split
 export default function ResultsFlowReplay({
   model, displayResult, scrubIndex, onScrubIndexChange, playing, onPlayingChange,
   showSparklines, onShowSparklinesChange,
-  seriesList, chartData, hiddenKeys, onToggleKey,
+  seriesList, chartData, hiddenKeys,
   zenMode, onZenModeChange,
   dateMode: dateModeProp, canToggleTimeAxis, onTimeAxisModeChange,
 }) {
-  const { C: d, resolvedThemeId } = useTheme();
-  // UX-39: same stable-by-position colour scheme as ResultsOverlayChart's
-  // Overlay view (this is effectively a second Overlay-style chart, just
-  // scrub-limited) — not required for cross-view consistency here (this
-  // component has no SeriesSelectList alongside it) but for the same
-  // simultaneous-visible-lines collision risk the review flagged.
-  const chartPalette = resolvedThemeId === 'light' ? t.chartColorsLight : t.chartColors;
+  const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const isTablet = useMediaQuery(`(max-width: ${t.breakpoints.tablet}px)`);
-  const [normalized, setNormalized] = useState(false);
-  const [startAtZero, setStartAtZero] = useState(false);
   // Side-by-side column only — mirrors VariableExplorer.jsx's collapsed/
   // onCollapsedChange naming convention (not its position:absolute
   // positioning, which doesn't apply to a real flex sibling like this).
@@ -67,18 +51,6 @@ export default function ResultsFlowReplay({
       if (saved >= CHART_WIDTH_MIN && saved <= CHART_WIDTH_MAX) return saved;
     } catch { /* ignore */ }
     return CHART_WIDTH_DEFAULT;
-  });
-  // Vertical split between the graph and the table underneath it, in the
-  // side-by-side column only (see sideBySideSplit below for why the
-  // stacked fallback doesn't get this) — a % of the column's own height,
-  // not a pixel value like chartWidth above, since the column's height
-  // itself varies with the viewport and this needs to scale with it.
-  const [chartSplitPercent, setChartSplitPercent] = useState(() => {
-    try {
-      const saved = Number(localStorage.getItem('sd.flowChartSplit'));
-      if (saved >= SPLIT_MIN && saved <= SPLIT_MAX) return saved;
-    } catch { /* ignore */ }
-    return SPLIT_DEFAULT;
   });
 
   const hasChartData = (chartData?.length ?? 0) > 0;
@@ -103,17 +75,16 @@ export default function ResultsFlowReplay({
     : null;
   const xKey = dateMode ? 'date' : 'time';
 
-  // Normalize over the FULL series first, then slice to the scrub position
-  // — normalizing only the revealed subset would keep rescaling the 0-100
-  // range as more points reveal (the line would visibly jump), the same
-  // concern the fixed xDomain below addresses for the x-axis.
-  const fullData = useMemo(
-    () => (hasChartData && normalized ? normalizeOverlayData(chartData, seriesList, undefined) : chartData),
-    [hasChartData, normalized, chartData, seriesList],
-  );
+  // Per-variable tiles must grow in sync with the scrubber/playback exactly
+  // like the single chart this replaced did — data truncated to the scrub
+  // position (not just a marker on the full series), a FIXED xDomain (the
+  // full run's range, so tiles don't rescale their x-axis as more of it
+  // reveals — see ResultsChart.jsx's own doc comment on xDomain/cursorX,
+  // written for exactly this "growing chart" case), and cursorX marking
+  // where the revealed data currently ends.
   const revealedData = useMemo(
-    () => (hasChartData ? fullData.slice(0, scrubIndex + 1) : fullData),
-    [hasChartData, fullData, scrubIndex],
+    () => (hasChartData ? chartData.slice(0, scrubIndex + 1) : chartData),
+    [hasChartData, chartData, scrubIndex],
   );
   // Derived from chartData's own x-field (not displayResult.timeAxis
   // directly) so these stay correct whether dateMode puts the chart in
@@ -123,75 +94,27 @@ export default function ResultsFlowReplay({
     [hasChartData, chartData, xKey],
   );
   const cursorX = revealedData?.length ? revealedData[revealedData.length - 1][xKey] : undefined;
-  const series = (seriesList || [])
-    .filter(s => !hiddenKeys?.has(s.key))
-    .map(s => ({ key: s.key, label: s.label, unit: normalized ? '%' : s.unit, color: stableSeriesColor(s.key, seriesList, chartPalette), ...lineStyle(s.id, model) }));
 
-  // The table under the graph shows the same "revealed so far" window as
-  // the chart above it — sliced by the same scrubIndex — rather than the
-  // whole run, so scrubbing back doesn't leave the table showing rows the
-  // chart hasn't reached yet. Built from displayResult (ResultsTable's own
-  // expected shape) rather than chartData/revealedData, which are already
-  // reshaped for Recharts and drop information (e.g. per-element series)
-  // ResultsTable's column-expansion needs.
-  const revealedResult = useMemo(() => {
-    if (!displayResult?.timeAxis?.length) return displayResult;
-    const idx = Math.min(scrubIndex, displayResult.timeAxis.length - 1);
-    if (idx >= displayResult.timeAxis.length - 1) return displayResult;
-    const timeAxis = displayResult.timeAxis.slice(0, idx + 1);
-    const timeSeries = Object.fromEntries(
-      Object.entries(displayResult.timeSeries || {}).map(([k, arr]) => [k, arr.slice(0, idx + 1)])
-    );
-    return { ...displayResult, timeAxis, timeSeries };
-  }, [displayResult, scrubIndex]);
-
-  // Full vertical room in the side-by-side column vs. squeezed alongside
-  // the diagram + scrubber in the stacked fallback — same Legend height:64
-  // scroll-cap (ResultsChart.jsx) handles a long series list either way.
-  const chartHeight = isTablet ? (isMobile ? 160 : 220) : 360;
-  const toggleButtonsRow = (
-    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: t.space.xs, marginBottom: t.space.xs }}>
-      {canToggleTimeAxis && (
-        <TimeAxisToggle dateMode={dateMode} onChange={v => onTimeAxisModeChange?.(v)} />
-      )}
-      <button
-        onClick={() => setStartAtZero(z => !z)}
-        aria-pressed={startAtZero}
-        style={{ padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: startAtZero ? d.accent : 'none', color: startAtZero ? d.accentText : d.text, cursor: 'pointer', fontSize: t.fontSize.xs }}
-      >{startAtZero ? 'Fit to data' : 'Start at zero'}</button>
-      <button
-        onClick={() => setNormalized(n => !n)}
-        aria-pressed={normalized}
-        style={{ padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: normalized ? d.accent : 'none', color: normalized ? d.accentText : d.text, cursor: 'pointer', fontSize: t.fontSize.xs }}
-      >{normalized ? 'Show absolute values' : 'Normalize scales'}</button>
+  // Only the axis toggle is left here — Start-at-zero/Normalize-scales
+  // (this panel's old single Overlay chart) dropped along with that chart:
+  // ResultsPerVariableGrid owns an identical Start-at-zero toggle itself,
+  // and Normalize (comparing several variables sharing one 0-100% axis)
+  // has nothing to apply to once every tile already has its own scale.
+  const timeAxisToggle = canToggleTimeAxis && (
+    <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: t.space.xs }}>
+      <TimeAxisToggle dateMode={dateMode} onChange={v => onTimeAxisModeChange?.(v)} />
     </div>
   );
-  // Stacked fallback (tablet/mobile) — table sits below the chart at its
-  // own natural height (ResultsTable's own 360px cap), not split/resizable:
-  // this renders inside ordinary document flow (ResultsSection's
-  // collapsible body), which has no bounded height to divide proportionally
-  // the way the side-by-side column below does.
+  // Stacked fallback (tablet/mobile): tiles at their normal fixed-height-
+  // per-breakpoint sizing (fillHeight off), stacking in the ordinary
+  // document flow ResultsSection's collapsible body already scrolls.
   const chartControls = (
     <>
-      {toggleButtonsRow}
-      <ResultsChart
-        mode="overlay"
-        data={revealedData}
-        series={series}
-        xDomain={xDomain}
-        cursorX={cursorX}
-        hiddenKeys={hiddenKeys}
-        onToggleKey={onToggleKey}
-        height={chartHeight}
-        showLegend={!isMobile}
-        xLabel={dateMode ? 'Date' : 'Time'}
-        dateMode={dateMode}
-        timeUnit={model?.experimentDefaults?.timeUnit}
-        yDomain={startAtZero ? [0, 'auto'] : undefined}
+      {timeAxisToggle}
+      <ResultsPerVariableGrid
+        model={model} seriesList={seriesList} chartData={revealedData} hiddenKeys={hiddenKeys} dateMode={dateMode}
+        xDomain={xDomain} cursorX={cursorX}
       />
-      <div style={{ marginTop: t.space.md }}>
-        <ResultsTable result={revealedResult} model={model} hiddenKeys={hiddenKeys} />
-      </div>
     </>
   );
 
@@ -257,97 +180,20 @@ export default function ResultsFlowReplay({
     });
   }
 
-  // Drag-to-resize the chart/table vertical split, side-by-side column
-  // only — same pointer-listener/cleanup/clamping shape as the chart-width
-  // resize above, just measuring clientY against the split area's own
-  // height (captured once at drag start via splitAreaRef) instead of a
-  // fixed pixel delta, since the split is a %, not a px value.
-  const splitAreaRef = useRef(null);
-  const splitResizeRef = useRef(null); // { startY, startPercent, areaHeight }
-  const onSplitResizeMove = useCallback((e) => {
-    const r = splitResizeRef.current;
-    if (!r || !r.areaHeight) return;
-    const deltaPercent = ((e.clientY - r.startY) / r.areaHeight) * 100;
-    const next = Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, r.startPercent + deltaPercent));
-    setChartSplitPercent(next);
-  }, []);
-  const onSplitResizeEnd = useCallback(() => {
-    if (!splitResizeRef.current) return;
-    splitResizeRef.current = null;
-    window.removeEventListener('pointermove', onSplitResizeMove);
-    window.removeEventListener('pointerup', onSplitResizeEnd);
-    window.removeEventListener('pointercancel', onSplitResizeEnd);
-    setChartSplitPercent(p => { try { localStorage.setItem('sd.flowChartSplit', String(p)); } catch { /* ignore */ } return p; });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  function onSplitResizeStart(e) {
-    e.preventDefault();
-    const areaHeight = splitAreaRef.current?.getBoundingClientRect().height || 0;
-    splitResizeRef.current = { startY: e.clientY, startPercent: chartSplitPercent, areaHeight };
-    window.addEventListener('pointermove', onSplitResizeMove);
-    window.addEventListener('pointerup', onSplitResizeEnd);
-    window.addEventListener('pointercancel', onSplitResizeEnd);
-  }
-  useEffect(() => () => {
-    window.removeEventListener('pointermove', onSplitResizeMove);
-    window.removeEventListener('pointerup', onSplitResizeEnd);
-    window.removeEventListener('pointercancel', onSplitResizeEnd);
-  }, [onSplitResizeMove, onSplitResizeEnd]);
-  function onSplitResizeKeyDown(e) {
-    if (e.key === 'ArrowUp') { e.preventDefault(); adjustChartSplit(-5); }
-    else if (e.key === 'ArrowDown') { e.preventDefault(); adjustChartSplit(5); }
-  }
-  function adjustChartSplit(delta) {
-    setChartSplitPercent(p => {
-      const next = Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, p + delta));
-      try { localStorage.setItem('sd.flowChartSplit', String(next)); } catch { /* ignore */ }
-      return next;
-    });
-  }
-
-  // Side-by-side column only: chart (top) and table (bottom) split by
-  // chartSplitPercent (default 50/50), draggable via the handle between
-  // them (or ↑ ↓ once focused). height="100%" on ResultsChart (rather than
-  // the stacked fallback's fixed chartHeight px) lets it fill whatever
-  // share of the column the split gives it — the split area itself is a
-  // real flex:1/minHeight:0 column with a bounded height (this whole
-  // component's root resolves height:'100%' against its own ancestor), so
-  // percentage sizing has something concrete to resolve against.
-  const sideBySideChartAndTable = (
-    <div ref={splitAreaRef} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
-      {toggleButtonsRow}
-      <div style={{ flex: `0 0 ${chartSplitPercent}%`, minHeight: 0 }}>
-        <ResultsChart
-          mode="overlay"
-          data={revealedData}
-          series={series}
-          xDomain={xDomain}
-          cursorX={cursorX}
-          hiddenKeys={hiddenKeys}
-          onToggleKey={onToggleKey}
-          height="100%"
-          showLegend={!isMobile}
-          xLabel={dateMode ? 'Date' : 'Time'}
-          dateMode={dateMode}
-          timeUnit={model?.experimentDefaults?.timeUnit}
-          yDomain={startAtZero ? [0, 'auto'] : undefined}
-        />
-      </div>
-      <div
-        onPointerDown={onSplitResizeStart}
-        onKeyDown={onSplitResizeKeyDown}
-        role="separator"
-        aria-orientation="horizontal"
-        aria-label="Resize chart/table split"
-        tabIndex={0}
-        title="Drag to resize (or use ↑ ↓)"
-        style={{ height: '10px', margin: `${t.space.xs} 0`, cursor: 'row-resize', flexShrink: 0, position: 'relative', touchAction: 'none' }}
-      >
-        <div style={{ position: 'absolute', top: '4px', left: 0, right: 0, height: '1px', background: d.border }} />
-      </div>
-      <div style={{ flex: '1 1 0%', minHeight: 0, overflow: 'auto' }}>
-        <ResultsTable result={revealedResult} model={model} hiddenKeys={hiddenKeys} />
-      </div>
+  // Side-by-side column only: tiles fill the whole column height
+  // (fillHeight) instead of the stacked fallback's fixed per-tile pixel
+  // height — this column is a real flex:1/minHeight:0 area with a bounded
+  // height (this whole component's root resolves height:'100%' against its
+  // own ancestor), so ResultsPerVariableGrid's own height:'100%' chain has
+  // something concrete to resolve against. There's no longer a table to
+  // split against, so this is just the grid plus the axis toggle above it.
+  const sideBySideGrid = (
+    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+      {timeAxisToggle}
+      <ResultsPerVariableGrid
+        model={model} seriesList={seriesList} chartData={revealedData} hiddenKeys={hiddenKeys} dateMode={dateMode}
+        xDomain={xDomain} cursorX={cursorX} fillHeight
+      />
     </div>
   );
 
@@ -428,7 +274,7 @@ export default function ResultsFlowReplay({
                 style={{ width: '32px', height: '32px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.md, color: d.textMuted, fontSize: '14px', cursor: 'pointer' }}
               >›</button>
             </div>
-            {sideBySideChartAndTable}
+            {sideBySideGrid}
           </div>
         ) : (
           <div style={{ flex: '0 0 44px', display: 'flex', flexDirection: 'column', alignItems: 'center', paddingTop: t.space.sm, borderLeft: `1px solid ${d.border}` }}>

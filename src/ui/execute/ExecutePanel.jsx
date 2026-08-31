@@ -98,6 +98,19 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
 
   const displayResult = result || simulationResult;
 
+  // Diagram (Flow) view's zen-mode toggle (⛶/Escape) only exists inside
+  // ResultsFlowReplay.jsx itself — leaving Flow view unmounts it, taking
+  // that toggle (and the Escape listener) with it. So tying zen mode to
+  // this view isn't just "default it on selecting Diagram" — selecting any
+  // OTHER view must turn it back off too, or a user who leaves Flow while
+  // zen is on would have no visible way left to turn it back off. Only
+  // depends on `view` (not `zenMode`) so a manual toggle while still on
+  // Flow isn't immediately fought by this effect re-firing.
+  useEffect(() => {
+    onZenModeChange?.(view === 'Flow');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view]);
+
   // Axis toggle for the results views below — shared by every surface
   // (Overlay / Per variable / Table / Flow replay) so switching it on the
   // Run tab changes the whole run view together. Only offers "Actual dates"

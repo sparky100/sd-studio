@@ -83,6 +83,19 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
   // time-value alignment mergeComparisonData always does.
   const comparisonChartData = useMemo(() => mergeComparisonData(chartData, comparisons), [chartData, comparisons]);
 
+  // Diagram (Flow) view's zen-mode toggle (⛶/Escape) only exists inside
+  // ResultsFlowReplay.jsx itself — leaving Flow view unmounts it, taking
+  // that toggle (and the Escape listener) with it. So tying zen mode to
+  // this view isn't just "default it on selecting Diagram" — selecting any
+  // OTHER view must turn it back off too, or a user who leaves Flow while
+  // zen is on would have no visible way left to turn it back off. Only
+  // depends on `view` (not `zenMode`) so a manual toggle while still on
+  // Flow isn't immediately fought by this effect re-firing.
+  useEffect(() => {
+    onZenModeChange?.(view === 'Flow');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view]);
+
   useEffect(() => {
     setView(run?.model_snapshot ? 'Flow' : 'Overlay');
     setScrubIndex(0);

@@ -24,7 +24,21 @@ import { IconSearch } from '../shared/Icon.jsx';
 // tile gets a small "Trace" affordance opening the causes strip rooted on
 // that variable. Omitted entirely when not supplied (e.g. a caller that
 // hasn't wired the strip yet), so this stays additive.
-export default function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, dateMode, comparisonRuns = [], onTraceVariable }) {
+//
+// `xDomain`/`cursorX` (optional): passed straight through to every tile's
+// ResultsChart — ResultsFlowReplay.jsx's "growing chart" replay use case
+// (a fixed x-axis spanning the full run, plus a marker at the current
+// scrub position, so tiles don't rescale as more of `chartData` reveals).
+// Both undefined by default, so the other callers (which pass the full,
+// non-scrub-truncated chartData and don't need either) are unaffected.
+//
+// `fillHeight` (optional, default false): fits tiles to the available
+// container height instead of each using a fixed per-breakpoint pixel
+// height — for a caller with a genuinely bounded height to fill (a flex
+// column with height already resolved down to it, e.g.
+// ResultsFlowReplay.jsx's side-by-side panel), not the default page-flow
+// stacking every other caller relies on.
+export default function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, dateMode, comparisonRuns = [], onTraceVariable, xDomain, cursorX, fillHeight = false }) {
   const { C: d, resolvedThemeId } = useTheme();
   // UX-39: each tile's single line, colored by that variable's position in
   // the FULL seriesList — same scheme SeriesSelectList's swatches and the
@@ -61,11 +75,11 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
     : isTablet
       ? 'repeat(auto-fill, minmax(320px, 1fr))'
       : 'repeat(auto-fill, minmax(380px, 1fr))';
-  const chartHeight = isMobile ? 140 : isTablet ? 170 : 220;
+  const chartHeight = fillHeight ? '100%' : isMobile ? 140 : isTablet ? 170 : 220;
 
   return (
-    <div>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md, marginBottom: t.space.sm, flexWrap: 'wrap' }}>
+    <div style={fillHeight ? { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } : undefined}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md, marginBottom: t.space.sm, flexWrap: 'wrap', flexShrink: 0 }}>
         {/* Each tile below is a small-multiple chart with its own legend
             turned off (repeating "Current" + a comparison run's name on
             every one of a dozen tiles is more noise than signal) — so
@@ -106,7 +120,17 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
           style={{ padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: startAtZero ? d.accent : 'none', color: startAtZero ? d.accentText : d.text, cursor: 'pointer', fontSize: t.fontSize.xs, marginLeft: 'auto' }}
         >{startAtZero ? 'Fit to data' : 'Start at zero'}</button>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: gridColumns, gap: t.space.lg }}>
+      <div
+        style={{
+          display: 'grid', gridTemplateColumns: gridColumns, gap: t.space.lg,
+          // fillHeight: rows share whatever height is actually available
+          // (CSS Grid `1fr`), down to a 120px legibility floor (matches
+          // this component's own smallest fixed tier, the mobile default
+          // above) before falling back to scrolling — a genuine "fit until
+          // it'd become illegible" compromise, not fit-at-any-size.
+          ...(fillHeight ? { flex: '1 1 0%', minHeight: 0, gridAutoRows: 'minmax(120px, 1fr)', overflowY: 'auto' } : {}),
+        }}
+      >
         {visible.map(s => {
           const seriesData = chartData.map(row => {
             const point = { time: row.time, date: row.date, [s.key]: row[s.key] };
@@ -122,14 +146,36 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
               endLabel: comparisonRunBadge(runIdx),
             };
           });
+          const chart = (
+            <ResultsChart
+              mode="small-multiple"
+              data={seriesData}
+              series={[{ key: s.key, label: s.label, unit: s.unit, color: stableSeriesColor(s.key, seriesList, chartPalette), ...lineStyle(s.id, model) }, ...comparisonLines]}
+              syncId="pervar-grid"
+              showLegend={false}
+              xLabel={xLabel}
+              dateMode={resolvedDateMode}
+              xDomain={xDomain}
+              cursorX={cursorX}
+              timeUnit={model?.experimentDefaults?.timeUnit}
+              height={chartHeight}
+              yDomain={startAtZero ? [0, 'auto'] : undefined}
+            />
+          );
           return (
-            <div key={s.key} style={{ background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md }}>
+            <div
+              key={s.key}
+              style={{
+                background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md,
+                ...(fillHeight ? { display: 'flex', flexDirection: 'column', minHeight: 0 } : {}),
+              }}
+            >
               {/* Same "Name (unit)" convention as ResultsMetricCards' own
                   card title, right next to this grid in the same view --
                   s.unit is already resolved by resultsSeries.js's
                   expandSeries (v.units ?? v.outputUnits off the model
                   variable), no new plumbing needed. */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.xs, marginBottom: t.space.sm }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.xs, marginBottom: t.space.sm, flexShrink: 0 }}>
                 <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text }}>{s.label}{s.unit ? ` (${s.unit})` : ''}</div>
                 {onTraceVariable && (
                   <button
@@ -140,18 +186,13 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
                   ><IconSearch size={13} /></button>
                 )}
               </div>
-              <ResultsChart
-                mode="small-multiple"
-                data={seriesData}
-                series={[{ key: s.key, label: s.label, unit: s.unit, color: stableSeriesColor(s.key, seriesList, chartPalette), ...lineStyle(s.id, model) }, ...comparisonLines]}
-                syncId="pervar-grid"
-                showLegend={false}
-                xLabel={xLabel}
-                dateMode={resolvedDateMode}
-                timeUnit={model?.experimentDefaults?.timeUnit}
-                height={chartHeight}
-                yDomain={startAtZero ? [0, 'auto'] : undefined}
-              />
+              {/* height="100%" (fillHeight) needs an ancestor with a
+                  genuinely definite height to resolve against — see
+                  ResultsChart.jsx's own comment on this exact requirement;
+                  this wrapper (flex:1, minHeight:0) is that definite
+                  ancestor, sized by whatever's left after the title row
+                  above takes its own natural height. */}
+              {fillHeight ? <div style={{ flex: '1 1 0%', minHeight: 0 }}>{chart}</div> : chart}
             </div>
           );
         })}
