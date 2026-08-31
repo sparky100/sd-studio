@@ -44,10 +44,14 @@ vi.mock('../../src/db/models.js', () => ({
 // baseline state, not a full rendering smoke test. RunControls is kept
 // real-ish via a stub that surfaces the one prop under test as text.
 vi.mock('../../src/ui/execute/RunControls.jsx', () => ({
-  default: ({ hasBaseline, onRun }) => (
+  default: ({ hasBaseline, onRun, onViewChange }) => (
     <div>
       <span>{hasBaseline ? 'HAS_BASELINE' : 'NO_BASELINE'}</span>
       <button onClick={onRun}>Run</button>
+      {/* Real view-switcher is mocked away above; stands in for clicking
+          away from Flow (the default view here) to exercise the
+          view-driven zen-mode effect. */}
+      {onViewChange && <button onClick={() => onViewChange('Overlay')}>Switch to Overlay</button>}
     </div>
   ),
 }));
@@ -105,6 +109,27 @@ describe('ExecutePanel — root height/scroll (Flow-canvas fill fix)', () => {
     } finally {
       window.matchMedia = originalMatchMedia;
     }
+  });
+});
+
+// The Diagram (Flow) view's own zen-mode toggle (⛶/Escape) only exists
+// inside ResultsFlowReplay.jsx — leaving Flow view unmounts it, taking
+// that control with it. Tying zen mode's lifecycle to `view` (not just
+// defaulting it on) is what keeps a user from getting stuck in zen mode
+// with no visible way to turn it back off.
+describe('ExecutePanel — Diagram (Flow) view drives zen mode automatically', () => {
+  test('mounting on the default Flow view turns zen mode on', () => {
+    const onZenModeChange = vi.fn();
+    render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} onZenModeChange={onZenModeChange} />);
+    expect(onZenModeChange).toHaveBeenCalledWith(true);
+  });
+
+  test('switching away from Flow to another view turns zen mode back off', () => {
+    const onZenModeChange = vi.fn();
+    render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} onZenModeChange={onZenModeChange} />);
+    onZenModeChange.mockClear();
+    act(() => { screen.getByText('Switch to Overlay').click(); });
+    expect(onZenModeChange).toHaveBeenCalledWith(false);
   });
 });
 

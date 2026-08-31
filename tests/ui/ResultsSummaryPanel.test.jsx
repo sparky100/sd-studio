@@ -173,6 +173,35 @@ describe('ResultsSummaryPanel', () => {
     expect(container.firstChild.style.overflowY).toBe('auto');
   });
 
+  // The Diagram (Flow) view's own zen-mode toggle (⛶/Escape) only exists
+  // inside ResultsFlowReplay.jsx — leaving Flow view unmounts it, taking
+  // that control with it. Tying zen mode's lifecycle to `view` (not just
+  // defaulting it on) is what keeps a user from getting stuck in zen mode
+  // with no visible way to turn it back off.
+  describe('Diagram (Flow) view drives zen mode automatically', () => {
+    test('mounting on the default Flow view turns zen mode on', () => {
+      const onZenModeChange = vi.fn();
+      render(<ResultsSummaryPanel model={modelSnapshot} run={run} onZenModeChange={onZenModeChange} />);
+      expect(onZenModeChange).toHaveBeenCalledWith(true);
+    });
+
+    test('switching away from Flow to another view turns zen mode back off', () => {
+      const onZenModeChange = vi.fn();
+      render(<ResultsSummaryPanel model={modelSnapshot} run={run} onZenModeChange={onZenModeChange} />);
+      onZenModeChange.mockClear();
+      fireEvent.click(screen.getByText('Overlay'));
+      expect(onZenModeChange).toHaveBeenCalledWith(false);
+    });
+
+    test('a run with no model_snapshot (Diagram unavailable, defaults to Overlay) never turns zen mode on', () => {
+      const onZenModeChange = vi.fn();
+      const runWithoutSnapshot = { ...run, model_snapshot: null };
+      render(<ResultsSummaryPanel model={modelSnapshot} run={runWithoutSnapshot} onZenModeChange={onZenModeChange} />);
+      expect(onZenModeChange).toHaveBeenCalledWith(false);
+      expect(onZenModeChange).not.toHaveBeenCalledWith(true);
+    });
+  });
+
   test('zen mode hides Run details, Metrics, Goals and Model changes, but keeps the view tabs', () => {
     const { rerender } = render(<ResultsSummaryPanel model={modelSnapshot} run={run} zenMode={false} onZenModeChange={() => {}} />);
     // Switch off the Flow default so Model changes (view-gated) has
