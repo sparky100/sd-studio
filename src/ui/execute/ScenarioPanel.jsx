@@ -87,7 +87,12 @@ function NewScenarioForm({ model, onCreate, onCancel }) {
         {overridables.map(v => (
           <div key={v.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, padding: '6px 0' }}>
             <input type="checkbox" checked={!!checked[v.id]} onChange={() => toggle(v.id, v.value)} />
-            <span style={{ fontSize: t.fontSize.sm, flex: '1 1 140px', minWidth: 0, color: d.text }}>{`${v.name} (${overrideKindLabel(v.kind)})`}</span>
+            {/* v.description (when present) rides straight through
+                listOverridableVariables now — same field FormsEditor's
+                "Description (optional)" textarea writes, just surfaced
+                here as a hover tooltip on the existing label rather than a
+                new UI element, matching this list's dense checklist chrome. */}
+            <span title={v.description} style={{ fontSize: t.fontSize.sm, flex: '1 1 140px', minWidth: 0, color: d.text }}>{`${v.name} (${overrideKindLabel(v.kind)})`}</span>
             <input
               type="number" step="any" disabled={!checked[v.id]}
               value={values[v.id] ?? v.value}

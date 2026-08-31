@@ -78,6 +78,32 @@ function fourScenarios() {
   ];
 }
 
+// v.description now rides through listOverridableVariables (applyOverrides.js)
+// — surfaced here as a hover tooltip on the New Scenario form's existing
+// override checklist label, same field FormsEditor's "Description
+// (optional)" textarea writes.
+describe('ScenarioPanel — new scenario form parameter descriptions', () => {
+  test('shows the constant\'s description as a hover tooltip on its checklist row', async () => {
+    getScenarios.mockResolvedValue({ data: [] });
+    const m = model();
+    m.constants[0].description = 'Growth rate applied per period.';
+    render(<ScenarioPanel model={m} modelId="m1" userId="u1" />);
+    await waitFor(() => expect(screen.getByText('+ New Scenario')).toBeTruthy());
+    fireEvent.click(screen.getByText('+ New Scenario'));
+    const label = screen.getByText('rate (Constant)');
+    expect(label.getAttribute('title')).toBe('Growth rate applied per period.');
+  });
+
+  test('no title attribute when the constant has no description', async () => {
+    getScenarios.mockResolvedValue({ data: [] });
+    render(<ScenarioPanel model={model()} modelId="m1" userId="u1" />);
+    await waitFor(() => expect(screen.getByText('+ New Scenario')).toBeTruthy());
+    fireEvent.click(screen.getByText('+ New Scenario'));
+    const label = screen.getByText('rate (Constant)');
+    expect(label.hasAttribute('title')).toBe(false);
+  });
+});
+
 describe('ScenarioPanel — multi-variable comparison (A)', () => {
   test('selecting 2 scenarios and running surfaces every output variable (not 1), with both scenario labels', async () => {
     getScenarios.mockResolvedValue({ data: fourScenarios() });
