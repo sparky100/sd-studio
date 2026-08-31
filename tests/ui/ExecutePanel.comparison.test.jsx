@@ -66,11 +66,13 @@ describe('ExecutePanel — saved-run comparison wiring', () => {
     act(() => { screen.getByText('Toggle run2').click(); });
     await waitFor(() => expect(screen.getByText('comparing:1')).toBeTruthy());
     expect(getRun).toHaveBeenCalledWith('run2');
-    // ExecutePanel's default view is 'Flow' (ResultsFlowReplay, mocked to
-    // null), and the grid only mounts once a run has completed — this
-    // test's useSimulation stub never completes one, so the comparison
-    // state/fetch wiring above is what's under test here; the grid prop
-    // itself is covered by ResultsPerVariableGrid.test.jsx directly.
+    // The whole results block (whichever view) is gated on showResults,
+    // which needs status === 'complete' — this test's useSimulation stub
+    // never completes a run (only getRun/comparison is exercised here), so
+    // the grid never mounts regardless of which view is the default; the
+    // comparison state/fetch wiring above is what's under test here, and
+    // the grid prop itself is covered by ResultsPerVariableGrid.test.jsx
+    // directly.
   });
 
   test('toggling the same run twice removes it without a second fetch', async () => {

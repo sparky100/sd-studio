@@ -55,7 +55,7 @@ export default function ResultsTable({ result, model, hiddenKeys, dateMode, comp
 
   function handleDownload() {
     const timeUnit = model?.experimentDefaults?.timeUnit;
-    const csv = buildResultsCsv(result, model, timeUnit);
+    const csv = buildResultsCsv(result, model, timeUnit, comparisons);
     const safeName = (model.name || 'model').replace(/[^a-z0-9]+/gi, '_').toLowerCase();
     downloadText(csv, `${safeName}_results.csv`, 'text/csv');
   }
@@ -64,7 +64,7 @@ export default function ResultsTable({ result, model, hiddenKeys, dateMode, comp
   // pasting into an already-open spreadsheet instead of a file round-trip.
   function handleCopy() {
     const timeUnit = model?.experimentDefaults?.timeUnit;
-    const csv = buildResultsCsv(result, model, timeUnit);
+    const csv = buildResultsCsv(result, model, timeUnit, comparisons);
     if (!navigator.clipboard?.writeText) { setCopyStatus('failed'); return; }
     navigator.clipboard.writeText(csv).then(
       () => { setCopyStatus('copied'); setTimeout(() => setCopyStatus(null), 1500); },

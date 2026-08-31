@@ -29,8 +29,11 @@ const ENGINE_VERSION = typeof import.meta !== 'undefined' && import.meta.env
   ? (import.meta.env.VITE_ENGINE_VERSION || '0.1.0')
   : '0.1.0';
 
-// View options — include Flow when a result exists
-const VIEW_OPTIONS = ['Overlay', 'Per variable', 'Table', 'Flow'];
+// View options — include Flow when a result exists. Per variable first:
+// small-multiple, one-scale-per-variable charts are the more generally
+// useful first read of a run than one shared-axis Overlay ("the per
+// variable outputs are the most useful" — user report).
+const VIEW_OPTIONS = ['Per variable', 'Overlay', 'Table', 'Flow'];
 
 // Composes the run/results view out of RunControls (toolbar), RunSettingsPanel
 // and GoalsPanel (inline collapsible sections), the three results-view
@@ -44,7 +47,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const { run, cancel, status, result, error } = useSimulation();
   const [resolvedSeed, setResolvedSeed] = useState(null);
   const [snapshotRef, setSnapshotRef] = useState(null);
-  const [view, setView] = useState('Flow'); // 'Overlay' | 'Per variable' | 'Table' | 'Flow' -- Flow (the diagram) is the default landing view
+  const [view, setView] = useState('Per variable'); // 'Overlay' | 'Per variable' | 'Table' | 'Flow' -- Per variable is the default landing view (see VIEW_OPTIONS above)
   const [showSettings, setShowSettings] = useState(false);
   const [showGoals, setShowGoals] = useState(false);
   const [showRealityChecks, setShowRealityChecks] = useState(false);
@@ -97,19 +100,6 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const [hiddenKeys, setHiddenKeys] = useState(new Set());
 
   const displayResult = result || simulationResult;
-
-  // Diagram (Flow) view's zen-mode toggle (⛶/Escape) only exists inside
-  // ResultsFlowReplay.jsx itself — leaving Flow view unmounts it, taking
-  // that toggle (and the Escape listener) with it. So tying zen mode to
-  // this view isn't just "default it on selecting Diagram" — selecting any
-  // OTHER view must turn it back off too, or a user who leaves Flow while
-  // zen is on would have no visible way left to turn it back off. Only
-  // depends on `view` (not `zenMode`) so a manual toggle while still on
-  // Flow isn't immediately fought by this effect re-firing.
-  useEffect(() => {
-    onZenModeChange?.(view === 'Flow');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view]);
 
   // Axis toggle for the results views below — shared by every surface
   // (Overlay / Per variable / Table / Flow replay) so switching it on the
@@ -347,6 +337,22 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const overlayChartData = useMemo(() => mergeComparisonData(combinedChartData, comparisonRuns), [combinedChartData, comparisonRuns]);
 
   const showResults = status === 'complete' || (simulationResult && !result);
+
+  // Diagram (Flow) view's zen-mode toggle (⛶/Escape) only exists inside
+  // ResultsFlowReplay.jsx itself, which (like the rest of the results
+  // block) only mounts once showResults is true — so gating on `view`
+  // alone would auto-engage zen mode on first load, before any run,
+  // hiding RunControls (the Run button) with nothing rendered underneath
+  // able to turn it back off: a genuine dead end (regression report).
+  // Requiring showResults too means zen mode only ever turns on once
+  // there's actually a Flow-view result to look at, i.e. once its own
+  // exit control is guaranteed to be mounted. Depends on `view` and
+  // `showResults`, not `zenMode` itself, so a manual toggle while still on
+  // a shown Flow view isn't immediately fought by this effect re-firing.
+  useEffect(() => {
+    onZenModeChange?.(!!(view === 'Flow' && showResults));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, showResults]);
 
   // Evaluate goals against the latest result
   const goalsEval = displayResult && model.goals ? evaluateGoals(model.goals, displayResult, model) : [];

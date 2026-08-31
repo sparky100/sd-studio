@@ -128,4 +128,16 @@ describe('ResultsTable — comparisons', () => {
     expect(screen.getByText('Inventory (Run A)')).toBeTruthy();
     expect(screen.getByText('Inventory (Run B)')).toBeTruthy();
   });
+
+  // Regression: the on-screen table already rendered comparison columns
+  // (tests above), but Copy/Download CSV silently dropped them — user
+  // report: "if I compare 2 runs can I export the data for both of them".
+  test('Copy CSV includes the comparison run\'s column, matching what\'s on screen', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const comparisons = [{ id: 'r1', label: 'Baseline', chartData: [{ time: 0, s1: 5 }, { time: 1, s1: 6 }, { time: 2, s1: 7 }] }];
+    render(<ResultsTable result={result()} model={model()} comparisons={comparisons} />);
+    fireEvent.click(screen.getByRole('button', { name: /Copy CSV/ }));
+    expect(writeText.mock.calls[0][0]).toBe('time,Inventory,Inventory (Baseline)\n0,10,5\n1,12,6\n2,14,7');
+  });
 });

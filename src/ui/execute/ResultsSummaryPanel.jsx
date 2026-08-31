@@ -18,7 +18,8 @@ import { formatMetricNumber, formatDuration } from '../shared/charts/formatValue
 import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
 import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
 
-const VIEW_OPTIONS = ['Overlay', 'Per variable', 'Table', 'Flow'];
+// Per variable first — see ExecutePanel.jsx's identical VIEW_OPTIONS comment.
+const VIEW_OPTIONS = ['Per variable', 'Overlay', 'Table', 'Flow'];
 // UX-11: "Table" and "Flow" collided with the Design tab's Table sub-tab
 // (since renamed "Edit") and the Flow variable kind respectively. Display labels only — `view`
 // state and every `view === 'Table'|'Flow'` comparison below keep the
@@ -40,11 +41,8 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
   // root style's overflowY comment below for why this gates the
   // hidden-overflow trick.
   const isTablet = useMediaQuery(`(max-width: ${t.breakpoints.tablet}px)`);
-  // Flow (the diagram) is the default landing view, matching the Run tab --
-  // but only when this run actually has a model_snapshot to draw (older
-  // runs saved before snapshots existed don't, and Flow isn't even offered
-  // as an option then -- see the view-switcher's fallback list below).
-  const [view, setView] = useState(() => (run?.model_snapshot ? 'Flow' : 'Overlay'));
+  // Per variable is the default landing view, matching the Run tab.
+  const [view, setView] = useState('Per variable');
   const [hiddenKeys, setHiddenKeys] = useState(new Set());
   const [showSeriesPanel, setShowSeriesPanel] = useState(false);
   const [showModelDiff, setShowModelDiff] = useState(false);
@@ -97,7 +95,7 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
   }, [view]);
 
   useEffect(() => {
-    setView(run?.model_snapshot ? 'Flow' : 'Overlay');
+    setView('Per variable');
     setScrubIndex(0);
     setPlaying(false);
     setShowSeriesPanel(false);
@@ -236,7 +234,11 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
           chrome above, same fix as ExecutePanel.jsx's Run tab). */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: t.space.md, ...(view === 'Flow' ? { flex: 1, minHeight: 0 } : {}) }}>
         <div style={{ display: 'flex', gap: t.space.md, borderBottom: `1px solid ${d.border}`, flexShrink: 0 }}>
-          {(run.model_snapshot ? VIEW_OPTIONS : ['Overlay', 'Table']).map(v => (
+          {/* Flow drops out with no model_snapshot to draw (older runs
+              saved before snapshots existed) — Per variable needs no
+              snapshot at all (it only reads the run's own results), so it
+              stays available here too, not just Overlay/Table as before. */}
+          {(run.model_snapshot ? VIEW_OPTIONS : ['Per variable', 'Overlay', 'Table']).map(v => (
             <button
               key={v}
               onClick={() => setView(v)}

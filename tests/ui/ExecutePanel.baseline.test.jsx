@@ -48,9 +48,14 @@ vi.mock('../../src/ui/execute/RunControls.jsx', () => ({
     <div>
       <span>{hasBaseline ? 'HAS_BASELINE' : 'NO_BASELINE'}</span>
       <button onClick={onRun}>Run</button>
-      {/* Real view-switcher is mocked away above; stands in for clicking
-          away from Flow (the default view here) to exercise the
-          view-driven zen-mode effect. */}
+      {/* Real view-switcher is mocked away above; these stand in for it.
+          "Switch to Diagram" — Per variable is now ExecutePanel's default
+          view, so tests exercising Flow-specific behavior need an explicit
+          way to switch into it. "Switch to Overlay" — the reverse, for
+          tests exercising the view-driven zen-mode effect's "leaving Flow
+          turns zen back off" side (zen only auto-engages on Flow once a
+          result exists; either non-Flow target works for that assertion). */}
+      {onViewChange && <button onClick={() => onViewChange('Flow')}>Switch to Diagram</button>}
       {onViewChange && <button onClick={() => onViewChange('Overlay')}>Switch to Overlay</button>}
     </div>
   ),
@@ -86,24 +91,26 @@ describe('ExecutePanel — root height/scroll (Flow-canvas fill fix)', () => {
   // per-view (and, within Flow view, per-breakpoint -- clipping only pays
   // for itself in the side-by-side desktop layout, so mobile/tablet Flow
   // view stays scrollable instead — see the root style's own comment).
-  // `view` now defaults to 'Flow' (ExecutePanel.jsx's own initial state),
-  // which conveniently means both branches are directly testable here
-  // without needing RunControls' (mocked, view-switcher-less) stub to
-  // flip `view` at all.
-  test('root has height:100% and overflowY:hidden in the default (Flow) view on desktop', () => {
+  // `view` defaults to 'Per variable' now, so Flow-specific behavior needs
+  // an explicit switch via the RunControls stub's "Switch to Diagram"
+  // button (see the mock above).
+  test('root has height:100% and overflowY:auto by default (Per variable), :hidden once switched to Flow, on desktop', () => {
     const { container } = render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} />);
     const root = container.firstChild;
     expect(root.style.height).toBe('100%');
+    expect(root.style.overflowY).toBe('auto');
+    act(() => { screen.getByText('Switch to Diagram').click(); });
     expect(root.style.overflowY).toBe('hidden');
   });
 
-  test('overflowY stays auto in the default (Flow) view once the tablet breakpoint is hit', () => {
+  test('overflowY stays auto in Flow view once the tablet breakpoint is hit', () => {
     const originalMatchMedia = window.matchMedia;
     window.matchMedia = query => ({
       matches: true, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
     });
     try {
       const { container } = render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} />);
+      act(() => { screen.getByText('Switch to Diagram').click(); });
       const root = container.firstChild;
       expect(root.style.overflowY).toBe('auto');
     } finally {
@@ -117,16 +124,48 @@ describe('ExecutePanel — root height/scroll (Flow-canvas fill fix)', () => {
 // that control with it. Tying zen mode's lifecycle to `view` (not just
 // defaulting it on) is what keeps a user from getting stuck in zen mode
 // with no visible way to turn it back off.
-describe('ExecutePanel — Diagram (Flow) view drives zen mode automatically', () => {
-  test('mounting on the default Flow view turns zen mode on', () => {
+describe('ExecutePanel — Diagram (Flow) view drives zen mode automatically (only once there is a result to show)', () => {
+  test('mounting on the default (Per variable) view does not turn zen mode on', () => {
     const onZenModeChange = vi.fn();
     render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} onZenModeChange={onZenModeChange} />);
+    expect(onZenModeChange).toHaveBeenCalledWith(false);
+  });
+
+  // Regression: zen mode used to auto-engage the instant `view` became
+  // 'Flow', even before any run had completed -- hiding RunControls (the
+  // Run button) with nothing rendered underneath (the results block,
+  // including ResultsFlowReplay's own zen-exit toggle) able to turn it
+  // back off. A genuine dead end on first load. Requiring `showResults`
+  // too means zen mode only engages once Flow view actually has
+  // something to show, i.e. once its own exit control is guaranteed to
+  // be mounted.
+  test('switching to Flow before any run has completed does NOT turn zen mode on', () => {
+    const onZenModeChange = vi.fn();
+    render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} onZenModeChange={onZenModeChange} />);
+    onZenModeChange.mockClear();
+    act(() => { screen.getByText('Switch to Diagram').click(); });
+    expect(onZenModeChange).toHaveBeenCalledWith(false);
+    expect(onZenModeChange).not.toHaveBeenCalledWith(true);
+    // RunControls (the Run button) must stay reachable -- the actual bug.
+    expect(screen.getByText('Run')).toBeTruthy();
+  });
+
+  test('switching to Flow after a run has completed turns zen mode on', async () => {
+    const onZenModeChange = vi.fn();
+    render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} onZenModeChange={onZenModeChange} />);
+    act(() => { screen.getByText('Run').click(); });
+    await waitFor(() => expect(screen.getByText('METRIC_CARDS')).toBeTruthy());
+    onZenModeChange.mockClear();
+    act(() => { screen.getByText('Switch to Diagram').click(); });
     expect(onZenModeChange).toHaveBeenCalledWith(true);
   });
 
-  test('switching away from Flow to another view turns zen mode back off', () => {
+  test('switching away from a shown Flow view to another view turns zen mode back off', async () => {
     const onZenModeChange = vi.fn();
     render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} onZenModeChange={onZenModeChange} />);
+    act(() => { screen.getByText('Run').click(); });
+    await waitFor(() => expect(screen.getByText('METRIC_CARDS')).toBeTruthy());
+    act(() => { screen.getByText('Switch to Diagram').click(); });
     onZenModeChange.mockClear();
     act(() => { screen.getByText('Switch to Overlay').click(); });
     expect(onZenModeChange).toHaveBeenCalledWith(false);
@@ -138,6 +177,11 @@ describe('ExecutePanel — zen mode hides RunControls, LiveParameterSliders, and
     const { rerender } = render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} zenMode={false} onZenModeChange={() => {}} />);
     expect(screen.getByText('NO_BASELINE')).toBeTruthy();
     expect(screen.getByText('LIVE_SLIDERS')).toBeTruthy();
+    // Default view is Per variable now — switch to Flow explicitly so the
+    // canvas-stays-through-zen-mode assertion below has a Flow canvas to
+    // find (view state lives in ExecutePanel and survives the rerender()
+    // below, same component instance).
+    act(() => { screen.getByText('Switch to Diagram').click(); });
     act(() => { screen.getByText('Run').click(); });
     await waitFor(() => expect(screen.getByText('METRIC_CARDS')).toBeTruthy());
     expect(screen.getByText('Metrics')).toBeTruthy();
@@ -147,9 +191,10 @@ describe('ExecutePanel — zen mode hides RunControls, LiveParameterSliders, and
     expect(screen.queryByText('LIVE_SLIDERS')).toBeNull();
     expect(screen.queryByText('METRIC_CARDS')).toBeNull();
     expect(screen.queryByText('Metrics')).toBeNull();
-    // Zen mode hides chrome, not the results view itself -- default view is
-    // Flow, so that's ResultsFlowReplay (mocked), not a "Results" section
-    // label (Flow renders as a direct child, no ResultsSection wrapper).
+    // Zen mode hides chrome, not the results view itself -- still in Flow
+    // view (switched above), so that's ResultsFlowReplay (mocked), not a
+    // "Results" section label (Flow renders as a direct child, no
+    // ResultsSection wrapper).
     expect(screen.getByText('FLOW_REPLAY')).toBeTruthy();
   });
 });
