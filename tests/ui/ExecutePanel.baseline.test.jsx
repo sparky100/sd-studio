@@ -48,12 +48,15 @@ vi.mock('../../src/ui/execute/RunControls.jsx', () => ({
     <div>
       <span>{hasBaseline ? 'HAS_BASELINE' : 'NO_BASELINE'}</span>
       <button onClick={onRun}>Run</button>
-      {/* Real view-switcher is mocked away above; this stands in for
-          clicking "Diagram" — Per variable is now ExecutePanel's default
-          view (see ExecutePanel.jsx's own VIEW_OPTIONS/useState('Per
-          variable')), so tests that specifically exercise Flow-view
-          behavior need an explicit way to switch into it. */}
+      {/* Real view-switcher is mocked away above; these stand in for it.
+          "Switch to Diagram" — Per variable is now ExecutePanel's default
+          view, so tests exercising Flow-specific behavior need an explicit
+          way to switch into it. "Switch to Overlay" — the reverse, for
+          tests exercising the view-driven zen-mode effect's "leaving Flow
+          turns zen back off" side (zen only auto-engages on Flow once a
+          result exists; either non-Flow target works for that assertion). */}
       {onViewChange && <button onClick={() => onViewChange('Flow')}>Switch to Diagram</button>}
+      {onViewChange && <button onClick={() => onViewChange('Overlay')}>Switch to Overlay</button>}
     </div>
   ),
 }));
@@ -113,6 +116,27 @@ describe('ExecutePanel — root height/scroll (Flow-canvas fill fix)', () => {
     } finally {
       window.matchMedia = originalMatchMedia;
     }
+  });
+});
+
+// The Diagram (Flow) view's own zen-mode toggle (⛶/Escape) only exists
+// inside ResultsFlowReplay.jsx — leaving Flow view unmounts it, taking
+// that control with it. Tying zen mode's lifecycle to `view` (not just
+// defaulting it on) is what keeps a user from getting stuck in zen mode
+// with no visible way to turn it back off.
+describe('ExecutePanel — Diagram (Flow) view drives zen mode automatically', () => {
+  test('mounting on the default Flow view turns zen mode on', () => {
+    const onZenModeChange = vi.fn();
+    render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} onZenModeChange={onZenModeChange} />);
+    expect(onZenModeChange).toHaveBeenCalledWith(true);
+  });
+
+  test('switching away from Flow to another view turns zen mode back off', () => {
+    const onZenModeChange = vi.fn();
+    render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} onZenModeChange={onZenModeChange} />);
+    onZenModeChange.mockClear();
+    act(() => { screen.getByText('Switch to Overlay').click(); });
+    expect(onZenModeChange).toHaveBeenCalledWith(false);
   });
 });
 

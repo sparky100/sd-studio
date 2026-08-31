@@ -109,6 +109,47 @@ describe('ResultsPerVariableGrid — comparison runs', () => {
   });
 });
 
+// ResultsFlowReplay.jsx's Diagram-view side panel: tiles fill the
+// available panel height instead of using a fixed per-breakpoint pixel
+// height, and the "growing chart" scrub replay needs a fixed x-axis
+// (xDomain) plus a current-position marker (cursorX) threaded to every
+// tile — both undefined by default so the other, non-scrubbing callers
+// (ExecutePanel.jsx/ResultsSummaryPanel.jsx's own Per variable view) are
+// unaffected.
+describe('ResultsPerVariableGrid — fillHeight/xDomain/cursorX', () => {
+  test('no special flex/height styling by default (fillHeight=false, the default)', () => {
+    const { container } = render(<ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={new Set()} />);
+    const root = container.firstChild;
+    expect(root.style.display).toBe('');
+    expect(root.style.height).toBe('');
+  });
+
+  test('fillHeight makes the root a height:100% flex column and the grid a flex:1 auto-scrolling area with a row-height floor', () => {
+    const { container } = render(<ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={new Set()} fillHeight />);
+    const root = container.firstChild;
+    expect(root.style.display).toBe('flex');
+    expect(root.style.flexDirection).toBe('column');
+    expect(root.style.height).toBe('100%');
+    const grid = root.children[1]; // header row (Start at zero, etc.) is children[0]
+    expect(grid.style.flex).toBe('1 1 0%');
+    expect(grid.style.gridAutoRows).toBe('minmax(120px, 1fr)');
+    expect(grid.style.overflowY).toBe('auto');
+  });
+
+  test('renders without crashing when xDomain/cursorX are passed (fillHeight on or off)', () => {
+    expect(() => render(
+      <ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={new Set()} xDomain={[0, 2]} cursorX={1} />
+    )).not.toThrow();
+    expect(() => render(
+      <ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={new Set()} xDomain={[0, 2]} cursorX={1} fillHeight />
+    )).not.toThrow();
+  });
+
+  test('every existing (non-scrubbing) caller — no fillHeight/xDomain/cursorX passed — renders unaffected', () => {
+    expect(() => render(<ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={new Set()} />)).not.toThrow();
+  });
+});
+
 // 4C (FN-14): the Trace affordance is opt-in via onTraceVariable.
 describe('ResultsPerVariableGrid — Trace affordance (4C)', () => {
   test('no Trace button renders when onTraceVariable is omitted', () => {
