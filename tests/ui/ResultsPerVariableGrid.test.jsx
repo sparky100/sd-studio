@@ -132,7 +132,7 @@ describe('ResultsPerVariableGrid — fillHeight/xDomain/cursorX', () => {
     expect(root.style.height).toBe('100%');
     const grid = root.children[1]; // header row (Start at zero, etc.) is children[0]
     expect(grid.style.flex).toBe('1 1 0%');
-    expect(grid.style.gridAutoRows).toBe('minmax(120px, 1fr)');
+    expect(grid.style.gridAutoRows).toBe('minmax(200px, 1fr)');
     expect(grid.style.overflowY).toBe('auto');
   });
 
