@@ -21,10 +21,9 @@ vi.mock('../../src/db/models.js', () => ({
   getRun: vi.fn(),
 }));
 vi.mock('../../src/ui/execute/RunControls.jsx', () => ({
-  default: ({ onRun, onViewChange }) => (
+  default: ({ onRun }) => (
     <div>
       <button onClick={onRun}>Run</button>
-      <button onClick={() => onViewChange('Per variable')}>Show Per variable</button>
     </div>
   ),
 }));
@@ -69,8 +68,10 @@ describe('ExecutePanel — causes-strip modal (4C)', () => {
   test('clicking Trace opens the strip rooted on that variable, and Close dismisses it', async () => {
     render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} />);
     act(() => { screen.getByText('Run').click(); });
-    await waitFor(() => expect(screen.getByText('FLOW_REPLAY')).toBeTruthy());
-    act(() => { screen.getByText('Show Per variable').click(); });
+    // Per variable is the default view now, so the grid (and its Trace
+    // button) is already showing once the run completes — no view switch
+    // needed first, unlike when Flow was the default.
+    await waitFor(() => expect(screen.getByText('Trace s1')).toBeTruthy());
     act(() => { screen.getByText('Trace s1').click(); });
     expect(screen.getByText('CAUSES_STRIP:s1')).toBeTruthy();
     act(() => { screen.getByText('Close strip').click(); });

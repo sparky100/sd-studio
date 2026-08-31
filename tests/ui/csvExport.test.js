@@ -82,6 +82,56 @@ describe('buildResultsCsv', () => {
     expect(columnHeaderLabel({ label: 'Shipment Rate', unit: null })).toBe('Shipment Rate');
   });
 
+  // comparisons (4th, optional param): the same [{id, label, chartData}]
+  // shape ResultsTable.jsx's own on-screen comparisonsByTime join reads —
+  // user report: "if I compare 2 runs can I export the data for both of
+  // them" — the on-screen table already showed comparison columns; this
+  // export previously silently dropped them.
+  describe('comparisons (comparison-run columns)', () => {
+    function comparison(id, label, values) {
+      return { id, label, chartData: [0, 1, 2].map((time, i) => ({ time, s1: values[i], f1: 2 })) };
+    }
+
+    test('with no comparisons, output is byte-identical to the 3-arg legacy call', () => {
+      expect(buildResultsCsv(result(), model(), undefined, [])).toBe(buildResultsCsv(result(), model()));
+    });
+
+    test('one comparison adds one extra column per base column, immediately after it, labeled "<var> (<run label>)"', () => {
+      const csv = buildResultsCsv(result(), model(), undefined, [comparison('r1', 'Baseline', [9, 11, 13])]);
+      const lines = csv.split('\n');
+      expect(lines[0]).toBe('time,Inventory,Inventory (Baseline),Shipment Rate,Shipment Rate (Baseline)');
+      expect(lines[1]).toBe('0,10,9,2,2');
+      expect(lines[3]).toBe('2,14,13,2,2');
+    });
+
+    test('two comparisons each get their own column set, in comparisons array order', () => {
+      const csv = buildResultsCsv(result(), model(), undefined, [
+        comparison('r1', 'Run A', [9, 11, 13]),
+        comparison('r2', 'Run B', [8, 10, 12]),
+      ]);
+      const lines = csv.split('\n');
+      expect(lines[0]).toBe('time,Inventory,Inventory (Run A),Inventory (Run B),Shipment Rate,Shipment Rate (Run A),Shipment Rate (Run B)');
+      expect(lines[1]).toBe('0,10,9,8,2,2,2');
+    });
+
+    // A comparison run with a different time axis (3D — different SAVEPER)
+    // must join by time VALUE, not row index, same guarantee
+    // mergeComparisonData's own tests already assert for the on-screen path.
+    test('a comparison row with no matching timestamp yields blank cells, not a crash or misaligned row', () => {
+      const sparseComparison = { id: 'r1', label: 'Sparse', chartData: [{ time: 0, s1: 5, f1: 1 }] }; // no rows at t=1,2
+      const csv = buildResultsCsv(result(), model(), undefined, [sparseComparison]);
+      const lines = csv.split('\n');
+      expect(lines[1]).toBe('0,10,5,2,1');
+      expect(lines[2]).toBe('1,12,,2,'); // t=1: no match, blank comparison cells
+      expect(lines[3]).toBe('2,14,,2,');
+    });
+
+    test('exported comparison values are full precision, not rounded like the on-screen table', () => {
+      const csv = buildResultsCsv(result(), model(), undefined, [comparison('r1', 'Precise', [9.123456, 11, 13])]);
+      expect(csv.split('\n')[1]).toBe('0,10,9.123456,2,2');
+    });
+  });
+
   describe('calendar mode (date column)', () => {
     test('adds a date column, correctly formatted, when startDate and a calendar time unit are both set', () => {
       const m = { ...model(), experimentDefaults: { startDate: '2026-01-01', timeUnit: 'days' } };

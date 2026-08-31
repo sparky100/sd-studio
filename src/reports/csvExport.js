@@ -56,21 +56,49 @@ export function columnHeaderLabel(c) {
   return c.unit ? `${c.label} (${c.unit})` : c.label;
 }
 
-export function buildResultsCsv(result, model, timeUnit) {
+// `comparisons` (optional, [{id, label, chartData}]): the same comparison
+// runs ResultsTable.jsx already renders on screen (its own comparisonsByTime
+// join, ResultsTable.jsx's own header/cell rendering) — the on-screen table
+// showed both runs' columns while this export silently only ever dumped the
+// primary run's (user report: "if I compare 2 runs can I export the data
+// for both of them"). Mirrors that on-screen layout exactly: each base
+// column immediately followed by one column per compared run, header
+// "<label> (<run label>)" — the same string ResultsTable.jsx's <th> already
+// renders, so an exported column reads identically to its on-screen one.
+// Defaults to [] so every pre-existing 3-arg call is byte-identical to
+// before this parameter existed.
+export function buildResultsCsv(result, model, timeUnit, comparisons = []) {
   if (!result || !result.timeAxis) return '';
   const ed = model?.experimentDefaults || {};
   const calMode = isCalendarModeEnabled(ed);
   const columns = expandOutputColumns(result, model);
+  // Same time-value join key mergeComparisonData/ResultsTable.jsx's own
+  // comparisonsByTime standardize on — a comparison run can have a
+  // different SAVEPER/time axis (3D), so index-based pairing would
+  // silently mismatch rows.
+  const comparisonsByTime = comparisons.map(c => {
+    const byTime = new Map();
+    for (const row of c.chartData || []) byTime.set(row.time, row);
+    return { label: c.label, byTime };
+  });
   const timeLabel = timeUnit && timeUnit !== 'unitless' ? `time (${timeUnit})` : 'time';
-  const header = [timeLabel, ...(calMode ? ['date'] : []), ...columns.map(columnHeaderLabel)].map(csvField).join(',');
+  const header = [
+    timeLabel, ...(calMode ? ['date'] : []),
+    ...columns.flatMap(c => [columnHeaderLabel(c), ...comparisonsByTime.map(cmp => `${columnHeaderLabel(c)} (${cmp.label})`)]),
+  ].map(csvField).join(',');
   const rows = result.timeAxis.map((time, i) => {
     // dateForTime can still return null in an edge case isCalendarModeEnabled
     // didn't catch (e.g. a non-finite `time`) — falling back to an empty
     // cell keeps the row shape intact instead of throwing on .format(null).
     const dateCell = calMode ? [dateForTime(ed.startDate, time, ed.timeUnit)?.format('YYYY-MM-DD') ?? ''] : [];
-    const cells = [time, ...dateCell, ...columns.map(c => {
+    const joinTime = Math.round(time * 1000) / 1000;
+    const cells = [time, ...dateCell, ...columns.flatMap(c => {
       const raw = result.timeSeries[c.id][i];
-      return c.element !== null ? raw?.[c.element] : raw;
+      const key = c.element !== null ? `${c.id}::${c.element}` : c.id;
+      // Full precision (not rounded like ResultsTable.jsx's on-screen
+      // cells) — this export is deliberately a full dump, same convention
+      // the primary-run column already followed before comparisons existed.
+      return [c.element !== null ? raw?.[c.element] : raw, ...comparisonsByTime.map(cmp => cmp.byTime.get(joinTime)?.[key])];
     })];
     return cells.map(csvField).join(',');
   });

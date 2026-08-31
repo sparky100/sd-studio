@@ -29,8 +29,11 @@ const ENGINE_VERSION = typeof import.meta !== 'undefined' && import.meta.env
   ? (import.meta.env.VITE_ENGINE_VERSION || '0.1.0')
   : '0.1.0';
 
-// View options — include Flow when a result exists
-const VIEW_OPTIONS = ['Overlay', 'Per variable', 'Table', 'Flow'];
+// View options — include Flow when a result exists. Per variable first:
+// small-multiple, one-scale-per-variable charts are the more generally
+// useful first read of a run than one shared-axis Overlay ("the per
+// variable outputs are the most useful" — user report).
+const VIEW_OPTIONS = ['Per variable', 'Overlay', 'Table', 'Flow'];
 
 // Composes the run/results view out of RunControls (toolbar), RunSettingsPanel
 // and GoalsPanel (inline collapsible sections), the three results-view
@@ -44,7 +47,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const { run, cancel, status, result, error } = useSimulation();
   const [resolvedSeed, setResolvedSeed] = useState(null);
   const [snapshotRef, setSnapshotRef] = useState(null);
-  const [view, setView] = useState('Flow'); // 'Overlay' | 'Per variable' | 'Table' | 'Flow' -- Flow (the diagram) is the default landing view
+  const [view, setView] = useState('Per variable'); // 'Overlay' | 'Per variable' | 'Table' | 'Flow' -- Per variable is the default landing view (see VIEW_OPTIONS above)
   const [showSettings, setShowSettings] = useState(false);
   const [showGoals, setShowGoals] = useState(false);
   const [showRealityChecks, setShowRealityChecks] = useState(false);
