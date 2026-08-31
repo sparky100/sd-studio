@@ -5,6 +5,7 @@ import { formatDisplayNumber } from '../shared/charts/formatValue.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
+import { IconInfo } from '../shared/Icon.jsx';
 
 // Live parameter sliders — feeds into the main simulation pipeline via
 // onRunWithOverrides (debounced), so dragging a slider re-runs the model
@@ -18,6 +19,11 @@ export default function LiveParameterSliders({ model, onRunWithOverrides }) {
   const params = listOverridableVariables(model).filter(p => p.kind === 'constant' && !hiddenParams.has(p.id));
   const [overrides, setOverrides] = useState(() => Object.fromEntries(params.map(p => [p.id, p.value])));
   const [collapsed, setCollapsed] = useState(false);
+  // Which single param's description is expanded inline — desktop already
+  // gets the description on hover via the info icon's `title`; this is the
+  // tap-reveal path for touch devices, which have no hover state at all.
+  // One at a time is enough (no reason to stack several open at once).
+  const [expandedId, setExpandedId] = useState(null);
   const debounceRef = useRef(null);
 
   useEffect(() => {
@@ -28,6 +34,42 @@ export default function LiveParameterSliders({ model, onRunWithOverrides }) {
   }, [overrides]);
 
   if (params.length === 0) return null;
+
+  // Info icon shown next to a param's name only when it actually has a
+  // `description` (LiveParameterSliders.jsx never invents one) — hovering
+  // it shows the full text via the plain `title=` tooltip convention used
+  // throughout this file's siblings (e.g. ConstantNode.jsx's identical
+  // `description` tooltip); clicking/tapping it toggles the inline
+  // expanded line below instead, since mobile has no hover to rely on.
+  // Plain functions returning JSX, not nested components (`<Foo/>`) — a
+  // component defined inside another component's body gets a fresh
+  // identity every render, which would remount this subtree on every
+  // keystroke/drag instead of just re-rendering it.
+  function renderDescriptionIcon(param) {
+    if (!param.description) return null;
+    return (
+      <span
+        role="button" tabIndex={0}
+        title={param.description}
+        aria-label={`About ${param.name}`}
+        aria-expanded={expandedId === param.id}
+        onClick={e => { e.preventDefault(); e.stopPropagation(); setExpandedId(cur => (cur === param.id ? null : param.id)); }}
+        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setExpandedId(cur => (cur === param.id ? null : param.id)); } }}
+        style={{ display: 'inline-flex', color: d.textMuted, cursor: 'pointer', flexShrink: 0 }}
+      >
+        <IconInfo size={12} />
+      </span>
+    );
+  }
+
+  function renderDescriptionText(param) {
+    if (expandedId !== param.id || !param.description) return null;
+    return (
+      <div style={{ marginTop: '4px', fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.4 }}>
+        {param.description}
+      </div>
+    );
+  }
 
   return (
     <div style={{ maxWidth: '900px', margin: `${t.space.xl} auto 0`, borderTop: `1px solid ${d.border}`, paddingTop: t.space.lg }}>
@@ -58,8 +100,18 @@ export default function LiveParameterSliders({ model, onRunWithOverrides }) {
           const boolVal = overrides[p.id] ?? p.value ?? 0;
           return (
             <div key={p.id} style={{ marginBottom: t.space.md }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, fontSize: t.fontSize.sm, color: d.text }}>
-                <span style={{ minWidth: isMobile ? '60px' : '120px', fontWeight: t.fontWeight.medium }}>{p.name}</span>
+              {/* A plain div, not a <label> — the nested <label> below
+                  already handles click-to-toggle for the checkbox itself
+                  (aria-label on the input covers accessibility); wrapping
+                  the whole row in a second, outer <label> would make the
+                  new info icon's click ALSO toggle the checkbox, since a
+                  <label> forwards a click anywhere inside it (including on
+                  the icon) to its nested form control. */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, fontSize: t.fontSize.sm, color: d.text }}>
+                <span style={{ minWidth: isMobile ? '60px' : '120px', fontWeight: t.fontWeight.medium, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                  {p.name}
+                  {renderDescriptionIcon(p)}
+                </span>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
                   <input
                     type="checkbox" checked={!!boolVal}
@@ -68,7 +120,8 @@ export default function LiveParameterSliders({ model, onRunWithOverrides }) {
                   />
                   <span style={{ fontSize: t.fontSize.xs, color: boolVal ? d.success : d.textMuted, fontWeight: t.fontWeight.semibold }}>{boolVal ? 'ON' : 'OFF'}</span>
                 </label>
-              </label>
+              </div>
+              {renderDescriptionText(p)}
             </div>
           );
         }
@@ -77,8 +130,13 @@ export default function LiveParameterSliders({ model, onRunWithOverrides }) {
         const displayVal = (model.constants || []).find(c => c.id === (p.baseId || p.id))?.displayAsPercent ? `${formatDisplayNumber(val * 100)}%` : formatDisplayNumber(Number(val));
         return (
           <div key={p.id} style={{ marginBottom: t.space.md }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, fontSize: t.fontSize.sm, color: d.text }}>
-              <span style={{ minWidth: isMobile ? '60px' : '120px', fontWeight: t.fontWeight.medium }}>{p.name}</span>
+            {/* A plain div, not a <label> — see the boolean row's identical
+                note above; the range input already has its own aria-label. */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, fontSize: t.fontSize.sm, color: d.text }}>
+              <span style={{ minWidth: isMobile ? '60px' : '120px', fontWeight: t.fontWeight.medium, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                {p.name}
+                {renderDescriptionIcon(p)}
+              </span>
               <input
                 type="range" min={range.min} max={range.max} step={(range.max - range.min) / 100}
                 value={val}
@@ -87,7 +145,8 @@ export default function LiveParameterSliders({ model, onRunWithOverrides }) {
                 style={{ flex: 1 }}
               />
               <span style={{ minWidth: '60px', textAlign: 'right', fontFamily: t.fontMono, fontSize: t.fontSize.xs }}>{displayVal}</span>
-            </label>
+            </div>
+            {renderDescriptionText(p)}
           </div>
         );
       })}</div>}

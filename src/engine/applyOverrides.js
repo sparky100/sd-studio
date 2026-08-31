@@ -101,39 +101,53 @@ export function applyOverrides(modelJson, overrides = {}) {
 // model.constants/stocks (e.g. LiveParameterSliders' isBoolean lookup).
 const EXPAND_ELEMENT_LIMIT = 12;
 
+// Attaches `description` only when the underlying variable actually has one
+// — never an empty-string default. Callers (LiveParameterSliders,
+// ScenarioPanel) can then just check `p.description` truthiness, and
+// existing exact-shape tests (`toEqual` against object literals with no
+// `description` key) stay unaffected: an always-present `description: ''`
+// would break those, a genuinely absent key doesn't.
+function withDescription(row, description) {
+  if (description) row.description = description;
+  return row;
+}
+
 export function listOverridableVariables(modelJson) {
   const rangeById = Object.fromEntries((modelJson.subscriptRanges || []).map(r => [r.id, r]));
   const out = [];
 
   for (const c of modelJson.constants || []) {
     if (!hasSubscripts(c)) {
-      out.push({ id: c.id, baseId: c.id, name: c.name, kind: 'constant', value: Number(c.value ?? 0) });
+      out.push(withDescription({ id: c.id, baseId: c.id, name: c.name, kind: 'constant', value: Number(c.value ?? 0) }, c.description));
       continue;
     }
     const elements = elementsOfSubscripts(getSubscripts(c), rangeById);
     if (elements.length === 0) continue; // ranges deleted/empty — nothing addressable
     if (elements.length <= EXPAND_ELEMENT_LIMIT) {
+      // One description per underlying variable, not per element — every
+      // expanded element row shares the same parent `c.description`,
+      // matching how `baseId` already ties them back to one variable.
       for (const e of elements) {
-        out.push({ id: `${c.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: c.id, name: `${c.name}[${e}]`, kind: 'constant', value: Number(c.value?.[e] ?? 0) });
+        out.push(withDescription({ id: `${c.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: c.id, name: `${c.name}[${e}]`, kind: 'constant', value: Number(c.value?.[e] ?? 0) }, c.description));
       }
     } else {
-      out.push({ id: c.id, baseId: c.id, name: `${c.name} (all elements)`, kind: 'constant', value: Number(Object.values(c.value || {})[0] ?? 0) });
+      out.push(withDescription({ id: c.id, baseId: c.id, name: `${c.name} (all elements)`, kind: 'constant', value: Number(Object.values(c.value || {})[0] ?? 0) }, c.description));
     }
   }
 
   for (const s of modelJson.stocks || []) {
     if (!hasSubscripts(s)) {
-      out.push({ id: s.id, baseId: s.id, name: s.name, kind: 'stock-initial', value: Number(s.initialEquation) || 0 });
+      out.push(withDescription({ id: s.id, baseId: s.id, name: s.name, kind: 'stock-initial', value: Number(s.initialEquation) || 0 }, s.description));
       continue;
     }
     const elements = elementsOfSubscripts(getSubscripts(s), rangeById);
     if (elements.length === 0) continue;
     if (elements.length <= EXPAND_ELEMENT_LIMIT) {
       for (const e of elements) {
-        out.push({ id: `${s.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: s.id, name: `${s.name}[${e}]`, kind: 'stock-initial', value: Number(s.exceptEquations?.[e] ?? s.initialEquation) || 0 });
+        out.push(withDescription({ id: `${s.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: s.id, name: `${s.name}[${e}]`, kind: 'stock-initial', value: Number(s.exceptEquations?.[e] ?? s.initialEquation) || 0 }, s.description));
       }
     } else {
-      out.push({ id: s.id, baseId: s.id, name: `${s.name} (all elements)`, kind: 'stock-initial', value: Number(s.initialEquation) || 0 });
+      out.push(withDescription({ id: s.id, baseId: s.id, name: `${s.name} (all elements)`, kind: 'stock-initial', value: Number(s.initialEquation) || 0 }, s.description));
     }
   }
 

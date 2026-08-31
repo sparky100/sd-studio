@@ -89,4 +89,44 @@ describe('listOverridableVariables', () => {
     const list = listOverridableVariables(m);
     expect(list.map(v => v.id)).toEqual(['c1', 's1']);
   });
+
+  // Regression: `description` (FormsEditor's "Description (optional)"
+  // field) is real per-variable data today but was dropped on the floor
+  // by this function — LiveParameterSliders/ScenarioPanel had no way to
+  // show it. Threaded through for both constants and stocks.
+  test('carries a constant\'s description onto its row when set', () => {
+    const m = baseModel();
+    m.constants[0].description = 'Fraction of demand added per period.';
+    const list = listOverridableVariables(m);
+    expect(list.find(v => v.id === 'c1').description).toBe('Fraction of demand added per period.');
+  });
+
+  test('carries a stock\'s description onto its row when set', () => {
+    const m = baseModel();
+    m.stocks[0].description = 'Units currently on hand.';
+    const list = listOverridableVariables(m);
+    expect(list.find(v => v.id === 's1').description).toBe('Units currently on hand.');
+  });
+
+  // A description-less variable must not gain a `description: ''`/undefined
+  // key — an unconditional default would break the exact-shape `toEqual`
+  // assertion in the very first test above (list of plain {id, baseId,
+  // name, kind, value} objects, no `description` key at all).
+  test('omits the description key entirely when the underlying variable has none', () => {
+    const list = listOverridableVariables(baseModel());
+    expect(list.every(v => !('description' in v))).toBe(true);
+  });
+
+  // Subscripted constants only reach this path via the "all elements"
+  // fallback (>EXPAND_ELEMENT_LIMIT) or per-element expansion — both reuse
+  // the SAME parent description, not a copy split per element.
+  test('a subscripted constant\'s expanded per-element rows all share the parent description', () => {
+    const m = baseModel();
+    m.subscriptRanges = [{ id: 'region', name: 'Region', elements: ['East', 'West'] }];
+    m.constants.push({ id: 'c2', name: 'arr', value: { East: 1, West: 2 }, subscript: 'region', description: 'Regional split.' });
+    const list = listOverridableVariables(m);
+    const rows = list.filter(v => v.baseId === 'c2');
+    expect(rows).toHaveLength(2);
+    expect(rows.every(v => v.description === 'Regional split.')).toBe(true);
+  });
 });

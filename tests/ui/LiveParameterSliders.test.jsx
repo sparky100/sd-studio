@@ -46,3 +46,53 @@ describe('LiveParameterSliders', () => {
     expect(container.firstChild).toBeNull();
   });
 });
+
+// A constant's `description` (FormsEditor's "Description (optional)"
+// field) now rides through listOverridableVariables — shown here as an
+// info icon (hover tooltip on desktop, tap-to-expand for mobile/no-hover).
+describe('LiveParameterSliders — parameter descriptions', () => {
+  const withDescription = {
+    ...model,
+    constants: [
+      { id: 'c1', name: 'Growth rate', value: 0.05, units: '1/year', description: 'Fraction of population added per period.' },
+      { id: 'c2', name: 'Initial population', value: 1000, units: 'people' }, // no description
+    ],
+  };
+
+  test('shows an info affordance only for a param with a description', () => {
+    render(<LiveParameterSliders model={withDescription} onRunWithOverrides={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'About Growth rate' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'About Initial population' })).toBeNull();
+  });
+
+  test('the info affordance surfaces the description text (hover tooltip)', () => {
+    render(<LiveParameterSliders model={withDescription} onRunWithOverrides={vi.fn()} />);
+    const info = screen.getByRole('button', { name: 'About Growth rate' });
+    expect(info.getAttribute('title')).toBe('Fraction of population added per period.');
+  });
+
+  test('clicking the info affordance toggles the description inline (tap-reveal path for touch/no-hover)', () => {
+    render(<LiveParameterSliders model={withDescription} onRunWithOverrides={vi.fn()} />);
+    expect(screen.queryByText('Fraction of population added per period.')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'About Growth rate' }));
+    expect(screen.getByText('Fraction of population added per period.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'About Growth rate' }));
+    expect(screen.queryByText('Fraction of population added per period.')).toBeNull();
+  });
+
+  // Regression: the info icon's click must not also flip the boolean
+  // checkbox it sits beside — a risk specifically because the row used to
+  // be one big <label> wrapping everything, which forwards a click
+  // anywhere inside it (including a nested icon) to the form control.
+  test('clicking the info affordance next to a boolean param does not toggle its checkbox', () => {
+    const boolModel = {
+      ...model,
+      constants: [{ id: 'b1', name: 'Subsidy active', value: 0, isBoolean: true, description: 'Whether the subsidy policy is on.' }],
+    };
+    render(<LiveParameterSliders model={boolModel} onRunWithOverrides={vi.fn()} />);
+    const checkbox = screen.getByRole('checkbox', { name: 'Subsidy active' });
+    expect(checkbox.checked).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'About Subsidy active' }));
+    expect(checkbox.checked).toBe(false);
+  });
+});
