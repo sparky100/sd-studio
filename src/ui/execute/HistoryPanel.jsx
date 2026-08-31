@@ -3,6 +3,7 @@ import { getRuns, deleteRun, updateRun } from '../../db/models.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import ConfirmDialog from '../shared/ConfirmDialog.jsx';
+import InlineRenameInput from '../shared/InlineRenameInput.jsx';
 
 function relativeTime(dateStr) {
   const diff = Date.now() - new Date(dateStr).getTime();
@@ -149,16 +150,10 @@ export default function HistoryPanel({ modelId, model, onSelectRun, comparisonId
                   <div key={run.id} style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm, alignItems: 'center', padding: '10px 0', borderBottom: `1px solid ${d.border}22` }}>
                     <input type="checkbox" checked={selectedIds.has(run.id)} onChange={() => toggleSelect(run.id)} />
                     <div style={{ flex: '1 1 180px', minWidth: 0 }}>
-                      <input
-                        type="text" defaultValue={displayLabel} aria-label={`Rename ${displayLabel}`}
-                        onBlur={e => e.target.value !== displayLabel && e.target.value.trim() && handleRename(run.id, e.target.value)}
-                        onFocus={e => { e.target.style.border = `1px solid ${d.border}`; }}
-                        style={{
-                          width: '100%', boxSizing: 'border-box', padding: '2px 4px', margin: '-2px -4px 0',
-                          fontWeight: t.fontWeight.medium, fontSize: t.fontSize.sm, color: d.text,
-                          border: '1px solid transparent', borderRadius: t.radius.sm, background: 'none',
-                          overflow: 'hidden', textOverflow: 'ellipsis',
-                        }}
+                      <InlineRenameInput
+                        value={displayLabel} ariaLabel={`Rename ${displayLabel}`}
+                        onRename={label => handleRename(run.id, label)}
+                        style={{ fontWeight: t.fontWeight.medium }}
                       />
                       {/* Duration (result.meta.wallClockMs, formatDuration
                           from D) is deliberately NOT shown here — getRuns()

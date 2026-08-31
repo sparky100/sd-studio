@@ -1,6 +1,7 @@
 import { Fragment, useState } from 'react';
 import ValidationPanel from '../shared/ValidationPanel.jsx';
 import RunComparisonPicker from './RunComparisonPicker.jsx';
+import InlineRenameInput from '../shared/InlineRenameInput.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { IconTarget, IconSave, IconMenu, IconGear, IconAlertTriangle, IconCheck } from '../shared/Icon.jsx';
@@ -28,6 +29,11 @@ export default function RunControls({
   showGoals, onToggleGoals,
   showRealityChecks, onToggleRealityChecks,
   canSaveRun, onSaveRun, runSaved,
+  // {id, label} | null — the most recently saved run, independent of
+  // `runSaved`'s own transient flash (see ExecutePanel's `lastSavedRun`
+  // comment). Renders as an editable "Saved as …" chip so a run auto-saved
+  // under its generated name still gets a real chance to be named.
+  lastSavedRun, onRenameLastRun,
   resolvedSeed,
   hasBaseline, showBaseline, onShowBaselineChange,
   // 4A: additional saved-run comparisons, alongside the existing baseline
@@ -112,8 +118,28 @@ export default function RunControls({
           style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.accent}44`, borderRadius: t.radius.md, background: d.accent + '14', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold }}
         ><IconSave size={12} style={{ marginRight: 4 }} />Save this preview</button>
       )}
-      {runSaved === 'saved' && <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.success, fontWeight: t.fontWeight.medium }}><IconCheck size={12} />Run saved</span>}
+      {/* The checkmark itself stays a brief flash (runSaved's own 4s
+          auto-clear, unchanged) — it's just "the write succeeded"
+          feedback. The editable name next to it is a SEPARATE, longer-
+          lived affordance (lastSavedRun has no timer of its own; it's
+          only replaced the next time a run saves) — 4 seconds isn't
+          enough time to notice an auto-generated name, click into it, and
+          retype something better. */}
+      {runSaved === 'saved' && (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.success, fontWeight: t.fontWeight.medium, flexShrink: 0 }}>
+          <IconCheck size={12} />Run saved
+        </span>
+      )}
       {runSaved === 'error' && <span title="The run finished but couldn't be written to Run History — check your connection and try again." style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.danger, fontWeight: t.fontWeight.medium }}><IconAlertTriangle size={12} />Couldn't save run</span>}
+      {lastSavedRun && onRenameLastRun && (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.textMuted, minWidth: 0, maxWidth: '260px' }}>
+          Saved as
+          <InlineRenameInput
+            value={lastSavedRun.label} ariaLabel={`Rename ${lastSavedRun.label}`}
+            onRename={label => onRenameLastRun(lastSavedRun.id, label)}
+          />
+        </span>
+      )}
       {resolvedSeed !== null && <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>{`Seed: ${resolvedSeed}`}</span>}
       {/* Every way of comparing now lives behind the one picker: the
           in-memory "Previous run" baseline (which used to be a standalone

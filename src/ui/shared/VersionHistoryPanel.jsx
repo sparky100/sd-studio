@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { getModelVersions, createModelVersion, renameModelVersion, deleteModelVersion, getModelVersion } from '../../db/models.js';
 import t from './tokens.js';
 import { useTheme } from './ThemeContext.jsx';
+import InlineRenameInput from './InlineRenameInput.jsx';
 
 // Persisted model version history — distinct from the session-only undo/redo
 // (useModelHistory.js) and from run snapshots (sd_runs, a by-product of
@@ -76,10 +77,10 @@ export default function VersionHistoryPanel({ modelId, userId, model, onRestore 
             key: v.id,
             style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, padding: '10px 0', borderBottom: `1px solid ${d.border}` },
           },
-            React.createElement('input', {
-              type: 'text', defaultValue: v.label, onBlur: e => e.target.value !== v.label && handleRename(v.id, e.target.value),
-              style: { flex: 1, minWidth: '120px', boxSizing: 'border-box', padding: '7px 8px', border: '1px solid transparent', borderRadius: t.radius.sm, fontSize: t.fontSize.sm, background: 'none', color: d.text },
-              onFocus: e => { e.target.style.border = `1px solid ${d.border}`; },
+            React.createElement(InlineRenameInput, {
+              value: v.label, ariaLabel: `Rename ${v.label}`,
+              onRename: label => handleRename(v.id, label),
+              style: { minWidth: '120px' },
             }),
             React.createElement('span', { style: { fontSize: t.fontSize.xs, color: d.textMuted, flexShrink: 0 } }, relativeTime(v.created_at)),
             restoreConfirmId === v.id

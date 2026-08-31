@@ -105,4 +105,17 @@ describe('ExecutePanel — slider-preview save now asks for a name', () => {
     expect(createRun).not.toHaveBeenCalled();
     expect(screen.queryByText('Name')).toBeNull(); // dialog closed
   });
+
+  // Same lastSavedRun affordance as the plain Run & Save path
+  // (ExecutePanel.runSaved.test.jsx) — a saved slider-preview run's name
+  // (the one just confirmed via the dialog, not a re-derived auto-name)
+  // is still further renameable from the toolbar afterwards.
+  test('confirming the dialog surfaces the saved row\'s own label as editable', async () => {
+    createRun.mockResolvedValueOnce({ data: { id: 'run-456', run_label: 'Aggressive growth — 01 Jan 2026 — 42' }, error: null });
+    await triggerSliderRunAndOpenDialog();
+    fireEvent.change(screen.getByLabelText('Preview name'), { target: { value: 'Aggressive growth' } });
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(screen.getByText('Saved as')).toBeTruthy());
+    expect(screen.getByRole('textbox', { name: /Rename Aggressive growth/ }).value).toBe('Aggressive growth — 01 Jan 2026 — 42');
+  });
 });

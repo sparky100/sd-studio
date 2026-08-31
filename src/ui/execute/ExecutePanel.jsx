@@ -14,7 +14,7 @@ import ResultsMetricCards from './ResultsMetricCards.jsx';
 import ResultsSection from './ResultsSection.jsx';
 import SaveSliderRunDialog from './SaveSliderRunDialog.jsx';
 import { expandSeries, buildChartData, computeDefaultHiddenKeys, mergeComparisonData, mergeBaselineData, describeOverrides } from './resultsSeries.js';
-import { createRun, createScenario } from '../../db/models.js';
+import { createRun, createScenario, updateRun } from '../../db/models.js';
 import { useRunComparison } from './useRunComparison.js';
 import { applyOverrides } from '../../engine/applyOverrides.js';
 import { findErrorVariable } from './errorVariableLink.js';
@@ -86,6 +86,16 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const localRunComparison = useRunComparison();
   const { ids: comparisonRunIds, cache: comparisonRunCache, toggle: toggleComparisonRun } = runComparison ?? localRunComparison;
   const [runSaved, setRunSaved] = useState(null); // null | 'saved' | 'error'
+  // The most recently saved run's {id, label} — separate from `runSaved`
+  // above (and its 4s auto-clear timer) on purpose: `runSaved` is a
+  // transient "the write succeeded" flash, but a user needs real time to
+  // notice an auto-generated name and decide to change it. This instead
+  // stays in the toolbar until the NEXT run supersedes it — see
+  // RunControls' "Saved as …" affordance. Covers both save paths (the
+  // silent plain-run auto-save below and saveSliderRun) since a run never
+  // gets a chance to be named at save time in either otherwise ("doesn't
+  // give me a chance to name it" — user report).
+  const [lastSavedRun, setLastSavedRun] = useState(null); // {id, label} | null
   // 4C (FN-14): causes-strip trace root — null when closed. Keyed on this
   // value in the render below so opening a NEW trace (a different root id)
   // remounts CausesStripPanel with a fresh drill path, instead of carrying
@@ -189,14 +199,31 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
         sourceType: 'slider',
       },
       results: displayResult, run_label: runLabel, notes: '',
-    }).then(({ error: err }) => {
+    }).then(({ data, error: err }) => {
       // Only ever report success once the write actually succeeds — this
       // used to also fire unconditionally right after the call was
       // scheduled (see below), so a failed save (offline, RLS denial)
       // still showed "✓ Run saved" with no indication anything went wrong.
       if (err) { console.error('Failed to save slider run:', err); setRunSaved('error'); setTimeout(() => setRunSaved(null), 6000); }
-      else { setRunSaved('saved'); setTimeout(() => setRunSaved(null), 4000); }
+      else {
+        setRunSaved('saved'); setTimeout(() => setRunSaved(null), 4000);
+        // `data` is the inserted row (createRun's own .select().single()) —
+        // guarded rather than assumed present so a caller/test double that
+        // resolves `{}` on success still gets the "saved" flash without
+        // crashing on the "chance to name it" affordance being a nice-to-
+        // have on top of that, not a requirement for it.
+        if (data) setLastSavedRun({ id: data.id, label: data.run_label });
+      }
     });
+  }
+
+  // The "Saved as …" toolbar affordance's onRename — same updateRun()
+  // HistoryPanel.jsx's own inline rename already uses, so a rename here
+  // and a rename from Run History are the exact same write, just two
+  // entry points into it.
+  function renameLastRun(id, label) {
+    updateRun(id, { run_label: label });
+    setLastSavedRun(cur => (cur && cur.id === id ? { ...cur, label } : cur));
   }
 
   // Write run record when complete (skip slider-triggered runs)
@@ -235,13 +262,21 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
       // so this rolls the baseline forward one real run at a time.
       setBaselineRef(lastRealResultRef.current);
       lastRealResultRef.current = result;
-      createRun(runRecord).then(({ error: err }) => {
+      createRun(runRecord).then(({ data, error: err }) => {
         // R3 (Run Integrity): a failed write must be visible, not just
         // logged — the whole point of Run History is that a completed run
         // is durably recorded, so silently swallowing the error here would
         // let a user believe a run is saved when it never reached the DB.
         if (err) { console.error('Failed to write run record:', err); setRunSaved('error'); setTimeout(() => setRunSaved(null), 6000); }
-        else { setRunSaved('saved'); setTimeout(() => setRunSaved(null), 4000); }
+        else {
+        setRunSaved('saved'); setTimeout(() => setRunSaved(null), 4000);
+        // `data` is the inserted row (createRun's own .select().single()) —
+        // guarded rather than assumed present so a caller/test double that
+        // resolves `{}` on success still gets the "saved" flash without
+        // crashing on the "chance to name it" affordance being a nice-to-
+        // have on top of that, not a requirement for it.
+        if (data) setLastSavedRun({ id: data.id, label: data.run_label });
+      }
       });
     }
   }, [status]);
@@ -367,6 +402,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           showRealityChecks={showRealityChecks} onToggleRealityChecks={() => setShowRealityChecks(s => !s)}
           canSaveRun={isSliderRun.current && status === 'complete' && !!displayResult} onSaveRun={() => setSavingSliderRun(true)}
           runSaved={runSaved}
+          lastSavedRun={lastSavedRun} onRenameLastRun={renameLastRun}
           resolvedSeed={resolvedSeed}
           hasBaseline={!!baselineRef} showBaseline={showBaseline} onShowBaselineChange={setShowBaseline}
           modelId={model.id} comparisonIds={comparisonRunIds} onToggleComparison={toggleComparisonRun}

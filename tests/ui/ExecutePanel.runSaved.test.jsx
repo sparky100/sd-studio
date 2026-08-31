@@ -88,3 +88,33 @@ describe('ExecutePanel — run-save status reflects the actual save outcome', ()
     expect(screen.queryByText('Run saved')).toBeNull();
   });
 });
+
+// User report: "when I run the model it doesn't give me a chance to name
+// it" — a plain Run & Save always auto-generates a label
+// (`<model> — <date> — <seed>`) with no naming prompt anywhere in this
+// path. lastSavedRun surfaces that generated name as an editable field in
+// the toolbar (RunControls' "Saved as …" affordance) right after it saves.
+describe('ExecutePanel — the saved run\'s name is surfaced as editable (lastSavedRun)', () => {
+  test('a successful save with the inserted row surfaces the generated label as editable', async () => {
+    render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} />);
+    act(() => { screen.getByRole('button', { name: /Run & Save/ }).click(); });
+    await waitFor(() => expect(createRun).toHaveBeenCalledTimes(1));
+    await act(async () => { deferredResolve({ data: { id: 'run-123', run_label: 'Test — 01 Jan 2026 — 42' }, error: null }); });
+    await waitFor(() => expect(screen.getByText('Saved as')).toBeTruthy());
+    expect(screen.getByRole('textbox', { name: /Rename Test/ }).value).toBe('Test — 01 Jan 2026 — 42');
+  });
+
+  // Guards the defensive `if (data)` check — a save that succeeds but
+  // resolves with no `data` (e.g. a test double, or any future caller that
+  // doesn't shape its response exactly like Supabase's .select().single())
+  // must still show the success flash without crashing on the naming
+  // affordance being unavailable.
+  test('a successful save with no returned data still shows success, just no rename affordance', async () => {
+    render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} />);
+    act(() => { screen.getByRole('button', { name: /Run & Save/ }).click(); });
+    await waitFor(() => expect(createRun).toHaveBeenCalledTimes(1));
+    await act(async () => { deferredResolve({ error: null }); });
+    await waitFor(() => expect(screen.getByText('Run saved')).toBeTruthy());
+    expect(screen.queryByText('Saved as')).toBeNull();
+  });
+});

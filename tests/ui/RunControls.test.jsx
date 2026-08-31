@@ -83,6 +83,37 @@ describe('RunControls — run-save status', () => {
   });
 });
 
+// A run auto-saves silently (ExecutePanel) — this is the only chance to
+// name it that isn't buried behind a separate "Save this preview" flow
+// scoped to slider-only runs. Independent of runSaved's own transient
+// flash — see ExecutePanel's `lastSavedRun` comment for why.
+describe('RunControls — "Saved as …" rename affordance (lastSavedRun)', () => {
+  test('absent when lastSavedRun is null (e.g. before any run has completed)', () => {
+    renderControls(false, { lastSavedRun: null });
+    expect(screen.queryByText('Saved as')).toBeNull();
+  });
+
+  test('shows the auto-generated name as an editable field once a run has saved', () => {
+    renderControls(false, { lastSavedRun: { id: 'r1', label: 'My Model — 01 Jan 2026 — 42' }, onRenameLastRun: () => {} });
+    expect(screen.getByText('Saved as')).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: /Rename My Model/ })).toBeTruthy();
+  });
+
+  test('renaming it calls onRenameLastRun with the run id and the new label', () => {
+    const onRenameLastRun = vi.fn();
+    renderControls(false, { lastSavedRun: { id: 'r1', label: 'My Model — 01 Jan 2026 — 42' }, onRenameLastRun });
+    const input = screen.getByRole('textbox', { name: /Rename My Model/ });
+    fireEvent.change(input, { target: { value: 'Baseline scenario' } });
+    fireEvent.blur(input);
+    expect(onRenameLastRun).toHaveBeenCalledWith('r1', 'Baseline scenario');
+  });
+
+  test('stays visible independent of runSaved (not gated by the 4s success-flash timer)', () => {
+    renderControls(false, { lastSavedRun: { id: 'r1', label: 'My Model — 01 Jan 2026 — 42' }, onRenameLastRun: () => {}, runSaved: null });
+    expect(screen.getByText('Saved as')).toBeTruthy();
+  });
+});
+
 // The old standalone "Compare vs. previous run" toolbar checkbox is now
 // the picker's pinned "Previous run" preset row — one widget for every way
 // of comparing, instead of two adjacent controls doing overlapping jobs.
