@@ -1,4 +1,5 @@
 import { describe, test, expect, vi, afterEach } from 'vitest';
+import { useState } from 'react';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import InspectorPanel from '../../src/ui/visual-designer/InspectorPanel.jsx';
 
@@ -228,5 +229,70 @@ describe('InspectorPanel — constant Value field respects subscripted/boolean s
     fireEvent.change(input, { target: { value: '150' } });
     expect(onChange).toHaveBeenCalled();
     expect(onChange.mock.calls.at(-1)[0].constants.find(c => c.id === 'c1').value).toBe(150);
+  });
+});
+
+// Regression: BackingSection (the Evidence/Assumptions UI) used to be
+// declared INSIDE InspectorPanel's render body but used as JSX
+// (<BackingSection .../>). InspectorPanel re-renders on every keystroke
+// into any of its fields -- including this section's own inputs, since
+// they round-trip through onChange like everything else -- so a brand-new
+// BackingSection function identity was created every render. React treats
+// that as a different component type and fully unmounts+remounts the
+// subtree instead of updating it in place, tearing the "What's the
+// evidence?"/"What's being assumed?" <input> out from under the user after
+// every single character typed. Reported as "I DONT SEEM TO BE ABLE TO ADD
+// EVIDENCE OR ASSUMPTIONS" / "IT WONT LET ME ENTER EVIDENCE" / "OR SET THE
+// TYPE".
+//
+// A one-shot render() + isolated fireEvent.change per call (the pattern
+// used elsewhere in this file) can't reproduce this -- each call re-queries
+// a fresh, necessarily-attached node, which always "works" regardless of
+// the bug. This needs a stateful wrapper that actually feeds onChange's
+// patches back in as InspectorPanel's next model prop (as ModelDetail.jsx
+// does in the real app), plus holding a SINGLE queried node reference
+// across multiple sequential edits (as a user holds focus on a field while
+// typing, never re-clicking between characters) -- that's what makes a
+// remount-losing-the-node bug visible.
+describe('InspectorPanel — Evidence/Assumptions stay editable across re-renders (regression)', () => {
+  function ControlledInspector({ initialModel, ...props }) {
+    const [model, setModel] = useState(initialModel);
+    return <InspectorPanel model={model} onChange={setModel} {...props} />;
+  }
+
+  test('typing multiple characters into a freshly-added evidence description all land', () => {
+    const model = { ...baseModel, constants: [{ id: 'c1', name: 'total_population' }] };
+    render(<ControlledInspector initialModel={model} selectedId="c1" selectedType="constant" />);
+    fireEvent.click(screen.getByText('+ Add evidence'));
+    const input = screen.getByPlaceholderText("What's the evidence?");
+    fireEvent.change(input, { target: { value: 'E' } });
+    fireEvent.change(input, { target: { value: 'EC' } });
+    fireEvent.change(input, { target: { value: 'ECI' } });
+    fireEvent.change(input, { target: { value: 'ECIU' } });
+    expect(screen.getByPlaceholderText("What's the evidence?").value).toBe('ECIU');
+  });
+
+  test('changing the evidence type dropdown after typing a description still applies', () => {
+    const model = { ...baseModel, constants: [{ id: 'c1', name: 'total_population' }] };
+    render(<ControlledInspector initialModel={model} selectedId="c1" selectedType="constant" />);
+    fireEvent.click(screen.getByText('+ Add evidence'));
+    const descInput = screen.getByPlaceholderText("What's the evidence?");
+    fireEvent.change(descInput, { target: { value: 'ECIU estimate' } });
+    const typeSelect = screen.getByDisplayValue('Data');
+    fireEvent.change(typeSelect, { target: { value: 'literature' } });
+    expect(screen.getByDisplayValue('Literature')).toBeTruthy();
+    expect(screen.getByPlaceholderText("What's the evidence?").value).toBe('ECIU estimate');
+  });
+
+  test('typing multiple characters into a freshly-added assumption text all land', () => {
+    const model = { ...baseModel, constants: [{ id: 'c1', name: 'total_population' }] };
+    render(<ControlledInspector initialModel={model} selectedId="c1" selectedType="constant" />);
+    fireEvent.click(screen.getByText('+ Add assumption'));
+    const input = screen.getByPlaceholderText("What's being assumed?");
+    fireEvent.change(input, { target: { value: 'L' } });
+    fireEvent.change(input, { target: { value: 'Li' } });
+    fireEvent.change(input, { target: { value: 'Lin' } });
+    fireEvent.change(input, { target: { value: 'Linear' } });
+    expect(screen.getByPlaceholderText("What's being assumed?").value).toBe('Linear');
   });
 });
