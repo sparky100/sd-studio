@@ -316,10 +316,28 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
 
   function renderCards() {
     if (items.length === 0) {
+      const pluralLower = (NODE_LABELS[TAB_KIND[activeTab]]?.plural || activeTab).toLowerCase();
+      // A filter active with zero matches means the list isn't actually
+      // empty — it's just fully filtered out. "No X yet" / "Add one to get
+      // started" is misleading there (there IS data, the filter just hides
+      // all of it), and the Add button is a trap: a freshly-added item
+      // (default name "New X") almost certainly won't match the current
+      // filter text either, so it would vanish from view the instant it's
+      // created. Applies to every tab uniformly since it's keyed off the
+      // shared `lcFilter`/`items` computed above, not per-tab logic.
+      if (lcFilter) {
+        return React.createElement('div', { style: { padding: t.space.lg } },
+          React.createElement('div', { style: { background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.lg, padding: '40px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 } },
+            React.createElement('div', { style: { color: d.textMuted } }, React.createElement(IconClipboard, { size: 32, strokeWidth: 1.5 })),
+            React.createElement('div', { style: { fontSize: '14px', fontWeight: 600, color: d.text } }, `No ${pluralLower} match "${search}"`),
+            React.createElement('div', { style: { fontSize: '13px', color: d.textMuted, lineHeight: 1.6, maxWidth: 380 } }, 'Try a different search, or clear the filter above to see all of them.'),
+          ),
+        );
+      }
       return React.createElement('div', { style: { padding: t.space.lg } },
         React.createElement('div', { style: { background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.lg, padding: '40px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 } },
           React.createElement('div', { style: { color: d.textMuted } }, React.createElement(IconClipboard, { size: 32, strokeWidth: 1.5 })),
-          React.createElement('div', { style: { fontSize: '14px', fontWeight: 600, color: d.text } }, `No ${(NODE_LABELS[TAB_KIND[activeTab]]?.plural || activeTab).toLowerCase()} yet`),
+          React.createElement('div', { style: { fontSize: '14px', fontWeight: 600, color: d.text } }, `No ${pluralLower} yet`),
           React.createElement('div', { style: { fontSize: '13px', color: d.textMuted, lineHeight: 1.6, maxWidth: 380 } }, `Add ${NODE_LABELS[TAB_KIND[activeTab]]?.article || 'a'} ${(NODE_LABELS[TAB_KIND[activeTab]]?.singular || activeTab).toLowerCase()} to get started.`),
           React.createElement('button', {
             onClick: () => handleAdd(activeTab),
