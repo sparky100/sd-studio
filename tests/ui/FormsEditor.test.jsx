@@ -1,10 +1,10 @@
-import { describe, test, expect, afterEach } from 'vitest';
+import { describe, test, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import FormsEditor from '../../src/ui/editors/FormsEditor.jsx';
 
 afterEach(cleanup);
 
-// FormsEditor defaults to the 'stocks' tab (no focusTableFunctionId), and the
+// FormsEditor defaults to the 'stocks' tab (no focusVariableId), and the
 // Name field sits in the card's always-visible header row (not gated behind
 // expanding the card) — see FormsEditor.jsx's renderCards. One stock keeps
 // exactly one "Name"-labelled input on screen at a time.
@@ -134,6 +134,26 @@ describe('FormsEditor filter box', () => {
 // stayed absent from the model (and every export of it) forever, even
 // though the UI clearly showed a chosen value. Write it explicitly on
 // creation so the model is self-documenting from the start.
+// Regression: focusVariableId used to be focusTableFunctionId, hardcoded to
+// always switch to the 'tableFunctions' tab regardless of what kind of
+// variable was actually being focused (e.g. Table tab's "Edit in Define" on
+// a flow row) — it now resolves to whichever tab actually holds the id.
+describe('FormsEditor — focusVariableId (jump from Table/Draw)', () => {
+  test('switches to the variable\'s own tab and expands its card, for a non-table-function variable', () => {
+    render(<FormsEditor model={baseModel()} onChange={() => {}} focusVariableId="f1" onClearFocusVariable={() => {}} />);
+    expect(screen.getByRole('tab', { name: 'Flows' }).getAttribute('aria-selected')).toBe('true');
+    // The equation field is only rendered for an expanded card — see
+    // FormsEditor.jsx's `isExpanded && renderForm(...)`.
+    expect(screen.getByDisplayValue('reservoir * rate')).toBeTruthy();
+  });
+
+  test('calls onClearFocusVariable once the jump is handled', () => {
+    const onClearFocusVariable = vi.fn();
+    render(<FormsEditor model={baseModel()} onChange={() => {}} focusVariableId="f1" onClearFocusVariable={onClearFocusVariable} />);
+    expect(onClearFocusVariable).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('FormsEditor — new table function defaults', () => {
   test('a new table function is created with extrapolation explicitly set to "clamp"', () => {
     let latest = null;

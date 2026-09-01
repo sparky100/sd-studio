@@ -810,8 +810,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // 2G2: set when a cloud is clicked, alongside select()-ing its
   // underlying flow — tells InspectorPanel which of the flow's two
   // source/dest dropdowns to focus, one-shot "focus prop + onClear"
-  // shape (same pattern as focusTableFunctionId/focusVariableId one level
-  // up in ModelDetail.jsx).
+  // shape (same pattern as focusDefineId/focusVariableId one level up in
+  // ModelDetail.jsx).
   const [focusInspectorField, setFocusInspectorField] = useState(null);
   const [hoveredLoopId, setHoveredLoopId] = useState(null);
   const [hoveredPatternLoopIds, setHoveredPatternLoopIds] = useState(null); // string[] of loop stableIds | null
@@ -1499,7 +1499,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // node-context-menu "Focus" mode (focusNodeId, above) to dim everything
   // except it and its direct neighbors, so the impacted item is easy to
   // spot on a busy canvas. Same one-shot "prop + immediate clear" shape as
-  // FormsEditor's focusTableFunctionId.
+  // FormsEditor's focusVariableId.
   //
   // Centering is deferred through pendingFocusCenterRef rather than called
   // here directly: every caller reaches this effect by SWITCHING to the

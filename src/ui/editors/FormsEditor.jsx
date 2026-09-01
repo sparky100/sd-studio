@@ -38,6 +38,16 @@ const TABS = [
 
 const SWATCHES = ['#3498DB', '#1ABC9C', '#E74C3C', '#F39C12', '#9B59B6', '#2ECC71', '#E67E22', '#EC407A'];
 
+// Which VARIABLE_TABS tab currently holds variable `id` (any of
+// stocks/flows/auxiliaries/constants/tableFunctions), or null if it isn't
+// in any of them. Shared by the initial-tab pick and goToVariable below.
+function tabForVariable(model, id) {
+  for (const tabKey of VARIABLE_TABS) {
+    if ((model[LIST_KEY[tabKey]] || []).some(v => v.id === id)) return tabKey;
+  }
+  return null;
+}
+
 function itemSummary(item, key) {
   if (key === 'constants') return item.value && typeof item.value === 'object' ? `${Object.keys(item.value).length} element(s)` : String(item.value ?? '');
   if (key === 'stocks') return item.initialEquation || '';
@@ -108,16 +118,15 @@ function CardNameField({ item, tabKey, model, onChange }) {
   );
 }
 
-export default function FormsEditor({ model, onChange, focusTableFunctionId, onClearFocus }) {
+export default function FormsEditor({ model, onChange, focusVariableId, onClearFocusVariable }) {
   const { C: d } = useTheme();
   const [search, setSearch] = useState('');
-  const [activeTab, setActiveTab] = useState(focusTableFunctionId ? 'tableFunctions' : 'stocks');
+  const [activeTab, setActiveTab] = useState(() => (focusVariableId && tabForVariable(model, focusVariableId)) || 'stocks');
   const [expandedIds, setExpandedIds] = useState(new Set());
   const [csvMsg, setCsvMsg] = useState(null);
   const csvRef = useRef(null);
   const [tfView, setTfView] = useState('table');
   const [elementsText, setElementsText] = useState('');
-  const pendingFocus = useRef(focusTableFunctionId);
   const cardRefs = useRef({});
   const [pendingDelete, setPendingDelete] = useState(null); // { ids, items, summary } | null
 
@@ -129,15 +138,25 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
     }
   }, [activeTab, model]);
 
-  if (focusTableFunctionId) pendingFocus.current = focusTableFunctionId;
+  // Jump to any variable's card — switch to its tab, expand it, scroll it
+  // into view. Fed either by the focusVariableId prop below (a parent
+  // asking to land on a specific variable, e.g. Draw's "Edit in Define" or
+  // Table's "Edit in Define") or directly by ConfirmDeleteDialog's onGoTo
+  // (see its wiring further down) when a referencing variable is clicked.
+  function goToVariable(id) {
+    const tabKey = tabForVariable(model, id);
+    if (!tabKey) return;
+    setActiveTab(tabKey);
+    setExpandedIds(prev => new Set([...prev, id]));
+    requestAnimationFrame(() => cardRefs.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+  }
 
   useEffect(() => {
-    if (focusTableFunctionId) {
-      setActiveTab('tableFunctions');
-      setExpandedIds(prev => new Set([...prev, focusTableFunctionId]));
-      onClearFocus?.();
+    if (focusVariableId) {
+      goToVariable(focusVariableId);
+      onClearFocusVariable?.();
     }
-  }, [focusTableFunctionId]);
+  }, [focusVariableId]);
 
   const inStyle = { width: '100%', boxSizing: 'border-box', padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text };
   const selectStyle = { ...inStyle };
@@ -213,23 +232,6 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
       return;
     }
     onChange({ ...model, [LIST_KEY[key]]: (model[LIST_KEY[key]] || []).filter(v => v.id !== id) });
-  }
-
-  // ConfirmDeleteDialog's onGoTo(id) — jump to a referencing variable's own
-  // card: switch to its tab, expand it, and scroll it into view. Mirrors
-  // the focusTableFunctionId effect above, just triggered from the dialog
-  // instead of a parent prop. Only equation refs are clickable in the dialog
-  // (see ConfirmDeleteDialog), so `id` is always a real variable id here,
-  // never a causal link/reference mode/goal's own id.
-  function goToVariable(id) {
-    for (const tabKey of VARIABLE_TABS) {
-      if ((model[LIST_KEY[tabKey]] || []).some(v => v.id === id)) {
-        setActiveTab(tabKey);
-        setExpandedIds(prev => new Set([...prev, id]));
-        requestAnimationFrame(() => cardRefs.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
-        return;
-      }
-    }
   }
 
   function handleUpdate(key, id, patch) {
