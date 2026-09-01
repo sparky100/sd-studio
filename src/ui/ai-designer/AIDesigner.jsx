@@ -40,9 +40,16 @@ function normalizeModelVars(model) {
     });
     return fixed.join('');
   }
-  for (const f of (model.flows || [])) { if (f.equation) f.equation = fixEquation(f.equation); }
-  for (const a of (model.auxiliaries || [])) { if (a.equation) a.equation = fixEquation(a.equation); }
-  for (const s of (model.stocks || [])) { if (s.initialEquation) s.initialEquation = fixEquation(s.initialEquation); }
+  // Per-element override equations (exceptEquations) get the same prefix
+  // fixing as the variable's own main equation — otherwise a subscripted
+  // variable's overrides would be the one equation field this pass misses.
+  function fixExceptEquations(v) {
+    if (!v.exceptEquations) return;
+    for (const k of Object.keys(v.exceptEquations)) v.exceptEquations[k] = fixEquation(v.exceptEquations[k]);
+  }
+  for (const f of (model.flows || [])) { if (f.equation) f.equation = fixEquation(f.equation); fixExceptEquations(f); }
+  for (const a of (model.auxiliaries || [])) { if (a.equation) a.equation = fixEquation(a.equation); fixExceptEquations(a); }
+  for (const s of (model.stocks || [])) { if (s.initialEquation) s.initialEquation = fixEquation(s.initialEquation); fixExceptEquations(s); }
   return model;
 }
 
