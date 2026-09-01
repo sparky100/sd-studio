@@ -762,3 +762,68 @@ of the ADR-017 evidence/backing-link foundation.
 
 Build and tests passing.
 
+---
+
+## Sprint S19 — Run-View Slider Bounds Fix, Define-Tab Navigation, Evidence/Assumptions Record View
+**Date:** September 2026 | **Status:** ✅ Complete
+
+Three independent fixes/features, scoped together at the user's request.
+No new architecture — extends the existing ADR-017 evidence/backing-link
+foundation with a new UI surface over the same data shapes.
+
+### Deliverables
+- [x] Bug fix: `listOverridableVariables()` (`src/engine/applyOverrides.js`)
+      now copies a constant's `min`/`max`/`displayAsPercent` onto its
+      override row. Previously always dropped, so every Run-view Live
+      Parameter Slider silently fell back to a synthetic ±50%-of-value
+      range instead of the author's actual bounds (e.g. a 0..1 dial at
+      value 0.35 rendered as a 0.175..0.525 slider).
+- [x] Table tab gets a second per-row jump icon ("Edit in Define",
+      `IconPencil`) alongside the existing "Show on canvas" one.
+      `FormsEditor.jsx`'s Draw→Define focus prop (previously
+      `focusTableFunctionId`, hardcoded to the Table Functions tab only) is
+      generalized to `focusVariableId`, reusing `ConfirmDeleteDialog`'s
+      existing any-variable-type tab-search + expand + scrollIntoView logic
+      (`goToVariable`). New `handleFocusVariableInDefine` in
+      `ModelDetail.jsx` wires it from `TableTab.jsx`.
+- [x] `FormsEditor.jsx` gets two new record-centric tabs, "Evidence" and
+      "Assumptions" — the flip side of `InspectorPanel.jsx`'s
+      `BackingSection` (which shows one target's evidence/assumptions; this
+      shows one record's targets). Each record: its own fields, a "Linked
+      to" chip per `backingLinks` row (🔍 show on canvas, 🔗 open the
+      target's own Define card when it has one — reusing
+      `EvidenceCoveragePanel.jsx`'s now-exported `buildCoverageItems`/
+      `TARGET_TYPE_LABELS`), and an "Attach to element" picker to create a
+      new `backingLinks` row without leaving Define.
+- [x] Reciprocal `IconLink` "Open in Define" icon added to
+      `BackingSection`'s own evidence/assumption chips (Draw Inspector),
+      reusing the same `onSwitchToForms` path the Table-Functions "Edit in
+      Define" button already used — `FormsEditor`'s tab-resolution now
+      checks `model.evidence`/`model.assumptions` too, so no new plumbing
+      was needed for this direction.
+- [x] `VisualDesigner.jsx`'s `getNodeType` extended to resolve causal
+      links and reference modes (feedback loops too, via the already-memoized
+      `allLoops`) so the Draw-canvas jump works for every `backingLinks`
+      target type, not just plain variables.
+- [x] Deleting an evidence/assumption record now also drops any
+      `backingLinks` rows referencing it (previously only detach did this;
+      a full delete left dangling W10-flagged references).
+- [x] Tests: `applyOverrides.test.js`, `sliderUtils`-adjacent
+      `LiveParameterSliders.test.jsx` cases for the bounds fix;
+      `TableTab.test.jsx`/`FormsEditor.test.jsx` cases for the Define jump
+      icon; `FormsEditor.test.jsx`/`InspectorPanel.test.jsx` cases for the
+      Evidence/Assumptions tabs and the reciprocal jump icon.
+
+### Known limitations
+- No inline "Evidence & Assumptions" section on the stock/flow/etc. Define
+  card itself (attaching evidence while editing a variable in Define still
+  means switching to the new Evidence/Assumptions tab, not doing it
+  in-place) — deliberately deferred; would mean lifting `BackingSection`
+  out of its current module-scope-in-`InspectorPanel.jsx` home into a
+  shared component, better done once this pass has proven out.
+- `getNodeType`'s new causal-link/reference-mode/feedback-loop resolution
+  has no dedicated `VisualDesigner.jsx` test (none of its existing
+  resolutions do either — no test file exercises this function directly).
+
+2625 tests passing, production build succeeds.
+

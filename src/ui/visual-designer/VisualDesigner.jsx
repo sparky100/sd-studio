@@ -1488,6 +1488,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     if ((model.constants     || []).find(x => x.id === id)) return 'constant';
     if ((model.tableFunctions|| []).find(x => x.id === id)) return 'tableFunction';
     if ((model.annotations   || []).find(x => x.id === id)) return 'annotation';
+    // Not canvas nodes (edges/synthetic overlays), but still selectable via
+    // select(id, kind) — same as EvidenceCoveragePanel's onSelect already
+    // does for these three kinds. Needed so the focusVariableId jump below
+    // can land on a backingLinks target of any type, not just variables.
+    if ((model.causalLinks   || []).find(x => x.id === id)) return 'causalLink';
+    if ((model.referenceModes|| []).find(x => x.id === id)) return 'referenceMode';
+    if (allLoops.some(l => l.stableId === id)) return 'feedbackLoop';
     return null;
   }
 

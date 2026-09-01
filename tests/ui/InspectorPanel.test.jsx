@@ -296,3 +296,45 @@ describe('InspectorPanel — Evidence/Assumptions stay editable across re-render
     expect(screen.getByPlaceholderText("What's being assumed?").value).toBe('Linear');
   });
 });
+
+// BackingSection's reciprocal "Open in Define" jump icon (IconLink) — lets
+// an evidence/assumption chip shown here open that same record's own card
+// on the Define tab's Evidence/Assumptions list (FormsEditor.jsx), instead
+// of only being editable inline from wherever it happens to be attached.
+describe('InspectorPanel — BackingSection "Open in Define" jump icon', () => {
+  afterEach(() => onChange.mockClear());
+
+  function modelWithEvidence() {
+    return {
+      ...baseModel,
+      constants: [{ id: 'c1', name: 'total_population' }],
+      evidence: [{ id: 'ev1', type: 'data', description: 'Census figure' }],
+      backingLinks: [{ id: 'bl1', recordType: 'evidence', recordId: 'ev1', targetType: 'variable', targetId: 'c1' }],
+    };
+  }
+
+  test('absent when onSwitchToForms is not provided', () => {
+    render(<InspectorPanel selectedId="c1" selectedType="constant" model={modelWithEvidence()} onChange={onChange} />);
+    expect(screen.queryByLabelText('Open evidence in Define')).toBeNull();
+  });
+
+  test('clicking it calls onSwitchToForms with the evidence record\'s id', () => {
+    const onSwitchToForms = vi.fn();
+    render(<InspectorPanel selectedId="c1" selectedType="constant" model={modelWithEvidence()} onChange={onChange} onSwitchToForms={onSwitchToForms} />);
+    fireEvent.click(screen.getByLabelText('Open evidence in Define'));
+    expect(onSwitchToForms).toHaveBeenCalledWith('ev1');
+  });
+
+  test('clicking it for an assumption calls onSwitchToForms with the assumption record\'s id', () => {
+    const onSwitchToForms = vi.fn();
+    const model = {
+      ...baseModel,
+      constants: [{ id: 'c1', name: 'total_population' }],
+      assumptions: [{ id: 'as1', text: 'Growth stays linear', contested: false }],
+      backingLinks: [{ id: 'bl1', recordType: 'assumption', recordId: 'as1', targetType: 'variable', targetId: 'c1' }],
+    };
+    render(<InspectorPanel selectedId="c1" selectedType="constant" model={model} onChange={onChange} onSwitchToForms={onSwitchToForms} />);
+    fireEvent.click(screen.getByLabelText('Open assumption in Define'));
+    expect(onSwitchToForms).toHaveBeenCalledWith('as1');
+  });
+});

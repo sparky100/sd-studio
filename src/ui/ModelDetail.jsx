@@ -892,6 +892,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
       activeView === 'model' && authoringMode === 'forms'  && React.createElement(FormsEditor, {
         model, onChange: handleModelChange,
         focusVariableId: focusDefineId, onClearFocusVariable: () => setFocusDefineId(null),
+        onFocusVariable: handleFocusVariable,
       }),
       activeView === 'model' && authoringMode === 'visual' && React.createElement('div', { style: { flex: 1, minHeight: 0 } },
         React.createElement(VisualDesigner, {
