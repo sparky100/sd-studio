@@ -148,3 +148,53 @@ describe('FormsEditor — new table function defaults', () => {
     expect(latest.tableFunctions[0].interpolation).toBe('linear');
   });
 });
+
+// Regression: a filter that matches nothing used to show the exact same
+// "No X yet" / "Add one to get started" empty state as a tab with zero
+// items total -- misleading (there IS data, the filter just hides all of
+// it) and the "+ Add" button was a trap, since a freshly-added item's
+// default name almost never matches the current filter text and would
+// vanish from view the instant it's created. Applies uniformly to every
+// tab, keyed off the shared items/lcFilter computation, not per-tab logic.
+describe('FormsEditor — empty state distinguishes "no items" from "filter matched nothing"', () => {
+  function twoConstantModel() {
+    return {
+      stocks: [], flows: [], auxiliaries: [],
+      constants: [
+        { id: 'c1', name: 'alpha', units: '', value: 1, min: null, max: null, description: '' },
+        { id: 'c2', name: 'beta', units: '', value: 2, min: null, max: null, description: '' },
+      ],
+      tableFunctions: [], subscriptRanges: [], sectors: [], causalLinks: [],
+    };
+  }
+
+  test('a genuinely empty tab still shows "No X yet" and the Add button', () => {
+    render(<FormsEditor model={{ stocks: [], flows: [], auxiliaries: [], constants: [], tableFunctions: [], subscriptRanges: [], sectors: [], causalLinks: [] }} onChange={() => {}} />);
+    expect(screen.getByText('No stocks yet')).toBeTruthy();
+    expect(screen.getByText(/Add a stock to get started/)).toBeTruthy();
+  });
+
+  test('a filter matching nothing shows "No X match" instead, with no Add button and no "yet" copy', () => {
+    render(<FormsEditor model={twoConstantModel()} onChange={() => {}} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Constants' }));
+    fireEvent.change(screen.getByPlaceholderText('Filter by name…'), { target: { value: 'zzz-no-match' } });
+    expect(screen.getByText('No constants match "zzz-no-match"')).toBeTruthy();
+    expect(screen.getByText(/clear the filter above/)).toBeTruthy();
+    expect(screen.queryByText('No constants yet')).toBeNull();
+    expect(screen.queryByText(/get started/)).toBeNull();
+    // The header's own "+ Add Constant" button is always present; the
+    // empty-state panel's copy of it must NOT be -- so there's exactly one.
+    expect(screen.getAllByText('+ Add Constant')).toHaveLength(1);
+  });
+
+  test('clearing the filter back to empty restores the real list (regression stays fixed alongside this change)', () => {
+    render(<FormsEditor model={twoConstantModel()} onChange={() => {}} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Constants' }));
+    const filterInput = screen.getByPlaceholderText('Filter by name…');
+    fireEvent.change(filterInput, { target: { value: 'zzz-no-match' } });
+    expect(screen.getByText(/No constants match/)).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText('Filter by name…'), { target: { value: '' } });
+    expect(screen.queryByText(/No constants match/)).toBeNull();
+    expect(screen.getAllByLabelText('Name').map(el => el.value).sort()).toEqual(['alpha', 'beta']);
+  });
+});
