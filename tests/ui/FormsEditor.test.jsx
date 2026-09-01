@@ -126,3 +126,25 @@ describe('FormsEditor filter box', () => {
     expect(nameValues().sort()).toEqual(['firm_capacity_priority', 'merit_order_discount_per_cfd_share']);
   });
 });
+
+// Regression: a freshly-added table function's "Outside range" dropdown
+// displays "Hold endpoints" (the item.extrapolation || 'clamp' fallback),
+// but that's only ever a DISPLAY default -- selecting it never touches the
+// field since the option was already showing. Left untouched, the field
+// stayed absent from the model (and every export of it) forever, even
+// though the UI clearly showed a chosen value. Write it explicitly on
+// creation so the model is self-documenting from the start.
+describe('FormsEditor — new table function defaults', () => {
+  test('a new table function is created with extrapolation explicitly set to "clamp"', () => {
+    let latest = null;
+    render(<FormsEditor model={baseModel()} onChange={m => { latest = m; }} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Table Functions' }));
+    // Two "+ Add Table Function" buttons render when the list is empty (the
+    // section header's and the empty-state panel's) -- either works.
+    fireEvent.click(screen.getAllByText('+ Add Table Function')[0]);
+    expect(latest).not.toBeNull();
+    expect(latest.tableFunctions).toHaveLength(1);
+    expect(latest.tableFunctions[0].extrapolation).toBe('clamp');
+    expect(latest.tableFunctions[0].interpolation).toBe('linear');
+  });
+});
