@@ -12,6 +12,7 @@ import ResultsSection from './ResultsSection.jsx';
 import ResultsOverlayChart from './ResultsOverlayChart.jsx';
 import RunComparisonPicker from './RunComparisonPicker.jsx';
 import CausesStripPanel from './CausesStripPanel.jsx';
+import ErrorBoundary from '../shared/ErrorBoundary.jsx';
 import { expandSeries, buildChartData, computeDefaultHiddenKeys, mergeComparisonData } from './resultsSeries.js';
 import { evaluateGoals } from './GoalsPanel.jsx';
 import { formatMetricNumber, formatDuration } from '../shared/charts/formatValue.js';
@@ -367,13 +368,26 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
           onClick={e => { if (e.target === e.currentTarget) setTraceRootId(null); }}
         >
           <div style={{ width: '100%', maxWidth: '960px', marginTop: t.space.xl }}>
-            <CausesStripPanel
-              key={traceRootId}
-              model={snapshot} result={result} rootId={traceRootId}
-              onClose={() => setTraceRootId(null)}
-              comparisonRuns={comparisons}
-              dateMode={dateMode}
-            />
+            <ErrorBoundary
+              resetKey={traceRootId}
+              fallback={() => (
+                <div style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, boxShadow: t.shadow.lg, padding: t.space.md, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md }}>
+                  <span style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>Something went wrong showing this trace.</span>
+                  <button
+                    onClick={() => setTraceRootId(null)}
+                    style={{ padding: '6px 14px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: 'none', color: d.text, cursor: 'pointer', fontSize: t.fontSize.sm, flexShrink: 0 }}
+                  >Close</button>
+                </div>
+              )}
+            >
+              <CausesStripPanel
+                key={traceRootId}
+                model={snapshot} result={result} rootId={traceRootId}
+                onClose={() => setTraceRootId(null)}
+                comparisonRuns={comparisons}
+                dateMode={dateMode}
+              />
+            </ErrorBoundary>
           </div>
         </div>
       )}

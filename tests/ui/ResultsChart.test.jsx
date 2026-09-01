@@ -181,9 +181,17 @@ describe('paddedAutoDomain (default y-axis domain — not force-zeroed)', () => 
     expect(min).toBeLessThan(-1.3);
   });
 
-  test('non-finite/missing input falls back to Recharts-default-shaped [0, "auto"]', () => {
-    expect(paddedAutoDomain([undefined, undefined])).toEqual([0, 'auto']);
-    expect(paddedAutoDomain([NaN, NaN])).toEqual([0, 'auto']);
+  // Regression: this function is always passed to Recharts as a domain
+  // FUNCTION (`domain={paddedAutoDomain}`), not a raw domain array — and
+  // Recharts only substitutes its 'auto' sentinel string for a real
+  // computed value when 'auto' appears in a raw array prop, not when a
+  // domain function returns it. A literal 'auto' returned from here used
+  // to flow straight into Recharts' tick-generation math and could throw
+  // ("[DecimalError] Invalid argument: auto"/"NaN"). The fallback must be
+  // genuinely numeric.
+  test('non-finite/missing input falls back to a genuinely numeric [0, 1], never the string "auto"', () => {
+    expect(paddedAutoDomain([undefined, undefined])).toEqual([0, 1]);
+    expect(paddedAutoDomain([NaN, NaN])).toEqual([0, 1]);
   });
 });
 

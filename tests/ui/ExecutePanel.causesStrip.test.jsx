@@ -32,19 +32,29 @@ vi.mock('../../src/ui/execute/GoalsPanel.jsx', () => ({ default: () => null, eva
 vi.mock('../../src/ui/execute/LiveParameterSliders.jsx', () => ({ default: () => null }));
 vi.mock('../../src/ui/execute/ResultsOverlayChart.jsx', () => ({ default: () => null }));
 vi.mock('../../src/ui/execute/ResultsPerVariableGrid.jsx', () => ({
-  default: ({ onTraceVariable }) => <button onClick={() => onTraceVariable('s1')}>Trace s1</button>,
+  default: ({ onTraceVariable }) => (
+    <>
+      <button onClick={() => onTraceVariable('s1')}>Trace s1</button>
+      {/* Sentinel id the CausesStripPanel mock below throws on -- see the
+          error-boundary regression test. */}
+      <button onClick={() => onTraceVariable('THROW')}>Trace THROW</button>
+    </>
+  ),
 }));
 vi.mock('../../src/ui/execute/ResultsFlowReplay.jsx', () => ({ default: () => <div>FLOW_REPLAY</div> }));
 vi.mock('../../src/ui/execute/ResultsMetricCards.jsx', () => ({ default: () => null }));
 vi.mock('../../src/ui/execute/ResultsTable.jsx', () => ({ default: () => null }));
 vi.mock('../../src/ui/execute/ResultsSection.jsx', () => ({ default: ({ children }) => <div>{children}</div> }));
 vi.mock('../../src/ui/execute/CausesStripPanel.jsx', () => ({
-  default: ({ rootId, onClose }) => (
-    <div>
-      {`CAUSES_STRIP:${rootId}`}
-      <button onClick={onClose}>Close strip</button>
-    </div>
-  ),
+  default: ({ rootId, onClose }) => {
+    if (rootId === 'THROW') throw new Error('boom');
+    return (
+      <div>
+        {`CAUSES_STRIP:${rootId}`}
+        <button onClick={onClose}>Close strip</button>
+      </div>
+    );
+  },
 }));
 
 const { default: ExecutePanel } = await import('../../src/ui/execute/ExecutePanel.jsx');
@@ -76,5 +86,29 @@ describe('ExecutePanel — causes-strip modal (4C)', () => {
     expect(screen.getByText('CAUSES_STRIP:s1')).toBeTruthy();
     act(() => { screen.getByText('Close strip').click(); });
     expect(screen.queryByText(/CAUSES_STRIP/)).toBeNull();
+  });
+
+  // Regression: this app has no error boundaries anywhere -- an uncaught
+  // render error in CausesStripPanel (e.g. a Recharts axis-domain crash
+  // clicking an immediate-cause tile) used to blank the ENTIRE screen, Run
+  // button included, with no way back except a full reload. An
+  // ErrorBoundary now wraps the strip so a crash there degrades to a
+  // dismissible fallback instead.
+  test('a crash inside the causes strip shows a dismissible fallback instead of taking down the rest of the page', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} />);
+    act(() => { screen.getByText('Run').click(); });
+    await waitFor(() => expect(screen.getByText('Trace THROW')).toBeTruthy());
+    act(() => { screen.getByText('Trace THROW').click(); });
+
+    expect(screen.getByText(/Something went wrong showing this trace/)).toBeTruthy();
+    expect(screen.queryByText(/CAUSES_STRIP/)).toBeNull();
+    // The rest of the page survives -- the Run button is still there and
+    // clickable, unlike a full blank-screen crash.
+    expect(screen.getByText('Run')).toBeTruthy();
+
+    act(() => { screen.getByText('Close').click(); });
+    expect(screen.queryByText(/Something went wrong showing this trace/)).toBeNull();
+    spy.mockRestore();
   });
 });
