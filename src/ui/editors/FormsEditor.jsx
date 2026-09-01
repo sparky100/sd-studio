@@ -307,7 +307,8 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
     );
   }, [model, activeTab, search]);
 
-  const items = filteredItems || model[LIST_KEY[activeTab]] || [];
+  const allItems = model[LIST_KEY[activeTab]] || [];
+  const items = filteredItems || allItems;
   const color = sectionColor(activeTab);
 
   // ── Expand all / collapse all ───────────────────────────────────────────
@@ -682,8 +683,12 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
             style: { margin: `${t.space.xs} 0 0`, fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.5, maxWidth: '640px' },
           }, NODE_LABELS[TAB_KIND[activeTab]].explanation),
         ),
-        // Filter + expand/collapse
-        items.length > 1 && React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center', padding: t.space.sm } },
+        // Filter + expand/collapse — gated on the UNFILTERED count (allItems),
+        // not items.length (post-filter). Gating on items.length used to mean
+        // that narrowing the results down to 0 or 1 match hid this whole row —
+        // including the filter <input> itself — with no other way to clear
+        // `search` and get back to the full list (regression report).
+        allItems.length > 1 && React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center', padding: t.space.sm } },
           React.createElement('input', {
             type: 'text', value: search,
             onChange: e => setSearch(e.target.value),

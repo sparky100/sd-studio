@@ -80,3 +80,49 @@ describe('FormsEditor Name field', () => {
     expect(screen.getByLabelText('Name').value).toBe('reservoir');
   });
 });
+
+// Regression: the filter row (including the filter <input> itself) used to
+// be gated on the FILTERED result count, so narrowing results down to 0 or
+// 1 match unmounted the only control that could clear the filter — a dead
+// end with no way back to the full list.
+describe('FormsEditor filter box', () => {
+  function multiConstantModel() {
+    return {
+      stocks: [], flows: [], auxiliaries: [],
+      constants: [
+        { id: 'c1', name: 'firm_capacity_priority', units: '', value: 0.35, min: null, max: null, description: '' },
+        { id: 'c2', name: 'merit_order_discount_per_cfd_share', units: '', value: 1.85, min: null, max: null, description: '' },
+      ],
+      tableFunctions: [], subscriptRanges: [], sectors: [], causalLinks: [],
+    };
+  }
+
+  // Each card's name renders as an <input aria-label="Name">, not a plain
+  // text node, so match on input values via getAllByLabelText.
+  function nameValues() {
+    return screen.getAllByLabelText('Name').map(el => el.value);
+  }
+
+  test('stays mounted and clearable after narrowing results down to exactly one match', () => {
+    render(<FormsEditor model={multiConstantModel()} onChange={() => {}} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Constants' }));
+    const filterInput = screen.getByPlaceholderText('Filter by name…');
+    fireEvent.change(filterInput, { target: { value: 'firm' } });
+    expect(nameValues()).toEqual(['firm_capacity_priority']);
+    // The bug: this input used to unmount here since only 1 item matched.
+    const stillThere = screen.getByPlaceholderText('Filter by name…');
+    fireEvent.change(stillThere, { target: { value: '' } });
+    expect(nameValues().sort()).toEqual(['firm_capacity_priority', 'merit_order_discount_per_cfd_share']);
+  });
+
+  test('stays mounted and clearable after narrowing results down to zero matches', () => {
+    render(<FormsEditor model={multiConstantModel()} onChange={() => {}} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Constants' }));
+    const filterInput = screen.getByPlaceholderText('Filter by name…');
+    fireEvent.change(filterInput, { target: { value: 'zzz-no-match' } });
+    expect(screen.queryAllByLabelText('Name')).toHaveLength(0);
+    const stillThere = screen.getByPlaceholderText('Filter by name…');
+    fireEvent.change(stillThere, { target: { value: '' } });
+    expect(nameValues().sort()).toEqual(['firm_capacity_priority', 'merit_order_discount_per_cfd_share']);
+  });
+});
