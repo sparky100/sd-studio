@@ -112,13 +112,27 @@ function withDescription(row, description) {
   return row;
 }
 
+// Attaches `min`/`max`/`displayAsPercent` only when the constant actually
+// defines them — mirrors withDescription's "never an always-present key"
+// contract so existing exact-shape tests (`toEqual` against object
+// literals) are unaffected. Subscripted elements share the parent
+// constant's bounds (there is no per-element min/max in the data model).
+// Needed so computeSliderRange (sliderUtils.js) can use the authored range
+// instead of silently falling back to a synthetic ±50%-of-value range.
+function withBounds(row, c) {
+  if (c.min != null) row.min = c.min;
+  if (c.max != null) row.max = c.max;
+  if (c.displayAsPercent) row.displayAsPercent = c.displayAsPercent;
+  return row;
+}
+
 export function listOverridableVariables(modelJson) {
   const rangeById = Object.fromEntries((modelJson.subscriptRanges || []).map(r => [r.id, r]));
   const out = [];
 
   for (const c of modelJson.constants || []) {
     if (!hasSubscripts(c)) {
-      out.push(withDescription({ id: c.id, baseId: c.id, name: c.name, kind: 'constant', value: Number(c.value ?? 0) }, c.description));
+      out.push(withBounds(withDescription({ id: c.id, baseId: c.id, name: c.name, kind: 'constant', value: Number(c.value ?? 0) }, c.description), c));
       continue;
     }
     const elements = elementsOfSubscripts(getSubscripts(c), rangeById);
@@ -128,10 +142,10 @@ export function listOverridableVariables(modelJson) {
       // expanded element row shares the same parent `c.description`,
       // matching how `baseId` already ties them back to one variable.
       for (const e of elements) {
-        out.push(withDescription({ id: `${c.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: c.id, name: `${c.name}[${e}]`, kind: 'constant', value: Number(c.value?.[e] ?? 0) }, c.description));
+        out.push(withBounds(withDescription({ id: `${c.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: c.id, name: `${c.name}[${e}]`, kind: 'constant', value: Number(c.value?.[e] ?? 0) }, c.description), c));
       }
     } else {
-      out.push(withDescription({ id: c.id, baseId: c.id, name: `${c.name} (all elements)`, kind: 'constant', value: Number(Object.values(c.value || {})[0] ?? 0) }, c.description));
+      out.push(withBounds(withDescription({ id: c.id, baseId: c.id, name: `${c.name} (all elements)`, kind: 'constant', value: Number(Object.values(c.value || {})[0] ?? 0) }, c.description), c));
     }
   }
 
