@@ -2,6 +2,7 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import { listOverridableVariables } from '../../engine/applyOverrides.js';
+import { IconAlertTriangle } from '../shared/Icon.jsx';
 
 // Inline stop-time/dt/integration-method/warmup/seed/stochastic-terms/output-
 // variables settings block, shown/hidden by ExecutePanel's "Settings"
@@ -57,8 +58,32 @@ export default function RunSettingsPanel({ model, isMobile, onChange }) {
         </label>
         <label style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
           Start date <span style={{ opacity: 0.7 }}>(optional)</span>
-          <input type="date" value={ed.startDate || ''} onChange={e => update({ startDate: e.target.value || null })} style={{ display: 'block', width: '100%', marginTop: '2px', padding: '5px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm }} />
+          <input
+            type="date" value={ed.startDate || ''}
+            onChange={e => {
+              const startDate = e.target.value || null;
+              const patch = { startDate };
+              // Calendar mode (dates on charts/tables/CSV) needs a real Time
+              // unit too, not just a start date -- see calendarTime.js's
+              // isCalendarModeEnabled. Nudge Time unit off "Unitless" the
+              // moment a date is picked, so the feature doesn't silently do
+              // nothing (regression report: "if I set a start date it
+              // doesn't appear in any output — what's the point"). The
+              // warning below covers the case this nudge can't (Time unit
+              // reverted afterward, or an imported model with this mismatch
+              // already baked in).
+              if (startDate && (!ed.timeUnit || ed.timeUnit === 'unitless')) patch.timeUnit = 'days';
+              update(patch);
+            }}
+            style={{ display: 'block', width: '100%', marginTop: '2px', padding: '5px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm }}
+          />
         </label>
+        {ed.startDate && (!ed.timeUnit || ed.timeUnit === 'unitless') && (
+          <div style={{ gridColumn: isMobile ? undefined : '1 / -1', display: 'flex', alignItems: 'center', gap: t.space.xs, fontSize: t.fontSize.xs, color: d.warning }}>
+            <IconAlertTriangle size={12} />
+            Calendar dates won't appear in charts, tables, or CSV until Time unit is set to something other than Unitless.
+          </div>
+        )}
         <label style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
           Warmup
           <input type="number" min={0} value={ed.warmupPeriod ?? ''} onChange={e => update({ warmupPeriod: Number(e.target.value) })} style={{ display: 'block', width: '100%', marginTop: '2px', padding: '5px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm }} />
