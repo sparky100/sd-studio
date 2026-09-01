@@ -3,6 +3,24 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import ResultsSummaryPanel from '../../src/ui/execute/ResultsSummaryPanel.jsx';
 import t from '../../src/ui/shared/tokens.js';
 
+// No other test in this file mounts the causes strip (confirmed: nothing
+// else here references CausesStripPanel/traceRootId), so mocking it
+// file-wide to throw on a sentinel rootId is safe -- see the error-boundary
+// regression test below. Every other test keeps rendering the real
+// component (unaffected, since none of them ever set traceRootId to 'THROW').
+vi.mock('../../src/ui/execute/CausesStripPanel.jsx', async (importOriginal) => {
+  const actual = await importOriginal();
+  const Real = actual.default;
+  return {
+    // Rendered via JSX (<Real .../>), not called as a plain function, so
+    // the real component still mounts with its own fiber/hooks intact.
+    default: (props) => {
+      if (props.rootId === 'THROW') throw new Error('boom');
+      return <Real {...props} />;
+    },
+  };
+});
+
 beforeAll(() => {
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 });
@@ -229,5 +247,43 @@ describe('ResultsSummaryPanel', () => {
     expect(screen.queryAllByText('Metrics').length).toBe(0);
     // View tabs (and the Results/charts section itself) stay reachable.
     expect(screen.getByText('Overlay')).toBeTruthy();
+  });
+});
+
+// Regression: this app has no error boundaries anywhere -- an uncaught
+// render error in CausesStripPanel used to blank the ENTIRE screen with no
+// way back except a full reload. An ErrorBoundary now wraps the strip here
+// too (same as ExecutePanel's own causes-strip mount).
+describe('ResultsSummaryPanel — causes-strip error boundary', () => {
+  // A dedicated fixture, not the shared modelSnapshot/run above -- its one
+  // stock is literally named/id'd "THROW" so a real Trace click reaches
+  // the sentinel rootId the CausesStripPanel mock above throws on.
+  const throwModel = {
+    stocks: [{ id: 'THROW', name: 'THROW', units: '', initialEquation: '1' }],
+    flows: [], auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [],
+    graph: { nodes: {}, edges: [] },
+    experimentDefaults: { outputVariables: ['THROW'], stopTime: 2, dt: 0.25, integrationMethod: 'rk4' },
+  };
+  const throwRun = {
+    id: 'run2', run_label: 'Throw run', run_at: new Date().toISOString(),
+    engine_version: '0.1.0', base_seed: 42,
+    experiment_config: { integrationMethod: 'rk4', dt: 0.25, stopTime: 2 },
+    model_snapshot: throwModel,
+    results: { timeAxis: [0, 1, 2], timeSeries: { THROW: [1, 1, 1] }, meta: {} },
+  };
+
+  test('a crash inside the causes strip shows a dismissible fallback instead of taking down the rest of the page', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(<ResultsSummaryPanel model={throwModel} run={throwRun} />);
+    fireEvent.click(screen.getByLabelText('Trace THROW'));
+
+    expect(screen.getByText(/Something went wrong showing this trace/)).toBeTruthy();
+    // The rest of the panel survives -- view tabs are still reachable,
+    // unlike a full blank-screen crash.
+    expect(screen.getByText('Overlay')).toBeTruthy();
+
+    fireEvent.click(screen.getByText('Close'));
+    expect(screen.queryByText(/Something went wrong showing this trace/)).toBeNull();
+    spy.mockRestore();
   });
 });

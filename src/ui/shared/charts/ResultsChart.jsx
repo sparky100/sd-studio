@@ -24,7 +24,15 @@ function stripBaselinePrefix(dataKey) {
 // two positional numbers (see node_modules/recharts/types/util/types.d.ts).
 export function paddedAutoDomain([dataMin, dataMax]) {
   if (typeof dataMin !== 'number' || typeof dataMax !== 'number' || !Number.isFinite(dataMin) || !Number.isFinite(dataMax)) {
-    return [0, 'auto'];
+    // A genuinely numeric fallback, not Recharts' own 'auto' sentinel —
+    // this function is always passed to Recharts as a domain FUNCTION
+    // (`domain={fn}`), and Recharts only substitutes the string 'auto' for
+    // a real computed value when it appears in a raw domain ARRAY prop;
+    // isFunction(specifiedDomain) skips that substitution entirely, so a
+    // literal 'auto' returned from here can flow straight into Recharts'
+    // tick-generation math and throw (regression investigation: a
+    // Causes-Strip crash, "[DecimalError] Invalid argument: NaN"/"auto").
+    return [0, 1];
   }
   const span = dataMax - dataMin;
   const pad = span > 0 ? span * 0.1 : (Math.abs(dataMax) * 0.1 || 1);
