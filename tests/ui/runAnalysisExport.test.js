@@ -13,6 +13,18 @@ function result() {
   return { timeAxis: [0, 1, 2], timeSeries: { s1: [10, 12, 14] } };
 }
 
+// A slightly richer model than model() — a stock fed by one flow, plus a
+// constant the flow's equation references — for exercising the Model
+// section's formula/inflows/outflows/dependents/influences columns.
+function modelWithFlow() {
+  return {
+    stocks: [{ id: 's1', name: 'Inventory', units: 'units' }],
+    flows: [{ id: 'f1', name: 'Shipment Rate', equation: '"Growth Rate" * 2', destStockId: 's1', units: 'units/year' }],
+    auxiliaries: [],
+    constants: [{ id: 'c1', name: 'Growth Rate', value: 5 }],
+  };
+}
+
 function baseRun(overrides = {}) {
   return {
     id: 'r1', label: 'Run A', runAt: '2026-01-01T00:00:00.000Z', seed: 42,
@@ -49,6 +61,37 @@ describe('buildRunAnalysisBundle', () => {
     const high = bundle.runs.find(r => r.label === 'High');
     expect(low.parameters.find(p => p.name === 'Growth Rate').value).toBe(1);
     expect(high.parameters.find(p => p.name === 'Growth Rate').value).toBe(99);
+  });
+
+  // Same reuse-oriented design as parameters: a run's MODEL STRUCTURE
+  // (formula, physical flow topology, causal links — not just values) rides
+  // alongside its parameters/results, via the same row builder TableTab.jsx's
+  // own "Download CSV" button already uses (modelDefinitionRows.js).
+  test('variables carry each row\'s formula/equation, units, and stock inflow/outflow topology', () => {
+    const bundle = buildRunAnalysisBundle([baseRun({ model: modelWithFlow() })]);
+    const vars = bundle.runs[0].variables;
+    const flow = vars.find(v => v.name === 'Shipment Rate');
+    const stock = vars.find(v => v.name === 'Inventory');
+    const constant = vars.find(v => v.name === 'Growth Rate');
+    expect(flow.formula).toBe('"Growth Rate" * 2');
+    expect(flow.dependents).toEqual(['Growth Rate']);
+    expect(flow.units).toBe('units/year');
+    expect(stock.inflows).toEqual(['Shipment Rate']);
+    expect(constant.influences).toEqual(['Shipment Rate']);
+  });
+
+  test('two runs with different models get their own independent variables lists, not merged', () => {
+    const other = modelWithFlow();
+    other.constants[0].name = 'Decay Rate';
+    const bundle = buildRunAnalysisBundle([
+      baseRun({ id: 'r1', label: 'A', model: modelWithFlow() }),
+      baseRun({ id: 'r2', label: 'B', model: other }),
+    ]);
+    const a = bundle.runs.find(r => r.label === 'A');
+    const b = bundle.runs.find(r => r.label === 'B');
+    expect(a.variables.map(v => v.name)).toContain('Growth Rate');
+    expect(b.variables.map(v => v.name)).toContain('Decay Rate');
+    expect(b.variables.map(v => v.name)).not.toContain('Growth Rate');
   });
 
   test('results rows use the same "Label (unit)" column keys as the CSV export, one row per time step', () => {
@@ -97,9 +140,12 @@ describe('buildRunAnalysisJson', () => {
 });
 
 describe('buildRunAnalysisMarkdown', () => {
-  test('includes a heading per run and its parameters/results tables', () => {
-    const md = buildRunAnalysisMarkdown([baseRun()]);
+  test('includes a heading per run and its model/parameters/results tables', () => {
+    const md = buildRunAnalysisMarkdown([baseRun({ model: modelWithFlow() })]);
     expect(md).toContain('## Run A');
+    expect(md).toContain('### Model');
+    expect(md).toContain('| Name | Type | Formula / Initial | Inflows | Outflows | Influences (Outputs) | Dependents (Inputs) | Units | Description | Min | Max |');
+    expect(md).toContain('"Growth Rate" * 2'); // the flow's own formula
     expect(md).toContain('### Parameters');
     expect(md).toContain('| Growth Rate | 5 |');
     expect(md).toContain('### Results');

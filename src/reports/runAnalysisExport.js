@@ -11,6 +11,25 @@
 import { expandOutputColumns, columnHeaderLabel } from './csvExport.js';
 import { listOverridableVariables } from '../engine/applyOverrides.js';
 import { dateForTime, isCalendarModeEnabled } from '../engine/calendarTime.js';
+import { buildRows } from './modelDefinitionRows.js';
+
+// Same row shape TableTab.jsx's own "Download CSV" button already exports
+// (buildDefinitionsCsv, csvExport.js) — reused here so a run's MODEL
+// STRUCTURE (formula/equation, physical flow topology, causal links) rides
+// alongside its parameter VALUES and results, not just the values on their
+// own (user follow-up: "should we export the model in the pack too?").
+// Drops id/key/colorKey/editable — internal bookkeeping TableTab.jsx's own
+// UI needs (row identity, group color, whether the cell is editable) that
+// mean nothing outside it — and renames typeLabel/formulaText to
+// type/formula, the vocabulary buildDefinitionsCsv's own header already
+// uses.
+function buildVariableEntries(model) {
+  return buildRows(model || {}).map(r => ({
+    name: r.name, type: r.typeLabel, formula: r.formulaText,
+    inflows: r.inflows, outflows: r.outflows, influences: r.influences, dependents: r.dependents,
+    units: r.units ?? null, description: r.description ?? null, min: r.min ?? null, max: r.max ?? null,
+  }));
+}
 
 // `runs`: [{ id, label, runAt, seed, config, model, result }] — `config` is
 // an experiment_config-shaped object (integrationMethod, dt, stopTime,
@@ -31,6 +50,7 @@ export function buildRunAnalysisBundle(runs) {
     const { id, label, runAt, seed, config = {}, model = {}, result } = run;
     const calMode = isCalendarModeEnabled(config);
     const columns = expandOutputColumns(result, model);
+    const variables = buildVariableEntries(model);
     const parameters = listOverridableVariables(model).map(v => ({ name: v.name, value: v.value }));
 
     const rows = result.timeAxis.map((time, i) => {
@@ -50,6 +70,7 @@ export function buildRunAnalysisBundle(runs) {
         warmupPeriod: config.warmupPeriod ?? null, stochasticTerms: !!config.stochasticTerms,
         timeUnit: config.timeUnit ?? null, startDate: config.startDate ?? null,
       },
+      variables,
       parameters,
       results: { timeUnit: config.timeUnit ?? null, rows },
     });
@@ -93,6 +114,28 @@ export function buildRunAnalysisMarkdown(runs) {
     lines.push(`- Stochastic terms: ${run.settings.stochasticTerms ? 'Yes' : 'No'}`);
     lines.push(`- Time unit: ${formatSetting(run.settings.timeUnit)}`);
     lines.push(`- Start date: ${formatSetting(run.settings.startDate)}`);
+    lines.push('');
+
+    // Structure before values before output: what the model IS, then what
+    // it was set to, then what it produced — same header row
+    // buildDefinitionsCsv (csvExport.js) already establishes for this
+    // exact row shape, so a Model table here reads identically to the
+    // Table tab's own "Download CSV".
+    lines.push('### Model');
+    lines.push('');
+    if (run.variables.length > 0) {
+      const header = ['Name', 'Type', 'Formula / Initial', 'Inflows', 'Outflows', 'Influences (Outputs)', 'Dependents (Inputs)', 'Units', 'Description', 'Min', 'Max'];
+      lines.push(mdTableRow(header));
+      lines.push(mdTableRow(header.map(() => '---')));
+      for (const v of run.variables) {
+        lines.push(mdTableRow([
+          v.name, v.type, v.formula, v.inflows.join(', '), v.outflows.join(', '),
+          v.influences.join(', '), v.dependents.join(', '), v.units, v.description, v.min, v.max,
+        ]));
+      }
+    } else {
+      lines.push('_No variables._');
+    }
     lines.push('');
 
     lines.push('### Parameters');
