@@ -149,7 +149,10 @@ export default function ResultsShell({ modelId, model, userId, zenMode, onZenMod
           />
         )}
         {tab === 'history' && (
-          <HistoryPanel modelId={modelId} model={model} onSelectRun={handleSelectRun} comparisonIds={comparisonRunIds} onToggleCompare={toggleComparisonRun} />
+          <HistoryPanel
+            modelId={modelId} model={model} onSelectRun={handleSelectRun}
+            comparisonIds={comparisonRunIds} onToggleCompare={toggleComparisonRun} viewingRunId={selectedRunId}
+          />
         )}
       </div>
     </div>
