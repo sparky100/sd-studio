@@ -95,4 +95,36 @@ describe('buildComparisonRuns', () => {
   test('no results yet returns []', () => {
     expect(buildComparisonRuns(null, [{ id: 'sc1', name: 'X' }], seriesList, {})).toEqual([]);
   });
+
+  // User report: "this should have both runs in the JSON files" — a
+  // downloaded JSON/Markdown export only ever had Baseline, since
+  // ResultsTable.jsx's export builder requires each comparison entry to
+  // carry a `.result` (it filters `comparisons.filter(c => c.result)`),
+  // which this function never attached until `runsMeta` was added.
+  describe('with runsMeta (JSON/Markdown export fields)', () => {
+    const runsMeta = [
+      { label: 'Baseline', modelJson: { name: 'base model' }, config: { seed: 1, dt: 0.25 } },
+      { label: 'High rate', modelJson: { name: 'high rate model' }, config: { seed: 1, dt: 0.25 } },
+    ];
+
+    test('attaches result/model/config/seed so the entry survives ResultsTable.jsx\'s own `.result` filter', () => {
+      const ranScenarios = [{ id: 'sc1', name: 'High rate' }];
+      const out = buildComparisonRuns(results, ranScenarios, seriesList, {}, runsMeta);
+      expect(out).toHaveLength(1);
+      expect(out[0].result).toBe(results[1].result);
+      expect(out[0].model).toBe(runsMeta[1].modelJson);
+      expect(out[0].config).toBe(runsMeta[1].config);
+      expect(out[0].seed).toBe(1);
+    });
+
+    test('omitting runsMeta (existing callers) still returns a valid entry — result comes from `results` regardless, model/config/seed are simply absent', () => {
+      const ranScenarios = [{ id: 'sc1', name: 'High rate' }];
+      const out = buildComparisonRuns(results, ranScenarios, seriesList, {});
+      expect(out).toHaveLength(1);
+      expect(out[0].result).toBe(results[1].result);
+      expect(out[0].model).toBeUndefined();
+      expect(out[0].config).toBeUndefined();
+      expect(out[0].seed).toBeUndefined();
+    });
+  });
 });
