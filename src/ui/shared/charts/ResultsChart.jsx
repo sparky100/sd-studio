@@ -222,7 +222,15 @@ export default function ResultsChart({
       {exportFilename && !loading && !isEmpty && (
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: t.space.xs, flexShrink: 0 }}>
           <button
-            onClick={handleExport} disabled={exporting}
+            // stopPropagation on both click and keydown — some callers
+            // (e.g. CausesStripPanel's clickable driver tiles) wrap a whole
+            // ResultsChart in their own onClick/onKeyDown for an unrelated
+            // action (re-rooting the trace); without this, clicking or
+            // Enter/Space-ing this button would also fire that ancestor's
+            // handler, since both click and keydown bubble.
+            onClick={e => { e.stopPropagation(); handleExport(); }}
+            onKeyDown={e => e.stopPropagation()}
+            disabled={exporting}
             style={{ padding: '5px 12px', display: 'flex', alignItems: 'center', gap: '5px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: exporting ? 'default' : 'pointer', fontSize: t.fontSize.xs, color: d.text, opacity: exporting ? 0.6 : 1 }}
           >{exporting ? 'Exporting…' : <><IconDownload size={12} />PNG</>}</button>
         </div>

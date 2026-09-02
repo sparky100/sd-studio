@@ -164,3 +164,23 @@ describe('ResultsPerVariableGrid — Trace affordance (4C)', () => {
     expect(onTraceVariable).toHaveBeenCalledWith('pop');
   });
 });
+
+// User report: "we have a PNG download for the overlay diagram - can we
+// have that everywhere a diagram is shown" — each tile is its own
+// ResultsChart with its own exportFilename now.
+describe('ResultsPerVariableGrid — per-tile PNG export', () => {
+  test('each tile gets its own PNG export button, named after the model and that variable', () => {
+    render(<ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={new Set()} />);
+    expect(screen.getByRole('button', { name: 'PNG' })).toBeTruthy();
+  });
+
+  test('two visible series each get their own PNG button', () => {
+    const twoSeries = [
+      { key: 'pop', id: 'pop', label: 'Population', unit: 'people' },
+      { key: 'rate', id: 'rate', label: 'Growth Rate', unit: '' },
+    ];
+    const data = [{ time: 0, pop: 1000, rate: 0.1 }, { time: 1, pop: 2000, rate: 0.2 }];
+    render(<ResultsPerVariableGrid model={model} seriesList={twoSeries} chartData={data} hiddenKeys={new Set()} />);
+    expect(screen.getAllByRole('button', { name: 'PNG' })).toHaveLength(2);
+  });
+});

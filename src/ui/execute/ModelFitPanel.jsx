@@ -39,6 +39,7 @@ function MiniFitChart({ name, points, color, unit }) {
         height={120}
         xLabel="Time"
         showLegend
+        exportFilename={`fit_${name.replace(/[^a-z0-9]+/gi, '_').toLowerCase()}.png`}
       />
     </div>
   );
