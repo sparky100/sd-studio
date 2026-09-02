@@ -107,7 +107,7 @@ export default function LiveParameterSliders({ model, onRunWithOverrides }) {
                   new info icon's click ALSO toggle the checkbox, since a
                   <label> forwards a click anywhere inside it (including on
                   the icon) to its nested form control. */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, fontSize: t.fontSize.sm, color: d.text }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, fontSize: t.fontSize.sm, color: d.text }}>
                 <span style={{ minWidth: isMobile ? '60px' : '120px', fontWeight: t.fontWeight.medium, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                   {p.name}
                   {renderDescriptionIcon(p)}
@@ -132,7 +132,7 @@ export default function LiveParameterSliders({ model, onRunWithOverrides }) {
           <div key={p.id} style={{ marginBottom: t.space.md }}>
             {/* A plain div, not a <label> — see the boolean row's identical
                 note above; the range input already has its own aria-label. */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, fontSize: t.fontSize.sm, color: d.text }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, fontSize: t.fontSize.sm, color: d.text }}>
               <span style={{ minWidth: isMobile ? '60px' : '120px', fontWeight: t.fontWeight.medium, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                 {p.name}
                 {renderDescriptionIcon(p)}
@@ -142,9 +142,9 @@ export default function LiveParameterSliders({ model, onRunWithOverrides }) {
                 value={val}
                 aria-label={p.name}
                 onChange={e => setOverrides(o => ({ ...o, [p.id]: Number(e.target.value) }))}
-                style={{ flex: 1 }}
+                style={{ flex: 1, minWidth: 0 }}
               />
-              <span style={{ minWidth: '60px', textAlign: 'right', fontFamily: t.fontMono, fontSize: t.fontSize.xs }}>{displayVal}</span>
+              <span style={{ minWidth: isMobile ? '48px' : '60px', textAlign: 'right', fontFamily: t.fontMono, fontSize: t.fontSize.xs }}>{displayVal}</span>
             </div>
             {renderDescriptionText(p)}
           </div>

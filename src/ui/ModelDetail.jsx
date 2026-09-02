@@ -827,8 +827,10 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
     ),
 
     // ── Row 3: pill-style view tabs ──────────────────────────────────────
+    // Wraps rather than horizontally scrolling on a narrow screen — same
+    // flexWrap pattern FormsEditor.jsx's Define sub-tabs already use.
     !zenMode && React.createElement('div', {
-      style: { display: 'flex', gap: isMobile ? t.space.xs : t.space.sm, padding: `${t.space.sm} ${t.space.lg}`, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, flexShrink: 0, overflowX: 'auto', WebkitOverflowScrolling: 'touch' },
+      style: { display: 'flex', flexWrap: 'wrap', gap: isMobile ? t.space.xs : t.space.sm, padding: `${t.space.sm} ${t.space.lg}`, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, flexShrink: 0 },
     },
       ...TABS.map(tb => React.createElement(PillTab, {
         key: tb.key, label: tb.label, badge: tb.badge, badgeTone: tb.badgeTone, isMobile,
@@ -837,8 +839,9 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
     ),
 
     // ── Authoring-mode sub-tabs (only in Detail view) ──────────────────────
+    // Wraps rather than horizontally scrolling — see Row 3 above.
     activeView === 'model' && React.createElement('div', {
-      style: { display: 'flex', background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, paddingLeft: t.space.lg, flexShrink: 0, overflowX: 'auto', WebkitOverflowScrolling: 'touch' },
+      style: { display: 'flex', flexWrap: 'wrap', background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, paddingLeft: t.space.lg, flexShrink: 0 },
     },
       ...['table', 'visual', 'forms', 'ai', 'interview'].map(mode =>
         React.createElement('button', {

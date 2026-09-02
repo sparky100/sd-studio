@@ -136,7 +136,11 @@ export default function RunControls({
         />
       )}
       {showViewToggle && (
-        <div style={{ display: 'flex', gap: '2px', marginLeft: 'auto' }}>
+        // flexWrap lets this group drop its own buttons to a second line
+        // on a narrow screen instead of overflowing -- the parent row
+        // (above) already wraps, but as a single non-wrapping flex item
+        // this group could still get squeezed past the viewport edge.
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px', marginLeft: 'auto' }}>
           {viewOptions.map(v => (
             <button
               key={v} onClick={() => onViewChange(v)}
