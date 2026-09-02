@@ -1,8 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import EquationEditor from '../shared/EquationEditor.jsx';
 import { getVariableNames } from './variableNames.js';
-import { parseEquation, getReferencedVariables } from '../../engine/equations.js';
-import { buildVariableIndex } from '../shared/equationCausalLinks.js';
 import { updateVariableField } from './variableFieldUpdate.js';
 import { planVariableDelete, isNameTaken } from '../../engine/variableUsage.js';
 import ConfirmDeleteDialog from '../shared/ConfirmDeleteDialog.jsx';
@@ -12,20 +10,10 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { IconTrash, IconDownload, IconClipboard, IconFile, IconSearch, IconPencil } from '../shared/Icon.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
-import { hasSubscripts } from '../../engine/subscriptUtils.js';
 import { downloadText } from '../shared/downloadText.js';
 import { buildDefinitionsCsv } from '../../reports/csvExport.js';
+import { buildRows, TYPE_LABEL, KIND_CONFIG } from '../../reports/modelDefinitionRows.js';
 import { importDefinitionsCsv } from './definitionsCsvImport.js';
-import { NODE_LABELS } from '../../shared/nodeLabels.js';
-
-// Type labels for the table's group headers and type filter — derived from
-// NODE_LABELS (single source of truth) rather than a hand-duplicated map,
-// so this table can't drift out of sync with the rest of the app's
-// terminology the way it once did.
-const TYPE_LABEL = {
-  stocks: NODE_LABELS.stock.singular, flows: NODE_LABELS.flow.singular,
-  auxiliaries: NODE_LABELS.auxiliary.singular, constants: NODE_LABELS.constant.singular,
-};
 
 // Kinds exposed by the table's own "+ Add" menu. TableFunctions are not shown
 // in the table, so they aren't listed here — use Define or Draw to add one.
@@ -49,143 +37,11 @@ function autoPosition(kind, index) {
   return { x: p.xBase + index * p.xStep, y: p.y };
 }
 
-// One config entry per variable kind this view lists — everything the row
-// builder needs to read/write that kind without a switch per field. Order
-// here is also the fixed group order the table renders sections in.
-const KIND_CONFIG = [
-  { key: 'stocks', colorKey: 'sdStock', eqField: 'initialEquation' },
-  { key: 'flows', colorKey: 'sdFlow', eqField: 'equation' },
-  { key: 'auxiliaries', colorKey: 'sdAux', eqField: 'equation' },
-  { key: 'constants', colorKey: 'sdConstant', eqField: null },
-];
-
-function formulaText(item, cfg) {
-  if (!cfg.eqField) {
-    return item.value && typeof item.value === 'object' ? `${Object.keys(item.value).length} element(s)` : String(item.value ?? '');
-  }
-  return item[cfg.eqField] || '';
-}
-
-// Dependents are derived, never hand-entered — a variable's Formula/Initial
-// equation IS its dependency list, stocks included: a stock's
-// initialEquation is parsed the same way a flow's or auxiliary's equation
-// is, via the engine's own parser (same primitives
-// syncCausalLinksForEquation uses). Constants have no eqField, so they're
-// always empty here (see buildRows). This is deliberately just the
-// equation graph — the physical flow topology that drives a Stock over
-// time lives in its own Inflows/Outflows column (computeStockFlows below),
-// not mixed in here.
-function computeFormulaInputs(index, ownerId, equationText) {
-  if (!equationText || !equationText.trim()) return [];
-  const allNames = new Set([...index.keys(), 'TIME', 'DATE']);
-  const result = parseEquation(equationText, allNames);
-  if (!result.ok) return [];
-  const names = [];
-  for (const name of getReferencedVariables(result.ast)) {
-    if (name === 'TIME' || name === 'DATE') continue;
-    const entry = index.get(name);
-    if (!entry || entry.id === ownerId) continue;
-    names.push(name);
-  }
-  return names.sort((a, b) => a.localeCompare(b));
-}
-
-// A Stock's Inflows/Outflows are the Flows piped into/out of it
-// (sourceStockId/destStockId) — pure topology, independent of what its
-// initialEquation says. Split by direction so "In:"/"Out:" reads clearly,
-// rather than one merged alphabetical list.
-function computeStockFlows(model, stockId) {
-  const inflows = (model.flows || [])
-    .filter(f => f.destStockId === stockId)
-    .map(f => f.name)
-    .sort((a, b) => a.localeCompare(b));
-  const outflows = (model.flows || [])
-    .filter(f => f.sourceStockId === stockId)
-    .map(f => f.name)
-    .sort((a, b) => a.localeCompare(b));
-  return { inflows, outflows };
-}
-
 function formatStockFlows(inflows, outflows) {
   const parts = [];
   if (inflows.length) parts.push(`In: ${inflows.join(', ')}`);
   if (outflows.length) parts.push(`Out: ${outflows.join(', ')}`);
   return parts.length ? parts.join(' · ') : '—';
-}
-
-// Influences are the mirror of Dependents — "what this affects" rather than
-// "what this depends on" (the same precedents/dependents split spreadsheet
-// tools like Excel draw). This inverts the Dependents graph every row
-// already has: if B lists A as a Dependent, A lists B as an Influence.
-// buildRows unions in one more edge on top of this — a flow always
-// influences the stock(s) its pipe touches, which has no equation
-// reference to invert in the first place.
-function invertDependentsToInfluences(rows) {
-  const influencesByName = new Map(rows.map(r => [r.name, new Set()]));
-  for (const row of rows) {
-    for (const depName of row.dependents) {
-      if (!influencesByName.has(depName)) influencesByName.set(depName, new Set());
-      influencesByName.get(depName).add(row.name);
-    }
-  }
-  return influencesByName;
-}
-
-function buildRows(model) {
-  const index = buildVariableIndex(model);
-  const rows = [];
-  for (const cfg of KIND_CONFIG) {
-    for (const item of model[cfg.key] || []) {
-      const text = formulaText(item, cfg);
-      const dependents = cfg.eqField ? computeFormulaInputs(index, item.id, text) : [];
-      const { inflows, outflows } = cfg.key === 'stocks'
-        ? computeStockFlows(model, item.id)
-        : { inflows: [], outflows: [] };
-      rows.push({
-        id: item.id,
-        key: cfg.key,
-        colorKey: cfg.colorKey,
-        name: item.name || '',
-        typeLabel: TYPE_LABEL[cfg.key],
-        dependents,
-        inflows,
-        outflows,
-        formulaText: text,
-        editable: cfg.eqField ? true : !hasSubscripts(item),
-        units: item.units,
-        description: item.description,
-        // min/max aren't shown as columns in this desktop table (only in
-        // Define's forms) but are exported by the CSV button below —
-        // they're simply undefined on stocks/flows/auxiliaries, which
-        // have no such fields at all.
-        min: item.min,
-        max: item.max,
-      });
-    }
-  }
-  const influencesByName = invertDependentsToInfluences(rows);
-  // A flow always influences the stock(s) its pipe touches, even if that
-  // stock's initialEquation never names the flow — this edge is added
-  // directly (flow -> stock), not through the equation-graph inversion
-  // above, since there's no equation reference to invert in the first
-  // place. Set-based, so it can't double-count a flow whose own equation
-  // already happens to name its connected stock.
-  for (const item of model.flows || []) {
-    const set = influencesByName.get(item.name) || new Set();
-    influencesByName.set(item.name, set);
-    if (item.sourceStockId) {
-      const stock = (model.stocks || []).find(s => s.id === item.sourceStockId);
-      if (stock?.name) set.add(stock.name);
-    }
-    if (item.destStockId) {
-      const stock = (model.stocks || []).find(s => s.id === item.destStockId);
-      if (stock?.name) set.add(stock.name);
-    }
-  }
-  for (const row of rows) {
-    row.influences = [...(influencesByName.get(row.name) || [])].sort((a, b) => a.localeCompare(b));
-  }
-  return rows;
 }
 
 function sortValue(row, key) {
