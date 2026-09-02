@@ -149,3 +149,25 @@ describe('RunComparisonPicker — preset row', () => {
     expect(screen.queryByText('Loading…')).toBeNull();
   });
 });
+
+// Regression: the dropdown used to be position:absolute; right:0 nested
+// under its own trigger button, unclamped to the viewport -- once the
+// button sat anywhere left of ~260px from a narrow phone's left edge, the
+// panel extended past x=0 and got clipped by an ancestor's overflow
+// instead of scrolling into view. It's now a usePopover()-driven portal
+// (same pattern as HeaderAccountMenu.jsx) rendered directly into
+// document.body with position:fixed, so no ancestor's overflow/clipping
+// context can affect it.
+describe('RunComparisonPicker — viewport-safe positioning (portal)', () => {
+  test('the open dropdown panel is portal-rendered as a direct child of document.body, not nested under the trigger', () => {
+    render(<RunComparisonPicker modelId="m1" runs={runs} selectedIds={new Set()} onToggle={vi.fn()} />);
+    const trigger = screen.getByText('Compare saved runs ▾');
+    fireEvent.click(trigger);
+    const panel = screen.getByText('First run').closest('div[style*="position: fixed"]');
+    expect(panel).toBeTruthy();
+    expect(panel.parentElement).toBe(document.body);
+    // Not a descendant of the trigger's own container -- an ancestor
+    // overflow:hidden/auto there could otherwise clip it again.
+    expect(trigger.contains(panel)).toBe(false);
+  });
+});

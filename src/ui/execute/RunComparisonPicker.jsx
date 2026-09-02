@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { getRuns } from '../../db/models.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { usePopover } from '../shared/usePopover.js';
 
 // 4A (FN-25, widened): compact picker for adding saved runs to a comparison
 // set — shared by ExecutePanel (live Run tab, comparing against the model's
@@ -28,7 +30,13 @@ export const MAX_COMPARISON_RUNS = 3;
 
 export default function RunComparisonPicker({ modelId, runs: providedRuns, selectedIds, onToggle, excludeRunId, preset }) {
   const { C: d } = useTheme();
-  const [open, setOpen] = useState(false);
+  // Viewport-clamped, portal-rendered popover (see usePopover.js) rather
+  // than a hand-rolled position:absolute panel -- this button can sit
+  // anywhere in a wrapped toolbar row, so an unclamped `right: 0` panel
+  // (the old approach) could grow past the left edge of a narrow phone
+  // screen and get clipped by an ancestor's overflow. HeaderAccountMenu.jsx
+  // is the other user of this same pattern.
+  const { open, setOpen, triggerRef, popoverRef, pos } = usePopover();
   const [fetchedRuns, setFetchedRuns] = useState(null); // null = not yet loaded
 
   useEffect(() => {
@@ -47,8 +55,9 @@ export default function RunComparisonPicker({ modelId, runs: providedRuns, selec
   const activeCount = selectedIds.size + (preset?.checked ? 1 : 0);
 
   return (
-    <div style={{ position: 'relative' }}>
+    <>
       <button
+        ref={triggerRef}
         onClick={() => setOpen(o => !o)}
         aria-expanded={open}
         title={`Overlay up to ${MAX_COMPARISON_RUNS} saved runs from Run History as dashed comparison lines on the charts below.`}
@@ -58,12 +67,14 @@ export default function RunComparisonPicker({ modelId, runs: providedRuns, selec
           cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: activeCount > 0 ? t.fontWeight.semibold : t.fontWeight.normal,
         }}
       >{activeCount > 0 ? `Comparing ${activeCount} run${activeCount === 1 ? '' : 's'} ▾` : 'Compare saved runs ▾'}</button>
-      {open && (
+      {open && createPortal(
         <div
+          ref={popoverRef}
           style={{
-            position: 'absolute', top: '100%', right: 0, marginTop: '4px', zIndex: 5, minWidth: '260px', maxHeight: '280px',
+            position: 'fixed', top: `${pos.top}px`, left: `${pos.left}px`, zIndex: t.zIndex.dropdown,
+            minWidth: '260px', maxWidth: '90vw', maxHeight: '280px', boxSizing: 'border-box',
             overflowY: 'auto', background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
-            boxShadow: t.shadow.md, padding: t.space.sm,
+            boxShadow: t.shadow.md, padding: t.space.sm, opacity: pos.visible ? 1 : 0,
           }}
         >
           {preset && (
@@ -109,8 +120,9 @@ export default function RunComparisonPicker({ modelId, runs: providedRuns, selec
             })
           )}
           {atCap && <div style={{ fontSize: '10px', color: d.textMuted, marginTop: '4px' }}>{`Up to ${MAX_COMPARISON_RUNS} at a time.`}</div>}
-        </div>
+        </div>,
+        document.body,
       )}
-    </div>
+    </>
   );
 }
