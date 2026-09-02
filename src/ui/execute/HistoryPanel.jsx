@@ -47,7 +47,14 @@ export function groupRunsByDay(runs) {
 // from History, without needing to open RunComparisonPicker there too. Both
 // props are undefined when HistoryPanel is used standalone (no comparison
 // column rendered), so this stays backward compatible.
-export default function HistoryPanel({ modelId, model, onSelectRun, comparisonIds, onToggleCompare }) {
+//
+// `viewingRunId` (optional, from ResultsShell's own selectedRunId): the run
+// currently open in Summary — "Compare" only means anything relative to
+// it, but nothing on this list previously said which run that was (user
+// report: "not too intuitive" — Compare's own tooltip already named it,
+// but nowhere on the list itself did). Also undefined for a standalone
+// mount, same backward-compatibility contract as comparisonIds above.
+export default function HistoryPanel({ modelId, model, onSelectRun, comparisonIds, onToggleCompare, viewingRunId }) {
   const { C: d } = useTheme();
   const [runs, setRuns] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -69,6 +76,8 @@ export default function HistoryPanel({ modelId, model, onSelectRun, comparisonId
       })
     : runs;
   const groups = groupRunsByDay(filtered);
+  const viewingRun = viewingRunId ? runs.find(r => r.id === viewingRunId) : null;
+  const viewingLabel = viewingRun ? (viewingRun.run_label || 'Untitled run') : null;
 
   function toggleSelect(id) {
     setSelectedIds(prev => {
@@ -117,6 +126,18 @@ export default function HistoryPanel({ modelId, model, onSelectRun, comparisonId
           >{`Delete ${selectedIds.size} selected`}</button>
         )}
       </div>
+      {/* Same discoverability gap as the row-level "Viewing" indicator below
+          — spells out what Compare actually does before the user has to
+          guess or hover a tooltip. Only rendered when the Compare affordance
+          itself is wired in (onToggleCompare), matching that opt-in prop's
+          own convention. */}
+      {onToggleCompare && (
+        <p style={{ margin: `0 0 ${t.space.md} 0`, fontSize: t.fontSize.xs, color: d.textMuted }}>
+          {viewingLabel
+            ? <>Compare overlays a run against <strong style={{ color: d.text }}>{viewingLabel}</strong>, the one open in Summary.</>
+            : 'Open a run in Summary, then use Compare here to overlay others against it.'}
+        </p>
+      )}
       {runs.length > 1 && (
         <div style={{ display: 'flex', gap: t.space.sm, marginBottom: t.space.md }}>
           <input
@@ -186,18 +207,30 @@ export default function HistoryPanel({ modelId, model, onSelectRun, comparisonId
                         literal "Slider" prefix, so it survives an inline
                         rename intact and isn't fooled by a user naming
                         their own run "Slider test". Falls back to 'run'
-                        for older rows saved before this marker existed. */}
+                        for older rows saved before this marker existed.
+                        Plain muted text, not a bordered pill — it used to
+                        share the same visual weight as the View/Compare
+                        buttons next to it, reading as a third (unclickable)
+                        button rather than the passive provenance tag it
+                        actually is. */}
                     {(run.experiment_config?.sourceType || 'run') === 'slider' && (
                       <span
                         title="Saved from a Live Parameter Slider preview"
-                        style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, color: d.textMuted, background: d.bg, border: `1px solid ${d.border}`, borderRadius: t.radius.full, padding: '1px 7px', flexShrink: 0 }}
+                        style={{ fontSize: '10px', fontStyle: 'italic', color: d.textMuted, flexShrink: 0 }}
                       >Slider</span>
                     )}
-                    {onToggleCompare && (
+                    {/* Compare is hidden (not just disabled) on the row
+                        already being viewed — comparing a run against
+                        itself is meaningless (ResultsShell.toggleComparisonRun
+                        already no-ops this server-side; this just stops the
+                        dead click from being offered in the first place),
+                        and the tooltip now names the target run instead of
+                        the vague "the currently viewed one". */}
+                    {onToggleCompare && run.id !== viewingRunId && (
                       <button
                         onClick={() => onToggleCompare(run.id)}
                         aria-pressed={comparisonIds?.has(run.id) || false}
-                        title="Compare this run against the currently viewed one"
+                        title={viewingLabel ? `Compare this run against "${viewingLabel}"` : 'Compare this run against the one open in Summary'}
                         style={{
                           padding: '6px 12px', border: `1px solid ${comparisonIds?.has(run.id) ? d.accent : d.border}`, borderRadius: t.radius.md,
                           background: comparisonIds?.has(run.id) ? d.accent + '18' : 'none', cursor: 'pointer', fontSize: t.fontSize.xs,
@@ -205,10 +238,27 @@ export default function HistoryPanel({ modelId, model, onSelectRun, comparisonId
                         }}
                       >{comparisonIds?.has(run.id) ? 'Comparing ✓' : 'Compare'}</button>
                     )}
-                    <button
-                      onClick={() => onSelectRun?.(run.id)}
-                      style={{ padding: '6px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.accent }}
-                    >View</button>
+                    {/* View is now the filled/primary button (matches the
+                        app's own filled-button convention, e.g. Scenarios'
+                        "+ New Scenario") — it's the more common first
+                        action on this list, and previously looked identical
+                        in weight to Compare despite doing something much
+                        bigger (navigating away). The run already open in
+                        Summary shows a plain "Viewing" indicator instead of
+                        a redundant button — solid-filled so it doesn't read
+                        as the same "lightly toggled on" state Comparing ✓
+                        uses just above. */}
+                    {run.id === viewingRunId ? (
+                      <span
+                        title="This is the run currently open in Summary"
+                        style={{ padding: '6px 12px', borderRadius: t.radius.md, background: d.accent, color: d.accentText, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, flexShrink: 0 }}
+                      >Viewing</span>
+                    ) : (
+                      <button
+                        onClick={() => onSelectRun?.(run.id)}
+                        style={{ padding: '6px 12px', border: 'none', borderRadius: t.radius.md, background: d.accent, color: d.accentText, cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold }}
+                      >View</button>
+                    )}
                   </div>
                 );
               })}
