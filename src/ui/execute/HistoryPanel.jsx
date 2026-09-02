@@ -44,10 +44,13 @@ export function groupRunsByDay(runs) {
 
 // 4A (FN-25, widened): `comparisonIds`/`onToggleCompare` — optional, from
 // ResultsShell — let a row join the Summary tab's comparison set directly
-// from History, without needing to open RunComparisonPicker there too. Both
-// props are undefined when HistoryPanel is used standalone (no comparison
-// column rendered), so this stays backward compatible.
-export default function HistoryPanel({ modelId, model, onSelectRun, comparisonIds, onToggleCompare }) {
+// from History, without needing to open RunComparisonPicker there too.
+// `onRunPatched` — also optional, ResultsShell's useRunComparison().patch —
+// keeps a renamed run's cached comparison-overlay row in sync (see its own
+// comment in handleRename below). All three are undefined when HistoryPanel
+// is used standalone (no comparison column rendered), so this stays
+// backward compatible.
+export default function HistoryPanel({ modelId, model, onSelectRun, comparisonIds, onToggleCompare, onRunPatched }) {
   const { C: d } = useTheme();
   const [runs, setRuns] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -102,6 +105,12 @@ export default function HistoryPanel({ modelId, model, onSelectRun, comparisonId
   async function handleRename(id, label) {
     await updateRun(id, { run_label: label });
     setRuns(rs => rs.map(r => r.id === id ? { ...r, run_label: label } : r));
+    // Keeps useRunComparison's cache in sync -- without this, a run
+    // selected for comparison before being renamed here would keep
+    // showing its stale auto-generated label in the Results table/
+    // export/chart legend for the rest of the session (see
+    // useRunComparison.js's patch()).
+    onRunPatched?.(id, { run_label: label });
   }
 
   if (loading) return <div style={{ padding: t.space.lg, color: d.textMuted }}>Loading run history…</div>;

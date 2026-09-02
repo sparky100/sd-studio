@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeAll, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import HistoryPanel, { groupRunsByDay } from '../../src/ui/execute/HistoryPanel.jsx';
 
 vi.mock('../../src/db/models.js', () => ({
@@ -123,6 +123,41 @@ describe('HistoryPanel — inline rename', () => {
     fireEvent.change(input, { target: { value: '   ' } });
     fireEvent.blur(input);
     expect(updateRun).not.toHaveBeenCalled();
+  });
+
+  // Regression: a run selected for comparison before being renamed here
+  // kept showing its stale label in the Run tab's overlay/table/export
+  // (ModelDetail.runComparison.test.jsx covers the cache side of this) --
+  // handleRename must tell the shared runComparison cache about the new
+  // name too, via this optional prop.
+  test('a successful rename also calls onRunPatched with the new run_label', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun()] });
+    const onRunPatched = vi.fn();
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} onRunPatched={onRunPatched} />);
+    const input = await screen.findByDisplayValue('Test run');
+    fireEvent.change(input, { target: { value: 'Aggressive growth' } });
+    fireEvent.blur(input);
+    // handleRename awaits updateRun before calling onRunPatched, so it
+    // lands a tick after the synchronous updateRun call itself.
+    await waitFor(() => expect(onRunPatched).toHaveBeenCalledWith('run1', { run_label: 'Aggressive growth' }));
+  });
+
+  test('an unchanged/blank blur (no updateRun call) does not call onRunPatched either', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun()] });
+    const onRunPatched = vi.fn();
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} onRunPatched={onRunPatched} />);
+    const input = await screen.findByDisplayValue('Test run');
+    fireEvent.blur(input);
+    expect(onRunPatched).not.toHaveBeenCalled();
+  });
+
+  test('renaming without an onRunPatched prop (standalone HistoryPanel) does not throw', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun()] });
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} />);
+    const input = await screen.findByDisplayValue('Test run');
+    fireEvent.change(input, { target: { value: 'Aggressive growth' } });
+    fireEvent.blur(input);
+    expect(updateRun).toHaveBeenCalledWith('run1', { run_label: 'Aggressive growth' });
   });
 });
 

@@ -45,7 +45,7 @@ export default function ResultsShell({ modelId, model, userId, zenMode, onZenMod
   // the set (comparing a run against itself is meaningless) — enforced by
   // the guard in toggleComparisonRun and the eviction in handleSelectRun.
   const localRunComparison = useRunComparison();
-  const { ids: comparisonRunIds, cache: comparisonRunCache, toggle: sharedToggle, evict: evictComparisonRun } = runComparison ?? localRunComparison;
+  const { ids: comparisonRunIds, cache: comparisonRunCache, toggle: sharedToggle, evict: evictComparisonRun, patch: patchComparisonRun } = runComparison ?? localRunComparison;
 
   const loadRuns = useCallback(async () => {
     setLoading(true);
@@ -149,7 +149,7 @@ export default function ResultsShell({ modelId, model, userId, zenMode, onZenMod
           />
         )}
         {tab === 'history' && (
-          <HistoryPanel modelId={modelId} model={model} onSelectRun={handleSelectRun} comparisonIds={comparisonRunIds} onToggleCompare={toggleComparisonRun} />
+          <HistoryPanel modelId={modelId} model={model} onSelectRun={handleSelectRun} comparisonIds={comparisonRunIds} onToggleCompare={toggleComparisonRun} onRunPatched={patchComparisonRun} />
         )}
       </div>
     </div>

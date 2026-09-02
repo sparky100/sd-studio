@@ -20,12 +20,19 @@ vi.mock('../../src/ui/execute/ExecuteShell.jsx', () => ({
   default: ({ runComparison }) => (
     <div>
       <span>{`execute comparing:${runComparison.ids.size}`}</span>
+      <span>{`execute label:${runComparison.cache.get('r1')?.run_label ?? 'none'}`}</span>
       <button onClick={() => runComparison.toggle('r1')}>Toggle r1 from Run tab</button>
+      <button onClick={() => runComparison.patch('r1', { run_label: 'APP' })}>Patch r1 label</button>
     </div>
   ),
 }));
 vi.mock('../../src/ui/execute/ResultsShell.jsx', () => ({
-  default: ({ runComparison }) => <span>{`history comparing:${runComparison.ids.size}`}</span>,
+  default: ({ runComparison }) => (
+    <div>
+      <span>{`history comparing:${runComparison.ids.size}`}</span>
+      <span>{`history label:${runComparison.cache.get('r1')?.run_label ?? 'none'}`}</span>
+    </div>
+  ),
 }));
 vi.mock('../../src/ui/shared/VersionHistoryPanel.jsx', () => ({ default: () => null }));
 vi.mock('../../src/ui/overview/OverviewTab.jsx', () => ({ default: () => null }));
@@ -71,5 +78,33 @@ describe('ModelDetail — shared run-comparison selection across Run and Run His
     // And back: still 1, not reset by the round trip.
     fireEvent.click(screen.getByRole('tab', { name: 'Run' }));
     expect(await screen.findByText('execute comparing:1')).toBeTruthy();
+  });
+});
+
+// Regression: HistoryPanel's inline rename persisted a new run_label to the
+// DB and its own local list, but useRunComparison's cache — the one thing
+// the Run tab's overlay/table/export/chart legend actually read — was never
+// told, so a run selected for comparison before being renamed kept showing
+// its stale auto-generated label for the rest of the session. patch() (and
+// HistoryPanel wiring it into handleRename, tested separately in
+// HistoryPanel.test.jsx) fixes this.
+describe('ModelDetail — useRunComparison.patch keeps the cached label in sync', () => {
+  test('patching a cached run\'s label is visible from both the Run tab and Run History (one shared instance)', async () => {
+    await renderOnRunTab();
+    fireEvent.click(screen.getByText('Toggle r1 from Run tab'));
+    await screen.findByText('execute comparing:1');
+    expect(screen.getByText('execute label:Run 1')).toBeTruthy();
+
+    fireEvent.click(screen.getByText('Patch r1 label'));
+    expect(screen.getByText('execute label:APP')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Run History' }));
+    expect(await screen.findByText('history label:APP')).toBeTruthy();
+  });
+
+  test('patching a run never selected for comparison is a no-op -- nothing cached to patch', async () => {
+    await renderOnRunTab();
+    fireEvent.click(screen.getByText('Patch r1 label'));
+    expect(screen.getByText('execute label:none')).toBeTruthy();
   });
 });
