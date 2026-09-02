@@ -334,3 +334,74 @@ describe('ScenarioPanel — B1 contrast line', () => {
     expect(screen.getByText(/unlike the Live Parameter Sliders/i)).toBeTruthy();
   });
 });
+
+// User report: "Add a filter so users can easily find a parameter to
+// edit" — same threshold/behavior as LiveParameterSliders.jsx's own new
+// filter (shown once the override checklist is long enough to need one;
+// never touches which overrides are actually included/valued).
+describe('ScenarioPanel — override checklist filter', () => {
+  function manyConstantsModel(n) {
+    return {
+      ...model(),
+      // Stocks are also overridable (stock-initial) — clear them so the
+      // checklist's length is exactly `n`, isolating the filter's own
+      // threshold from model()'s own base fixture.
+      stocks: [],
+      constants: Array.from({ length: n }, (_, i) => ({ id: `c${i}`, name: `Param ${i}`, value: i })),
+    };
+  }
+
+  test('no filter input for a short checklist (6 or fewer overridables)', async () => {
+    getScenarios.mockResolvedValue({ data: [] });
+    render(<ScenarioPanel model={manyConstantsModel(6)} modelId="m1" userId="u1" />);
+    await waitFor(() => expect(screen.getByText('+ New Scenario')).toBeTruthy());
+    fireEvent.click(screen.getByText('+ New Scenario'));
+    expect(screen.queryByPlaceholderText('Filter parameters…')).toBeNull();
+  });
+
+  test('a filter input appears once the checklist is long, and narrows the shown rows by name', async () => {
+    getScenarios.mockResolvedValue({ data: [] });
+    render(<ScenarioPanel model={manyConstantsModel(7)} modelId="m1" userId="u1" />);
+    await waitFor(() => expect(screen.getByText('+ New Scenario')).toBeTruthy());
+    fireEvent.click(screen.getByText('+ New Scenario'));
+    expect(screen.getByText('Param 0 (Constant)')).toBeTruthy();
+    expect(screen.getByText('Param 5 (Constant)')).toBeTruthy();
+
+    fireEvent.change(screen.getByPlaceholderText('Filter parameters…'), { target: { value: 'Param 3' } });
+    expect(screen.getByText('Param 3 (Constant)')).toBeTruthy();
+    expect(screen.queryByText('Param 0 (Constant)')).toBeNull();
+  });
+
+  test('a filter with no matches shows a message instead of an empty checklist', async () => {
+    getScenarios.mockResolvedValue({ data: [] });
+    render(<ScenarioPanel model={manyConstantsModel(7)} modelId="m1" userId="u1" />);
+    await waitFor(() => expect(screen.getByText('+ New Scenario')).toBeTruthy());
+    fireEvent.click(screen.getByText('+ New Scenario'));
+    fireEvent.change(screen.getByPlaceholderText('Filter parameters…'), { target: { value: 'nonexistent' } });
+    expect(screen.queryByText(/\(Constant\)/)).toBeNull();
+    expect(screen.getByText(/No parameters match/)).toBeTruthy();
+  });
+
+  // Filtering out a row must not lose whatever include/value state it
+  // already has — it's a display-only narrowing, not a reset. Also proves
+  // the filtered-out row's value still makes it into the saved overrides.
+  test('a param hidden by the filter keeps its checked/value state, and is still saved', async () => {
+    getScenarios.mockResolvedValue({ data: [] });
+    render(<ScenarioPanel model={manyConstantsModel(7)} modelId="m1" userId="u1" />);
+    await waitFor(() => expect(screen.getByText('+ New Scenario')).toBeTruthy());
+    fireEvent.click(screen.getByText('+ New Scenario'));
+    fireEvent.change(screen.getByPlaceholderText('e.g. Aggressive expansion'), { target: { value: 'Hidden override' } });
+
+    const row3 = screen.getByText('Param 3 (Constant)').closest('div');
+    fireEvent.click(row3.querySelector('input[type="checkbox"]'));
+    fireEvent.change(row3.querySelector('input[type="number"]'), { target: { value: '42' } });
+
+    fireEvent.change(screen.getByPlaceholderText('Filter parameters…'), { target: { value: 'Param 0' } });
+    expect(screen.queryByText('Param 3 (Constant)')).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText('Filter parameters…'), { target: { value: '' } });
+
+    fireEvent.click(screen.getByText('Save Scenario'));
+    await waitFor(() => expect(createScenario).toHaveBeenCalled());
+    expect(createScenario).toHaveBeenCalledWith('m1', 'u1', 'Hidden override', { c3: 42 }, '');
+  });
+});

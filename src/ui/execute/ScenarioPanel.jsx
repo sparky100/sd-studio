@@ -80,6 +80,14 @@ function ScenarioForm({ model, initialValues, onSubmit, onCancel }) {
   const [description, setDescription] = useState(initialValues?.description || '');
   const [checked, setChecked] = useState(() => Object.fromEntries(Object.keys(initOverrides).map(id => [id, true])));
   const [values, setValues] = useState(() => ({ ...initOverrides }));
+  // A display-only filter over which rows are shown — never touches
+  // `checked`/`values` (a hidden-by-filter row keeps whatever
+  // included/value state it already has), same convention as
+  // SeriesSelectList.jsx's own filter.
+  const [filter, setFilter] = useState('');
+  const filteredOverridables = filter
+    ? overridables.filter(v => v.name.toLowerCase().includes(filter.toLowerCase()))
+    : overridables;
 
   function toggle(id, base) {
     setChecked(c => ({ ...c, [id]: !c[id] }));
@@ -107,7 +115,18 @@ function ScenarioForm({ model, initialValues, onSubmit, onCancel }) {
       />
       <span style={{ ...labelStyle, color: d.textMuted }}>Parameter overrides</span>
       <div style={{ marginBottom: t.space.md }}>
-        {overridables.map(v => {
+        {/* Filter — shown only once the list is long enough to need one,
+            same threshold SeriesSelectList.jsx already uses. */}
+        {overridables.length > 6 && (
+          <input
+            type="text" value={filter} placeholder="Filter parameters…" onChange={e => setFilter(e.target.value)}
+            style={{ ...selectStyle, marginBottom: t.space.sm }}
+          />
+        )}
+        {filteredOverridables.length === 0 && (
+          <p style={{ fontSize: t.fontSize.sm, color: d.textMuted, margin: '6px 0' }}>No parameters match "{filter}".</p>
+        )}
+        {filteredOverridables.map(v => {
           const isBool = isBooleanConstant(v, model);
           const boolVal = values[v.id] ?? v.value;
           return (
