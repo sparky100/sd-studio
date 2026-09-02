@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { listOverridableVariables } from '../../engine/applyOverrides.js';
 import { computeSliderRange } from './sliderUtils.js';
+import { isBooleanConstant } from './resultsSeries.js';
 import { formatDisplayNumber } from '../shared/charts/formatValue.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -95,7 +96,7 @@ export default function LiveParameterSliders({ model, onRunWithOverrides }) {
         }}>{collapsed ? '▸' : '▾'}</span>
       </button>
       {!collapsed && <div style={{ marginTop: t.space.md }}>{params.map(p => {
-        const isBool = (model.constants || []).find(c => c.id === (p.baseId || p.id))?.isBoolean; // baseId: a per-element row's underlying constant (3I)
+        const isBool = isBooleanConstant(p, model);
         if (isBool) {
           const boolVal = overrides[p.id] ?? p.value ?? 0;
           return (

@@ -9,7 +9,7 @@ import ResultsCanvas from './ResultsCanvas.jsx';
 import { IconPencil, IconCheck, IconAlertTriangle } from '../shared/Icon.jsx';
 import { MAX_COMPARISON_RUNS } from './RunComparisonPicker.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
-import { expandSeries, buildChartData, computeDefaultHiddenKeys } from './resultsSeries.js';
+import { expandSeries, buildChartData, computeDefaultHiddenKeys, isBooleanConstant } from './resultsSeries.js';
 import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
 import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
 
@@ -107,23 +107,43 @@ function ScenarioForm({ model, initialValues, onSubmit, onCancel }) {
       />
       <span style={{ ...labelStyle, color: d.textMuted }}>Parameter overrides</span>
       <div style={{ marginBottom: t.space.md }}>
-        {overridables.map(v => (
-          <div key={v.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, padding: '6px 0' }}>
-            <input type="checkbox" checked={!!checked[v.id]} onChange={() => toggle(v.id, v.value)} />
-            {/* v.description (when present) rides straight through
-                listOverridableVariables now — same field FormsEditor's
-                "Description (optional)" textarea writes, just surfaced
-                here as a hover tooltip on the existing label rather than a
-                new UI element, matching this list's dense checklist chrome. */}
-            <span title={v.description} style={{ fontSize: t.fontSize.sm, flex: '1 1 140px', minWidth: 0, color: d.text }}>{`${v.name} (${overrideKindLabel(v.kind)})`}</span>
-            <input
-              type="number" step="any" disabled={!checked[v.id]}
-              value={values[v.id] ?? v.value}
-              onChange={e => setValues(val => ({ ...val, [v.id]: e.target.value }))}
-              style={{ width: '110px', flexShrink: 0, boxSizing: 'border-box', padding: '7px 8px', minHeight: '34px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, fontSize: t.fontSize.sm, background: d.inputBg, color: d.text }}
-            />
-          </div>
-        ))}
+        {overridables.map(v => {
+          const isBool = isBooleanConstant(v, model);
+          const boolVal = values[v.id] ?? v.value;
+          return (
+            <div key={v.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, padding: '6px 0' }}>
+              <input type="checkbox" checked={!!checked[v.id]} onChange={() => toggle(v.id, v.value)} />
+              {/* v.description (when present) rides straight through
+                  listOverridableVariables now — same field FormsEditor's
+                  "Description (optional)" textarea writes, just surfaced
+                  here as a hover tooltip on the existing label rather than a
+                  new UI element, matching this list's dense checklist chrome. */}
+              <span title={v.description} style={{ fontSize: t.fontSize.sm, flex: '1 1 140px', minWidth: 0, color: d.text }}>{`${v.name} (${overrideKindLabel(v.kind)})`}</span>
+              {isBool ? (
+                // Same checkbox + ON/OFF label as LiveParameterSliders.jsx's
+                // boolean row — an override VALUE this is boolean is edited
+                // as a toggle everywhere it appears, not a raw 1/0 (user
+                // report: "should be edited as checkboxes rather than 1 and
+                // 0, as in the slider").
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0, cursor: checked[v.id] ? 'pointer' : 'default' }}>
+                  <input
+                    type="checkbox" disabled={!checked[v.id]} checked={!!boolVal}
+                    aria-label={v.name}
+                    onChange={e => setValues(val => ({ ...val, [v.id]: e.target.checked ? 1 : 0 }))}
+                  />
+                  <span style={{ minWidth: '30px', fontSize: t.fontSize.xs, color: boolVal ? d.success : d.textMuted, fontWeight: t.fontWeight.semibold }}>{boolVal ? 'ON' : 'OFF'}</span>
+                </label>
+              ) : (
+                <input
+                  type="number" step="any" disabled={!checked[v.id]}
+                  value={boolVal}
+                  onChange={e => setValues(val => ({ ...val, [v.id]: e.target.value }))}
+                  style={{ width: '110px', flexShrink: 0, boxSizing: 'border-box', padding: '7px 8px', minHeight: '34px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, fontSize: t.fontSize.sm, background: d.inputBg, color: d.text }}
+                />
+              )}
+            </div>
+          );
+        })}
       </div>
       <div style={{ display: 'flex', gap: t.space.sm }}>
         <button onClick={submit} style={{ ...btnStyle, background: d.accent, color: d.accentText, border: 'none' }}>{initialValues ? 'Save Changes' : 'Save Scenario'}</button>

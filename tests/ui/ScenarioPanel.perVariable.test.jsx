@@ -70,6 +70,12 @@ function model() {
   };
 }
 
+function boolModel() {
+  const m = model();
+  m.constants.push({ id: 'c2', name: 'subsidy_active', value: 0, isBoolean: true });
+  return m;
+}
+
 function fourScenarios() {
   return [
     { id: 'sc1', name: 'Scenario A', overrides: { c1: 0.2 } },
@@ -257,6 +263,57 @@ describe('ScenarioPanel — description, edit, and persisted comparison runs', (
     expect(scenarioCall.experiment_config.scenarioId).toBe('sc1');
 
     await waitFor(() => expect(screen.getByText('Saved to Run History')).toBeTruthy());
+  });
+});
+
+// User report: "in the parameter setting for a scenario .. Booleans should
+// be edited as check boxes rather than 1 and 0, as in the slider" —
+// LiveParameterSliders.jsx already renders a boolean constant as a
+// checkbox with an ON/OFF label; the Scenario override editor now matches.
+describe('ScenarioPanel — boolean constant overrides render as a checkbox', () => {
+  test('a boolean constant\'s override row is a checkbox with an ON/OFF label, not a number input', async () => {
+    getScenarios.mockResolvedValue({ data: [] });
+    render(<ScenarioPanel model={boolModel()} modelId="m1" userId="u1" />);
+    await waitFor(() => expect(screen.getByText('+ New Scenario')).toBeTruthy());
+    fireEvent.click(screen.getByText('+ New Scenario'));
+
+    const row = screen.getByText('subsidy_active (Constant)').closest('div');
+    expect(row.querySelector('input[type="number"]')).toBeNull();
+    expect(screen.getByLabelText('subsidy_active')).toHaveProperty('type', 'checkbox');
+    expect(screen.getByText('OFF')).toBeTruthy();
+
+    // A non-boolean constant on the same form is unaffected.
+    const rateRow = screen.getByText('rate (Constant)').closest('div');
+    expect(rateRow.querySelector('input[type="number"]')).toBeTruthy();
+  });
+
+  test('toggling the boolean checkbox and saving passes 1/0, not true/false, to createScenario', async () => {
+    getScenarios.mockResolvedValue({ data: [] });
+    render(<ScenarioPanel model={boolModel()} modelId="m1" userId="u1" />);
+    await waitFor(() => expect(screen.getByText('+ New Scenario')).toBeTruthy());
+    fireEvent.click(screen.getByText('+ New Scenario'));
+
+    fireEvent.change(screen.getByPlaceholderText('e.g. Aggressive expansion'), { target: { value: 'Subsidy on' } });
+    // Include the override (the row's own leading checkbox), then flip its
+    // boolean value on.
+    const row = screen.getByText('subsidy_active (Constant)').closest('div');
+    fireEvent.click(row.querySelector('input[type="checkbox"]')); // include override
+    expect(screen.getByText('OFF')).toBeTruthy(); // still 0 (the constant's own default) until toggled
+    fireEvent.click(screen.getByLabelText('subsidy_active')); // flip the value itself
+    expect(screen.getByText('ON')).toBeTruthy();
+
+    fireEvent.click(screen.getByText('Save Scenario'));
+    await waitFor(() => expect(createScenario).toHaveBeenCalled());
+    expect(createScenario).toHaveBeenCalledWith('m1', 'u1', 'Subsidy on', { c2: 1 }, '');
+  });
+
+  test('editing a scenario with a boolean override re-opens it as a checked/unchecked checkbox, not a number field', async () => {
+    getScenarios.mockResolvedValue({ data: [{ id: 'sc1', name: 'Subsidy scenario', overrides: { c2: 1 } }] });
+    render(<ScenarioPanel model={boolModel()} modelId="m1" userId="u1" />);
+    await waitFor(() => expect(screen.getByText('Subsidy scenario')).toBeTruthy());
+    fireEvent.click(screen.getByLabelText('Edit Subsidy scenario'));
+    expect(screen.getByLabelText('subsidy_active')).toHaveProperty('checked', true);
+    expect(screen.getByText('ON')).toBeTruthy();
   });
 });
 
