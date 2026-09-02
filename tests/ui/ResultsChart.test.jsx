@@ -1,6 +1,12 @@
-import { describe, test, expect, beforeAll, afterEach } from 'vitest';
-import { render, cleanup } from '@testing-library/react';
+import { describe, test, expect, vi, beforeAll, afterEach } from 'vitest';
+import { render, cleanup, fireEvent, screen } from '@testing-library/react';
 import ResultsChart, { paddedAutoDomain } from '../../src/ui/shared/charts/ResultsChart.jsx';
+
+// Real html2canvas needs a working <canvas> 2D context jsdom doesn't
+// provide — mocked so these tests exercise the button's own click/keydown
+// propagation contract, not chartExport.js's actual PNG rendering.
+vi.mock('../../src/ui/shared/charts/chartExport.js', () => ({ exportChartAsPng: vi.fn(() => Promise.resolve()) }));
+import { exportChartAsPng } from '../../src/ui/shared/charts/chartExport.js';
 
 beforeAll(() => {
   // Recharts' ResponsiveContainer uses ResizeObserver; jsdom doesn't have it.
@@ -234,6 +240,36 @@ describe('ResultsChart root/containerRef height propagation (blank-chart-on-100%
     expect(() => render(
       <ResultsChart mode="overlay" data={seriesData} series={[{ key: 's1', label: 'S1' }]} height={320} />
     )).not.toThrow();
+  });
+});
+
+// Some callers (CausesStripPanel.jsx's clickable driver tiles) wrap a whole
+// ResultsChart in their own onClick/onKeyDown for an unrelated action
+// (re-rooting the trace) — the PNG button must not also trigger that.
+describe('ResultsChart PNG export button — click/keydown propagation', () => {
+  afterEach(() => vi.clearAllMocks());
+
+  test('clicking the PNG button exports, but does not bubble to an ancestor onClick', () => {
+    const wrapperClick = vi.fn();
+    render(
+      <div onClick={wrapperClick}>
+        <ResultsChart mode="overlay" data={seriesData} series={[{ key: 's1', label: 'S1' }]} exportFilename="chart.png" />
+      </div>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'PNG' }));
+    expect(exportChartAsPng).toHaveBeenCalledTimes(1);
+    expect(wrapperClick).not.toHaveBeenCalled();
+  });
+
+  test('a keydown on the PNG button does not bubble to an ancestor onKeyDown', () => {
+    const wrapperKeyDown = vi.fn();
+    render(
+      <div onKeyDown={wrapperKeyDown}>
+        <ResultsChart mode="overlay" data={seriesData} series={[{ key: 's1', label: 'S1' }]} exportFilename="chart.png" />
+      </div>,
+    );
+    fireEvent.keyDown(screen.getByRole('button', { name: 'PNG' }), { key: 'Enter' });
+    expect(wrapperKeyDown).not.toHaveBeenCalled();
   });
 });
 
