@@ -57,8 +57,10 @@ export default function ExecuteShell({ model, modelId, validationErrors, userId,
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+      {/* Wraps rather than horizontally scrolling on a narrow screen —
+          same flexWrap pattern FormsEditor.jsx's Define sub-tabs use. */}
       {!zenMode && (
-        <div style={{ display: 'flex', background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, paddingLeft: t.space.lg, flexShrink: 0, overflowX: 'auto' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, paddingLeft: t.space.lg, flexShrink: 0 }}>
           {TABS.map(tb => (
             <SubTab key={tb.key} label={tb.label} active={tab === tb.key} onClick={() => setTab(tb.key)} d={d} />
           ))}

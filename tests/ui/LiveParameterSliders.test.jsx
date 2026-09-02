@@ -10,6 +10,16 @@ beforeAll(() => {
 });
 afterEach(cleanup);
 
+const originalMatchMedia = window.matchMedia;
+function setMobile(isMobile) {
+  window.matchMedia = query => ({
+    matches: isMobile && query.includes('640px'),
+    media: query,
+    addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
+  });
+}
+afterEach(() => { window.matchMedia = originalMatchMedia; });
+
 const model = {
   constants: [
     { id: 'c1', name: 'Growth rate', value: 0.05, units: '1/year' },
@@ -124,5 +134,36 @@ describe('LiveParameterSliders — authored min/max bounds', () => {
     const slider = screen.getByRole('slider', { name: 'Unbounded rate' });
     expect(slider.min).toBe('50');
     expect(slider.max).toBe('150');
+  });
+});
+
+// Regression: the row had no flexWrap at all (defaults to CSS nowrap), the
+// range input had no minWidth:0 to let it shrink, and the trailing value
+// readout had a fixed, non-responsive minWidth -- together, on a narrow
+// phone the row's min-content width exceeded the viewport and the value
+// readout got clipped by an ancestor's overflow:hidden instead of wrapping
+// to its own line.
+describe('LiveParameterSliders — row wraps instead of overflowing on mobile', () => {
+  test('the numeric-slider row allows wrapping and the range input can shrink to fit', () => {
+    render(<LiveParameterSliders model={model} onRunWithOverrides={vi.fn()} />);
+    const slider = screen.getByRole('slider', { name: 'Growth rate' });
+    expect(slider.style.minWidth).toBe('0');
+    expect(slider.parentElement.style.flexWrap).toBe('wrap');
+  });
+
+  test('the value readout narrows on mobile instead of keeping a fixed width', () => {
+    setMobile(true);
+    render(<LiveParameterSliders model={model} onRunWithOverrides={vi.fn()} />);
+    const slider = screen.getByRole('slider', { name: 'Growth rate' });
+    const valueSpan = slider.nextSibling;
+    expect(valueSpan.style.minWidth).toBe('48px');
+  });
+
+  test('the boolean-param row also allows wrapping', () => {
+    const boolModel = { ...model, constants: [{ id: 'b1', name: 'Subsidy active', value: 0, isBoolean: true }] };
+    render(<LiveParameterSliders model={boolModel} onRunWithOverrides={vi.fn()} />);
+    const checkbox = screen.getByRole('checkbox', { name: 'Subsidy active' });
+    // The checkbox's <label> is a sibling of the name <span> inside the wrapping row.
+    expect(checkbox.closest('label').parentElement.style.flexWrap).toBe('wrap');
   });
 });
