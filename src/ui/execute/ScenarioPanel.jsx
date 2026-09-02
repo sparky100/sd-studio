@@ -53,13 +53,29 @@ export function buildScenarioRuns(model, baseConfig, scenarios) {
 // baseline, are built from — every variant shares the base model's
 // structure, only override VALUES differ) so this is a drop-in
 // ResultsCanvas `comparisons` entry, Overlay view included.
-export function buildComparisonRuns(results, ranScenarios, seriesList, experimentDefaults) {
+//
+// `runsMeta` (optional): the exact per-variant array `buildScenarioRuns`
+// produced and `handleRunComparison` cached (`lastRunsRef.current` —
+// `[{label, modelJson, config}]`, index-aligned with `results`/`ranAt`+1)
+// — attaches `result`/`model`/`config`/`seed` to each entry, which
+// ResultsTable.jsx's JSON/Markdown export needs (it filters its own
+// `comparisons` down to ones carrying a `.result`; without these fields
+// every scenario variant silently dropped out of the export, leaving only
+// Baseline — user report: "this should have both runs in the JSON
+// files"). Defaults to `[]` so an omitted/absent runsMeta just degrades to
+// today's id/label/series/chartData-only entries, same as before this fix.
+export function buildComparisonRuns(results, ranScenarios, seriesList, experimentDefaults, runsMeta = []) {
   if (!results) return [];
   const out = [];
   for (let i = 0; i < ranScenarios.length; i++) {
     const r = results[i + 1];
     if (!r || !r.result) continue;
-    out.push({ id: ranScenarios[i].id, label: ranScenarios[i].name, series: seriesList, chartData: buildChartData(r.result, seriesList, experimentDefaults) });
+    const meta = runsMeta[i + 1]; // +1: runsMeta[0] is the baseline, same offset as `results`
+    out.push({
+      id: ranScenarios[i].id, label: ranScenarios[i].name, series: seriesList,
+      chartData: buildChartData(r.result, seriesList, experimentDefaults),
+      result: r.result, model: meta?.modelJson, config: meta?.config, seed: meta?.config?.seed, runAt: null,
+    });
   }
   return out;
 }
@@ -306,7 +322,7 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
   const baselineEntry = results?.find(r => r.label === BASELINE_LABEL);
   const seriesList = useMemo(() => expandSeries(baselineEntry?.result, model), [baselineEntry, model]);
   const comparisonRuns = useMemo(
-    () => buildComparisonRuns(results, ranScenarios, seriesList, model.experimentDefaults),
+    () => buildComparisonRuns(results, ranScenarios, seriesList, model.experimentDefaults, lastRunsRef.current),
     [results, ranScenarios, seriesList, model.experimentDefaults],
   );
   const failedResults = results ? results.filter(r => r.error) : [];
