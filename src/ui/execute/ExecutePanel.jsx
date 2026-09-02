@@ -1,36 +1,27 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { useSimulation } from './useSimulation.js';
-import ResultsTable from './ResultsTable.jsx';
 import RunControls from './RunControls.jsx';
 import RunSettingsPanel from './RunSettingsPanel.jsx';
 import GoalsPanel, { evaluateGoals } from './GoalsPanel.jsx';
 import RealityChecksPanel from './RealityChecksPanel.jsx';
 import LiveParameterSliders from './LiveParameterSliders.jsx';
-import ResultsOverlayChart from './ResultsOverlayChart.jsx';
-import ResultsPerVariableGrid from './ResultsPerVariableGrid.jsx';
+import ResultsCanvas from './ResultsCanvas.jsx';
 import ResultsFlowReplay from './ResultsFlowReplay.jsx';
 import CausesStripPanel from './CausesStripPanel.jsx';
 import ErrorBoundary from '../shared/ErrorBoundary.jsx';
-import ResultsMetricCards from './ResultsMetricCards.jsx';
-import ResultsParametersSection from './ResultsParametersSection.jsx';
-import ResultsSection from './ResultsSection.jsx';
-import ResultsSubGroup from './ResultsSubGroup.jsx';
 import SaveSliderRunDialog from './SaveSliderRunDialog.jsx';
-import { expandSeries, buildChartData, computeDefaultHiddenKeys, mergeComparisonData, mergeBaselineData, describeOverrides, groupBySubModel, maskToGroup } from './resultsSeries.js';
+import { expandSeries, buildChartData, computeDefaultHiddenKeys, describeOverrides } from './resultsSeries.js';
 import { createRun, createScenario } from '../../db/models.js';
 import { useRunComparison } from './useRunComparison.js';
 import { applyOverrides } from '../../engine/applyOverrides.js';
 import { findErrorVariable } from './errorVariableLink.js';
+import { ENGINE_VERSION } from '../../engine/engineVersion.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { labelFor } from '../../shared/nodeLabels.js';
 import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
 import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
-
-const ENGINE_VERSION = typeof import.meta !== 'undefined' && import.meta.env
-  ? (import.meta.env.VITE_ENGINE_VERSION || '0.1.0')
-  : '0.1.0';
 
 // View options — include Flow when a result exists. Per variable first:
 // small-multiple, one-scale-per-variable charts are the more generally
@@ -253,11 +244,6 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   }, [status]);
 
   const seriesList = useMemo(() => expandSeries(displayResult, model), [displayResult, model]);
-  // Metrics section badge is the TOTAL recorded series count (below), which
-  // rarely matches how many cards ResultsMetricCards actually renders (it
-  // filters to the curated Output Variables via hiddenKeys) — this drives
-  // the badge's tooltip so that gap is explained rather than silent.
-  const visibleMetricCount = seriesList.filter(s => !hiddenKeys.has(s.key)).length;
 
   // Reset scrub position and series-visibility when a new result arrives —
   // see computeDefaultHiddenKeys for why a fresh run doesn't start with
@@ -294,13 +280,6 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     [baselineRef, baselineSeries, model.experimentDefaults]
   );
   const hasData = chartData.length > 0 && seriesList.length > 0;
-  // Merge baseline values into chart data for overlay comparison — 4A:
-  // aligned by time value (mergeBaselineData), not row index, so a baseline
-  // run recorded under a different SAVEPER/startTime still overlays
-  // correctly instead of silently pairing unrelated timesteps.
-  const combinedChartData = useMemo(() => (showBaseline && baselineChartData.length > 0
-    ? mergeBaselineData(chartData, baselineChartData)
-    : chartData), [showBaseline, baselineChartData, chartData]);
 
   // 4A (FN-25, widened): additional saved-run comparisons, resolved from
   // comparisonRunIds + comparisonRunCache into {id, label, series, chartData}
@@ -346,30 +325,16 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     };
   }, [model, resolvedSeed, snapshotRef]);
 
-  // Sub-model grouping for Metrics/Overlay/Per variable — null (render
-  // flat, as before) unless the model actually uses sub-models. Against
-  // `model` (not `liveRunMeta.model`) to match what `seriesList` itself was
-  // already built from (expandSeries(displayResult, model)) and what
-  // ResultsMetricCards/ResultsOverlayChart/ResultsPerVariableGrid already
-  // receive as their own `model` prop below — same reasoning
-  // ResultsSummaryPanel.jsx's identical memo documents.
-  const subModelGroups = useMemo(() => groupBySubModel(seriesList, model), [seriesList, model]);
-
-  // Grid/Table have no separate legacy "baseline" mechanism (unlike the
-  // Overlay chart) — the quick baseline, when shown, joins the same
-  // comparisons list under id 'baseline' so those two surfaces render it
+  // Grid/Table/causes-strip have no separate legacy "baseline" mechanism
+  // (unlike the Overlay chart, handled internally by ResultsCanvas below) —
+  // the quick baseline, when shown, joins the same comparisons list under
+  // id 'baseline' so CausesStripPanel's own comparisonRuns prop renders it
   // exactly like any other comparison run.
   const gridTableComparisons = useMemo(() => (
     showBaseline && baselineRef
       ? [{ id: 'baseline', label: 'Baseline', series: baselineSeries, chartData: baselineChartData }, ...comparisonRuns]
       : comparisonRuns
   ), [showBaseline, baselineRef, baselineSeries, baselineChartData, comparisonRuns]);
-  const gridChartData = useMemo(() => mergeComparisonData(chartData, gridTableComparisons), [chartData, gridTableComparisons]);
-  // Overlay keeps its own combinedChartData (baseline_ prefix, above) and
-  // layers the EXTRA comparison runs on top under their cmp_ prefixes —
-  // baseline isn't duplicated into comparisonRuns here since it already has
-  // its dedicated baseline_ columns.
-  const overlayChartData = useMemo(() => mergeComparisonData(combinedChartData, comparisonRuns), [combinedChartData, comparisonRuns]);
 
   const showResults = status === 'complete' || (simulationResult && !result);
 
@@ -490,41 +455,28 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
             </div>
           )}
 
-          {!zenMode && (
-            <ResultsSection
-              id="live-metrics" label="Metrics" badge={seriesList.length}
-              badgeTitle={`${seriesList.length} variables recorded in this model — showing ${visibleMetricCount} curated output variable${visibleMetricCount === 1 ? '' : 's'} below (change these in ⚙ Settings → Output Variables)`}
-              defaultOpen={true}
-            >
-              {subModelGroups ? subModelGroups.map(g => (
-                <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
-                  <ResultsMetricCards result={displayResult} model={model} hiddenKeys={maskToGroup(hiddenKeys, seriesList, g.items)} />
-                </ResultsSubGroup>
-              )) : (
-                <ResultsMetricCards result={displayResult} model={model} hiddenKeys={hiddenKeys} />
-              )}
-            </ResultsSection>
-          )}
-
-          {/* Parameters — the values that actually produced the results
-              below (both constants and stock initial conditions), a static
-              read-only complement to the editable Live Parameter Sliders
-              above: this always answers "what exactly produced what I'm
-              looking at right now" even after sliders have been moved (or
-              Define edited) without re-running since. */}
-          {!zenMode && (
-            <ResultsSection id="live-parameters" label="Parameters" defaultOpen={true}>
-              <ResultsParametersSection model={liveRunMeta.model} />
-            </ResultsSection>
-          )}
-
-          {/* Flow renders as a direct child, not wrapped in a ResultsSection
-              — its own root already provides the flex:1/minHeight:0 fill
-              this container wants, and a "RESULTS" header row with no
-              collapse affordance (Flow's canvas is never meant to be
-              hidden this way) was just dead chrome above the canvas. Every
-              other view keeps the collapsible "Results" section as before. */}
-          {view === 'Flow' ? (
+          {/* ResultsCanvas always renders Metrics/Parameters (view-independent,
+              only zenMode hides them) plus, for every non-Flow view, the
+              collapsible "Results" section. Flow renders as its own direct
+              child right where that section would otherwise sit — its own
+              root already provides the flex:1/minHeight:0 fill this
+              container wants, and a "RESULTS" header row with no collapse
+              affordance (Flow's canvas is never meant to be hidden this
+              way) was just dead chrome above the canvas. */}
+          <ResultsCanvas
+            idPrefix="live-" zenMode={zenMode}
+            model={model} result={displayResult}
+            comparisons={comparisonRuns}
+            showBaseline={showBaseline} baselineSeries={baselineSeries} baselineChartData={baselineChartData}
+            hiddenKeys={hiddenKeys} onToggleHiddenKey={toggleSeriesKey} onHiddenKeysChange={setHiddenKeys}
+            view={view} dateMode={dateMode} runMeta={liveRunMeta} onTraceVariable={setTraceRootId}
+            footer={displayResult && (
+              <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm }}>
+                {`${displayResult.meta?.integrationMethod?.toUpperCase()} · DT=${displayResult.meta?.dt} · ${displayResult.meta?.stepsRecorded} steps · Seed: ${displayResult.meta?.seed} · ${displayResult.meta?.wallClockMs}ms`}
+              </p>
+            )}
+          />
+          {view === 'Flow' && (
             <ResultsFlowReplay
               model={model} displayResult={displayResult}
               scrubIndex={scrubIndex} onScrubIndexChange={setScrubIndex}
@@ -534,51 +486,6 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
               zenMode={zenMode} onZenModeChange={onZenModeChange}
               dateMode={dateMode} canToggleTimeAxis={canToggleTimeAxis} onTimeAxisModeChange={setTimeAxisDates}
             />
-          ) : (
-            <ResultsSection id="live-charts" label="Results" defaultOpen={true}>
-              {!hasData ? (
-                <div style={{ height: 320, display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px dashed ${d.border}`, borderRadius: t.radius.md, color: d.textMuted, fontSize: t.fontSize.sm }}>
-                  No output variables declared.
-                </div>
-              ) : view === 'Overlay' ? (
-                subModelGroups ? subModelGroups.map(g => {
-                  // Unlike ResultsPerVariableGrid below, ResultsOverlayChart's
-                  // baselineSeries/comparisonRuns are drawn independently of
-                  // its `seriesList` prop (not per-tile) — so narrowing only
-                  // `seriesList` per group would still leak every OTHER
-                  // group's baseline/comparison lines onto every group's
-                  // chart. Both need filtering down to this group's keys too.
-                  const groupKeys = new Set(g.items.map(s => s.key));
-                  return (
-                    <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
-                      <ResultsOverlayChart
-                        model={model} seriesList={g.items} combinedChartData={overlayChartData}
-                        showBaseline={showBaseline} baselineSeries={baselineSeries.filter(s => groupKeys.has(s.key))}
-                        comparisonRuns={comparisonRuns.map(run => ({ ...run, series: run.series.filter(s => groupKeys.has(s.key)) }))}
-                        hiddenKeys={hiddenKeys} onToggleKey={toggleSeriesKey} result={displayResult} dateMode={dateMode}
-                      />
-                    </ResultsSubGroup>
-                  );
-                }) : (
-                  <ResultsOverlayChart model={model} seriesList={seriesList} combinedChartData={overlayChartData} showBaseline={showBaseline} baselineSeries={baselineSeries} comparisonRuns={comparisonRuns} hiddenKeys={hiddenKeys} onToggleKey={toggleSeriesKey} result={displayResult} dateMode={dateMode} />
-                )
-              ) : view === 'Per variable' ? (
-                subModelGroups ? subModelGroups.map(g => (
-                  <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
-                    <ResultsPerVariableGrid model={model} seriesList={g.items} chartData={gridChartData} comparisonRuns={gridTableComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} onTraceVariable={setTraceRootId} />
-                  </ResultsSubGroup>
-                )) : (
-                  <ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={gridChartData} comparisonRuns={gridTableComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} onTraceVariable={setTraceRootId} />
-                )
-              ) : (
-                <ResultsTable result={displayResult} model={model} comparisons={gridTableComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} runMeta={liveRunMeta} />
-              )}
-              {displayResult && (
-                <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm }}>
-                  {`${displayResult.meta?.integrationMethod?.toUpperCase()} · DT=${displayResult.meta?.dt} · ${displayResult.meta?.stepsRecorded} steps · Seed: ${displayResult.meta?.seed} · ${displayResult.meta?.wallClockMs}ms`}
-                </p>
-              )}
-            </ResultsSection>
           )}
         </div>
       )}

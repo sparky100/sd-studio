@@ -297,3 +297,34 @@ describe('HistoryPanel — slider-source badge', () => {
     expect(screen.getByText('Slider')).toBeTruthy();
   });
 });
+
+// Scenarios: save with parameters, editable, described, full results canvas
+// — a run saved from "Run & Save Comparison" (ScenarioPanel's
+// persistComparisonRuns) gets a "Scenario" badge, same convention as the
+// Slider badge above.
+describe('HistoryPanel — scenario-source badge', () => {
+  test('a run whose experiment_config.sourceType is "scenario" shows the badge', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun({ experiment_config: { integrationMethod: 'rk4', dt: 0.25, sourceType: 'scenario', scenarioId: 'sc1' } })] });
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} />);
+    await screen.findByDisplayValue('Test run');
+    expect(screen.getByText('Scenario')).toBeTruthy();
+  });
+
+  // The baseline variant of a comparison is also sourceType: 'scenario',
+  // but has no scenarioId — still gets the badge (it's provenance from a
+  // Scenario comparison run either way).
+  test('the baseline variant (sourceType: scenario, no scenarioId) also shows the badge', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun({ experiment_config: { integrationMethod: 'rk4', dt: 0.25, sourceType: 'scenario' } })] });
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} />);
+    await screen.findByDisplayValue('Test run');
+    expect(screen.getByText('Scenario')).toBeTruthy();
+  });
+
+  test('an ordinary run shows neither the Slider nor the Scenario badge', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun()] });
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} />);
+    await screen.findByDisplayValue('Test run');
+    expect(screen.queryByText('Slider')).toBeNull();
+    expect(screen.queryByText('Scenario')).toBeNull();
+  });
+});

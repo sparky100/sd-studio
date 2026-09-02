@@ -1,17 +1,24 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useBatchSimulation } from './useBatchSimulation.js';
 import { applyOverrides, listOverridableVariables } from '../../engine/applyOverrides.js';
-import { getScenarios, createScenario, updateScenario, deleteScenario } from '../../db/models.js';
+import { getScenarios, createScenario, updateScenario, deleteScenario, createRun } from '../../db/models.js';
+import { ENGINE_VERSION } from '../../engine/engineVersion.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
-import ResultsPerVariableGrid from './ResultsPerVariableGrid.jsx';
+import ResultsCanvas from './ResultsCanvas.jsx';
+import { IconPencil, IconCheck, IconAlertTriangle } from '../shared/Icon.jsx';
 import { MAX_COMPARISON_RUNS } from './RunComparisonPicker.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
-import { expandSeries, buildChartData, computeDefaultHiddenKeys, mergeComparisonData } from './resultsSeries.js';
+import { expandSeries, buildChartData, computeDefaultHiddenKeys } from './resultsSeries.js';
 import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
 import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
 
 const BASELINE_LABEL = 'Baseline';
+// Per variable first, matching the Run tab / Run History's own default —
+// Scenarios never offered Diagram (a scenario has no single "the" model
+// snapshot the way a saved run does — each variant has its own).
+const VIEW_OPTIONS = ['Per variable', 'Overlay', 'Table'];
+const VIEW_LABELS = { Table: 'Data' };
 
 // listOverridableVariables() returns lowercase semantic kinds ('constant' /
 // 'stock-initial') — format them for display here rather than in the engine.
@@ -42,27 +49,37 @@ export function buildScenarioRuns(model, baseConfig, scenarios) {
 // time — the live `scenarios`/`selected` state can keep changing while a
 // run is in flight or after it completes, so results[i+1] must be paired
 // against what was true when the run started, not the current selection.
+// `series` rides along too (same `seriesList` every entry, and the
+// baseline, are built from — every variant shares the base model's
+// structure, only override VALUES differ) so this is a drop-in
+// ResultsCanvas `comparisons` entry, Overlay view included.
 export function buildComparisonRuns(results, ranScenarios, seriesList, experimentDefaults) {
   if (!results) return [];
   const out = [];
   for (let i = 0; i < ranScenarios.length; i++) {
     const r = results[i + 1];
     if (!r || !r.result) continue;
-    out.push({ id: ranScenarios[i].id, label: ranScenarios[i].name, chartData: buildChartData(r.result, seriesList, experimentDefaults) });
+    out.push({ id: ranScenarios[i].id, label: ranScenarios[i].name, series: seriesList, chartData: buildChartData(r.result, seriesList, experimentDefaults) });
   }
   return out;
 }
 
 const labelStyle = { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs };
 
-function NewScenarioForm({ model, onCreate, onCancel }) {
+// Drives both creating a new scenario and editing an existing one —
+// `initialValues` (optional): { name, overrides, description } pre-fills
+// the form and switches the submit button's label; `onSubmit(name,
+// overrides, description)` either way.
+function ScenarioForm({ model, initialValues, onSubmit, onCancel }) {
   const { C: d } = useTheme();
   const selectStyle = { width: '100%', padding: '7px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, background: d.inputBg, color: d.text, boxSizing: 'border-box' };
   const btnStyle = { padding: '4px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text };
   const overridables = listOverridableVariables(model);
-  const [name, setName] = useState('');
-  const [checked, setChecked] = useState({});
-  const [values, setValues] = useState({});
+  const initOverrides = initialValues?.overrides || {};
+  const [name, setName] = useState(initialValues?.name || '');
+  const [description, setDescription] = useState(initialValues?.description || '');
+  const [checked, setChecked] = useState(() => Object.fromEntries(Object.keys(initOverrides).map(id => [id, true])));
+  const [values, setValues] = useState(() => ({ ...initOverrides }));
 
   function toggle(id, base) {
     setChecked(c => ({ ...c, [id]: !c[id] }));
@@ -75,13 +92,19 @@ function NewScenarioForm({ model, onCreate, onCancel }) {
       if (checked[id] && values[id] !== undefined && values[id] !== '') overrides[id] = Number(values[id]);
     }
     if (!name.trim() || Object.keys(overrides).length === 0) return;
-    onCreate(name.trim(), overrides);
+    onSubmit(name.trim(), overrides, description.trim());
   }
 
   return (
     <div style={{ border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.lg }}>
       <span style={{ ...labelStyle, color: d.textMuted }}>Scenario name</span>
       <input type="text" value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Aggressive expansion" style={{ ...selectStyle, marginBottom: t.space.md }} />
+      <span style={{ ...labelStyle, color: d.textMuted }}>Description (optional)</span>
+      <textarea
+        value={description} onChange={e => setDescription(e.target.value)} rows={2}
+        placeholder="What does this scenario represent, and why?"
+        style={{ ...selectStyle, resize: 'vertical', fontFamily: t.fontFamily, marginBottom: t.space.md }}
+      />
       <span style={{ ...labelStyle, color: d.textMuted }}>Parameter overrides</span>
       <div style={{ marginBottom: t.space.md }}>
         {overridables.map(v => (
@@ -103,7 +126,7 @@ function NewScenarioForm({ model, onCreate, onCancel }) {
         ))}
       </div>
       <div style={{ display: 'flex', gap: t.space.sm }}>
-        <button onClick={submit} style={{ ...btnStyle, background: d.accent, color: d.accentText, border: 'none' }}>Save Scenario</button>
+        <button onClick={submit} style={{ ...btnStyle, background: d.accent, color: d.accentText, border: 'none' }}>{initialValues ? 'Save Changes' : 'Save Scenario'}</button>
         <button onClick={onCancel} style={btnStyle}>Cancel</button>
       </div>
     </div>
@@ -114,16 +137,27 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
   const { C: d } = useTheme();
   const rowStyle = { display: 'flex', alignItems: 'center', gap: t.space.sm, padding: '8px 0', borderBottom: `1px solid ${d.border}` };
   const btnStyle = { padding: '4px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text };
+  const iconBtnStyle = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '26px', height: '26px', padding: 0, border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', color: d.textMuted, flexShrink: 0 };
 
   const [scenarios, setScenarios] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState({});
   const [showForm, setShowForm] = useState(false);
+  const [editingScenario, setEditingScenario] = useState(null); // the scenario row being edited, or null
   // A: snapshot of {id, name} for the scenarios actually included in the
   // LAST run — see buildComparisonRuns' own comment for why this can't just
   // be derived from the live `selected` state.
   const [ranScenarios, setRanScenarios] = useState([]);
+  // The exact per-variant runs (with each variant's own modelJson) passed
+  // to useBatchSimulation's run() — captured so the "save every variant as
+  // a real run" step below persists the SAME snapshot that was actually
+  // simulated, without recomputing applyOverrides a second time.
+  const lastRunsRef = useRef([]);
+  const [runSaved, setRunSaved] = useState(null); // null | 'saved' | 'error'
   const { run, status, results, progress, error } = useBatchSimulation();
+
+  const [view, setView] = useState('Per variable');
+  const [hiddenKeys, setHiddenKeys] = useState(new Set());
 
   // Axis toggle for the comparison chart — dates only when the model's Start
   // Date + Time unit can actually produce them.
@@ -139,15 +173,22 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
 
   useEffect(reload, [modelId]);
 
-  async function handleCreate(name, overrides) {
-    await createScenario(modelId, userId, name, overrides);
+  async function handleCreate(name, overrides, description) {
+    await createScenario(modelId, userId, name, overrides, description);
     setShowForm(false);
+    reload();
+  }
+
+  async function handleUpdate(name, overrides, description) {
+    await updateScenario(editingScenario.id, { name, overrides, description });
+    setEditingScenario(null);
     reload();
   }
 
   async function handleDelete(id) {
     await deleteScenario(id);
     setSelected(s => { const n = { ...s }; delete n[id]; return n; });
+    if (editingScenario?.id === id) setEditingScenario(null);
     reload();
   }
 
@@ -164,40 +205,110 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
       // UI-side default-hidden logic (computeDefaultHiddenKeys, below)
       // reads it, and this comparison now charts every variable anyway.
     };
+    const runs = buildScenarioRuns(model, config, chosen);
+    lastRunsRef.current = runs;
     setRanScenarios(chosen.map(s => ({ id: s.id, name: s.name })));
-    run(buildScenarioRuns(model, config, chosen));
+    run(runs);
+  }
+
+  // Persist every variant (baseline + each ran scenario) as a real sd_runs
+  // row — a Scenario comparison used to be entirely ephemeral (re-simulated
+  // live, never written to Run History), which is also why it only ever got
+  // the bare Per-variable grid instead of the full results canvas: there was
+  // no permanent run to build the richer views against. Fire-and-forget,
+  // same pattern ExecutePanel.jsx's saveSliderRun/auto-save already
+  // establish — a slow/failed save shouldn't block the on-screen comparison.
+  function persistComparisonRuns(finishedResults, ranAt) {
+    if (!userId || !modelId) return;
+    const runsMeta = lastRunsRef.current;
+    const ed = model.experimentDefaults || {};
+    const writes = finishedResults.map((r, i) => {
+      if (!r.result || !runsMeta[i]) return null;
+      const cfg = runsMeta[i].config;
+      const scenario = i === 0 ? null : ranAt[i - 1];
+      return createRun({
+        model_id: modelId, user_id: userId,
+        model_snapshot: runsMeta[i].modelJson, engine_version: ENGINE_VERSION,
+        prng_algorithm: 'mulberry32', base_seed: cfg.seed,
+        experiment_config: {
+          stopTime: cfg.stopTime, dt: cfg.dt,
+          integrationMethod: cfg.integrationMethod,
+          warmupPeriod: cfg.warmupPeriod,
+          stochasticTerms: cfg.stochasticTerms,
+          outputVariables: ed.outputVariables || [],
+          timeUnit: ed.timeUnit, startDate: ed.startDate,
+          // Lets HistoryPanel show a "Scenario" source badge, same
+          // convention as saveSliderRun's 'slider' marker — and, for a
+          // scenario-derived variant (not the baseline), names which saved
+          // scenario produced it.
+          sourceType: 'scenario',
+          ...(scenario ? { scenarioId: scenario.id } : {}),
+        },
+        results: r.result, run_label: r.label, notes: '',
+      });
+    }).filter(Boolean);
+    if (writes.length === 0) return;
+    Promise.all(writes).then(outcomes => {
+      const failed = outcomes.some(o => o?.error);
+      if (failed) console.error('Failed to save one or more comparison runs:', outcomes.filter(o => o?.error).map(o => o.error));
+      setRunSaved(failed ? 'error' : 'saved');
+      setTimeout(() => setRunSaved(null), failed ? 6000 : 4000);
+    });
   }
 
   useEffect(() => {
     if (status === 'complete' && results) {
       onResults?.(results.filter(r => r.result).map(r => ({ run_label: r.label, results: r.result })));
+      persistComparisonRuns(results, ranScenarios);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status]);
 
   const baselineEntry = results?.find(r => r.label === BASELINE_LABEL);
   const seriesList = useMemo(() => expandSeries(baselineEntry?.result, model), [baselineEntry, model]);
-  const hiddenKeys = useMemo(
-    () => computeDefaultHiddenKeys(seriesList, model.experimentDefaults?.outputVariables),
-    [seriesList, model.experimentDefaults?.outputVariables],
-  );
-  const baseChartData = useMemo(
-    () => buildChartData(baselineEntry?.result, seriesList, model.experimentDefaults),
-    [baselineEntry, seriesList, model.experimentDefaults],
-  );
   const comparisonRuns = useMemo(
     () => buildComparisonRuns(results, ranScenarios, seriesList, model.experimentDefaults),
     [results, ranScenarios, seriesList, model.experimentDefaults],
   );
-  const gridChartData = useMemo(() => mergeComparisonData(baseChartData, comparisonRuns), [baseChartData, comparisonRuns]);
   const failedResults = results ? results.filter(r => r.error) : [];
+  const hasResults = status === 'complete' && !!baselineEntry?.result;
+
+  // Reset the temporary legend-hide/view state to a fresh default whenever a
+  // new comparison completes — same convention ExecutePanel/
+  // ResultsSummaryPanel use for a just-arrived result.
+  useEffect(() => {
+    if (!baselineEntry?.result) return;
+    setView('Per variable');
+    setHiddenKeys(computeDefaultHiddenKeys(seriesList, model.experimentDefaults?.outputVariables));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [baselineEntry]);
+
+  function toggleSeriesKey(key) {
+    setHiddenKeys(prev => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  }
+
+  const runMeta = useMemo(() => {
+    const ed = model.experimentDefaults || {};
+    return {
+      id: null, label: 'Baseline', runAt: null, seed: lastRunsRef.current[0]?.config?.seed ?? null,
+      config: {
+        integrationMethod: ed.integrationMethod, dt: ed.dt, stopTime: ed.stopTime, warmupPeriod: ed.warmupPeriod,
+        stochasticTerms: ed.stochasticTerms, timeUnit: ed.timeUnit, startDate: ed.startDate,
+      },
+      model,
+    };
+  }, [model]);
 
   return (
     <div style={{ padding: t.space.lg, display: 'flex', justifyContent: 'center' }}>
       <div style={{ width: '100%', maxWidth: '900px' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm, justifyContent: 'space-between', alignItems: 'center', marginBottom: t.space.xs }}>
           <h3 style={{ margin: 0, fontSize: t.fontSize.lg, color: d.text }}>Scenarios</h3>
-          {!showForm && (
+          {!showForm && !editingScenario && (
             <button onClick={() => setShowForm(true)} disabled={overridables.length === 0} style={{ ...btnStyle, background: d.accent, color: d.accentText, border: 'none' }}>+ New Scenario</button>
           )}
         </div>
@@ -211,7 +322,13 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
 
         {overridables.length === 0 && <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>{`No ${NODE_LABELS.constant.plural.toLowerCase()} or ${NODE_LABELS.stock.plural.toLowerCase()} to override. Add a constant to the model first.`}</p>}
 
-        {showForm && <NewScenarioForm model={model} onCreate={handleCreate} onCancel={() => setShowForm(false)} />}
+        {showForm && <ScenarioForm model={model} onSubmit={handleCreate} onCancel={() => setShowForm(false)} />}
+        {editingScenario && (
+          <ScenarioForm
+            model={model} initialValues={editingScenario}
+            onSubmit={handleUpdate} onCancel={() => setEditingScenario(null)}
+          />
+        )}
 
         {loading ? (
           <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>Loading scenarios…</p>
@@ -236,9 +353,14 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
                   />
                   <div style={{ flex: 1, minWidth: 0, opacity: disabled ? 0.5 : 1 }}>
                     <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, color: d.text }}>{s.name}</div>
+                    {s.description && <div style={{ fontSize: t.fontSize.xs, color: d.textMuted, fontStyle: 'italic', marginTop: '1px' }}>{s.description}</div>}
                     <div style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>{`${Object.keys(s.overrides || {}).length} override(s)`}</div>
                     {stale.length > 0 && <div style={{ fontSize: t.fontSize.xs, color: d.warning }}>{`${stale.length} override(s) reference a deleted variable and will be ignored.`}</div>}
                   </div>
+                  <button
+                    onClick={() => { setShowForm(false); setEditingScenario(s); }}
+                    title="Edit scenario" aria-label={`Edit ${s.name}`} style={iconBtnStyle}
+                  ><IconPencil size={13} /></button>
                   <button onClick={() => handleDelete(s.id)} style={{ ...btnStyle, flexShrink: 0 }}>Delete</button>
                 </div>
               );
@@ -258,7 +380,9 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
                 cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.base,
                 opacity: status === 'running' ? 0.6 : 1,
               }}
-            >{status === 'running' ? `Running ${progress.done}/${progress.total}…` : '▶ Run Comparison (incl. baseline)'}</button>
+            >{status === 'running' ? `Running ${progress.done}/${progress.total}…` : '▶ Run & Save Comparison'}</button>
+            {runSaved === 'saved' && <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.success, fontWeight: t.fontWeight.medium }}><IconCheck size={12} />Saved to Run History</span>}
+            {runSaved === 'error' && <span title="The comparison finished but couldn't be written to Run History — check your connection and try again." style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.danger, fontWeight: t.fontWeight.medium }}><IconAlertTriangle size={12} />Couldn't save to Run History</span>}
           </div>
         )}
 
@@ -269,27 +393,40 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
           >{`Comparison run failed: ${error}`}</div>
         )}
 
-        {status === 'complete' && gridChartData.length > 0 && (
+        {hasResults && (
           <div>
-            {canToggleTimeAxis && (
-              <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: t.space.sm }}>
-                <TimeAxisToggle dateMode={dateMode} onChange={setTimeAxisDates} />
-              </div>
-            )}
-            <ResultsPerVariableGrid
-              model={model} seriesList={seriesList} chartData={gridChartData} hiddenKeys={hiddenKeys}
-              comparisonRuns={comparisonRuns} dateMode={dateMode}
+            <div style={{ display: 'flex', gap: t.space.md, borderBottom: `1px solid ${d.border}`, marginBottom: t.space.md, flexWrap: 'wrap' }}>
+              {VIEW_OPTIONS.map(v => (
+                <button
+                  key={v}
+                  onClick={() => setView(v)}
+                  style={{
+                    padding: '6px 2px', background: 'none', border: 'none', borderBottom: `2px solid ${view === v ? d.accent : 'transparent'}`,
+                    color: view === v ? d.accent : d.textMuted, fontSize: t.fontSize.sm,
+                    fontWeight: view === v ? t.fontWeight.semibold : t.fontWeight.normal, cursor: 'pointer',
+                  }}
+                >{VIEW_LABELS[v] || v}</button>
+              ))}
+              {canToggleTimeAxis && (
+                <div style={{ marginLeft: 'auto', marginBottom: t.space.sm }}>
+                  <TimeAxisToggle dateMode={dateMode} onChange={setTimeAxisDates} />
+                </div>
+              )}
+            </div>
+            <ResultsCanvas
+              model={model} result={baselineEntry.result} comparisons={comparisonRuns}
+              hiddenKeys={hiddenKeys} onToggleHiddenKey={toggleSeriesKey} onHiddenKeysChange={setHiddenKeys}
+              view={view} dateMode={dateMode} runMeta={runMeta}
             />
             {failedResults.length > 0 && (
               <p style={{ color: d.danger, fontSize: t.fontSize.xs, marginTop: t.space.sm }}>
                 {`${failedResults.length} run(s) failed validation: ${failedResults.map(r => r.label).join(', ')}`}
               </p>
             )}
-            {/* Cross-link to the app's other comparison surface — scenario
-                results here are ephemeral (never written to sd_runs), so
-                this can't deep-link them; it just points at where SAVED
-                runs are compared, for anyone who arrived here wanting
-                that instead. */}
+            {/* Cross-link to the app's other comparison surface — every
+                variant is now a real saved run (persistComparisonRuns
+                above), so anyone who'd rather compare via Run History can
+                already find them there too. */}
             {onOpenRunHistory && (
               <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm }}>
                 Comparing saved runs instead?{' '}
