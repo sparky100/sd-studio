@@ -10,10 +10,12 @@ import { resolveNodesDelete } from '../visual-designer/VisualDesigner.jsx';
 import SubscriptSelector, { subscriptFieldPatch } from './SubscriptSelector.jsx';
 import ExceptClauseEditor from './ExceptClauseEditor.jsx';
 import SectorSelector from './SectorSelector.jsx';
+import DataPointsEditor from '../shared/DataPointsEditor.jsx';
+import { buildCoverageItems, TARGET_TYPE_LABELS } from '../visual-designer/panels/EvidenceCoveragePanel.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
-import { IconClipboard, IconFile, IconKindStock, IconKindFlow, IconKindAux, IconKindConstant, IconTrendingUp, IconTrash } from '../shared/Icon.jsx';
+import { IconClipboard, IconFile, IconKindStock, IconKindFlow, IconKindAux, IconKindConstant, IconTrendingUp, IconTrash, IconSearch, IconLink, IconAlertTriangle } from '../shared/Icon.jsx';
 import { getSubscripts, hasSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
 
 let idCounter = 0;
@@ -34,9 +36,38 @@ const TABS = [
   { key: 'tableFunctions', label: NODE_LABELS.tableFunction.plural, icon: IconTrendingUp,   colorKey: 'sdTable' },
   { key: 'subscripts',     label: NODE_LABELS.subscript.plural,     icon: null, colorKey: null },
   { key: 'sectors',        label: NODE_LABELS.sector.plural,        icon: null, colorKey: null },
+  {
+    key: 'evidence', label: 'Evidence', icon: null, colorKey: null, addLabel: 'Evidence',
+    explanation: 'Data, literature, or expert judgment backing a stock, flow, variable, causal link, reference mode, or feedback loop. Attach one record to as many elements as it actually backs — editing it here updates it everywhere.',
+    filterPlaceholder: 'Filter by description…',
+  },
+  {
+    key: 'assumptions', label: 'Assumptions', icon: null, colorKey: null, addLabel: 'Assumption',
+    explanation: 'A belief standing in for evidence you don’t have yet. Mark one "Contested" when reasonable people could disagree — the validator flags a contested assumption that reaches 2+ feedback loops.',
+    filterPlaceholder: 'Filter by text…',
+  },
 ];
 
 const SWATCHES = ['#3498DB', '#1ABC9C', '#E74C3C', '#F39C12', '#9B59B6', '#2ECC71', '#E67E22', '#EC407A'];
+
+// LIST_KEY (variableFieldUpdate.js) only maps the five model-variable tabs
+// (renameVariableEverywhere/causal-link-sync territory — see its own
+// comment) plus subscripts/sectors. Evidence/assumptions use their tab key
+// as the model list key directly (model.evidence, model.assumptions), so
+// this falls back to `key` itself for those rather than extending the
+// shared, exported LIST_KEY (which TableTab.jsx also imports and would
+// leak into unrelated rename/delete logic there).
+function listKeyFor(key) { return LIST_KEY[key] || key; }
+
+// Which VARIABLE_TABS tab currently holds variable `id` (any of
+// stocks/flows/auxiliaries/constants/tableFunctions), or null if it isn't
+// in any of them. Shared by the initial-tab pick and goToVariable below.
+function tabForVariable(model, id) {
+  for (const tabKey of VARIABLE_TABS) {
+    if ((model[LIST_KEY[tabKey]] || []).some(v => v.id === id)) return tabKey;
+  }
+  return null;
+}
 
 function itemSummary(item, key) {
   if (key === 'constants') return item.value && typeof item.value === 'object' ? `${Object.keys(item.value).length} element(s)` : String(item.value ?? '');
@@ -108,16 +139,15 @@ function CardNameField({ item, tabKey, model, onChange }) {
   );
 }
 
-export default function FormsEditor({ model, onChange, focusTableFunctionId, onClearFocus }) {
+export default function FormsEditor({ model, onChange, focusVariableId, onClearFocusVariable, onFocusVariable }) {
   const { C: d } = useTheme();
   const [search, setSearch] = useState('');
-  const [activeTab, setActiveTab] = useState(focusTableFunctionId ? 'tableFunctions' : 'stocks');
+  const [activeTab, setActiveTab] = useState(() => (focusVariableId && tabForVariable(model, focusVariableId)) || 'stocks');
   const [expandedIds, setExpandedIds] = useState(new Set());
   const [csvMsg, setCsvMsg] = useState(null);
   const csvRef = useRef(null);
   const [tfView, setTfView] = useState('table');
   const [elementsText, setElementsText] = useState('');
-  const pendingFocus = useRef(focusTableFunctionId);
   const cardRefs = useRef({});
   const [pendingDelete, setPendingDelete] = useState(null); // { ids, items, summary } | null
 
@@ -129,15 +159,25 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
     }
   }, [activeTab, model]);
 
-  if (focusTableFunctionId) pendingFocus.current = focusTableFunctionId;
+  // Jump to any variable's card — switch to its tab, expand it, scroll it
+  // into view. Fed either by the focusVariableId prop below (a parent
+  // asking to land on a specific variable, e.g. Draw's "Edit in Define" or
+  // Table's "Edit in Define") or directly by ConfirmDeleteDialog's onGoTo
+  // (see its wiring further down) when a referencing variable is clicked.
+  function goToVariable(id) {
+    const tabKey = tabForVariable(model, id);
+    if (!tabKey) return;
+    setActiveTab(tabKey);
+    setExpandedIds(prev => new Set([...prev, id]));
+    requestAnimationFrame(() => cardRefs.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+  }
 
   useEffect(() => {
-    if (focusTableFunctionId) {
-      setActiveTab('tableFunctions');
-      setExpandedIds(prev => new Set([...prev, focusTableFunctionId]));
-      onClearFocus?.();
+    if (focusVariableId) {
+      goToVariable(focusVariableId);
+      onClearFocusVariable?.();
     }
-  }, [focusTableFunctionId]);
+  }, [focusVariableId]);
 
   const inStyle = { width: '100%', boxSizing: 'border-box', padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text };
   const selectStyle = { ...inStyle };
@@ -164,7 +204,7 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
   }
 
   function handleAdd(key) {
-    const list = model[LIST_KEY[key]] || [];
+    const list = model[listKeyFor(key)] || [];
     let item;
     if (key === 'stocks') item = { id: uid('s'), name: `New ${NODE_LABELS.stock.singular}`, units: '', initialEquation: '0', nonNegative: false, description: '' };
     else if (key === 'flows') item = { id: uid('f'), name: `New ${NODE_LABELS.flow.singular}`, units: '', equation: '0', sourceStockId: null, destStockId: null, biflow: false, description: '' };
@@ -177,7 +217,14 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
       const color = SWATCHES.find(c => !used.has(c)) || SWATCHES[(model.subModels || []).length % SWATCHES.length];
       item = { id: uid('sm'), name: 'New Sub-model', color, headlineVariableId: null };
     }
-    onChange({ ...model, [LIST_KEY[key]]: [...list, item] });
+    // Evidence/assumptions — same record shape InspectorPanel's
+    // BackingSection.addEvidence/addAssumption creates (ADR-017), just
+    // created here unattached (no backingLinks row) since there's no single
+    // target in this record-centric view; attach from the card's own
+    // "Attach to element" picker.
+    else if (key === 'evidence') item = { id: uid('ev'), type: 'data', description: '', source: '', strength: 0.5, dateCaptured: new Date().toISOString().slice(0, 10) };
+    else if (key === 'assumptions') item = { id: uid('as'), text: '', contested: false, confidence: 0.5 };
+    onChange({ ...model, [listKeyFor(key)]: [...list, item] });
     setExpandedIds(prev => new Set([...prev, item.id]));
   }
 
@@ -212,24 +259,20 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
       });
       return;
     }
-    onChange({ ...model, [LIST_KEY[key]]: (model[LIST_KEY[key]] || []).filter(v => v.id !== id) });
-  }
-
-  // ConfirmDeleteDialog's onGoTo(id) — jump to a referencing variable's own
-  // card: switch to its tab, expand it, and scroll it into view. Mirrors
-  // the focusTableFunctionId effect above, just triggered from the dialog
-  // instead of a parent prop. Only equation refs are clickable in the dialog
-  // (see ConfirmDeleteDialog), so `id` is always a real variable id here,
-  // never a causal link/reference mode/goal's own id.
-  function goToVariable(id) {
-    for (const tabKey of VARIABLE_TABS) {
-      if ((model[LIST_KEY[tabKey]] || []).some(v => v.id === id)) {
-        setActiveTab(tabKey);
-        setExpandedIds(prev => new Set([...prev, id]));
-        requestAnimationFrame(() => cardRefs.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
-        return;
-      }
+    // Deleting an evidence/assumption record removes it everywhere — also
+    // drop any backingLinks rows that reference it, or they'd dangle
+    // (W10 referential-integrity warning) instead of just vanishing.
+    // Contrast with detachBackingLink below, which removes only one link
+    // and deliberately leaves the record itself as a re-attachable orphan.
+    if (key === 'evidence' || key === 'assumptions') {
+      onChange({
+        ...model,
+        [listKeyFor(key)]: (model[listKeyFor(key)] || []).filter(v => v.id !== id),
+        backingLinks: (model.backingLinks || []).filter(bl => bl.recordId !== id),
+      });
+      return;
     }
+    onChange({ ...model, [listKeyFor(key)]: (model[listKeyFor(key)] || []).filter(v => v.id !== id) });
   }
 
   function handleUpdate(key, id, patch) {
@@ -298,18 +341,28 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
   }
 
   // ── Filter ──────────────────────────────────────────────────────────────
+  // Evidence/assumptions have no `.name` — match on their own free-text
+  // field instead (description/text) so the filter box still does
+  // something useful there rather than hiding everything the instant a
+  // search is typed.
   const lcFilter = search.toLowerCase();
   const filteredItems = useMemo(() => {
     const key = activeTab;
-    if (!LIST_KEY[key]) return null;
-    return (model[LIST_KEY[key]] || []).filter(v =>
-      !lcFilter || (v.name || '').toLowerCase().includes(lcFilter)
+    if (!listKeyFor(key)) return null;
+    return (model[listKeyFor(key)] || []).filter(v =>
+      !lcFilter || (v.name || v.description || v.text || '').toLowerCase().includes(lcFilter)
     );
   }, [model, activeTab, search]);
 
-  const allItems = model[LIST_KEY[activeTab]] || [];
+  const allItems = model[listKeyFor(activeTab)] || [];
   const items = filteredItems || allItems;
   const color = sectionColor(activeTab);
+  const activeTabConfig = TABS.find(tb => tb.key === activeTab);
+  // Evidence/assumption cards render every field flat (no per-card
+  // expand/collapse — see renderRecordCards) since a record has far fewer
+  // fields than a variable card; the generic Expand/Collapse-all buttons
+  // below don't apply to them.
+  const isRecordTab = activeTab === 'evidence' || activeTab === 'assumptions';
 
   // ── Expand all / collapse all ───────────────────────────────────────────
   const effectiveExpanded = lcFilter ? new Set(items.map(v => v.id)) : expandedIds;
@@ -663,6 +716,150 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
     }
   }
 
+  // Removes only the backing-link row — the record persists as an orphan,
+  // re-attachable later (mirrors InspectorPanel's BackingSection.detach —
+  // see ADR-017; W14 flags orphaned records). Contrast with handleDelete's
+  // evidence/assumptions branch above, which removes the record itself.
+  function detachBackingLink(blId) {
+    onChange({ ...model, backingLinks: (model.backingLinks || []).filter(bl => bl.id !== blId) });
+  }
+  function attachBackingLink(recordType, recordId, targetKey) {
+    const sep = targetKey.indexOf(':'); // targetType never contains ':'; targetId might
+    const targetType = targetKey.slice(0, sep);
+    const targetId = targetKey.slice(sep + 1);
+    onChange({ ...model, backingLinks: [...(model.backingLinks || []), { id: uid('bl'), recordType, recordId, targetType, targetId }] });
+  }
+  // Deliberately not routed through handleUpdate/updateVariableField — that
+  // path's rename/causal-link-sync machinery is for stock/flow/auxiliary/
+  // constant/tableFunction fields (name, equation), neither of which
+  // evidence/assumption records have. Mirrors InspectorPanel's
+  // BackingSection.updateEvidence/updateAssumption exactly.
+  function updateRecord(key, id, patch) {
+    onChange({ ...model, [listKeyFor(key)]: (model[listKeyFor(key)] || []).map(v => v.id === id ? { ...v, ...patch } : v) });
+  }
+
+  // Record-centric Evidence/Assumptions tabs — the flip side of
+  // InspectorPanel's BackingSection: that shows one target's evidence/
+  // assumptions; this shows one record's targets. Every record in the
+  // model.evidence/model.assumptions list, each with its own fields, a
+  // "Linked to" chip per backingLinks row (jump to the target on canvas,
+  // or to the target's own Define card when it has one), and a picker to
+  // attach a new target directly from here — without going through Draw.
+  function renderRecordCards() {
+    const isEvidence = activeTab === 'evidence';
+    const recordType = isEvidence ? 'evidence' : 'assumption';
+    const coverageItems = buildCoverageItems(model); // every backable element, for chip labels + the attach picker
+    const itemByKey = Object.fromEntries(coverageItems.map(it => [`${it.targetType}:${it.id}`, it]));
+    // Only these targetTypes have a Define card to jump to — causal_link/
+    // reference_mode/feedback_loop don't (they live only on the Draw
+    // canvas), so the IconLink "Edit in Define" chip icon is omitted for
+    // them (the IconSearch "Show on canvas" one still applies to all six).
+    const hasDefineCard = selectType => selectType === 'stock' || selectType === 'flow' || selectType === 'auxiliary' || selectType === 'constant';
+
+    if (items.length === 0) {
+      return React.createElement('div', { style: { padding: t.space.md } },
+        React.createElement('div', { style: { background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.lg, padding: '40px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 } },
+          React.createElement('div', { style: { color: d.textMuted } }, React.createElement(IconClipboard, { size: 32, strokeWidth: 1.5 })),
+          React.createElement('div', { style: { fontSize: '14px', fontWeight: 600, color: d.text } }, isEvidence ? 'No evidence yet' : 'No assumptions yet'),
+          React.createElement('div', { style: { fontSize: '13px', color: d.textMuted, lineHeight: 1.6, maxWidth: 380 } },
+            isEvidence ? 'Add evidence and attach it to whatever it backs — a stock, flow, causal link, or anything else.' : 'Add an assumption and attach it to whatever relies on it.'),
+          React.createElement('button', {
+            onClick: () => handleAdd(activeTab),
+            style: { padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.sm },
+          }, `+ Add ${activeTabConfig.addLabel}`),
+        ),
+      );
+    }
+
+    return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: t.space.sm, padding: t.space.md } },
+      ...items.map(record => {
+        const links = (model.backingLinks || []).filter(bl => bl.recordType === recordType && bl.recordId === record.id);
+        return React.createElement('div', {
+          key: record.id,
+          style: { background: d.surface, border: `1px solid ${!isEvidence && record.contested ? d.warning : d.border}`, borderLeft: `3px solid ${color}`, borderRadius: t.radius.md, padding: t.space.md, display: 'flex', flexDirection: 'column', gap: t.space.sm },
+        },
+          // Main field + delete
+          React.createElement('div', { style: { display: 'flex', gap: t.space.xs, alignItems: 'flex-start' } },
+            React.createElement('input', {
+              type: 'text', value: (isEvidence ? record.description : record.text) || '',
+              placeholder: isEvidence ? "What's the evidence?" : "What's being assumed?",
+              onChange: e => updateRecord(activeTab, record.id, isEvidence ? { description: e.target.value } : { text: e.target.value }),
+              style: { ...inStyle, flex: 1 },
+            }),
+            React.createElement('button', {
+              onClick: () => handleDelete(activeTab, record.id),
+              title: 'Delete', 'aria-label': `Delete ${isEvidence ? 'evidence' : 'assumption'}`,
+              style: { flexShrink: 0, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.danger, cursor: 'pointer', padding: '7px 10px', display: 'flex' },
+            }, React.createElement(IconTrash, { size: 14 })),
+          ),
+          // Type-specific fields
+          isEvidence
+            ? React.createElement('div', null,
+                React.createElement('select', {
+                  value: record.type || 'data', onChange: e => updateRecord(activeTab, record.id, { type: e.target.value }),
+                  style: { ...inStyle, marginBottom: record.type === 'data' ? t.space.xs : 0 },
+                },
+                  React.createElement('option', { value: 'data' }, 'Data'),
+                  React.createElement('option', { value: 'literature' }, 'Literature'),
+                  React.createElement('option', { value: 'expert_judgment' }, 'Expert judgment'),
+                  React.createElement('option', { value: 'anecdote' }, 'Anecdote'),
+                ),
+                record.type === 'data' && React.createElement(DataPointsEditor, {
+                  points: record.dataPoints || [], onChange: pts => updateRecord(activeTab, record.id, { dataPoints: pts }),
+                  label: 'Empirical data', stopTime: model.experimentDefaults?.stopTime,
+                }),
+              )
+            : React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: t.space.xs, cursor: 'pointer', color: record.contested ? d.warning : d.text, fontSize: t.fontSize.sm } },
+                React.createElement('input', { type: 'checkbox', checked: !!record.contested, onChange: e => updateRecord(activeTab, record.id, { contested: e.target.checked }) }),
+                record.contested ? React.createElement(React.Fragment, null, React.createElement(IconAlertTriangle, { size: 12 }), ' Contested') : 'Contested?',
+              ),
+          // Linked to
+          React.createElement('div', null,
+            React.createElement('div', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium, color: d.textMuted, marginBottom: t.space.xs } }, `Linked to (${links.length})`),
+            links.length === 0 && React.createElement('div', { style: { fontSize: t.fontSize.xs, color: d.textMuted, marginBottom: t.space.xs } }, 'Not attached to anything yet.'),
+            ...links.map(bl => {
+              const item = itemByKey[`${bl.targetType}:${bl.targetId}`];
+              return React.createElement('div', {
+                key: bl.id,
+                style: { display: 'flex', alignItems: 'center', gap: t.space.xs, padding: '4px 8px', background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.sm, marginBottom: '4px' },
+              },
+                React.createElement('span', { style: { flex: 1, fontSize: t.fontSize.xs, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+                  item ? item.label : `${TARGET_TYPE_LABELS[bl.targetType] || bl.targetType} (deleted)`),
+                item && onFocusVariable && React.createElement('button', {
+                  onClick: () => onFocusVariable(item.id), title: 'Show on canvas', 'aria-label': `Show ${item.label} on canvas`,
+                  style: { flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, padding: '2px 4px', display: 'flex' },
+                }, React.createElement(IconSearch, { size: 13 })),
+                item && hasDefineCard(item.selectType) && React.createElement('button', {
+                  onClick: () => goToVariable(item.id), title: 'Edit in Define', 'aria-label': `Edit ${item.label} in Define`,
+                  style: { flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, padding: '2px 4px', display: 'flex' },
+                }, React.createElement(IconLink, { size: 13 })),
+                React.createElement('button', {
+                  onClick: () => detachBackingLink(bl.id), title: 'Detach', 'aria-label': 'Detach',
+                  style: { flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: d.danger, padding: '2px 4px', fontSize: t.fontSize.xs },
+                }, '✕'),
+              );
+            }),
+            React.createElement('select', {
+              value: '', 'aria-label': 'Attach to element',
+              onChange: e => { if (e.target.value) attachBackingLink(recordType, record.id, e.target.value); },
+              style: { ...inStyle, fontSize: t.fontSize.xs, padding: '5px 8px' },
+            },
+              React.createElement('option', { value: '' }, '+ Attach to element…'),
+              ...Object.entries(TARGET_TYPE_LABELS).map(([tt, label]) => {
+                const alreadyLinked = new Set(links.filter(bl => bl.targetType === tt).map(bl => bl.targetId));
+                const opts = coverageItems.filter(it => it.targetType === tt && !alreadyLinked.has(it.id));
+                if (opts.length === 0) return null;
+                return React.createElement('optgroup', { key: tt, label },
+                  ...opts.map(it => React.createElement('option', { key: it.id, value: `${it.targetType}:${it.id}` }, it.label)),
+                );
+              }),
+            ),
+          ),
+        );
+      }),
+    );
+  }
+
   return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', height: '100%', background: d.bg } },
     // Sub-tab bar (centred, wraps on mobile) — must be above the section header
     React.createElement('div', { style: { display: 'flex', gap: t.space.sm, padding: `${t.space.sm} ${t.space.md}`, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, flexShrink: 0, flexWrap: 'wrap', justifyContent: 'center' } },
@@ -689,17 +886,17 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
         React.createElement('div', { style: { padding: t.space.md, borderBottom: `1px solid ${d.border}22` } },
           React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
             React.createElement('div', null,
-              React.createElement('div', { style: { fontSize: '18px', fontWeight: 700, color: d.text } }, TABS.find(t => t.key === activeTab)?.label || activeTab),
+              React.createElement('div', { style: { fontSize: '18px', fontWeight: 700, color: d.text } }, activeTabConfig?.label || activeTab),
               React.createElement('div', { style: { fontSize: '12px', color: d.textMuted, marginTop: '2px' } }, `${items.length} item${items.length !== 1 ? 's' : ''}`),
             ),
             React.createElement('button', {
               onClick: () => handleAdd(activeTab),
               style: { padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.sm },
-            }, `+ Add ${NODE_LABELS[TAB_KIND[activeTab]]?.singular || 'Item'}`),
+            }, `+ Add ${activeTabConfig?.addLabel || NODE_LABELS[TAB_KIND[activeTab]]?.singular || 'Item'}`),
           ),
-          NODE_LABELS[TAB_KIND[activeTab]]?.explanation && React.createElement('p', {
+          (activeTabConfig?.explanation || NODE_LABELS[TAB_KIND[activeTab]]?.explanation) && React.createElement('p', {
             style: { margin: `${t.space.xs} 0 0`, fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.5, maxWidth: '640px' },
-          }, NODE_LABELS[TAB_KIND[activeTab]].explanation),
+          }, activeTabConfig?.explanation || NODE_LABELS[TAB_KIND[activeTab]].explanation),
         ),
         // Filter + expand/collapse — gated on the UNFILTERED count (allItems),
         // not items.length (post-filter). Gating on items.length used to mean
@@ -710,19 +907,19 @@ export default function FormsEditor({ model, onChange, focusTableFunctionId, onC
           React.createElement('input', {
             type: 'text', value: search,
             onChange: e => setSearch(e.target.value),
-            placeholder: 'Filter by name…',
+            placeholder: activeTabConfig?.filterPlaceholder || 'Filter by name…',
             style: { flex: 1, background: 'transparent', border: `1px solid ${d.border}`, borderRadius: 4, color: d.text, fontSize: '11px', padding: '5px 8px' },
           }),
-          React.createElement('button', {
+          !isRecordTab && React.createElement('button', {
             onClick: () => setExpandedIds(new Set(items.map(v => v.id))),
             style: { padding: '4px 8px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' },
           }, 'Expand all'),
-          React.createElement('button', {
+          !isRecordTab && React.createElement('button', {
             onClick: () => setExpandedIds(new Set()),
             style: { padding: '4px 8px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' },
           }, 'Collapse all'),
         ),
-        renderCards(),
+        isRecordTab ? renderRecordCards() : renderCards(),
       ),
     ),
     pendingDelete && React.createElement(ConfirmDeleteDialog, {

@@ -1069,3 +1069,27 @@ describe('Show on canvas action', () => {
     expect(onFocusVariable).toHaveBeenCalledWith('c1');
   });
 });
+
+describe('Edit in Define action', () => {
+  test('absent when the onFocusVariableInDefine prop is not provided', () => {
+    render(<TableTab model={baseModel()} onChange={() => {}} />);
+    expect(screen.queryByLabelText('Edit rate in Define')).toBeNull();
+  });
+
+  test('clicking a row\'s button calls onFocusVariableInDefine with that variable\'s id', () => {
+    const onFocusVariableInDefine = vi.fn();
+    render(<TableTab model={baseModel()} onChange={() => {}} onFocusVariableInDefine={onFocusVariableInDefine} />);
+    fireEvent.click(screen.getByLabelText('Edit rate in Define'));
+    expect(onFocusVariableInDefine).toHaveBeenCalledTimes(1);
+    expect(onFocusVariableInDefine).toHaveBeenCalledWith('a1');
+  });
+
+  test('mobile card exposes the same action in its expanded footer', () => {
+    setMobile(true);
+    const onFocusVariableInDefine = vi.fn();
+    render(<TableTab model={baseModel()} onChange={() => {}} onFocusVariableInDefine={onFocusVariableInDefine} />);
+    fireEvent.click(screen.getByLabelText('Expand kappa'));
+    fireEvent.click(screen.getByLabelText('Edit kappa in Define'));
+    expect(onFocusVariableInDefine).toHaveBeenCalledWith('c1');
+  });
+});

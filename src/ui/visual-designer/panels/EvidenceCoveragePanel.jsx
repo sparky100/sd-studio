@@ -4,7 +4,10 @@ import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
 
-const TARGET_TYPE_LABELS = {
+// Exported so any UI attaching a backingLinks row (EvidenceCoveragePanel's
+// own filter dropdown here, FormsEditor's Evidence/Assumptions tabs' "Add
+// element" picker) can label a targetType consistently.
+export const TARGET_TYPE_LABELS = {
   stock: NODE_LABELS.stock.plural, flow: NODE_LABELS.flow.plural, variable: 'Variables',
   causal_link: 'Causal links', reference_mode: 'Reference modes', feedback_loop: 'Feedback loops',
 };
@@ -25,8 +28,11 @@ export function backingStatus(backingLinks, targetType, targetId) {
 // both its annotation-layer targetType (for filtering/backing lookup) and
 // its canvas selectType/id (for clicking through to the Inspector) — a
 // "variable" target covers both auxiliaries and constants, but each needs
-// its own concrete selectType to open the right Inspector branch.
-function buildCoverageItems(model) {
+// its own concrete selectType to open the right Inspector branch. Exported
+// so FormsEditor's Evidence/Assumptions tabs can reuse the exact same
+// backable-element list, both to label an existing backingLinks target
+// (chip text) and to populate the "attach to element" picker.
+export function buildCoverageItems(model) {
   const backingLinks = model.backingLinks || [];
   const allVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
   const nameOf = id => allVars.find(v => v.id === id)?.name || id;

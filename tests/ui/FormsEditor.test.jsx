@@ -1,10 +1,11 @@
-import { describe, test, expect, afterEach } from 'vitest';
+import { describe, test, expect, afterEach, vi } from 'vitest';
+import { useState } from 'react';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import FormsEditor from '../../src/ui/editors/FormsEditor.jsx';
 
 afterEach(cleanup);
 
-// FormsEditor defaults to the 'stocks' tab (no focusTableFunctionId), and the
+// FormsEditor defaults to the 'stocks' tab (no focusVariableId), and the
 // Name field sits in the card's always-visible header row (not gated behind
 // expanding the card) — see FormsEditor.jsx's renderCards. One stock keeps
 // exactly one "Name"-labelled input on screen at a time.
@@ -134,6 +135,26 @@ describe('FormsEditor filter box', () => {
 // stayed absent from the model (and every export of it) forever, even
 // though the UI clearly showed a chosen value. Write it explicitly on
 // creation so the model is self-documenting from the start.
+// Regression: focusVariableId used to be focusTableFunctionId, hardcoded to
+// always switch to the 'tableFunctions' tab regardless of what kind of
+// variable was actually being focused (e.g. Table tab's "Edit in Define" on
+// a flow row) — it now resolves to whichever tab actually holds the id.
+describe('FormsEditor — focusVariableId (jump from Table/Draw)', () => {
+  test('switches to the variable\'s own tab and expands its card, for a non-table-function variable', () => {
+    render(<FormsEditor model={baseModel()} onChange={() => {}} focusVariableId="f1" onClearFocusVariable={() => {}} />);
+    expect(screen.getByRole('tab', { name: 'Flows' }).getAttribute('aria-selected')).toBe('true');
+    // The equation field is only rendered for an expanded card — see
+    // FormsEditor.jsx's `isExpanded && renderForm(...)`.
+    expect(screen.getByDisplayValue('reservoir * rate')).toBeTruthy();
+  });
+
+  test('calls onClearFocusVariable once the jump is handled', () => {
+    const onClearFocusVariable = vi.fn();
+    render(<FormsEditor model={baseModel()} onChange={() => {}} focusVariableId="f1" onClearFocusVariable={onClearFocusVariable} />);
+    expect(onClearFocusVariable).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('FormsEditor — new table function defaults', () => {
   test('a new table function is created with extrapolation explicitly set to "clamp"', () => {
     let latest = null;
@@ -196,5 +217,134 @@ describe('FormsEditor — empty state distinguishes "no items" from "filter matc
     fireEvent.change(screen.getByPlaceholderText('Filter by name…'), { target: { value: '' } });
     expect(screen.queryByText(/No constants match/)).toBeNull();
     expect(screen.getAllByLabelText('Name').map(el => el.value).sort()).toEqual(['alpha', 'beta']);
+  });
+});
+
+// Evidence/Assumptions tabs (the record-centric flip side of
+// InspectorPanel's BackingSection): create/edit a record, attach it to a
+// model element from here (not just from Draw), and see the exact same
+// backingLinks/evidence/assumptions shape BackingSection itself reads.
+// Needs a stateful wrapper, not a one-shot render — adding a record only
+// exists in the DOM once onChange's patch actually becomes the next model
+// prop (real app behavior, ModelDetail.jsx's handleModelChange).
+function ControlledFormsEditor({ initialModel, ...props }) {
+  const [model, setModel] = useState(initialModel);
+  return <FormsEditor model={model} onChange={setModel} {...props} />;
+}
+
+describe('FormsEditor — Evidence/Assumptions tabs', () => {
+  function modelWithBackables() {
+    return { ...baseModel(), evidence: [], assumptions: [], backingLinks: [] };
+  }
+
+  test('creating evidence, editing its description, and attaching it to a stock produces a matching backingLinks row', () => {
+    render(<ControlledFormsEditor initialModel={modelWithBackables()} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Evidence' }));
+    // Two "+ Add Evidence" buttons render while the list is empty (the
+    // section header's and the empty-state panel's) -- either works.
+    fireEvent.click(screen.getAllByText('+ Add Evidence')[0]);
+
+    const descInput = screen.getByPlaceholderText("What's the evidence?");
+    fireEvent.change(descInput, { target: { value: 'Census figure' } });
+    expect(screen.getByPlaceholderText("What's the evidence?").value).toBe('Census figure');
+
+    expect(screen.getByText('Not attached to anything yet.')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Attach to element'), { target: { value: 'stock:s1' } });
+    expect(screen.queryByText('Not attached to anything yet.')).toBeNull();
+    // baseModel()'s stock s1 is named 'reservoir' — the chip shows the
+    // target's real label, not its raw id.
+    expect(screen.getByText('reservoir')).toBeTruthy();
+  });
+
+  test('detaching a link removes the chip but leaves the evidence record itself (re-attachable orphan)', () => {
+    const model = {
+      ...modelWithBackables(),
+      evidence: [{ id: 'ev1', type: 'data', description: 'Census figure' }],
+      backingLinks: [{ id: 'bl1', recordType: 'evidence', recordId: 'ev1', targetType: 'stock', targetId: 's1' }],
+    };
+    render(<ControlledFormsEditor initialModel={model} onFocusVariable={() => {}} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Evidence' }));
+    expect(screen.getByLabelText('Show reservoir on canvas')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Detach'));
+    // The chip (and its jump icons) is gone -- 'reservoir' still legitimately
+    // appears as a re-attach option in the picker now that it's unlinked,
+    // so assert on the chip-only affordance rather than the text itself.
+    expect(screen.queryByLabelText('Show reservoir on canvas')).toBeNull();
+    expect(screen.getByDisplayValue('Census figure')).toBeTruthy();
+    expect(screen.getByText('Not attached to anything yet.')).toBeTruthy();
+  });
+
+  test('deleting an evidence record removes it and any backingLinks referencing it, not just the row', () => {
+    const model = {
+      ...modelWithBackables(),
+      evidence: [{ id: 'ev1', type: 'data', description: 'Census figure' }],
+      backingLinks: [{ id: 'bl1', recordType: 'evidence', recordId: 'ev1', targetType: 'stock', targetId: 's1' }],
+    };
+    let latest = null;
+    render(<FormsEditor model={model} onChange={m => { latest = m; }} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Evidence' }));
+    fireEvent.click(screen.getByLabelText('Delete evidence'));
+    expect(latest.evidence).toHaveLength(0);
+    expect(latest.backingLinks).toHaveLength(0);
+  });
+
+  test('jump icons on a linked chip: "Show on canvas" fires onFocusVariable, "Edit in Define" switches tabs locally', () => {
+    const model = {
+      ...modelWithBackables(),
+      evidence: [{ id: 'ev1', type: 'data', description: 'Census figure' }],
+      backingLinks: [{ id: 'bl1', recordType: 'evidence', recordId: 'ev1', targetType: 'stock', targetId: 's1' }],
+    };
+    const onFocusVariable = vi.fn();
+    render(<ControlledFormsEditor initialModel={model} onFocusVariable={onFocusVariable} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Evidence' }));
+
+    fireEvent.click(screen.getByLabelText('Show reservoir on canvas'));
+    expect(onFocusVariable).toHaveBeenCalledWith('s1');
+
+    fireEvent.click(screen.getByLabelText('Edit reservoir in Define'));
+    expect(screen.getByRole('tab', { name: 'Stocks' }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  // Causal links/reference modes/feedback loops don't have a Define card —
+  // only the canvas-jump icon applies to them, not the Edit-in-Define one.
+  test('a causal-link target chip gets "Show on canvas" but no "Edit in Define" icon', () => {
+    const model = {
+      ...modelWithBackables(),
+      flows: [{ id: 'f1', name: 'outflow', equation: 'reservoir * rate', sourceStockId: 's1', destStockId: null }],
+      causalLinks: [{ id: 'cl1', fromId: 's1', toId: 'f1', polarity: '+' }],
+      assumptions: [{ id: 'as1', text: 'Flow scales linearly', contested: false }],
+      backingLinks: [{ id: 'bl1', recordType: 'assumption', recordId: 'as1', targetType: 'causal_link', targetId: 'cl1' }],
+    };
+    render(<ControlledFormsEditor initialModel={model} onFocusVariable={() => {}} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Assumptions' }));
+    expect(screen.getByLabelText(/^Show .* on canvas$/)).toBeTruthy();
+    expect(screen.queryByLabelText(/^Edit .* in Define$/)).toBeNull();
+  });
+
+  test('the "Contested?" checkbox on an assumption patches the record', () => {
+    const model = {
+      ...modelWithBackables(),
+      assumptions: [{ id: 'as1', text: 'Flow scales linearly', contested: false }],
+    };
+    let latest = null;
+    render(<FormsEditor model={model} onChange={m => { latest = m; }} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Assumptions' }));
+    fireEvent.click(screen.getByLabelText('Contested?'));
+    expect(latest.assumptions[0].contested).toBe(true);
+  });
+
+  test('the filter box matches evidence by description, not just name', () => {
+    const model = {
+      ...modelWithBackables(),
+      evidence: [
+        { id: 'ev1', type: 'data', description: 'Census figure' },
+        { id: 'ev2', type: 'literature', description: 'Industry report' },
+      ],
+    };
+    render(<ControlledFormsEditor initialModel={model} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Evidence' }));
+    fireEvent.change(screen.getByPlaceholderText('Filter by description…'), { target: { value: 'census' } });
+    expect(screen.getByDisplayValue('Census figure')).toBeTruthy();
+    expect(screen.queryByDisplayValue('Industry report')).toBeNull();
   });
 });

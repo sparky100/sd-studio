@@ -96,3 +96,33 @@ describe('LiveParameterSliders — parameter descriptions', () => {
     expect(checkbox.checked).toBe(false);
   });
 });
+
+// Regression: a constant's authored `min`/`max` (FormsEditor's "Min
+// (optional)"/"Max (optional)" fields) used to be dropped by
+// listOverridableVariables, so computeSliderRange always fell back to a
+// synthetic ±50%-of-value range regardless of what was actually authored —
+// e.g. a 0..1 dial at value 0.35 rendered as a 0.175..0.525 slider instead
+// of the full 0..1 range.
+describe('LiveParameterSliders — authored min/max bounds', () => {
+  test('slider spans the constant\'s authored min/max, not a synthetic fallback range', () => {
+    const withBounds = {
+      ...model,
+      constants: [{ id: 'c1', name: 'Priority dial', value: 0.35, units: 'dimensionless', min: 0, max: 1 }],
+    };
+    render(<LiveParameterSliders model={withBounds} onRunWithOverrides={vi.fn()} />);
+    const slider = screen.getByRole('slider', { name: 'Priority dial' });
+    expect(slider.min).toBe('0');
+    expect(slider.max).toBe('1');
+  });
+
+  test('falls back to a synthetic range when the constant has no min/max', () => {
+    const withoutBounds = {
+      ...model,
+      constants: [{ id: 'c1', name: 'Unbounded rate', value: 100, units: '1/year' }],
+    };
+    render(<LiveParameterSliders model={withoutBounds} onRunWithOverrides={vi.fn()} />);
+    const slider = screen.getByRole('slider', { name: 'Unbounded rate' });
+    expect(slider.min).toBe('50');
+    expect(slider.max).toBe('150');
+  });
+});

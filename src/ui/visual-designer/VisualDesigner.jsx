@@ -810,8 +810,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // 2G2: set when a cloud is clicked, alongside select()-ing its
   // underlying flow — tells InspectorPanel which of the flow's two
   // source/dest dropdowns to focus, one-shot "focus prop + onClear"
-  // shape (same pattern as focusTableFunctionId/focusVariableId one level
-  // up in ModelDetail.jsx).
+  // shape (same pattern as focusDefineId/focusVariableId one level up in
+  // ModelDetail.jsx).
   const [focusInspectorField, setFocusInspectorField] = useState(null);
   const [hoveredLoopId, setHoveredLoopId] = useState(null);
   const [hoveredPatternLoopIds, setHoveredPatternLoopIds] = useState(null); // string[] of loop stableIds | null
@@ -1488,6 +1488,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     if ((model.constants     || []).find(x => x.id === id)) return 'constant';
     if ((model.tableFunctions|| []).find(x => x.id === id)) return 'tableFunction';
     if ((model.annotations   || []).find(x => x.id === id)) return 'annotation';
+    // Not canvas nodes (edges/synthetic overlays), but still selectable via
+    // select(id, kind) — same as EvidenceCoveragePanel's onSelect already
+    // does for these three kinds. Needed so the focusVariableId jump below
+    // can land on a backingLinks target of any type, not just variables.
+    if ((model.causalLinks   || []).find(x => x.id === id)) return 'causalLink';
+    if ((model.referenceModes|| []).find(x => x.id === id)) return 'referenceMode';
+    if (allLoops.some(l => l.stableId === id)) return 'feedbackLoop';
     return null;
   }
 
@@ -1499,7 +1506,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // node-context-menu "Focus" mode (focusNodeId, above) to dim everything
   // except it and its direct neighbors, so the impacted item is easy to
   // spot on a busy canvas. Same one-shot "prop + immediate clear" shape as
-  // FormsEditor's focusTableFunctionId.
+  // FormsEditor's focusVariableId.
   //
   // Centering is deferred through pendingFocusCenterRef rather than called
   // here directly: every caller reaches this effect by SWITCHING to the

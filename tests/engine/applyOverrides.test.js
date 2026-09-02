@@ -129,4 +129,47 @@ describe('listOverridableVariables', () => {
     expect(rows).toHaveLength(2);
     expect(rows.every(v => v.description === 'Regional split.')).toBe(true);
   });
+
+  // Regression: min/max (FormsEditor's "Min (optional)"/"Max (optional)"
+  // fields) were dropped on the floor by this function, same bug class as
+  // the description regression above — computeSliderRange (sliderUtils.js)
+  // needs them to render a Live Parameter Slider at the author's actual
+  // range instead of silently falling back to a synthetic ±50%-of-value
+  // range. Threaded through alongside displayAsPercent.
+  test('carries a constant\'s min/max/displayAsPercent onto its row when set', () => {
+    const m = baseModel();
+    m.constants[0].min = 0;
+    m.constants[0].max = 1;
+    m.constants[0].displayAsPercent = true;
+    const list = listOverridableVariables(m);
+    const row = list.find(v => v.id === 'c1');
+    expect(row.min).toBe(0);
+    expect(row.max).toBe(1);
+    expect(row.displayAsPercent).toBe(true);
+  });
+
+  // A bounds-less variable (the common case — min/max are optional fields)
+  // must not gain `min`/`max` keys at all, same "never an always-present
+  // key" contract as description — an unconditional default would break
+  // the exact-shape `toEqual` assertion in the very first test above.
+  test('omits min/max/displayAsPercent keys entirely when the constant has none', () => {
+    const list = listOverridableVariables(baseModel());
+    const row = list.find(v => v.id === 'c1');
+    expect('min' in row).toBe(false);
+    expect('max' in row).toBe(false);
+    expect('displayAsPercent' in row).toBe(false);
+  });
+
+  // Subscripted elements share the parent constant's bounds — there is no
+  // per-element min/max in the data model, same reasoning as the shared
+  // per-element description above.
+  test('a subscripted constant\'s expanded per-element rows all share the parent min/max', () => {
+    const m = baseModel();
+    m.subscriptRanges = [{ id: 'region', name: 'Region', elements: ['East', 'West'] }];
+    m.constants.push({ id: 'c2', name: 'arr', value: { East: 1, West: 2 }, subscript: 'region', min: 0, max: 100 });
+    const list = listOverridableVariables(m);
+    const rows = list.filter(v => v.baseId === 'c2');
+    expect(rows).toHaveLength(2);
+    expect(rows.every(v => v.min === 0 && v.max === 100)).toBe(true);
+  });
 });

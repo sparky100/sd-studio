@@ -10,7 +10,7 @@ import ReferenceModeCurveEditor from '../shared/ReferenceModeCurveEditor.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
-import { IconTrash, IconSearch, IconPencil, IconMoreHorizontal, IconDuplicate, IconAlertTriangle } from '../shared/Icon.jsx';
+import { IconTrash, IconSearch, IconPencil, IconMoreHorizontal, IconDuplicate, IconAlertTriangle, IconLink } from '../shared/Icon.jsx';
 import { useState, useRef, useEffect } from 'react';
 import { PatternChips, PatternSlotForm } from '../shared/EquationPatternPicker.jsx';
 import { getSubscripts, hasSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
@@ -39,7 +39,7 @@ import { getSubscripts, hasSubscripts, elementsOfSubscripts } from '../../engine
 // being assumed?" on every keystroke, kicking focus out after each
 // character typed (regression report: "won't let me enter evidence").
 // Hoisting it here gives it a stable identity so React updates it in place.
-function BackingSection({ model, onChange, d, inStyle, Field, targetType, targetId }) {
+function BackingSection({ model, onChange, d, inStyle, Field, targetType, targetId, onSwitchToForms }) {
   const targetLinks = (model.backingLinks || []).filter(a => a.targetType === targetType && a.targetId === targetId);
   const evidenceById = Object.fromEntries((model.evidence || []).map(e => [e.id, e]));
   const assumptionById = Object.fromEntries((model.assumptions || []).map(a => [a.id, a]));
@@ -98,6 +98,12 @@ function BackingSection({ model, onChange, d, inStyle, Field, targetType, target
                     <option value="expert_judgment">Expert judgment</option>
                     <option value="anecdote">Anecdote</option>
                   </select>
+                  {/* Opens this record's own card on the Define tab's Evidence
+                      list — reuses the same onSwitchToForms path the
+                      tableFunction "Edit in Define" button already takes;
+                      FormsEditor's focusVariableId now resolves evidence/
+                      assumption ids too (see FormsEditor.jsx's tabForVariable). */}
+                  {onSwitchToForms && <button onClick={() => onSwitchToForms(ev.id)} title="Open in Define" aria-label="Open evidence in Define" style={{ background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, cursor: 'pointer', padding: '6px 8px', display: 'flex' }}><IconLink size={13} /></button>}
                   <button onClick={() => detach(bl.id)} title="Detach" aria-label="Detach evidence" style={{ background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.danger, cursor: 'pointer', padding: '6px 10px' }}>✕</button>
                 </div>
                 {ev.type === 'data' && (
@@ -129,7 +135,11 @@ function BackingSection({ model, onChange, d, inStyle, Field, targetType, target
                   <input type="checkbox" checked={!!as.contested} onChange={e => updateAssumption(as.id, { contested: e.target.checked })} />
                   {as.contested ? <><IconAlertTriangle size={12} /> Contested</> : 'Contested?'}
                 </label>
-                <button onClick={() => detach(bl.id)} title="Detach" style={{ marginTop: t.space.xs, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.danger, cursor: 'pointer', padding: '4px 10px', fontSize: t.fontSize.xs }}>Detach</button>
+                <div style={{ display: 'flex', gap: t.space.xs, marginTop: t.space.xs }}>
+                  <button onClick={() => detach(bl.id)} title="Detach" style={{ background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.danger, cursor: 'pointer', padding: '4px 10px', fontSize: t.fontSize.xs }}>Detach</button>
+                  {/* Same onSwitchToForms reuse as the evidence chip's IconLink above. */}
+                  {onSwitchToForms && <button onClick={() => onSwitchToForms(as.id)} title="Open in Define" aria-label="Open assumption in Define" style={{ background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, cursor: 'pointer', padding: '4px 8px', display: 'flex', alignItems: 'center' }}><IconLink size={12} /></button>}
+                </div>
                 {backCount > 1 && <div style={{ fontSize: '10px', color: d.textMuted, marginTop: '2px' }}>Also backs {backCount - 1} other element{backCount - 1 === 1 ? '' : 's'}</div>}
               </div>
             );
@@ -286,7 +296,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
           </div>
         )}
 
-        <BackingSection model={model} onChange={onChange} d={d} inStyle={inStyle} Field={Field} targetType="causal_link" targetId={selectedId} />
+        <BackingSection model={model} onChange={onChange} d={d} inStyle={inStyle} Field={Field} targetType="causal_link" targetId={selectedId} onSwitchToForms={onSwitchToForms} />
       </div>
     );
   }
@@ -317,7 +327,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
 
         {Field({ label: 'Members' }, <div style={{ fontSize: t.fontSize.sm, color: d.text }}>{loop.nodeIds.map(nameOf).join(' → ')}</div>)}
 
-        <BackingSection model={model} onChange={onChange} d={d} inStyle={inStyle} Field={Field} targetType="feedback_loop" targetId={selectedId} />
+        <BackingSection model={model} onChange={onChange} d={d} inStyle={inStyle} Field={Field} targetType="feedback_loop" targetId={selectedId} onSwitchToForms={onSwitchToForms} />
       </div>
     );
   }
@@ -376,7 +386,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
           </select>,
         )}
 
-        <BackingSection model={model} onChange={onChange} d={d} inStyle={inStyle} Field={Field} targetType="reference_mode" targetId={selectedId} />
+        <BackingSection model={model} onChange={onChange} d={d} inStyle={inStyle} Field={Field} targetType="reference_mode" targetId={selectedId} onSwitchToForms={onSwitchToForms} />
       </div>
     );
   }
@@ -605,6 +615,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
           model={model} onChange={onChange} d={d} inStyle={inStyle} Field={Field}
           targetType={selectedType === 'stock' ? 'stock' : selectedType === 'flow' ? 'flow' : 'variable'}
           targetId={selectedId}
+          onSwitchToForms={onSwitchToForms}
         />
       }
 

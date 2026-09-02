@@ -178,12 +178,15 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
   // away for structural/loop work. initialAuthoringMode overrides this,
   // e.g. ModelLibrary sending a freshly-imported model straight to Draw.
   const [authoringMode, setAuthoringMode] = useState(initialAuthoringMode || 'table');
-  const [focusTableFunctionId, setFocusTableFunctionId] = useState(null);
+  // Which variable (any type FormsEditor edits — stock/flow/auxiliary/
+  // constant/tableFunction) to switch to and scroll to in Define. One-shot:
+  // FormsEditor clears it via onClearFocusVariable once handled.
+  const [focusDefineId, setFocusDefineId] = useState(null);
   // Set when a simulation error names a variable (ExecutePanel's error
   // banner "Go to <kind> ..." link) -- switches to Draw and tells
   // VisualDesigner which node to select/focus. Same one-shot "focus prop +
-  // onClear" shape as focusTableFunctionId above, just jumping to Draw
-  // instead of Define.
+  // onClear" shape as focusDefineId above, just jumping to Draw instead of
+  // Define.
   const [focusVariableId, setFocusVariableId] = useState(null);
   const [loading, setLoading]       = useState(true);
   const [loadError, setLoadError]   = useState(null);
@@ -338,6 +341,16 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
     setFocusVariableId(variableId);
     setAuthoringMode('visual');
     setActiveView('model');
+  }
+
+  // Jump to Define and tell FormsEditor which variable's card to switch to,
+  // expand, and scroll into view. Mirrors handleFocusVariable above, just
+  // targeting Define instead of Draw. Caller: TableTab's per-row "Edit in
+  // Define". No setActiveView needed -- Table only renders when
+  // activeView === 'model' already.
+  function handleFocusVariableInDefine(variableId) {
+    setFocusDefineId(variableId);
+    setAuthoringMode('forms');
   }
 
   // Switches the top-level tab. Only wraps setActiveView (rather than
@@ -875,16 +888,17 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
     // ── Content area ───────────────────────────────────────────────────────
     React.createElement('div', { style: { flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 } },
       activeView === 'overview' && React.createElement(OverviewTab, { model, onChange: handleModelChange }),
-      activeView === 'model' && authoringMode === 'table'  && React.createElement(TableTab, { model, onChange: handleModelChange, onFocusVariable: handleFocusVariable }),
+      activeView === 'model' && authoringMode === 'table'  && React.createElement(TableTab, { model, onChange: handleModelChange, onFocusVariable: handleFocusVariable, onFocusVariableInDefine: handleFocusVariableInDefine }),
       activeView === 'model' && authoringMode === 'forms'  && React.createElement(FormsEditor, {
         model, onChange: handleModelChange,
-        focusTableFunctionId, onClearFocus: () => setFocusTableFunctionId(null),
+        focusVariableId: focusDefineId, onClearFocusVariable: () => setFocusDefineId(null),
+        onFocusVariable: handleFocusVariable,
       }),
       activeView === 'model' && authoringMode === 'visual' && React.createElement('div', { style: { flex: 1, minHeight: 0 } },
         React.createElement(VisualDesigner, {
           model, onChange: handleModelChange,
           historyRestoreToken: historyHook.restoreToken,
-          onSwitchToForms: (id) => { setFocusTableFunctionId(id); setAuthoringMode('forms'); },
+          onSwitchToForms: (id) => { setFocusDefineId(id); setAuthoringMode('forms'); },
           focusVariableId, onClearFocusVariable: () => setFocusVariableId(null),
         }),
       ),

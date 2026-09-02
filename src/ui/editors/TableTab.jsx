@@ -10,7 +10,7 @@ import { createVariable, VARIABLE_LIST_KEY } from '../shared/variableFactory.js'
 import { resolveNodesDelete } from '../visual-designer/VisualDesigner.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
-import { IconTrash, IconDownload, IconClipboard, IconFile, IconSearch } from '../shared/Icon.jsx';
+import { IconTrash, IconDownload, IconClipboard, IconFile, IconSearch, IconPencil } from '../shared/Icon.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { hasSubscripts } from '../../engine/subscriptUtils.js';
 import { downloadText } from '../shared/downloadText.js';
@@ -564,7 +564,7 @@ function TextCell({ row, field, label, model, onChange, multiline = false }) {
 // A single collapsible card for the mobile view. Header shows type, name,
 // and formula/value at a glance; expanding reveals editable fields plus the
 // static inputs/outputs/evidence metadata.
-function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEditingId, onMove, onDelete, onFocus }) {
+function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEditingId, onMove, onDelete, onFocus, onFocusDefine }) {
   const { C: d } = useTheme();
   const color = d[row.colorKey]?.border || d.textMuted;
   const isEditing = editingId === row.id;
@@ -712,6 +712,13 @@ function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEd
               style={{ padding: '6px 12px', display: 'flex', alignItems: 'center', gap: '5px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.text, fontSize: '12px', cursor: 'pointer' }}
             ><IconSearch size={13} />Show on canvas</button>
           )}
+          {onFocusDefine && (
+            <button
+              onClick={onFocusDefine}
+              aria-label={`Edit ${row.name} in Define`}
+              style={{ padding: '6px 12px', display: 'flex', alignItems: 'center', gap: '5px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.text, fontSize: '12px', cursor: 'pointer' }}
+            ><IconPencil size={13} />Edit in Define</button>
+          )}
           <button
             onClick={onDelete}
             aria-label={`Delete ${row.name}`}
@@ -740,7 +747,7 @@ function MobileField({ label, children }) {
 // work. Commits go through updateVariableField, the exact same patch path
 // Define's handleUpdate uses, so an edit here behaves identically (causal
 // link sync included) to typing it into a Define card.
-export default function TableTab({ model, onChange, onFocusVariable }) {
+export default function TableTab({ model, onChange, onFocusVariable, onFocusVariableInDefine }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const [nameFilter, setNameFilter] = useState('');
@@ -1136,6 +1143,7 @@ export default function TableTab({ model, onChange, onFocusVariable }) {
                           onMove={moveEdit}
                           onDelete={() => tryDeleteVariable(row)}
                           onFocus={onFocusVariable ? () => onFocusVariable(row.id) : null}
+                          onFocusDefine={onFocusVariableInDefine ? () => onFocusVariableInDefine(row.id) : null}
                         />
                       ))}
                     </div>
@@ -1235,6 +1243,19 @@ export default function TableTab({ model, onChange, onFocusVariable }) {
                                       onClick={() => onFocusVariable(row.id)}
                                       style={{ flexShrink: 0, display: 'flex', background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, padding: '2px 4px', borderRadius: t.radius.sm }}
                                     ><IconSearch size={13} /></button>
+                                  )}
+                                  {/* Jump to this variable's own card in Define — same
+                                      handleFocusVariableInDefine path ModelDetail.jsx wires up.
+                                      IconPencil (not IconSearch, which is reserved for the
+                                      canvas-jump meaning above) since this opens the variable's
+                                      definition rather than locating it spatially. */}
+                                  {onFocusVariableInDefine && (
+                                    <button
+                                      aria-label={`Edit ${row.name} in Define`}
+                                      title="Edit in Define"
+                                      onClick={() => onFocusVariableInDefine(row.id)}
+                                      style={{ flexShrink: 0, display: 'flex', background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, padding: '2px 4px', borderRadius: t.radius.sm }}
+                                    ><IconPencil size={13} /></button>
                                   )}
                                   <button
                                     aria-label={`Delete ${row.name}`}
