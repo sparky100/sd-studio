@@ -1,5 +1,5 @@
 import { listOverridableVariables } from '../../engine/applyOverrides.js';
-import { groupBySubModel } from './resultsSeries.js';
+import { groupBySubModel, isBooleanConstant } from './resultsSeries.js';
 import { formatDisplayNumber } from '../shared/charts/formatValue.js';
 import { IconInfo } from '../shared/Icon.jsx';
 import ResultsSubGroup from './ResultsSubGroup.jsx';
@@ -16,8 +16,8 @@ function kindLabel(kind) {
 // LiveParameterSliders.jsx already does for its identical reason (see its
 // matching comment there).
 function formatValue(p, model) {
+  if (isBooleanConstant(p, model)) return p.value ? 'ON' : 'OFF';
   const constant = (model.constants || []).find(c => c.id === (p.baseId || p.id));
-  if (constant?.isBoolean) return p.value ? 'ON' : 'OFF';
   if (constant?.displayAsPercent) return `${formatDisplayNumber(p.value * 100)}%`;
   return formatDisplayNumber(Number(p.value));
 }

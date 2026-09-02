@@ -33,6 +33,20 @@ export function describeOverrides(model, overrides) {
   }).join(', ');
 }
 
+// Whether an overridable-variable row (listOverridableVariables' shape:
+// {id, baseId, kind, ...}) is a boolean constant — an on/off parameter
+// whose value is 0 or 1, per the "Boolean (on/off)" checkbox in
+// FormsEditor.jsx's Constants form. listOverridableVariables deliberately
+// doesn't copy `isBoolean` onto each row (its rows aren't only constants —
+// stock-initial rows have no such concept), so callers join back to
+// model.constants via `baseId` (a per-element/subscripted row's underlying
+// constant) — shared here so LiveParameterSliders.jsx,
+// ResultsParametersSection.jsx, and ScenarioPanel.jsx's override editor
+// don't each re-derive the same lookup.
+export function isBooleanConstant(p, model) {
+  return !!(model.constants || []).find(c => c.id === (p.baseId || p.id))?.isBoolean;
+}
+
 export function lineStyle(id, model) {
   if ((model.stocks || []).find(s => s.id === id)) return { strokeWidth: 2, strokeDasharray: undefined };
   if ((model.flows || []).find(f => f.id === id)) return { strokeWidth: 1.5, strokeDasharray: '5 3' };
