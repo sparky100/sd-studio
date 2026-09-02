@@ -44,7 +44,16 @@ export default function ResultsMetricCards({ result, model, hiddenKeys }) {
   if (metrics.length === 0) return null;
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: t.space.md }}>
+    // minmax(180px, 240px) — NOT minmax(180px, 1fr): a 1fr max lets each
+    // card stretch to fill every leftover pixel of the row, which reads
+    // fine with a full flat list of metrics (plenty of cards to fill a
+    // wide row) but goes absurd for a single lone card spanning the whole
+    // panel width — exactly what a small sub-model group can leave behind
+    // now that Metrics groups by sub-model (user report, screenshot: one
+    // card stretched across the entire screen). A fixed max caps how wide
+    // any one card gets regardless of how few share its row; auto-fit
+    // still packs as many capped-width cards per row as fit.
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 240px))', gap: t.space.md }}>
       {metrics.map(m => (
         <div key={m.key} style={{ background: d.bg, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md }}>
           <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, color: d.textMuted, letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: t.space.sm }}>
