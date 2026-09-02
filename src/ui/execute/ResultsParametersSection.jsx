@@ -22,22 +22,45 @@ function formatValue(p, model) {
   return formatDisplayNumber(Number(p.value));
 }
 
-function ParamRow({ p, model }) {
+// A card, not a full-width row — a row's name sits at the far left while
+// flex-grow pushes it away from its own value at the far right, and on a
+// wide panel that gap reads as two unrelated pieces of text (user report,
+// screenshot: "the parameter name is visually separated by a lot of white
+// space from the value"). A card keeps a parameter's name and value
+// physically adjacent regardless of how wide the panel is — same fix,
+// same reasoning, as ResultsMetricCards' own minmax cap just above this
+// section.
+function ParamCard({ p, model }) {
   const { C: d } = useTheme();
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, padding: '4px 0', fontSize: t.fontSize.sm }}>
-      <span style={{ flex: '1 1 160px', minWidth: 0, color: d.text, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-        {p.name}
+    <div style={{ background: d.bg, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: '8px 10px', minWidth: 0 }}>
+      <div title={p.name} style={{ display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '4px', overflow: 'hidden' }}>
+        <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {p.name}
+        </span>
         {p.description && (
-          <span title={p.description} style={{ display: 'inline-flex', color: d.textMuted }}>
+          <span title={p.description} style={{ display: 'inline-flex', color: d.textMuted, flexShrink: 0 }}>
             <IconInfo size={11} />
           </span>
         )}
-      </span>
-      <span style={{ fontSize: t.fontSize.xs, color: d.textMuted, flexShrink: 0 }}>{kindLabel(p.kind)}</span>
-      <span style={{ fontFamily: t.fontMono, fontSize: t.fontSize.xs, color: d.text, minWidth: '60px', textAlign: 'right', flexShrink: 0 }}>
-        {formatValue(p, model)}
-      </span>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: t.space.xs }}>
+        <span style={{ fontSize: '10px', color: d.textMuted, flexShrink: 0 }}>{kindLabel(p.kind)}</span>
+        <span style={{ fontFamily: t.fontMono, fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text }}>
+          {formatValue(p, model)}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+// Same minmax-with-a-max-cap trick as ResultsMetricCards.jsx — auto-fit
+// packs as many capped-width cards per row as fit, instead of stretching
+// each one to fill leftover space.
+function ParamGrid({ items, model }) {
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 220px))', gap: t.space.sm }}>
+      {items.map(p => <ParamCard key={p.id} p={p} model={model} />)}
     </div>
   );
 }
@@ -60,13 +83,13 @@ export default function ResultsParametersSection({ model }) {
   const groups = groupBySubModel(params, model, p => p.baseId);
 
   if (!groups) {
-    return <div>{params.map(p => <ParamRow key={p.id} p={p} model={model} />)}</div>;
+    return <ParamGrid items={params} model={model} />;
   }
   return (
     <div>
       {groups.map(g => (
         <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
-          {g.items.map(p => <ParamRow key={p.id} p={p} model={model} />)}
+          <ParamGrid items={g.items} model={model} />
         </ResultsSubGroup>
       ))}
     </div>
