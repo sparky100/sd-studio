@@ -295,7 +295,10 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
             )}
 
             {view === 'Table' ? (
-              <ResultsTable result={result} model={snapshot} comparisons={comparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} />
+              <ResultsTable
+                result={result} model={snapshot} comparisons={comparisons} hiddenKeys={hiddenKeys} dateMode={dateMode}
+                runMeta={{ id: run.id, label: run.run_label || 'Untitled run', runAt: run.run_at, seed: run.base_seed, config: cfg, model: snapshot }}
+              />
             ) : view === 'Per variable' ? (
               <ResultsPerVariableGrid model={snapshot} seriesList={seriesForChart} chartData={comparisonChartData} comparisonRuns={comparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} onTraceVariable={setTraceRootId} />
             ) : (

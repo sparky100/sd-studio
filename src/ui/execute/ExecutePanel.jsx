@@ -316,10 +316,33 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
       if (!run || !run.results) continue;
       const runModel = run.model_snapshot || model;
       const series = expandSeries(run.results, runModel);
-      out.push({ id, label: run.run_label || 'Untitled run', series, chartData: buildChartData(run.results, series, run.experiment_config) });
+      out.push({
+        id, label: run.run_label || 'Untitled run', series, chartData: buildChartData(run.results, series, run.experiment_config),
+        // Only read by ResultsTable.jsx's JSON/Markdown export — see
+        // ResultsShell.jsx's identical comparisons memo for why.
+        runAt: run.run_at, seed: run.base_seed, config: run.experiment_config, model: runModel, result: run.results,
+      });
     }
     return out;
   }, [comparisonRunIds, comparisonRunCache, model]);
+
+  // Describes the CURRENT/live run (this session's just-run simulation, not
+  // yet — or never — saved) for ResultsTable.jsx's JSON/Markdown export,
+  // the same shape a saved run's `runMeta` already takes in
+  // ResultsSummaryPanel.jsx. `snapshotRef` is the model actually simulated
+  // (overrides applied, if any) — falls back to the live `model` before the
+  // first run.
+  const liveRunMeta = useMemo(() => {
+    const ed = model.experimentDefaults || {};
+    return {
+      id: null, label: model.name || 'Current run', runAt: null, seed: resolvedSeed,
+      config: {
+        integrationMethod: ed.integrationMethod, dt: ed.dt, stopTime: ed.stopTime, warmupPeriod: ed.warmupPeriod,
+        stochasticTerms: ed.stochasticTerms, timeUnit: ed.timeUnit, startDate: ed.startDate,
+      },
+      model: snapshotRef || model,
+    };
+  }, [model, resolvedSeed, snapshotRef]);
 
   // Grid/Table have no separate legacy "baseline" mechanism (unlike the
   // Overlay chart) — the quick baseline, when shown, joins the same
@@ -493,7 +516,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
               ) : view === 'Per variable' ? (
                 <ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={gridChartData} comparisonRuns={gridTableComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} onTraceVariable={setTraceRootId} />
               ) : (
-                <ResultsTable result={displayResult} model={model} comparisons={gridTableComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} />
+                <ResultsTable result={displayResult} model={model} comparisons={gridTableComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} runMeta={liveRunMeta} />
               )}
               {displayResult && (
                 <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm }}>

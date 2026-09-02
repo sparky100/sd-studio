@@ -99,7 +99,14 @@ export default function ResultsShell({ modelId, model, userId, zenMode, onZenMod
       if (!run || !run.results) continue;
       const runModel = run.model_snapshot || model;
       const series = expandSeries(run.results, runModel);
-      out.push({ id, label: run.run_label || 'Untitled run', series, chartData: buildChartData(run.results, series, run.experiment_config) });
+      out.push({
+        id, label: run.run_label || 'Untitled run', series, chartData: buildChartData(run.results, series, run.experiment_config),
+        // Everything below is only read by ResultsTable.jsx's JSON/Markdown
+        // export (buildRunAnalysisJson/Markdown, runAnalysisExport.js) —
+        // every other consumer of `comparisons` still only reads
+        // id/label/series/chartData.
+        runAt: run.run_at, seed: run.base_seed, config: run.experiment_config, model: runModel, result: run.results,
+      });
     }
     return out;
   }, [comparisonRunIds, comparisonRunCache, model]);

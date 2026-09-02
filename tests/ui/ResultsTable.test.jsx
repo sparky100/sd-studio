@@ -60,6 +60,27 @@ describe('ResultsTable', () => {
     expect(screen.getByText(/Clipboard unavailable/)).toBeTruthy();
   });
 
+  // Regression: the CSV export only ever contained result VALUES, dropping
+  // the seed/settings/parameters that produced them (user report). JSON/
+  // Markdown bundle both together, one entry per run.
+  test('Download JSON and Download Markdown buttons trigger a download each', () => {
+    const clicks = [];
+    const origCreateElement = document.createElement.bind(document);
+    vi.spyOn(document, 'createElement').mockImplementation(tag => {
+      const el = origCreateElement(tag);
+      if (tag === 'a') vi.spyOn(el, 'click').mockImplementation(() => clicks.push(el.download));
+      return el;
+    });
+    URL.createObjectURL = vi.fn(() => 'blob:mock');
+    URL.revokeObjectURL = vi.fn();
+
+    render(<ResultsTable result={result()} model={model()} runMeta={{ label: 'Run A', seed: 1, config: {}, model: model() }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Download JSON/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Download Markdown/ }));
+
+    expect(clicks).toEqual(['test_model_runs.json', 'test_model_runs.md']);
+  });
+
   test('renders a Date column with formatted calendar dates when dateMode is on and the model has a usable Start Date + time unit', () => {
     const m = { ...model(), experimentDefaults: { startDate: '1950-01-01', timeUnit: 'years' } };
     render(<ResultsTable result={result()} model={m} dateMode />);
