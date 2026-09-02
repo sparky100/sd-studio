@@ -12,9 +12,11 @@ import ResultsFlowReplay from './ResultsFlowReplay.jsx';
 import CausesStripPanel from './CausesStripPanel.jsx';
 import ErrorBoundary from '../shared/ErrorBoundary.jsx';
 import ResultsMetricCards from './ResultsMetricCards.jsx';
+import ResultsParametersSection from './ResultsParametersSection.jsx';
 import ResultsSection from './ResultsSection.jsx';
+import ResultsSubGroup from './ResultsSubGroup.jsx';
 import SaveSliderRunDialog from './SaveSliderRunDialog.jsx';
-import { expandSeries, buildChartData, computeDefaultHiddenKeys, mergeComparisonData, mergeBaselineData, describeOverrides } from './resultsSeries.js';
+import { expandSeries, buildChartData, computeDefaultHiddenKeys, mergeComparisonData, mergeBaselineData, describeOverrides, groupBySubModel, maskToGroup } from './resultsSeries.js';
 import { createRun, createScenario } from '../../db/models.js';
 import { useRunComparison } from './useRunComparison.js';
 import { applyOverrides } from '../../engine/applyOverrides.js';
@@ -344,6 +346,15 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     };
   }, [model, resolvedSeed, snapshotRef]);
 
+  // Sub-model grouping for Metrics/Overlay/Per variable — null (render
+  // flat, as before) unless the model actually uses sub-models. Against
+  // `model` (not `liveRunMeta.model`) to match what `seriesList` itself was
+  // already built from (expandSeries(displayResult, model)) and what
+  // ResultsMetricCards/ResultsOverlayChart/ResultsPerVariableGrid already
+  // receive as their own `model` prop below — same reasoning
+  // ResultsSummaryPanel.jsx's identical memo documents.
+  const subModelGroups = useMemo(() => groupBySubModel(seriesList, model), [seriesList, model]);
+
   // Grid/Table have no separate legacy "baseline" mechanism (unlike the
   // Overlay chart) — the quick baseline, when shown, joins the same
   // comparisons list under id 'baseline' so those two surfaces render it
@@ -485,7 +496,25 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
               badgeTitle={`${seriesList.length} variables recorded in this model — showing ${visibleMetricCount} curated output variable${visibleMetricCount === 1 ? '' : 's'} below (change these in ⚙ Settings → Output Variables)`}
               defaultOpen={true}
             >
-              <ResultsMetricCards result={displayResult} model={model} hiddenKeys={hiddenKeys} />
+              {subModelGroups ? subModelGroups.map(g => (
+                <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
+                  <ResultsMetricCards result={displayResult} model={model} hiddenKeys={maskToGroup(hiddenKeys, seriesList, g.items)} />
+                </ResultsSubGroup>
+              )) : (
+                <ResultsMetricCards result={displayResult} model={model} hiddenKeys={hiddenKeys} />
+              )}
+            </ResultsSection>
+          )}
+
+          {/* Parameters — the values that actually produced the results
+              below (both constants and stock initial conditions), a static
+              read-only complement to the editable Live Parameter Sliders
+              above: this always answers "what exactly produced what I'm
+              looking at right now" even after sliders have been moved (or
+              Define edited) without re-running since. */}
+          {!zenMode && (
+            <ResultsSection id="live-parameters" label="Parameters" defaultOpen={true}>
+              <ResultsParametersSection model={liveRunMeta.model} />
             </ResultsSection>
           )}
 
@@ -512,9 +541,35 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
                   No output variables declared.
                 </div>
               ) : view === 'Overlay' ? (
-                <ResultsOverlayChart model={model} seriesList={seriesList} combinedChartData={overlayChartData} showBaseline={showBaseline} baselineSeries={baselineSeries} comparisonRuns={comparisonRuns} hiddenKeys={hiddenKeys} onToggleKey={toggleSeriesKey} result={displayResult} dateMode={dateMode} />
+                subModelGroups ? subModelGroups.map(g => {
+                  // Unlike ResultsPerVariableGrid below, ResultsOverlayChart's
+                  // baselineSeries/comparisonRuns are drawn independently of
+                  // its `seriesList` prop (not per-tile) — so narrowing only
+                  // `seriesList` per group would still leak every OTHER
+                  // group's baseline/comparison lines onto every group's
+                  // chart. Both need filtering down to this group's keys too.
+                  const groupKeys = new Set(g.items.map(s => s.key));
+                  return (
+                    <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
+                      <ResultsOverlayChart
+                        model={model} seriesList={g.items} combinedChartData={overlayChartData}
+                        showBaseline={showBaseline} baselineSeries={baselineSeries.filter(s => groupKeys.has(s.key))}
+                        comparisonRuns={comparisonRuns.map(run => ({ ...run, series: run.series.filter(s => groupKeys.has(s.key)) }))}
+                        hiddenKeys={hiddenKeys} onToggleKey={toggleSeriesKey} result={displayResult} dateMode={dateMode}
+                      />
+                    </ResultsSubGroup>
+                  );
+                }) : (
+                  <ResultsOverlayChart model={model} seriesList={seriesList} combinedChartData={overlayChartData} showBaseline={showBaseline} baselineSeries={baselineSeries} comparisonRuns={comparisonRuns} hiddenKeys={hiddenKeys} onToggleKey={toggleSeriesKey} result={displayResult} dateMode={dateMode} />
+                )
               ) : view === 'Per variable' ? (
-                <ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={gridChartData} comparisonRuns={gridTableComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} onTraceVariable={setTraceRootId} />
+                subModelGroups ? subModelGroups.map(g => (
+                  <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
+                    <ResultsPerVariableGrid model={model} seriesList={g.items} chartData={gridChartData} comparisonRuns={gridTableComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} onTraceVariable={setTraceRootId} />
+                  </ResultsSubGroup>
+                )) : (
+                  <ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={gridChartData} comparisonRuns={gridTableComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} onTraceVariable={setTraceRootId} />
+                )
               ) : (
                 <ResultsTable result={displayResult} model={model} comparisons={gridTableComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} runMeta={liveRunMeta} />
               )}

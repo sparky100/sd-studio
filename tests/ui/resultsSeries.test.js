@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { computeDefaultHiddenKeys, expandSeries, buildChartData, mergeComparisonData, mergeBaselineData, comparisonLineStyle, comparisonRunBadge, describeOverrides } from '../../src/ui/execute/resultsSeries.js';
+import { computeDefaultHiddenKeys, expandSeries, buildChartData, mergeComparisonData, mergeBaselineData, comparisonLineStyle, comparisonRunBadge, describeOverrides, subModelIdFor, groupBySubModel, maskToGroup } from '../../src/ui/execute/resultsSeries.js';
 
 const seriesList = [
   { key: 's1', id: 's1' }, { key: 'f1', id: 'f1' }, { key: 'a1', id: 'a1' },
@@ -213,5 +213,115 @@ describe('describeOverrides', () => {
   // the base id.
   test('a subscripted per-element override key names the element too', () => {
     expect(describeOverrides(model, { 'c1::North': 0.2 })).toBe('growth_rate[North] = 0.2');
+  });
+});
+
+describe('subModelIdFor', () => {
+  const model = {
+    stocks: [{ id: 's1', name: 'Inventory', subModelId: 'sm1' }],
+    flows: [{ id: 'f1', name: 'Rate' }],
+    auxiliaries: [], constants: [{ id: 'c1', name: 'Growth', subModelId: 'sm2' }],
+  };
+
+  test('resolves a stock/constant\'s subModelId', () => {
+    expect(subModelIdFor('s1', model)).toBe('sm1');
+    expect(subModelIdFor('c1', model)).toBe('sm2');
+  });
+
+  test('a variable with no sub-model returns null', () => {
+    expect(subModelIdFor('f1', model)).toBeNull();
+  });
+
+  test('falls back to the legacy sectorId field', () => {
+    const legacy = { stocks: [{ id: 's1', sectorId: 'sec1' }], flows: [], auxiliaries: [], constants: [] };
+    expect(subModelIdFor('s1', legacy)).toBe('sec1');
+  });
+
+  test('an unknown id returns null, not a crash', () => {
+    expect(subModelIdFor('nope', model)).toBeNull();
+  });
+});
+
+describe('groupBySubModel', () => {
+  const items = [
+    { key: 's1', id: 's1' }, { key: 'f1', id: 'f1' }, { key: 'c1', id: 'c1' },
+  ];
+
+  test('returns null when the model defines no sub-models at all', () => {
+    const model = { stocks: [{ id: 's1' }], flows: [{ id: 'f1' }], auxiliaries: [], constants: [{ id: 'c1' }] };
+    expect(groupBySubModel(items, model)).toBeNull();
+  });
+
+  test('returns null when sub-models exist but nothing is assigned to them (would collapse to one bucket)', () => {
+    const model = {
+      subModels: [{ id: 'sm1', name: 'Sub A' }],
+      stocks: [{ id: 's1' }], flows: [{ id: 'f1' }], auxiliaries: [], constants: [{ id: 'c1' }],
+    };
+    expect(groupBySubModel(items, model)).toBeNull();
+  });
+
+  test('groups items by sub-model, in model.subModels order, with a trailing Ungrouped bucket', () => {
+    const model = {
+      subModels: [{ id: 'sm2', name: 'Sub B' }, { id: 'sm1', name: 'Sub A' }],
+      stocks: [{ id: 's1', subModelId: 'sm1' }],
+      flows: [{ id: 'f1', subModelId: 'sm2' }],
+      auxiliaries: [],
+      constants: [{ id: 'c1' }], // ungrouped
+    };
+    const groups = groupBySubModel(items, model);
+    expect(groups.map(g => g.subModel?.name ?? 'Ungrouped')).toEqual(['Sub B', 'Sub A', 'Ungrouped']);
+    expect(groups[0].items).toEqual([{ key: 'f1', id: 'f1' }]);
+    expect(groups[1].items).toEqual([{ key: 's1', id: 's1' }]);
+    expect(groups[2].items).toEqual([{ key: 'c1', id: 'c1' }]);
+  });
+
+  test('a sub-model with no matching items at all collapses to a single remaining bucket, which is itself "nothing to separate" -> null', () => {
+    const model = {
+      subModels: [{ id: 'sm1', name: 'Sub A' }, { id: 'sm2', name: 'Sub B (empty)' }],
+      stocks: [{ id: 's1', subModelId: 'sm1' }],
+      flows: [{ id: 'f1', subModelId: 'sm1' }],
+      auxiliaries: [], constants: [{ id: 'c1', subModelId: 'sm1' }],
+    };
+    expect(groupBySubModel(items, model)).toBeNull();
+  });
+
+  test('an empty sub-model group is omitted from the result while other non-empty groups still render', () => {
+    const model = {
+      subModels: [{ id: 'sm1', name: 'Sub A' }, { id: 'sm2', name: 'Sub B (empty)' }],
+      stocks: [{ id: 's1', subModelId: 'sm1' }],
+      flows: [{ id: 'f1' }], // ungrouped — keeps this from collapsing to one bucket
+      auxiliaries: [], constants: [{ id: 'c1', subModelId: 'sm1' }],
+    };
+    const groups = groupBySubModel(items, model);
+    expect(groups.map(g => g.subModel?.name ?? 'Ungrouped')).toEqual(['Sub A', 'Ungrouped']);
+  });
+
+  test('resolveId callback: resolves via a different field than "id" (e.g. a parameter row\'s baseId)', () => {
+    const model = {
+      subModels: [{ id: 'sm1', name: 'Sub A' }],
+      stocks: [{ id: 's1', subModelId: 'sm1' }], flows: [], auxiliaries: [], constants: [{ id: 'c1' }],
+    };
+    const rows = [{ id: 's1::North', baseId: 's1' }, { id: 'c1', baseId: 'c1' }];
+    const groups = groupBySubModel(rows, model, r => r.baseId);
+    expect(groups[0].items).toEqual([{ id: 's1::North', baseId: 's1' }]);
+    expect(groups[1].subModel).toBeNull();
+    expect(groups[1].items).toEqual([{ id: 'c1', baseId: 'c1' }]);
+  });
+});
+
+describe('maskToGroup', () => {
+  test('hides everything outside the group, on top of any already-hidden keys', () => {
+    const allSeries = [{ key: 'a' }, { key: 'b' }, { key: 'c' }];
+    const groupSeries = [{ key: 'a' }];
+    const masked = maskToGroup(new Set(['a']), allSeries, groupSeries);
+    // 'a' is in the group but was already hidden by the user — stays hidden.
+    expect(masked).toEqual(new Set(['a', 'b', 'c']));
+  });
+
+  test('a group series stays visible when not already hidden', () => {
+    const allSeries = [{ key: 'a' }, { key: 'b' }];
+    const groupSeries = [{ key: 'a' }];
+    const masked = maskToGroup(new Set(), allSeries, groupSeries);
+    expect(masked).toEqual(new Set(['b']));
   });
 });

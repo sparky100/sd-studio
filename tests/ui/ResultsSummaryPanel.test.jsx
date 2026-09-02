@@ -287,3 +287,51 @@ describe('ResultsSummaryPanel — causes-strip error boundary', () => {
     spy.mockRestore();
   });
 });
+
+// New collapsible Parameters section — user report: "for a saved run I
+// should be able to see the parameter settings".
+describe('ResultsSummaryPanel — Parameters section', () => {
+  test('shows the run\'s own constant/stock-initial values from its model_snapshot', () => {
+    const withConstant = {
+      ...modelSnapshot,
+      constants: [{ id: 'c1', name: 'Decay Rate', value: 0.1 }],
+    };
+    render(<ResultsSummaryPanel model={modelSnapshot} run={{ ...run, model_snapshot: withConstant }} />);
+    expect(screen.getByText('Decay Rate')).toBeTruthy();
+    expect(screen.getByText('0.10')).toBeTruthy(); // formatDisplayNumber: 2dp below magnitude 1
+    // The stock's own initial value (100, "reservoir") is also a parameter.
+    expect(screen.getByText('reservoir')).toBeTruthy();
+  });
+
+  test('with no parameters at all, shows a plain message instead of an empty section', () => {
+    const noParams = { ...modelSnapshot, stocks: [], constants: [] };
+    render(<ResultsSummaryPanel model={modelSnapshot} run={{ ...run, model_snapshot: noParams }} />);
+    expect(screen.getByText('No parameters.')).toBeTruthy();
+  });
+});
+
+// Sub-model grouping — user report: "if sub models have been used then
+// metrics, parameters, graphs should be grouped by sub-model". No
+// regression for a model that doesn't use sub-models at all is the main
+// safety net (grouping must be purely additive).
+describe('ResultsSummaryPanel — sub-model grouping', () => {
+  test('a model with no sub-models renders Metrics with no group headers at all (no regression)', () => {
+    render(<ResultsSummaryPanel model={modelSnapshot} run={run} />);
+    expect(screen.queryByText('Ungrouped')).toBeNull();
+  });
+
+  test('a model that uses sub-models groups Metrics and Parameters by sub-model, plus an Ungrouped bucket', () => {
+    const grouped = {
+      ...modelSnapshot,
+      subModels: [{ id: 'sm1', name: 'Reservoir System' }],
+      stocks: [{ ...modelSnapshot.stocks[0], subModelId: 'sm1' }],
+      // f1/a1 stay ungrouped — proves the Ungrouped bucket shows up too.
+      constants: [{ id: 'c1', name: 'Decay Rate', value: 0.1, subModelId: 'sm1' }],
+    };
+    render(<ResultsSummaryPanel model={modelSnapshot} run={{ ...run, model_snapshot: grouped }} />);
+    const groupHeadings = screen.getAllByText('Reservoir System');
+    // At least Metrics AND Parameters each get their own "Reservoir System" group heading.
+    expect(groupHeadings.length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('Ungrouped').length).toBeGreaterThanOrEqual(1);
+  });
+});
