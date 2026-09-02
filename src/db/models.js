@@ -291,10 +291,10 @@ export async function getScenarios(modelId) {
     .order('created_at', { ascending: true });
 }
 
-export async function createScenario(modelId, userId, name, overrides = {}) {
+export async function createScenario(modelId, userId, name, overrides = {}, description = '') {
   return supabase
     .from('sd_scenarios')
-    .insert({ model_id: modelId, user_id: userId, name, overrides })
+    .insert({ model_id: modelId, user_id: userId, name, overrides, description })
     .select()
     .single();
 }

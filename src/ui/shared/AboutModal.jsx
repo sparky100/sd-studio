@@ -1,10 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import t from './tokens.js';
 import { useTheme } from './ThemeContext.jsx';
-
-const APP_VERSION = typeof import.meta !== 'undefined' && import.meta.env
-  ? (import.meta.env.VITE_ENGINE_VERSION || '0.1.0')
-  : '0.1.0';
+import { ENGINE_VERSION as APP_VERSION } from '../../engine/engineVersion.js';
 
 // __BUILD_SHA__/__BUILD_TIME__ are injected by vite.config.js's `define` at
 // build time — guarded because that define doesn't reach the vitest config,

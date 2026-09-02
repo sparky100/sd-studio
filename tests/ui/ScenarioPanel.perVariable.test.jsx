@@ -16,8 +16,9 @@ vi.mock('../../src/db/models.js', () => ({
   createScenario: vi.fn(() => Promise.resolve({})),
   updateScenario: vi.fn(() => Promise.resolve({})),
   deleteScenario: vi.fn(() => Promise.resolve({})),
+  createRun: vi.fn(() => Promise.resolve({ data: {}, error: null })),
 }));
-import { getScenarios } from '../../src/db/models.js';
+import { getScenarios, createScenario, updateScenario, createRun } from '../../src/db/models.js';
 
 // 'complete' deferred to a microtask (not set synchronously alongside
 // 'running') so React observes a genuine 'running' -> 'complete' transition
@@ -112,7 +113,7 @@ describe('ScenarioPanel — multi-variable comparison (A)', () => {
 
     fireEvent.click(screen.getByLabelText('Scenario A'));
     fireEvent.click(screen.getByLabelText('Scenario B'));
-    act(() => { screen.getByText(/Run Comparison/).click(); });
+    act(() => { screen.getByText(/Run & Save Comparison/).click(); });
 
     await waitFor(() => expect(screen.getByText(/grid seriesList:/)).toBeTruthy());
     expect(screen.getByText('grid seriesList:2 comparisonRuns:Scenario A,Scenario B')).toBeTruthy();
@@ -160,16 +161,16 @@ describe('ScenarioPanel — comparison cap (MAX_COMPARISON_RUNS = 3)', () => {
 });
 
 // Option A (compare consolidation): a pointer under the results grid to
-// the app's other comparison surface — scenario results are ephemeral
-// (never written to sd_runs), so this is a plain navigation link to Run
-// History, not a deep link.
+// the app's other comparison surface — every variant is now saved as a
+// real run too (persistComparisonRuns), so this is just a navigation
+// shortcut to where saved runs are compared, not a deep link.
 describe('ScenarioPanel — "Open Run History" pointer under results', () => {
   async function runComparison(props = {}) {
     getScenarios.mockResolvedValue({ data: fourScenarios() });
     render(<ScenarioPanel model={model()} modelId="m1" userId="u1" {...props} />);
     await waitFor(() => expect(screen.getByText('Scenario A')).toBeTruthy());
     fireEvent.click(screen.getByLabelText('Scenario A'));
-    act(() => { screen.getByText(/Run Comparison/).click(); });
+    act(() => { screen.getByText(/Run & Save Comparison/).click(); });
     await waitFor(() => expect(screen.getByText(/grid seriesList:/)).toBeTruthy());
   }
 
@@ -191,6 +192,71 @@ describe('ScenarioPanel — "Open Run History" pointer under results', () => {
     render(<ScenarioPanel model={model()} modelId="m1" userId="u1" onOpenRunHistory={vi.fn()} />);
     await waitFor(() => expect(screen.getByText('Scenario A')).toBeTruthy());
     expect(screen.queryByText('Open Run History →')).toBeNull();
+  });
+});
+
+// Scenarios: save with parameters, editable, described, full results canvas
+// — a saved scenario now persists a description, can be edited in place
+// (wiring up the previously-unused updateScenario), and running a
+// comparison saves every variant as a real run (Run History permanence,
+// full results canvas), not just an ephemeral in-browser re-simulation.
+describe('ScenarioPanel — description, edit, and persisted comparison runs', () => {
+  test('a description entered on the New Scenario form is passed to createScenario', async () => {
+    getScenarios.mockResolvedValue({ data: [] });
+    render(<ScenarioPanel model={model()} modelId="m1" userId="u1" />);
+    await waitFor(() => expect(screen.getByText('+ New Scenario')).toBeTruthy());
+    fireEvent.click(screen.getByText('+ New Scenario'));
+    fireEvent.change(screen.getByPlaceholderText('e.g. Aggressive expansion'), { target: { value: 'High growth' } });
+    fireEvent.change(screen.getByPlaceholderText('What does this scenario represent, and why?'), { target: { value: 'Aggressive market entry.' } });
+    const checkbox = screen.getByText('rate (Constant)').parentElement.querySelector('input[type="checkbox"]');
+    fireEvent.click(checkbox);
+    fireEvent.click(screen.getByText('Save Scenario'));
+    await waitFor(() => expect(createScenario).toHaveBeenCalled());
+    expect(createScenario).toHaveBeenCalledWith('m1', 'u1', 'High growth', { c1: 0.1 }, 'Aggressive market entry.');
+  });
+
+  test('a scenario\'s description renders muted under its name in the list', async () => {
+    getScenarios.mockResolvedValue({ data: [{ ...fourScenarios()[0], description: 'Why this exists.' }] });
+    render(<ScenarioPanel model={model()} modelId="m1" userId="u1" />);
+    await waitFor(() => expect(screen.getByText('Scenario A')).toBeTruthy());
+    expect(screen.getByText('Why this exists.')).toBeTruthy();
+  });
+
+  test('clicking Edit opens the form pre-filled, and saving calls updateScenario with the new values', async () => {
+    getScenarios.mockResolvedValue({ data: [{ ...fourScenarios()[0], description: 'Old description.' }] });
+    render(<ScenarioPanel model={model()} modelId="m1" userId="u1" />);
+    await waitFor(() => expect(screen.getByText('Scenario A')).toBeTruthy());
+    fireEvent.click(screen.getByLabelText('Edit Scenario A'));
+    const nameInput = screen.getByPlaceholderText('e.g. Aggressive expansion');
+    expect(nameInput.value).toBe('Scenario A');
+    expect(screen.getByPlaceholderText('What does this scenario represent, and why?').value).toBe('Old description.');
+    fireEvent.change(nameInput, { target: { value: 'Scenario A renamed' } });
+    fireEvent.click(screen.getByText('Save Changes'));
+    await waitFor(() => expect(updateScenario).toHaveBeenCalled());
+    expect(updateScenario).toHaveBeenCalledWith('sc1', { name: 'Scenario A renamed', overrides: { c1: 0.2 }, description: 'Old description.' });
+  });
+
+  test('running a comparison saves the baseline and every ran scenario as a real run, tagged sourceType: scenario', async () => {
+    getScenarios.mockResolvedValue({ data: fourScenarios() });
+    render(<ScenarioPanel model={model()} modelId="m1" userId="u1" />);
+    await waitFor(() => expect(screen.getByText('Scenario A')).toBeTruthy());
+    fireEvent.click(screen.getByLabelText('Scenario A'));
+    act(() => { screen.getByText(/Run & Save Comparison/).click(); });
+    await waitFor(() => expect(screen.getByText(/grid seriesList:/)).toBeTruthy());
+    await waitFor(() => expect(createRun).toHaveBeenCalledTimes(2));
+
+    const [baselineCall, scenarioCall] = createRun.mock.calls.map(c => c[0]);
+    expect(baselineCall.run_label).toBe('Baseline');
+    expect(baselineCall.experiment_config.sourceType).toBe('scenario');
+    expect(baselineCall.experiment_config.scenarioId).toBeUndefined();
+    expect(baselineCall.model_id).toBe('m1');
+    expect(baselineCall.user_id).toBe('u1');
+
+    expect(scenarioCall.run_label).toBe('Scenario A');
+    expect(scenarioCall.experiment_config.sourceType).toBe('scenario');
+    expect(scenarioCall.experiment_config.scenarioId).toBe('sc1');
+
+    await waitFor(() => expect(screen.getByText('Saved to Run History')).toBeTruthy());
   });
 });
 

@@ -219,6 +219,16 @@ export default function HistoryPanel({ modelId, model, onSelectRun, comparisonId
                         style={{ fontSize: '10px', fontStyle: 'italic', color: d.textMuted, flexShrink: 0 }}
                       >Slider</span>
                     )}
+                    {/* Same marker convention as the Slider badge above,
+                        set by ScenarioPanel's persistComparisonRuns — a run
+                        saved as part of a "Run & Save Comparison" (the
+                        baseline, or a specific scenario variant). */}
+                    {run.experiment_config?.sourceType === 'scenario' && (
+                      <span
+                        title="Saved from a Scenario comparison"
+                        style={{ fontSize: '10px', fontStyle: 'italic', color: d.textMuted, flexShrink: 0 }}
+                      >Scenario</span>
+                    )}
                     {/* Compare is hidden (not just disabled) on the row
                         already being viewed — comparing a run against
                         itself is meaningless (ResultsShell.toggleComparisonRun

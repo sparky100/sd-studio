@@ -1,12 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { submitFeedback } from '../../db/models.js';
+import { ENGINE_VERSION as APP_VERSION } from '../../engine/engineVersion.js';
 import t from './tokens.js';
 import { useTheme } from './ThemeContext.jsx';
 import { IconCheck } from './Icon.jsx';
-
-const APP_VERSION = typeof import.meta !== 'undefined' && import.meta.env
-  ? (import.meta.env.VITE_ENGINE_VERSION || '0.1.0')
-  : '0.1.0';
 
 const CATEGORIES = [
   { id: 'bug', label: 'Bug Report' },
