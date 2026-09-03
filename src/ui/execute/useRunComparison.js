@@ -52,5 +52,24 @@ export function useRunComparison() {
     });
   }
 
-  return { ids, cache, toggle, evict };
+  // Patches a cached row's MUTABLE fields (run_label/notes/archived — the
+  // only ones sd_runs allows to change after the fact; results/
+  // model_snapshot/experiment_config/base_seed are immutable) in place.
+  // Regression: HistoryPanel's inline rename persisted a new run_label to
+  // the DB and its own local list, but this cache — the one thing the Run
+  // tab's overlay/table/CSV-JSON-Markdown export and the chart legend all
+  // actually read — was never told, so a renamed comparison run kept
+  // showing its old auto-generated "<param diff> — <date> — <seed>" label
+  // for the rest of the session. No-op if the run was never selected for
+  // comparison (nothing cached to patch).
+  function patch(runId, updates) {
+    setCache(c => {
+      if (!c.has(runId)) return c;
+      const next = new Map(c);
+      next.set(runId, { ...next.get(runId), ...updates });
+      return next;
+    });
+  }
+
+  return { ids, cache, toggle, evict, patch };
 }
