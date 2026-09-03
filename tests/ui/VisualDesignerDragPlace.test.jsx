@@ -70,7 +70,7 @@ describe('VisualDesigner drag-to-place (VariableExplorer -> canvas)', () => {
 
     // Switch to Stocks & Flows (Structure) view -- desktop segmented
     // ViewSwitcher's exact title (VisualDesigner.jsx's ViewSwitcher).
-    fireEvent.click(container.querySelector('[title="Stocks & Flows view — stocks and flows only, with their own layout shared with Run/Replay"]'));
+    fireEvent.click(container.querySelector('[title="Stocks & Flows view — stocks and flows only, with their own layout"]'));
 
     fireEvent.drop(wrapper(container), { dataTransfer: { getData: () => JSON.stringify({ kind: 'stock', id: 's1' }) } });
 

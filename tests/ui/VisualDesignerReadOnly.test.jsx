@@ -123,7 +123,11 @@ describe('Flow/Replay (readOnly) diagram defaults', () => {
   // used to be scattered under the old always-relayout behavior.
   test('readOnly falls back to ephemeral relayout when structureNodes is absent under the structureView pref, never calling onChange', () => {
     setMobile(false);
-    localStorage.setItem('sd.viewPrefs.readOnlyFallback', JSON.stringify({ structureView: true }));
+    // readOnly's structureView pref lives in its own key, separate from
+    // Design's sd.viewPrefs.<id> — see VisualDesigner.jsx's
+    // runStructureViewKey (Run/Diagram no longer mirrors whatever Design
+    // was last left on).
+    localStorage.setItem('sd.runStructureView.readOnlyFallback', 'true');
     const scatteredModel = {
       ...model,
       id: 'readOnlyFallback',
@@ -132,7 +136,7 @@ describe('Flow/Replay (readOnly) diagram defaults', () => {
     const onChange = vi.fn();
     render(<VisualDesigner model={scatteredModel} readOnly onChange={onChange} />);
     expect(onChange).not.toHaveBeenCalled();
-    localStorage.removeItem('sd.viewPrefs.readOnlyFallback');
+    localStorage.removeItem('sd.runStructureView.readOnlyFallback');
   });
 
   // Once Amounts+Flows view HAS been seeded (via Design mode, on some prior
@@ -143,7 +147,7 @@ describe('Flow/Replay (readOnly) diagram defaults', () => {
   // Design view instead and reads graph.nodes, never structureNodes.)
   test('readOnly renders the persisted graph.structureNodes positions exactly under the structureView pref, not a fresh relayout', () => {
     setMobile(false);
-    localStorage.setItem('sd.viewPrefs.readOnlySeeded', JSON.stringify({ structureView: true }));
+    localStorage.setItem('sd.runStructureView.readOnlySeeded', 'true');
     const seededModel = {
       ...model,
       id: 'readOnlySeeded',
@@ -154,7 +158,7 @@ describe('Flow/Replay (readOnly) diagram defaults', () => {
     const flowNode = container.querySelector('.react-flow__node[data-id="f1"]');
     expect(stockNode.style.transform).toContain('translate(50px,60px)');
     expect(flowNode.style.transform).toContain('translate(300px,60px)');
-    localStorage.removeItem('sd.viewPrefs.readOnlySeeded');
+    localStorage.removeItem('sd.runStructureView.readOnlySeeded');
   });
 
   // The counterpart to the two above: without the structureView pref,
@@ -197,11 +201,16 @@ describe('Design view causal-links default', () => {
   test('readOnly Flow/Replay follows the shared causal-links pref, not a forced-on Structure-view override', () => {
     setMobile(false);
     localStorage.setItem('sd.viewPrefs.structurePrefTest', JSON.stringify({ structureView: true, showCausalLinks: false, visibleTypes: ['stock', 'flow'] }));
+    // structureView itself now lives in its own readOnly-only key (see
+    // runStructureViewKey) — set it too, so this still genuinely exercises
+    // "Structure view active in readOnly" while showCausalLinks stays shared.
+    localStorage.setItem('sd.runStructureView.structurePrefTest', 'true');
     const withId = { ...model, id: 'structurePrefTest' };
     const { getByTitle, container } = render(<VisualDesigner model={withId} readOnly />);
     fireEvent.click(getByTitle(/Causal links/i)); // expand the panel
     expect(container.querySelector('input[type="checkbox"]').checked).toBe(false); // not forced on
     expect(container.querySelectorAll('.react-flow__edge-causalLink').length).toBe(0);
     localStorage.removeItem('sd.viewPrefs.structurePrefTest');
+    localStorage.removeItem('sd.runStructureView.structurePrefTest');
   });
 });

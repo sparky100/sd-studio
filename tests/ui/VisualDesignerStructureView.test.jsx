@@ -7,7 +7,7 @@ beforeAll(() => {
   // implement — a no-op stub is enough for a render-only smoke test.
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); localStorage.clear(); });
 
 function setMobile(isMobile) {
   window.matchMedia = query => ({
@@ -153,12 +153,55 @@ describe('Design canvas Amounts + Flows view switcher', () => {
     expect(container.querySelector('.react-flow__controls-interactive')).toBeTruthy(); // Amounts+Flows view, now also interactive
   });
 
-  test('the view switcher is absent in readOnly Flow/Replay — that canvas follows the saved structureView pref, so there is nothing to switch', () => {
+  // User report: "when I switch to the run view diagram it takes the last
+  // view I was on in design" — Run/Diagram (readOnly) now gets its own
+  // switcher and its own independent, per-model remembered choice,
+  // instead of silently mirroring whatever Design was last left on.
+  test('the view switcher IS present and functional in readOnly Flow/Replay', () => {
     setMobile(false);
-    render(<VisualDesigner model={seededModel} readOnly />);
-    expect(screen.queryByRole('group', { name: /canvas view/i })).toBeNull();
-    expect(screen.queryByTitle(/Stocks & Flows view/i)).toBeNull();
-    expect(screen.queryByTitle(/Design view/i)).toBeNull();
+    const { getByTitle } = render(<VisualDesigner model={seededModel} readOnly />);
+    expect(screen.getByRole('group', { name: /canvas view/i })).toBeTruthy();
+    expect(getByTitle(/Design view/i)).toBeTruthy();
+    fireEvent.click(getByTitle(/Stocks & Flows view/i));
+    expect(getByTitle(/Stocks & Flows view/i).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  describe('readOnly Run/Diagram has its own, independent structureView pref', () => {
+    const idModel = { ...seededModel, id: 'm1' };
+
+    test("switching it in readOnly does not change Design's own saved choice for the same model", () => {
+      setMobile(false);
+      const { getByTitle, unmount } = render(<VisualDesigner model={idModel} readOnly />);
+      fireEvent.click(getByTitle(/Stocks & Flows view/i));
+      unmount();
+
+      // Design (not readOnly), same model — still its own default (Design/
+      // detailed), unaffected by the readOnly toggle above.
+      const { getByTitle: getByTitleDesign } = render(<VisualDesigner model={idModel} />);
+      expect(getByTitleDesign(/Design view/i).getAttribute('aria-pressed')).toBe('true');
+    });
+
+    test("switching Design's own choice does not change readOnly's independent pref for the same model", () => {
+      setMobile(false);
+      const { getByTitle, unmount } = render(<VisualDesigner model={idModel} onChange={vi.fn()} />);
+      fireEvent.click(getByTitle(/Stocks & Flows view/i));
+      unmount();
+
+      // readOnly, same model — still its own default (Design/detailed),
+      // unaffected by Design's own toggle above.
+      const { getByTitle: getByTitleRO } = render(<VisualDesigner model={idModel} readOnly />);
+      expect(getByTitleRO(/Design view/i).getAttribute('aria-pressed')).toBe('true');
+    });
+
+    test('readOnly remembers its own choice across remounts, per model', () => {
+      setMobile(false);
+      const { getByTitle, unmount } = render(<VisualDesigner model={idModel} readOnly />);
+      fireEvent.click(getByTitle(/Stocks & Flows view/i));
+      unmount();
+
+      const { getByTitle: getByTitle2 } = render(<VisualDesigner model={idModel} readOnly />);
+      expect(getByTitle2(/Stocks & Flows view/i).getAttribute('aria-pressed')).toBe('true');
+    });
   });
 
   test('clicking a VariableExplorer kind icon while active switches back to Design view and shows that kind', () => {
