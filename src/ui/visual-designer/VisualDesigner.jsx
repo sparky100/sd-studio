@@ -1300,6 +1300,17 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     [showLoopLabels, loops, fittedNodes],
   );
 
+  // Focus-mode dimming below needs each loop chip's member node ids to
+  // decide whether the loop touches the focus neighborhood -- chip `data`
+  // itself only carries {label, type, stableId} (loopLabelOverlay.js stays
+  // unaware of VisualDesigner's focus state on purpose), so resolve
+  // stableId back to loop.nodeIds here instead.
+  const loopNodeIdsByStableId = useMemo(() => {
+    const map = new Map();
+    for (const loop of [...(loops.reinforcing || []), ...(loops.balancing || [])]) map.set(loop.stableId, loop.nodeIds);
+    return map;
+  }, [loops]);
+
   // Ghost/shadow variables — nearest-instance resolver for causal-link
   // edges (the actual declutter payoff: a widely-referenced variable's
   // causal arrows redirect to whichever physical instance is nearest each
@@ -2441,15 +2452,25 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // organizational chrome, not a variable kind (ADR-024).
     ...fittedNodes.filter(n => effectiveVisibleTypes.has(n.type) || n.type === 'annotation' || n.type === 'subModel').map(n => n.id),
   ]);
-  // 2G2: a cloud attached to a currently-hidden flow (visibility toggle,
-  // not focus mode -- focusNodeId's own dimming handles that case the
-  // same way it does for every other node type) shouldn't float on
+  // 2G2: a cloud attached to a currently-hidden flow shouldn't float on
   // screen alone -- filter clouds down to the ones whose flow actually
   // renders, same visibleNodeIds gate every other kind already goes
-  // through.
-  const visibleCloudNodes = cloudOverlay.nodes.filter(n => focusNodeId || visibleNodeIds.has(n.data.flowId));
+  // through. No `focusNodeId ||` bypass here (there used to be one, on the
+  // theory that "focusNodeId's own dimming handles that case the same way
+  // it does for every other node type") -- that dimming lives in the
+  // styledNodes map below, which explicitly EXCLUDES clouds from its
+  // per-type decoration (they carry no model-variable data), so the
+  // bypass just left every cloud in the diagram fully lit during Focus
+  // regardless of relevance. Dimming for clouds is applied explicitly
+  // below instead, keyed on focusNeighbors.
+  const visibleCloudNodes = cloudOverlay.nodes.filter(n => visibleNodeIds.has(n.data.flowId));
   const visibleCloudNodeIds = new Set(visibleCloudNodes.map(n => n.id));
-  const visibleCloudEdges = cloudOverlay.edges.filter(e => visibleCloudNodeIds.has(e.source) || visibleCloudNodeIds.has(e.target));
+  const visibleCloudEdges = cloudOverlay.edges
+    .filter(e => visibleCloudNodeIds.has(e.source) || visibleCloudNodeIds.has(e.target))
+    // Same focus-neighbor gate every other edge type goes through
+    // (ghostAwareEdges' own filter below) -- one endpoint is always the
+    // cloud's owning flow's real id, which is what actually matters here.
+    .filter(e => !focusNodeId || focusNeighbors?.has(e.source) || focusNeighbors?.has(e.target));
   // Live selected-node objects (position, measured size) re-derived from
   // fittedNodes every render — see selectedNodeIds comment above. Off the
   // re-fitted array so a selected sub-model container reports the bounds
@@ -2612,17 +2633,38 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       };
     }),
     ...(dropPhantom ? [dropPhantom.node] : []),
-    // 2G2: clouds render alongside every other node but bypass all the
-    // per-type data decoration above — they carry no model-variable data
-    // to decorate (no onRename, no scrubValue, nothing) and are excluded
-    // from focus-mode dimming/hilite/sector-filter styling for the same
-    // reason (those all key off a real variable id, which a cloud isn't).
-    ...visibleCloudNodes,
-    // 2G4: R/B loop-label chips, same bypass-per-type-decoration treatment
-    // as clouds above — no model-variable data, no focus/hilite/sector
-    // styling (a loop spans multiple variables, so none of those single-
-    // node concepts apply to it).
-    ...loopLabelOverlayNodes,
+    // 2G2: clouds render alongside every other node but bypass the
+    // per-type DATA decoration above — they carry no model-variable data
+    // to decorate (no onRename, no scrubValue, nothing) — though they
+    // still need the same focus-mode opacity STYLE every other node type
+    // gets (a cloud's own id is never itself a focusNeighbors member,
+    // since clouds aren't part of ghostAwareEdges, but its owning flow's
+    // real id is, and IS in focusNeighbors whenever that flow is the
+    // focused node or a direct neighbor -- see visibleCloudNodes' own
+    // comment above for why the dimming moved here instead of a bypass).
+    ...visibleCloudNodes.map(n => ({
+      ...n,
+      style: {
+        ...n.style,
+        ...(focusNodeId && !focusNeighbors?.has(n.data.flowId) ? { opacity: 0.08, pointerEvents: 'none' } : {}),
+      },
+    })),
+    // 2G4: R/B loop-label chips, same bypass-per-type-DATA-decoration
+    // treatment as clouds above (a loop spans multiple variables, so
+    // onRename/scrubValue/etc. don't apply to it) — but same focus-mode
+    // opacity STYLE, dimmed unless the loop touches the focus
+    // neighborhood (any one of its member node ids is the focused node or
+    // a direct neighbor), via loopNodeIdsByStableId above.
+    ...loopLabelOverlayNodes.map(n => {
+      const touchesFocus = (loopNodeIdsByStableId.get(n.data.stableId) || []).some(id => focusNeighbors?.has(id));
+      return {
+        ...n,
+        style: {
+          ...n.style,
+          ...(focusNodeId && !touchesFocus ? { opacity: 0.08, pointerEvents: 'none' } : {}),
+        },
+      };
+    }),
   ];
 
   // 12px explorer offset + its current width (44px collapsed / explorerWidth
