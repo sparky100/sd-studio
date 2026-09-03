@@ -756,23 +756,22 @@ function ViewSwitcher({ active, onSelectDesign, onSelectAmountsFlows, isMobile }
       }}
     >
       <button onClick={onSelectDesign} aria-pressed={!active} title="Design view — full canvas, all variable kinds" style={segStyle(!active)}>Design</button>
-      <button onClick={onSelectAmountsFlows} aria-pressed={active} title="Stocks & Flows view — stocks and flows only, with their own layout shared with Run/Replay" style={segStyle(active)}>Stocks & Flows</button>
+      <button onClick={onSelectAmountsFlows} aria-pressed={active} title="Stocks & Flows view — stocks and flows only, with their own layout" style={segStyle(active)}>Stocks & Flows</button>
     </div>
   );
 }
 
 // Per-model "how I like to look at this" view preferences -- the causal-
 // link overlay on/off, which kinds are shown on canvas, and the Design vs
-// Amounts+Flows view (restored in readOnly too, so Run/Replay's canvas
-// mirrors whichever layout Design was last left in). Local to this browser/
-// device only, in localStorage next to explorerWidth/inspectorWidth above
-// -- deliberately NOT part of the model itself: toggling "let me peek at
-// Calculations for a second" shouldn't mark the model dirty, need a Save
-// click, enter undo/redo, or change what a collaborator sees by default.
-// Keyed per model.id (unlike explorerWidth/inspectorWidth's single global
-// key) so different models remember different preferences. A model with
-// no id yet (never saved) can't be meaningfully keyed -- reads/writes are
-// both no-ops in that case, falling back to today's plain defaults.
+// Amounts+Flows view. Local to this browser/device only, in localStorage
+// next to explorerWidth/inspectorWidth above -- deliberately NOT part of
+// the model itself: toggling "let me peek at Calculations for a second"
+// shouldn't mark the model dirty, need a Save click, enter undo/redo, or
+// change what a collaborator sees by default. Keyed per model.id (unlike
+// explorerWidth/inspectorWidth's single global key) so different models
+// remember different preferences. A model with no id yet (never saved)
+// can't be meaningfully keyed -- reads/writes are both no-ops in that
+// case, falling back to today's plain defaults.
 function viewPrefsKey(modelId) { return modelId ? `sd.viewPrefs.${modelId}` : null; }
 function loadViewPrefs(modelId) {
   const key = viewPrefsKey(modelId);
@@ -789,6 +788,41 @@ function loadViewPrefs(modelId) {
   } catch { return null; }
 }
 
+// The Design-vs-Stocks&Flows choice specifically gets its OWN, separate
+// per-model preference for the readOnly Run/Diagram canvas — deliberately
+// NOT shared with Design's own viewPrefsKey above. It used to be (comment
+// history: "restored in readOnly too, so Run/Replay's canvas mirrors
+// whichever layout Design was last left in"), but that meant switching it
+// in Design silently changed what the Run tab's Diagram view showed, with
+// no way to set it independently there — user report: "when I switch to
+// the run view diagram it takes the last view I was on in design", asking
+// for Run/Diagram to have its own toggle and its own memory. The other
+// three prefs (showCausalLinks/visibleTypes/flattenSubModels) stay shared
+// via viewPrefsKey — readOnly has no UI to change any of those, so there's
+// nothing to decouple for them.
+function runStructureViewKey(modelId) { return modelId ? `sd.runStructureView.${modelId}` : null; }
+function loadRunStructureView(modelId) {
+  const key = runStructureViewKey(modelId);
+  if (!key) return null;
+  try {
+    const raw = localStorage.getItem(key);
+    return raw === null ? null : raw === 'true';
+  } catch { return null; }
+}
+function saveRunStructureView(modelId, value) {
+  const key = runStructureViewKey(modelId);
+  if (!key) return;
+  try { localStorage.setItem(key, String(value)); } catch { /* ignore */ }
+}
+
+// Single source of truth for "which structureView pref applies here" —
+// used at every call site that used to read `loadViewPrefs(modelId)
+// ?.structureView` unconditionally, so Design and readOnly Run/Diagram
+// each consistently get their own independent value.
+function loadStructureViewPref(modelId, readOnly) {
+  return readOnly ? (loadRunStructureView(modelId) ?? false) : (loadViewPrefs(modelId)?.structureView ?? false);
+}
+
 export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
@@ -802,7 +836,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // renders that correctly
   // from the very first paint, not a flash of today's plain defaults that
   // then snaps over once a later effect catches up.
-  const initial = useMemo(() => buildGraphForRender(model, !!loadViewPrefs(model.id)?.structureView, null, !!loadViewPrefs(model.id)?.flattenSubModels), []); // eslint-disable-line
+  const initial = useMemo(() => buildGraphForRender(model, loadStructureViewPref(model.id, readOnly), null, !!loadViewPrefs(model.id)?.flattenSubModels), []); // eslint-disable-line
   const [nodes, setNodes, onNodesChange] = useNodesState(initial.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
   const [selectedId,   setSelectedId]   = useState(null);
@@ -1061,7 +1095,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // showCausalLinks/visibleTypes above, so reopening a model (or coming
   // back to Design from another tab) lands back on whichever view was
   // last used here, not always defaulting back to Design.
-  const [structureView, setStructureView] = useState(() => loadViewPrefs(model.id)?.structureView ?? false);
+  const [structureView, setStructureView] = useState(() => loadStructureViewPref(model.id, readOnly));
   // "Flatten sub-models" — a render-time override (same category as
   // structureView/visibleTypes/activeSectorId) that expands every sub-model
   // and strips the colored containers: members render ungrouped on the bare
@@ -1094,21 +1128,26 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const effectiveVisibleTypes = structureView ? new Set(STRUCTURE_VIEW_KINDS) : visibleTypes;
   const effectiveShowCausalLinks = showCausalLinks;
 
-  // Persists the four view prefs above to this browser's localStorage,
-  // keyed per model.id (see loadViewPrefs) -- every toggle (a kind-icon
-  // click, the causal-links checkbox, the Design/Amounts+Flows switcher,
-  // the Sub-models panel's flatten checkbox)
-  // re-fires this, so the very next click after any of them already has
-  // it saved; no explicit "remember this" action needed. A model with no
-  // id yet (never saved) skips this silently, same as loadViewPrefs does
-  // on read.
+  // Persists the view prefs above to this browser's localStorage, keyed
+  // per model.id (see loadViewPrefs) -- every toggle (a kind-icon click,
+  // the causal-links checkbox, the Design/Amounts+Flows switcher, the
+  // Sub-models panel's flatten checkbox) re-fires this, so the very next
+  // click after any of them already has it saved; no explicit "remember
+  // this" action needed. A model with no id yet (never saved) skips this
+  // silently, same as loadViewPrefs does on read.
+  //
+  // readOnly (Run/Diagram) only ever has structureView to change -- there's
+  // no UI there for the other three -- so it writes just that, to its own
+  // separate key (see runStructureViewKey), leaving Design's own combined
+  // prefs bundle completely untouched.
   useEffect(() => {
+    if (readOnly) { saveRunStructureView(model.id, structureView); return; }
     const key = viewPrefsKey(model.id);
     if (!key) return;
     try {
       localStorage.setItem(key, JSON.stringify({ showCausalLinks, visibleTypes: Array.from(visibleTypes), structureView, flattenSubModels }));
     } catch { /* ignore */ }
-  }, [model.id, showCausalLinks, visibleTypes, structureView, flattenSubModels]);
+  }, [readOnly, model.id, showCausalLinks, visibleTypes, structureView, flattenSubModels]);
 
   // Belt-and-suspenders re-sync if this same component instance ever ends
   // up rendering a DIFFERENT model.id without unmounting first (today's
@@ -1123,7 +1162,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     const prefs = loadViewPrefs(model.id);
     setShowCausalLinks(prefs?.showCausalLinks ?? false);
     setVisibleTypes(prefs?.visibleTypes || new Set(['stock', 'flow']));
-    setStructureView(prefs?.structureView ?? false);
+    setStructureView(loadStructureViewPref(model.id, readOnly));
     setFlattenSubModels(prefs?.flattenSubModels ?? false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model.id]);
@@ -2821,11 +2860,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               icon={inspectorOpen ? '›' : '‹'}
             />
           )}
-          {/* Design-only: Flow/Replay already always renders Amounts + Flows
-              unconditionally, so this switcher would be redundant there. */}
-          {!readOnly && (
-            <ViewSwitcher active={structureView} onSelectDesign={() => setStructureView(false)} onSelectAmountsFlows={handleSwitchToAmountsFlowsView} isMobile={isMobile} />
-          )}
+          {/* Also rendered in readOnly (Run tab's Diagram view) — its own
+              independent structureView pref (see runStructureViewKey)
+              means this switcher genuinely does something different there
+              now, not a mirror of whatever Design was last left on (user
+              report). handleSwitchToAmountsFlowsView's onChange call is
+              already readOnly-safe (see its own comment) — readOnly never
+              passes onChange, so the seed step is just skipped there. */}
+          <ViewSwitcher active={structureView} onSelectDesign={() => setStructureView(false)} onSelectAmountsFlows={handleSwitchToAmountsFlowsView} isMobile={isMobile} />
           {/* Auto-synced causal links can pile up fast on a model with more
               than a few cross-referencing equations, so this checkbox is
               the escape hatch: switch the whole overlay off to read the
