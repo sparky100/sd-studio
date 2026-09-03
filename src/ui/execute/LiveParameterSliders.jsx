@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { listOverridableVariables } from '../../engine/applyOverrides.js';
 import { computeSliderRange } from './sliderUtils.js';
+import { isBooleanConstant } from './resultsSeries.js';
 import { formatDisplayNumber } from '../shared/charts/formatValue.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -19,6 +20,10 @@ export default function LiveParameterSliders({ model, onRunWithOverrides }) {
   const params = listOverridableVariables(model).filter(p => p.kind === 'constant' && !hiddenParams.has(p.id));
   const [overrides, setOverrides] = useState(() => Object.fromEntries(params.map(p => [p.id, p.value])));
   const [collapsed, setCollapsed] = useState(false);
+  // A display-only filter over which rows are shown — never touches
+  // `overrides` (a hidden-by-filter param keeps whatever override it
+  // already has), same convention as SeriesSelectList.jsx's own filter.
+  const [filter, setFilter] = useState('');
   // Which single param's description is expanded inline — desktop already
   // gets the description on hover via the info icon's `title`; this is the
   // tap-reveal path for touch devices, which have no hover state at all.
@@ -34,6 +39,8 @@ export default function LiveParameterSliders({ model, onRunWithOverrides }) {
   }, [overrides]);
 
   if (params.length === 0) return null;
+
+  const filtered = filter ? params.filter(p => p.name.toLowerCase().includes(filter.toLowerCase())) : params;
 
   // Info icon shown next to a param's name only when it actually has a
   // `description` (LiveParameterSliders.jsx never invents one) — hovering
@@ -94,8 +101,24 @@ export default function LiveParameterSliders({ model, onRunWithOverrides }) {
           borderRadius: t.radius.full, background: d.accent + '14', border: `1px solid ${d.accent}33`,
         }}>{collapsed ? '▸' : '▾'}</span>
       </button>
-      {!collapsed && <div style={{ marginTop: t.space.md }}>{params.map(p => {
-        const isBool = (model.constants || []).find(c => c.id === (p.baseId || p.id))?.isBoolean; // baseId: a per-element row's underlying constant (3I)
+      {!collapsed && <div style={{ marginTop: t.space.md }}>
+        {/* Filter — shown only once the list is long enough to need one,
+            same threshold SeriesSelectList.jsx already uses. */}
+        {params.length > 6 && (
+          <input
+            type="text" value={filter} placeholder="Filter parameters…" onChange={e => setFilter(e.target.value)}
+            style={{
+              width: '100%', maxWidth: '320px', marginBottom: t.space.md, padding: '7px 10px',
+              background: d.inputBg, border: `1px solid ${d.inputBorder ?? d.border}`, borderRadius: t.radius.sm,
+              fontSize: t.fontSize.sm, color: d.text, boxSizing: 'border-box',
+            }}
+          />
+        )}
+        {filtered.length === 0 && (
+          <p style={{ fontSize: t.fontSize.sm, color: d.textMuted }}>No parameters match "{filter}".</p>
+        )}
+        {filtered.map(p => {
+        const isBool = isBooleanConstant(p, model);
         if (isBool) {
           const boolVal = overrides[p.id] ?? p.value ?? 0;
           return (

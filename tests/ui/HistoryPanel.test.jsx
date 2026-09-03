@@ -257,6 +257,44 @@ describe('HistoryPanel — Compare affordance', () => {
   });
 });
 
+// User report: "not too intuitive" — Compare's target (the run open in
+// Summary) and View's relationship to it weren't visible anywhere on this
+// list. `viewingRunId` (from ResultsShell's own selectedRunId) fixes that.
+describe('HistoryPanel — viewingRunId', () => {
+  test('the row matching viewingRunId shows a "Viewing" indicator instead of a View button, and no Compare button', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun()] });
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} onSelectRun={vi.fn()} comparisonIds={new Set()} onToggleCompare={vi.fn()} viewingRunId="run1" />);
+    await screen.findByDisplayValue('Test run');
+    expect(screen.getByText('Viewing')).toBeTruthy();
+    expect(screen.queryByText('View')).toBeNull();
+    expect(screen.queryByText('Compare')).toBeNull();
+  });
+
+  test('every other row still shows View and Compare as normal', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun(), makeRun({ id: 'run2', run_label: 'Other run' })] });
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} onSelectRun={vi.fn()} comparisonIds={new Set()} onToggleCompare={vi.fn()} viewingRunId="run1" />);
+    await screen.findByDisplayValue('Other run');
+    expect(screen.getAllByText('View')).toHaveLength(1); // only run2's
+    expect(screen.getAllByText('Compare')).toHaveLength(1); // only run2's
+  });
+
+  test('the caption above the list names the run being viewed', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun()] });
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} comparisonIds={new Set()} onToggleCompare={vi.fn()} viewingRunId="run1" />);
+    await screen.findByDisplayValue('Test run');
+    expect(screen.getByText('Test run', { selector: 'strong' })).toBeTruthy();
+  });
+
+  test('with no viewingRunId, every row still shows View and Compare (backward compatible)', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun()] });
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} onSelectRun={vi.fn()} comparisonIds={new Set()} onToggleCompare={vi.fn()} />);
+    await screen.findByDisplayValue('Test run');
+    expect(screen.getByText('View')).toBeTruthy();
+    expect(screen.getByText('Compare')).toBeTruthy();
+    expect(screen.queryByText('Viewing')).toBeNull();
+  });
+});
+
 // E follow-up: source badge, wired to the experiment_config.sourceType
 // marker section C's saveSliderRun now sets — not a run_label prefix, so
 // it survives an inline rename and isn't fooled by a user naming their own
@@ -292,5 +330,36 @@ describe('HistoryPanel — slider-source badge', () => {
     fireEvent.change(input, { target: { value: 'Aggressive growth' } });
     fireEvent.blur(input);
     expect(screen.getByText('Slider')).toBeTruthy();
+  });
+});
+
+// Scenarios: save with parameters, editable, described, full results canvas
+// — a run saved from "Run & Save Comparison" (ScenarioPanel's
+// persistComparisonRuns) gets a "Scenario" badge, same convention as the
+// Slider badge above.
+describe('HistoryPanel — scenario-source badge', () => {
+  test('a run whose experiment_config.sourceType is "scenario" shows the badge', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun({ experiment_config: { integrationMethod: 'rk4', dt: 0.25, sourceType: 'scenario', scenarioId: 'sc1' } })] });
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} />);
+    await screen.findByDisplayValue('Test run');
+    expect(screen.getByText('Scenario')).toBeTruthy();
+  });
+
+  // The baseline variant of a comparison is also sourceType: 'scenario',
+  // but has no scenarioId — still gets the badge (it's provenance from a
+  // Scenario comparison run either way).
+  test('the baseline variant (sourceType: scenario, no scenarioId) also shows the badge', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun({ experiment_config: { integrationMethod: 'rk4', dt: 0.25, sourceType: 'scenario' } })] });
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} />);
+    await screen.findByDisplayValue('Test run');
+    expect(screen.getByText('Scenario')).toBeTruthy();
+  });
+
+  test('an ordinary run shows neither the Slider nor the Scenario badge', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun()] });
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} />);
+    await screen.findByDisplayValue('Test run');
+    expect(screen.queryByText('Slider')).toBeNull();
+    expect(screen.queryByText('Scenario')).toBeNull();
   });
 });

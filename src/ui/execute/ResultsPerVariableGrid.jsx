@@ -60,6 +60,12 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
   const xLabel = xAxisLabel(model.experimentDefaults, resolvedDateMode);
 
   const visible = hiddenKeys ? seriesList.filter(s => !hiddenKeys.has(s.key)) : seriesList;
+  // Per-tile PNG export (user report: "we have a PNG download for the
+  // overlay [chart] - can we have that everywhere a diagram is shown") —
+  // ResultsChart's own export button is already opt-in via exportFilename,
+  // so every tile just needs its own filename, same sanitize-to-filename
+  // convention ResultsTable.jsx's CSV download already uses.
+  const modelSafeName = (model.name || 'model').replace(/[^a-z0-9]+/gi, '_').toLowerCase();
 
   if (visible.length === 0) {
     return (
@@ -164,6 +170,7 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
               timeUnit={model?.experimentDefaults?.timeUnit}
               height={chartHeight}
               yDomain={startAtZero ? [0, 'auto'] : undefined}
+              exportFilename={`${modelSafeName}_${s.label.replace(/[^a-z0-9]+/gi, '_').toLowerCase()}.png`}
             />
           );
           return (

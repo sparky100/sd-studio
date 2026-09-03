@@ -64,6 +64,11 @@ export default function CausesStripPanel({ model, result, rootId, onClose, compa
     return el !== null ? `${id}::${el}` : id;
   }
 
+  // Per-tile PNG export (same "everywhere a chart is shown" pass as
+  // ResultsPerVariableGrid.jsx/ModelFitPanel.jsx) — same sanitize-to-
+  // filename convention ResultsTable.jsx's CSV download already uses.
+  const modelSafeName = (model.name || 'model').replace(/[^a-z0-9]+/gi, '_').toLowerCase();
+
   // `onTileClick`, when given, makes each returned tile (one per shown
   // element) independently clickable — a subscripted driver's per-element
   // tiles must each re-root the strip on their own, not share one click
@@ -108,6 +113,7 @@ export default function CausesStripPanel({ model, result, rootId, onClose, compa
             dateMode={resolvedDateMode}
             timeUnit={model?.experimentDefaults?.timeUnit}
             height={110}
+            exportFilename={`${modelSafeName}_${tileLabel.replace(/[^a-z0-9]+/gi, '_').toLowerCase()}.png`}
           />
         </div>
       );

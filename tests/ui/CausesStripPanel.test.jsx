@@ -2,6 +2,11 @@ import { describe, test, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import CausesStripPanel from '../../src/ui/execute/CausesStripPanel.jsx';
 
+// Real html2canvas needs a working <canvas> 2D context jsdom doesn't
+// provide — mocked so the PNG-export tests below exercise this panel's own
+// wiring, not chartExport.js's actual rendering.
+vi.mock('../../src/ui/shared/charts/chartExport.js', () => ({ exportChartAsPng: vi.fn(() => Promise.resolve()) }));
+
 beforeAll(() => {
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 });
@@ -124,5 +129,29 @@ describe('CausesStripPanel', () => {
   test('no shared key renders when there are no comparison runs', () => {
     render(<CausesStripPanel model={model()} result={result()} rootId="f1" onClose={vi.fn()} />);
     expect(screen.queryByText('This run')).toBeNull();
+  });
+});
+
+// User report: "we have a PNG download for the overlay diagram - can we
+// have that everywhere a diagram is shown" — every tile (root and each
+// driver/use) is its own ResultsChart with its own exportFilename now.
+// Driver tiles are ALSO clickable (re-root the trace) — the PNG button
+// nested inside one must not also trigger that.
+describe('CausesStripPanel — per-tile PNG export', () => {
+  test('the root tile and every driver tile each get their own PNG export button', () => {
+    render(<CausesStripPanel model={model()} result={result()} rootId="f1" onClose={vi.fn()} />);
+    // Root ("reorder") + 2 drivers ("target", "inventory") = 3 tiles.
+    expect(screen.getAllByRole('button', { name: 'PNG' })).toHaveLength(3);
+  });
+
+  test('clicking a driver tile\'s PNG button exports without re-rooting the strip', () => {
+    render(<CausesStripPanel model={model()} result={result()} rootId="f1" onClose={vi.fn()} />);
+    const driverTile = screen.getByTitle('Trace target').closest('div');
+    const pngButton = driverTile.querySelector('button');
+    fireEvent.click(pngButton);
+    // Still on f1's own causes list — a re-root would have shown target's
+    // own ("Nothing in the model determines this value.") instead.
+    expect(screen.getByText('Immediate causes')).toBeTruthy();
+    expect(screen.queryByText('Nothing in the model determines this value.')).toBeNull();
   });
 });

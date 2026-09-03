@@ -33,6 +33,20 @@ export function describeOverrides(model, overrides) {
   }).join(', ');
 }
 
+// Whether an overridable-variable row (listOverridableVariables' shape:
+// {id, baseId, kind, ...}) is a boolean constant — an on/off parameter
+// whose value is 0 or 1, per the "Boolean (on/off)" checkbox in
+// FormsEditor.jsx's Constants form. listOverridableVariables deliberately
+// doesn't copy `isBoolean` onto each row (its rows aren't only constants —
+// stock-initial rows have no such concept), so callers join back to
+// model.constants via `baseId` (a per-element/subscripted row's underlying
+// constant) — shared here so LiveParameterSliders.jsx,
+// ResultsParametersSection.jsx, and ScenarioPanel.jsx's override editor
+// don't each re-derive the same lookup.
+export function isBooleanConstant(p, model) {
+  return !!(model.constants || []).find(c => c.id === (p.baseId || p.id))?.isBoolean;
+}
+
 export function lineStyle(id, model) {
   if ((model.stocks || []).find(s => s.id === id)) return { strokeWidth: 2, strokeDasharray: undefined };
   if ((model.flows || []).find(f => f.id === id)) return { strokeWidth: 1.5, strokeDasharray: '5 3' };
@@ -167,4 +181,66 @@ export function comparisonLineStyle(index) {
 // track that, it just names which run, not which dash tier).
 export function comparisonRunBadge(index) {
   return `R${index + 1}`;
+}
+
+// Resolves ANY variable id — stock, flow, auxiliary, OR constant (findVar
+// above only searches the first three, since it's built for the recorded
+// time-series variables the results views chart) — to its sub-model
+// membership. Falls back to the legacy `sectorId` field, same fallback
+// modelNormalize.js's additive sectors -> subModels migration establishes
+// elsewhere (normalizeSubModels always runs before UI code sees a model,
+// but this stays defensive rather than assuming that).
+export function subModelIdFor(id, model) {
+  const all = [
+    ...(model.stocks || []), ...(model.flows || []),
+    ...(model.auxiliaries || []), ...(model.constants || []),
+  ];
+  const v = all.find(x => x.id === id);
+  return v?.subModelId ?? v?.sectorId ?? null;
+}
+
+// Groups an arbitrary array of items (series rows, parameter rows, …) by
+// sub-model, via `resolveId(item)` naming the underlying model variable id
+// each item belongs to (defaults to `item.id`, series rows' own shape;
+// ResultsParametersSection.jsx passes `p => p.baseId` instead, since a
+// subscripted parameter row's `id` is a composite `id::element` key).
+//
+// Returns `null` — "don't group, render flat" — when the model defines no
+// sub-models at all, or when grouping wouldn't actually separate anything
+// (e.g. sub-models exist but nothing's assigned to any of them, collapsing
+// to a single bucket). Every caller renders its ordinary flat layout,
+// byte-identical to before this existed, in either case — grouping is
+// purely additive for a model that actually uses sub-models (user ask:
+// "if sub models have been used").
+//
+// Otherwise returns an ordered array of `{ subModel, items }`, one per
+// `model.subModels` entry with >=1 matching item (in `model.subModels`
+// order), plus a trailing `{ subModel: null, items }` "Ungrouped" bucket
+// only when at least one item didn't match a sub-model.
+export function groupBySubModel(items, model, resolveId = item => item.id) {
+  const subModels = model.subModels || model.sectors || [];
+  if (subModels.length === 0) return null;
+  const byId = new Map(subModels.map(sm => [sm.id, { subModel: sm, items: [] }]));
+  const ungrouped = { subModel: null, items: [] };
+  for (const item of items) {
+    const smId = subModelIdFor(resolveId(item), model);
+    (byId.get(smId) || ungrouped).items.push(item);
+  }
+  const groups = [...byId.values()].filter(g => g.items.length > 0);
+  if (ungrouped.items.length > 0) groups.push(ungrouped);
+  return groups.length > 1 ? groups : null;
+}
+
+// The per-group `hiddenKeys` set fed into ResultsMetricCards/
+// ResultsOverlayChart/ResultsPerVariableGrid so rendering the SAME
+// component once per sub-model group (from groupBySubModel's series-shaped
+// groups) shows only that group's variables — no changes needed inside
+// those three components at all, since they already filter by hiddenKeys
+// for the unrelated "Series" show/hide affordance; this reuses that exact
+// mechanism instead of teaching each component a second grouping concept.
+export function maskToGroup(hiddenKeys, allSeries, groupSeries) {
+  const groupKeys = new Set(groupSeries.map(s => s.key));
+  const masked = new Set(hiddenKeys);
+  for (const s of allSeries) if (!groupKeys.has(s.key)) masked.add(s.key);
+  return masked;
 }

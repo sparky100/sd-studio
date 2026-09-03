@@ -3,17 +3,13 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { IconCheck, IconCircleX } from '../shared/Icon.jsx';
-import SeriesSelectList from '../shared/charts/SeriesSelectList.jsx';
-import ResultsTable from './ResultsTable.jsx';
-import ResultsPerVariableGrid from './ResultsPerVariableGrid.jsx';
+import ResultsCanvas from './ResultsCanvas.jsx';
 import ResultsFlowReplay from './ResultsFlowReplay.jsx';
-import ResultsMetricCards from './ResultsMetricCards.jsx';
 import ResultsSection from './ResultsSection.jsx';
-import ResultsOverlayChart from './ResultsOverlayChart.jsx';
 import RunComparisonPicker from './RunComparisonPicker.jsx';
 import CausesStripPanel from './CausesStripPanel.jsx';
 import ErrorBoundary from '../shared/ErrorBoundary.jsx';
-import { expandSeries, buildChartData, computeDefaultHiddenKeys, mergeComparisonData } from './resultsSeries.js';
+import { expandSeries, buildChartData, computeDefaultHiddenKeys } from './resultsSeries.js';
 import { evaluateGoals } from './GoalsPanel.jsx';
 import { formatMetricNumber, formatDuration } from '../shared/charts/formatValue.js';
 import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
@@ -45,7 +41,6 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
   // Per variable is the default landing view, matching the Run tab.
   const [view, setView] = useState('Per variable');
   const [hiddenKeys, setHiddenKeys] = useState(new Set());
-  const [showSeriesPanel, setShowSeriesPanel] = useState(false);
   const [showModelDiff, setShowModelDiff] = useState(false);
   const [scrubIndex, setScrubIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -73,14 +68,15 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
   const getName = id => allVars.find(v => v.id === id)?.name || id;
   const getUnit = id => { const v = allVars.find(v => v.id === id); return v?.units ?? v?.outputUnits; };
 
+  // seriesList/chartData here are the "expandSeries" (subscript-expanded)
+  // shape — used for the Diagram (Flow) view below and for computing the
+  // default hidden-series set. Metrics/Parameters/Per variable/Overlay/Data
+  // (the non-Flow views) are rendered by the shared ResultsCanvas, which
+  // computes its own copy of the same thing from the same (result, snapshot)
+  // inputs.
   const seriesList = useMemo(() => expandSeries(result, snapshot), [result, snapshot]);
   const chartData = useMemo(() => buildChartData(result, seriesList, cfg), [result, seriesList, cfg]);
   const seriesForChart = useMemo(() => outputIds.map(id => ({ key: id, id, label: getName(id), unit: getUnit(id) })), [outputIds, allVars]);
-  // 4A: merged once here, shared by the Overlay/Per-variable/Table branches
-  // below — each comparison's own chartData was already built against ITS
-  // OWN snapshot/config (ResultsShell), so this merge is the same
-  // time-value alignment mergeComparisonData always does.
-  const comparisonChartData = useMemo(() => mergeComparisonData(chartData, comparisons), [chartData, comparisons]);
 
   // Diagram (Flow) view's zen-mode toggle (⛶/Escape) only exists inside
   // ResultsFlowReplay.jsx itself — leaving Flow view unmounts it, taking
@@ -99,7 +95,6 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
     setView('Per variable');
     setScrubIndex(0);
     setPlaying(false);
-    setShowSeriesPanel(false);
     setHiddenKeys(computeDefaultHiddenKeys(seriesList, snapshot?.experimentDefaults?.outputVariables));
   }, [run?.id, seriesList, snapshot]);
 
@@ -201,13 +196,6 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
         </ResultsSection>
       )}
 
-      {/* Metrics */}
-      {!zenMode && (
-        <ResultsSection id="metrics" label="Metrics" badge={outputIds.length} defaultOpen={true}>
-          <ResultsMetricCards result={result} model={snapshot} hiddenKeys={hiddenKeys} />
-        </ResultsSection>
-      )}
-
       {/* Goals */}
       {!zenMode && snapshot?.goals?.length > 0 && (
         <ResultsSection id="goals" label="Goals" badge={goalsEval.filter(g => g.evaluated).length} defaultOpen={true}>
@@ -283,39 +271,13 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
             onTimeAxisModeChange={setTimeAxisDates}
           />
         ) : (
-          <ResultsSection id="charts" label="Results" defaultOpen={true}>
-            {outputIds.length > 0 && (
-              <button
-                onClick={() => setShowSeriesPanel(s => !s)}
-                style={{ marginBottom: t.space.sm, padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
-              >{`Series${showSeriesPanel ? ' ▴' : ' ▾'}`}</button>
-            )}
-            {showSeriesPanel && (
-              <SeriesSelectList series={seriesForChart} hiddenKeys={hiddenKeys} onChange={setHiddenKeys} />
-            )}
-
-            {view === 'Table' ? (
-              <ResultsTable
-                result={result} model={snapshot} comparisons={comparisons} hiddenKeys={hiddenKeys} dateMode={dateMode}
-                runMeta={{ id: run.id, label: run.run_label || 'Untitled run', runAt: run.run_at, seed: run.base_seed, config: cfg, model: snapshot }}
-              />
-            ) : view === 'Per variable' ? (
-              <ResultsPerVariableGrid model={snapshot} seriesList={seriesForChart} chartData={comparisonChartData} comparisonRuns={comparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} onTraceVariable={setTraceRootId} />
-            ) : (
-              <ResultsOverlayChart
-                model={snapshot}
-                seriesList={seriesForChart}
-                combinedChartData={comparisonChartData}
-                comparisonRuns={comparisons}
-                showBaseline={false}
-                baselineSeries={[]}
-                hiddenKeys={hiddenKeys}
-                onToggleKey={toggleSeriesKey}
-                result={result}
-                dateMode={dateMode}
-              />
-            )}
-          </ResultsSection>
+          <ResultsCanvas
+            zenMode={zenMode}
+            model={snapshot} result={result} comparisons={comparisons}
+            hiddenKeys={hiddenKeys} onToggleHiddenKey={toggleSeriesKey} onHiddenKeysChange={setHiddenKeys}
+            view={view} dateMode={dateMode} onTraceVariable={setTraceRootId}
+            runMeta={{ id: run.id, label: run.run_label || 'Untitled run', runAt: run.run_at, seed: run.base_seed, config: cfg, model: snapshot }}
+          />
         )}
       </div>
 

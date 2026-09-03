@@ -167,3 +167,53 @@ describe('LiveParameterSliders — row wraps instead of overflowing on mobile', 
     expect(checkbox.closest('label').parentElement.style.flexWrap).toBe('wrap');
   });
 });
+
+// User report: "Add a filter so users can easily find a parameter to
+// edit" — a model with many constants otherwise makes finding one to
+// adjust a scroll-and-scan exercise. Same threshold/behavior as
+// SeriesSelectList.jsx's own filter (shown once the list is long enough
+// to need one; never touches which overrides are actually applied).
+describe('LiveParameterSliders — filter', () => {
+  function manyParams(n) {
+    return {
+      ...model,
+      constants: Array.from({ length: n }, (_, i) => ({ id: `c${i}`, name: `Param ${i}`, value: i })),
+    };
+  }
+
+  test('no filter input for a short list (6 or fewer params)', () => {
+    render(<LiveParameterSliders model={manyParams(6)} onRunWithOverrides={vi.fn()} />);
+    expect(screen.queryByPlaceholderText('Filter parameters…')).toBeNull();
+  });
+
+  test('a filter input appears once the list is long, and narrows the shown params by name', () => {
+    render(<LiveParameterSliders model={manyParams(7)} onRunWithOverrides={vi.fn()} />);
+    expect(screen.getByRole('slider', { name: 'Param 0' })).toBeTruthy();
+    expect(screen.getByRole('slider', { name: 'Param 5' })).toBeTruthy();
+
+    fireEvent.change(screen.getByPlaceholderText('Filter parameters…'), { target: { value: 'Param 3' } });
+    expect(screen.getByRole('slider', { name: 'Param 3' })).toBeTruthy();
+    expect(screen.queryByRole('slider', { name: 'Param 0' })).toBeNull();
+  });
+
+  test('a filter with no matches shows a message instead of an empty list', () => {
+    render(<LiveParameterSliders model={manyParams(7)} onRunWithOverrides={vi.fn()} />);
+    fireEvent.change(screen.getByPlaceholderText('Filter parameters…'), { target: { value: 'nonexistent' } });
+    expect(screen.queryByRole('slider')).toBeNull();
+    expect(screen.getByText(/No parameters match/)).toBeTruthy();
+  });
+
+  // Filtering out a row must not lose whatever override it already has —
+  // it's a display-only narrowing, not a reset.
+  test('a param hidden by the filter keeps its override value when the filter is cleared', async () => {
+    const onRunWithOverrides = vi.fn();
+    render(<LiveParameterSliders model={manyParams(7)} onRunWithOverrides={onRunWithOverrides} />);
+    // Param 3's value is 3, so its synthetic ±50% range is 1.5..4.5 (see
+    // sliderUtils.js's computeSliderRange) — 4 is a valid in-range value.
+    fireEvent.change(screen.getByRole('slider', { name: 'Param 3' }), { target: { value: '4' } });
+    fireEvent.change(screen.getByPlaceholderText('Filter parameters…'), { target: { value: 'Param 0' } });
+    expect(screen.queryByRole('slider', { name: 'Param 3' })).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText('Filter parameters…'), { target: { value: '' } });
+    expect(screen.getByRole('slider', { name: 'Param 3' }).value).toBe('4');
+  });
+});
