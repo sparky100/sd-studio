@@ -53,6 +53,15 @@ describe('VariableExplorer width', () => {
     expect(onResizeStart).toHaveBeenCalledTimes(1);
   });
 
+  test('a percent-flagged constant\'s title shows a percent, not the raw fraction', () => {
+    const props = { ...baseProps, model: { ...baseProps.model, constants: [{ id: 'c1', name: 'discount', value: 0.25, displayAsPercent: true }] } };
+    render(<VariableExplorer {...props} onSelect={vi.fn()} />);
+    // Constants section starts collapsed — expand to reach the row.
+    fireEvent.click(screen.getByText('Constants'));
+    const row = screen.getByRole('button', { name: 'Open discount details' });
+    expect(row.title).toBe('25%');
+  });
+
   test('resize handle is keyboard-focusable (role="separator") and forwards key events to onResizeKeyDown', () => {
     const onResizeKeyDown = vi.fn();
     const { container } = render(<VariableExplorer {...baseProps} onResizeStart={vi.fn()} onResizeKeyDown={onResizeKeyDown} />);

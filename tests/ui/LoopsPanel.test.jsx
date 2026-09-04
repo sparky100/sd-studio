@@ -80,6 +80,49 @@ describe('LoopsPanel', () => {
     expect(screen.getByText('Limits to Growth')).toBeTruthy();
   });
 
+  // User report: "can we include the code used in the patterns discussion
+  // as well as the text description" — each pattern card now also shows
+  // the actual chain of every loop it references (loopIds, keyed by
+  // stableId — matching src/engine/archetypes.js's real output shape, not
+  // the loop's own display `id`), not just its "R1"/"B1" label.
+  describe('Patterns show each referenced loop\'s own chain', () => {
+    const hints = [{ archetypeName: 'Limits to Growth', hint: 'share a variable', loopIds: ['stable-r1', 'stable-b1'] }];
+
+    test('renders both loops\' chains inside the pattern card', () => {
+      render(<LoopsPanel {...baseProps} nameOf={nameOf} archetypeHints={hints} />);
+      fireEvent.click(screen.getByText(/^Patterns \(1\)$/));
+      // getAllByText -- the Loops list above renders these exact same strings too.
+      expect(screen.getAllByText('R: Population → births → Population').length).toBeGreaterThan(1);
+      expect(screen.getAllByText('B: Inventory → adjustment → Inventory').length).toBeGreaterThan(1);
+    });
+
+    test('clicking a pattern card calls onSelectPattern with its loopIds', () => {
+      const onSelectPattern = vi.fn();
+      render(<LoopsPanel {...baseProps} nameOf={nameOf} archetypeHints={hints} onSelectPattern={onSelectPattern} />);
+      fireEvent.click(screen.getByText(/^Patterns \(1\)$/));
+      fireEvent.click(screen.getByText('Limits to Growth'));
+      expect(onSelectPattern).toHaveBeenCalledWith(['stable-r1', 'stable-b1']);
+    });
+
+    test('a selected pattern (selectedPatternLoopIds) gets an emphasized (fully opaque) border, unselected a faint one', () => {
+      const { rerender } = render(<LoopsPanel {...baseProps} nameOf={nameOf} archetypeHints={hints} onSelectPattern={vi.fn()} />);
+      fireEvent.click(screen.getByText(/^Patterns \(1\)$/));
+      const card = screen.getByText('Limits to Growth').parentElement;
+      expect(card.style.border).toContain('rgba'); // unselected -- faded
+
+      rerender(<LoopsPanel {...baseProps} nameOf={nameOf} archetypeHints={hints} onSelectPattern={vi.fn()} selectedPatternLoopIds={['stable-r1', 'stable-b1']} />);
+      expect(card.style.border).not.toContain('rgba'); // selected -- fully opaque
+    });
+
+    test('a loop id not present in allLoops is skipped, not crashed on', () => {
+      const withMissing = [{ archetypeName: 'Limits to Growth', hint: 'share a variable', loopIds: ['stable-r1', 'nonexistent'] }];
+      expect(() => {
+        render(<LoopsPanel {...baseProps} nameOf={nameOf} archetypeHints={withMissing} />);
+        fireEvent.click(screen.getByText(/^Patterns \(1\)$/));
+      }).not.toThrow();
+    });
+  });
+
   describe('individual causal links list', () => {
     const causalLinks = [
       { id: 'cl1', polarity: '+', unbacked: false, fromName: 'births', toName: 'Population' },

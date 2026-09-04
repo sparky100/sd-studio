@@ -9,7 +9,7 @@ import { useMediaQuery } from '../shared/useMediaQuery.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
-import { formatDateTick } from '../shared/charts/formatValue.js';
+import { formatDateTick, formatDisplayNumber } from '../shared/charts/formatValue.js';
 
 const CHART_WIDTH_MIN = 280; // legibility floor for the legend/axis labels
 const CHART_WIDTH_MAX = 700; // don't let it swallow the canvas
@@ -115,7 +115,7 @@ export default function ResultsFlowReplay({
   // same epoch-ms the chart's x-axis uses), never recomputed from the model,
   // so the badge can never disagree with the axis it sits next to.
   const timeBadge = displayResult
-    ? `t = ${Math.round((displayResult.timeAxis?.[scrubIndex] ?? 0) * 1000) / 1000}${dateMode && hasChartData ? ` · ${formatDateTick(chartData[Math.min(scrubIndex, chartData.length - 1)].date, model?.experimentDefaults?.timeUnit)}` : ''}`
+    ? `t = ${formatDisplayNumber(displayResult.timeAxis?.[scrubIndex] ?? 0)}${dateMode && hasChartData ? ` · ${formatDateTick(chartData[Math.min(scrubIndex, chartData.length - 1)].date, model?.experimentDefaults?.timeUnit)}` : ''}`
     : null;
   const xKey = dateMode ? 'date' : 'time';
 

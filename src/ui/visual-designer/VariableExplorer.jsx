@@ -3,7 +3,7 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import { IconTrendingUp, IconSearch, IconChevronsRight, IconChevronsLeft, IconChevronDown, IconKindStock, IconKindFlow, IconKindAux, IconKindConstant } from '../shared/Icon.jsx';
-import { formatDisplayNumber } from '../shared/charts/formatValue.js';
+import { formatDisplayNumber, formatPercentValue } from '../shared/charts/formatValue.js';
 import ContextMenu from './ContextMenu.jsx';
 import DismissibleHint from '../shared/DismissibleHint.jsx';
 
@@ -29,7 +29,10 @@ function itemValue(item, kind, scrubValues) {
   // the metric cards/sliders use: 0 dp above 10, 1 dp 1-10, 2 dp below 1,
   // commas for readability, "—" for non-finite.
   if (scrubValues && scrubValues[item.id] !== undefined) return formatDisplayNumber(scrubValues[item.id]);
-  if (kind === 'constant') return typeof item.value === 'number' && Number.isFinite(item.value) ? String(item.value) : '';
+  if (kind === 'constant') {
+    if (typeof item.value !== 'number' || !Number.isFinite(item.value)) return '';
+    return item.displayAsPercent ? formatPercentValue(item.value) : String(item.value);
+  }
   if (kind === 'stock') return item.initialEquation || '';
   if (kind === 'flow' || kind === 'auxiliary') return item.equation || '';
   if (kind === 'tableFunction') return item.interpolation || '';

@@ -1,6 +1,6 @@
 import { listOverridableVariables } from '../../engine/applyOverrides.js';
-import { groupBySubModel, isBooleanConstant } from './resultsSeries.js';
-import { formatDisplayNumber } from '../shared/charts/formatValue.js';
+import { groupBySubModel, isBooleanConstant, isPercentConstant } from './resultsSeries.js';
+import { formatDisplayNumber, formatPercentValue } from '../shared/charts/formatValue.js';
 import { IconInfo } from '../shared/Icon.jsx';
 import ResultsSubGroup from './ResultsSubGroup.jsx';
 import t from '../shared/tokens.js';
@@ -17,8 +17,7 @@ function kindLabel(kind) {
 // matching comment there).
 function formatValue(p, model) {
   if (isBooleanConstant(p, model)) return p.value ? 'ON' : 'OFF';
-  const constant = (model.constants || []).find(c => c.id === (p.baseId || p.id));
-  if (constant?.displayAsPercent) return `${formatDisplayNumber(p.value * 100)}%`;
+  if (isPercentConstant(p, model)) return formatPercentValue(p.value);
   return formatDisplayNumber(Number(p.value));
 }
 

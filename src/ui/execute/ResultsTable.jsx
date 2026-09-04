@@ -6,7 +6,7 @@ import { buildRunAnalysisJson, buildRunAnalysisMarkdown } from '../../reports/ru
 import { IconDownload, IconClipboard } from '../shared/Icon.jsx';
 import { downloadText } from '../shared/downloadText.js';
 import { isCalendarModeEnabled, dateForTime } from '../../engine/calendarTime.js';
-import { formatDateTick } from '../shared/charts/formatValue.js';
+import { formatDateTick, formatDisplayNumber } from '../shared/charts/formatValue.js';
 
 // `comparisons` (4A/FN-25, optional): [{ id, label, chartData, runAt, seed,
 // config, model, result }] — each chartData built via resultsSeries.js's
@@ -165,7 +165,7 @@ export default function ResultsTable({ result, model, hiddenKeys, dateMode, comp
                   <td style={tdStyle}>
                     {showDates
                       ? formatDateTick(dateForTime(startDate, time, timeUnit).valueOf(), timeUnit)
-                      : joinTime}
+                      : formatDisplayNumber(joinTime)}
                   </td>
                   {columns.map((c, ci) => {
                     const raw = result.timeSeries[c.id][i];
@@ -173,13 +173,13 @@ export default function ResultsTable({ result, model, hiddenKeys, dateMode, comp
                     const key = c.element !== null ? `${c.id}::${c.element}` : c.id;
                     return (
                       <Fragment key={`${c.id}::${c.element ?? ''}::${ci}`}>
-                        <td style={tdStyle}>{typeof v === 'number' ? Math.round(v * 10) / 10 : ''}</td>
+                        <td style={tdStyle}>{typeof v === 'number' ? formatDisplayNumber(v) : ''}</td>
                         {comparisonsByTime.map(cmp => {
                           const cmpRow = cmp.byTime.get(joinTime);
                           const cv = cmpRow?.[key];
                           return (
                             <td key={`cmp::${cmp.id}`} style={{ ...tdStyle, color: d.textMuted }}>
-                              {typeof cv === 'number' ? Math.round(cv * 10) / 10 : ''}
+                              {typeof cv === 'number' ? formatDisplayNumber(cv) : ''}
                             </td>
                           );
                         })}

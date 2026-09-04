@@ -86,6 +86,21 @@ describe('SubModelNode — Run view headline sparkline (ADR-024 §5)', () => {
     expect(screen.getAllByText('200').length).toBeGreaterThan(0);
   });
 
+  // Regression: same Math.round-loses-fractional-precision bug already
+  // fixed in StockNode/FlowNode/AuxiliaryNode's own badges.
+  test('a fractional headline value below 1 keeps its precision instead of rounding to 0', () => {
+    setMobile(false);
+    const collapsedModel = modelWithSubModel({ graph: { nodes: { s1: { x: 0, y: 0 }, a1: { x: 200, y: 0 } }, subModelLayout: { sm1: { collapsed: true } } } });
+    const simulationResult = { timeAxis: [0, 1], timeSeries: { s1: [100, 0.13] } };
+    render(
+      <VisualDesigner
+        model={collapsedModel} onChange={() => {}} readOnly
+        simulationResult={simulationResult} scrubIndex={1} showSparklines
+      />,
+    );
+    expect(screen.getAllByText('0.13').length).toBeGreaterThan(0);
+  });
+
   test('a collapsed sub-model with no headlineVariableId falls back to name + count, no crash', () => {
     setMobile(false);
     const noHeadline = modelWithSubModel({

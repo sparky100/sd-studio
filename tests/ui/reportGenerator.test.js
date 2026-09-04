@@ -73,8 +73,8 @@ describe('generateReport variable stats and goal peaks on a long time series', (
       runId: 'run-1', engineVersion: '1.0.0', seed: 42, runTimestamp: Date.now(),
     }); })()).resolves.not.toThrow();
     const html = await blobToText(blob);
-    expect(html).toContain('<td>0.000</td>'); // min
-    expect(html).toContain('<td>999.000</td>'); // max
+    expect(html).toContain('<td>0.00</td>'); // min — formatDisplayNumber: 2dp below magnitude 1
+    expect(html).toContain('<td>999</td>'); // max — formatDisplayNumber: 0dp above magnitude 10
     expect(html).toContain('goal-met'); // 'stock peak' actual (999) met the target
   });
 });

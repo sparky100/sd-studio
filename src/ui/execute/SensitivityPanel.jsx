@@ -10,6 +10,7 @@ import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import { buildRow } from './chartRow.js';
 import { xAxisLabel } from '../shared/charts/dateAxis.js';
 import { IconTrash } from '../shared/Icon.jsx';
+import { formatDisplayNumber } from '../shared/charts/formatValue.js';
 import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
 import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
 import { getSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
@@ -84,7 +85,7 @@ export function build2DRuns(paramA, valuesA, paramB, valuesB, model, config) {
   for (const a of valuesA) {
     for (const b of valuesB) {
       runs.push({
-        label: `${paramA.name}=${Math.round(a * 1000) / 1000}, ${paramB.name}=${Math.round(b * 1000) / 1000}`,
+        label: `${paramA.name}=${formatDisplayNumber(a)}, ${paramB.name}=${formatDisplayNumber(b)}`,
         modelJson: applyOverrides(model, { [paramA.id]: a, [paramB.id]: b }).model,
         config,
       });
@@ -370,7 +371,7 @@ export default function SensitivityPanel({ model, onResults }) {
       setMcDims(null);
       const values = linspace(Number(min), Number(max), Math.max(2, Math.min(10, Number(steps) || 5)));
       run(values.map(v => ({
-        label: `${param.name} = ${Math.round(v * 1000) / 1000}`,
+        label: `${param.name} = ${formatDisplayNumber(v)}`,
         modelJson: applyOverrides(model, { [paramId]: v }).model,
         config,
       })));
@@ -677,20 +678,20 @@ export default function SensitivityPanel({ model, onResults }) {
                   <tr>
                     <th style={{ ...sensTh, minWidth: '90px' }}>{`${gridDims.paramBName} \\ ${gridDims.paramAName}`}</th>
                     {gridDims.valuesA.map((a, ia) => (
-                      <th key={ia} style={{ ...sensTh, minWidth: '64px', textAlign: 'center' }}>{Math.round(a * 1000) / 1000}</th>
+                      <th key={ia} style={{ ...sensTh, minWidth: '64px', textAlign: 'center' }}>{formatDisplayNumber(a)}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
                   {heatmapGrid.map((row, ib) => (
                     <tr key={ib}>
-                      <td style={{ ...sensTd, fontWeight: t.fontWeight.semibold, whiteSpace: 'nowrap' }}>{Math.round(gridDims.valuesB[ib] * 1000) / 1000}</td>
+                      <td style={{ ...sensTd, fontWeight: t.fontWeight.semibold, whiteSpace: 'nowrap' }}>{formatDisplayNumber(gridDims.valuesB[ib])}</td>
                       {row.map((cell, ia) => (
                         <td
                           key={ia}
                           title={cell.error ? `${cell.label}: ${cell.error}` : cell.label}
                           style={{ ...sensTd, minWidth: '64px', textAlign: 'center', background: heatmapCellColor(cell.value, heatmapRange.min, heatmapRange.max, d) }}
-                        >{typeof cell.value === 'number' ? cell.value.toFixed(2) : '—'}</td>
+                        >{typeof cell.value === 'number' ? formatDisplayNumber(cell.value) : '—'}</td>
                       ))}
                     </tr>
                   ))}
@@ -752,7 +753,7 @@ export default function SensitivityPanel({ model, onResults }) {
                   <div style={{ flex: 1, background: d.surfaceAlt, borderRadius: t.radius.sm, height: '16px', overflow: 'hidden' }}>
                     <div style={{ width: `${pct}%`, height: '100%', background: positive ? d.accent : d.danger, borderRadius: t.radius.sm }} />
                   </div>
-                  <span style={{ width: '56px', flexShrink: 0, fontSize: t.fontSize.xs, color: d.textMuted }}>{row.rho == null ? '—' : `${positive ? '+' : ''}${row.rho.toFixed(2)}`}</span>
+                  <span style={{ width: '56px', flexShrink: 0, fontSize: t.fontSize.xs, color: d.textMuted }}>{row.rho == null ? '—' : `${positive ? '+' : ''}${formatDisplayNumber(row.rho)}`}</span>
                 </div>
               );
             })}
@@ -797,9 +798,9 @@ export default function SensitivityPanel({ model, onResults }) {
                     return (
                       <tr key={r.label}>
                         <td style={{ ...sensTd, whiteSpace: 'nowrap' }}>{r.label}</td>
-                        <td style={sensTd}>{typeof final === 'number' ? final.toFixed(4) : '—'}</td>
-                        <td style={sensTd}>{typeof lo === 'number' ? lo.toFixed(4) : '—'}</td>
-                        <td style={sensTd}>{typeof hi === 'number' ? hi.toFixed(4) : '—'}</td>
+                        <td style={sensTd}>{typeof final === 'number' ? formatDisplayNumber(final) : '—'}</td>
+                        <td style={sensTd}>{typeof lo === 'number' ? formatDisplayNumber(lo) : '—'}</td>
+                        <td style={sensTd}>{typeof hi === 'number' ? formatDisplayNumber(hi) : '—'}</td>
                       </tr>
                     );
                   })}

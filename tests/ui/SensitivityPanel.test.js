@@ -67,9 +67,10 @@ describe('build2DRuns', () => {
 
   test('builds stepsA * stepsB runs, A outer / B inner (row-major)', () => {
     const runs = build2DRuns(paramA, [1, 2], paramB, [10, 20], model, { dt: 0.25 });
+    // formatDisplayNumber: 1dp in the 1..10 range, 0dp above 10.
     expect(runs.map(r => r.label)).toEqual([
-      'A=1, B=10', 'A=1, B=20',
-      'A=2, B=10', 'A=2, B=20',
+      'A=1.0, B=10.0', 'A=1.0, B=20',
+      'A=2.0, B=10.0', 'A=2.0, B=20',
     ]);
   });
 

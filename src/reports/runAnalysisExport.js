@@ -12,6 +12,7 @@ import { expandOutputColumns, columnHeaderLabel } from './csvExport.js';
 import { listOverridableVariables } from '../engine/applyOverrides.js';
 import { dateForTime, isCalendarModeEnabled } from '../engine/calendarTime.js';
 import { buildRows } from './modelDefinitionRows.js';
+import { formatDisplayNumber } from '../ui/shared/charts/formatValue.js';
 
 // Same row shape TableTab.jsx's own "Download CSV" button already exports
 // (buildDefinitionsCsv, csvExport.js) — reused here so a run's MODEL
@@ -86,13 +87,14 @@ function formatSetting(v) {
   return v === null || v === undefined ? '—' : String(v);
 }
 
-// Values are rounded (Math.round(v * 10) / 10) — same on-screen rounding
-// convention ResultsTable.jsx's cells already use. Markdown is for
-// reading or pasting into an LLM conversation, not exact re-import, so this
-// deliberately trades precision for readability; buildRunAnalysisJson keeps
-// full precision for that latter use case instead.
+// Values are formatted via formatDisplayNumber — same magnitude-scaled
+// on-screen convention ResultsTable.jsx's cells (and every other numeric
+// display surface in the app) use. Markdown is for reading or pasting
+// into an LLM conversation, not exact re-import, so this deliberately
+// trades precision for readability; buildRunAnalysisJson keeps full
+// precision for that latter use case instead.
 function roundForDisplay(v) {
-  return typeof v === 'number' ? Math.round(v * 10) / 10 : v;
+  return typeof v === 'number' ? formatDisplayNumber(v) : v;
 }
 
 function mdTableRow(cells) {

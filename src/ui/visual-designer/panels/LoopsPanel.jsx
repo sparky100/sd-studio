@@ -24,9 +24,12 @@ const WIDTH_STORAGE_KEY = 'sd.loopsPanelWidth';
 // causal links can pile up fast on a model with more than a few
 // cross-referencing equations, so the checkbox here is the escape hatch:
 // switch the whole overlay off to read the physical stock-flow structure
-// clearly. onSelectLoop/onHoverLoop/onHoverPattern come in as null from
-// VisualDesigner in readOnly mode (they'd otherwise drive the Inspector,
-// which is hidden there) — every callback here is guarded accordingly.
+// clearly. onSelectLoop/onSelectPattern also highlight + pan/zoom the
+// canvas to the loop(s) involved (VisualDesigner.jsx's
+// selectLoopFromPanel/selectPatternFromPanel) — live in both Design and
+// readOnly, since that's useful independent of the Inspector select()
+// also opens (which stays hidden in readOnly, same as before). onDeleteLink
+// is the one callback still readOnly-gated (mutates the model).
 //
 // `collapsed`/`onCollapsedChange` let this shrink to a small toggle button —
 // defaults collapsed on phones (set by the caller) so it doesn't bury the
@@ -39,11 +42,10 @@ const WIDTH_STORAGE_KEY = 'sd.loopsPanelWidth';
 // secondary to the loop list itself.
 //
 // `showLoopLabels`/`onToggleShowLoopLabels` (2G4, ADR-031/UX-05): the
-// opt-in canvas R/B chip overlay's own toggle — a view preference, not a
-// selection side effect, so unlike onSelectLoop/onHoverLoop/onHoverPattern
-// above it stays live in readOnly too (same treatment as showCausalLinks/
-// onToggleShowCausalLinks itself).
-export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks, onToggleShowCausalLinks, onHoverLoop, onSelectLoop, selectedLoopId, collapsed, onCollapsedChange, archetypeHints = [], onHoverPattern, nameOf, causalLinks = [], onDeleteLink, showLoopLabels, onToggleShowLoopLabels }) {
+// opt-in canvas R/B chip overlay's own toggle — a view preference, same
+// "stays live in readOnly too" treatment as showCausalLinks/
+// onToggleShowCausalLinks and the selection callbacks above.
+export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks, onToggleShowCausalLinks, onHoverLoop, onSelectLoop, selectedLoopId, collapsed, onCollapsedChange, archetypeHints = [], onHoverPattern, onSelectPattern, selectedPatternLoopIds, nameOf, causalLinks = [], onDeleteLink, showLoopLabels, onToggleShowLoopLabels }) {
   const { C: d } = useTheme();
   const [patternsOpen, setPatternsOpen] = useState(false);
   const [linksOpen, setLinksOpen] = useState(true);
@@ -99,6 +101,17 @@ export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks,
       try { localStorage.setItem(WIDTH_STORAGE_KEY, String(next)); } catch { /* ignore */ }
       return next;
     });
+  }
+
+  // Lets a pattern card show each referenced loop's own chain (below)
+  // instead of just its "R1"/"B1" label, and lets onSelectPattern (E)
+  // fitView to the union of their nodeIds without the caller having to
+  // re-resolve stableId -> loop itself.
+  const loopsByStableId = new Map(allLoops.map(l => [l.stableId, l]));
+  function isSelectedPattern(loopIds) {
+    if (!selectedPatternLoopIds || selectedPatternLoopIds.length !== loopIds.length) return false;
+    const want = new Set(loopIds);
+    return selectedPatternLoopIds.every(id => want.has(id));
   }
 
   if (allLoops.length === 0 && causalLinkCount === 0) return null;
@@ -301,21 +314,49 @@ export default function LoopsPanel({ allLoops, causalLinkCount, showCausalLinks,
               <div style={{ fontSize: '10px', color: d.textMuted, lineHeight: 1.4, marginBottom: '4px' }}>
                 Loop shapes that match known system archetypes — questions to check, not diagnoses.
               </div>
-              {archetypeHints.map((h, i) => (
-                <div
-                  key={i}
-                  onMouseEnter={() => onHoverPattern && onHoverPattern(h.loopIds)}
-                  onMouseLeave={() => onHoverPattern && onHoverPattern(null)}
-                  style={{
-                    padding: '4px 6px', borderRadius: t.radius.sm, marginBottom: '3px',
-                    background: d.accent + '14', border: `1px solid ${d.accent}33`,
-                    fontSize: '10px', color: d.text, lineHeight: 1.4,
-                  }}
-                >
-                  <div style={{ fontWeight: t.fontWeight.semibold, color: d.accent, marginBottom: '2px' }}>{h.archetypeName}</div>
-                  {h.hint}
-                </div>
-              ))}
+              {archetypeHints.map((h, i) => {
+                const isSelected = isSelectedPattern(h.loopIds);
+                return (
+                  <div
+                    key={i}
+                    onMouseEnter={() => onHoverPattern && onHoverPattern(h.loopIds)}
+                    onMouseLeave={() => onHoverPattern && onHoverPattern(null)}
+                    onClick={() => onSelectPattern && onSelectPattern(h.loopIds)}
+                    style={{
+                      padding: '4px 6px', borderRadius: t.radius.sm, marginBottom: '3px',
+                      background: d.accent + '14', border: `1px solid ${d.accent}${isSelected ? 'ff' : '33'}`,
+                      fontSize: '10px', color: d.text, lineHeight: 1.4,
+                      cursor: onSelectPattern ? 'pointer' : 'default',
+                    }}
+                  >
+                    <div style={{ fontWeight: t.fontWeight.semibold, color: d.accent, marginBottom: '2px' }}>{h.archetypeName}</div>
+                    {h.hint}
+                    {/* The loops referenced above, by their own chain (not
+                        just "R1"/"B1") — user report: "can we include the
+                        code used in the patterns discussion as well as the
+                        text description". Same "R: a -> b -> c" format the
+                        Loops list above renders, so it's recognizable as
+                        the same thing rather than a new convention. */}
+                    <div style={{ marginTop: '4px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                      {h.loopIds.map(loopId => {
+                        const loop = loopsByStableId.get(loopId);
+                        if (!loop) return null;
+                        const path = nameOf ? loop.nodeIds.map(nameOf).join(' → ') : loop.nodeIds.join(' → ');
+                        return (
+                          <div
+                            key={loopId}
+                            title={`${loop.type}: ${path}`}
+                            style={{
+                              fontFamily: t.fontMono, fontSize: '9px', color: loop.type === 'R' ? d.polarityPositive : d.polarityNegative,
+                              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                            }}
+                          >{`${loop.type}: ${path}`}</div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

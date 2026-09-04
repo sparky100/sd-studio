@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
 import { compareEmpiricalData } from '../../engine/compareData.js';
 import { colorForId } from '../shared/charts/seriesColor.js';
-import { formatTooltipValue } from '../shared/charts/formatValue.js';
+import { formatTooltipValue, formatDisplayNumber, formatPercentValue } from '../shared/charts/formatValue.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
@@ -74,7 +74,7 @@ export default function ModelFitPanel({ model, result }) {
         <div style={{ display: 'flex', gap: t.space.sm, flexWrap: 'wrap', marginBottom: t.space.lg }}>
           <MetricCard label="RMSE" value={fit.summary.rmse.toExponential(3)} />
           <MetricCard label="MAE" value={fit.summary.mae.toExponential(3)} />
-          <MetricCard label="MAPE" value={`${(fit.summary.mape * 100).toFixed(1)}%`} />
+          <MetricCard label="MAPE" value={formatPercentValue(fit.summary.mape)} />
           <MetricCard label="Points" value={fit.summary.count} />
         </div>
       )}
@@ -96,8 +96,8 @@ export default function ModelFitPanel({ model, result }) {
               <td style={{ padding: '8px', color: d.text, fontWeight: t.fontWeight.medium }}>{c.name}</td>
               <td style={{ textAlign: 'right', padding: '8px', color: d.text }}>{c.rmse.toExponential(3)}</td>
               <td style={{ textAlign: 'right', padding: '8px', color: d.text }}>{c.mae.toExponential(3)}</td>
-              <td style={{ textAlign: 'right', padding: '8px', color: d.text }}>{(c.mape * 100).toFixed(1)}%</td>
-              <td style={{ textAlign: 'right', padding: '8px', color: d.text }}>{c.r2 != null ? c.r2.toFixed(3) : '—'}</td>
+              <td style={{ textAlign: 'right', padding: '8px', color: d.text }}>{formatPercentValue(c.mape)}</td>
+              <td style={{ textAlign: 'right', padding: '8px', color: d.text }}>{c.r2 != null ? formatDisplayNumber(c.r2) : '—'}</td>
               <td style={{ textAlign: 'right', padding: '8px', color: d.text }}>{c.count}</td>
             </tr>
           ))}

@@ -3,7 +3,7 @@ import EditableLabel from './EditableLabel.jsx';
 import ReferenceModeBadge from './ReferenceModeBadge.jsx';
 import PinnedBadge from './PinnedBadge.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
-import { formatConstantBadgeValue } from '../../shared/charts/formatValue.js';
+import { formatConstantBadgeValue, formatPercentValue } from '../../shared/charts/formatValue.js';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
 import { IconGhost } from '../../shared/Icon.jsx';
 import { SATELLITE_CHIP_WIDTH, SATELLITE_CHIP_HEIGHT } from '../satellites.js';
@@ -16,9 +16,26 @@ import { SATELLITE_CHIP_WIDTH, SATELLITE_CHIP_HEIGHT } from '../satellites.js';
 // full node (VisualDesigner.jsx's onNodeClick resolves this node's real
 // id regardless of which branch below rendered it), so clicking a chip
 // opens the exact same Inspector "Value" field a full node's click would.
+// Percent-flagged constants ("Display as %" in FormsEditor) show their
+// canvas badge the same way every other percent surface does
+// (formatPercentValue) rather than the raw-as-typed char-budget rule
+// below them, which used to leave a percent constant's badge reading
+// e.g. "0.25" instead of "25%".
+function badgeValueFor(data) {
+  // formatPercentValue returns '—' (a string) rather than null for a
+  // non-scalar/non-finite value (e.g. a subscripted constant's
+  // per-element object) — fall through to formatConstantBadgeValue's own
+  // null in that case so the badge line still omits entirely, same as a
+  // non-percent constant.
+  if (data.displayAsPercent && typeof data.value === 'number' && Number.isFinite(data.value)) {
+    return formatPercentValue(data.value);
+  }
+  return formatConstantBadgeValue(data.value);
+}
+
 function DockedConstantChip({ data, selected }) {
   const { C: d } = useTheme();
-  const badgeValue = formatConstantBadgeValue(data.value);
+  const badgeValue = badgeValueFor(data);
   return (
     <div
       title={`${data.name || NODE_LABELS.constant.singular} = ${data.value}${data.units ? ` ${data.units}` : ''}${data.description ? `\n${data.description}` : ''}`}
@@ -43,7 +60,7 @@ function DockedConstantChip({ data, selected }) {
 export default function ConstantNode({ data, selected }) {
   const { C: d } = useTheme();
   const hs = { background: d.sdConstant.border };
-  const badgeValue = formatConstantBadgeValue(data.value);
+  const badgeValue = badgeValueFor(data);
 
   if (data.docked) return <DockedConstantChip data={data} selected={selected} />;
 

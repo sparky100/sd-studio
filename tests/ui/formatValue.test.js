@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { formatConstantBadgeValue, formatDateTick, formatDuration } from '../../src/ui/shared/charts/formatValue.js';
+import { formatConstantBadgeValue, formatDateTick, formatDuration, formatDisplayNumber } from '../../src/ui/shared/charts/formatValue.js';
 
 describe('formatDateTick', () => {
   const JAN_2026 = Date.parse('2026-01-15');
@@ -79,6 +79,48 @@ describe('formatConstantBadgeValue', () => {
     expect(formatConstantBadgeValue(-Infinity)).toBeNull();
     expect(formatConstantBadgeValue(null)).toBeNull();
     expect(formatConstantBadgeValue(undefined)).toBeNull();
+  });
+});
+
+// The magnitude-scaled convention used by VariableExplorer.jsx's live-
+// value column, LiveParameterSliders.jsx, ResultsParametersSection.jsx,
+// and (as of the Math.round -> formatDisplayNumber fix) every canvas
+// node's scrub-value badge: 2dp below 1, 1dp from 1 to 10 inclusive, 0dp
+// above 10 -- no direct unit test existed for this exact contract before,
+// only incidental coverage through the components that call it.
+describe('formatDisplayNumber', () => {
+  test('below 1 (in magnitude) shows 2 decimal places', () => {
+    expect(formatDisplayNumber(0.13)).toBe('0.13');
+    expect(formatDisplayNumber(0.4)).toBe('0.40');
+    expect(formatDisplayNumber(-0.25)).toBe('-0.25');
+    expect(formatDisplayNumber(0)).toBe('0.00');
+  });
+
+  test('from 1 up to and including 10 shows 1 decimal place', () => {
+    expect(formatDisplayNumber(1)).toBe('1.0');
+    expect(formatDisplayNumber(4.2)).toBe('4.2');
+    expect(formatDisplayNumber(10)).toBe('10.0'); // the >10, not >=10, boundary
+    expect(formatDisplayNumber(-4.2)).toBe('-4.2');
+  });
+
+  test('above 10 shows 0 decimal places, with thousands separators', () => {
+    expect(formatDisplayNumber(10.01)).toBe('10');
+    expect(formatDisplayNumber(42.7)).toBe('43');
+    expect(formatDisplayNumber(12345)).toBe('12,345');
+    expect(formatDisplayNumber(-1234)).toBe('-1,234');
+  });
+
+  test('non-finite/non-number values render an em dash', () => {
+    expect(formatDisplayNumber(NaN)).toBe('—');
+    expect(formatDisplayNumber(Infinity)).toBe('—');
+    expect(formatDisplayNumber(undefined)).toBe('—');
+    expect(formatDisplayNumber(null)).toBe('—');
+    expect(formatDisplayNumber('4')).toBe('—');
+  });
+
+  test('exponentialAbove opts into exponential notation past a caller-chosen threshold', () => {
+    expect(formatDisplayNumber(200000, { exponentialAbove: 100000 })).toBe('2.00e+5');
+    expect(formatDisplayNumber(99999, { exponentialAbove: 100000 })).not.toMatch(/e/);
   });
 });
 

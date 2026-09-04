@@ -53,6 +53,20 @@ export function formatDisplayNumber(v, { exponentialAbove = Infinity } = {}) {
   return v.toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
 
+// `v` is the underlying fraction (e.g. 0.25), formatted as a percent
+// string (e.g. "25%") — the fraction is scaled by 100 first, so the
+// magnitude-scaled decimals formatDisplayNumber applies are relative to
+// the PERCENT value, not the fraction (0.25 -> "25%", not "0.25%"; a
+// fraction close to 0 like 0.001 -> "0.10%", not "0%"). Shared so every
+// percent display (a `displayAsPercent`-flagged constant, or an
+// always-percent quantity like MAPE/loop dominance share) uses the same
+// `* 100` + formatDisplayNumber + `%` shape instead of each call site
+// re-deriving it independently.
+export function formatPercentValue(v) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return '—';
+  return `${formatDisplayNumber(v * 100)}%`;
+}
+
 // Shared threshold for formatMetricNumber: large simulation values (metric
 // cards, summary stats) switch to exponential notation rather than an
 // unwieldy comma-grouped integer past this magnitude.

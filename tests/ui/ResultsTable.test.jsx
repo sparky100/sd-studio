@@ -25,7 +25,7 @@ describe('ResultsTable', () => {
   test('renders a row per time step', () => {
     render(<ResultsTable result={result()} model={model()} />);
     expect(screen.getByText('Inventory')).toBeTruthy();
-    expect(screen.getByText('10')).toBeTruthy();
+    expect(screen.getByText('10.0')).toBeTruthy(); // formatDisplayNumber: 1dp in the 1..10 range
   });
 
   // Same "Name (unit)" convention every other results surface uses
@@ -101,7 +101,7 @@ describe('ResultsTable', () => {
     const m = { ...model(), experimentDefaults: { startDate: '1950-01-01', timeUnit: 'years' } };
     render(<ResultsTable result={result()} model={m} />);
     expect(screen.getByText('Time')).toBeTruthy();
-    expect(screen.getByText('0')).toBeTruthy();
+    expect(screen.getByText('0.00')).toBeTruthy(); // formatDisplayNumber: 2dp below magnitude 1
     expect(screen.queryByText('Jan 1, 1950')).toBeNull();
   });
 });
@@ -121,8 +121,8 @@ describe('ResultsTable — comparisons', () => {
     expect(screen.getByText('Inventory (Baseline)')).toBeTruthy();
     // Base column still shows the primary run's own value (10 at t=0),
     // unaffected by the comparison column sitting next to it.
-    expect(screen.getByText('10')).toBeTruthy();
-    expect(screen.getByText('5')).toBeTruthy(); // the comparison's t=0 value
+    expect(screen.getByText('10.0')).toBeTruthy(); // formatDisplayNumber: 1dp in the 1..10 range
+    expect(screen.getByText('5.0')).toBeTruthy(); // the comparison's t=0 value
   });
 
   test('a comparison time step with no matching row in this run renders a blank cell, not a misaligned value', () => {

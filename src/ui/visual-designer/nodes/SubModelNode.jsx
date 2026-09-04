@@ -1,6 +1,7 @@
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import EditableLabel from './EditableLabel.jsx';
+import { formatDisplayNumber } from '../../shared/charts/formatValue.js';
 
 // A sub-model's container node — a named, colored region that visually
 // groups its member stocks/flows/auxiliaries/constants (via
@@ -56,7 +57,7 @@ export default function SubModelNode({ data, selected }) {
         {typeof data.headlineScrubValue === 'number' && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
             <span style={{ fontSize: '10px', fontWeight: 700, color: d.text, background: color + '30', borderRadius: t.radius.full, padding: '1px 8px' }}>
-              {Math.round(data.headlineScrubValue)}
+              {formatDisplayNumber(data.headlineScrubValue)}
             </span>
             {data.headlineScrubHistory && data.headlineScrubHistory.length >= 5 && (
               <svg width={40} height={14} viewBox="0 0 40 14" style={{ display: 'block' }}>

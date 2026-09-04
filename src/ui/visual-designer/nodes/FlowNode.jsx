@@ -5,6 +5,7 @@ import HiddenDepsBadge from './HiddenDepsBadge.jsx';
 import PinnedBadge from './PinnedBadge.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
+import { formatDisplayNumber } from '../../shared/charts/formatValue.js';
 
 // 2G3 (ADR-031/UX-01): the old renderer (an 84px circle, visually almost
 // identical to an auxiliary — also an 84px circle, differing only by
@@ -49,7 +50,7 @@ function ClassicFlowCircle({ data, selected, d, hs }) {
       {typeof data.scrubValue === 'number' && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '3px', lineHeight: 1 }}>
           <span style={{ fontSize: '8px', fontWeight: 700, color: d.sdFlow.text }}>
-            {Math.round(data.scrubValue)}
+            {formatDisplayNumber(data.scrubValue)}
           </span>
         </div>
       )}
@@ -141,7 +142,7 @@ export default function FlowNode({ data, selected }) {
       {typeof data.scrubValue === 'number' && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '3px', lineHeight: 1 }}>
           <span style={{ fontSize: '8px', fontWeight: 700, color: d.sdFlow.text }}>
-            {Math.round(data.scrubValue)}
+            {formatDisplayNumber(data.scrubValue)}
           </span>
         </div>
       )}

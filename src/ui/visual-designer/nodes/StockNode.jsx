@@ -6,6 +6,7 @@ import PinnedBadge from './PinnedBadge.jsx';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
+import { formatDisplayNumber } from '../../shared/charts/formatValue.js';
 
 export default function StockNode({ data, selected }) {
   const { C: d } = useTheme();
@@ -58,7 +59,7 @@ export default function StockNode({ data, selected }) {
       {data.units && <div style={{ fontSize: '10px', color: d.textMuted, marginTop: '2px' }}>{data.units}</div>}
       {typeof data.scrubValue === 'number' && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '3px' }}>
-          <span style={{ fontSize: '10px', fontWeight: 700, color: d.sdStock.text, background: d.sdStock.border + '25', borderRadius: t.radius.full, padding: '1px 8px' }}>{Math.round(data.scrubValue)}</span>
+          <span style={{ fontSize: '10px', fontWeight: 700, color: d.sdStock.text, background: d.sdStock.border + '25', borderRadius: t.radius.full, padding: '1px 8px' }}>{formatDisplayNumber(data.scrubValue)}</span>
         </div>
       )}
       {data.scrubHistory && data.scrubHistory.length >= 5 && (

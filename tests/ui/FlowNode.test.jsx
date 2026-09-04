@@ -63,6 +63,20 @@ describe('FlowNode — valve-on-pipe rendering (2G3)', () => {
     expect(queryByText('42.7')).toBeNull();
   });
 
+  // Regression: a naive Math.round() turned every sub-1 scrub value into
+  // "0", silently discarding all information (reported: a flow's real
+  // value of 0.13 displayed as "0") — the exact same bug class
+  // VariableExplorer.jsx's own live-value column already had fixed
+  // elsewhere. formatDisplayNumber's magnitude-scaled decimals (2dp below
+  // 1) is what actually distinguishes the old bug from the fix here —
+  // the test above (42.7, above magnitude 10) would pass under EITHER
+  // implementation, so it alone never caught this.
+  test('a fractional scrub value below 1 keeps its precision instead of rounding to 0', () => {
+    const { getByText, queryByText } = renderFlowNode({ name: 'nuclear_retirement', scrubValue: 0.13 });
+    expect(getByText('0.13')).toBeTruthy();
+    expect(queryByText('0')).toBeNull();
+  });
+
   test('renders a sparkline once scrubHistory has at least 5 points, not before', () => {
     const short = renderFlowNode({ name: 'Inflow', scrubHistory: [1, 2, 3, 4] });
     expect(short.container.querySelector('polyline')).toBeNull();

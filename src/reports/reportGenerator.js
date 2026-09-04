@@ -8,6 +8,7 @@ import { callLLM } from '../llm/apiClient.js';
 import { buildReportRecommendationsPrompt, parseReportRecommendations } from '../llm/prompts.js';
 import { getModelImageDataUrl } from '../ui/visual-designer/canvasExport.js';
 import { NODE_LABELS } from '../shared/nodeLabels.js';
+import { formatDisplayNumber } from '../ui/shared/charts/formatValue.js';
 
 // Every string below comes from user-editable model/run data (names,
 // descriptions, narrative text, LLM-generated recommendations) — escape
@@ -74,7 +75,7 @@ export async function generateReport(model, result, experimentConfig, runMeta) {
     }
     const ops = { '<': (a, t) => a < t, '<=': (a, t) => a <= t, '>': (a, t) => a > t, '>=': (a, t) => a >= t, '=': (a, t) => Math.abs(a - t) < 0.001 };
     const met = actual !== null && ops[goal.operator]?.(actual, goal.target);
-    return { label: goal.label, target: `${goal.operator} ${goal.target}`, actual: actual?.toFixed(2) ?? 'N/A', met };
+    return { label: goal.label, target: `${goal.operator} ${goal.target}`, actual: actual != null ? formatDisplayNumber(actual) : 'N/A', met };
   });
 
   const html = `<!DOCTYPE html>
@@ -138,7 +139,7 @@ ${allLoops.length > 0 ? `<h3>Feedback Loops</h3><ul>${allLoops.map(l => `<li cla
 </table>
 
 <h2>3. Results</h2>
-${varStats.length > 0 ? `<table><tr><th>Variable</th><th>Units</th><th>Min</th><th>Max</th><th>Mean</th><th>Final</th></tr>${varStats.map(v => `<tr><td>${esc(v.name)}</td><td>${esc(v.units)}</td><td>${v.min.toFixed(3)}</td><td>${v.max.toFixed(3)}</td><td>${v.mean.toFixed(3)}</td><td>${v.final.toFixed(3)}</td></tr>`).join('')}</table>` : '<p><em>No output variables recorded.</em></p>'}
+${varStats.length > 0 ? `<table><tr><th>Variable</th><th>Units</th><th>Min</th><th>Max</th><th>Mean</th><th>Final</th></tr>${varStats.map(v => `<tr><td>${esc(v.name)}</td><td>${esc(v.units)}</td><td>${formatDisplayNumber(v.min)}</td><td>${formatDisplayNumber(v.max)}</td><td>${formatDisplayNumber(v.mean)}</td><td>${formatDisplayNumber(v.final)}</td></tr>`).join('')}</table>` : '<p><em>No output variables recorded.</em></p>'}
 ${goalRows.length > 0 ? `<h3>Goal Status</h3><table><tr><th>Goal</th><th>Target</th><th>Actual</th><th>Status</th></tr>${goalRows.map(g => `<tr><td>${esc(g.label)}</td><td>${esc(g.target)}</td><td>${esc(g.actual)}</td><td class="${g.met ? 'goal-met' : 'goal-miss'}">${g.met ? '✓ Met' : '✗ Missed'}</td></tr>`).join('')}</table>` : ''}
 
 <h2>4. Narrative</h2>

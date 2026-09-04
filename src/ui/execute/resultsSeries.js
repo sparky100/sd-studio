@@ -47,6 +47,15 @@ export function isBooleanConstant(p, model) {
   return !!(model.constants || []).find(c => c.id === (p.baseId || p.id))?.isBoolean;
 }
 
+// Same shape/reasoning as isBooleanConstant above, for the "Display as %"
+// checkbox instead — shared here so every surface resolves the flag via
+// the exact same lookup rather than each re-deriving its own
+// model.constants.find(...) (LiveParameterSliders.jsx and
+// ResultsParametersSection.jsx each used to do this independently).
+export function isPercentConstant(p, model) {
+  return !!(model.constants || []).find(c => c.id === (p.baseId || p.id))?.displayAsPercent;
+}
+
 export function lineStyle(id, model) {
   if ((model.stocks || []).find(s => s.id === id)) return { strokeWidth: 2, strokeDasharray: undefined };
   if ((model.flows || []).find(f => f.id === id)) return { strokeWidth: 1.5, strokeDasharray: '5 3' };

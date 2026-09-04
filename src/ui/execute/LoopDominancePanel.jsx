@@ -3,6 +3,7 @@ import { computeLoopDominance } from '../../engine/loopDominance.js';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { formatPercentValue } from '../shared/charts/formatValue.js';
 
 // 4G (FN-11, LTM): which feedback loop is actually driving behaviour, and
 // when. Pure post-run analysis (loopDominance.js) — this component is just
@@ -124,7 +125,7 @@ export default function LoopDominancePanel({ model, result }) {
                   <div key={l.id} style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, fontSize: t.fontSize.xs }}>
                     <span style={{ display: 'inline-block', width: '10px', height: '10px', borderRadius: '2px', background: loopColor(l, d), flexShrink: 0 }} />
                     <span style={{ width: '100px', color: d.text, flexShrink: 0 }}>{`${l.id} (${l.type === 'R' ? 'Reinforcing' : 'Balancing'})`}</span>
-                    <span style={{ color: d.textMuted }}>{share == null ? 'not computable' : `${Math.round(share * 100)}%`}</span>
+                    <span style={{ color: d.textMuted }}>{share == null ? 'not computable' : formatPercentValue(share)}</span>
                   </div>
                 );
               })}

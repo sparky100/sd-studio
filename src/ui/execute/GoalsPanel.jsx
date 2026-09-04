@@ -3,6 +3,7 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import { IconCheck, IconCircleX } from '../shared/Icon.jsx';
 import { evaluateGoals, evaluateGoalsAcrossRuns } from '../../engine/goalsEvaluation.js';
+import { formatDisplayNumber } from '../shared/charts/formatValue.js';
 
 // 4I (FN-29): evaluateGoals/evaluateGoalsAcrossRuns moved to
 // engine/goalsEvaluation.js so llm/prompts.js can ground AI prompts in the
@@ -67,7 +68,7 @@ export default function GoalsPanel({ model, onChange, goalsEval }) {
                   <option value="=">{'='}</option>
                 </select>
                 <input type="number" step="any" value={g.target ?? 0} onChange={e => updateGoal(g.id, { target: Number(e.target.value) })} style={{ width: '60px', padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }} />
-                {ev?.evaluated && <span style={{ fontSize: t.fontSize.xs, color: d.textMuted, minWidth: '60px', textAlign: 'right' }}>{ev.actual != null ? ev.actual.toFixed(2) : ''}</span>}
+                {ev?.evaluated && <span style={{ fontSize: t.fontSize.xs, color: d.textMuted, minWidth: '60px', textAlign: 'right' }}>{ev.actual != null ? formatDisplayNumber(ev.actual) : ''}</span>}
                 {ev && !ev.evaluated && ev.subscripted && (
                   <span title="This metric doesn't support a subscripted variable — try always/never instead." style={{ fontSize: t.fontSize.xs, color: d.warning }}>subscripted — n/a</span>
                 )}

@@ -5,6 +5,7 @@ import PinnedBadge from './PinnedBadge.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
 import { IconGhost } from '../../shared/Icon.jsx';
+import { formatDisplayNumber } from '../../shared/charts/formatValue.js';
 
 export default function AuxiliaryNode({ data, selected }) {
   const { C: d } = useTheme();
@@ -56,7 +57,7 @@ export default function AuxiliaryNode({ data, selected }) {
       />
       {typeof data.scrubValue === 'number' && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '3px', marginTop: '2px' }}>
-          <span style={{ fontSize: '10px', fontWeight: 700, color: d.sdAux.text }}>{Math.round(data.scrubValue)}</span>
+          <span style={{ fontSize: '10px', fontWeight: 700, color: d.sdAux.text }}>{formatDisplayNumber(data.scrubValue)}</span>
         </div>
       )}
       {data.scrubHistory && data.scrubHistory.length >= 5 && (

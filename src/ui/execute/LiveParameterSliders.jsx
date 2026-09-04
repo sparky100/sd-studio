@@ -1,8 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
 import { listOverridableVariables } from '../../engine/applyOverrides.js';
 import { computeSliderRange } from './sliderUtils.js';
-import { isBooleanConstant } from './resultsSeries.js';
-import { formatDisplayNumber } from '../shared/charts/formatValue.js';
+import { isBooleanConstant, isPercentConstant } from './resultsSeries.js';
+import { formatDisplayNumber, formatPercentValue } from '../shared/charts/formatValue.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
@@ -150,7 +150,7 @@ export default function LiveParameterSliders({ model, onRunWithOverrides }) {
         }
         const range = computeSliderRange(p);
         const val = overrides[p.id] ?? p.value;
-        const displayVal = (model.constants || []).find(c => c.id === (p.baseId || p.id))?.displayAsPercent ? `${formatDisplayNumber(val * 100)}%` : formatDisplayNumber(Number(val));
+        const displayVal = isPercentConstant(p, model) ? formatPercentValue(val) : formatDisplayNumber(Number(val));
         return (
           <div key={p.id} style={{ marginBottom: t.space.md }}>
             {/* A plain div, not a <label> — see the boolean row's identical

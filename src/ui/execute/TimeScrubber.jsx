@@ -3,6 +3,7 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { IconSkipStart, IconSkipBack, IconPlay, IconPause, IconSkipForward } from '../shared/Icon.jsx';
+import { formatDisplayNumber } from '../shared/charts/formatValue.js';
 
 // Scrub through a completed run's recorded time steps. See
 // docs/decisions/ADR-010-canvas-replay.md — playback only, no live
@@ -105,7 +106,7 @@ export default function TimeScrubber({ result, index, onIndexChange, playing, on
       <div key="r2" style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, width: '100%', justifyContent: 'space-between' }}>
         {speedControl}
         {sparklinesToggle}
-        <span style={{ fontSize: '10px', color: d.textMuted, flexShrink: 0, minWidth: '70px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{`t=${Math.round(time * 1000) / 1000}`}</span>
+        <span style={{ fontSize: '10px', color: d.textMuted, flexShrink: 0, minWidth: '70px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{`t=${formatDisplayNumber(time)}`}</span>
       </div>,
     ];
   } else {
@@ -118,7 +119,7 @@ export default function TimeScrubber({ result, index, onIndexChange, playing, on
         {sparklinesToggle}
         {heatLegend}
         <span style={{ fontSize: '10px', color: d.textMuted, minWidth: '100px', textAlign: 'right', flexShrink: 0 }}>
-          {`t = ${Math.round(time * 1000) / 1000} (${index + 1}/${stepsRecorded})`}
+          {`t = ${formatDisplayNumber(time)} (${index + 1}/${stepsRecorded})`}
         </span>
       </div>
     );

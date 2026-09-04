@@ -147,7 +147,7 @@ describe('buildRunAnalysisMarkdown', () => {
     expect(md).toContain('| Name | Type | Formula / Initial | Inflows | Outflows | Influences (Outputs) | Dependents (Inputs) | Units | Description | Min | Max |');
     expect(md).toContain('"Growth Rate" * 2'); // the flow's own formula
     expect(md).toContain('### Parameters');
-    expect(md).toContain('| Growth Rate | 5 |');
+    expect(md).toContain('| Growth Rate | 5.0 |'); // formatDisplayNumber: 1dp in the 1..10 range
     expect(md).toContain('### Results');
     expect(md).toContain('Inventory (units)');
   });
@@ -159,8 +159,8 @@ describe('buildRunAnalysisMarkdown', () => {
   });
 
   test('rounds results values for readability (unlike the JSON export)', () => {
-    const run = baseRun({ result: { timeAxis: [0], timeSeries: { s1: [10.123456] } } });
+    const run = baseRun({ result: { timeAxis: [0], timeSeries: { s1: [4.123456] } } });
     const md = buildRunAnalysisMarkdown([run]);
-    expect(md).toContain('| 0 | 10.1 |');
+    expect(md).toContain('| 0 | 4.1 |'); // formatDisplayNumber: 1dp in the 1..10 range
   });
 });

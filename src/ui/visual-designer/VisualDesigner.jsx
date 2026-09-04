@@ -849,6 +849,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const [focusInspectorField, setFocusInspectorField] = useState(null);
   const [hoveredLoopId, setHoveredLoopId] = useState(null);
   const [hoveredPatternLoopIds, setHoveredPatternLoopIds] = useState(null); // string[] of loop stableIds | null
+  // Persists a pattern's highlight past mouseleave (unlike
+  // hoveredPatternLoopIds above) -- a single loop's own click-to-persist
+  // highlight instead reuses selectedId/selectedType (already set by
+  // select(stableId, 'feedbackLoop')), since a pattern can reference more
+  // than one loop at once and there's no equivalent single-selection slot
+  // for that. Cleared on pane click/Escape, same as focusNodeId.
+  const [selectedPatternLoopIds, setSelectedPatternLoopIds] = useState(null);
   // 2G4: opt-in R/B loop-label overlay toggle (LOOP_LABELS_KEY above).
   const [showLoopLabels, setShowLoopLabels] = useState(() => {
     try { return localStorage.getItem(LOOP_LABELS_KEY) === 'true'; }
@@ -1276,9 +1283,17 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const archetypeHints = useMemo(() => detectArchetypeHints(model), [model]);
   const hovLoop  = allLoops.find(l => l.id === hoveredLoopId);
   const patternHighlightLoops = hoveredPatternLoopIds ? allLoops.filter(l => hoveredPatternLoopIds.includes(l.stableId)) : [];
+  // A clicked (selected) loop or pattern keeps its highlight after the
+  // mouse leaves, unlike the hover-only sets above -- selectedLoop reuses
+  // selectedId/selectedType (set by select(stableId, 'feedbackLoop')), so
+  // the Loops list needs no separate "selected" state of its own.
+  const selectedLoop = selectedType === 'feedbackLoop' ? allLoops.find(l => l.stableId === selectedId) : null;
+  const selectedPatternHighlightLoops = selectedPatternLoopIds ? allLoops.filter(l => selectedPatternLoopIds.includes(l.stableId)) : [];
   const hilited  = new Set([
     ...(hovLoop ? hovLoop.nodeIds : []),
     ...patternHighlightLoops.flatMap(l => l.nodeIds),
+    ...(selectedLoop ? selectedLoop.nodeIds : []),
+    ...selectedPatternHighlightLoops.flatMap(l => l.nodeIds),
   ]);
 
   // Sub-model filter — dims every node that isn't a member of the active
@@ -1538,6 +1553,17 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     return () => window.removeEventListener('keydown', onKey);
   }, [focusNodeId]);
 
+  // Escape also clears a persisted pattern-click highlight (Part E) --
+  // its own gated listener, same convention as the focusNodeId/
+  // linkingFromId Escape effects above/below (only attached while there's
+  // actually something to clear).
+  useEffect(() => {
+    if (!selectedPatternLoopIds) return;
+    function onKey(e) { if (e.key === 'Escape') setSelectedPatternLoopIds(null); }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedPatternLoopIds]);
+
   // Escape cancels an in-progress "Add causal link…" pick
   useEffect(() => {
     if (!linkingFromId) return;
@@ -1610,6 +1636,34 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     rfInstance.fitView({ padding: 0.25, nodes: [{ id }], duration: 300 });
   }, [nodes, rfInstance]);
 
+  // Clicking a loop (Loops list) or a pattern (Patterns) used to only
+  // open the Inspector (or, for a pattern, do nothing at all) -- neither
+  // brought the loop's own nodes into view, unlike hovering, which
+  // dims/highlights them but only fleetingly (user report: "can a click
+  // on a loop show it in the diagram"). Same pending-ref + [nodes,
+  // rfInstance] companion-effect shape as pendingFocusCenterRef above,
+  // generalized to a LIST of nodeIds (a pattern can reference more than
+  // one loop) rather than a single id.
+  const pendingLoopFitRef = useRef(null);
+  useEffect(() => {
+    const ids = pendingLoopFitRef.current;
+    if (!ids?.length || !rfInstance) return;
+    if (!nodes.some(n => ids.includes(n.id))) return; // none of this loop's members built into the graph yet this frame
+    pendingLoopFitRef.current = null;
+    rfInstance.fitView({ padding: 0.25, nodes: ids.map(id => ({ id })), duration: 300 });
+  }, [nodes, rfInstance]);
+  function selectLoopFromPanel(stableId) {
+    select(stableId, 'feedbackLoop');
+    setSelectedPatternLoopIds(null); // a single-loop pick and a pattern pick are mutually exclusive highlights
+    const loop = allLoops.find(l => l.stableId === stableId);
+    if (loop) pendingLoopFitRef.current = loop.nodeIds;
+  }
+  function selectPatternFromPanel(loopIds) {
+    setSelectedPatternLoopIds(loopIds);
+    deselect(); // a loop-list selection and a pattern selection are mutually exclusive highlights
+    pendingLoopFitRef.current = allLoops.filter(l => loopIds.includes(l.stableId)).flatMap(l => l.nodeIds);
+  }
+
   // Diagram/Replay's "click a canvas node -> narrow the tile grid to it"
   // (ResultsFlowReplay.jsx) rides the exact same select() call sites a
   // plain click already goes through -- notifying via this thin wrapper,
@@ -1655,7 +1709,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // destroy the menu before it ever shows. ContextMenu already dismisses
   // itself on outside mousedown/touchstart/Escape, so a later genuine
   // "click somewhere else" still closes it.
-  const onPaneClick    = useCallback(() => { deselect(); setFocusNodeId(null); setPaneMenu(null); setNodeMenu(null); setEdgeMenu(null); setSelectedNodeIds(new Set()); setGuidedOpen(false); setLinkingFromId(null); onCanvasPaneClear?.(); }, [onCanvasPaneClear]);
+  const onPaneClick    = useCallback(() => { deselect(); setFocusNodeId(null); setSelectedPatternLoopIds(null); setPaneMenu(null); setNodeMenu(null); setEdgeMenu(null); setSelectedNodeIds(new Set()); setGuidedOpen(false); setLinkingFromId(null); onCanvasPaneClear?.(); }, [onCanvasPaneClear]);
   const onSelectionChange = useCallback(({ nodes: selNodes }) => {
     setSelectedNodeIds(new Set(selNodes.map(n => n.id)));
   }, []);
@@ -2915,9 +2969,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           {/* Auto-synced causal links can pile up fast on a model with more
               than a few cross-referencing equations, so this checkbox is
               the escape hatch: switch the whole overlay off to read the
-              physical stock-flow structure clearly. onSelectLoop/onHoverLoop
-              are no-ops in readOnly since they'd otherwise drive the
-              Inspector, which is hidden there. */}
+              physical stock-flow structure clearly. onHoverLoop/
+              onSelectLoop/onHoverPattern/onSelectPattern all stay live in
+              readOnly now (unlike before) -- select() itself is harmless
+              there (no Inspector renders), and the canvas highlight/pan
+              this drives is useful independent of the Inspector, same
+              reasoning the Variable Explorer's readOnly row click already
+              uses. */}
           <LoopsPanel
             allLoops={allLoops} causalLinkCount={causalLinkCount}
             // showCausalLinks is the raw preference in every view -- causal
@@ -2927,12 +2985,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             // canvas back to Design view.
             showCausalLinks={effectiveShowCausalLinks}
             onToggleShowCausalLinks={setShowCausalLinks}
-            onHoverLoop={readOnly ? null : setHoveredLoopId}
-            onSelectLoop={readOnly ? null : (stableId => select(stableId, 'feedbackLoop'))}
+            onHoverLoop={setHoveredLoopId}
+            onSelectLoop={selectLoopFromPanel}
             selectedLoopId={selectedType === 'feedbackLoop' ? selectedId : null}
             collapsed={loopsPanelCollapsed} onCollapsedChange={setLoopsPanelCollapsed}
             archetypeHints={archetypeHints}
-            onHoverPattern={readOnly ? null : setHoveredPatternLoopIds}
+            onHoverPattern={setHoveredPatternLoopIds}
+            onSelectPattern={selectPatternFromPanel}
+            selectedPatternLoopIds={selectedPatternLoopIds}
             nameOf={nameOf}
             causalLinks={causalLinksList}
             onDeleteLink={readOnly ? null : deleteCausalLink}
