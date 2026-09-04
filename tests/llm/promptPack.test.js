@@ -23,7 +23,7 @@ describe('buildAIDesignerPrompt (in-app Describe tab, no options)', () => {
 describe('Boolean & percent-display constants', () => {
   test('constants schema documents isBoolean and displayAsPercent', () => {
     const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
-    expect(p).toContain('constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent, subModelId}]');
+    expect(p).toContain('constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent, subModelId, subscripts}]');
   });
 
   test('grammar rules explain how a boolean switch behaves in equations', () => {
@@ -85,9 +85,9 @@ describe('Sub-models (ADR-024)', () => {
   test('schema block documents subModels and each variable kind\'s subModelId', () => {
     const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
     expect(p).toContain('subModels: [{id, name, color, headlineVariableId}]');
-    expect(p).toContain('stocks: [{id, name, units, initialEquation, nonNegative, description, subModelId}]');
-    expect(p).toContain('flows: [{id, name, units, equation, sourceStockId, destStockId, biflow, subModelId}]');
-    expect(p).toContain('auxiliaries: [{id, name, units, equation, description, subModelId}]');
+    expect(p).toContain('stocks: [{id, name, units, initialEquation, nonNegative, description, subModelId, subscripts, exceptEquations}]');
+    expect(p).toContain('flows: [{id, name, units, equation, sourceStockId, destStockId, biflow, subModelId, subscripts, exceptEquations}]');
+    expect(p).toContain('auxiliaries: [{id, name, units, equation, description, subModelId, subscripts, exceptEquations}]');
   });
 
   test('instructs the LLM to propose sub-model groupings for a complex model, and stay flat for a simple one', () => {
@@ -105,5 +105,136 @@ describe('Sub-models (ADR-024)', () => {
   test('editing an existing model tells the LLM to preserve subModelId as-is unless asked to regroup', () => {
     const p = buildAIDesignerPrompt('Add a new flow', { stocks: [{ id: 's1', name: 'water' }], flows: [], auxiliaries: [], constants: [] }, []);
     expect(p).toContain('preserve it exactly as shown in "Current model" unless the user\'s request specifically asks you to regroup');
+  });
+});
+
+// AI-prompt coverage audit follow-up: the schema used to show a bare
+// "tableFunctions: []" with zero field/shape guidance anywhere in the
+// prompt — the LLM had no way to know how to define one.
+describe('Table functions', () => {
+  test('schema documents the full field list, not a bare empty array', () => {
+    const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
+    expect(p).toContain('tableFunctions: [{id, name, inputVariableId, outputUnits, interpolation, extrapolation, description, xyData: [{x, y}]}]');
+  });
+
+  test('grammar explains LOOKUP(tableName, x) references a table function by name, not id', () => {
+    const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
+    expect(p).toContain('LOOKUP(tableName, x) looks up x in a table function');
+    expect(p).toContain('"name" field used as a bare identifier (not its "id")');
+  });
+
+  test('grammar documents the LOOKUP(tableName, TIME) time-varying-driver idiom', () => {
+    const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
+    expect(p).toContain('LOOKUP(ambient_temp_table, TIME)');
+    expect(p).toContain('"inputVariableId" null');
+  });
+
+  test('CRITICAL RULES cover interpolation/extrapolation options and the minimum-2-points/increasing-x requirement', () => {
+    const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
+    expect(p).toContain('"interpolation" is\n  "linear" (default) or "discrete" (step function)');
+    expect(p).toContain('"extrapolation" is "clamp" (default');
+    expect(p).toContain('at least 2 points, each {x, y}, with x values strictly increasing');
+  });
+
+  test('the exported prompt pack inherits the same table-function schema and rules', () => {
+    const p = buildPromptPackText();
+    expect(p).toContain('tableFunctions: [{id, name, inputVariableId, outputUnits, interpolation, extrapolation, description, xyData: [{x, y}]}]');
+    expect(p).toContain('LOOKUP(ambient_temp_table, TIME)');
+  });
+});
+
+// AI-prompt coverage audit follow-up: subscriptRanges/subscripts/
+// exceptEquations were entirely absent from the schema, the grammar, and
+// even the currentModelJson passthrough shown when editing an existing
+// model — so an existing model's subscripted structure wasn't shown to the
+// LLM at all, let alone authorable.
+describe('Subscripts', () => {
+  test('schema documents subscriptRanges and each variable kind\'s subscripts/exceptEquations', () => {
+    const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
+    expect(p).toContain('subscriptRanges: [{id, name, elements}]');
+    expect(p).toContain('stocks: [{id, name, units, initialEquation, nonNegative, description, subModelId, subscripts, exceptEquations}]');
+    expect(p).toContain('flows: [{id, name, units, equation, sourceStockId, destStockId, biflow, subModelId, subscripts, exceptEquations}]');
+    expect(p).toContain('auxiliaries: [{id, name, units, equation, description, subModelId, subscripts, exceptEquations}]');
+    // Constants get "subscripts" but not "exceptEquations" -- their
+    // per-element data lives in "value" itself (see CRITICAL RULES).
+    expect(p).toContain('constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent, subModelId, subscripts}]');
+  });
+
+  test('grammar documents Var[Element] indexing and the bare-reference/aggregation rules', () => {
+    const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
+    expect(p).toContain('Var[Element]');
+    expect(p).toContain('Var[ElementA, ElementB]');
+    expect(p).toContain('SUM(Var), MEAN(Var), VMAX(Var), VMIN(Var)');
+  });
+
+  test('CRITICAL RULES explain apply-to-all equations, exceptEquations override keys, and the constant value map', () => {
+    const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
+    expect(p).toContain('stays ONE string applied to every element ("apply to\n  all")');
+    expect(p).toContain('"exceptEquations": an object keyed by that element\'s name');
+    expect(p).toContain('A subscripted CONSTANT has no equation');
+    expect(p).toContain('value: {"East": 100, "West": 80} instead of a bare number');
+  });
+
+  test('editing an existing model with subscriptRanges shows them in the current-model JSON, not just the schema', () => {
+    const model = {
+      stocks: [{ id: 's1', name: 'inventory', subscripts: ['region'] }],
+      flows: [], auxiliaries: [], constants: [],
+      subscriptRanges: [{ id: 'region', name: 'Region', elements: ['East', 'West'] }],
+    };
+    const p = buildAIDesignerPrompt('Add a new flow', model, []);
+    expect(p).toContain('"subscriptRanges"');
+    expect(p).toContain('"East"');
+    expect(p).toContain('"West"');
+  });
+
+  test('editing rules tell the LLM to preserve subscripts/exceptEquations/subscriptRanges unless asked to change them', () => {
+    const p = buildAIDesignerPrompt('Add a new flow', { stocks: [{ id: 's1', name: 'water' }], flows: [], auxiliaries: [], constants: [] }, []);
+    expect(p).toContain('Likewise preserve each variable\'s existing "subscripts"/"exceptEquations" and the model\'s "subscriptRanges" exactly as shown');
+  });
+
+  test('the exported prompt pack inherits the same subscripts schema, grammar, and rules', () => {
+    const p = buildPromptPackText();
+    expect(p).toContain('subscriptRanges: [{id, name, elements}]');
+    expect(p).toContain('Var[Element]');
+    expect(p).toContain('A subscripted CONSTANT has no equation');
+  });
+});
+
+// AI-prompt coverage audit follow-up: experimentDefaults only documented
+// {stopTime, dt, integrationMethod, warmupPeriod, seed, stochasticTerms,
+// outputVariables} -- missing startTime, timeUnit, startDate (calendar
+// mode), savePer, and hiddenSliderParams, all real UI-editable fields.
+describe('experimentDefaults', () => {
+  test('schema documents the full field list', () => {
+    const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
+    expect(p).toContain('experimentDefaults: {startTime, stopTime, dt, savePer, integrationMethod, timeUnit, startDate, warmupPeriod, seed: null, stochasticTerms: false, outputVariables: [], hiddenSliderParams: []}');
+  });
+
+  test('CRITICAL RULES explain startTime/stopTime bounds and dt', () => {
+    const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
+    expect(p).toContain('startTime must be less than stopTime');
+    expect(p).toContain('omit to default to 0.25');
+  });
+
+  test('CRITICAL RULES explain timeUnit options and that calendar mode needs startDate + a real timeUnit together', () => {
+    const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
+    expect(p).toContain('"unitless" (default), "seconds", "days", "weeks",\n  "months", "quarters", "years"');
+    expect(p).toContain('ONLY takes effect together with a non-"unitless" "timeUnit"');
+  });
+
+  test('CRITICAL RULES explain savePer must be a positive whole multiple of dt', () => {
+    const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
+    expect(p).toContain('must be a positive whole multiple of "dt"');
+  });
+
+  test('CRITICAL RULES say to omit warmupPeriod/seed/stochasticTerms/hiddenSliderParams unless specifically asked for', () => {
+    const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
+    expect(p).toContain('Omit "warmupPeriod", "seed", "stochasticTerms", and "hiddenSliderParams" unless the user\'s request');
+  });
+
+  test('the exported prompt pack inherits the full experimentDefaults schema and rules', () => {
+    const p = buildPromptPackText();
+    expect(p).toContain('experimentDefaults: {startTime, stopTime, dt, savePer, integrationMethod, timeUnit, startDate, warmupPeriod, seed: null, stochasticTerms: false, outputVariables: [], hiddenSliderParams: []}');
+    expect(p).toContain('startTime must be less than stopTime');
   });
 });
