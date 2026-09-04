@@ -41,7 +41,9 @@ describe('ResultsCanvas', () => {
     expect(screen.getByText('Metrics')).toBeTruthy();
     expect(screen.getByText('Parameters')).toBeTruthy();
     expect(screen.getByText('Results')).toBeTruthy();
-    // Parameters section shows the model's own constant.
+    // Metrics/Parameters start collapsed (only Results/charts defaults
+    // open) — expand Parameters to reach the model's own constant.
+    fireEvent.click(screen.getByText('Parameters'));
     expect(screen.getByText('Decay Rate')).toBeTruthy();
   });
 
@@ -97,6 +99,9 @@ describe('ResultsCanvas — sub-model grouping', () => {
       // f1 stays ungrouped — proves the Ungrouped bucket shows up too.
     });
     render(<ResultsCanvas model={grouped} result={result()} view="Per variable" hiddenKeys={new Set()} />);
+    // Both sections start collapsed — expand them to reach their group headings.
+    fireEvent.click(screen.getByText('Metrics'));
+    fireEvent.click(screen.getByText('Parameters'));
     const groupHeadings = screen.getAllByText('Reservoir System');
     // Metrics AND Parameters each get their own "Reservoir System" heading.
     expect(groupHeadings.length).toBeGreaterThanOrEqual(2);

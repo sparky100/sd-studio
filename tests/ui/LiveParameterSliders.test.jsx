@@ -35,20 +35,33 @@ function setup(overrides = {}) {
   return { onRunWithOverrides };
 }
 
+// The panel now starts collapsed (user report: with Metrics/Parameters
+// also collapsed by default, this was the one section still pushing the
+// actual results below the fold on load) — most of the tests below are
+// exercising OTHER behavior (descriptions, bounds, wrapping CSS, the
+// filter) that needs the row list actually visible, so they expand the
+// panel first via this helper rather than each re-deriving the click.
+function renderOpen(props) {
+  const result = render(<LiveParameterSliders {...props} />);
+  fireEvent.click(screen.getByRole('button', { expanded: false }));
+  return result;
+}
+
 describe('LiveParameterSliders', () => {
-  test('renders all parameter sliders by default', () => {
+  test('starts collapsed, with no sliders shown, until the header toggle is opened', () => {
     setup();
-    expect(screen.getByRole('slider', { name: 'Growth rate' })).toBeTruthy();
-    expect(screen.getByRole('slider', { name: 'Initial population' })).toBeTruthy();
+    expect(screen.getByRole('button', { expanded: false })).toBeTruthy();
+    expect(screen.queryByRole('slider')).toBeNull();
   });
 
-  test('header toggle collapses and expands the parameter list', () => {
+  test('header toggle expands the parameter list, and collapses it again', () => {
     setup();
-    const toggle = screen.getByRole('button', { expanded: true });
-    fireEvent.click(toggle);
-    expect(screen.queryByRole('slider')).toBeNull();
+    const toggle = screen.getByRole('button', { expanded: false });
     fireEvent.click(toggle);
     expect(screen.getByRole('slider', { name: 'Growth rate' })).toBeTruthy();
+    expect(screen.getByRole('slider', { name: 'Initial population' })).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(screen.queryByRole('slider')).toBeNull();
   });
 
   test('returns null when there are no overridable constants', () => {
@@ -70,19 +83,19 @@ describe('LiveParameterSliders — parameter descriptions', () => {
   };
 
   test('shows an info affordance only for a param with a description', () => {
-    render(<LiveParameterSliders model={withDescription} onRunWithOverrides={vi.fn()} />);
+    renderOpen({ model: withDescription, onRunWithOverrides: vi.fn() });
     expect(screen.getByRole('button', { name: 'About Growth rate' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'About Initial population' })).toBeNull();
   });
 
   test('the info affordance surfaces the description text (hover tooltip)', () => {
-    render(<LiveParameterSliders model={withDescription} onRunWithOverrides={vi.fn()} />);
+    renderOpen({ model: withDescription, onRunWithOverrides: vi.fn() });
     const info = screen.getByRole('button', { name: 'About Growth rate' });
     expect(info.getAttribute('title')).toBe('Fraction of population added per period.');
   });
 
   test('clicking the info affordance toggles the description inline (tap-reveal path for touch/no-hover)', () => {
-    render(<LiveParameterSliders model={withDescription} onRunWithOverrides={vi.fn()} />);
+    renderOpen({ model: withDescription, onRunWithOverrides: vi.fn() });
     expect(screen.queryByText('Fraction of population added per period.')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'About Growth rate' }));
     expect(screen.getByText('Fraction of population added per period.')).toBeTruthy();
@@ -99,7 +112,7 @@ describe('LiveParameterSliders — parameter descriptions', () => {
       ...model,
       constants: [{ id: 'b1', name: 'Subsidy active', value: 0, isBoolean: true, description: 'Whether the subsidy policy is on.' }],
     };
-    render(<LiveParameterSliders model={boolModel} onRunWithOverrides={vi.fn()} />);
+    renderOpen({ model: boolModel, onRunWithOverrides: vi.fn() });
     const checkbox = screen.getByRole('checkbox', { name: 'Subsidy active' });
     expect(checkbox.checked).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'About Subsidy active' }));
@@ -119,7 +132,7 @@ describe('LiveParameterSliders — authored min/max bounds', () => {
       ...model,
       constants: [{ id: 'c1', name: 'Priority dial', value: 0.35, units: 'dimensionless', min: 0, max: 1 }],
     };
-    render(<LiveParameterSliders model={withBounds} onRunWithOverrides={vi.fn()} />);
+    renderOpen({ model: withBounds, onRunWithOverrides: vi.fn() });
     const slider = screen.getByRole('slider', { name: 'Priority dial' });
     expect(slider.min).toBe('0');
     expect(slider.max).toBe('1');
@@ -130,7 +143,7 @@ describe('LiveParameterSliders — authored min/max bounds', () => {
       ...model,
       constants: [{ id: 'c1', name: 'Unbounded rate', value: 100, units: '1/year' }],
     };
-    render(<LiveParameterSliders model={withoutBounds} onRunWithOverrides={vi.fn()} />);
+    renderOpen({ model: withoutBounds, onRunWithOverrides: vi.fn() });
     const slider = screen.getByRole('slider', { name: 'Unbounded rate' });
     expect(slider.min).toBe('50');
     expect(slider.max).toBe('150');
@@ -145,7 +158,7 @@ describe('LiveParameterSliders — authored min/max bounds', () => {
 // to its own line.
 describe('LiveParameterSliders — row wraps instead of overflowing on mobile', () => {
   test('the numeric-slider row allows wrapping and the range input can shrink to fit', () => {
-    render(<LiveParameterSliders model={model} onRunWithOverrides={vi.fn()} />);
+    renderOpen({ model, onRunWithOverrides: vi.fn() });
     const slider = screen.getByRole('slider', { name: 'Growth rate' });
     expect(slider.style.minWidth).toBe('0');
     expect(slider.parentElement.style.flexWrap).toBe('wrap');
@@ -153,7 +166,7 @@ describe('LiveParameterSliders — row wraps instead of overflowing on mobile', 
 
   test('the value readout narrows on mobile instead of keeping a fixed width', () => {
     setMobile(true);
-    render(<LiveParameterSliders model={model} onRunWithOverrides={vi.fn()} />);
+    renderOpen({ model, onRunWithOverrides: vi.fn() });
     const slider = screen.getByRole('slider', { name: 'Growth rate' });
     const valueSpan = slider.nextSibling;
     expect(valueSpan.style.minWidth).toBe('48px');
@@ -161,7 +174,7 @@ describe('LiveParameterSliders — row wraps instead of overflowing on mobile', 
 
   test('the boolean-param row also allows wrapping', () => {
     const boolModel = { ...model, constants: [{ id: 'b1', name: 'Subsidy active', value: 0, isBoolean: true }] };
-    render(<LiveParameterSliders model={boolModel} onRunWithOverrides={vi.fn()} />);
+    renderOpen({ model: boolModel, onRunWithOverrides: vi.fn() });
     const checkbox = screen.getByRole('checkbox', { name: 'Subsidy active' });
     // The checkbox's <label> is a sibling of the name <span> inside the wrapping row.
     expect(checkbox.closest('label').parentElement.style.flexWrap).toBe('wrap');
@@ -182,12 +195,12 @@ describe('LiveParameterSliders — filter', () => {
   }
 
   test('no filter input for a short list (6 or fewer params)', () => {
-    render(<LiveParameterSliders model={manyParams(6)} onRunWithOverrides={vi.fn()} />);
+    renderOpen({ model: manyParams(6), onRunWithOverrides: vi.fn() });
     expect(screen.queryByPlaceholderText('Filter parameters…')).toBeNull();
   });
 
   test('a filter input appears once the list is long, and narrows the shown params by name', () => {
-    render(<LiveParameterSliders model={manyParams(7)} onRunWithOverrides={vi.fn()} />);
+    renderOpen({ model: manyParams(7), onRunWithOverrides: vi.fn() });
     expect(screen.getByRole('slider', { name: 'Param 0' })).toBeTruthy();
     expect(screen.getByRole('slider', { name: 'Param 5' })).toBeTruthy();
 
@@ -197,7 +210,7 @@ describe('LiveParameterSliders — filter', () => {
   });
 
   test('a filter with no matches shows a message instead of an empty list', () => {
-    render(<LiveParameterSliders model={manyParams(7)} onRunWithOverrides={vi.fn()} />);
+    renderOpen({ model: manyParams(7), onRunWithOverrides: vi.fn() });
     fireEvent.change(screen.getByPlaceholderText('Filter parameters…'), { target: { value: 'nonexistent' } });
     expect(screen.queryByRole('slider')).toBeNull();
     expect(screen.getByText(/No parameters match/)).toBeTruthy();
@@ -207,7 +220,7 @@ describe('LiveParameterSliders — filter', () => {
   // it's a display-only narrowing, not a reset.
   test('a param hidden by the filter keeps its override value when the filter is cleared', async () => {
     const onRunWithOverrides = vi.fn();
-    render(<LiveParameterSliders model={manyParams(7)} onRunWithOverrides={onRunWithOverrides} />);
+    renderOpen({ model: manyParams(7), onRunWithOverrides });
     // Param 3's value is 3, so its synthetic ±50% range is 1.5..4.5 (see
     // sliderUtils.js's computeSliderRange) — 4 is a valid in-range value.
     fireEvent.change(screen.getByRole('slider', { name: 'Param 3' }), { target: { value: '4' } });

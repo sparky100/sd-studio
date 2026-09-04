@@ -82,7 +82,7 @@ export default function ResultsCanvas({
         <ResultsSection
           id={id('metrics')} label="Metrics" badge={seriesList.length}
           badgeTitle={`${seriesList.length} variables recorded in this model — showing ${visibleMetricCount} curated output variable${visibleMetricCount === 1 ? '' : 's'} below (change these in ⚙ Settings → Output Variables)`}
-          defaultOpen={true}
+          defaultOpen={false}
         >
           {subModelGroups ? subModelGroups.map(g => (
             <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
@@ -97,7 +97,7 @@ export default function ResultsCanvas({
       {/* Parameters — the values that actually produced the results below
           (both constants and stock initial conditions). */}
       {!zenMode && (
-        <ResultsSection id={id('parameters')} label="Parameters" defaultOpen={true}>
+        <ResultsSection id={id('parameters')} label="Parameters" defaultOpen={false}>
           <ResultsParametersSection model={model} />
         </ResultsSection>
       )}

@@ -214,3 +214,27 @@ describe('Design view causal-links default', () => {
     localStorage.removeItem('sd.runStructureView.structurePrefTest');
   });
 });
+
+// Regression: the replay time badge (Run > Diagram) had a fixed width but
+// no whiteSpace:nowrap, so a digit count that changed as `t` scrubbed (or
+// a date suffix that only sometimes fit) could wrap onto a second line,
+// growing/shrinking the pill's height every few frames — reported as "the
+// sim time is distracting as its size keeps changing".
+describe('Flow/Replay time badge — stays a fixed size regardless of content length', () => {
+  test('never wraps onto a second line, even with long content the fixed width cannot fit', () => {
+    setMobile(false);
+    render(<VisualDesigner model={model} readOnly replayTimeBadge="t = 6.75 · a very long date string that would otherwise wrap" />);
+    const badge = screen.getByText(/^t = 6\.75/);
+    expect(badge.style.whiteSpace).toBe('nowrap');
+    expect(badge.style.width).toBe('110px');
+  });
+
+  test('short and long content render at the exact same box size', () => {
+    setMobile(false);
+    const { container, rerender } = render(<VisualDesigner model={model} readOnly replayTimeBadge="t = 6.75" />);
+    const shortWidth = container.querySelector('[style*="tabular-nums"]').style.width;
+    rerender(<VisualDesigner model={model} readOnly replayTimeBadge="t = 100.123 · Jan 2030" />);
+    const longWidth = container.querySelector('[style*="tabular-nums"]').style.width;
+    expect(shortWidth).toBe(longWidth);
+  });
+});

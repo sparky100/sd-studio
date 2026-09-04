@@ -2795,8 +2795,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             style={{
               position: 'absolute', top: '12px', left: badgeLeft, zIndex: 20,
               background: d.surfaceAlt, border: `1px solid ${d.accent}44`,
-              borderRadius: t.radius.md, padding: '6px 0',
-              width: '110px', textAlign: 'center',
+              borderRadius: t.radius.md, padding: '6px 4px',
+              // Fixed width AND a single non-wrapping line: without both, a
+              // digit count that changes as t scrubs (or a date suffix
+              // that only sometimes fits) occasionally wraps onto a second
+              // line, growing/shrinking the pill's height every few frames
+              // -- distracting during playback. Overflow just clips with an
+              // ellipsis rather than resizing the box.
+              width: '110px', textAlign: 'center', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
               fontSize: '15px', fontWeight: 'bold', color: d.accent,
               fontFamily: t.fontMono, fontVariantNumeric: 'tabular-nums', boxShadow: t.shadow.sm, pointerEvents: 'none',
             }}

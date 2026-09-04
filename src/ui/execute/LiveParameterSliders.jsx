@@ -19,7 +19,7 @@ export default function LiveParameterSliders({ model, onRunWithOverrides }) {
   const hiddenParams = new Set(model.experimentDefaults?.hiddenSliderParams || []);
   const params = listOverridableVariables(model).filter(p => p.kind === 'constant' && !hiddenParams.has(p.id));
   const [overrides, setOverrides] = useState(() => Object.fromEntries(params.map(p => [p.id, p.value])));
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   // A display-only filter over which rows are shown — never touches
   // `overrides` (a hidden-by-filter param keeps whatever override it
   // already has), same convention as SeriesSelectList.jsx's own filter.
