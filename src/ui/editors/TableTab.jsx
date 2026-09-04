@@ -91,7 +91,13 @@ const COLUMNS = [
 // Mobile gets narrower defaults so the table fits small viewports and only
 // requires a light horizontal scroll; the resize grip is also hidden there
 // because it would intercept touch scrolls on the header row.
-const DEFAULT_COL_WIDTHS = { name: 260, formula: 300, units: 90, description: 240, flows: 180, influences: 240, dependents: 240 };
+// name: 320 — wide enough that a ~20-character variable name renders on
+// one line without wrapping, alongside its type badge and action icons
+// (user report: the previous 260px default wrapped names in that range).
+// table-layout:fixed + the table's own width being the sum of colWidths
+// (see the comment on that below) means widening this one column doesn't
+// shrink or rebalance any other column, same as a manual drag-resize.
+const DEFAULT_COL_WIDTHS = { name: 320, formula: 300, units: 90, description: 240, flows: 180, influences: 240, dependents: 240 };
 const MOBILE_COL_WIDTHS = { name: 170, formula: 260, units: 70, description: 180, flows: 130, influences: 160, dependents: 160 };
 const MIN_COL_WIDTH = 80;
 const MAX_COL_WIDTH = 900;
