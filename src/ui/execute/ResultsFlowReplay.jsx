@@ -2,7 +2,9 @@ import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import VisualDesigner from '../visual-designer/VisualDesigner.jsx';
 import TimeScrubber from './TimeScrubber.jsx';
 import ResultsSection from './ResultsSection.jsx';
+import ResultsSubGroup from './ResultsSubGroup.jsx';
 import ResultsPerVariableGrid from './ResultsPerVariableGrid.jsx';
+import { groupBySubModel } from './resultsSeries.js';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -52,6 +54,48 @@ export default function ResultsFlowReplay({
     } catch { /* ignore */ }
     return CHART_WIDTH_DEFAULT;
   });
+
+  // Clicking a canvas node with a matching tile narrows the grid to just
+  // that tile ("filter by the diagram's node name"); clicking empty
+  // canvas clears it. Deliberately its own, Diagram-local state rather
+  // than reusing `hiddenKeys` — that Set is a persistent, cross-view
+  // (Overlay/Per-variable/Table) "user hid this series" preference, and
+  // this is a transient "narrow to one clicked node" filter with very
+  // different semantics. A text search is the other way to narrow the
+  // grid; the two are mutually exclusive (see filterHeader below) so they
+  // never fight over which tiles show.
+  const [diagramFilterId, setDiagramFilterId] = useState(null);
+  const [searchText, setSearchText] = useState('');
+
+  const handleCanvasNodeSelect = useCallback((id) => {
+    // A click on something with no tile of its own (a constant not in
+    // Output Variables, a sub-model container, a causal link, ...) is a
+    // no-op — it neither sets nor clears whatever filter is already active.
+    if (seriesList?.some(s => s.id === id)) {
+      setDiagramFilterId(id);
+      setSearchText(''); // a stale search string would otherwise mask the just-clicked tile
+    }
+  }, [seriesList]);
+  const handleCanvasPaneClear = useCallback(() => setDiagramFilterId(null), []);
+  // A model/run swap can drop the previously-clicked id out of seriesList
+  // entirely (e.g. a different Output Variables selection) — don't leave
+  // the grid stuck showing nothing for an id that no longer resolves.
+  useEffect(() => {
+    if (diagramFilterId && !seriesList?.some(s => s.id === diagramFilterId)) setDiagramFilterId(null);
+  }, [seriesList, diagramFilterId]);
+
+  const filteredSeriesList = useMemo(() => {
+    if (!seriesList) return seriesList;
+    if (diagramFilterId) return seriesList.filter(s => s.id === diagramFilterId);
+    if (!searchText) return seriesList;
+    const q = searchText.toLowerCase();
+    return seriesList.filter(s => s.label.toLowerCase().includes(q));
+  }, [seriesList, diagramFilterId, searchText]);
+  const subModelGroups = useMemo(
+    () => groupBySubModel(filteredSeriesList || [], model || {}),
+    [filteredSeriesList, model],
+  );
+  const noMatches = (seriesList?.length ?? 0) > 0 && (filteredSeriesList?.length ?? 0) === 0;
 
   const hasChartData = (chartData?.length ?? 0) > 0;
   // The shared ExecutePanel/ResultsSummaryPanel axis toggle owns the user's
@@ -105,16 +149,83 @@ export default function ResultsFlowReplay({
       <TimeAxisToggle dateMode={dateMode} onChange={v => onTimeAxisModeChange?.(v)} />
     </div>
   );
+
+  // Search box (narrows by name) OR, while a canvas-click filter is
+  // active, a "Showing: X ✕" chip instead — never both at once, so there's
+  // only ever one filter affordance driving what's visible. Matches the
+  // house search-input convention (LiveParameterSliders.jsx/
+  // SeriesSelectList.jsx/ScenarioPanel.jsx): plain state, synchronous
+  // substring match, only shown once the list is long enough to need it.
+  const clickedLabel = diagramFilterId ? seriesList?.find(s => s.id === diagramFilterId)?.label ?? diagramFilterId : null;
+  const filterHeader = (
+    <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, marginBottom: t.space.sm, flexWrap: 'wrap' }}>
+      {diagramFilterId ? (
+        <span style={{
+          display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '5px 10px',
+          background: d.accent + '22', border: `1px solid ${d.accent}66`, borderRadius: t.radius.md,
+          fontSize: t.fontSize.xs, color: d.text,
+        }}>
+          Showing: {clickedLabel}
+          <button
+            onClick={() => setDiagramFilterId(null)}
+            aria-label="Clear diagram filter" title="Clear diagram filter"
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, padding: 0, lineHeight: 1, fontSize: t.fontSize.sm }}
+          >✕</button>
+        </span>
+      ) : (seriesList?.length ?? 0) > 6 && (
+        <input
+          type="text" value={searchText} placeholder="Filter variables…"
+          onChange={e => setSearchText(e.target.value)}
+          aria-label="Filter diagram variables"
+          style={{
+            flex: '1 1 220px', maxWidth: '320px', padding: '7px 10px',
+            background: d.inputBg, border: `1px solid ${d.inputBorder ?? d.border}`, borderRadius: t.radius.sm,
+            fontSize: t.fontSize.sm, color: d.text, boxSizing: 'border-box',
+          }}
+        />
+      )}
+    </div>
+  );
+
+  // Grouped (by sub-model, i.e. "section") when the model has sub-models
+  // and the filtered list actually spans more than one of them —
+  // groupBySubModel returns null otherwise, in which case this renders
+  // exactly one flat grid, same as before grouping existed. Mirrors
+  // ResultsCanvas.jsx's own Per-variable section: ResultsPerVariableGrid
+  // is called once per group, each with just that group's own items as
+  // its seriesList — no changes needed inside that component at all.
+  function renderTileGrid(fillHeightFlag) {
+    const gridProps = {
+      model, chartData: revealedData, hiddenKeys, dateMode, xDomain, cursorX,
+      ...(fillHeightFlag ? { fillHeight: true } : {}),
+    };
+    if (subModelGroups) {
+      return subModelGroups.map(g => (
+        <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
+          <ResultsPerVariableGrid {...gridProps} seriesList={g.items} />
+        </ResultsSubGroup>
+      ));
+    }
+    return <ResultsPerVariableGrid {...gridProps} seriesList={filteredSeriesList} />;
+  }
+  function tileGridBody(fillHeightFlag) {
+    if (noMatches) {
+      return (
+        <p style={{ fontSize: t.fontSize.sm, color: d.textMuted }}>
+          {diagramFilterId ? 'No tile for this node — it may not be an output variable.' : `No variables match "${searchText}".`}
+        </p>
+      );
+    }
+    return renderTileGrid(fillHeightFlag);
+  }
   // Stacked fallback (tablet/mobile): tiles at their normal fixed-height-
   // per-breakpoint sizing (fillHeight off), stacking in the ordinary
   // document flow ResultsSection's collapsible body already scrolls.
   const chartControls = (
     <>
       {timeAxisToggle}
-      <ResultsPerVariableGrid
-        model={model} seriesList={seriesList} chartData={revealedData} hiddenKeys={hiddenKeys} dateMode={dateMode}
-        xDomain={xDomain} cursorX={cursorX}
-      />
+      {filterHeader}
+      {tileGridBody(false)}
     </>
   );
 
@@ -190,10 +301,8 @@ export default function ResultsFlowReplay({
   const sideBySideGrid = (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
       {timeAxisToggle}
-      <ResultsPerVariableGrid
-        model={model} seriesList={seriesList} chartData={revealedData} hiddenKeys={hiddenKeys} dateMode={dateMode}
-        xDomain={xDomain} cursorX={cursorX} fillHeight
-      />
+      {filterHeader}
+      {tileGridBody(true)}
     </div>
   );
 
@@ -209,6 +318,7 @@ export default function ResultsFlowReplay({
           <VisualDesigner
             model={model} readOnly simulationResult={displayResult} scrubIndex={scrubIndex} showSparklines={showSparklines}
             replayTimeBadge={timeBadge}
+            onCanvasNodeSelect={handleCanvasNodeSelect} onCanvasPaneClear={handleCanvasPaneClear}
           />
           {/* Zen mode toggle — bottom-right of the canvas is the one corner
               not already claimed by VariableExplorer's collapse icon

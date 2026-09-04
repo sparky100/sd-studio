@@ -327,3 +327,159 @@ describe('ResultsFlowReplay — TimeScrubber never shrinks', () => {
     expect(scrubber.style.flexShrink).toBe('0');
   });
 });
+
+// User report: "group the diagrams by section and add a search filter";
+// "if a user clicks on an object on the canvas that has an associated
+// diagram just show that ... clicking on the canvas clears the select".
+function getPanel(container) {
+  return container.firstChild.children[0].children[1];
+}
+
+// A second stock (no group/subModel) alongside the fixture's own
+// `reservoir` — enough to prove a canvas click narrows the grid down to
+// ONE tile rather than merely not crashing with only one to begin with.
+const twoStockModel = {
+  stocks: [
+    { id: 's1', name: 'reservoir', units: '', initialEquation: '100' },
+    { id: 's2', name: 'other stock', units: '', initialEquation: '50' },
+  ],
+  // A flow with no series/tile of its own — the canvas node used to prove
+  // a non-matching click is a no-op (flows render on the readOnly canvas
+  // backbone by default, unlike auxiliaries/constants).
+  flows: [{ id: 'f1', name: 'outflow', units: '', equation: '0.1 * reservoir', sourceStockId: 's1', destStockId: null, biflow: false }],
+  auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [],
+  graph: { nodes: {} },
+  experimentDefaults: {},
+};
+const twoStockSeriesList = [
+  { key: 's1', id: 's1', label: 'reservoir', unit: '' },
+  { key: 's2', id: 's2', label: 'other stock', unit: '' },
+];
+const twoStockChartData = [{ time: 0, s1: 100, s2: 50 }, { time: 1, s1: 90, s2: 45 }];
+const twoStockResult = { timeAxis: [0, 1], timeSeries: { s1: [100, 90], s2: [50, 45] } };
+
+function manyStocksFixture(n) {
+  const stocks = Array.from({ length: n }, (_, i) => ({ id: `p${i}`, name: `Param ${i}`, units: '', initialEquation: '1' }));
+  return {
+    model: { stocks, flows: [], auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [], graph: { nodes: {} }, experimentDefaults: {} },
+    seriesList: stocks.map(s => ({ key: s.id, id: s.id, label: s.name, unit: '' })),
+    chartData: [
+      { time: 0, ...Object.fromEntries(stocks.map(s => [s.id, 1])) },
+      { time: 1, ...Object.fromEntries(stocks.map(s => [s.id, 2])) },
+    ],
+    displayResult: { timeAxis: [0, 1], timeSeries: Object.fromEntries(stocks.map(s => [s.id, [1, 2]])) },
+  };
+}
+
+describe('ResultsFlowReplay — canvas click filters the tile grid; pane click clears it', () => {
+  test('clicking a canvas node with a matching tile narrows the grid to just that tile, and shows a "Showing" chip', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    const { container } = render(<ResultsFlowReplay {...baseProps({
+      model: twoStockModel, seriesList: twoStockSeriesList, chartData: twoStockChartData, displayResult: twoStockResult, scrubIndex: 1,
+    })} />);
+    expect(within(getPanel(container)).getByText('reservoir')).toBeTruthy();
+    expect(within(getPanel(container)).getByText('other stock')).toBeTruthy();
+
+    fireEvent.click(container.querySelector('.react-flow__node[data-id="s1"]'));
+
+    expect(within(getPanel(container)).getByText('reservoir')).toBeTruthy();
+    expect(within(getPanel(container)).queryByText('other stock')).toBeNull();
+    expect(screen.getByText(/Showing:/)).toBeTruthy();
+  });
+
+  test('clicking empty canvas (the pane) clears the filter and restores every tile', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    const { container } = render(<ResultsFlowReplay {...baseProps({
+      model: twoStockModel, seriesList: twoStockSeriesList, chartData: twoStockChartData, displayResult: twoStockResult, scrubIndex: 1,
+    })} />);
+    fireEvent.click(container.querySelector('.react-flow__node[data-id="s1"]'));
+    expect(within(getPanel(container)).queryByText('other stock')).toBeNull();
+
+    fireEvent.click(container.querySelector('.react-flow__pane'));
+
+    expect(within(getPanel(container)).getByText('reservoir')).toBeTruthy();
+    expect(within(getPanel(container)).getByText('other stock')).toBeTruthy();
+    expect(screen.queryByText(/Showing:/)).toBeNull();
+  });
+
+  test('the "✕" on the chip also clears the filter', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    const { container } = render(<ResultsFlowReplay {...baseProps({
+      model: twoStockModel, seriesList: twoStockSeriesList, chartData: twoStockChartData, displayResult: twoStockResult, scrubIndex: 1,
+    })} />);
+    fireEvent.click(container.querySelector('.react-flow__node[data-id="s1"]'));
+    fireEvent.click(screen.getByLabelText('Clear diagram filter'));
+    expect(within(getPanel(container)).getByText('other stock')).toBeTruthy();
+  });
+
+  test('clicking a canvas node with no matching tile (e.g. a flow not in Output Variables) is a no-op', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    const { container } = render(<ResultsFlowReplay {...baseProps({
+      model: twoStockModel, seriesList: twoStockSeriesList, chartData: twoStockChartData, displayResult: twoStockResult, scrubIndex: 1,
+    })} />);
+    fireEvent.click(container.querySelector('.react-flow__node[data-id="f1"]'));
+    expect(within(getPanel(container)).getByText('reservoir')).toBeTruthy();
+    expect(within(getPanel(container)).getByText('other stock')).toBeTruthy();
+    expect(screen.queryByText(/Showing:/)).toBeNull();
+  });
+});
+
+describe('ResultsFlowReplay — search filter', () => {
+  test('no search input for a short list (6 or fewer variables)', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    render(<ResultsFlowReplay {...baseProps(manyStocksFixture(6))} />);
+    expect(screen.queryByPlaceholderText('Filter variables…')).toBeNull();
+  });
+
+  test('a search input appears once the list is long, and narrows the shown tiles by name', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    const { container } = render(<ResultsFlowReplay {...baseProps(manyStocksFixture(7))} />);
+    const panel = getPanel(container);
+    expect(within(panel).getByText('Param 0')).toBeTruthy();
+    expect(within(panel).getByText('Param 5')).toBeTruthy();
+
+    fireEvent.change(screen.getByPlaceholderText('Filter variables…'), { target: { value: 'Param 3' } });
+
+    expect(within(panel).getByText('Param 3')).toBeTruthy();
+    expect(within(panel).queryByText('Param 0')).toBeNull();
+  });
+
+  test('a search with no matches shows a message instead of an empty grid', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    render(<ResultsFlowReplay {...baseProps(manyStocksFixture(7))} />);
+    fireEvent.change(screen.getByPlaceholderText('Filter variables…'), { target: { value: 'nonexistent' } });
+    expect(screen.getByText(/No variables match/)).toBeTruthy();
+  });
+});
+
+describe('ResultsFlowReplay — grouping tiles by sub-model ("section")', () => {
+  const groupedModel = {
+    subModels: [{ id: 'sm1', name: 'Section A' }],
+    stocks: [
+      { id: 's1', name: 'reservoir', units: '', initialEquation: '100', subModelId: 'sm1' },
+      { id: 's2', name: 'other stock', units: '', initialEquation: '50' }, // ungrouped
+    ],
+    flows: [], auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [],
+    graph: { nodes: {} },
+    experimentDefaults: {},
+  };
+
+  test('a model with no sub-models renders tiles flat, with no group headers (no regression)', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    render(<ResultsFlowReplay {...baseProps()} />);
+    expect(screen.queryByText('Ungrouped')).toBeNull();
+  });
+
+  test('a model with sub-models groups tiles under a section heading, plus an Ungrouped bucket', () => {
+    setViewport({ isMobile: false, isTablet: false });
+    const { container } = render(<ResultsFlowReplay {...baseProps({
+      model: groupedModel, seriesList: twoStockSeriesList, chartData: twoStockChartData, displayResult: twoStockResult, scrubIndex: 1,
+    })} />);
+    // "Section A" also labels the sub-model's own canvas container node —
+    // scope into the tile panel to disambiguate, same convention this
+    // file already uses for "reservoir" (variable name vs. tile title).
+    const panel = getPanel(container);
+    expect(within(panel).getByText('Section A')).toBeTruthy();
+    expect(within(panel).getByText('Ungrouped')).toBeTruthy();
+  });
+});

@@ -93,6 +93,8 @@ describe('ResultsSummaryPanel', () => {
 
   test('renders metric cards with peak, avg and last values', () => {
     render(<ResultsSummaryPanel model={modelSnapshot} run={run} />);
+    // Metrics starts collapsed now — expand it to reach the cards.
+    fireEvent.click(screen.getByText('Metrics'));
     // "reservoir (units)" now legitimately appears more than once on this
     // panel — the metric card's own title AND the results table's column
     // header both carry units (same convention, ResultsMetricCards.jsx/
@@ -297,6 +299,8 @@ describe('ResultsSummaryPanel — Parameters section', () => {
       constants: [{ id: 'c1', name: 'Decay Rate', value: 0.1 }],
     };
     render(<ResultsSummaryPanel model={modelSnapshot} run={{ ...run, model_snapshot: withConstant }} />);
+    // Parameters starts collapsed now — expand it to reach its rows.
+    fireEvent.click(screen.getByText('Parameters'));
     expect(screen.getByText('Decay Rate')).toBeTruthy();
     expect(screen.getByText('0.10')).toBeTruthy(); // formatDisplayNumber: 2dp below magnitude 1
     // The stock's own initial value (100, "reservoir") is also a parameter.
@@ -306,6 +310,7 @@ describe('ResultsSummaryPanel — Parameters section', () => {
   test('with no parameters at all, shows a plain message instead of an empty section', () => {
     const noParams = { ...modelSnapshot, stocks: [], constants: [] };
     render(<ResultsSummaryPanel model={modelSnapshot} run={{ ...run, model_snapshot: noParams }} />);
+    fireEvent.click(screen.getByText('Parameters'));
     expect(screen.getByText('No parameters.')).toBeTruthy();
   });
 });
@@ -317,6 +322,7 @@ describe('ResultsSummaryPanel — Parameters section', () => {
 describe('ResultsSummaryPanel — sub-model grouping', () => {
   test('a model with no sub-models renders Metrics with no group headers at all (no regression)', () => {
     render(<ResultsSummaryPanel model={modelSnapshot} run={run} />);
+    fireEvent.click(screen.getByText('Metrics'));
     expect(screen.queryByText('Ungrouped')).toBeNull();
   });
 
@@ -329,6 +335,9 @@ describe('ResultsSummaryPanel — sub-model grouping', () => {
       constants: [{ id: 'c1', name: 'Decay Rate', value: 0.1, subModelId: 'sm1' }],
     };
     render(<ResultsSummaryPanel model={modelSnapshot} run={{ ...run, model_snapshot: grouped }} />);
+    // Both sections start collapsed — expand them to reach their group headings.
+    fireEvent.click(screen.getByText('Metrics'));
+    fireEvent.click(screen.getByText('Parameters'));
     const groupHeadings = screen.getAllByText('Reservoir System');
     // At least Metrics AND Parameters each get their own "Reservoir System" group heading.
     expect(groupHeadings.length).toBeGreaterThanOrEqual(2);

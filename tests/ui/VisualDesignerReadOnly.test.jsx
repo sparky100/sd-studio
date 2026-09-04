@@ -6,6 +6,9 @@ beforeAll(() => {
   // @xyflow/react measures nodes via ResizeObserver, which jsdom doesn't
   // implement — a no-op stub is enough for a render-only smoke test.
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  // VariableExplorer scrolls a newly-selected row into view — jsdom
+  // doesn't implement scrollIntoView at all.
+  Element.prototype.scrollIntoView = () => {};
 });
 afterEach(cleanup);
 
@@ -212,5 +215,101 @@ describe('Design view causal-links default', () => {
     expect(container.querySelectorAll('.react-flow__edge-causalLink').length).toBe(0);
     localStorage.removeItem('sd.viewPrefs.structurePrefTest');
     localStorage.removeItem('sd.runStructureView.structurePrefTest');
+  });
+});
+
+// Regression: the replay time badge (Run > Diagram) had a fixed width but
+// no whiteSpace:nowrap, so a digit count that changed as `t` scrubbed (or
+// a date suffix that only sometimes fit) could wrap onto a second line,
+// growing/shrinking the pill's height every few frames — reported as "the
+// sim time is distracting as its size keeps changing".
+describe('Flow/Replay time badge — stays a fixed size regardless of content length', () => {
+  test('never wraps onto a second line, even with long content the fixed width cannot fit', () => {
+    setMobile(false);
+    render(<VisualDesigner model={model} readOnly replayTimeBadge="t = 6.75 · a very long date string that would otherwise wrap" />);
+    const badge = screen.getByText(/^t = 6\.75/);
+    expect(badge.style.whiteSpace).toBe('nowrap');
+    expect(badge.style.width).toBe('110px');
+  });
+
+  test('short and long content render at the exact same box size', () => {
+    setMobile(false);
+    const { container, rerender } = render(<VisualDesigner model={model} readOnly replayTimeBadge="t = 6.75" />);
+    const shortWidth = container.querySelector('[style*="tabular-nums"]').style.width;
+    rerender(<VisualDesigner model={model} readOnly replayTimeBadge="t = 100.123 · Jan 2030" />);
+    const longWidth = container.querySelector('[style*="tabular-nums"]').style.width;
+    expect(shortWidth).toBe(longWidth);
+  });
+});
+
+// User report: "if a user clicks on an object on the canvas that has an
+// associated diagram just show that ... clicking on the canvas clears the
+// select" (ResultsFlowReplay.jsx's tile-grid filter rides these two new
+// callback props) — and "if a user clicks on an object in the node
+// explorer - zoom to and centre that object on the canvas".
+describe('Canvas click notifies the parent (onCanvasNodeSelect / onCanvasPaneClear)', () => {
+  test('a plain node click fires onCanvasNodeSelect with the resolved variable id and kind', () => {
+    setMobile(false);
+    const onCanvasNodeSelect = vi.fn();
+    const { container } = render(<VisualDesigner model={model} readOnly onCanvasNodeSelect={onCanvasNodeSelect} />);
+    fireEvent.click(container.querySelector('.react-flow__node[data-id="s1"]'));
+    expect(onCanvasNodeSelect).toHaveBeenCalledWith('s1', 'stock');
+  });
+
+  test('clicking a flow\'s cloud fires onCanvasNodeSelect with the FLOW id, not the cloud id', () => {
+    setMobile(false);
+    const onCanvasNodeSelect = vi.fn();
+    const { container } = render(<VisualDesigner model={model} readOnly onCanvasNodeSelect={onCanvasNodeSelect} />);
+    const cloud = container.querySelector('.react-flow__node[data-id^="cloud-"]');
+    expect(cloud).toBeTruthy();
+    fireEvent.click(cloud);
+    expect(onCanvasNodeSelect).toHaveBeenCalledWith('f1', 'flow');
+  });
+
+  test('onCanvasPaneClear fires on an empty-canvas (pane) click', () => {
+    setMobile(false);
+    const onCanvasPaneClear = vi.fn();
+    const { container } = render(<VisualDesigner model={model} readOnly onCanvasPaneClear={onCanvasPaneClear} />);
+    fireEvent.click(container.querySelector('.react-flow__pane'));
+    expect(onCanvasPaneClear).toHaveBeenCalledTimes(1);
+  });
+
+  test('neither callback is required — a plain click still works with no props passed', () => {
+    setMobile(false);
+    const { container } = render(<VisualDesigner model={model} readOnly />);
+    expect(() => {
+      fireEvent.click(container.querySelector('.react-flow__node[data-id="s1"]'));
+      fireEvent.click(container.querySelector('.react-flow__pane'));
+    }).not.toThrow();
+  });
+});
+
+describe('readOnly Variable Explorer row click pans/zooms the canvas to center that node', () => {
+  // In readOnly, VariableExplorer only lists auxiliaries/constants
+  // (stocks/flows are already always visible as canvas nodes) — "rate" is
+  // the fixture's one auxiliary. Auxiliaries aren't drawn on the readOnly
+  // canvas by default (this file's own first test above), so there's no
+  // canvas node to assert a .selected class on here -- the row's own
+  // isSelected highlight (VariableExplorer.jsx) is the observable proof
+  // that select()/focusOnCanvas actually ran, same level this file's
+  // sibling VariableExplorer.test.jsx already asserts callbacks at.
+  test('clicking a row highlights it (was previously inert in readOnly)', () => {
+    setMobile(false);
+    const { getByText, getByRole } = render(<VisualDesigner model={model} readOnly />);
+    fireEvent.click(getByText('Auxiliaries')); // sections start collapsed — expand to reach the row
+    const row = getByRole('button', { name: 'Open rate details' });
+    expect(row.style.background).toBe('transparent');
+    fireEvent.click(row);
+    expect(row.style.background).not.toBe('transparent');
+  });
+
+  test('the hover-reveal "Focus on canvas" icon does the same thing', () => {
+    setMobile(false);
+    const { getByText, getByRole } = render(<VisualDesigner model={model} readOnly />);
+    fireEvent.click(getByText('Auxiliaries'));
+    const row = getByRole('button', { name: 'Open rate details' });
+    fireEvent.mouseEnter(row);
+    fireEvent.click(getByRole('button', { name: 'Focus rate on canvas' }));
+    expect(row.style.background).not.toBe('transparent');
   });
 });

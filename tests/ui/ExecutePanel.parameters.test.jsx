@@ -62,6 +62,9 @@ describe('ExecutePanel — Parameters section', () => {
   test('shows the model\'s current parameter values once results are showing', async () => {
     render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} />);
     act(() => { screen.getByText('Run').click(); });
+    // Parameters starts collapsed now — expand it to reach its rows.
+    await screen.findByText('Parameters');
+    act(() => { screen.getByText('Parameters').click(); });
     await screen.findByText('Growth Rate');
     expect(screen.getByText('0.10')).toBeTruthy(); // formatDisplayNumber: 2dp below magnitude 1
     expect(screen.getByText('S')).toBeTruthy(); // the stock's own initial-value row
@@ -87,6 +90,10 @@ describe('ExecutePanel — Parameters section', () => {
     });
     render(<ExecutePanel model={grouped} userId="u1" onResult={() => {}} onChange={() => {}} />);
     act(() => { screen.getByText('Run').click(); });
+    // Both sections start collapsed — expand them to reach their group headings.
+    await screen.findByText('Metrics');
+    act(() => { screen.getByText('Metrics').click(); });
+    act(() => { screen.getByText('Parameters').click(); });
     await screen.findByText('Growth Rate');
     // Both the Metrics section (ResultsSubGroup wraps ResultsMetricCards,
     // mocked to null here, but the group heading itself is real) and the
@@ -98,6 +105,8 @@ describe('ExecutePanel — Parameters section', () => {
   test('a model with no sub-models shows no group headers at all (no regression)', async () => {
     render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} />);
     act(() => { screen.getByText('Run').click(); });
+    await screen.findByText('Parameters');
+    act(() => { screen.getByText('Parameters').click(); });
     await screen.findByText('Growth Rate');
     expect(screen.queryByText('Ungrouped')).toBeNull();
   });

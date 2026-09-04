@@ -823,7 +823,7 @@ function loadStructureViewPref(modelId, readOnly) {
   return readOnly ? (loadRunStructureView(modelId) ?? false) : (loadViewPrefs(modelId)?.structureView ?? false);
 }
 
-export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null }) {
+export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, onCanvasNodeSelect = null, onCanvasPaneClear = null }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -1186,6 +1186,17 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // never sets it in the first place).
     setFocusInspectorField(null);
   }, []);
+
+  // Selects AND pans/zooms the canvas to center a node — VariableExplorer's
+  // own "Focus on canvas" 🔍 affordance in Design mode, and (readOnly, see
+  // the <VariableExplorer> call site below) what a plain row click does
+  // there too: in Flow/Replay a bare select() is otherwise inert (no
+  // Inspector renders readOnly), so a row click needs to actually DO
+  // something -- centering the clicked node is that something.
+  const focusOnCanvas = useCallback((id, kind) => {
+    select(id, { stock: 'stock', flow: 'flow', auxiliary: 'auxiliary', constant: 'constant', tableFunction: 'tableFunction' }[kind] ?? kind);
+    rfInstance?.fitView({ padding: 0.25, nodes: [{ id }], duration: 300 });
+  }, [select, rfInstance]);
 
   // Sync with Forms Editor changes. structureKey deliberately excludes node
   // x/y (see its own comment) so ordinary dragging isn't fought by this
@@ -1584,6 +1595,18 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     rfInstance.fitView({ padding: 0.25, nodes: [{ id }], duration: 300 });
   }, [nodes, rfInstance]);
 
+  // Diagram/Replay's "click a canvas node -> narrow the tile grid to it"
+  // (ResultsFlowReplay.jsx) rides the exact same select() call sites a
+  // plain click already goes through -- notifying via this thin wrapper,
+  // rather than a separate onNodeClick prop, means the tile filter always
+  // agrees with whatever got selected/highlighted (cloud clicks report
+  // their underlying flow id, loop-label clicks never fire it in readOnly,
+  // same as select() itself).
+  const selectAndNotify = useCallback((id, kind) => {
+    select(id, kind);
+    onCanvasNodeSelect?.(id, kind);
+  }, [select, onCanvasNodeSelect]);
+
   const onNodeClick    = useCallback((_, node) => {
     // While "Add causal link…" is armed, a node click completes (or, on the
     // source node itself, cancels) the link instead of the ordinary select
@@ -1594,7 +1617,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // dest dropdowns to focus, rather than trying to select the cloud id
     // itself (which resolveVariableId/getNodeType know nothing about).
     const cloud = parseCloudNodeId(node.id);
-    if (cloud) { select(cloud.flowId, 'flow'); setFocusInspectorField(cloud.field); return; }
+    if (cloud) { selectAndNotify(cloud.flowId, 'flow'); setFocusInspectorField(cloud.field); return; }
     // 2G4: a loop-label chip isn't a model variable either — clicking it
     // selects the loop itself (opens InspectorPanel's feedbackLoop view),
     // same target select(stableId, 'feedbackLoop') already reaches from a
@@ -1602,9 +1625,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // same reasoning LoopsPanel's own onSelectLoop={readOnly ? null : ...}
     // already applies) -- guarded the same way.
     const loopStableId = parseLoopLabelNodeId(node.id);
-    if (loopStableId) { if (!readOnly) select(loopStableId, 'feedbackLoop'); return; }
-    select(resolveVariableId(node.id, model), getNodeType(node.id));
-  }, [model, select, linkingFromId, readOnly]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (loopStableId) { if (!readOnly) selectAndNotify(loopStableId, 'feedbackLoop'); return; }
+    selectAndNotify(resolveVariableId(node.id, model), getNodeType(node.id));
+  }, [model, selectAndNotify, linkingFromId, readOnly]); // eslint-disable-line react-hooks/exhaustive-deps
   // Also clears focus mode, same as the Escape-key handler above — tapping
   // empty canvas is the natural "back out" gesture on a touchscreen, where
   // there's no keyboard to press Escape on and the Auxiliaries panel's own
@@ -1617,7 +1640,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // destroy the menu before it ever shows. ContextMenu already dismisses
   // itself on outside mousedown/touchstart/Escape, so a later genuine
   // "click somewhere else" still closes it.
-  const onPaneClick    = useCallback(() => { deselect(); setFocusNodeId(null); setPaneMenu(null); setNodeMenu(null); setEdgeMenu(null); setSelectedNodeIds(new Set()); setGuidedOpen(false); setLinkingFromId(null); }, []);
+  const onPaneClick    = useCallback(() => { deselect(); setFocusNodeId(null); setPaneMenu(null); setNodeMenu(null); setEdgeMenu(null); setSelectedNodeIds(new Set()); setGuidedOpen(false); setLinkingFromId(null); onCanvasPaneClear?.(); }, [onCanvasPaneClear]);
   const onSelectionChange = useCallback(({ nodes: selNodes }) => {
     setSelectedNodeIds(new Set(selNodes.map(n => n.id)));
   }, []);
@@ -2750,7 +2773,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           // kind's prior state reappears correctly, since visibleTypes was
           // never touched while Structure view was on).
           onToggleType={readOnly ? null : (kind => { toggleType(kind); if (structureView) setStructureView(false); })}
-          onSelect={readOnly ? null : (id, kind) => select(id, kind)}
+          // readOnly: a plain row click centers the canvas on that node
+          // (same as the 🔍 icon below) rather than the Design-mode
+          // "open Inspector" behavior, which has nothing to open here.
+          onSelect={readOnly ? focusOnCanvas : (id, kind) => select(id, kind)}
           onAdd={readOnly ? null : addNode}
           scrubValues={scrubValues}
           onAutoLayout={readOnly ? null : (nodes.length > 1 ? () => handleSDAwareLayout() : null)}
@@ -2771,10 +2797,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           filterIds={focusedHiddenDepIds}
           selectedId={selectedId}
           selectedType={selectedType}
-          onFocusOnCanvas={readOnly ? null : ((id, kind) => {
-            select(id, { stock: 'stock', flow: 'flow', auxiliary: 'auxiliary', constant: 'constant', tableFunction: 'tableFunction' }[kind]);
-            rfInstance?.fitView({ padding: 0.25, nodes: [{ id }], duration: 300 });
-          })}
+          onFocusOnCanvas={focusOnCanvas}
         />
 
         {/* Floating node-add palette — hidden in read-only mode / on phones
@@ -2795,8 +2818,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             style={{
               position: 'absolute', top: '12px', left: badgeLeft, zIndex: 20,
               background: d.surfaceAlt, border: `1px solid ${d.accent}44`,
-              borderRadius: t.radius.md, padding: '6px 0',
-              width: '110px', textAlign: 'center',
+              borderRadius: t.radius.md, padding: '6px 4px',
+              // Fixed width AND a single non-wrapping line: without both, a
+              // digit count that changes as t scrubs (or a date suffix
+              // that only sometimes fits) occasionally wraps onto a second
+              // line, growing/shrinking the pill's height every few frames
+              // -- distracting during playback. Overflow just clips with an
+              // ellipsis rather than resizing the box.
+              width: '110px', textAlign: 'center', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
               fontSize: '15px', fontWeight: 'bold', color: d.accent,
               fontFamily: t.fontMono, fontVariantNumeric: 'tabular-nums', boxShadow: t.shadow.sm, pointerEvents: 'none',
             }}
