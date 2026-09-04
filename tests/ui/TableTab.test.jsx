@@ -188,8 +188,8 @@ describe('TableTab', () => {
     firePointer(handle, 'pointermove', { clientX: 150 });
     firePointer(handle, 'pointerup', { clientX: 150 });
     const nameCol = screen.getByRole('table').querySelector('colgroup col');
-    expect(parseInt(nameCol.style.width, 10)).toBe(310); // default 260 + 50px drag
-    expect(parseInt(nameHeader.style.width, 10)).toBe(310);
+    expect(parseInt(nameCol.style.width, 10)).toBe(370); // default 320 + 50px drag
+    expect(parseInt(nameHeader.style.width, 10)).toBe(370);
   });
 
   test('resize drag is clamped to the min/max column width', () => {
