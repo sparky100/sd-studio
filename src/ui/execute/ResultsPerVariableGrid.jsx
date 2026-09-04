@@ -133,12 +133,16 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
       <div
         style={{
           display: 'grid', gridTemplateColumns: gridColumns, gap: t.space.lg,
-          // fillHeight: rows share whatever height is actually available
-          // (CSS Grid `1fr`), down to a 200px legibility floor (matches
-          // this component's own smallest fixed tier, the mobile default
-          // above) before falling back to scrolling — a genuine "fit until
-          // it'd become illegible" compromise, not fit-at-any-size.
-          ...(fillHeight ? { flex: '1 1 0%', minHeight: 0, gridAutoRows: 'minmax(200px, 1fr)', overflowY: 'auto' } : {}),
+          // fillHeight: each tile keeps a fixed aspect ratio (below) rather
+          // than rows sharing the column's available height via `1fr` —
+          // that used to mean a single tile (e.g. after the Diagram view's
+          // canvas-click-to-filter narrows the grid to one variable) alone
+          // claimed 100% of the column's height, however tall that
+          // happened to be ("this looks too vertically stretched"). With
+          // rows now sized by their own aspect-ratio-bound content,
+          // alignContent:'start' stops the grid from stretching them back
+          // out to fill any leftover space when there are few tiles.
+          ...(fillHeight ? { flex: '1 1 0%', minHeight: 0, alignContent: 'start', overflowY: 'auto' } : {}),
         }}
       >
         {visible.map(s => {
@@ -178,7 +182,9 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
               key={s.key}
               style={{
                 background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md,
-                ...(fillHeight ? { display: 'flex', flexDirection: 'column', minHeight: 0 } : {}),
+                // Standard shape for every tile, independent of how many
+                // there are — see the grid container's own comment above.
+                ...(fillHeight ? { display: 'flex', flexDirection: 'column', minHeight: 0, aspectRatio: '16 / 9' } : {}),
               }}
             >
               {/* Same "Name (unit)" convention as ResultsMetricCards' own

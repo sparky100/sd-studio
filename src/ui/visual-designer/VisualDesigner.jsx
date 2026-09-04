@@ -1193,10 +1193,25 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // there too: in Flow/Replay a bare select() is otherwise inert (no
   // Inspector renders readOnly), so a row click needs to actually DO
   // something -- centering the clicked node is that something.
+  //
+  // Deferred through pendingFocusCenterRef (declared here, its two
+  // companion effects below alongside focusVariableId's own use of the
+  // same ref/pattern) rather than calling rfInstance.fitView directly:
+  // "Stocks and Flows" (Amounts+Flows/structure) view hides every
+  // auxiliary/constant entirely, so centering on one while that view is
+  // active used to silently no-op (fitView found no matching node --
+  // reported as "select an auxiliary ... [and] the stocks and flows view
+  // don't adjust the view"). Switching back to Design view first fixes
+  // the visibility gap, but the resulting graph rebuild is async (a
+  // render + effect), so the fitView itself has to wait for the node to
+  // actually exist in `nodes` -- exactly what the pending-ref effect
+  // already does for focusVariableId below.
+  const pendingFocusCenterRef = useRef(null);
   const focusOnCanvas = useCallback((id, kind) => {
     select(id, { stock: 'stock', flow: 'flow', auxiliary: 'auxiliary', constant: 'constant', tableFunction: 'tableFunction' }[kind] ?? kind);
-    rfInstance?.fitView({ padding: 0.25, nodes: [{ id }], duration: 300 });
-  }, [select, rfInstance]);
+    if (structureView && !STRUCTURE_VIEW_KINDS.includes(kind)) setStructureView(false);
+    pendingFocusCenterRef.current = id;
+  }, [select, structureView]);
 
   // Sync with Forms Editor changes. structureKey deliberately excludes node
   // x/y (see its own comment) so ordinary dragging isn't fought by this
@@ -1569,14 +1584,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // spot on a busy canvas. Same one-shot "prop + immediate clear" shape as
   // FormsEditor's focusVariableId.
   //
-  // Centering is deferred through pendingFocusCenterRef rather than called
-  // here directly: every caller reaches this effect by SWITCHING to the
-  // Draw tab, which mounts this component fresh -- rfInstance (set by
-  // React Flow's onInit) doesn't exist yet on the mount-time run of this
-  // effect. Same pending-ref + [nodes, rfInstance] companion-effect shape
-  // as pendingStructureFitRef above; the fitView call itself matches
-  // VariableExplorer's own "Focus on canvas" button.
-  const pendingFocusCenterRef = useRef(null);
+  // Centering is deferred through pendingFocusCenterRef (declared up at
+  // focusOnCanvas, which shares this exact same pending-ref/effect pair)
+  // rather than called here directly: every caller reaches this effect by
+  // SWITCHING to the Draw tab, which mounts this component fresh --
+  // rfInstance (set by React Flow's onInit) doesn't exist yet on the
+  // mount-time run of this effect. Same pending-ref + [nodes, rfInstance]
+  // companion-effect shape as pendingStructureFitRef above; the fitView
+  // call itself matches VariableExplorer's own "Focus on canvas" button.
   useEffect(() => {
     if (!focusVariableId) return;
     const kind = getNodeType(focusVariableId);

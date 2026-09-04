@@ -36,10 +36,15 @@ function itemValue(item, kind, scrubValues) {
   return '';
 }
 
-// Run/Flow replay (readOnly) only ever shows auxiliaries + constants here —
-// stocks/flows are already fully visible as canvas nodes with live tank-fill
-// values, so listing them again would just duplicate the canvas.
-const READONLY_SECTIONS = SECTIONS.filter(sec => sec.kind === 'auxiliary' || sec.kind === 'constant');
+// Run/Flow replay (readOnly): every kind except table functions (not a
+// canvas-node concept the way the other four are). Stocks/flows used to be
+// left out here on the reasoning that they're already visible as canvas
+// nodes with live tank-fill values — but the Explorer is also how a user
+// re-centers the canvas on a node after panning/zooming away, and that's
+// just as useful for a stock or flow as for a hidden auxiliary/constant
+// (user report: "let's show stock and flows too so we can use this to
+// centre a node").
+const READONLY_SECTIONS = SECTIONS.filter(sec => sec.kind !== 'tableFunction');
 
 export default function VariableExplorer({
   model, visibleTypes, onToggleType, onSelect, onAdd, onDragStart, scrubValues,

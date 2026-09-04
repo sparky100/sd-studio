@@ -124,7 +124,7 @@ describe('ResultsPerVariableGrid — fillHeight/xDomain/cursorX', () => {
     expect(root.style.height).toBe('');
   });
 
-  test('fillHeight makes the root a height:100% flex column and the grid a flex:1 auto-scrolling area with a row-height floor', () => {
+  test('fillHeight makes the root a height:100% flex column and the grid a flex:1 auto-scrolling area', () => {
     const { container } = render(<ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={new Set()} fillHeight />);
     const root = container.firstChild;
     expect(root.style.display).toBe('flex');
@@ -132,8 +132,31 @@ describe('ResultsPerVariableGrid — fillHeight/xDomain/cursorX', () => {
     expect(root.style.height).toBe('100%');
     const grid = root.children[1]; // header row (Start at zero, etc.) is children[0]
     expect(grid.style.flex).toBe('1 1 0%');
-    expect(grid.style.gridAutoRows).toBe('minmax(200px, 1fr)');
     expect(grid.style.overflowY).toBe('auto');
+    // Rows are sized by their own (aspect-ratio-bound) tile content, not
+    // stretched to fill leftover column height — see the single-tile test
+    // below for why that matters.
+    expect(grid.style.alignContent).toBe('start');
+  });
+
+  // Regression: with fillHeight's rows previously sharing available height
+  // via CSS Grid's `1fr`, a SINGLE tile (e.g. after the Diagram view's
+  // canvas-click-to-filter narrows the grid to one variable) alone claimed
+  // 100% of the column's height, however tall that happened to be —
+  // reported as "this looks too vertically stretched." Tiles now keep a
+  // fixed aspect ratio instead, independent of how many there are.
+  test('fillHeight gives every tile a fixed 16:9 aspect ratio, even when there is only one', () => {
+    const { container } = render(<ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={new Set()} fillHeight />);
+    const grid = container.firstChild.children[1];
+    const tile = grid.firstChild;
+    expect(tile.style.aspectRatio).toBe('16 / 9');
+  });
+
+  test('no aspect ratio is set when fillHeight is off (fixed per-breakpoint pixel height instead)', () => {
+    const { container } = render(<ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={new Set()} />);
+    const grid = container.firstChild.children[1]; // header row (Start at zero, etc.) is children[0]
+    const tile = grid.firstChild;
+    expect(tile.style.aspectRatio).toBe('');
   });
 
   test('renders without crashing when xDomain/cursorX are passed (fillHeight on or off)', () => {

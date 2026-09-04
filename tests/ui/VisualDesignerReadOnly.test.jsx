@@ -285,14 +285,13 @@ describe('Canvas click notifies the parent (onCanvasNodeSelect / onCanvasPaneCle
 });
 
 describe('readOnly Variable Explorer row click pans/zooms the canvas to center that node', () => {
-  // In readOnly, VariableExplorer only lists auxiliaries/constants
-  // (stocks/flows are already always visible as canvas nodes) — "rate" is
-  // the fixture's one auxiliary. Auxiliaries aren't drawn on the readOnly
-  // canvas by default (this file's own first test above), so there's no
-  // canvas node to assert a .selected class on here -- the row's own
-  // isSelected highlight (VariableExplorer.jsx) is the observable proof
-  // that select()/focusOnCanvas actually ran, same level this file's
-  // sibling VariableExplorer.test.jsx already asserts callbacks at.
+  // "rate" is the fixture's one auxiliary. Auxiliaries aren't drawn on the
+  // readOnly canvas by default (this file's own first test above), so
+  // there's no canvas node to assert a .selected class on here -- the
+  // row's own isSelected highlight (VariableExplorer.jsx) is the
+  // observable proof that select()/focusOnCanvas actually ran, same level
+  // this file's sibling VariableExplorer.test.jsx already asserts
+  // callbacks at.
   test('clicking a row highlights it (was previously inert in readOnly)', () => {
     setMobile(false);
     const { getByText, getByRole } = render(<VisualDesigner model={model} readOnly />);
@@ -311,5 +310,82 @@ describe('readOnly Variable Explorer row click pans/zooms the canvas to center t
     fireEvent.mouseEnter(row);
     fireEvent.click(getByRole('button', { name: 'Focus rate on canvas' }));
     expect(row.style.background).not.toBe('transparent');
+  });
+});
+
+// User report: "let's show stock and flows too so we can use this to
+// centre a node". Stocks/flows start expanded (same as Design mode), so
+// no click-to-expand step is needed to reach them, unlike Auxiliaries/
+// Constants above.
+describe('readOnly Variable Explorer also lists stocks and flows', () => {
+  test('Stocks and Flows sections render, with their rows reachable without expanding', () => {
+    setMobile(false);
+    const { getByText, getByRole } = render(<VisualDesigner model={model} readOnly />);
+    expect(getByText('Stocks')).toBeTruthy();
+    expect(getByText('Flows')).toBeTruthy();
+    expect(getByRole('button', { name: 'Open reservoir details' })).toBeTruthy();
+    expect(getByRole('button', { name: 'Open outflow details' })).toBeTruthy();
+  });
+
+  test('clicking a stock row highlights it, same as an auxiliary row', () => {
+    setMobile(false);
+    const { getByRole } = render(<VisualDesigner model={model} readOnly />);
+    const row = getByRole('button', { name: 'Open reservoir details' });
+    expect(row.style.background).toBe('transparent');
+    fireEvent.click(row);
+    expect(row.style.background).not.toBe('transparent');
+  });
+});
+
+// User report: "if i select a[n] auxiliary in the variable inspector [while]
+// on the stocks and flows view [it does] not adjust the view — as the node
+// isn't on the canvas". Stocks & Flows (structure) view hides every
+// auxiliary/constant entirely, so centering used to silently no-op.
+describe('selecting a hidden-in-this-view node switches back to Design view', () => {
+  const modelId = 'structureViewAuxFocusTest';
+
+  beforeAll(() => {
+    // visibleTypes already includes 'auxiliary' (as if the user had shown
+    // it from Design mode before ever switching to Stocks & Flows) --
+    // isolates this test to the structureView-forces-it-off case the
+    // report describes, not the separate (pre-existing, unrelated)
+    // visibleTypes-defaults-to-stock+flow-only limitation.
+    localStorage.setItem(`sd.viewPrefs.${modelId}`, JSON.stringify({ structureView: false, showCausalLinks: false, visibleTypes: ['stock', 'flow', 'auxiliary'] }));
+    localStorage.setItem(`sd.runStructureView.${modelId}`, 'true');
+  });
+  afterEach(() => {
+    localStorage.setItem(`sd.viewPrefs.${modelId}`, JSON.stringify({ structureView: false, showCausalLinks: false, visibleTypes: ['stock', 'flow', 'auxiliary'] }));
+    localStorage.setItem(`sd.runStructureView.${modelId}`, 'true');
+  });
+
+  test('selecting an auxiliary while Stocks & Flows view is active switches to Design view and centers it', () => {
+    setMobile(false);
+    const withId = { ...model, id: modelId };
+    const { container, getByText, getByRole } = render(<VisualDesigner model={withId} readOnly />);
+
+    // Starts in Stocks & Flows view: the auxiliary has no canvas node at all.
+    expect(getByRole('button', { name: 'Stocks & Flows' }).getAttribute('aria-pressed')).toBe('true');
+    expect(container.querySelector('.react-flow__node[data-id="a1"]')).toBeNull();
+
+    fireEvent.click(getByText('Auxiliaries'));
+    const row = getByRole('button', { name: 'Open rate details' });
+    fireEvent.click(row);
+
+    expect(getByRole('button', { name: 'Design' }).getAttribute('aria-pressed')).toBe('true');
+    // The node now genuinely exists on canvas (fitView had something to
+    // find, rather than silently no-op'ing) -- React Flow's own .selected
+    // class is driven by an actual canvas-node click, not this row click,
+    // so (as with the plain aux-row test above) the row's own highlight is
+    // the right proxy for "select()/focusOnCanvas ran".
+    expect(container.querySelector('.react-flow__node[data-id="a1"]')).toBeTruthy();
+    expect(row.style.background).not.toBe('transparent');
+  });
+
+  test('selecting a stock (already visible in Stocks & Flows view) does not switch views', () => {
+    setMobile(false);
+    const withId = { ...model, id: modelId };
+    const { getByRole } = render(<VisualDesigner model={withId} readOnly />);
+    fireEvent.click(getByRole('button', { name: 'Open reservoir details' }));
+    expect(getByRole('button', { name: 'Stocks & Flows' }).getAttribute('aria-pressed')).toBe('true');
   });
 });

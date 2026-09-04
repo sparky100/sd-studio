@@ -12,6 +12,10 @@ beforeAll(() => {
   // ResultsFlowReplay-owned JSX around it (the section/column header, the
   // normalize-toggle button, presence/absence of the chart panel).
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  // VariableExplorer scrolls a newly-selected row into view (now including
+  // stock/flow rows, reachable via a canvas click too) — jsdom doesn't
+  // implement scrollIntoView at all.
+  Element.prototype.scrollIntoView = () => {};
 });
 afterEach(cleanup);
 // Chart column width persists to localStorage — clear between tests so
@@ -134,7 +138,9 @@ describe('ResultsFlowReplay — time-series panel (per-variable tiles)', () => {
   test('no tile when there is no result yet (the canvas still draws the variable node, just not a tile)', () => {
     setViewport({ isMobile: false, isTablet: false });
     render(<ResultsFlowReplay {...baseProps({ displayResult: null, chartData: [] })} />);
-    expect(screen.getAllByText('reservoir')).toHaveLength(1); // canvas node label only
+    // Canvas node label + its own row in the Variable Explorer (stocks now
+    // listed there too, expanded by default) -- neither is a tile.
+    expect(screen.getAllByText('reservoir')).toHaveLength(2);
   });
 });
 

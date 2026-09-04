@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeAll, afterEach } from 'vitest';
-import { render, fireEvent, cleanup, screen } from '@testing-library/react';
+import { render, fireEvent, cleanup, screen, within } from '@testing-library/react';
 import VariableExplorer from '../../src/ui/visual-designer/VariableExplorer.jsx';
 
 beforeAll(() => {
@@ -105,9 +105,6 @@ describe('VariableExplorer interaction', () => {
   });
 
   test('readOnly rows are not draggable at all (no onDragStart wired)', () => {
-    // readOnly restricts VariableExplorer to auxiliary/constant sections only
-    // (no stocks/flows) — use birth_rate (an auxiliary) rather than the
-    // stock row the other tests here use.
     render(<VariableExplorer {...baseProps} readOnly onSelect={vi.fn()} />);
     fireEvent.click(screen.getByText('Auxiliaries')); // section starts collapsed
     const row = screen.getByRole('button', { name: /Open birth_rate details/ });
@@ -172,42 +169,51 @@ describe('VariableExplorer interaction', () => {
 // dropped it because full equations made it too wide, but readOnly rows
 // are almost always short live replay numbers.
 describe('VariableExplorer readOnly value column', () => {
+  // readOnly now also lists stocks/flows (they get their own live-value
+  // column too), so a bare getByTestId('variable-value') would match more
+  // than one row -- scope into the row for the specific variable under
+  // test by name, same convention the file's own "hover no longer shows
+  // the old floating tooltip" test already uses.
+  function rowFor(name) {
+    return screen.getByText(name).closest('div');
+  }
+
   test('shows the value without hovering, unlike Design mode', () => {
     render(<VariableExplorer {...baseProps} readOnly onToggleType={null} />);
     fireEvent.click(screen.getByText('Auxiliaries'));
     // No mouseEnter here -- the value must already be visible.
-    expect(screen.getByTestId('variable-value').textContent).toBe('0.1 * population');
+    expect(within(rowFor('birth_rate')).getByTestId('variable-value').textContent).toBe('0.1 * population');
   });
 
   test('prefers the live scrubValues number over the raw equation when both are available', () => {
     render(<VariableExplorer {...baseProps} readOnly onToggleType={null} scrubValues={{ a1: 4.2 }} />);
     fireEvent.click(screen.getByText('Auxiliaries'));
-    expect(screen.getByTestId('variable-value').textContent).toBe('4.2'); // 1 dp in 1-10 range
+    expect(within(rowFor('birth_rate')).getByTestId('variable-value').textContent).toBe('4.2'); // 1 dp in 1-10 range
   });
 
   test('fractional live values below 1 are shown with 2 dp, not rounded to a hidden 0', () => {
     render(<VariableExplorer {...baseProps} readOnly onToggleType={null} scrubValues={{ a1: 0.4 }} />);
     fireEvent.click(screen.getByText('Auxiliaries'));
-    expect(screen.getByTestId('variable-value').textContent).toBe('0.40');
+    expect(within(rowFor('birth_rate')).getByTestId('variable-value').textContent).toBe('0.40');
   });
 
   test('negative fractional live values are shown too (not swallowed by falsy 0)', () => {
     render(<VariableExplorer {...baseProps} readOnly onToggleType={null} scrubValues={{ a1: -0.25 }} />);
     fireEvent.click(screen.getByText('Auxiliaries'));
-    expect(screen.getByTestId('variable-value').textContent).toBe('-0.25');
+    expect(within(rowFor('birth_rate')).getByTestId('variable-value').textContent).toBe('-0.25');
   });
 
   test('a live value of exactly 0 renders as 0.00, never the placeholder dash', () => {
     render(<VariableExplorer {...baseProps} readOnly onToggleType={null} scrubValues={{ a1: 0 }} />);
     fireEvent.click(screen.getByText('Auxiliaries'));
-    expect(screen.getByTestId('variable-value').textContent).toBe('0.00');
+    expect(within(rowFor('birth_rate')).getByTestId('variable-value').textContent).toBe('0.00');
   });
 
   test('shows an em dash placeholder, not a blank cell, when there is no value at all', () => {
     const props = { ...baseProps, model: { ...baseProps.model, auxiliaries: [{ id: 'a2', name: 'no_formula_yet', equation: '' }] } };
     render(<VariableExplorer {...props} readOnly onToggleType={null} />);
     fireEvent.click(screen.getByText('Auxiliaries'));
-    expect(screen.getByTestId('variable-value').textContent).toBe('—');
+    expect(within(rowFor('no_formula_yet')).getByTestId('variable-value').textContent).toBe('—');
   });
 
   test('no persistent value column outside readOnly (Design mode) -- hover tooltip is unaffected', () => {
