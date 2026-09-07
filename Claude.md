@@ -456,3 +456,59 @@ so it's built once rather than twice.
 - Kept the Sub-model selector inside the Variable Inspector untouched
   (per-node assignment, out of scope here).
 
+### Step 3 findings (collapse-to-rail)
+
+- **`CollapseToggle` moved out of `VisualDesigner.jsx` into its own file**
+  (`panels/CollapseToggle.jsx`) — it used to be a local function rendered
+  as a separate floating element pinned to the canvas's top-right corner
+  (the SAME corner `CanvasToolbar`/`LoopsPanel` occupy, which is exactly
+  the panel-overlap bug Step 2's floating-stack refactor fixed for
+  everything else). Now it's chrome the panel/rail render themselves:
+  `RightPanel.jsx` renders it (`open`, icon `'›'`) as the leftmost item in
+  its own tab row, and `RightPanelRail.jsx` renders it (`open={false}`,
+  icon `'‹'`) at the top of the rail. The labels changed too —
+  "Collapse/Expand inspector" is now "Collapse/Expand panel", since it's
+  no longer just the Variable Inspector it's folding away.
+- **Collapsed state is `RightPanelRail.jsx`, a real ~44px-wide sibling
+  component — not width:0.** `VisualDesigner.jsx`'s desktop mount switches
+  the sidebar's own width between `inspectorWidth` (open) and a fixed
+  `44px` (collapsed) and conditionally renders `<RightPanel/>` or
+  `<RightPanelRail/>` inside it; the resize handle only renders when open.
+  The rail shows the expand chevron plus one icon button per scope
+  (Model/Variable) — clicking either calls `onExpand(scope)`, which
+  expands the panel straight into THAT scope, regardless of whichever
+  scope was last active. The Model icon carries a corner badge with the
+  same `validateModel`/`summariseHealth` warning count `ModelTab.jsx`'s
+  own Health section shows (tone: danger if there are hard errors,
+  warning if only warnings, no badge at all if clean) — deliberately a
+  second call to the same deterministic function rather than threading
+  the result down from `ModelTab`, matching the "separate computation
+  instance, same inputs, can never disagree" pattern `ModelTab.jsx`
+  already uses relative to `ModelDetail`'s own `validationResult`. The
+  Variable icon's tooltip mirrors the current selection's name
+  (`selectedName()` in `RightPanelRail.jsx`: variables and sub-models have
+  a real `.name`; everything else selectable — causal links, feedback
+  loops, reference modes — falls back to `labelFor(selectedType)`, which
+  itself falls back to the raw kind string for kinds `nodeLabels.js`
+  doesn't define, e.g. `'feedbackLoop'` renders literally as
+  "Variable: feedbackLoop" today rather than a nicely-cased label — no
+  reports of this being confusing yet, flagging it here in case it's
+  worth a nodeLabels.js entry later).
+- **Selecting a node while collapsed does NOT expand the panel** — this
+  is an intentional behavior change from pre-Step-3 (where selecting
+  always force-opened the Inspector), per the sprint's own wording
+  ("Selecting a node while collapsed updates the Variable rail
+  badge/tooltip and does not expand the panel"). `VisualDesigner.jsx`'s
+  `select()` no longer calls `setInspectorOpen(true)` — it only updates
+  `selectedId`/`selectedType`/`rightPanelScope`. The two
+  `VisualDesignerInspectorOpen.test.jsx` tests asserting the OLD
+  auto-expand behavior were rewritten (now `VisualDesignerInspectorOpen
+  .test.jsx`'s "Right panel collapse-to-rail" describe block) to assert
+  the new one instead.
+- Open/closed and last-scope persistence (both already reading from
+  `sd.rightPanel.<modelId>` since Step 1's width work) now also WRITE on
+  every change, plus a `model.id`-keyed reset effect mirroring the
+  existing width one — same three-effect shape (write, write, reset) as
+  the width persistence Step 1 already built, just for two more fields
+  in the same JSON blob.
+
