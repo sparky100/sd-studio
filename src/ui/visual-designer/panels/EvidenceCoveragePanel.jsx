@@ -50,24 +50,26 @@ export function buildCoverageItems(model) {
   return items;
 }
 
-// Floating evidence/assumption coverage audit — hidden in read-only mode.
-// Two independent, combinable filters (target type, backing status) let you
-// ask e.g. "reference modes that are assumption-only". See ADR-017.
-// `embedded` renders the content block only (no pill button) — used by
-// AnalysisPanel, which owns the shared "Analysis" pill.
+// Evidence/assumption coverage audit — hidden in read-only mode. Two
+// independent, combinable filters (target type, backing status) let you ask
+// e.g. "reference modes that are assumption-only". See ADR-017. Used as the
+// content of the Model tab's Coverage section (RightPanel.jsx's
+// ModelTab.jsx) — this used to also render its own floating "Coverage" pill
+// for a standalone mode nothing calls anymore (that mode lived here only
+// for AnalysisPanel's `embedded` toggle, now retired along with
+// AnalysisPanel itself), so that pill-button branch is gone; this always
+// renders just the filters+list content now.
 export function hasCoverageItems(model) { return buildCoverageItems(model).length > 0; }
 export function unbackedCount(model) { return buildCoverageItems(model).filter(i => i.status === 'unbacked').length; }
 
-export default function EvidenceCoveragePanel({ model, onSelect, embedded = false }) {
+export default function EvidenceCoveragePanel({ model, onSelect }) {
   const { C: d } = useTheme();
-  const [open, setOpen] = useState(false);
   const [targetTypeFilter, setTargetTypeFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
 
   const items = buildCoverageItems(model);
   if (items.length === 0) return null;
 
-  const unbacked = items.filter(i => i.status === 'unbacked').length;
   const filtered = items.filter(i =>
     (targetTypeFilter === 'all' || i.targetType === targetTypeFilter) &&
     (statusFilter === 'all' || i.status === statusFilter),
@@ -76,13 +78,8 @@ export default function EvidenceCoveragePanel({ model, onSelect, embedded = fals
   const selStyle = { padding: '4px 6px', fontSize: t.fontSize.xs, background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, color: d.text };
   const statusColor = status => status === 'unbacked' ? d.danger : status === 'evidenced' ? d.success : d.warning;
 
-  const content = (
-    <div
-      style={{
-        marginTop: embedded ? 0 : '4px', background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
-        padding: t.space.sm, boxShadow: t.shadow.md, maxHeight: '360px', display: 'flex', flexDirection: 'column',
-      }}
-    >
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column' }}>
       <div style={{ display: 'flex', gap: t.space.xs, marginBottom: t.space.xs }}>
         <select value={targetTypeFilter} onChange={e => setTargetTypeFilter(e.target.value)} style={{ ...selStyle, flex: 1 }}>
           <option value="all">All types</option>
@@ -94,50 +91,28 @@ export default function EvidenceCoveragePanel({ model, onSelect, embedded = fals
         </select>
       </div>
 
-      <div style={{ overflowY: 'auto' }}>
-        {filtered.length === 0 && <div style={{ fontSize: t.fontSize.xs, color: d.textMuted, padding: '4px 2px' }}>Nothing matches these filters.</div>}
-        {filtered.map(item => (
-          <div
-            key={`${item.targetType}:${item.id}`}
-            onClick={() => onSelect(item.id, item.selectType)}
-            style={{
-              display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.xs,
-              padding: '4px 6px', borderRadius: t.radius.sm, cursor: 'pointer', marginBottom: '2px',
-            }}
-            title={TARGET_TYPE_LABELS[item.targetType]}
-          >
-            <span style={{ fontSize: t.fontSize.xs, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.label}</span>
-            <span style={{ flexShrink: 0, fontSize: '10px', fontWeight: t.fontWeight.bold, color: statusColor(item.status) }}>{STATUS_LABELS[item.status]}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-
-  if (embedded) return content;
-
-  return (
-    // maxWidth caps the expanded dropdown to ~4/5 of a phone-width canvas —
-    // on desktop 280px is always the smaller side of the min(), so it's a
-    // no-op there. `open` already defaults to false, so this panel starts
-    // collapsed to just the "Coverage" pill on every viewport.
-    <div style={{ flexShrink: 0, maxWidth: open ? 'min(280px, 82vw)' : undefined }}>
-      <button
-        onClick={() => setOpen(o => !o)}
-        title="Evidence & assumption coverage"
-        style={{
-          display: 'flex', alignItems: 'center', gap: '6px', padding: '5px 10px', cursor: 'pointer',
-          background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, boxShadow: t.shadow.md,
-          fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted,
-        }}
-      >
-        <span style={{ letterSpacing: '0.06em', textTransform: 'uppercase' }}>Coverage</span>
-        {unbacked > 0 && (
-          <span style={{ padding: '1px 6px', borderRadius: t.radius.full, background: d.danger + '22', color: d.danger, fontWeight: t.fontWeight.bold }}>{unbacked} unbacked</span>
-        )}
-      </button>
-
-      {open && content}
+      {filtered.length === 0 && <div style={{ fontSize: t.fontSize.xs, color: d.textMuted, padding: '4px 2px' }}>Nothing matches these filters.</div>}
+      {filtered.map(item => (
+        <div
+          key={`${item.targetType}:${item.id}`}
+          onClick={() => onSelect(item.id, item.selectType)}
+          style={{
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.xs,
+            padding: '4px 6px', borderRadius: t.radius.sm, cursor: 'pointer', marginBottom: '2px',
+          }}
+        >
+          {/* Tooltip on the NAME span specifically (there wasn't one here
+              before — the row used to carry a type-label title instead,
+              which wasn't useful once the panel can be as narrow as 300px
+              and a long variable/link name genuinely clips). No title on
+              the status pill — its own visible text already says the
+              status, and a type-label tooltip there isn't worth the risk
+              of colliding with an unrelated "Causal links"/etc. title
+              elsewhere on the page. */}
+          <span style={{ fontSize: t.fontSize.xs, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={item.label}>{item.label}</span>
+          <span style={{ flexShrink: 0, fontSize: '10px', fontWeight: t.fontWeight.bold, color: statusColor(item.status) }}>{STATUS_LABELS[item.status]}</span>
+        </div>
+      ))}
     </div>
   );
 }

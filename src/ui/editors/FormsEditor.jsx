@@ -139,7 +139,7 @@ function CardNameField({ item, tabKey, model, onChange }) {
   );
 }
 
-export default function FormsEditor({ model, onChange, focusVariableId, onClearFocusVariable, onFocusVariable }) {
+export default function FormsEditor({ model, onChange, focusVariableId, onClearFocusVariable, onFocusVariable, focusTab, onClearFocusTab }) {
   const { C: d } = useTheme();
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState(() => (focusVariableId && tabForVariable(model, focusVariableId)) || 'stocks');
@@ -178,6 +178,19 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
       onClearFocusVariable?.();
     }
   }, [focusVariableId]);
+
+  // Jump straight to one of THIS component's own tabs — distinct from
+  // focusVariableId above, which names a variable and infers its tab.
+  // 'sectors' (Sub-models) has no single variable to focus by id, so a
+  // caller that just wants "land on the Sub-models tab" (the canvas
+  // toolbar's "Manage sub-models…" link) uses this instead. Same one-shot
+  // "prop + onClear" shape.
+  useEffect(() => {
+    if (focusTab) {
+      setActiveTab(focusTab);
+      onClearFocusTab?.();
+    }
+  }, [focusTab]);
 
   const inStyle = { width: '100%', boxSizing: 'border-box', padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text };
   const selectStyle = { ...inStyle };

@@ -1,6 +1,15 @@
 import { describe, test, expect, beforeAll, afterEach, vi } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
+
+// The unified right panel's Coverage/Leverage points sections (Model tab,
+// on by default) can legitimately mention the same variable name (e.g. an
+// unbacked constant shows up in Coverage; a "Numbers & parameters" example
+// list can too) — scoping to the canvas itself (@xyflow/react's own
+// `.react-flow` root, which the right panel and VariableExplorer both sit
+// outside of) is what makes "does the docked chip render 'rate'" an
+// unambiguous question again.
+function canvasQueries(container) { return within(container.querySelector('.react-flow')); }
 
 // Render-level coverage for Ticket 2 of the Loop Canvas Layout series
 // (satellite constants + pinning — see docs/decisions/ADR-026), the same
@@ -41,9 +50,9 @@ function baseModel(overrides = {}) {
 
 describe('Satellite constants render docked (ADR-026)', () => {
   test('a single-consumer constant renders as a small chip, not the full CONSTANT badge circle', () => {
-    render(<VisualDesigner model={baseModel()} onChange={() => {}} />);
+    const { container } = render(<VisualDesigner model={baseModel()} onChange={() => {}} />);
     expect(screen.queryByText('CONSTANT')).toBeNull(); // the full-node badge label
-    expect(screen.getByText('rate')).toBeTruthy(); // the chip's own compact name label
+    expect(canvasQueries(container).getByText('rate')).toBeTruthy(); // the chip's own compact name label
   });
 
   test('a two-consumer constant stays a full node', () => {
@@ -53,8 +62,8 @@ describe('Satellite constants render docked (ADR-026)', () => {
   });
 
   test('clicking the docked chip opens the same Inspector Value field a full node would', () => {
-    render(<VisualDesigner model={baseModel()} onChange={() => {}} />);
-    fireEvent.click(screen.getByText('rate'));
+    const { container } = render(<VisualDesigner model={baseModel()} onChange={() => {}} />);
+    fireEvent.click(canvasQueries(container).getByText('rate'));
     expect(screen.getByDisplayValue('5')).toBeTruthy(); // InspectorPanel's Value <input>
   });
 
@@ -148,8 +157,8 @@ describe('Node pinning (ADR-026)', () => {
       graph: { nodes: { s1: { x: 0, y: 0 }, f1: { x: 200, y: 0 }, c1: { x: 900, y: 900 } }, pinnedIds: ['c1'] },
       experimentDefaults: {},
     };
-    render(<VisualDesigner model={model} onChange={() => {}} />);
-    expect(screen.getByText('rate')).toBeTruthy(); // the chip really did render...
+    const { container } = render(<VisualDesigner model={model} onChange={() => {}} />);
+    expect(canvasQueries(container).getByText('rate')).toBeTruthy(); // the chip really did render...
     expect(screen.queryByTitle(/^Pinned/)).toBeNull(); // ...but with no pinned badge
   });
 

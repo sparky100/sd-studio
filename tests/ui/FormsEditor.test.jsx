@@ -155,6 +155,29 @@ describe('FormsEditor — focusVariableId (jump from Table/Draw)', () => {
   });
 });
 
+// focusTab (Design-panel-consolidation sprint, Step 2) — jump straight to
+// one of FormsEditor's own tabs, for a caller with no single variable id to
+// focus by (the canvas toolbar's Sub-models dropdown "Manage sub-models…"
+// link, which wants the 'sectors' tab specifically). Distinct from
+// focusVariableId above.
+describe('FormsEditor — focusTab (jump to a FormsEditor tab with no variable id)', () => {
+  test('switches straight to the given tab', () => {
+    render(<FormsEditor model={baseModel()} onChange={() => {}} focusTab="sectors" onClearFocusTab={() => {}} />);
+    expect(screen.getByRole('tab', { name: 'Sub-models' }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  test('calls onClearFocusTab once the jump is handled', () => {
+    const onClearFocusTab = vi.fn();
+    render(<FormsEditor model={baseModel()} onChange={() => {}} focusTab="sectors" onClearFocusTab={onClearFocusTab} />);
+    expect(onClearFocusTab).toHaveBeenCalledTimes(1);
+  });
+
+  test('with no focusTab, defaults to the stocks tab as before', () => {
+    render(<FormsEditor model={baseModel()} onChange={() => {}} />);
+    expect(screen.getByRole('tab', { name: 'Stocks' }).getAttribute('aria-selected')).toBe('true');
+  });
+});
+
 describe('FormsEditor — new table function defaults', () => {
   test('a new table function is created with extrapolation explicitly set to "clamp"', () => {
     let latest = null;

@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeAll, afterEach, vi } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
 
 // See docs/decisions/ADR-024-sub-models.md. Render-level smoke tests
@@ -20,6 +20,14 @@ function setMobile(isMobile) {
   });
 }
 
+// The Flatten sub-models checkbox lives inside the Sub-models dropdown's
+// popover now (SubModelsDropdown, replacing the old always-expanded-on-
+// desktop SectorFilterPanel card) — closed by default, so every test that
+// interacts with it opens the dropdown first.
+function openSubModelsDropdown() {
+  fireEvent.click(screen.getByRole('button', { name: 'Sub-models' }));
+}
+
 function modelWithSubModel(overrides = {}) {
   return {
     stocks: [{ id: 's1', name: 'reservoir', units: '', initialEquation: '100', subModelId: 'sm1' }],
@@ -35,13 +43,17 @@ function modelWithSubModel(overrides = {}) {
 describe('SubModelNode — Design view', () => {
   test('an expanded sub-model renders its name and member count', () => {
     setMobile(false);
-    render(<VisualDesigner model={modelWithSubModel()} onChange={() => {}} />);
-    // getAllByText, not getByText — "Production" also appears as a chip in
-    // the SectorFilterPanel (sub-models double as the filter list too, see
-    // ADR-024's "upgrade sectors" migration), so the canvas container's own
-    // header label is one of (at least) two matches.
+    const { container } = render(<VisualDesigner model={modelWithSubModel()} onChange={() => {}} />);
+    // getAllByText, not getByText — "Production" also appears as a row
+    // label inside the Sub-models dropdown once it's opened (closed by
+    // default, so usually just the one canvas-container match here — see
+    // ADR-024's "upgrade sectors" migration for why a sub-model doubles as
+    // a filter-list entry too), so this tolerates either count.
     expect(screen.getAllByText('Production').length).toBeGreaterThan(0);
-    expect(screen.getByText('2')).toBeTruthy(); // member count badge
+    // Scoped to the canvas itself (@xyflow/react's own `.react-flow` root)
+    // — the unified right panel's Model tab can independently show a bare
+    // "2" too (e.g. a warning-count badge), which sits outside the canvas.
+    expect(within(container.querySelector('.react-flow')).getByText('2')).toBeTruthy(); // member count badge
   });
 
   test('clicking the fold toggle persists collapsed:true via onChange, not local-only state', () => {
@@ -128,13 +140,14 @@ describe('SubModelNode — readOnly (Run/Flow-replay) collapse exception', () =>
   });
 });
 
-describe('Flatten sub-models toggle (SectorFilterPanel)', () => {
+describe('Flatten sub-models toggle (SubModelsDropdown)', () => {
   test('checking Flatten sub-models expands a collapsed sub-model and removes the colored container', () => {
     setMobile(false);
     const collapsedModel = modelWithSubModel({ graph: { nodes: { s1: { x: 0, y: 0 }, a1: { x: 200, y: 0 } }, subModelLayout: { sm1: { collapsed: true } } } });
     const { container } = render(<VisualDesigner model={collapsedModel} onChange={() => {}} />);
     expect(screen.getByText(/2 variables/)).toBeTruthy(); // collapsed box is showing
     expect(container.textContent).not.toMatch(/STOCK/);   // members hidden
+    openSubModelsDropdown();
     fireEvent.click(screen.getByLabelText('Flatten sub-models'));
     expect(screen.queryByText(/2 variables/)).toBeNull();  // container gone — members flat
     expect(container.textContent).toMatch(/STOCK/);       // members now visible
@@ -144,6 +157,7 @@ describe('Flatten sub-models toggle (SectorFilterPanel)', () => {
     setMobile(false);
     const collapsedModel = modelWithSubModel({ graph: { nodes: { s1: { x: 0, y: 0 }, a1: { x: 200, y: 0 } }, subModelLayout: { sm1: { collapsed: true } } } });
     const { container } = render(<VisualDesigner model={collapsedModel} onChange={() => {}} />);
+    openSubModelsDropdown();
     fireEvent.click(screen.getByLabelText('Flatten sub-models'));
     expect(screen.queryByText(/2 variables/)).toBeNull();
     fireEvent.click(screen.getByLabelText('Flatten sub-models'));
@@ -151,10 +165,84 @@ describe('Flatten sub-models toggle (SectorFilterPanel)', () => {
     expect(container.textContent).not.toMatch(/STOCK/);
   });
 
-  test('the flatten toggle is hidden in readOnly mode (panel is design-only)', () => {
+  test('the Sub-models dropdown (and so the flatten toggle) is hidden in readOnly mode', () => {
     setMobile(false);
     render(<VisualDesigner model={modelWithSubModel()} onChange={() => {}} readOnly />);
-    expect(screen.queryByLabelText('Flatten sub-models')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sub-models' })).toBeNull();
+  });
+});
+
+describe('Sub-models show/hide checkboxes (SubModelsDropdown) — independent per sub-model', () => {
+  function modelWithTwoSubModels() {
+    return {
+      stocks: [
+        { id: 's1', name: 'reservoir', units: '', initialEquation: '100', subModelId: 'sm1' },
+        { id: 's2', name: 'headcount', units: '', initialEquation: '10', subModelId: 'sm2' },
+      ],
+      flows: [], auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [],
+      subModels: [
+        { id: 'sm1', name: 'Production', color: '#3498DB' },
+        { id: 'sm2', name: 'HR', color: '#E74C3C' },
+      ],
+      graph: { nodes: { s1: { x: 0, y: 0 }, s2: { x: 400, y: 0 } }, subModelLayout: {} },
+      experimentDefaults: {},
+    };
+  }
+
+  test('unchecking one sub-model hides its container and members, leaving the other sub-model untouched', () => {
+    setMobile(false);
+    const { container } = render(<VisualDesigner model={modelWithTwoSubModels()} onChange={() => {}} />);
+    expect(container.querySelector('.react-flow__node[data-id="subModel:sm1"]')).toBeTruthy();
+    expect(container.querySelector('.react-flow__node[data-id="subModel:sm2"]')).toBeTruthy();
+
+    openSubModelsDropdown();
+    fireEvent.click(screen.getAllByRole('checkbox')[0]); // Production (sm1)
+
+    expect(container.querySelector('.react-flow__node[data-id="subModel:sm1"]')).toBeNull();
+    expect(container.querySelector('.react-flow__node[data-id="s1"]')).toBeNull();
+    // sm2 (HR) is completely unaffected — independent, not one-at-a-time.
+    expect(container.querySelector('.react-flow__node[data-id="subModel:sm2"]')).toBeTruthy();
+    expect(container.querySelector('.react-flow__node[data-id="s2"]')).toBeTruthy();
+  });
+
+  test('re-checking a hidden sub-model brings its container and members back', () => {
+    setMobile(false);
+    const { container } = render(<VisualDesigner model={modelWithTwoSubModels()} onChange={() => {}} />);
+    openSubModelsDropdown();
+    const checkbox = screen.getAllByRole('checkbox')[0];
+    fireEvent.click(checkbox); // hide
+    expect(container.querySelector('.react-flow__node[data-id="s1"]')).toBeNull();
+    fireEvent.click(checkbox); // show again
+    expect(container.querySelector('.react-flow__node[data-id="subModel:sm1"]')).toBeTruthy();
+    expect(container.querySelector('.react-flow__node[data-id="s1"]')).toBeTruthy();
+  });
+
+  test('hiding a sub-model never touches the model — onChange is not called', () => {
+    setMobile(false);
+    const onChange = vi.fn();
+    render(<VisualDesigner model={modelWithTwoSubModels()} onChange={onChange} />);
+    openSubModelsDropdown();
+    fireEvent.click(screen.getAllByRole('checkbox')[0]);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('"Manage sub-models…" (SubModelsDropdown)', () => {
+  test('calls onNavigateToTab(\'model\', \'forms\', \'sectors\') and closes the dropdown', () => {
+    setMobile(false);
+    const onNavigateToTab = vi.fn();
+    render(<VisualDesigner model={modelWithSubModel()} onChange={() => {}} onNavigateToTab={onNavigateToTab} />);
+    openSubModelsDropdown();
+    fireEvent.click(screen.getByText('Manage sub-models…'));
+    expect(onNavigateToTab).toHaveBeenCalledWith('model', 'forms', 'sectors');
+    expect(screen.queryByText('Manage sub-models…')).toBeNull();
+  });
+
+  test('is absent when onNavigateToTab is not provided', () => {
+    setMobile(false);
+    render(<VisualDesigner model={modelWithSubModel()} onChange={() => {}} />);
+    openSubModelsDropdown();
+    expect(screen.queryByText('Manage sub-models…')).toBeNull();
   });
 });
 
@@ -196,6 +284,7 @@ describe('Table functions as sub-model members', () => {
     seedAllKindsVisible();
     const { container } = render(<VisualDesigner model={modelWithTableFunctionMember(true)} onChange={() => {}} />);
     expect(container.textContent).not.toMatch(/TABLE/);
+    openSubModelsDropdown();
     fireEvent.click(screen.getByLabelText('Flatten sub-models'));
     expect(container.textContent).toMatch(/TABLE/);
   });

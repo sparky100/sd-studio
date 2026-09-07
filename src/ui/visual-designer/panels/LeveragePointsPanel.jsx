@@ -24,7 +24,17 @@ export function hasLeverageData(model) {
   return TIER_ROWS.some(row => row.count(result) > 0);
 }
 
-export default function LeveragePointsPanel({ model, embedded = false }) {
+// `badge` (optional, added for the Model tab's Leverage points section)
+// renders a small pill next to this panel's OWN "Leverage points" title —
+// this component already draws its own header (title + explanation +
+// collapse toggle) even when embedded, unlike ModelHealthPanel/
+// EvidenceCoveragePanel (which get their section title from whatever wraps
+// them), so a badge lives here rather than in a second, duplicate outer
+// title. `onNavigateToRun` (optional) adds a real "add a goal" action next
+// to the Goals tier row when there are no goals yet — the engine's own
+// advisory nudge text already suggests this ("Add one from the Run tab"),
+// but had nothing to actually click.
+export default function LeveragePointsPanel({ model, embedded = false, badge, onNavigateToRun }) {
   const { C: d } = useTheme();
   const [open, setOpen] = useState(false);
   const [bodyCollapsed, setBodyCollapsed] = useState(false);
@@ -40,8 +50,13 @@ export default function LeveragePointsPanel({ model, embedded = false }) {
   const header = (
     <div style={{ display: 'flex', alignItems: 'flex-start', gap: t.space.xs, marginBottom: t.space.xs }}>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, color: d.text, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-          Leverage points
+        <div style={{ display: 'flex', alignItems: 'center', gap: t.space.xs }}>
+          <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, color: d.text, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+            Leverage points
+          </div>
+          {badge && (
+            <span style={{ flexShrink: 0, padding: '1px 7px', borderRadius: t.radius.full, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, background: d[badge.tone === 'danger' ? 'danger' : badge.tone === 'warning' ? 'warning' : 'textMuted'] + '22', color: d[badge.tone === 'danger' ? 'danger' : badge.tone === 'warning' ? 'warning' : 'textMuted'] }}>{badge.text}</span>
+          )}
         </div>
         <div style={{ fontSize: '10px', color: d.textMuted, lineHeight: 1.4, marginTop: '2px' }}>
           Where your model intervenes, from weakest (numbers) to strongest (goals) — see which levers you're pulling and which you're missing.
@@ -81,13 +96,31 @@ export default function LeveragePointsPanel({ model, embedded = false }) {
           </div>
         );
       })}
+
+      {onNavigateToRun && result.tiers.goals.count === 0 && (
+        <button
+          onClick={onNavigateToRun}
+          style={{ marginTop: t.space.xs, width: '100%', padding: '6px 10px', background: 'none', border: `1px dashed ${d.border}`, borderRadius: t.radius.sm, color: d.accent, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium, cursor: 'pointer' }}
+        >+ Add a goal in the Run tab</button>
+      )}
     </>
   );
 
-  const content = (
+  // Embedded (Model tab usage): bare content, no box/shadow/height-cap of
+  // its own — no height limit, per the sprint's explicit ask, and no
+  // second independently-scrolling region nested inside the panel's own
+  // single scroll container. Non-embedded keeps the original floating-card
+  // look (still height-capped, since THAT mode really is a small dropdown
+  // over the canvas).
+  const content = embedded ? (
+    <div>
+      {header}
+      {!bodyCollapsed && body}
+    </div>
+  ) : (
     <div
       style={{
-        marginTop: embedded ? 0 : '4px', background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
+        marginTop: '4px', background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
         padding: t.space.sm, boxShadow: t.shadow.md, maxHeight: '420px', overflowY: 'auto',
       }}
     >

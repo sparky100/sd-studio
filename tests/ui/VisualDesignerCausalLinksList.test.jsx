@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeAll, afterEach, vi } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
 
 beforeAll(() => {
@@ -39,12 +39,23 @@ function expandAndShowLinks(container, getByTitle) {
   fireEvent.click(container.querySelector('input[type="checkbox"]')); // turn the overlay on
 }
 
+// The unified right panel's Coverage section (Model tab, on by default)
+// legitimately lists the same causal links by the same "X → Y" label text
+// — scoping to LoopsPanel's own root (found via its resize handle's stable
+// aria-label) is what makes "does LoopsPanel's list show X" an unambiguous
+// question again, same as it was before Coverage's content was visible by
+// default.
+function loopsPanelRoot(container) {
+  return container.querySelector('[aria-label="Resize causal links panel"]').parentElement;
+}
+
 describe('Individual causal links list (LoopsPanel) — mobile-friendly alternative to tapping a canvas edge', () => {
   test('lists every causal link by name, not just discovered loops', () => {
-    const { container, getByTitle, getByText } = render(<VisualDesigner model={model} />);
+    const { container, getByTitle } = render(<VisualDesigner model={model} />);
     expandAndShowLinks(container, getByTitle);
-    expect(getByText('births → Population')).toBeTruthy();
-    expect(getByText('deaths → Population')).toBeTruthy();
+    const panel = within(loopsPanelRoot(container));
+    expect(panel.getByText('births → Population')).toBeTruthy();
+    expect(panel.getByText('deaths → Population')).toBeTruthy();
   });
 
   test('clicking a specific link\'s delete button removes only that link', () => {
@@ -58,9 +69,9 @@ describe('Individual causal links list (LoopsPanel) — mobile-friendly alternat
   });
 
   test('an unbacked link (no evidence/assumption) includes the same warning the canvas edge uses, alongside its full name', () => {
-    const { container, getByTitle, getByText } = render(<VisualDesigner model={model} />);
+    const { container, getByTitle } = render(<VisualDesigner model={model} />);
     expandAndShowLinks(container, getByTitle);
-    const row = getByText('deaths → Population').closest('div');
+    const row = within(loopsPanelRoot(container)).getByText('deaths → Population').closest('div');
     expect(row.title).toBe('deaths → Population — no evidence or assumption backs this link yet');
   });
 

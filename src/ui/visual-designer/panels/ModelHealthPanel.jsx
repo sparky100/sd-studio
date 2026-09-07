@@ -30,11 +30,17 @@ export function summariseHealth(validation) {
   return { errors, groups: [...groups, other].filter(g => g.items.length > 0), warningCount: warnings.length };
 }
 
-export default function ModelHealthPanel({ validation }) {
+// `embedded` (added for the Model tab's Health section, RightPanel.jsx's
+// ModelTab.jsx) renders the bare content with no box/shadow/height-cap of
+// its own — the section it's nested in already provides padding and the
+// panel's own outer scroll container, so a second boxed+scrolling region
+// nested inside it would double up on both. Default (embedded=false)
+// keeps the original floating-card look, in case anything still wants it.
+export default function ModelHealthPanel({ validation, embedded = false }) {
   const { C: d } = useTheme();
   const { errors, groups, warningCount } = summariseHealth(validation);
 
-  const box = {
+  const box = embedded ? {} : {
     background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
     padding: t.space.sm, boxShadow: t.shadow.md, maxHeight: '300px', overflowY: 'auto',
   };

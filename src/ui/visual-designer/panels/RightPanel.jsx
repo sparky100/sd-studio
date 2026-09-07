@@ -1,0 +1,65 @@
+import t from '../../shared/tokens.js';
+import { useTheme } from '../../shared/ThemeContext.jsx';
+import InspectorPanel from '../InspectorPanel.jsx';
+import ModelTab from './ModelTab.jsx';
+
+// Unified right-hand panel for the Draw tab's desktop/tablet layout — one
+// panel, two tabs: Model (model-level diagnostics, ModelTab.jsx) and
+// Variable (the existing Variable Inspector, unchanged). Replaces what used
+// to be a bare InspectorPanel mount plus several separate floating overlays
+// (Model Health / Evidence & Assumptions / Leverage Points, all previously
+// behind one shared "Analysis" pill) competing for the same top-right
+// corner of the canvas.
+//
+// Mobile keeps its own existing single-panel bottom-sheet InspectorPanel
+// mount (see VisualDesigner.jsx) rather than this tab shell — the
+// ~360px-default/toolbar-anchored language this whole restructure is
+// specified in reads as desktop-oriented, and mobile's bottom sheet has a
+// different open/close model entirely (auto-opens on selection, no
+// persistent width) that doesn't map cleanly onto "two tabs" without its
+// own design pass.
+//
+// `scope`/`onScopeChange` are lifted to VisualDesigner, not local state
+// here — VisualDesigner's own select()/deselect() (the single choke point
+// for "something got selected/cleared" on the canvas) are what decide
+// scope on node-select / empty-canvas-click, so the state has to live
+// where those functions do. See VisualDesigner.jsx's own comment on
+// rightPanelScope.
+export default function RightPanel({
+  scope, onScopeChange,
+  model, onChange, onSelect, onNavigateToRun,
+  // Pass-through props for the Variable tab (InspectorPanel) — identical to
+  // what VisualDesigner used to hand InspectorPanel directly.
+  selectedId, selectedType, onClose, onDuplicate, onDelete, onSwitchToForms,
+  onFocus, onRequestRename, onOpenMenu, focusField, onClearFocusField,
+}) {
+  const { C: d } = useTheme();
+
+  const tabStyle = active => ({
+    flex: 1, padding: '10px 12px', background: 'none', border: 'none',
+    borderBottom: `2px solid ${active ? d.accent : 'transparent'}`,
+    color: active ? d.text : d.textMuted, fontWeight: t.fontWeight.bold, fontSize: t.fontSize.sm,
+    cursor: 'pointer',
+  });
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+      <div role="tablist" aria-label="Right panel" style={{ display: 'flex', flexShrink: 0, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}` }}>
+        <button role="tab" aria-selected={scope === 'model'} style={tabStyle(scope === 'model')} onClick={() => onScopeChange('model')}>Model</button>
+        <button role="tab" aria-selected={scope === 'variable'} style={tabStyle(scope === 'variable')} onClick={() => onScopeChange('variable')}>Variable</button>
+      </div>
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+        {scope === 'model' ? (
+          <ModelTab model={model} onSelect={onSelect} onNavigateToRun={onNavigateToRun} />
+        ) : (
+          <InspectorPanel
+            selectedId={selectedId} selectedType={selectedType} model={model} onChange={onChange}
+            onClose={onClose} onDuplicate={onDuplicate} onDelete={onDelete} onSwitchToForms={onSwitchToForms}
+            onFocus={onFocus} onRequestRename={onRequestRename} onOpenMenu={onOpenMenu}
+            focusField={focusField} onClearFocusField={onClearFocusField}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
