@@ -118,11 +118,12 @@ describe('TableTab', () => {
     expect(rowFor('outflow')).toBeTruthy();
   });
 
-  test('each row shows its type badge inline in the sticky Name column (no separate Type column)', () => {
+  test('a row carries its type only as a coloured left rail, not a per-row text badge (the group header above already labels it)', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     const cells = within(rowFor('reservoir')).getAllByRole('cell');
-    expect(cells[0].textContent).toContain('Stock');
+    expect(cells[0].textContent).not.toContain('Stock');
     expect(cells[0].textContent).toContain('reservoir');
+    expect(cells[0].style.borderLeft).toMatch(/3px solid/);
     expect(cells).toHaveLength(7); // Name, Formula/Initial, Units, Description, Inflows/Outflows, Influences, Dependents
   });
 
@@ -329,7 +330,22 @@ describe('TableTab', () => {
   test("a Flow/Auxiliary's Dependents still come from parsing its own equation", () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     const outflowCells = within(rowFor('outflow')).getAllByRole('cell');
-    expect(outflowCells[CELL.dependents].textContent).toBe('rate, reservoir');
+    // Rendered as individual chips (not a comma-joined string) — see the
+    // chip-rendering test below — so each name is checked independently.
+    expect(outflowCells[CELL.dependents].textContent).toContain('rate');
+    expect(outflowCells[CELL.dependents].textContent).toContain('reservoir');
+  });
+
+  // Regression guard for the switch from comma-joined text to individual
+  // chips: each Influences/Dependents name now renders in its own element,
+  // which is what actually stops a long, underscore-heavy name from
+  // breaking mid-word — a plain wrapped string has no such boundary.
+  test('Influences/Dependents render each name as its own chip element, not one comma-joined string', () => {
+    render(<TableTab model={baseModel()} onChange={() => {}} />);
+    const outflowCells = within(rowFor('outflow')).getAllByRole('cell');
+    const chips = outflowCells[CELL.dependents].querySelectorAll('span');
+    const chipTexts = Array.from(chips).map(el => el.textContent).filter(text => text === 'rate' || text === 'reservoir');
+    expect(chipTexts.sort()).toEqual(['rate', 'reservoir']);
   });
 
   test('Influences (Outputs) unions equation-references with flow-pipe connections', () => {
@@ -349,8 +365,11 @@ describe('TableTab', () => {
     // kappa is read by inflow's equation AND by reservoir's initial equation
     // — under the new uniform equation-parsing, both count, so kappa now
     // influences both (previously reservoir's Inputs/Outputs were structural,
-    // not equation-derived, so only inflow showed up here).
-    expect(within(rowFor('kappa')).getAllByRole('cell')[CELL.influences].textContent).toBe('inflow, reservoir');
+    // not equation-derived, so only inflow showed up here). Rendered as
+    // individual chips (not a comma-joined string), so checked independently.
+    const kappaInfluences = within(rowFor('kappa')).getAllByRole('cell')[CELL.influences];
+    expect(kappaInfluences.textContent).toContain('inflow');
+    expect(kappaInfluences.textContent).toContain('reservoir');
   });
 
   test('filters by name', () => {

@@ -44,6 +44,53 @@ function formatStockFlows(inflows, outflows) {
   return parts.length ? parts.join(' · ') : '—';
 }
 
+// A single variable name rendered as a small mono "chip" — used by the
+// Influences/Dependents columns (both the desktop table and MobileCard)
+// instead of a comma-joined run of text. A long, underscore-heavy name
+// (e.g. "max_addressable_electrification_stock") could previously break
+// mid-word when the plain comma-joined string wrapped inside a narrow
+// column; wrapping each name in its own box means the browser only ever
+// wraps at a chip boundary, never inside one for a normal-length name.
+//
+// A single name that's still wider than its own chip (long enough that
+// even its own box can't hold it on one line) needs one more line of
+// defense: a <wbr/> is inserted after every underscore, giving the
+// browser an explicit, preferred break point exactly there — <wbr/>
+// contributes no text of its own, so it never shows up in the chip's
+// rendered or copied text. That's what turns
+// "max_addressable_electrification_s/tock" (breaking mid-syllable, the
+// literal bug this restyle was asked to eliminate) into a break at an
+// underscore instead. overflowWrap:'anywhere' stays on as a last-resort
+// fallback for the rarer case of a single underscore-free run longer than
+// the chip itself.
+function NameChip({ name }) {
+  const { C: d } = useTheme();
+  const parts = name.split('_');
+  return (
+    <span style={{
+      display: 'inline-block', fontFamily: t.fontMono, fontSize: t.fontSize.sm,
+      color: d.textMuted, background: d.surfaceAlt, border: `1px solid ${d.border}`,
+      borderRadius: t.radius.sm, padding: '2px 6px', lineHeight: 1.4,
+      overflowWrap: 'anywhere', maxWidth: '100%',
+    }}>
+      {parts.map((part, i) => (
+        <React.Fragment key={i}>
+          {part}
+          {i < parts.length - 1 && <>_<wbr /></>}
+        </React.Fragment>
+      ))}
+    </span>
+  );
+}
+function ChipList({ names }) {
+  if (!names.length) return null;
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.xs }}>
+      {names.map(name => <NameChip key={name} name={name} />)}
+    </div>
+  );
+}
+
 function sortValue(row, key) {
   if (key === 'dependents') return row.dependents.join(', ');
   if (key === 'influences') return row.influences.join(', ');
@@ -329,7 +376,7 @@ function NameCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit }) 
         onClick={onStartEdit}
         onKeyDown={e => { if (e.key === 'F2') { e.preventDefault(); onStartEdit(); } }}
         title="Click to rename"
-        style={{ cursor: 'text', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1 }}
+        style={{ cursor: 'text', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1, fontFamily: t.fontMono, fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold }}
       >
         {row.name}
       </span>
@@ -346,7 +393,7 @@ function NameCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit }) 
           if (e.key === 'Enter') { e.preventDefault(); commit(); }
           else if (e.key === 'Escape') { e.preventDefault(); cancel(); }
         }}
-        style={{ width: '100%', boxSizing: 'border-box', padding: '3px 6px', border: `1px solid ${error ? d.danger : d.accent}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium }}
+        style={{ width: '100%', boxSizing: 'border-box', padding: '3px 6px', border: `1px solid ${error ? d.danger : d.accent}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontFamily: t.fontMono, fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold }}
       />
       {error && (
         <div style={{ position: 'absolute', marginTop: 2, fontSize: t.fontSize.xs, color: d.danger, background: d.surface, padding: '2px 6px', borderRadius: t.radius.sm, boxShadow: t.shadow.sm, whiteSpace: 'nowrap', zIndex: t.zIndex.dropdown }}>
@@ -367,7 +414,18 @@ function NameCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit }) 
 // the display can never lag a just-committed edit. `multiline` swaps the
 // input for a small textarea (Description): Enter inserts a newline
 // there, so commit is blur-only in that mode; Escape always reverts.
-function TextCell({ row, field, label, model, onChange, multiline = false }) {
+//
+// Description also clamps to 2 lines with an ellipsis once it's long
+// enough to plausibly overflow, with a "Show more"/"Show less" toggle
+// beneath the text — a SEPARATE control from the text itself, so the
+// existing click-anywhere-to-edit entry point above is unaffected
+// (clicking the text always starts editing, exactly as before; only the
+// toggle button expands/collapses the read view). `expanded`/
+// `onToggleExpand` are threaded in from TableTab, which keeps one Set of
+// expanded row ids for the life of the component — the expanded state
+// persists across re-renders for the session, but isn't written to the
+// model or to storage.
+function TextCell({ row, field, label, model, onChange, multiline = false, expanded = false, onToggleExpand }) {
   const { C: d } = useTheme();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -381,22 +439,46 @@ function TextCell({ row, field, label, model, onChange, multiline = false }) {
   function cancel() { setEditing(false); }
 
   if (!editing) {
+    // Heuristic, not a measured overflow check (this codebase doesn't wire
+    // up ResizeObserver-style layout measurement anywhere else) — long
+    // enough that two lines at the Description column's default width
+    // could plausibly clip it. Short text never clamps or grows a toggle,
+    // so it renders exactly as before.
+    const clampable = multiline && value.length > 70;
+    const clamped = clampable && !expanded;
     return (
-      <span
-        tabIndex={0}
-        onClick={start}
-        onKeyDown={e => { if (e.key === 'F2') { e.preventDefault(); start(); } }}
-        title="Click to edit"
-        aria-label={`${label} for ${row.name}`}
-        style={{ cursor: 'text', display: 'block', minHeight: 18, color: d.textMuted, fontSize: t.fontSize.xs }}
-      >{value || '—'}</span>
+      <span style={{ display: 'block' }}>
+        <span
+          tabIndex={0}
+          onClick={start}
+          onKeyDown={e => { if (e.key === 'F2') { e.preventDefault(); start(); } }}
+          title="Click to edit"
+          aria-label={`${label} for ${row.name}`}
+          style={{
+            cursor: 'text', minHeight: 18, color: d.textMuted, fontSize: t.fontSize.sm, lineHeight: 1.4,
+            display: clampable ? '-webkit-box' : 'block',
+            WebkitLineClamp: clamped ? 2 : undefined,
+            WebkitBoxOrient: clampable ? 'vertical' : undefined,
+            overflow: clamped ? 'hidden' : 'visible',
+          }}
+        >{value || '—'}</span>
+        {clampable && (
+          <button
+            type="button"
+            onClick={e => { e.stopPropagation(); onToggleExpand?.(); }}
+            aria-label={expanded ? `Collapse ${label.toLowerCase()} for ${row.name}` : `Expand ${label.toLowerCase()} for ${row.name}`}
+            title={expanded ? 'Show less' : 'Show more'}
+            style={{ display: 'block', marginTop: 2, background: 'none', border: 'none', padding: 0, color: d.accent, fontSize: t.fontSize.xs, cursor: 'pointer', textAlign: 'left' }}
+          >{expanded ? 'Show less' : 'Show more'}</button>
+        )}
+      </span>
     );
   }
 
   const inputStyle = {
     width: '100%', boxSizing: 'border-box', padding: '3px 6px',
     border: `1px solid ${d.accent}`, borderRadius: t.radius.sm,
-    background: d.inputBg, color: d.text, fontSize: t.fontSize.xs,
+    background: d.inputBg, color: d.text, fontSize: t.fontSize.sm,
   };
   if (multiline) {
     return (
@@ -551,19 +633,11 @@ function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEd
         </MobileField>
 
         <MobileField label="Influences (Outputs)">
-          {row.influences.length > 0 ? (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.xs }}>
-              {row.influences.map(name => <span key={name} style={{ fontSize: t.fontSize.xs, color: d.textMuted, fontFamily: t.fontMono, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '2px 6px' }}>{name}</span>)}
-            </div>
-          ) : <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>—</span>}
+          {row.influences.length > 0 ? <ChipList names={row.influences} /> : <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>—</span>}
         </MobileField>
 
         <MobileField label="Dependents (Inputs)">
-          {row.dependents.length > 0 ? (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.xs }}>
-              {row.dependents.map(name => <span key={name} style={{ fontSize: t.fontSize.xs, color: d.textMuted, fontFamily: t.fontMono, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '2px 6px' }}>{name}</span>)}
-            </div>
-          ) : <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>—</span>}
+          {row.dependents.length > 0 ? <ChipList names={row.dependents} /> : <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>—</span>}
         </MobileField>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: t.space.sm, marginTop: t.space.sm }}>
@@ -627,17 +701,34 @@ export default function TableTab({ model, onChange, onFocusVariable, onFocusVari
   const [pendingDelete, setPendingDelete] = useState(null); // { ids, items, summary } | null
   const [importSummary, setImportSummary] = useState(null); // { ok, text } | null -- result of the last CSV import
   const [copied, setCopied] = useState(false); // brief "Copied!" confirmation after the clipboard button
+  // Row action icons (Show on canvas / Edit in Define / Delete) only render
+  // at full opacity on hover or focus-within, or while the row is being
+  // edited — hoveredRowId tracks the mouse, focusedRowId emulates
+  // :focus-within (there's no stylesheet in this app to write a real
+  // :focus-within rule against — every other piece of interactive style
+  // here is state-driven inline styles, e.g. hoverCol below). The buttons
+  // themselves stay mounted at all times (see the tr's data cell below) so
+  // Tab can still reach them; only their opacity/pointer-events change.
+  const [hoveredRowId, setHoveredRowId] = useState(null);
+  const [focusedRowId, setFocusedRowId] = useState(null);
+  // Which rows' Description cell has been expanded past its 2-line clamp —
+  // persists for the life of this component (i.e. for the session) but
+  // isn't written to the model.
+  const [expandedDescriptions, setExpandedDescriptions] = useState(() => new Set());
   const dragRef = useRef(null); // active column-resize drag: { key, startX, startWidth, moved }
   const suppressSortRef = useRef(false); // set after a drag so the header click doesn't sort
   const addBtnRef = useRef(null);
   const importInputRef = useRef(null);
 
+  function toggleDescriptionExpand(id) {
+    setExpandedDescriptions(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+
   const rows = useMemo(() => buildRows(model), [model]);
-  // Sum of colWidths, given to <table>'s own width below — see the
-  // DEFAULT_COL_WIDTHS comment for why table-layout:fixed needs this to
-  // treat column widths as literal instead of proportionally redistributing
-  // them (which is what silently made resize not work before this).
-  const totalColWidth = useMemo(() => Object.values(colWidths).reduce((a, b) => a + b, 0), [colWidths]);
 
   // Re-apply default widths when the viewport crosses the mobile breakpoint
   // so a phone in portrait starts from the compact layout rather than
@@ -682,6 +773,23 @@ export default function TableTab({ model, onChange, onFocusVariable, onFocusVari
     for (const row of sorted) byKey.get(row.key).push(row);
     return KIND_CONFIG.map(cfg => ({ key: cfg.key, rows: byKey.get(cfg.key) })).filter(g => g.rows.length > 0);
   }, [sorted]);
+
+  // The Inflows/Outflows column is always "—" for every non-Stock row, so
+  // it only earns its place when Stocks are actually the thing being
+  // looked at: either the Stock group is expanded (its rows, and thus the
+  // column's actual content, are on screen) or the type filter has been
+  // narrowed to Stocks specifically. Otherwise every visible cell in that
+  // column would read "—", so the column is dropped rather than rendered
+  // empty — same "drop it, don't show it hollow" convention `groups` above
+  // already uses for a type with zero matching rows.
+  const showFlowsColumn = typeFilter === 'stocks' || (groups.some(g => g.key === 'stocks') && !collapsed.has('stocks'));
+  const columns = COLUMNS.filter(col => col.key !== 'flows' || showFlowsColumn);
+  // Sum of colWidths for the columns actually rendered, given to <table>'s
+  // own width below — see the DEFAULT_COL_WIDTHS comment for why
+  // table-layout:fixed needs an explicit width to treat column widths as
+  // literal instead of proportionally redistributing them (which is what
+  // silently made resize not work before that fix).
+  const totalColWidth = columns.reduce((sum, col) => sum + colWidths[col.key], 0);
 
   function handleSort(key) {
     if (suppressSortRef.current) return;
@@ -845,15 +953,25 @@ export default function TableTab({ model, onChange, onFocusVariable, onFocusVari
     document.body.style.cursor = '';
   }, [onResizeMove, onResizeEnd]);
 
+  // Header row: bold, sticky, and tinted with the app's existing "raised
+  // surface" token (d.surfaceAlt — the same one group-header rows and
+  // MobileCard's own header already use) so it reads as a distinct band
+  // from the body without introducing a new colour. Horizontal padding
+  // (12px) doubles up with a neighbouring cell's own 12px to form a ~24px
+  // gutter between columns — the table has no vertical column borders, so
+  // that gutter is the only thing separating adjacent columns.
   const thStyle = {
-    textAlign: 'left', padding: '8px 10px', borderBottom: `1px solid ${d.border}`,
-    position: 'sticky', top: 0, zIndex: 2, background: d.surfaceAlt, color: d.text, fontWeight: t.fontWeight.semibold,
+    textAlign: 'left', padding: '8px 12px', borderBottom: `1px solid ${d.border}`,
+    position: 'sticky', top: 0, zIndex: 2, background: d.surfaceAlt, color: d.text, fontWeight: t.fontWeight.bold,
     fontSize: t.fontSize.xs, cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap',
   };
   // The Name column is frozen — it sticks to the left edge while the rest of
   // the table scrolls horizontally, and its header also stays pinned at the
-  // top (the sticky corner cell), so it needs the highest z-index.
-  const nameThStyle = { ...thStyle, left: 0, zIndex: 3, borderRight: `1px solid ${d.border}` };
+  // top (the sticky corner cell), so it needs the highest z-index. A soft
+  // shadow (not a vertical border — the table intentionally has none)
+  // stands in for the edge cue while content scrolls underneath it.
+  const stickyEdgeShadow = { boxShadow: '2px 0 4px rgba(0,0,0,0.15)' };
+  const nameThStyle = { ...thStyle, left: 0, zIndex: 3, ...stickyEdgeShadow };
   // Data cells wrap onto multiple lines rather than truncating -- safe
   // under this table's table-layout:fixed (each column has an explicit,
   // resizable <col style={{width}}>, set up in the <colgroup> below), so a
@@ -863,19 +981,28 @@ export default function TableTab({ model, onChange, onFocusVariable, onFocusVari
   // defensive clip for an unbreakable long token (a name with no spaces),
   // same idiom the canvas nodes use for the same reason. The Formula
   // cell opts back into visible overflow while it's being edited so the
-  // autocomplete dropdown isn't clipped.
+  // autocomplete dropdown isn't clipped. borderBottom is a full-opacity
+  // divider (was a near-invisible `${d.border}22`) so rows read as
+  // distinct bands; padding matches thStyle's 12px horizontal gutter.
   const tdStyle = {
-    padding: '7px 10px', borderBottom: `1px solid ${d.border}22`, color: d.text, fontSize: t.fontSize.sm,
+    padding: '8px 12px', borderBottom: `1px solid ${d.border}`, color: d.text, fontSize: t.fontSize.sm,
     verticalAlign: 'top', overflow: 'hidden', wordBreak: 'break-word',
   };
+  // Name is an identifier, not prose — mono, same size as every other data
+  // cell (all normalized to fontSize.sm below; the mono columns used to run
+  // a size smaller than the sans ones), and bold to keep it visually
+  // anchored as the row's primary key.
   const nameTdStyle = {
     ...tdStyle, position: 'sticky', left: 0, zIndex: 1, background: d.bg,
-    borderRight: `1px solid ${d.border}`, fontWeight: t.fontWeight.medium,
+    fontFamily: t.fontMono, fontWeight: t.fontWeight.bold, ...stickyEdgeShadow,
   };
   const formulaTdStyle = (isEditing) => ({
-    ...tdStyle, fontFamily: t.fontMono, fontSize: t.fontSize.xs, minWidth: 160,
+    ...tdStyle, fontFamily: t.fontMono, fontSize: t.fontSize.sm, minWidth: 160,
     overflow: isEditing ? 'visible' : 'hidden',
   });
+  // Influences/Dependents (chip lists) and Inflows/Outflows are identifiers
+  // too — same mono treatment, same size as the rest of the row.
+  const monoMutedTdStyle = { ...tdStyle, color: d.textMuted, fontFamily: t.fontMono };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', background: d.bg }}>
@@ -1014,15 +1141,27 @@ export default function TableTab({ model, onChange, onFocusVariable, onFocusVari
               </div>
             ) : (
               <div style={{ flex: 1, minHeight: 0, overflow: 'auto', overflowX: 'auto', overflowY: 'auto', WebkitOverflowScrolling: 'touch', border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
-                <table style={{ borderCollapse: 'collapse', tableLayout: 'fixed', width: `${totalColWidth}px` }}>
+                {/* width is the literal sum of colWidths (see the
+                    DEFAULT_COL_WIDTHS/totalColWidth comments) so a column
+                    drag always changes exactly that column — minWidth:100%
+                    is a SEPARATE property, so it doesn't touch that literal
+                    value; it only stretches the table to fill the panel
+                    when there's slack (colWidths add up to less than the
+                    available width), which is the common case at wide
+                    viewports. table-layout:fixed then gives any such slack
+                    to columns in proportion to their own specified width —
+                    Formula/Initial and Description already carry the
+                    largest base widths, so they pick up the largest share
+                    of it; Units, the narrowest, picks up the least. */}
+                <table style={{ borderCollapse: 'collapse', tableLayout: 'fixed', width: `${totalColWidth}px`, minWidth: '100%' }}>
                   <colgroup>
-                    {COLUMNS.map(col => (
+                    {columns.map(col => (
                       <col key={col.key} style={{ width: colWidths[col.key] }} />
                     ))}
                   </colgroup>
                   <thead>
                     <tr>
-                      {COLUMNS.map(col => (
+                      {columns.map(col => (
                         <th
                           key={col.key}
                           style={{ ...(col.key === 'name' ? nameThStyle : thStyle), width: colWidths[col.key] }}
@@ -1054,7 +1193,7 @@ export default function TableTab({ model, onChange, onFocusVariable, onFocusVari
                   </thead>
                   <tbody>
                     {groups.length === 0 && (
-                      <tr><td colSpan={COLUMNS.length} style={{ ...tdStyle, textAlign: 'center', color: d.textMuted }}>Nothing matches these filters.</td></tr>
+                      <tr><td colSpan={columns.length} style={{ ...tdStyle, textAlign: 'center', color: d.textMuted }}>Nothing matches these filters.</td></tr>
                     )}
                     {groups.map(group => {
                       const color = d[KIND_CONFIG.find(cfg => cfg.key === group.key).colorKey]?.border || d.textMuted;
@@ -1062,7 +1201,7 @@ export default function TableTab({ model, onChange, onFocusVariable, onFocusVari
                       return (
                         <React.Fragment key={group.key}>
                           <tr>
-                            <td colSpan={COLUMNS.length} style={{ padding: 0, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, borderLeft: `3px solid ${color}` }}>
+                            <td colSpan={columns.length} style={{ padding: 0, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, borderLeft: `3px solid ${color}` }}>
                               <button
                                 onClick={() => toggleGroup(group.key)}
                                 aria-expanded={!isCollapsed}
@@ -1079,13 +1218,33 @@ export default function TableTab({ model, onChange, onFocusVariable, onFocusVari
                           </tr>
                           {!isCollapsed && group.rows.map(row => {
                             const rowColor = d[row.colorKey]?.border || d.textMuted;
+                            // Row actions (Show on canvas / Edit in Define / Delete) are
+                            // full-opacity on hover, focus-within, or while the row itself
+                            // is being edited — otherwise they sit at opacity 0 (but stay
+                            // mounted and tabbable, see the buttons themselves below) so
+                            // hovering/tabbing into the row is what reveals them, not a
+                            // permanent row of icons on every line.
+                            const rowActive = hoveredRowId === row.id || focusedRowId === row.id
+                              || editingId === row.id || editingNameId === row.id;
+                            const actionBtnStyle = {
+                              flexShrink: 0, display: 'flex', background: 'none', border: 'none', cursor: 'pointer',
+                              color: d.textMuted, padding: '2px 4px', borderRadius: t.radius.sm,
+                              opacity: rowActive ? 1 : 0, pointerEvents: rowActive ? 'auto' : 'none',
+                              transition: 'opacity 120ms ease',
+                            };
                             return (
-                              <tr key={`${row.key}:${row.id}`}>
-                                <td style={{ ...nameTdStyle, borderLeft: `3px solid ${rowColor}`, display: 'flex', alignItems: 'center', gap: 8 }}>
-                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
-                                    <span style={{ flexShrink: 0, fontSize: '10px', fontWeight: 600, color: rowColor, background: `${rowColor}18`, border: `1px solid ${rowColor}44`, borderRadius: 3, padding: '2px 7px', letterSpacing: '0.05em', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>
-                                      {row.typeLabel}
-                                    </span>
+                              <tr
+                                key={`${row.key}:${row.id}`}
+                                onMouseEnter={() => setHoveredRowId(row.id)}
+                                onMouseLeave={() => setHoveredRowId(h => (h === row.id ? null : h))}
+                                onFocus={() => setFocusedRowId(row.id)}
+                                onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocusedRowId(f => (f === row.id ? null : f)); }}
+                              >
+                                {/* No per-row STOCK/FLOW/AUX/CONST text badge — the group
+                                    header above already labels the type; the coloured left
+                                    rail (borderLeft) is the only per-row type cue now. */}
+                                <td style={{ ...nameTdStyle, borderLeft: `3px solid ${rowColor}`, display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                                  <span style={{ display: 'inline-flex', alignItems: 'flex-start', flex: 1, minWidth: 0 }}>
                                     <NameCell
                                       row={row} model={model} onChange={onChange}
                                       isEditing={editingNameId === row.id}
@@ -1103,7 +1262,7 @@ export default function TableTab({ model, onChange, onFocusVariable, onFocusVari
                                       aria-label={`Show ${row.name} on canvas`}
                                       title="Show on canvas"
                                       onClick={() => onFocusVariable(row.id)}
-                                      style={{ flexShrink: 0, display: 'flex', background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, padding: '2px 4px', borderRadius: t.radius.sm }}
+                                      style={actionBtnStyle}
                                     ><IconSearch size={13} /></button>
                                   )}
                                   {/* Jump to this variable's own card in Define — same
@@ -1116,14 +1275,14 @@ export default function TableTab({ model, onChange, onFocusVariable, onFocusVari
                                       aria-label={`Edit ${row.name} in Define`}
                                       title="Edit in Define"
                                       onClick={() => onFocusVariableInDefine(row.id)}
-                                      style={{ flexShrink: 0, display: 'flex', background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, padding: '2px 4px', borderRadius: t.radius.sm }}
+                                      style={actionBtnStyle}
                                     ><IconPencil size={13} /></button>
                                   )}
                                   <button
                                     aria-label={`Delete ${row.name}`}
                                     title="Delete"
                                     onClick={() => tryDeleteVariable(row)}
-                                    style={{ flexShrink: 0, display: 'flex', background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, padding: '2px 4px', borderRadius: t.radius.sm }}
+                                    style={actionBtnStyle}
                                   ><IconTrash size={13} /></button>
                                 </td>
                                 <td style={formulaTdStyle(editingId === row.id)}>
@@ -1139,16 +1298,22 @@ export default function TableTab({ model, onChange, onFocusVariable, onFocusVari
                                   <TextCell row={row} field="units" label="Units" model={model} onChange={onChange} />
                                 </td>
                                 <td style={tdStyle}>
-                                  <TextCell row={row} field="description" label="Description" model={model} onChange={onChange} multiline />
+                                  <TextCell
+                                    row={row} field="description" label="Description" model={model} onChange={onChange} multiline
+                                    expanded={expandedDescriptions.has(row.id)}
+                                    onToggleExpand={() => toggleDescriptionExpand(row.id)}
+                                  />
                                 </td>
-                                <td style={{ ...tdStyle, color: d.textMuted, fontFamily: t.fontMono, fontSize: t.fontSize.xs }}>
-                                  {row.key === 'stocks' ? formatStockFlows(row.inflows, row.outflows) : '—'}
+                                {showFlowsColumn && (
+                                  <td style={monoMutedTdStyle}>
+                                    {row.key === 'stocks' ? formatStockFlows(row.inflows, row.outflows) : '—'}
+                                  </td>
+                                )}
+                                <td style={monoMutedTdStyle}>
+                                  {row.influences.length > 0 ? <ChipList names={row.influences} /> : '—'}
                                 </td>
-                                <td style={{ ...tdStyle, color: d.textMuted, fontFamily: t.fontMono, fontSize: t.fontSize.xs }}>
-                                  {row.influences.length > 0 ? row.influences.join(', ') : '—'}
-                                </td>
-                                <td style={{ ...tdStyle, color: d.textMuted, fontFamily: t.fontMono, fontSize: t.fontSize.xs }}>
-                                  {row.dependents.length > 0 ? row.dependents.join(', ') : '—'}
+                                <td style={monoMutedTdStyle}>
+                                  {row.dependents.length > 0 ? <ChipList names={row.dependents} /> : '—'}
                                 </td>
                               </tr>
                             );
