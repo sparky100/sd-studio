@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useRef, useState, useEffect } from 'react';
 import { validateModel } from '../../../engine/validator.js';
 import { classifyModelLevers } from '../../../engine/leveragePoints.js';
 import ModelHealthPanel, { summariseHealth } from './ModelHealthPanel.jsx';
@@ -22,10 +22,16 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 // Each is just a thin wrapper around content that used to be its own
 // floating overlay — no pill, no independent open state of its own kind —
 // the containing RightPanel is the single scroll container for all six.
+// `focusHealth` (Step 5) is a one-shot signal (a changing counter, not a
+// boolean — see ModelDetail.jsx's own comment on why) from the model-
+// health banner's "review in Model panel" link: forces Health open and
+// scrolls it into view. Every other section here keeps its plain
+// uncontrolled CollapsibleSection default.
 export default function ModelTab({
   model, onSelect, onNavigateToRun,
   showCausalLinks, allLoops = [], causalLinks = [], archetypeHints = [], variables = [],
   onHoverLoop, onSelectLoop, selectedLoopId, onHoverPattern, nameOf, onDeleteLink,
+  focusHealth,
 }) {
   const { C: d } = useTheme();
 
@@ -39,6 +45,18 @@ export default function ModelTab({
   // ever needs to become a single shared source.
   const validation = useMemo(() => validateModel(model), [model]);
   const { errors, warningCount } = summariseHealth(validation);
+
+  // Health is the one section that needs to be forced open + scrolled to
+  // on demand (the model-health banner's "review in Model panel" link,
+  // Step 5) — lifted out of CollapsibleSection's own uncontrolled default
+  // for just this section; every other section here stays uncontrolled.
+  const [healthOpen, setHealthOpen] = useState(true);
+  const healthRef = useRef(null);
+  useEffect(() => {
+    if (!focusHealth) return;
+    setHealthOpen(true);
+    healthRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [focusHealth]);
 
   const hasCoverage = hasCoverageItems(model);
   const unbacked = hasCoverage ? unbackedCount(model) : 0;
@@ -67,10 +85,11 @@ export default function ModelTab({
         </div>
       )}
       <CollapsibleSection
-        title="Health"
+        title="Health" sectionRef={healthRef}
+        open={healthOpen} onOpenChange={setHealthOpen}
         badge={{ text: String(warningCount), tone: errors.length > 0 ? 'danger' : warningCount > 0 ? 'warning' : 'muted' }}
       >
-        <ModelHealthPanel validation={validation} embedded />
+        <ModelHealthPanel validation={validation} />
       </CollapsibleSection>
 
       <CollapsibleSection
@@ -96,7 +115,7 @@ export default function ModelTab({
         {hasLeverage
           ? (
             <LeveragePointsPanel
-              model={model} embedded onNavigateToRun={onNavigateToRun}
+              model={model} onNavigateToRun={onNavigateToRun}
               badge={{ text: goalCount === 0 ? 'no goals' : `${goalCount} goal${goalCount === 1 ? '' : 's'}`, tone: goalCount === 0 ? 'warning' : 'muted' }}
             />
           )

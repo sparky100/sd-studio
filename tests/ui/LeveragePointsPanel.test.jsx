@@ -21,25 +21,21 @@ const emptyModel = {
   graph: { nodes: {}, edges: {} }, experimentDefaults: {},
 };
 
+// Step 5 (design-panel-consolidation sprint) removed the standalone
+// floating-pill mode (`embedded=false`) — AnalysisPanel, its only caller,
+// was retired back in Step 1, leaving it dead code. This is always the
+// Model tab's bare-content rendering now.
 describe('LeveragePointsPanel', () => {
-  test('embedded mode shows a titled header and a plain-language explanation before any tier rows', () => {
-    render(<LeveragePointsPanel model={modelWithLeverage()} embedded />);
+  test('shows a titled header and a plain-language explanation before any tier rows', () => {
+    render(<LeveragePointsPanel model={modelWithLeverage()} />);
     expect(screen.getByText('Leverage points')).toBeTruthy();
     expect(screen.getByText(/Where your model intervenes/)).toBeTruthy();
     // The tiers come AFTER the header so the user knows what they're reading.
     expect(screen.getByText('Numbers & parameters')).toBeTruthy();
   });
 
-  test('standalone mode reveals the same header after the Leverage pill is tapped', () => {
-    render(<LeveragePointsPanel model={modelWithLeverage()} />);
-    expect(screen.queryByText('Leverage points')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /^Leverage/ }));
-    expect(screen.getByText('Leverage points')).toBeTruthy();
-    expect(screen.getByText(/Where your model intervenes/)).toBeTruthy();
-  });
-
   test('collapse toggle hides the audit body but keeps the header as a label', () => {
-    render(<LeveragePointsPanel model={modelWithLeverage()} embedded />);
+    render(<LeveragePointsPanel model={modelWithLeverage()} />);
     expect(screen.getByText('Numbers & parameters')).toBeTruthy();
     expect(screen.getByText(/No goals defined/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Collapse audit' }));
@@ -51,7 +47,7 @@ describe('LeveragePointsPanel', () => {
   });
 
   test('renders nothing when the model has no leverage data at all', () => {
-    const { container } = render(<LeveragePointsPanel model={emptyModel} embedded />);
+    const { container } = render(<LeveragePointsPanel model={emptyModel} />);
     expect(container.firstChild).toBeNull();
   });
 });

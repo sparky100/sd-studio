@@ -37,7 +37,7 @@ vi.mock('../../src/ui/execute/ResultsShell.jsx', () => ({
 vi.mock('../../src/ui/shared/VersionHistoryPanel.jsx', () => ({ default: () => null }));
 vi.mock('../../src/ui/overview/OverviewTab.jsx', () => ({ default: () => null }));
 vi.mock('../../src/ui/shared/TopBarActions.jsx', () => ({ default: () => null }));
-vi.mock('../../src/ui/shared/ValidationPanel.jsx', () => ({ default: () => null }));
+vi.mock('../../src/ui/shared/ModelHealthBanner.jsx', () => ({ default: () => null }));
 
 vi.mock('../../src/db/models.js', () => ({
   getModel: vi.fn(() => Promise.resolve({

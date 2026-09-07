@@ -839,7 +839,7 @@ function saveRightPanelPrefs(modelId, patch) {
   try { localStorage.setItem(key, JSON.stringify({ ...loadRightPanelPrefs(modelId), ...patch })); } catch { /* ignore */ }
 }
 
-export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, onCanvasNodeSelect = null, onCanvasPaneClear = null, onNavigateToTab = null }) {
+export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, onCanvasNodeSelect = null, onCanvasPaneClear = null, onNavigateToTab = null, focusHealth = 0 }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -1276,6 +1276,22 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       setRightPanelScope('model');
     }
   }
+
+  // Step 5: ModelDetail.jsx's model-health banner "review in Model panel"
+  // link bumps `focusHealth` (a counter, not a boolean — see its own
+  // comment there for why) after already switching to this tab/mode. This
+  // expands the panel and switches to Model scope here; the actual "open
+  // the Health section and scroll to it" step happens in ModelTab.jsx,
+  // which gets the same token forwarded through RightPanel below and
+  // reacts to it independently (ModelTab may not even be mounted yet on
+  // the render where this effect fires, if the panel was collapsed or on
+  // Variable scope). readOnly/mobile have no Model tab to expand into.
+  useEffect(() => {
+    if (focusHealth === 0 || readOnly || isMobile) return;
+    setInspectorOpen(true);
+    setRightPanelScope('model');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusHealth]);
 
   // Every path that selects something also switches the right panel to
   // Variable scope — clicking a canvas node/edge, a loop, a reference-mode
@@ -3395,6 +3411,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
                   onHoverPattern={setHoveredPatternLoopIds}
                   nameOf={nameOf}
                   onDeleteLink={deleteCausalLink}
+                  focusHealth={focusHealth}
                   selectedId={selectedId} selectedType={selectedType}
                   onClose={selectedId ? deselect : null}
                   onDuplicate={(id, kind) => duplicateNode(id, kind)}

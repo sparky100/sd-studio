@@ -18,6 +18,26 @@ import { IconTrash } from '../../shared/Icon.jsx';
 // variables that already have a link": the point of the filter is to
 // answer "does X have any links at all", which has to work even when the
 // answer is zero.
+//
+// A row's from/to name is a real <button> when clickable (Step 5's
+// keyboard-access audit) — not a <span onClick>, which a keyboard-only
+// user can't reach at all. Unstyled to read as plain inline text (same
+// "real button, reset to look like text" trick ValidationPanel.jsx's own
+// header row comment describes) rather than a `<span role="button">` that
+// would need its own onKeyDown for Enter/Space; a real button gets that,
+// and tab-order placement, for free. Renders as a bare span when nothing
+// would happen on click (no onSelect, or this endpoint's kind couldn't be
+// resolved) — no point in a focusable no-op.
+function NameSpan({ name, onClick }) {
+  if (!onClick) return <span>{name}</span>;
+  return (
+    <button
+      onClick={onClick}
+      style={{ background: 'none', border: 'none', padding: 0, margin: 0, font: 'inherit', color: 'inherit', cursor: 'pointer' }}
+    >{name}</button>
+  );
+}
+
 export default function LinksSection({ causalLinks, variables, onSelect, onDeleteLink }) {
   const { C: d } = useTheme();
   const [filterText, setFilterText] = useState('');
@@ -78,7 +98,14 @@ export default function LinksSection({ causalLinks, variables, onSelect, onDelet
           }}
           onFocus={() => setSuggestOpen(true)}
           onBlur={() => setTimeout(() => setSuggestOpen(false), 150)}
-          onKeyDown={e => { if (e.key === 'Escape') { setSuggestOpen(false); e.currentTarget.blur(); } }}
+          onKeyDown={e => {
+            if (e.key === 'Escape') { setSuggestOpen(false); e.currentTarget.blur(); }
+            // Minimal keyboard path (not a full arrow-key combobox): Enter
+            // while suggestions are showing picks the first one, so a
+            // keyboard-only user isn't limited to the mouse-only
+            // onMouseDown handlers below.
+            else if (e.key === 'Enter' && suggestOpen && suggestions.length > 0) { e.preventDefault(); pickSuggestion(suggestions[0]); }
+          }}
           style={{
             width: '100%', boxSizing: 'border-box', padding: '5px 26px 5px 8px',
             background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm,
@@ -149,15 +176,9 @@ export default function LinksSection({ causalLinks, variables, onSelect, onDelet
                 }}
               >{link.polarity === '+' ? '+' : '−'}</span>
               <span style={{ flex: 1, minWidth: 0, fontSize: t.fontSize.xs, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                <span
-                  onClick={() => onSelect && link.fromKind && onSelect(link.fromId, link.fromKind)}
-                  style={{ cursor: onSelect && link.fromKind ? 'pointer' : 'inherit' }}
-                >{link.fromName}</span>
+                <NameSpan name={link.fromName} onClick={onSelect && link.fromKind ? () => onSelect(link.fromId, link.fromKind) : null} />
                 {' → '}
-                <span
-                  onClick={() => onSelect && link.toKind && onSelect(link.toId, link.toKind)}
-                  style={{ cursor: onSelect && link.toKind ? 'pointer' : 'inherit' }}
-                >{link.toName}</span>
+                <NameSpan name={link.toName} onClick={onSelect && link.toKind ? () => onSelect(link.toId, link.toKind) : null} />
               </span>
               {onDeleteLink && (
                 <button

@@ -595,3 +595,103 @@ so it's built once rather than twice.
   existing `getNodeType` helper, so `LinksSection`'s name clicks can call
   `select(id, kind)` without needing their own kind-resolution logic).
 
+### Step 5 findings (banner, dead-code cleanup, keyboard audit)
+
+- **New `src/ui/shared/ModelHealthBanner.jsx`, not a new mode on
+  `ValidationPanel.jsx`.** The prompt's single-line copy and "no
+  expander" behavior is specific to ModelDetail.jsx's cross-tab banner —
+  `ValidationPanel` stays untouched (and its own test coverage
+  unaffected) since it's still used as-is by `RunControls.jsx`'s compact
+  pill and `TableTab.jsx`'s per-row "Go to" links (`getItemLink`/`onGoTo`,
+  a mechanism the new banner doesn't need at all — it always links to the
+  same place, Health, regardless of which specific messages exist).
+  `ModelDetail.jsx`'s own `handleFocusVariable` comment updated to drop
+  the now-inaccurate "ValidationPanel's onGoTo" caller.
+- **Error copy is my own extrapolation, not literal prompt text.** The
+  prompt only spells out the warning case ("N warnings before this model
+  can run — review in Model panel"), adopted verbatim even though it's
+  stronger language than the pre-existing warning copy ("review before
+  running") — treated as intentional new copy, not a typo to soften. For
+  errors (never explicitly given), used the parallel "N errors — model
+  cannot run — review in Model panel", reusing the existing hard-gate
+  phrasing. No expandable per-message list anymore for either status —
+  every message it used to show inline already has a permanent home in
+  Health (Step 1), so re-listing them was pure duplication.
+- **New one-shot `focusHealth` token, threaded VisualDesigner → RightPanel
+  → ModelTab** — deliberately a monotonically increasing counter (bumped
+  in `ModelDetail.jsx`'s new `handleReviewHealth`), not a boolean: a
+  second click while Health is already open needs to re-fire the scroll-
+  into-view effect, and a boolean re-set to the same `true` value is a
+  no-op state update React bails out of, so the watching `useEffect`
+  wouldn't re-run. No `onClear` callback needed either, for the same
+  reason `focusVariableId`-style props normally have one (avoiding a
+  stale re-fire on an unrelated re-render) — a counter that only
+  increments can't stale-refire by definition.
+- **`CollapsibleSection.jsx` gained optional controlled `open`/
+  `onOpenChange` (+ `sectionRef`)**, exactly the extension point Step 1's
+  own comment on this file anticipated — backward compatible, every
+  existing call site stays uncontrolled. Only Health uses it now (needs
+  to force itself open + scroll into view on `focusHealth`); Coverage,
+  Links, Loops all stay plain uncontrolled `defaultOpen` sections.
+- **Dead-code cleanup, beyond what the "overlays" audit below covers**:
+  `ModelHealthPanel.jsx` and `LeveragePointsPanel.jsx` both still carried
+  an `embedded=false` standalone-floating-pill mode (own trigger button,
+  own `open` state, own height-capped box) whose only caller,
+  `AnalysisPanel.jsx`, was retired back in Step 1 — `EvidenceCoveragePanel
+  .jsx` had already gotten this exact same cleanup (its own comment says
+  so) but these two were missed at the time. Removed the `embedded` prop
+  entirely from both (always the bare-content Model-tab rendering now);
+  updated `LeveragePointsPanel.test.jsx` to drop the standalone-mode test
+  and the now-unnecessary `embedded` prop from the remaining ones.
+- **Overlay audit** (Draw tab, everything absolutely-positioned other
+  than the toolbar/add-button/zoom-cluster the prompt excludes by name):
+  VariableExplorer (left rail — a persistent navigation panel with its
+  own collapse, never part of the "floating clutter" list the sprint
+  context block named, so out of scope here same as the right panel's
+  own Inspector always was), the replay time badge and the "Add causal
+  link…" in-progress banner (both readOnly/mode-specific status
+  indicators, not duplicated content), the empty-canvas hint (a
+  `pointer-events:none` placeholder), and the readOnly-only `LoopsPanel`
+  (already the Step 4 finding above — legitimate, not redundant, since
+  readOnly has nowhere else for that content to live). None of these
+  duplicate content that now lives in the panel or toolbar — nothing else
+  found to remove or relocate.
+- **Keyboard-access audit fixes** (real gaps found, not just a check):
+  - `EvidenceCoveragePanel.jsx`'s Coverage rows, `LinksSection.jsx`'s
+    from/to variable names, and `LoopsSection.jsx`'s loop summary were
+    all `<span>`/`<div onClick>` — invisible to a keyboard-only user (no
+    tab stop at all). Coverage rows gained `role="button"` + `tabIndex`
+    + `onKeyDown` (Enter/Space); the two Step 4 cases became real
+    `<button>` elements instead (unstyled to read as plain inline text,
+    the same "real button reset to look like text" trick `ValidationPanel
+    .jsx`'s own header-row comment already describes) — a real button
+    gets Enter/Space activation and tab-order placement for free, no
+    manual `onKeyDown` needed.
+  - The readOnly `LoopsPanel.jsx`'s own "Links"/"Loops" disclosure
+    headers and the new `PatternsSection.jsx`'s header had the same
+    `<div onClick>` gap (inherited from the pre-sprint original) — same
+    `role="button"`/`tabIndex`/`onKeyDown` fix applied to both.
+  - `LinksSection.jsx`'s variable-filter suggestion list gained one
+    minimal keyboard path: Enter while suggestions are showing picks the
+    first one. Deliberately not a full arrow-key ARIA combobox — no
+    existing precedent for that pattern in this codebase, and the prompt
+    never asked for keyboard NAVIGATION through suggestions, just
+    "access" (a keyboard user shouldn't be mouse-only-blocked, which this
+    now satisfies without inventing a much larger feature).
+  - Verified via Playwright: focus outlines are visible on tabbed-to
+    controls (nothing in this codebase sets `outline:none` anywhere,
+    confirmed by grep — so every native `<button>`/`<input>` already had
+    a visible default outline; the audit's job here was making sure
+    interactive-*looking* elements were actually real, focusable
+    controls, not styling). Escape closes the Sub-models dropdown
+    (already true, Step 2's `usePopover`). Tab order from a fresh page
+    load is banner → VariableExplorer (left rail) → NodePalette →
+    CanvasToolbar → panel — DOM order, unchanged by this sprint and not
+    reordered here (re-sequencing major layout regions was never in any
+    of the 5 prompts and risks real layout regressions for a sequencing
+    concern nothing has reported as a problem); "canvas" itself isn't a
+    linear tab stop at all (React Flow nodes aren't keyboard-navigated by
+    Tab), so the prompt's literal "toolbar → canvas → panel" reads as
+    "these three regions are all reachable in a sensible order", which
+    they are.
+

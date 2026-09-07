@@ -38,6 +38,10 @@ export default function RightPanel({
   // floating LoopsPanel directly.
   showCausalLinks, allLoops, causalLinks, archetypeHints, variables,
   onHoverLoop, onSelectLoop, selectedLoopId, onHoverPattern, nameOf, onDeleteLink,
+  // Step 5: one-shot "open Health and scroll to it" signal from the
+  // model-health banner's "review in Model panel" link — forwarded
+  // straight through to ModelTab, which owns Health's own open state.
+  focusHealth,
   // Pass-through props for the Variable tab (InspectorPanel) — identical to
   // what VisualDesigner used to hand InspectorPanel directly.
   selectedId, selectedType, onClose, onDuplicate, onDelete, onSwitchToForms,
@@ -67,6 +71,7 @@ export default function RightPanel({
             archetypeHints={archetypeHints} variables={variables}
             onHoverLoop={onHoverLoop} onSelectLoop={onSelectLoop} selectedLoopId={selectedLoopId}
             onHoverPattern={onHoverPattern} nameOf={nameOf} onDeleteLink={onDeleteLink}
+            focusHealth={focusHealth}
           />
         ) : (
           <InspectorPanel

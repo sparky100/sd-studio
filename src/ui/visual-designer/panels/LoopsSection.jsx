@@ -70,15 +70,30 @@ export default function LoopsSection({ allLoops, model, nameOf, onHoverLoop, onS
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span
-            onClick={() => onSelectLoop && onSelectLoop(loop.stableId)}
-            title={summary}
-            style={{
-              flex: 1, minWidth: 0, cursor: onSelectLoop ? 'pointer' : 'default',
-              color, fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.xs,
-              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-            }}
-          >{summary}</span>
+          {/* A real <button> when selectable (Step 5's keyboard-access
+              audit) -- a <span onClick> is a dead end for a keyboard-only
+              user. Unstyled to read as plain inline text, same idiom
+              LinksSection.jsx's own NameSpan uses. */}
+          {onSelectLoop ? (
+            <button
+              onClick={() => onSelectLoop(loop.stableId)}
+              title={summary}
+              style={{
+                flex: 1, minWidth: 0, cursor: 'pointer', textAlign: 'left',
+                background: 'none', border: 'none', padding: 0, margin: 0, font: 'inherit',
+                color, fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.xs,
+                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+              }}
+            >{summary}</button>
+          ) : (
+            <span
+              title={summary}
+              style={{
+                flex: 1, minWidth: 0, color, fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.xs,
+                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+              }}
+            >{summary}</span>
+          )}
           <button
             onClick={() => toggleExpanded(loop.id)}
             aria-label={`${expanded ? 'Collapse' : 'Expand'} ${loop.label}'s full path`}

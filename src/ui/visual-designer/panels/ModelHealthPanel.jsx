@@ -30,25 +30,23 @@ export function summariseHealth(validation) {
   return { errors, groups: [...groups, other].filter(g => g.items.length > 0), warningCount: warnings.length };
 }
 
-// `embedded` (added for the Model tab's Health section, RightPanel.jsx's
-// ModelTab.jsx) renders the bare content with no box/shadow/height-cap of
-// its own — the section it's nested in already provides padding and the
-// panel's own outer scroll container, so a second boxed+scrolling region
-// nested inside it would double up on both. Default (embedded=false)
-// keeps the original floating-card look, in case anything still wants it.
-export default function ModelHealthPanel({ validation, embedded = false }) {
+// Renders bare content only, no box/shadow/height-cap of its own — the
+// Model tab's Health section (ModelTab.jsx) already provides padding and
+// the panel's own outer scroll container, so a second boxed+scrolling
+// region nested inside it would double up on both. This used to also
+// support a standalone floating-card mode (`embedded=false`, AnalysisPanel's
+// own usage) — removed once AnalysisPanel was retired (Step 1,
+// design-panel-consolidation sprint) left it with no callers, same cleanup
+// EvidenceCoveragePanel.jsx's own standalone pill mode already got.
+export default function ModelHealthPanel({ validation }) {
   const { C: d } = useTheme();
   const { errors, groups, warningCount } = summariseHealth(validation);
 
-  const box = embedded ? {} : {
-    background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
-    padding: t.space.sm, boxShadow: t.shadow.md, maxHeight: '300px', overflowY: 'auto',
-  };
   const msgStyle = { fontSize: t.fontSize.xs, color: d.text, padding: '3px 2px', borderTop: `1px solid ${d.border}` };
 
   if (errors.length === 0 && warningCount === 0) {
     return (
-      <div style={box}>
+      <div>
         <div style={{ fontSize: t.fontSize.xs, color: d.success, fontWeight: t.fontWeight.semibold }}>
           ✓ No issues found — equations, units, and structure check clean.
         </div>
@@ -57,7 +55,7 @@ export default function ModelHealthPanel({ validation, embedded = false }) {
   }
 
   return (
-    <div style={box}>
+    <div>
       {errors.length > 0 && (
         <details open>
           <summary style={{ cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, color: d.danger, padding: '2px 0' }}>

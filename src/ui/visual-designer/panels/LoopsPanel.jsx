@@ -137,6 +137,8 @@ export default function LoopsPanel({ allLoops, causalLinks, model, nameOf, onHov
         <>
           <div
             onClick={() => setLinksOpen(o => !o)}
+            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setLinksOpen(o => !o); } }}
+            role="button" tabIndex={0} aria-expanded={linksOpen}
             style={{
               display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer',
               fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted,
@@ -153,6 +155,8 @@ export default function LoopsPanel({ allLoops, causalLinks, model, nameOf, onHov
         <>
           <div
             onClick={() => setLoopsOpen(o => !o)}
+            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setLoopsOpen(o => !o); } }}
+            role="button" tabIndex={0} aria-expanded={loopsOpen}
             style={{
               display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer',
               fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted,

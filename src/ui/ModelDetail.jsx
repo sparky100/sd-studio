@@ -5,7 +5,6 @@ import { validateModel } from '../engine/validator.js';
 import { normalizeSubModels } from '../engine/modelNormalize.js';
 import { ensureImportedModelLayout } from './visual-designer/layoutPipeline.js';
 import { modelJsonToXmile } from '../engine/xmile.js';
-import { findValidationMessageVariable } from './execute/errorVariableLink.js';
 import FormsEditor from './editors/FormsEditor.jsx';
 import TableTab from './editors/TableTab.jsx';
 import VisualDesigner from './visual-designer/VisualDesigner.jsx';
@@ -17,7 +16,7 @@ import { useRunComparison } from './execute/useRunComparison.js';
 import VersionHistoryPanel from './shared/VersionHistoryPanel.jsx';
 import CollaboratorsPanel from './shared/CollaboratorsPanel.jsx';
 import SaveConflictDialog from './shared/SaveConflictDialog.jsx';
-import ValidationPanel from './shared/ValidationPanel.jsx';
+import ModelHealthBanner from './shared/ModelHealthBanner.jsx';
 import OverviewTab from './overview/OverviewTab.jsx';
 import { useModelHistory } from './shared/useModelHistory.js';
 import TopBarActions from './shared/TopBarActions.jsx';
@@ -195,6 +194,15 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
   // onClear" shape as focusDefineId above, just jumping to Draw instead of
   // Define.
   const [focusVariableId, setFocusVariableId] = useState(null);
+  // The Model-health banner's "review in Model panel" link (Step 5,
+  // design-panel-consolidation sprint) — a monotonically increasing
+  // counter rather than a boolean, so a second click while VisualDesigner
+  // is already showing Health still re-fires the scroll-into-view effect
+  // (a plain boolean re-set to the same `true` value would be a no-op
+  // state update, React bails out, and the effect watching it wouldn't
+  // re-run). VisualDesigner.jsx reads it as a one-shot "focus" signal, same
+  // shape as focusVariableId above, just without a per-target id to carry.
+  const [focusHealthToken, setFocusHealthToken] = useState(0);
   const [loading, setLoading]       = useState(true);
   const [loadError, setLoadError]   = useState(null);
   const [saving, setSaving]         = useState(false);
@@ -342,12 +350,25 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
   }
 
   // Jump to Draw and tell VisualDesigner which node to select/focus/center.
-  // Callers: ExecutePanel's error-banner "Go to <kind> ..." link,
-  // ValidationPanel's onGoTo, and TableTab's per-row "Show on canvas".
+  // Callers: ExecutePanel's error-banner "Go to <kind> ..." link and
+  // TableTab's per-row "Show on canvas" (the model-health banner now has
+  // its own, more general handleReviewHealth below — it doesn't resolve
+  // to any one variable, so it never called this one).
   function handleFocusVariable(variableId) {
     setFocusVariableId(variableId);
     setAuthoringMode('visual');
     setActiveView('model');
+  }
+
+  // ModelHealthBanner's "review in Model panel" link (Step 5) — same
+  // "switch to Draw/visual, no flush needed on the way in" shape as
+  // handleFocusVariable above, plus bumping focusHealthToken so
+  // VisualDesigner expands the right panel into Model scope and opens+
+  // scrolls to Health once it's mounted/showing.
+  function handleReviewHealth() {
+    setAuthoringMode('visual');
+    setActiveView('model');
+    setFocusHealthToken(x => x + 1);
   }
 
   // Jump to Define and tell FormsEditor which variable's card to switch to,
@@ -818,18 +839,24 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
           ),
     ),
 
-    // ── Validation banner — visible on every tab, not just Define, so a
+    // ── Model health banner — visible on every tab, not just Define, so a
     // model with broken equations/references is never silently opened
     // without the user seeing why it can't run. Superseded FormsEditor's
     // own copy of this same banner (removed there to avoid showing it
-    // twice on the Define sub-tab). ─────────────────────────────────────
+    // twice on the Define sub-tab). Step 5 (design-panel-consolidation
+    // sprint) simplified this from ValidationPanel's own expandable
+    // header+list to one line with no expander — see ModelHealthBanner.jsx
+    // for why: every message this used to list inline already has a
+    // permanent home in the Model tab's Health section (Step 1). Clicking
+    // it (handleReviewHealth) switches to Draw/visual and bumps
+    // focusHealthToken, which VisualDesigner reads to expand the panel,
+    // switch to Model scope, and open+scroll to Health. ─────────────────
     (validationErrors.length > 0 || validationWarnings.length > 0) && React.createElement('div', {
       style: { padding: `${t.space.xs} ${t.space.lg}`, flexShrink: 0 },
     },
-      React.createElement(ValidationPanel, {
+      React.createElement(ModelHealthBanner, {
         errors: validationErrors, warnings: validationWarnings, dismissible: true,
-        getItemLink: msg => findValidationMessageVariable(model, msg)?.id ?? null,
-        onGoTo: handleFocusVariable,
+        onReviewHealth: handleReviewHealth,
       }),
     ),
 
@@ -924,6 +951,11 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
             if (formsTab) setFocusFormsTab(formsTab);
             changeActiveView(tab);
           },
+          // Step 5: the model-health banner's "review in Model panel" link
+          // (handleReviewHealth, above) already got us to this tab/mode —
+          // this one-shot token tells VisualDesigner to also expand the
+          // panel, switch to Model scope, and open+scroll to Health.
+          focusHealth: focusHealthToken,
         }),
       ),
       activeView === 'model' && authoringMode === 'ai'     && React.createElement(AIDesigner, { model, onChange: handleModelChange, userId }),

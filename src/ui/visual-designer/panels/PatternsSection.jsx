@@ -18,6 +18,8 @@ export default function PatternsSection({ archetypeHints, onHoverPattern }) {
     <div>
       <div
         onClick={() => setOpen(o => !o)}
+        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(o => !o); } }}
+        role="button" tabIndex={0} aria-expanded={open}
         style={{
           display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer',
           fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted,
