@@ -419,3 +419,40 @@ so it's built once rather than twice.
   Same truncate+tooltip treatment is owed to the Links list once it
   lands in the Model tab (Step 4) — noted here so Step 4 doesn't miss it.
 
+### Step 2 findings (canvas toolbar + Sub-models dropdown)
+
+- **Sub-models filter is now genuine independent multi-hide, not a
+  relocation of the old spotlight filter.** The old `SectorFilterPanel`
+  (retired, deleted) was single-select: clicking one sub-model DIMMED
+  every other one (`activeSectorId`/`computeSectorFiltered`, both
+  removed). The new `SubModelsDropdown` checkbox rows genuinely EXCLUDE
+  (React Flow `hidden: true`, same mechanism the existing collapse
+  feature already used) — any combination of sub-models can be hidden at
+  once, independently. New state `hiddenSubModelIds` (a Set), persisted
+  in the same `sd.viewPrefs.<modelId>` blob as `flattenSubModels`/
+  `showCausalLinks`/etc. (unlike the right panel's own `sd.rightPanel.*`
+  key from Step 1 — this one IS canvas rendering state, so it belongs
+  with the other view prefs, not with right-panel chrome).
+- `buildGraphFromModel`/`buildGraphForRender`/`buildSubModelContainers`
+  all take a new `hiddenSubModelIds` option; a hidden sub-model's
+  container is skipped entirely (not just its members hidden) so no
+  empty colored box lingers. Works identically flattened or not.
+- **`onNavigateToTab`'s signature is now `(view, authoringMode, formsTab)`**
+  — Step 1 only ever called it with one arg (`'execute'`). `formsTab` is
+  new: FormsEditor.jsx gained its own `focusTab`/`onClearFocusTab` props
+  (mirroring the existing `focusVariableId` one-shot pattern) since
+  `authoringMode: 'forms'` alone only reaches Define, not which of
+  FormsEditor's OWN tabs is showing — needed because 'sectors' (Sub-models)
+  has no single variable id for the existing `focusVariableId` jump
+  mechanism to resolve. "Manage sub-models…" calls
+  `onNavigateToTab('model', 'forms', 'sectors')`.
+- The canvas toolbar (`CanvasToolbar.jsx`) is a bare flex-row wrapper, NOT
+  a bordered strip — `ViewSwitcher` and `SubModelsDropdown` each already
+  draw their own bordered/pill chrome (the same convention every other
+  floating control here uses), so wrapping them in a second box would be
+  a box-around-a-box. Reused `usePopover` (already used by
+  `HeaderAccountMenu.jsx`) for the dropdown's outside-click/Escape-close
+  and viewport-clamped positioning, rather than reimplementing that.
+- Kept the Sub-model selector inside the Variable Inspector untouched
+  (per-node assignment, out of scope here).
+

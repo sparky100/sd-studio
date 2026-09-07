@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { buildGraphFromModel, refitSubModelContainers, computeSectorFiltered, computeScrubValues, resolveReconnect, resolveNodesDelete, ALL_VISIBLE_TYPES, PIPE_DEFAULT_MARKER_END } from '../../src/ui/visual-designer/VisualDesigner.jsx';
+import { buildGraphFromModel, refitSubModelContainers, computeScrubValues, resolveReconnect, resolveNodesDelete, ALL_VISIBLE_TYPES, PIPE_DEFAULT_MARKER_END } from '../../src/ui/visual-designer/VisualDesigner.jsx';
 import { toGhostNodeId } from '../../src/ui/visual-designer/ghosts.js';
 
 const baseModel = {
@@ -157,38 +157,6 @@ describe('ALL_VISIBLE_TYPES', () => {
 describe('PIPE_DEFAULT_MARKER_END', () => {
   test('markerUnits is userSpaceOnUse, not the SVG-default strokeWidth-relative sizing', () => {
     expect(PIPE_DEFAULT_MARKER_END.markerUnits).toBe('userSpaceOnUse');
-  });
-});
-
-describe('computeSectorFiltered', () => {
-  const model = {
-    stocks: [{ id: 's1', name: 'S', sectorId: 'prod' }, { id: 's2', name: 'S2', sectorId: 'hr' }],
-    flows: [{ id: 'f1', name: 'F', sectorId: 'prod' }],
-    auxiliaries: [{ id: 'a1', name: 'A' }], // no sector
-    constants: [],
-    tableFunctions: [{ id: 'tf1', name: 'TF1', subModelId: 'prod' }, { id: 'tf2', name: 'TF2', subModelId: 'hr' }],
-  };
-
-  test('no active sector filter → empty set (nothing dimmed)', () => {
-    expect(computeSectorFiltered(model, null)).toEqual(new Set());
-  });
-
-  test('dims every variable NOT in the active sector, including unsectored ones', () => {
-    const result = computeSectorFiltered(model, 'prod');
-    expect(result).toEqual(new Set(['s2', 'a1', 'tf2']));
-  });
-
-  test('members of the active sector are never dimmed', () => {
-    const result = computeSectorFiltered(model, 'prod');
-    expect(result.has('s1')).toBe(false);
-    expect(result.has('f1')).toBe(false);
-    expect(result.has('tf1')).toBe(false);
-  });
-
-  test('reads subModelId in preference to the legacy sectorId when both are present (ADR-024)', () => {
-    const m = { stocks: [{ id: 's1', name: 'S', sectorId: 'prod', subModelId: 'hr' }], flows: [], auxiliaries: [], constants: [] };
-    expect(computeSectorFiltered(m, 'hr').has('s1')).toBe(false); // matches the NEW field — not dimmed
-    expect(computeSectorFiltered(m, 'prod').has('s1')).toBe(true); // legacy field alone no longer wins
   });
 });
 
@@ -525,6 +493,63 @@ describe('buildGraphFromModel — sub-model containers (ADR-024)', () => {
   test('omitting flattenSubModels produces byte-identical output to today', () => {
     const model = modelWithSubModel({ graph: { nodes: { s1: { x: 100, y: 100 }, a1: { x: 300, y: 100 } }, subModelLayout: { sm1: { collapsed: true } } } });
     expect(buildGraphFromModel(model, { flattenSubModels: false })).toEqual(buildGraphFromModel(model));
+  });
+
+  // hiddenSubModelIds (Design-panel-consolidation sprint, Step 2) — the
+  // Sub-models dropdown's independent per-sub-model show/hide checkboxes,
+  // replacing the old single-select activeSectorId/computeSectorFiltered
+  // "spotlight one, dim the rest" filter (both retired): this genuinely
+  // excludes rather than dims, and any number of sub-models can be hidden
+  // at once.
+  describe('hiddenSubModelIds', () => {
+    test('omitting it produces byte-identical output to today', () => {
+      const model = modelWithSubModel();
+      expect(buildGraphFromModel(model, { hiddenSubModelIds: null })).toEqual(buildGraphFromModel(model));
+    });
+
+    test('a hidden sub-model gets no container node at all', () => {
+      const { nodes } = buildGraphFromModel(modelWithSubModel(), { hiddenSubModelIds: new Set(['sm1']) });
+      expect(nodes.find(n => n.id === 'subModel:sm1')).toBeUndefined();
+    });
+
+    test('every member of a hidden sub-model is hidden', () => {
+      const { nodes } = buildGraphFromModel(modelWithSubModel(), { hiddenSubModelIds: new Set(['sm1']) });
+      expect(nodes.find(n => n.id === 's1').hidden).toBe(true);
+      expect(nodes.find(n => n.id === 'a1').hidden).toBe(true);
+    });
+
+    test('a variable outside the hidden sub-model is never hidden', () => {
+      const model = modelWithSubModel({
+        stocks: [{ id: 's1', name: 'S', subModelId: 'sm1' }, { id: 's2', name: 'Outside' }],
+        graph: { nodes: { s1: { x: 100, y: 100 }, a1: { x: 300, y: 100 }, s2: { x: 500, y: 100 } }, subModelLayout: {} },
+      });
+      const { nodes } = buildGraphFromModel(model, { hiddenSubModelIds: new Set(['sm1']) });
+      expect(nodes.find(n => n.id === 's2').hidden).toBeUndefined();
+    });
+
+    test('hiding one sub-model leaves a different sub-model fully visible (independent, not one-at-a-time)', () => {
+      const model = {
+        stocks: [{ id: 's1', name: 'S', subModelId: 'sm1' }, { id: 's2', name: 'S2', subModelId: 'sm2' }],
+        flows: [], auxiliaries: [], constants: [],
+        subModels: [
+          { id: 'sm1', name: 'Production', color: '#3498DB' },
+          { id: 'sm2', name: 'HR', color: '#E74C3C' },
+        ],
+        graph: { nodes: { s1: { x: 100, y: 100 }, s2: { x: 500, y: 100 } }, subModelLayout: {} },
+      };
+      const { nodes } = buildGraphFromModel(model, { hiddenSubModelIds: new Set(['sm1']) });
+      expect(nodes.find(n => n.id === 'subModel:sm1')).toBeUndefined();
+      expect(nodes.find(n => n.id === 's1').hidden).toBe(true);
+      expect(nodes.find(n => n.id === 'subModel:sm2')).toBeTruthy();
+      expect(nodes.find(n => n.id === 's2').hidden).toBeUndefined();
+    });
+
+    test('flattenSubModels does not override a hidden sub-model — members stay hidden even flattened', () => {
+      const { nodes } = buildGraphFromModel(modelWithSubModel(), { flattenSubModels: true, hiddenSubModelIds: new Set(['sm1']) });
+      expect(nodes.find(n => n.id === 'subModel:sm1')).toBeUndefined(); // flatten already removes every container
+      expect(nodes.find(n => n.id === 's1').hidden).toBe(true);
+      expect(nodes.find(n => n.id === 'a1').hidden).toBe(true);
+    });
   });
 
   // Regression coverage for the Design/Amounts+Flows boundary-drift bug:

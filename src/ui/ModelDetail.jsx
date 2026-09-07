@@ -182,6 +182,13 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
   // constant/tableFunction) to switch to and scroll to in Define. One-shot:
   // FormsEditor clears it via onClearFocusVariable once handled.
   const [focusDefineId, setFocusDefineId] = useState(null);
+  // Which of FormsEditor's OWN tabs (stocks/flows/.../sectors/evidence/
+  // assumptions) to jump straight to — distinct from focusDefineId above,
+  // which names a VARIABLE (whose tab is inferred from where it lives).
+  // 'sectors' has no variable of its own to focus by id, so the
+  // Sub-models dropdown's "Manage sub-models…" link (onNavigateToTab
+  // below) needs this instead. Same one-shot "focus prop + onClear" shape.
+  const [focusFormsTab, setFocusFormsTab] = useState(null);
   // Set when a simulation error names a variable (ExecutePanel's error
   // banner "Go to <kind> ..." link) -- switches to Draw and tells
   // VisualDesigner which node to select/focus. Same one-shot "focus prop +
@@ -896,6 +903,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
         model, onChange: handleModelChange,
         focusVariableId: focusDefineId, onClearFocusVariable: () => setFocusDefineId(null),
         onFocusVariable: handleFocusVariable,
+        focusTab: focusFormsTab, onClearFocusTab: () => setFocusFormsTab(null),
       }),
       activeView === 'model' && authoringMode === 'visual' && React.createElement('div', { style: { flex: 1, minHeight: 0 } },
         React.createElement(VisualDesigner, {
@@ -903,13 +911,19 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
           historyRestoreToken: historyHook.restoreToken,
           onSwitchToForms: (id) => { setFocusDefineId(id); setAuthoringMode('forms'); },
           focusVariableId, onClearFocusVariable: () => setFocusVariableId(null),
-          // Design-panel-consolidation sprint (Step 1): a general "jump to
-          // another top-level tab, optionally a Define sub-tab" callback —
-          // the Model tab's Leverage Points "add a goal" link uses
-          // onNavigateToTab('execute') to reach Run; Step 2's Sub-models
-          // "Manage sub-models…" link will reuse the same callback with
-          // ('model', 'sectors') to reach Define's sub-models list.
-          onNavigateToTab: (tab, subTab) => { if (subTab) setAuthoringMode(subTab); changeActiveView(tab); },
+          // Design-panel-consolidation sprint: a general "jump to another
+          // top-level tab, optionally a Define authoring mode and/or one of
+          // FormsEditor's OWN tabs" callback. Step 1's Leverage Points
+          // "add a goal" link uses onNavigateToTab('execute') to reach Run;
+          // Step 2's Sub-models "Manage sub-models…" link uses
+          // onNavigateToTab('model', 'forms', 'sectors') to land on
+          // Define's sub-models list specifically (authoringMode alone only
+          // gets to Define, not to which of ITS tabs is showing).
+          onNavigateToTab: (tab, authoringModeTarget, formsTab) => {
+            if (authoringModeTarget) setAuthoringMode(authoringModeTarget);
+            if (formsTab) setFocusFormsTab(formsTab);
+            changeActiveView(tab);
+          },
         }),
       ),
       activeView === 'model' && authoringMode === 'ai'     && React.createElement(AIDesigner, { model, onChange: handleModelChange, userId }),
