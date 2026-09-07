@@ -29,39 +29,34 @@ const model = {
   experimentDefaults: {},
 };
 
-// LoopsPanel starts collapsed to just its 🔗 icon (title="Causal links (N)")
-// -- expanding it swaps that title-bearing button out for a checkbox +
-// plain-text label with no title of its own, so the checkbox itself has to
-// be found by its role/type, not by title, same pattern
-// VisualDesignerStructureView.test.jsx already uses.
-function expandAndShowLinks(container, getByTitle) {
-  fireEvent.click(getByTitle(/Causal links/i)); // expand from the collapsed icon
-  fireEvent.click(container.querySelector('input[type="checkbox"]')); // turn the overlay on
+// The unified right panel's own tab row is the stable anchor to scope
+// from — same helper RightPanel.test.jsx uses.
+function rightPanel(container) {
+  return within(screen.getByRole('tablist', { name: 'Right panel' }).parentElement);
 }
 
-// The unified right panel's Coverage section (Model tab, on by default)
-// legitimately lists the same causal links by the same "X → Y" label text
-// — scoping to LoopsPanel's own root (found via its resize handle's stable
-// aria-label) is what makes "does LoopsPanel's list show X" an unambiguous
-// question again, same as it was before Coverage's content was visible by
-// default.
-function loopsPanelRoot(container) {
-  return container.querySelector('[aria-label="Resize causal links panel"]').parentElement;
+// The Model tab's Coverage section ALSO lists every causal link (by the
+// exact same "X → Y" label text) and every variable (by its bare name) —
+// scoping to the Links CollapsibleSection specifically, not the whole
+// right panel, is what makes "does the Links section show X" unambiguous.
+function linksSection(container) {
+  const title = rightPanel(container).getByText('Links');
+  return within(title.closest('button').parentElement);
 }
 
-describe('Individual causal links list (LoopsPanel) — mobile-friendly alternative to tapping a canvas edge', () => {
+describe('Individual causal links list (Design mode, Model tab\'s Links section) — mobile-friendly alternative to tapping a canvas edge', () => {
   test('lists every causal link by name, not just discovered loops', () => {
     const { container, getByTitle } = render(<VisualDesigner model={model} />);
-    expandAndShowLinks(container, getByTitle);
-    const panel = within(loopsPanelRoot(container));
-    expect(panel.getByText('births → Population')).toBeTruthy();
-    expect(panel.getByText('deaths → Population')).toBeTruthy();
+    fireEvent.click(getByTitle(/Causal links/i)); // toolbar toggle — turns the overlay on, expands the panel into Model → Links
+    const links = linksSection(container);
+    expect(links.getByTitle('births → Population')).toBeTruthy();
+    expect(links.getByTitle(/^deaths → Population/)).toBeTruthy();
   });
 
   test('clicking a specific link\'s delete button removes only that link', () => {
     const onChange = vi.fn();
-    const { container, getByTitle } = render(<VisualDesigner model={model} onChange={onChange} />);
-    expandAndShowLinks(container, getByTitle);
+    const { getByTitle } = render(<VisualDesigner model={model} onChange={onChange} />);
+    fireEvent.click(getByTitle(/Causal links/i));
     fireEvent.click(getByTitle('Delete link: deaths → Population'));
     expect(onChange).toHaveBeenCalledTimes(1);
     const updated = onChange.mock.calls[0][0];
@@ -70,18 +65,34 @@ describe('Individual causal links list (LoopsPanel) — mobile-friendly alternat
 
   test('an unbacked link (no evidence/assumption) includes the same warning the canvas edge uses, alongside its full name', () => {
     const { container, getByTitle } = render(<VisualDesigner model={model} />);
-    expandAndShowLinks(container, getByTitle);
-    const row = within(loopsPanelRoot(container)).getByText('deaths → Population').closest('div');
+    fireEvent.click(getByTitle(/Causal links/i));
+    const row = linksSection(container).getByTitle(/^deaths → Population/);
     expect(row.title).toBe('deaths → Population — no evidence or assumption backs this link yet');
   });
 
+  test('clicking a link\'s variable name selects it and switches the panel to Variable', () => {
+    const { container, getByTitle } = render(<VisualDesigner model={model} />);
+    fireEvent.click(getByTitle(/Causal links/i));
+    fireEvent.click(linksSection(container).getByText('births'));
+    expect(rightPanel(container).getByRole('tab', { name: 'Variable' }).getAttribute('aria-selected')).toBe('true');
+    expect(rightPanel(container).getByDisplayValue('births')).toBeTruthy();
+  });
+});
+
+// readOnly mode has no right panel at all — this same content keeps its
+// pre-Step-4 floating home (LoopsPanel.jsx, top-right over the canvas).
+describe('Individual causal links list in readOnly Flow/Replay (still the floating LoopsPanel)', () => {
+  function loopsPanelRoot(container) {
+    return within(container.querySelector('[aria-label="Resize causal links panel"]').parentElement);
+  }
+
   test('the list is visible but delete buttons are absent in readOnly Flow/Replay', () => {
-    const { container, getByTitle, getByText, queryByTitle } = render(<VisualDesigner model={model} readOnly />);
+    const { container, getByTitle } = render(<VisualDesigner model={model} readOnly />);
     // showCausalLinks defaults off everywhere, readOnly included (only the
     // node-kind filter, not the causal-link overlay, defaults differently
-    // there) — same expand-then-check-the-box steps as Design mode.
-    expandAndShowLinks(container, getByTitle);
-    expect(getByText('births → Population')).toBeTruthy();
-    expect(queryByTitle(/Delete link/)).toBeNull();
+    // there) — same single toolbar-button click as Design mode.
+    fireEvent.click(getByTitle(/Causal links/i));
+    expect(loopsPanelRoot(container).getByTitle('births → Population')).toBeTruthy();
+    expect(loopsPanelRoot(container).queryByTitle(/Delete link/)).toBeNull();
   });
 });

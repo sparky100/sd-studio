@@ -30,16 +30,14 @@ const model = {
 describe('Per-model view preferences (causal links, visible kinds, Design/Amounts+Flows) persist across reopens', () => {
   test('turning on the causal-link overlay is remembered after unmounting and reopening the same model', () => {
     setMobile(false);
-    const { getByTitle, container, unmount } = render(<VisualDesigner model={model} onChange={() => {}} />);
-    fireEvent.click(getByTitle(/Causal links/i)); // expand the panel
-    fireEvent.click(container.querySelector('input[type="checkbox"]')); // turn it on
-    expect(container.querySelector('input[type="checkbox"]').checked).toBe(true);
+    const { getByTitle, unmount } = render(<VisualDesigner model={model} onChange={() => {}} />);
+    fireEvent.click(getByTitle(/Causal links/i)); // the toolbar toggle itself, no separate "expand" step anymore
+    expect(getByTitle(/Causal links/i).getAttribute('aria-pressed')).toBe('true');
     unmount();
 
     // Reopening: a fresh render of the same model.id, with no clicks at all.
     const reopened = render(<VisualDesigner model={model} onChange={() => {}} />);
-    fireEvent.click(reopened.getByTitle(/Causal links/i)); // expand the panel again (its own collapsed state isn't persisted)
-    expect(reopened.container.querySelector('input[type="checkbox"]').checked).toBe(true);
+    expect(reopened.getByTitle(/Causal links/i).getAttribute('aria-pressed')).toBe('true');
   });
 
   test('widening which kinds are shown is remembered after reopening', () => {
@@ -73,16 +71,14 @@ describe('Per-model view preferences (causal links, visible kinds, Design/Amount
   test('a model with no id at all never persists anything, and does not throw', () => {
     setMobile(false);
     const unsavedModel = { ...model, id: undefined };
-    const { getByTitle, container, unmount } = render(<VisualDesigner model={unsavedModel} onChange={() => {}} />);
-    fireEvent.click(getByTitle(/Causal links/i));
-    expect(() => fireEvent.click(container.querySelector('input[type="checkbox"]'))).not.toThrow();
+    const { getByTitle, unmount } = render(<VisualDesigner model={unsavedModel} onChange={() => {}} />);
+    expect(() => fireEvent.click(getByTitle(/Causal links/i))).not.toThrow();
     unmount();
     expect(Object.keys(localStorage).some(k => k.startsWith('sd.viewPrefs.'))).toBe(false);
 
     // Reopening (same missing id) is unaffected -- always the plain defaults.
     const reopened = render(<VisualDesigner model={unsavedModel} onChange={() => {}} />);
-    fireEvent.click(reopened.getByTitle(/Causal links/i));
-    expect(reopened.container.querySelector('input[type="checkbox"]').checked).toBe(false);
+    expect(reopened.getByTitle(/Causal links/i).getAttribute('aria-pressed')).toBe('false');
   });
 
   test('two different models remember independent preferences -- opening model B never inherits model A\'s', () => {
@@ -120,28 +116,26 @@ describe('Loop-label overlay toggle (sd.pref.loopLabels) persists across reopens
 
   test('defaults off', () => {
     setMobile(false);
-    const { getByTitle, getByLabelText } = render(<VisualDesigner model={loopModel} onChange={() => {}} />);
-    fireEvent.click(getByTitle(/Causal links/i)); // expand the panel
-    expect(getByLabelText('Loop labels (R/B) on canvas').checked).toBe(false);
+    // Loop labels is its own toolbar toggle now (Step 4) — independent of
+    // the causal-links overlay, no "expand the panel" step needed to reach it.
+    const { getByLabelText } = render(<VisualDesigner model={loopModel} onChange={() => {}} />);
+    expect(getByLabelText('Loop labels (R/B) on canvas').getAttribute('aria-pressed')).toBe('false');
   });
 
   test('turning it on is remembered after unmounting and reopening', () => {
     setMobile(false);
-    const { getByTitle, getByLabelText, unmount } = render(<VisualDesigner model={loopModel} onChange={() => {}} />);
-    fireEvent.click(getByTitle(/Causal links/i));
+    const { getByLabelText, unmount } = render(<VisualDesigner model={loopModel} onChange={() => {}} />);
     fireEvent.click(getByLabelText('Loop labels (R/B) on canvas'));
-    expect(getByLabelText('Loop labels (R/B) on canvas').checked).toBe(true);
+    expect(getByLabelText('Loop labels (R/B) on canvas').getAttribute('aria-pressed')).toBe('true');
     unmount();
 
     const reopened = render(<VisualDesigner model={loopModel} onChange={() => {}} />);
-    fireEvent.click(reopened.getByTitle(/Causal links/i));
-    expect(reopened.getByLabelText('Loop labels (R/B) on canvas').checked).toBe(true);
+    expect(reopened.getByLabelText('Loop labels (R/B) on canvas').getAttribute('aria-pressed')).toBe('true');
   });
 
   test('once on, renders an R1 chip on canvas for the detected reinforcing loop', () => {
     setMobile(false);
-    const { getByTitle, getByLabelText, container } = render(<VisualDesigner model={loopModel} onChange={() => {}} />);
-    fireEvent.click(getByTitle(/Causal links/i));
+    const { getByLabelText, container } = render(<VisualDesigner model={loopModel} onChange={() => {}} />);
     fireEvent.click(getByLabelText('Loop labels (R/B) on canvas'));
     expect(container.querySelector('.react-flow__node[data-id^="loop-label-"]')).toBeTruthy();
     expect(container.textContent).toMatch(/R1/);

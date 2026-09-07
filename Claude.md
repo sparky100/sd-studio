@@ -512,3 +512,86 @@ so it's built once rather than twice.
   the width persistence Step 1 already built, just for two more fields
   in the same JSON blob.
 
+### Step 4 findings (Links/Loops/Patterns in the panel + toolbar toggles)
+
+- **The Step-1-era gate-by-overlay amendment supersedes Prompt 4's own
+  verify wording.** Prompt 4 says to verify "toggle overlay off with the
+  Links section still open (list stays, arrows go)" — written for the
+  ORIGINAL spec (section set gated by canvas VIEW, checkbox only ever
+  controlled the arrows). The amendment recorded after Step 1 ties
+  Links/Loops/Patterns visibility to the overlay itself, in lockstep with
+  the arrows ("keeps the data in lockstep with whether the arrows they
+  describe are even visible, which was the actual goal") — so turning the
+  toolbar's Causal links toggle off now removes the whole Links/Loops/
+  Patterns block from the Model tab, not just the canvas arrows. Treated
+  as the settled, already-recorded decision rather than a fresh
+  ambiguity; verified the equivalent behavior instead (toggle off → block
+  and arrows both leave; toggle back on → block returns, Links open by
+  default, same as a fresh mount).
+- **New shared content components**, each usable both inside ModelTab
+  (wrapped in `CollapsibleSection`) and inside the readOnly floating
+  `LoopsPanel.jsx` (wrapped in its own simpler header) — no duplicated
+  row-level logic between the two homes:
+  - `panels/LinksSection.jsx` — the links list, plus the two new
+    Prompt-4 features: a type-ahead variable filter (`variables` prop —
+    Design passes every stock/flow/auxiliary/constant, readOnly derives
+    the same union from `model` directly) that shows a variable's in AND
+    out links, and a "Sort by polarity" checkbox. Delete is a per-row
+    hover/focus-reveal control (opacity 0 → 1, still mounted/tabbable —
+    same idiom as `TableTab.jsx`'s Session-1 row actions), not always
+    visible. The old shared "Tap a link's +/− badge…" paragraph is gone;
+    the same text is now a `title` tooltip on each row's own badge — the
+    badge's actual behavior is unchanged (still non-interactive here;
+    real polarity editing stays on the canvas edge).
+  - `panels/LoopsSection.jsx` — one row per loop, collapsed to an
+    "R1 · N variables" summary (was always-expanded full path before);
+    a per-row chevron reveals the full path on demand. Exports
+    `isFirstOrderStockLoop(loop, model)`: true for a 2-node loop that's
+    just a stock and ONE flow directly wired to it (`sourceStockId`/
+    `destStockId` match) — the trivial loops `engine/loops.js`'s own
+    "Outflow balancing feedback" section implies for nearly every
+    stock+flow pair. These are pulled out of the main list into one
+    collapsed "N first-order stock loops" row at the end, so cross-
+    variable feedback loops aren't buried under every stock's own
+    inflow/outflow loop.
+  - `panels/PatternsSection.jsx` — archetype hints, content unchanged
+    from the old inline markup, just extracted.
+  - `panels/ToolbarToggleButton.jsx` — generic pressed/unpressed pill
+    button (same visual treatment as `SubModelsDropdown`'s own trigger),
+    used for both new toolbar toggles below.
+- **Toolbar gained two toggles**, both rendered unconditionally
+  (readOnly included, same as `ViewSwitcher`) since Flow/Replay needs
+  them just as much as Design does and CanvasToolbar already renders
+  there: "Causal links" (badge = live link count, gated on
+  `causalLinkCount > 0 || allLoops.length > 0`) and "Loop labels" (gated
+  on `allLoops.length > 0`, independent of the causal-links toggle, same
+  as before). These replace the two checkboxes that used to live inside
+  the floating `LoopsPanel.jsx`.
+- **The "existing causal-links button" Claude.md already flagged as
+  phantom (Step 1) is this same new toolbar toggle** — `VisualDesigner
+  .jsx`'s `handleToggleCausalLinks(next)`: turning it ON also expands the
+  panel (`setInspectorOpen(true)`) and switches to Model scope; opening
+  Model → Links specifically needs no separate mechanism, since the
+  Links/Loops/Patterns sections only mount while the overlay is on, so
+  flipping it on remounts them fresh at their own `defaultOpen=true`.
+  Turning it OFF only touches `showCausalLinks` — panel open/closed state
+  and scope are left exactly where they were, per the prompt's own "the
+  panel is left where it is."
+- **`LoopsPanel.jsx` is now readOnly-only** (Flow/Replay's Run > Diagram
+  view, which has no right panel to move Design's content into). Trimmed
+  to just the LIST — its own two checkboxes and the "Tap a link's
+  badge…" paragraph are gone (superseded by the toolbar toggles and the
+  per-badge tooltip respectively); the old collapse-to-🔗-icon variant is
+  gone too (the toolbar button is now that same "is there anything to
+  see, is the overlay on" affordance, so a second one here would be
+  exactly the "don't leave both" the sprint's own ground rules warn
+  against). Resize is unchanged. This is a readOnly-only simplification
+  outside every one of the sprint's 5 prompts (all Draw-tab/Design-
+  screen scoped) — flagged here since it wasn't explicitly discussed
+  before landing it, though it only removes now-redundant controls, no
+  functionality Flow/Replay didn't already have via the toolbar.
+- `causalLinksList` (`VisualDesigner.jsx`) gained `fromId`/`toId` (for
+  the variable filter to match against) and `fromKind`/`toKind` (via the
+  existing `getNodeType` helper, so `LinksSection`'s name clicks can call
+  `select(id, kind)` without needing their own kind-resolution logic).
+

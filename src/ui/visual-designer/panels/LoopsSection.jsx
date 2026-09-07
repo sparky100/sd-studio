@@ -1,0 +1,121 @@
+import { useState } from 'react';
+import t from '../../shared/tokens.js';
+import { useTheme } from '../../shared/ThemeContext.jsx';
+
+// A loop counts as "first-order stock" when it's just a stock and ONE flow
+// directly wired to that same stock (its own inflow or outflow) — the
+// trivial 2-node loops the stock→flow pipe connections themselves imply
+// (see engine/loops.js's "Outflow balancing feedback" section), present in
+// almost every model with a stock and a flow, and structurally
+// uninteresting next to a real cross-variable feedback loop. Exported for
+// direct unit testing.
+export function isFirstOrderStockLoop(loop, model) {
+  if (loop.nodeIds.length !== 2) return false;
+  const stockIds = new Set((model.stocks || []).map(s => s.id));
+  const flowById = new Map((model.flows || []).map(f => [f.id, f]));
+  const [a, b] = loop.nodeIds;
+  const stockId = stockIds.has(a) ? a : stockIds.has(b) ? b : null;
+  const flowId = flowById.has(a) ? a : flowById.has(b) ? b : null;
+  if (!stockId || !flowId || stockId === flowId) return false;
+  const flow = flowById.get(flowId);
+  return flow.sourceStockId === stockId || flow.destStockId === stockId;
+}
+
+// One row per loop, collapsed to an "R1 · 4 variables" summary — the full
+// node-by-node path (previously shown inline, always) is now behind a
+// per-row expand toggle so a model with many/long loops doesn't turn into
+// a wall of arrows. Hovering a row still highlights it on canvas
+// (onHoverLoop) and clicking its summary still selects it
+// (onSelectLoop) — both unchanged from before. First-order stock loops
+// (see isFirstOrderStockLoop above) are pulled out of the main list into
+// one collapsed "N first-order stock loops" row at the end, so the loops
+// that actually say something about the model's feedback structure aren't
+// buried under every stock's own trivial inflow/outflow loop.
+//
+// Content-only, no CollapsibleSection/card chrome — same sharing pattern
+// as LinksSection.jsx (ModelTab.jsx and the readOnly LoopsPanel.jsx each
+// wrap this in their own header).
+export default function LoopsSection({ allLoops, model, nameOf, onHoverLoop, onSelectLoop, selectedLoopId }) {
+  const { C: d } = useTheme();
+  const [expandedIds, setExpandedIds] = useState(() => new Set());
+  const [groupExpanded, setGroupExpanded] = useState(false);
+
+  const firstOrder = allLoops.filter(l => isFirstOrderStockLoop(l, model));
+  const others = allLoops.filter(l => !isFirstOrderStockLoop(l, model));
+
+  function toggleExpanded(id) {
+    setExpandedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+
+  function renderLoopRow(loop) {
+    const path = nameOf ? loop.nodeIds.map(nameOf).join(' → ') : loop.nodeIds.join(' → ');
+    const summary = `${loop.label} · ${loop.nodeIds.length} variable${loop.nodeIds.length === 1 ? '' : 's'}`;
+    const expanded = expandedIds.has(loop.id);
+    const color = loop.type === 'R' ? d.polarityPositive : d.polarityNegative;
+    return (
+      <div
+        key={loop.id}
+        onMouseEnter={() => onHoverLoop && onHoverLoop(loop.id)}
+        onMouseLeave={() => onHoverLoop && onHoverLoop(null)}
+        style={{
+          // UX-24: loop type (R/B) is model semantics, not status —
+          // reinforcing isn't "success" and balancing isn't "warning".
+          padding: '3px 4px 3px 8px', borderRadius: t.radius.sm, marginBottom: '2px',
+          background: color + '22',
+          border: `1px solid ${color}${selectedLoopId === loop.stableId ? 'ff' : '44'}`,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <span
+            onClick={() => onSelectLoop && onSelectLoop(loop.stableId)}
+            title={summary}
+            style={{
+              flex: 1, minWidth: 0, cursor: onSelectLoop ? 'pointer' : 'default',
+              color, fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.xs,
+              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+            }}
+          >{summary}</span>
+          <button
+            onClick={() => toggleExpanded(loop.id)}
+            aria-label={`${expanded ? 'Collapse' : 'Expand'} ${loop.label}'s full path`}
+            aria-expanded={expanded}
+            style={{ flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color, fontSize: '10px', padding: '2px', lineHeight: 1 }}
+          >{expanded ? '▾' : '▸'}</button>
+        </div>
+        {expanded && (
+          <div style={{ marginTop: '2px', fontSize: '10px', color, opacity: 0.85, wordBreak: 'break-word' }}>{path}</div>
+        )}
+      </div>
+    );
+  }
+
+  if (others.length === 0 && firstOrder.length === 0) {
+    return <div style={{ fontSize: t.fontSize.sm, color: d.textMuted, padding: `${t.space.xs} 0` }}>No feedback loops detected yet.</div>;
+  }
+
+  return (
+    <div style={{ maxHeight: '30vh', overflowY: 'auto' }}>
+      {others.map(renderLoopRow)}
+      {firstOrder.length > 0 && (
+        <>
+          <div
+            onClick={() => setGroupExpanded(o => !o)}
+            style={{
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer',
+              padding: '3px 8px', borderRadius: t.radius.sm, marginBottom: '2px',
+              border: `1px dashed ${d.border}`, fontSize: t.fontSize.xs, color: d.textMuted,
+            }}
+          >
+            <span>{firstOrder.length} first-order stock loop{firstOrder.length === 1 ? '' : 's'}</span>
+            <span style={{ fontSize: '10px' }}>{groupExpanded ? '▾' : '▸'}</span>
+          </div>
+          {groupExpanded && firstOrder.map(renderLoopRow)}
+        </>
+      )}
+    </div>
+  );
+}

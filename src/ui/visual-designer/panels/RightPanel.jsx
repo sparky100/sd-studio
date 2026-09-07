@@ -33,6 +33,11 @@ import CollapseToggle from './CollapseToggle.jsx';
 export default function RightPanel({
   scope, onScopeChange, onCollapse,
   model, onChange, onSelect, onNavigateToRun,
+  // Pass-through props for the Model tab's Links/Loops/Patterns sections
+  // (Step 4) — identical shape to what VisualDesigner.jsx used to hand the
+  // floating LoopsPanel directly.
+  showCausalLinks, allLoops, causalLinks, archetypeHints, variables,
+  onHoverLoop, onSelectLoop, selectedLoopId, onHoverPattern, nameOf, onDeleteLink,
   // Pass-through props for the Variable tab (InspectorPanel) — identical to
   // what VisualDesigner used to hand InspectorPanel directly.
   selectedId, selectedType, onClose, onDuplicate, onDelete, onSwitchToForms,
@@ -56,7 +61,13 @@ export default function RightPanel({
       </div>
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
         {scope === 'model' ? (
-          <ModelTab model={model} onSelect={onSelect} onNavigateToRun={onNavigateToRun} />
+          <ModelTab
+            model={model} onSelect={onSelect} onNavigateToRun={onNavigateToRun}
+            showCausalLinks={showCausalLinks} allLoops={allLoops} causalLinks={causalLinks}
+            archetypeHints={archetypeHints} variables={variables}
+            onHoverLoop={onHoverLoop} onSelectLoop={onSelectLoop} selectedLoopId={selectedLoopId}
+            onHoverPattern={onHoverPattern} nameOf={nameOf} onDeleteLink={onDeleteLink}
+          />
         ) : (
           <InspectorPanel
             selectedId={selectedId} selectedType={selectedType} model={model} onChange={onChange}

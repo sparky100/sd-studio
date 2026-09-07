@@ -5,23 +5,28 @@ import ModelHealthPanel, { summariseHealth } from './ModelHealthPanel.jsx';
 import EvidenceCoveragePanel, { hasCoverageItems, unbackedCount } from './EvidenceCoveragePanel.jsx';
 import LeveragePointsPanel, { hasLeverageData } from './LeveragePointsPanel.jsx';
 import CollapsibleSection from './CollapsibleSection.jsx';
+import LinksSection from './LinksSection.jsx';
+import LoopsSection from './LoopsSection.jsx';
+import PatternsSection from './PatternsSection.jsx';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 
 // The Model tab's body — RightPanel.jsx's "model-level diagnostics" side of
-// the unified right panel. Three stacked collapsible sections (Health,
-// Coverage, Leverage points), each just a thin wrapper around a panel that
-// used to be its own floating overlay (ModelHealthPanel/
-// EvidenceCoveragePanel/LeveragePointsPanel, all previously bundled behind
-// one shared "Analysis" pill — see AnalysisPanel's retirement). No pill,
-// no independent open state of its own kind — the containing RightPanel is
-// the single scroll container for all three.
-//
-// Links/Loops/Patterns (LoopsPanel.jsx's content) get added above Health
-// here in a later step, conditional on the causal-links overlay being on —
-// deliberately not attempted yet (see CLAUDE.md's Active Sprint Notes for
-// why "gated by view" was corrected to "gated by the overlay").
-export default function ModelTab({ model, onSelect, onNavigateToRun }) {
+// the unified right panel. Health, Coverage, Leverage points always show,
+// as stacked collapsible sections; Links, Loops and Patterns are inserted
+// ABOVE Health, but only while `showCausalLinks` is on (Step 4,
+// design-panel-consolidation sprint) — gated by the overlay itself, not by
+// canvas view, so the panel's data stays in lockstep with whether the
+// arrows they describe are even visible on canvas (see CLAUDE.md's Active
+// Sprint Notes: "gated by view" was corrected to "gated by the overlay").
+// Each is just a thin wrapper around content that used to be its own
+// floating overlay — no pill, no independent open state of its own kind —
+// the containing RightPanel is the single scroll container for all six.
+export default function ModelTab({
+  model, onSelect, onNavigateToRun,
+  showCausalLinks, allLoops = [], causalLinks = [], archetypeHints = [], variables = [],
+  onHoverLoop, onSelectLoop, selectedLoopId, onHoverPattern, nameOf, onDeleteLink,
+}) {
   const { C: d } = useTheme();
 
   // Same validateModel(model) call ModelHealthPanel's old AnalysisPanel
@@ -46,6 +51,21 @@ export default function ModelTab({ model, onSelect, onNavigateToRun }) {
 
   return (
     <div>
+      {showCausalLinks && causalLinks.length > 0 && (
+        <CollapsibleSection title="Links" badge={{ text: String(causalLinks.length), tone: 'muted' }}>
+          <LinksSection causalLinks={causalLinks} variables={variables} onSelect={onSelect} onDeleteLink={onDeleteLink} />
+        </CollapsibleSection>
+      )}
+      {showCausalLinks && allLoops.length > 0 && (
+        <CollapsibleSection title="Loops" badge={{ text: String(allLoops.length), tone: 'muted' }}>
+          <LoopsSection allLoops={allLoops} model={model} nameOf={nameOf} onHoverLoop={onHoverLoop} onSelectLoop={onSelectLoop} selectedLoopId={selectedLoopId} />
+        </CollapsibleSection>
+      )}
+      {showCausalLinks && archetypeHints.length > 0 && (
+        <div style={{ borderBottom: `1px solid ${d.border}`, padding: `${t.space.sm} ${t.space.md} ${t.space.md}` }}>
+          <PatternsSection archetypeHints={archetypeHints} onHoverPattern={onHoverPattern} />
+        </div>
+      )}
       <CollapsibleSection
         title="Health"
         badge={{ text: String(warningCount), tone: errors.length > 0 ? 'danger' : warningCount > 0 ? 'warning' : 'muted' }}

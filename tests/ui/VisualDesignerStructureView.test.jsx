@@ -129,20 +129,16 @@ describe('Design canvas Amounts + Flows view switcher', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  test('does not force the causal-link overlay on in Amounts + Flows view — it follows the checkbox preference', () => {
+  test('does not force the causal-link overlay on in Amounts + Flows view — it follows the toolbar toggle preference', () => {
     setMobile(false);
-    const { container, getByTitle } = render(<VisualDesigner model={seededModel} />);
-    // LoopsPanel starts collapsed to just its 🔗 icon — expand it once, up
-    // front, to read the checkbox throughout (same pattern as the existing
-    // "off by default" test in VisualDesignerReadOnly.test.jsx).
-    fireEvent.click(getByTitle(/Causal links/i));
-    expect(container.querySelector('input[type="checkbox"]').checked).toBe(false);
+    const { getByTitle } = render(<VisualDesigner model={seededModel} />);
+    expect(getByTitle(/Causal links/i).getAttribute('aria-pressed')).toBe('false');
 
     fireEvent.click(getByTitle(/Stocks & Flows view/i));
-    expect(container.querySelector('input[type="checkbox"]').checked).toBe(false); // not forced on by Amounts+Flows view
+    expect(getByTitle(/Causal links/i).getAttribute('aria-pressed')).toBe('false'); // not forced on by Amounts+Flows view
 
     fireEvent.click(getByTitle(/Design view/i)); // switch back
-    expect(container.querySelector('input[type="checkbox"]').checked).toBe(false); // still whatever it already was
+    expect(getByTitle(/Causal links/i).getAttribute('aria-pressed')).toBe('false'); // still whatever it already was
   });
 
   test('nodes are draggable in both Design and Amounts + Flows view — the Controls lock/unlock button stays visible', () => {
@@ -215,20 +211,18 @@ describe('Design canvas Amounts + Flows view switcher', () => {
     expect(getByTitle(/Design view/i)).toBeTruthy(); // switcher shows Design as active again
   });
 
-  test('toggling the LoopsPanel causal-links checkbox while in Amounts + Flows view stays there and reflects the click', () => {
+  test('toggling the causal-links toolbar button while in Amounts + Flows view stays there and reflects the click', () => {
     setMobile(false);
-    const { container, getByTitle } = render(<VisualDesigner model={seededModel} />);
+    const { getByTitle } = render(<VisualDesigner model={seededModel} />);
     fireEvent.click(getByTitle(/Stocks & Flows view/i));
-    fireEvent.click(getByTitle(/Causal links/i)); // expand the panel to reach the checkbox
-    const checkbox = container.querySelector('input[type="checkbox"]');
-    expect(checkbox.checked).toBe(false); // follows the preference, never forced on
+    expect(getByTitle(/Causal links/i).getAttribute('aria-pressed')).toBe('false'); // follows the preference, never forced on
 
-    fireEvent.click(checkbox); // check it
-    expect(checkbox.checked).toBe(true); // the click's own effect took hold, in place
+    fireEvent.click(getByTitle(/Causal links/i)); // turn it on
+    expect(getByTitle(/Causal links/i).getAttribute('aria-pressed')).toBe('true'); // the click's own effect took hold, in place
     expect(getByTitle(/Stocks & Flows view/i)).toBeTruthy(); // still in Stocks & Flows view — no jump back to Design
 
-    fireEvent.click(checkbox); // uncheck it again
-    expect(checkbox.checked).toBe(false); // toggles off in place, too
+    fireEvent.click(getByTitle(/Causal links/i)); // turn it off again
+    expect(getByTitle(/Causal links/i).getAttribute('aria-pressed')).toBe('false'); // toggles off in place, too
     expect(getByTitle(/Stocks & Flows view/i)).toBeTruthy(); // and still no jump back to Design
   });
 
