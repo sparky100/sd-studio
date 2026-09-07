@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeAll, afterEach, vi } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
 
 // See docs/decisions/ADR-024-sub-models.md. Render-level smoke tests
@@ -35,13 +35,16 @@ function modelWithSubModel(overrides = {}) {
 describe('SubModelNode — Design view', () => {
   test('an expanded sub-model renders its name and member count', () => {
     setMobile(false);
-    render(<VisualDesigner model={modelWithSubModel()} onChange={() => {}} />);
+    const { container } = render(<VisualDesigner model={modelWithSubModel()} onChange={() => {}} />);
     // getAllByText, not getByText — "Production" also appears as a chip in
     // the SectorFilterPanel (sub-models double as the filter list too, see
     // ADR-024's "upgrade sectors" migration), so the canvas container's own
     // header label is one of (at least) two matches.
     expect(screen.getAllByText('Production').length).toBeGreaterThan(0);
-    expect(screen.getByText('2')).toBeTruthy(); // member count badge
+    // Scoped to the canvas itself (@xyflow/react's own `.react-flow` root)
+    // — the unified right panel's Model tab can independently show a bare
+    // "2" too (e.g. a warning-count badge), which sits outside the canvas.
+    expect(within(container.querySelector('.react-flow')).getByText('2')).toBeTruthy(); // member count badge
   });
 
   test('clicking the fold toggle persists collapsed:true via onChange, not local-only state', () => {

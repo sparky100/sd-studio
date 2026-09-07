@@ -13,14 +13,18 @@ import { PIPE_STROKE_COLOR } from './edges/pipeStyle.js';
 import CausalLinkEditPopover from './edges/CausalLinkEditPopover.jsx';
 import ConfirmDeleteDialog from '../shared/ConfirmDeleteDialog.jsx';
 import ConfirmDialog from '../shared/ConfirmDialog.jsx';
+// InspectorPanel is used directly here only for the mobile bottom sheet
+// (desktop/tablet renders it via RightPanel, which wraps it in the
+// Model/Variable tab shell — see that file's own header comment for why
+// mobile keeps its own single-panel path for now).
 import InspectorPanel from './InspectorPanel.jsx';
+import RightPanel from './panels/RightPanel.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import VariableExplorer from './VariableExplorer.jsx';
 import NodePalette, { paletteItems } from './panels/NodePalette.jsx';
 import GuidedAddFlow from './GuidedAddFlow.jsx';
 import LoopsPanel from './panels/LoopsPanel.jsx';
 import SectorFilterPanel from './panels/SectorFilterPanel.jsx';
-import AnalysisPanel from './panels/AnalysisPanel.jsx';
 import SelectionToolbar from './panels/SelectionToolbar.jsx';
 import AlignmentGuidesOverlay from './panels/AlignmentGuidesOverlay.jsx';
 import { computeAlignmentGuides } from './alignmentGuides.js';
@@ -717,7 +721,7 @@ function CollapseToggle({ open, onClick, label, icon }) {
 // phone there's only ~130-165px of clear space, nowhere near enough for
 // the full labels, and the overlap lands squarely on the explorer's own
 // close button, making it unreachable. Every other control already in
-// this stack (LoopsPanel, SectorFilterPanel, AnalysisPanel) sidesteps
+// this stack (LoopsPanel, SectorFilterPanel) sidesteps
 // exactly this by defaulting collapsed to icon width on any screen size;
 // this is the same fix applied here, specifically for mobile where the
 // available gap is actually tight. The compact button's label is
@@ -823,7 +827,31 @@ function loadStructureViewPref(modelId, readOnly) {
   return readOnly ? (loadRunStructureView(modelId) ?? false) : (loadViewPrefs(modelId)?.structureView ?? false);
 }
 
-export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, onCanvasNodeSelect = null, onCanvasPaneClear = null }) {
+// Right panel (RightPanel.jsx — the unified Model/Variable tab panel) UI
+// prefs: its own per-model localStorage key, sibling to viewPrefsKey above
+// but deliberately separate from it — this is right-panel CHROME (width,
+// open/closed, which tab was last active), not canvas rendering
+// preferences, so it stays out of the viewPrefs blob and its effect deps.
+// Only `width` is read/written as of Step 1; `open`/`scope` land in Step 3
+// under the same key (merge-write via loadRightPanelPrefs + spread, same
+// idiom runStructureViewKey's siblings use, so an earlier-saved field
+// never gets clobbered by a later save that doesn't know about it yet).
+function rightPanelPrefsKey(modelId) { return modelId ? `sd.rightPanel.${modelId}` : null; }
+function loadRightPanelPrefs(modelId) {
+  const key = rightPanelPrefsKey(modelId);
+  if (!key) return null;
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key));
+    return (parsed && typeof parsed === 'object') ? parsed : null;
+  } catch { return null; }
+}
+function saveRightPanelPrefs(modelId, patch) {
+  const key = rightPanelPrefsKey(modelId);
+  if (!key) return;
+  try { localStorage.setItem(key, JSON.stringify({ ...loadRightPanelPrefs(modelId), ...patch })); } catch { /* ignore */ }
+}
+
+export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, onCanvasNodeSelect = null, onCanvasPaneClear = null, onNavigateToTab = null }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -841,6 +869,18 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
   const [selectedId,   setSelectedId]   = useState(null);
   const [selectedType, setSelectedType] = useState(null);
+  // Which tab the unified right panel (RightPanel.jsx) shows — 'model'
+  // (model-level diagnostics: Health/Coverage/Leverage points) or
+  // 'variable' (the Variable Inspector). Kept here (not inside RightPanel
+  // itself) because select()/deselect() below — already the single
+  // choke point for "something on the canvas got selected/cleared" — are
+  // exactly where this should flip: selecting anything switches to
+  // 'variable', and deselecting (including onPaneClick's empty-canvas
+  // click, which calls deselect() itself) switches back to 'model'.
+  // Starts on 'model' regardless of any deep-link selection a caller
+  // might apply after mount (focusVariableId) — selecting via select()
+  // flips it to 'variable' at that point same as a manual click would.
+  const [rightPanelScope, setRightPanelScope] = useState('model');
   // 2G2: set when a cloud is clicked, alongside select()-ing its
   // underlying flow — tells InspectorPanel which of the flow's two
   // source/dest dropdowns to focus, one-shot "focus prop + onClear"
@@ -904,7 +944,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // equations were overflowing the fixed 220px panel. Width is lifted here
   // (like explorerCollapsed) so the node palette's paletteLeft below can hug
   // the panel's right edge as it changes, and persisted across sessions the
-  // same way the Inspector width is (sd.inspectorWidth).
+  // same way the right panel's own width is (see rightPanelPrefsKey above)
+  // — this one stays a single global key rather than per-model, since
+  // nothing about the Explorer's content is model-view-specific the way
+  // the right panel's Model/Variable scope is.
   const EXPLORER_WIDTH_MIN = 160;
   const EXPLORER_WIDTH_MAX = 480;
   const [explorerWidth, setExplorerWidth] = useState(() => {
@@ -997,17 +1040,30 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // phone-width screen) that opens automatically on node selection instead.
   const [inspectorOpen, setInspectorOpen] = useState(true);
   // Horizontally resizable (desktop/tablet only) — long equations,
-  // descriptions, and variable names in dropdowns were overflowing the
-  // fixed 240/280px width. Persisted across sessions the same way the
-  // theme choice is (ThemeContext.jsx's 'sd.themeId' localStorage key).
-  const INSPECTOR_WIDTH_MIN = 220;
-  const INSPECTOR_WIDTH_MAX = 640;
+  // descriptions, and variable names in dropdowns were overflowing a
+  // narrow panel. Default ~360px (wide enough for the new RightPanel's
+  // Model tab content, not just the Inspector); min 300px; max is 50% of
+  // the CANVAS area (wrapperRef's own width, read at drag-time below), not
+  // 50% of the viewport — so the bound scales with the actual space this
+  // panel is competing with, not the Explorer/palette alongside it.
+  // Persisted per model (sd.rightPanel.<modelId>, see loadRightPanelPrefs
+  // above) rather than the single global key this used to use, so
+  // switching models restores THAT model's last width, not whichever
+  // model happened to save last.
+  const INSPECTOR_WIDTH_MIN = 300;
+  const INSPECTOR_WIDTH_DEFAULT = 360;
+  // Fallback used only when wrapperRef isn't measurable yet (e.g. jsdom,
+  // which never lays out real pixel dimensions) — 1280 * 0.5 = 640,
+  // deliberately the same number this bound used to be hardcoded to, so
+  // existing behavior in an unmeasured environment doesn't regress.
+  function inspectorWidthMax() {
+    const canvasWidth = wrapperRef.current?.clientWidth || 1280;
+    return Math.max(INSPECTOR_WIDTH_MIN, Math.round(canvasWidth * 0.5));
+  }
   const [inspectorWidth, setInspectorWidth] = useState(() => {
-    try {
-      const saved = Number(localStorage.getItem('sd.inspectorWidth'));
-      if (saved >= INSPECTOR_WIDTH_MIN && saved <= INSPECTOR_WIDTH_MAX) return saved;
-    } catch { /* ignore */ }
-    return isTablet ? 240 : 280;
+    const saved = loadRightPanelPrefs(model.id)?.width;
+    if (saved >= INSPECTOR_WIDTH_MIN) return saved;
+    return INSPECTOR_WIDTH_DEFAULT;
   });
   const [resizingInspector, setResizingInspector] = useState(false);
   const inspectorDragRef = useRef(null); // { startX, startWidth }
@@ -1019,8 +1075,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     if (!r) return;
     // Dragging left (decreasing clientX) grows the panel — the handle
     // sits on its left edge, since the panel itself is docked right.
-    const next = Math.min(INSPECTOR_WIDTH_MAX, Math.max(INSPECTOR_WIDTH_MIN, r.startWidth + (r.startX - e.clientX)));
+    const next = Math.min(inspectorWidthMax(), Math.max(INSPECTOR_WIDTH_MIN, r.startWidth + (r.startX - e.clientX)));
     setInspectorWidth(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const onInspectorResizeEnd = useCallback(() => {
     if (!inspectorDragRef.current) return;
@@ -1029,7 +1086,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     window.removeEventListener('pointermove', onInspectorResizeMove);
     window.removeEventListener('pointerup', onInspectorResizeEnd);
     window.removeEventListener('pointercancel', onInspectorResizeEnd);
-    setInspectorWidth(w => { try { localStorage.setItem('sd.inspectorWidth', String(w)); } catch { /* ignore */ } return w; });
+    setInspectorWidth(w => { saveRightPanelPrefs(model.id, { width: w }); return w; });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   function onInspectorResizeStart(e) {
@@ -1047,11 +1104,19 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   }, [onInspectorResizeMove, onInspectorResizeEnd]);
   function adjustInspectorWidth(delta) {
     setInspectorWidth(w => {
-      const next = Math.min(INSPECTOR_WIDTH_MAX, Math.max(INSPECTOR_WIDTH_MIN, w + delta));
-      try { localStorage.setItem('sd.inspectorWidth', String(next)); } catch { /* ignore */ }
+      const next = Math.min(inspectorWidthMax(), Math.max(INSPECTOR_WIDTH_MIN, w + delta));
+      saveRightPanelPrefs(model.id, { width: next });
       return next;
     });
   }
+  // Switching models (not just mounting) restores THAT model's saved width
+  // — same rationale/placement as the showCausalLinks/visibleTypes/etc.
+  // reset a few lines below for viewPrefs.
+  useEffect(() => {
+    const saved = loadRightPanelPrefs(model.id)?.width;
+    setInspectorWidth(saved >= INSPECTOR_WIDTH_MIN ? saved : INSPECTOR_WIDTH_DEFAULT);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [model.id]);
   // Causal-link arrows are dense on any model with a handful of variables
   // (auto-synced from every equation reference — see equationCausalLinks.js)
   // and none of the layout code knows about them, so they're a purely
@@ -1167,7 +1232,11 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model.id]);
 
-  function deselect() { setSelectedId(null); setSelectedType(null); }
+  // Clicking empty canvas (onPaneClick, below) routes through here — this
+  // is also the "clicking a warning/the banner link clears any stale
+  // selection" path, so switching the right panel back to Model here
+  // covers both cases without a separate call site.
+  function deselect() { setSelectedId(null); setSelectedType(null); setRightPanelScope('model'); }
 
   // Every path that selects something also expands the inspector — clicking
   // a canvas node/edge, a loop, a reference-mode badge, an explorer row, or
@@ -1179,6 +1248,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     setSelectedId(id);
     setSelectedType(kind);
     setInspectorOpen(true);
+    setRightPanelScope('variable');
     // 2G2: clears any stale focus-a-field request from a PRIOR cloud
     // click — onNodeClick's cloud branch calls setFocusInspectorField
     // right after this, in the same handler, so React batches both and
@@ -2877,10 +2947,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         )}
 
         {/* Top-right floating overlay stack (Inspector collapse toggle,
-            loops/causal-links, sector filter, evidence coverage, leverage
-            points) — a flex column so each panel's actual rendered height
-            (never hand-estimated) pushes the next one down, instead of
-            every panel independently positioning itself off a guessed
+            loops/causal-links, sector filter) — a flex column so each
+            panel's actual rendered height (never hand-estimated) pushes
+            the next one down, instead of every panel independently
+            positioning itself off a guessed
             pixel offset. The Inspector toggle used to be a second,
             separately-absolutely-positioned element pinned to this exact
             same top-right corner — same coordinates as this stack's first
@@ -2946,14 +3016,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               flattenSubModels={flattenSubModels} onToggleFlattenSubModels={setFlattenSubModels}
             />
           )}
-          {/* Coverage + leverage audits share one "Analysis" pill (see
-              AnalysisPanel) to keep the top-right overlay stack uncluttered. */}
-          {!readOnly && (
-            <AnalysisPanel
-              model={model}
-              onSelect={(id, kind) => select(id, kind)}
-            />
-          )}
+          {/* Model health / evidence coverage / leverage points used to
+              live here as their own floating "Analysis" pill (AnalysisPanel)
+              — moved into RightPanel's Model tab (below, next to the
+              Inspector) as of the Design-screen right-panel consolidation,
+              so they're reachable via the same scroll container as
+              everything else instead of a separate overlay competing for
+              top-right space. */}
         </div>
 
         <ReactFlow
@@ -3242,8 +3311,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               />
             )}
             <div style={{ width: `${inspectorWidth}px`, height: '100%', overflowY: 'auto' }}>
-              <InspectorPanel
-                selectedId={selectedId} selectedType={selectedType} model={model} onChange={onChange}
+              <RightPanel
+                scope={rightPanelScope} onScopeChange={setRightPanelScope}
+                model={model} onChange={onChange}
+                onSelect={(id, kind) => select(id, kind)}
+                onNavigateToRun={onNavigateToTab ? () => onNavigateToTab('execute') : null}
+                selectedId={selectedId} selectedType={selectedType}
                 onClose={selectedId ? deselect : null}
                 onDuplicate={(id, kind) => duplicateNode(id, kind)}
                 onDelete={(id) => { onNodesDelete([{ id }]); deselect(); }}

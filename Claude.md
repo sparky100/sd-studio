@@ -355,3 +355,67 @@ If the decision is new, create an ADR before implementing.
 Format: Status, Context, Decision, Consequences.
 Same format as DES Studio ADRs.
 
+---
+
+## 16. Active Sprint Notes
+
+### Design screen right-panel consolidation (5-step sprint, branch prefix
+`claude/design-panel-consolidation-*`)
+
+The original context block's point 2 is amended based on codebase
+findings — read this before resuming any of the 5 prompts:
+
+- **Original**: "Design view: Links, Loops, Patterns, Health, Leverage
+  points" (i.e. gated by canvas view — Design vs Stocks & Flows).
+- **Amended**: Links/Loops/Patterns are gated by the **causal-links
+  overlay** (`showCausalLinks`), not by canvas view. When the overlay is
+  on — in *either* Design or Stocks & Flows view — Links, Loops, Patterns
+  are inserted above Health in the Model tab; when the overlay is off,
+  they're hidden. Rationale: `VisualDesigner.jsx` already renders the
+  causal-links card identically in both views by deliberate design (see
+  its own comment: the toggle "never silently forces a setting"). Gating
+  by view would contradict that documented intent; gating by the overlay
+  itself keeps the Links/Loops/Patterns data in lockstep with whether the
+  arrows they describe are even visible, which was the actual goal.
+- Full section order in the Model tab: `[Links, Loops, Patterns,]` (only
+  when `showCausalLinks`) then `Health, Coverage, Leverage points` (always).
+
+Step 4's "the existing causal-links button (left canvas rail)" does not
+refer to anything in the codebase — there is no causal-links control on
+the left rail (`VariableExplorer.jsx`) today. Drop that sentence. The
+control Step 4 describes (turns the overlay on, expands the panel, opens
+Model → Links, pressed state reflects the overlay) is the **new toolbar
+toggle** built in Step 4 itself, not a pre-existing button.
+
+A `navigateToTab(tab, subTab?)` callback (owned by `ModelDetail.jsx`,
+which already owns `activeView`/`authoringMode` tab state) is threaded
+into `VisualDesigner` and the new right panel starting in Step 1 — it's
+needed by both the Leverage Points "add a goal → Run tab" link (Step 1)
+and the Sub-models "Manage sub-models… → Define/sectors" link (Step 2),
+so it's built once rather than twice.
+
+**Point 1 is further amended — the panel is resizable, not fixed:**
+- Default width ~360px; user-resizable by dragging its left edge; min
+  ~300px; max ~50% of the canvas area (the React Flow wrapper's own
+  width, not the whole viewport — the existing `wrapperRef` on
+  `VisualDesigner.jsx`'s canvas wrapper div is what "canvas area" means
+  here).
+- Reuses the Variable Inspector's EXISTING resize handle/drag mechanics
+  (`onInspectorResizeMove`/`onInspectorResizeStart`/keyboard ← →) rather
+  than a new one — only the min/max bounds and the persistence key change.
+- Width, open/closed, and last scope (Model vs Variable) all persist
+  **per model** (new `sd.rightPanel.<modelId>` localStorage key, sibling
+  to the existing `sd.viewPrefs.<modelId>` pattern — kept separate since
+  it's right-panel chrome, not canvas rendering prefs). Width persistence
+  lands in Step 1 (verified: drag to min/max, reload, width restored).
+  Open/closed and last-scope persistence land in Step 3 as originally
+  scoped, using the same key.
+- Collapsing and re-expanding restores the user's last width, never the
+  360px default.
+- Model tab content must reflow correctly at both the 300px min and the
+  ~50%-of-canvas max — the Coverage list's row labels truncate with
+  `title` tooltip (added in Step 1; it previously had no such tooltip —
+  its row `title` attribute was the item's TYPE label, not its name).
+  Same truncate+tooltip treatment is owed to the Links list once it
+  lands in the Model tab (Step 4) — noted here so Step 4 doesn't miss it.
+

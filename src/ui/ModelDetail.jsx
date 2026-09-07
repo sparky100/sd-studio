@@ -903,6 +903,13 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
           historyRestoreToken: historyHook.restoreToken,
           onSwitchToForms: (id) => { setFocusDefineId(id); setAuthoringMode('forms'); },
           focusVariableId, onClearFocusVariable: () => setFocusVariableId(null),
+          // Design-panel-consolidation sprint (Step 1): a general "jump to
+          // another top-level tab, optionally a Define sub-tab" callback —
+          // the Model tab's Leverage Points "add a goal" link uses
+          // onNavigateToTab('execute') to reach Run; Step 2's Sub-models
+          // "Manage sub-models…" link will reuse the same callback with
+          // ('model', 'sectors') to reach Define's sub-models list.
+          onNavigateToTab: (tab, subTab) => { if (subTab) setAuthoringMode(subTab); changeActiveView(tab); },
         }),
       ),
       activeView === 'model' && authoringMode === 'ai'     && React.createElement(AIDesigner, { model, onChange: handleModelChange, userId }),

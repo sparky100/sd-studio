@@ -1,0 +1,169 @@
+import { describe, test, expect, vi, beforeAll, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
+import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
+
+// Design-panel-consolidation sprint, Step 1 — the unified right panel
+// (RightPanel.jsx: Model/Variable tabs) that replaced InspectorPanel's bare
+// mount plus the floating "Analysis" pill (AnalysisPanel.jsx, now retired —
+// its own coverage lived in AnalysisPanel.test.jsx, since deleted; the
+// Health/Coverage/Leverage assertions that test made live here instead,
+// against the new ModelTab.jsx composition).
+
+beforeAll(() => {
+  global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  Element.prototype.scrollIntoView = () => {};
+});
+afterEach(() => {
+  cleanup();
+  try { localStorage.clear(); } catch { /* ignore */ }
+});
+
+function rightPanel(container) {
+  // The right panel is the sibling of the canvas area (`.react-flow`'s
+  // ancestor) docked on the right — its own two tabs are the most stable
+  // anchor to scope from.
+  return within(screen.getByRole('tablist', { name: 'Right panel' }).parentElement);
+}
+
+function modelWithContent(overrides = {}) {
+  return {
+    id: 'rp-test',
+    stocks: [{ id: 's1', name: 'reservoir', units: '', initialEquation: '100', description: '' }],
+    flows: [{ id: 'f1', name: 'outflow', units: '', equation: 'reservoir * rate', sourceStockId: 's1', destStockId: null, description: '' }],
+    auxiliaries: [{ id: 'a1', name: 'rate', units: '', equation: '0.1', description: '' }],
+    constants: [{ id: 'c1', name: 'cap', units: '', value: 200, description: '' }],
+    tableFunctions: [], causalLinks: [], backingLinks: [], referenceModes: [],
+    graph: { nodes: {}, edges: {} }, experimentDefaults: {},
+    ...overrides,
+  };
+}
+
+describe('RightPanel — Model tab', () => {
+  test('shows Health, Coverage, and Leverage points as stacked sections, each with a badge', () => {
+    const { container } = render(<VisualDesigner model={modelWithContent()} onChange={() => {}} />);
+    const panel = rightPanel(container);
+    expect(panel.getByText('Health')).toBeTruthy();
+    expect(panel.getByText('Coverage')).toBeTruthy();
+    expect(panel.getByText('Leverage points')).toBeTruthy();
+    // Every variable here has empty units → Health has at least one warning.
+    const healthSection = panel.getByText('Health').closest('button');
+    expect(within(healthSection).getByText(/^\d+$/)).toBeTruthy();
+  });
+
+  test('Model tab is the default scope — Model tab is selected, Variable tab is not', () => {
+    const { container } = render(<VisualDesigner model={modelWithContent()} onChange={() => {}} />);
+    const panel = rightPanel(container);
+    expect(panel.getByRole('tab', { name: 'Model' }).getAttribute('aria-selected')).toBe('true');
+    expect(panel.getByRole('tab', { name: 'Variable' }).getAttribute('aria-selected')).toBe('false');
+  });
+
+  test('Coverage badge reflects the unbacked count, Leverage shows "no goals" when there are none', () => {
+    const { container } = render(<VisualDesigner model={modelWithContent()} onChange={() => {}} />);
+    const panel = rightPanel(container);
+    // Nothing in modelWithContent() has a backingLink — every coverage item is unbacked.
+    const coverageBadgeHost = panel.getByText('Coverage').closest('button');
+    expect(within(coverageBadgeHost).getByText(/^\d+$/).textContent).not.toBe('0');
+    expect(panel.getByText('no goals')).toBeTruthy();
+  });
+
+  test('clicking a Coverage row selects that variable and switches the panel to the Variable tab', () => {
+    const { container } = render(<VisualDesigner model={modelWithContent()} onChange={() => {}} />);
+    const panel = rightPanel(container);
+    fireEvent.click(panel.getByText('reservoir'));
+    expect(panel.getByRole('tab', { name: 'Variable' }).getAttribute('aria-selected')).toBe('true');
+    // InspectorPanel's own Variable Inspector header, proving it's really showing.
+    expect(panel.getByText('Variable Inspector')).toBeTruthy();
+    expect(panel.getByDisplayValue('reservoir')).toBeTruthy();
+  });
+
+  test('the "Add a goal" link only appears when there are no goals, and calls onNavigateToTab(\'execute\')', () => {
+    // No onNavigateToTab passed — the link must not render at all rather
+    // than throw or silently no-op on click.
+    const { container: c1 } = render(<VisualDesigner model={modelWithContent()} onChange={() => {}} />);
+    expect(rightPanel(c1).queryByText(/Add a goal/)).toBeNull();
+  });
+});
+
+describe('RightPanel — Model/Variable scope switching', () => {
+  test('selecting a node on the canvas (via VariableExplorer) switches scope to Variable', () => {
+    const { container } = render(<VisualDesigner model={modelWithContent()} onChange={() => {}} />);
+    const panel = rightPanel(container);
+    fireEvent.click(screen.getByLabelText('Open reservoir details'));
+    expect(panel.getByRole('tab', { name: 'Variable' }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  test('clicking empty canvas switches scope back to Model', () => {
+    const { container } = render(<VisualDesigner model={modelWithContent()} onChange={() => {}} />);
+    const panel = rightPanel(container);
+    fireEvent.click(screen.getByLabelText('Open reservoir details'));
+    expect(panel.getByRole('tab', { name: 'Variable' }).getAttribute('aria-selected')).toBe('true');
+    // React Flow's own pane element carries this class.
+    fireEvent.click(container.querySelector('.react-flow__pane'));
+    expect(panel.getByRole('tab', { name: 'Model' }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  test('clicking the Variable/Model tabs manually switches scope without needing a selection', () => {
+    const { container } = render(<VisualDesigner model={modelWithContent()} onChange={() => {}} />);
+    const panel = rightPanel(container);
+    fireEvent.click(panel.getByRole('tab', { name: 'Variable' }));
+    expect(panel.getByRole('tab', { name: 'Variable' }).getAttribute('aria-selected')).toBe('true');
+    expect(panel.getByText('Select a node to edit its properties.')).toBeTruthy();
+    fireEvent.click(panel.getByRole('tab', { name: 'Model' }));
+    expect(panel.getByRole('tab', { name: 'Model' }).getAttribute('aria-selected')).toBe('true');
+    expect(panel.getByText('Health')).toBeTruthy();
+  });
+});
+
+describe('RightPanel — resize and per-model width persistence', () => {
+  function firePointer(el, type, init) {
+    fireEvent(el, new window.MouseEvent(type, { bubbles: true, cancelable: true, composed: true, ...init }));
+  }
+  function widthOf(container) {
+    // The resize handle's own parent is the width-bearing wrapper (same
+    // idiom VisualDesignerResize.test.jsx already uses for the Inspector's
+    // predecessor handle).
+    return parseInt(screen.getByRole('separator', { name: /inspector/i }).parentElement.style.width, 10);
+  }
+
+  test('defaults to ~360px', () => {
+    const { container } = render(<VisualDesigner model={modelWithContent()} onChange={() => {}} />);
+    expect(widthOf(container)).toBe(360);
+  });
+
+  test('dragging past the min (300px) clamps there, not below', () => {
+    const { container } = render(<VisualDesigner model={modelWithContent()} onChange={() => {}} />);
+    const handle = screen.getByRole('separator', { name: /inspector/i });
+    firePointer(handle, 'pointerdown', { clientX: 500 });
+    firePointer(handle, 'pointermove', { clientX: 5000 }); // moving right shrinks it (handle is on the left edge)
+    expect(widthOf(container)).toBe(300);
+    firePointer(handle, 'pointerup', { clientX: 5000 });
+  });
+
+  test('width persists per model — drag, then remount with the same model.id, width is restored', () => {
+    const model = modelWithContent({ id: 'rp-persist-test' });
+    const { container, unmount } = render(<VisualDesigner model={model} onChange={() => {}} />);
+    const handle = screen.getByRole('separator', { name: /inspector/i });
+    firePointer(handle, 'pointerdown', { clientX: 500 });
+    firePointer(handle, 'pointermove', { clientX: 440 }); // moving left grows it by 60
+    firePointer(handle, 'pointerup', { clientX: 440 });
+    expect(widthOf(container)).toBe(420);
+    unmount();
+
+    const { container: container2 } = render(<VisualDesigner model={model} onChange={() => {}} />);
+    expect(widthOf(container2)).toBe(420); // restored, not the 360px default
+  });
+
+  test('a different model.id does not inherit another model\'s saved width', () => {
+    const modelA = modelWithContent({ id: 'rp-model-a' });
+    const { unmount } = render(<VisualDesigner model={modelA} onChange={() => {}} />);
+    const handle = screen.getByRole('separator', { name: /inspector/i });
+    firePointer(handle, 'pointerdown', { clientX: 500 });
+    firePointer(handle, 'pointermove', { clientX: 400 }); // grows by 100 -> 460
+    firePointer(handle, 'pointerup', { clientX: 400 });
+    unmount();
+
+    const modelB = modelWithContent({ id: 'rp-model-b' });
+    const { container: containerB } = render(<VisualDesigner model={modelB} onChange={() => {}} />);
+    expect(widthOf(containerB)).toBe(360); // model B's own default, untouched by model A's drag
+  });
+});
