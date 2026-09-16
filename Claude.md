@@ -456,3 +456,242 @@ so it's built once rather than twice.
 - Kept the Sub-model selector inside the Variable Inspector untouched
   (per-node assignment, out of scope here).
 
+### Step 3 findings (collapse-to-rail)
+
+- **`CollapseToggle` moved out of `VisualDesigner.jsx` into its own file**
+  (`panels/CollapseToggle.jsx`) — it used to be a local function rendered
+  as a separate floating element pinned to the canvas's top-right corner
+  (the SAME corner `CanvasToolbar`/`LoopsPanel` occupy, which is exactly
+  the panel-overlap bug Step 2's floating-stack refactor fixed for
+  everything else). Now it's chrome the panel/rail render themselves:
+  `RightPanel.jsx` renders it (`open`, icon `'›'`) as the leftmost item in
+  its own tab row, and `RightPanelRail.jsx` renders it (`open={false}`,
+  icon `'‹'`) at the top of the rail. The labels changed too —
+  "Collapse/Expand inspector" is now "Collapse/Expand panel", since it's
+  no longer just the Variable Inspector it's folding away.
+- **Collapsed state is `RightPanelRail.jsx`, a real ~44px-wide sibling
+  component — not width:0.** `VisualDesigner.jsx`'s desktop mount switches
+  the sidebar's own width between `inspectorWidth` (open) and a fixed
+  `44px` (collapsed) and conditionally renders `<RightPanel/>` or
+  `<RightPanelRail/>` inside it; the resize handle only renders when open.
+  The rail shows the expand chevron plus one icon button per scope
+  (Model/Variable) — clicking either calls `onExpand(scope)`, which
+  expands the panel straight into THAT scope, regardless of whichever
+  scope was last active. The Model icon carries a corner badge with the
+  same `validateModel`/`summariseHealth` warning count `ModelTab.jsx`'s
+  own Health section shows (tone: danger if there are hard errors,
+  warning if only warnings, no badge at all if clean) — deliberately a
+  second call to the same deterministic function rather than threading
+  the result down from `ModelTab`, matching the "separate computation
+  instance, same inputs, can never disagree" pattern `ModelTab.jsx`
+  already uses relative to `ModelDetail`'s own `validationResult`. The
+  Variable icon's tooltip mirrors the current selection's name
+  (`selectedName()` in `RightPanelRail.jsx`: variables and sub-models have
+  a real `.name`; everything else selectable — causal links, feedback
+  loops, reference modes — falls back to `labelFor(selectedType)`, which
+  itself falls back to the raw kind string for kinds `nodeLabels.js`
+  doesn't define, e.g. `'feedbackLoop'` renders literally as
+  "Variable: feedbackLoop" today rather than a nicely-cased label — no
+  reports of this being confusing yet, flagging it here in case it's
+  worth a nodeLabels.js entry later).
+- **Selecting a node while collapsed does NOT expand the panel** — this
+  is an intentional behavior change from pre-Step-3 (where selecting
+  always force-opened the Inspector), per the sprint's own wording
+  ("Selecting a node while collapsed updates the Variable rail
+  badge/tooltip and does not expand the panel"). `VisualDesigner.jsx`'s
+  `select()` no longer calls `setInspectorOpen(true)` — it only updates
+  `selectedId`/`selectedType`/`rightPanelScope`. The two
+  `VisualDesignerInspectorOpen.test.jsx` tests asserting the OLD
+  auto-expand behavior were rewritten (now `VisualDesignerInspectorOpen
+  .test.jsx`'s "Right panel collapse-to-rail" describe block) to assert
+  the new one instead.
+- Open/closed and last-scope persistence (both already reading from
+  `sd.rightPanel.<modelId>` since Step 1's width work) now also WRITE on
+  every change, plus a `model.id`-keyed reset effect mirroring the
+  existing width one — same three-effect shape (write, write, reset) as
+  the width persistence Step 1 already built, just for two more fields
+  in the same JSON blob.
+
+### Step 4 findings (Links/Loops/Patterns in the panel + toolbar toggles)
+
+- **The Step-1-era gate-by-overlay amendment supersedes Prompt 4's own
+  verify wording.** Prompt 4 says to verify "toggle overlay off with the
+  Links section still open (list stays, arrows go)" — written for the
+  ORIGINAL spec (section set gated by canvas VIEW, checkbox only ever
+  controlled the arrows). The amendment recorded after Step 1 ties
+  Links/Loops/Patterns visibility to the overlay itself, in lockstep with
+  the arrows ("keeps the data in lockstep with whether the arrows they
+  describe are even visible, which was the actual goal") — so turning the
+  toolbar's Causal links toggle off now removes the whole Links/Loops/
+  Patterns block from the Model tab, not just the canvas arrows. Treated
+  as the settled, already-recorded decision rather than a fresh
+  ambiguity; verified the equivalent behavior instead (toggle off → block
+  and arrows both leave; toggle back on → block returns, Links open by
+  default, same as a fresh mount).
+- **New shared content components**, each usable both inside ModelTab
+  (wrapped in `CollapsibleSection`) and inside the readOnly floating
+  `LoopsPanel.jsx` (wrapped in its own simpler header) — no duplicated
+  row-level logic between the two homes:
+  - `panels/LinksSection.jsx` — the links list, plus the two new
+    Prompt-4 features: a type-ahead variable filter (`variables` prop —
+    Design passes every stock/flow/auxiliary/constant, readOnly derives
+    the same union from `model` directly) that shows a variable's in AND
+    out links, and a "Sort by polarity" checkbox. Delete is a per-row
+    hover/focus-reveal control (opacity 0 → 1, still mounted/tabbable —
+    same idiom as `TableTab.jsx`'s Session-1 row actions), not always
+    visible. The old shared "Tap a link's +/− badge…" paragraph is gone;
+    the same text is now a `title` tooltip on each row's own badge — the
+    badge's actual behavior is unchanged (still non-interactive here;
+    real polarity editing stays on the canvas edge).
+  - `panels/LoopsSection.jsx` — one row per loop, collapsed to an
+    "R1 · N variables" summary (was always-expanded full path before);
+    a per-row chevron reveals the full path on demand. Exports
+    `isFirstOrderStockLoop(loop, model)`: true for a 2-node loop that's
+    just a stock and ONE flow directly wired to it (`sourceStockId`/
+    `destStockId` match) — the trivial loops `engine/loops.js`'s own
+    "Outflow balancing feedback" section implies for nearly every
+    stock+flow pair. These are pulled out of the main list into one
+    collapsed "N first-order stock loops" row at the end, so cross-
+    variable feedback loops aren't buried under every stock's own
+    inflow/outflow loop.
+  - `panels/PatternsSection.jsx` — archetype hints, content unchanged
+    from the old inline markup, just extracted.
+  - `panels/ToolbarToggleButton.jsx` — generic pressed/unpressed pill
+    button (same visual treatment as `SubModelsDropdown`'s own trigger),
+    used for both new toolbar toggles below.
+- **Toolbar gained two toggles**, both rendered unconditionally
+  (readOnly included, same as `ViewSwitcher`) since Flow/Replay needs
+  them just as much as Design does and CanvasToolbar already renders
+  there: "Causal links" (badge = live link count, gated on
+  `causalLinkCount > 0 || allLoops.length > 0`) and "Loop labels" (gated
+  on `allLoops.length > 0`, independent of the causal-links toggle, same
+  as before). These replace the two checkboxes that used to live inside
+  the floating `LoopsPanel.jsx`.
+- **The "existing causal-links button" Claude.md already flagged as
+  phantom (Step 1) is this same new toolbar toggle** — `VisualDesigner
+  .jsx`'s `handleToggleCausalLinks(next)`: turning it ON also expands the
+  panel (`setInspectorOpen(true)`) and switches to Model scope; opening
+  Model → Links specifically needs no separate mechanism, since the
+  Links/Loops/Patterns sections only mount while the overlay is on, so
+  flipping it on remounts them fresh at their own `defaultOpen=true`.
+  Turning it OFF only touches `showCausalLinks` — panel open/closed state
+  and scope are left exactly where they were, per the prompt's own "the
+  panel is left where it is."
+- **`LoopsPanel.jsx` is now readOnly-only** (Flow/Replay's Run > Diagram
+  view, which has no right panel to move Design's content into). Trimmed
+  to just the LIST — its own two checkboxes and the "Tap a link's
+  badge…" paragraph are gone (superseded by the toolbar toggles and the
+  per-badge tooltip respectively); the old collapse-to-🔗-icon variant is
+  gone too (the toolbar button is now that same "is there anything to
+  see, is the overlay on" affordance, so a second one here would be
+  exactly the "don't leave both" the sprint's own ground rules warn
+  against). Resize is unchanged. This is a readOnly-only simplification
+  outside every one of the sprint's 5 prompts (all Draw-tab/Design-
+  screen scoped) — flagged here since it wasn't explicitly discussed
+  before landing it, though it only removes now-redundant controls, no
+  functionality Flow/Replay didn't already have via the toolbar.
+- `causalLinksList` (`VisualDesigner.jsx`) gained `fromId`/`toId` (for
+  the variable filter to match against) and `fromKind`/`toKind` (via the
+  existing `getNodeType` helper, so `LinksSection`'s name clicks can call
+  `select(id, kind)` without needing their own kind-resolution logic).
+
+### Step 5 findings (banner, dead-code cleanup, keyboard audit)
+
+- **New `src/ui/shared/ModelHealthBanner.jsx`, not a new mode on
+  `ValidationPanel.jsx`.** The prompt's single-line copy and "no
+  expander" behavior is specific to ModelDetail.jsx's cross-tab banner —
+  `ValidationPanel` stays untouched (and its own test coverage
+  unaffected) since it's still used as-is by `RunControls.jsx`'s compact
+  pill and `TableTab.jsx`'s per-row "Go to" links (`getItemLink`/`onGoTo`,
+  a mechanism the new banner doesn't need at all — it always links to the
+  same place, Health, regardless of which specific messages exist).
+  `ModelDetail.jsx`'s own `handleFocusVariable` comment updated to drop
+  the now-inaccurate "ValidationPanel's onGoTo" caller.
+- **Error copy is my own extrapolation, not literal prompt text.** The
+  prompt only spells out the warning case ("N warnings before this model
+  can run — review in Model panel"), adopted verbatim even though it's
+  stronger language than the pre-existing warning copy ("review before
+  running") — treated as intentional new copy, not a typo to soften. For
+  errors (never explicitly given), used the parallel "N errors — model
+  cannot run — review in Model panel", reusing the existing hard-gate
+  phrasing. No expandable per-message list anymore for either status —
+  every message it used to show inline already has a permanent home in
+  Health (Step 1), so re-listing them was pure duplication.
+- **New one-shot `focusHealth` token, threaded VisualDesigner → RightPanel
+  → ModelTab** — deliberately a monotonically increasing counter (bumped
+  in `ModelDetail.jsx`'s new `handleReviewHealth`), not a boolean: a
+  second click while Health is already open needs to re-fire the scroll-
+  into-view effect, and a boolean re-set to the same `true` value is a
+  no-op state update React bails out of, so the watching `useEffect`
+  wouldn't re-run. No `onClear` callback needed either, for the same
+  reason `focusVariableId`-style props normally have one (avoiding a
+  stale re-fire on an unrelated re-render) — a counter that only
+  increments can't stale-refire by definition.
+- **`CollapsibleSection.jsx` gained optional controlled `open`/
+  `onOpenChange` (+ `sectionRef`)**, exactly the extension point Step 1's
+  own comment on this file anticipated — backward compatible, every
+  existing call site stays uncontrolled. Only Health uses it now (needs
+  to force itself open + scroll into view on `focusHealth`); Coverage,
+  Links, Loops all stay plain uncontrolled `defaultOpen` sections.
+- **Dead-code cleanup, beyond what the "overlays" audit below covers**:
+  `ModelHealthPanel.jsx` and `LeveragePointsPanel.jsx` both still carried
+  an `embedded=false` standalone-floating-pill mode (own trigger button,
+  own `open` state, own height-capped box) whose only caller,
+  `AnalysisPanel.jsx`, was retired back in Step 1 — `EvidenceCoveragePanel
+  .jsx` had already gotten this exact same cleanup (its own comment says
+  so) but these two were missed at the time. Removed the `embedded` prop
+  entirely from both (always the bare-content Model-tab rendering now);
+  updated `LeveragePointsPanel.test.jsx` to drop the standalone-mode test
+  and the now-unnecessary `embedded` prop from the remaining ones.
+- **Overlay audit** (Draw tab, everything absolutely-positioned other
+  than the toolbar/add-button/zoom-cluster the prompt excludes by name):
+  VariableExplorer (left rail — a persistent navigation panel with its
+  own collapse, never part of the "floating clutter" list the sprint
+  context block named, so out of scope here same as the right panel's
+  own Inspector always was), the replay time badge and the "Add causal
+  link…" in-progress banner (both readOnly/mode-specific status
+  indicators, not duplicated content), the empty-canvas hint (a
+  `pointer-events:none` placeholder), and the readOnly-only `LoopsPanel`
+  (already the Step 4 finding above — legitimate, not redundant, since
+  readOnly has nowhere else for that content to live). None of these
+  duplicate content that now lives in the panel or toolbar — nothing else
+  found to remove or relocate.
+- **Keyboard-access audit fixes** (real gaps found, not just a check):
+  - `EvidenceCoveragePanel.jsx`'s Coverage rows, `LinksSection.jsx`'s
+    from/to variable names, and `LoopsSection.jsx`'s loop summary were
+    all `<span>`/`<div onClick>` — invisible to a keyboard-only user (no
+    tab stop at all). Coverage rows gained `role="button"` + `tabIndex`
+    + `onKeyDown` (Enter/Space); the two Step 4 cases became real
+    `<button>` elements instead (unstyled to read as plain inline text,
+    the same "real button reset to look like text" trick `ValidationPanel
+    .jsx`'s own header-row comment already describes) — a real button
+    gets Enter/Space activation and tab-order placement for free, no
+    manual `onKeyDown` needed.
+  - The readOnly `LoopsPanel.jsx`'s own "Links"/"Loops" disclosure
+    headers and the new `PatternsSection.jsx`'s header had the same
+    `<div onClick>` gap (inherited from the pre-sprint original) — same
+    `role="button"`/`tabIndex`/`onKeyDown` fix applied to both.
+  - `LinksSection.jsx`'s variable-filter suggestion list gained one
+    minimal keyboard path: Enter while suggestions are showing picks the
+    first one. Deliberately not a full arrow-key ARIA combobox — no
+    existing precedent for that pattern in this codebase, and the prompt
+    never asked for keyboard NAVIGATION through suggestions, just
+    "access" (a keyboard user shouldn't be mouse-only-blocked, which this
+    now satisfies without inventing a much larger feature).
+  - Verified via Playwright: focus outlines are visible on tabbed-to
+    controls (nothing in this codebase sets `outline:none` anywhere,
+    confirmed by grep — so every native `<button>`/`<input>` already had
+    a visible default outline; the audit's job here was making sure
+    interactive-*looking* elements were actually real, focusable
+    controls, not styling). Escape closes the Sub-models dropdown
+    (already true, Step 2's `usePopover`). Tab order from a fresh page
+    load is banner → VariableExplorer (left rail) → NodePalette →
+    CanvasToolbar → panel — DOM order, unchanged by this sprint and not
+    reordered here (re-sequencing major layout regions was never in any
+    of the 5 prompts and risks real layout regressions for a sequencing
+    concern nothing has reported as a problem); "canvas" itself isn't a
+    linear tab stop at all (React Flow nodes aren't keyboard-navigated by
+    Tab), so the prompt's literal "toolbar → canvas → panel" reads as
+    "these three regions are all reachable in a sensible order", which
+    they are.
+

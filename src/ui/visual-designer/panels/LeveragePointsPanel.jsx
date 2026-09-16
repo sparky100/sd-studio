@@ -11,14 +11,12 @@ const TIER_ROWS = [
   { key: 'goals', label: 'Goals', weight: 'Strongest', count: r => r.tiers.goals.count, detail: r => r.tiers.goals.count === 0 ? null : r.tiers.goals.examples.join(', ') },
 ];
 
-// Floating leverage-point audit — hidden in read-only mode. Loosely after
-// Donella Meadows' "Places to Intervene in a System": weak (numbers) to
-// strong (goals) tiers this model actually shows evidence of, plus a
-// couple of concrete nudges when the model leans entirely on the weakest
-// tier. Advisory only, same posture as EvidenceCoveragePanel — nothing
-// here blocks anything. See ADR-018.
-// `embedded` renders the content block only (no pill button) — used by
-// AnalysisPanel, which owns the shared "Analysis" pill.
+// Leverage-point audit — hidden in read-only mode. Loosely after Donella
+// Meadows' "Places to Intervene in a System": weak (numbers) to strong
+// (goals) tiers this model actually shows evidence of, plus a couple of
+// concrete nudges when the model leans entirely on the weakest tier.
+// Advisory only, same posture as EvidenceCoveragePanel — nothing here
+// blocks anything. See ADR-018.
 export function hasLeverageData(model) {
   const result = classifyModelLevers(model);
   return TIER_ROWS.some(row => row.count(result) > 0);
@@ -26,17 +24,25 @@ export function hasLeverageData(model) {
 
 // `badge` (optional, added for the Model tab's Leverage points section)
 // renders a small pill next to this panel's OWN "Leverage points" title —
-// this component already draws its own header (title + explanation +
-// collapse toggle) even when embedded, unlike ModelHealthPanel/
-// EvidenceCoveragePanel (which get their section title from whatever wraps
-// them), so a badge lives here rather than in a second, duplicate outer
-// title. `onNavigateToRun` (optional) adds a real "add a goal" action next
-// to the Goals tier row when there are no goals yet — the engine's own
-// advisory nudge text already suggests this ("Add one from the Run tab"),
-// but had nothing to actually click.
-export default function LeveragePointsPanel({ model, embedded = false, badge, onNavigateToRun }) {
+// this component draws its own header (title + explanation + collapse
+// toggle), unlike ModelHealthPanel/EvidenceCoveragePanel (which get their
+// section title from whatever wraps them), so a badge lives here rather
+// than in a second, duplicate outer title. `onNavigateToRun` (optional)
+// adds a real "add a goal" action next to the Goals tier row when there
+// are no goals yet — the engine's own advisory nudge text already
+// suggests this ("Add one from the Run tab"), but had nothing to actually
+// click.
+//
+// Used to also support a standalone floating-pill mode (`embedded=false`,
+// AnalysisPanel's own usage, with its own trigger button and open state) —
+// removed once AnalysisPanel was retired (Step 1, design-panel-
+// consolidation sprint) left it with no callers, same cleanup
+// EvidenceCoveragePanel.jsx's own standalone pill mode already got. This
+// is always the Model tab's bare-content rendering now: no box/shadow/
+// height-cap of its own, since the containing panel already provides
+// padding and its own outer scroll container.
+export default function LeveragePointsPanel({ model, badge, onNavigateToRun }) {
   const { C: d } = useTheme();
-  const [open, setOpen] = useState(false);
   const [bodyCollapsed, setBodyCollapsed] = useState(false);
 
   const result = classifyModelLevers(model);
@@ -106,49 +112,10 @@ export default function LeveragePointsPanel({ model, embedded = false, badge, on
     </>
   );
 
-  // Embedded (Model tab usage): bare content, no box/shadow/height-cap of
-  // its own — no height limit, per the sprint's explicit ask, and no
-  // second independently-scrolling region nested inside the panel's own
-  // single scroll container. Non-embedded keeps the original floating-card
-  // look (still height-capped, since THAT mode really is a small dropdown
-  // over the canvas).
-  const content = embedded ? (
+  return (
     <div>
       {header}
       {!bodyCollapsed && body}
-    </div>
-  ) : (
-    <div
-      style={{
-        marginTop: '4px', background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
-        padding: t.space.sm, boxShadow: t.shadow.md, maxHeight: '420px', overflowY: 'auto',
-      }}
-    >
-      {header}
-      {!bodyCollapsed && body}
-    </div>
-  );
-
-  if (embedded) return content;
-
-  return (
-    <div style={{ flexShrink: 0, maxWidth: open ? 'min(300px, 82vw)' : undefined }}>
-      <button
-        onClick={() => setOpen(o => !o)}
-        title="Leverage-point audit"
-        style={{
-          display: 'flex', alignItems: 'center', gap: '6px', padding: '5px 10px', cursor: 'pointer',
-          background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, boxShadow: t.shadow.md,
-          fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted,
-        }}
-      >
-        <span style={{ letterSpacing: '0.06em', textTransform: 'uppercase' }}>Leverage</span>
-        {result.nudges.length > 0 && (
-          <span style={{ padding: '1px 6px', borderRadius: t.radius.full, background: d.warning + '22', color: d.warning, fontWeight: t.fontWeight.bold }}>{result.nudges.length}</span>
-        )}
-      </button>
-
-      {open && content}
     </div>
   );
 }

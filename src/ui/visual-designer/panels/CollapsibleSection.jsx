@@ -3,29 +3,40 @@ import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 
 // Generic collapsible section used by the Model tab (RightPanel.jsx) — one
-// visual pattern for Health/Coverage/Leverage points (and, later, Links/
-// Loops/Patterns) instead of each section inventing its own header/collapse
-// treatment. Typography matches InspectorPanel's own conventions (bold
-// fontSize.sm title, xs badges) per the sprint's "restructure, not a
-// restyle" rule — this is a new STRUCTURE (no section-list existed before),
-// but not a new visual language.
+// visual pattern for Health/Coverage/Leverage points/Links/Loops instead of
+// each section inventing its own header/collapse treatment. Typography
+// matches InspectorPanel's own conventions (bold fontSize.sm title, xs
+// badges) per the sprint's "restructure, not a restyle" rule — this is a
+// new STRUCTURE (no section-list existed before), but not a new visual
+// language.
 //
 // `badge` is optional: { text, tone } where tone is 'danger' | 'warning' |
 // 'muted' — a token color name, not a raw hex, so this stays theme-safe.
-// Uncontrolled (defaultOpen only) for now; Step 4 (per-view remembered
-// open/closed state) can lift this to controlled open/onOpenChange without
-// changing any call site that doesn't pass them.
+//
+// Uncontrolled by default (`defaultOpen` only, own local state) — every
+// call site except Health stays exactly as before. Pass `open` +
+// `onOpenChange` to make it controlled instead (Step 5: Health needs this
+// so the model-health banner's "review in Model panel" link can force it
+// open on demand — see ModelTab.jsx). `sectionRef` (optional) forwards a
+// ref to the outer div, for the same "scroll this into view" need.
 const TONE_TOKEN = { danger: 'danger', warning: 'warning', muted: 'textMuted' };
 
-export default function CollapsibleSection({ title, badge, defaultOpen = true, children }) {
+export default function CollapsibleSection({ title, badge, defaultOpen = true, open: controlledOpen, onOpenChange, sectionRef, children }) {
   const { C: d } = useTheme();
-  const [isOpen, setIsOpen] = useState(defaultOpen);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
+  const isControlled = controlledOpen !== undefined;
+  const isOpen = isControlled ? controlledOpen : uncontrolledOpen;
   const badgeColor = badge ? d[TONE_TOKEN[badge.tone] || 'textMuted'] : null;
 
+  function toggle() {
+    if (isControlled) onOpenChange?.(!isOpen);
+    else setUncontrolledOpen(o => !o);
+  }
+
   return (
-    <div style={{ borderBottom: `1px solid ${d.border}` }}>
+    <div ref={sectionRef} style={{ borderBottom: `1px solid ${d.border}` }}>
       <button
-        onClick={() => setIsOpen(o => !o)}
+        onClick={toggle}
         aria-expanded={isOpen}
         aria-label={`${isOpen ? 'Collapse' : 'Expand'} ${title}`}
         style={{

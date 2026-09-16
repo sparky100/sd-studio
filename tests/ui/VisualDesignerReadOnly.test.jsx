@@ -187,10 +187,8 @@ describe('Design view causal-links default', () => {
   test('off by default on both phone and desktop widths (opt-in via the 🔗 toggle)', () => {
     for (const isMobile of [true, false]) {
       setMobile(isMobile);
-      const { getByTitle, container, unmount } = render(<VisualDesigner model={model} />);
-      // LoopsPanel starts collapsed to just its 🔗 icon — expand it to read the checkbox.
-      fireEvent.click(getByTitle(/Causal links/i));
-      expect(container.querySelector('input[type="checkbox"]').checked).toBe(false);
+      const { getByTitle, unmount } = render(<VisualDesigner model={model} />);
+      expect(getByTitle(/Causal links/i).getAttribute('aria-pressed')).toBe('false');
       unmount();
     }
   });
@@ -210,8 +208,7 @@ describe('Design view causal-links default', () => {
     localStorage.setItem('sd.runStructureView.structurePrefTest', 'true');
     const withId = { ...model, id: 'structurePrefTest' };
     const { getByTitle, container } = render(<VisualDesigner model={withId} readOnly />);
-    fireEvent.click(getByTitle(/Causal links/i)); // expand the panel
-    expect(container.querySelector('input[type="checkbox"]').checked).toBe(false); // not forced on
+    expect(getByTitle(/Causal links/i).getAttribute('aria-pressed')).toBe('false'); // not forced on
     expect(container.querySelectorAll('.react-flow__edge-causalLink').length).toBe(0);
     localStorage.removeItem('sd.viewPrefs.structurePrefTest');
     localStorage.removeItem('sd.runStructureView.structurePrefTest');

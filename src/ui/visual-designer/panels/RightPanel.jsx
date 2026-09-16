@@ -2,6 +2,7 @@ import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import InspectorPanel from '../InspectorPanel.jsx';
 import ModelTab from './ModelTab.jsx';
+import CollapseToggle from './CollapseToggle.jsx';
 
 // Unified right-hand panel for the Draw tab's desktop/tablet layout — one
 // panel, two tabs: Model (model-level diagnostics, ModelTab.jsx) and
@@ -25,9 +26,22 @@ import ModelTab from './ModelTab.jsx';
 // scope on node-select / empty-canvas-click, so the state has to live
 // where those functions do. See VisualDesigner.jsx's own comment on
 // rightPanelScope.
+//
+// `onCollapse` (Step 3) folds this panel down into RightPanelRail.jsx's
+// ~44px rail. It's optional (omit it and the chevron just doesn't render)
+// so tests that mount RightPanel on its own don't need to stub it.
 export default function RightPanel({
-  scope, onScopeChange,
+  scope, onScopeChange, onCollapse,
   model, onChange, onSelect, onNavigateToRun,
+  // Pass-through props for the Model tab's Links/Loops/Patterns sections
+  // (Step 4) — identical shape to what VisualDesigner.jsx used to hand the
+  // floating LoopsPanel directly.
+  showCausalLinks, allLoops, causalLinks, archetypeHints, variables,
+  onHoverLoop, onSelectLoop, selectedLoopId, onHoverPattern, nameOf, onDeleteLink,
+  // Step 5: one-shot "open Health and scroll to it" signal from the
+  // model-health banner's "review in Model panel" link — forwarded
+  // straight through to ModelTab, which owns Health's own open state.
+  focusHealth,
   // Pass-through props for the Variable tab (InspectorPanel) — identical to
   // what VisualDesigner used to hand InspectorPanel directly.
   selectedId, selectedType, onClose, onDuplicate, onDelete, onSwitchToForms,
@@ -44,13 +58,21 @@ export default function RightPanel({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <div role="tablist" aria-label="Right panel" style={{ display: 'flex', flexShrink: 0, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}` }}>
+      <div role="tablist" aria-label="Right panel" style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, flexShrink: 0, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, padding: `${t.space.xs} 0 ${t.space.xs} ${t.space.xs}` }}>
+        {onCollapse && <CollapseToggle open onClick={onCollapse} label="Collapse panel" icon="›" />}
         <button role="tab" aria-selected={scope === 'model'} style={tabStyle(scope === 'model')} onClick={() => onScopeChange('model')}>Model</button>
         <button role="tab" aria-selected={scope === 'variable'} style={tabStyle(scope === 'variable')} onClick={() => onScopeChange('variable')}>Variable</button>
       </div>
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
         {scope === 'model' ? (
-          <ModelTab model={model} onSelect={onSelect} onNavigateToRun={onNavigateToRun} />
+          <ModelTab
+            model={model} onSelect={onSelect} onNavigateToRun={onNavigateToRun}
+            showCausalLinks={showCausalLinks} allLoops={allLoops} causalLinks={causalLinks}
+            archetypeHints={archetypeHints} variables={variables}
+            onHoverLoop={onHoverLoop} onSelectLoop={onSelectLoop} selectedLoopId={selectedLoopId}
+            onHoverPattern={onHoverPattern} nameOf={nameOf} onDeleteLink={onDeleteLink}
+            focusHealth={focusHealth}
+          />
         ) : (
           <InspectorPanel
             selectedId={selectedId} selectedType={selectedType} model={model} onChange={onChange}

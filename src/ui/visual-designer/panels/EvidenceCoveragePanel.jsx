@@ -92,10 +92,17 @@ export default function EvidenceCoveragePanel({ model, onSelect }) {
       </div>
 
       {filtered.length === 0 && <div style={{ fontSize: t.fontSize.xs, color: d.textMuted, padding: '4px 2px' }}>Nothing matches these filters.</div>}
+      {/* role="button"/tabIndex/onKeyDown (Step 5's keyboard-access audit,
+          design-panel-consolidation sprint): a plain onClick div is a dead
+          end for a keyboard-only user — Enter/Space now do what a click
+          would, matching CollapsibleSection's real <button> and
+          ValidationPanel's own role="button" rows elsewhere in this app. */}
       {filtered.map(item => (
         <div
           key={`${item.targetType}:${item.id}`}
           onClick={() => onSelect(item.id, item.selectType)}
+          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(item.id, item.selectType); } }}
+          role="button" tabIndex={0}
           style={{
             display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.xs,
             padding: '4px 6px', borderRadius: t.radius.sm, cursor: 'pointer', marginBottom: '2px',

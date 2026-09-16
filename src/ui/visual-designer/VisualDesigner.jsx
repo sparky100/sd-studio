@@ -19,6 +19,7 @@ import ConfirmDialog from '../shared/ConfirmDialog.jsx';
 // mobile keeps its own single-panel path for now).
 import InspectorPanel from './InspectorPanel.jsx';
 import RightPanel from './panels/RightPanel.jsx';
+import RightPanelRail from './panels/RightPanelRail.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import VariableExplorer from './VariableExplorer.jsx';
 import NodePalette, { paletteItems } from './panels/NodePalette.jsx';
@@ -26,6 +27,8 @@ import GuidedAddFlow from './GuidedAddFlow.jsx';
 import LoopsPanel from './panels/LoopsPanel.jsx';
 import CanvasToolbar from './panels/CanvasToolbar.jsx';
 import SubModelsDropdown from './panels/SubModelsDropdown.jsx';
+import ToolbarToggleButton from './panels/ToolbarToggleButton.jsx';
+import { IconLink } from '../shared/Icon.jsx';
 import SelectionToolbar from './panels/SelectionToolbar.jsx';
 import AlignmentGuidesOverlay from './panels/AlignmentGuidesOverlay.jsx';
 import { computeAlignmentGuides } from './alignmentGuides.js';
@@ -686,24 +689,6 @@ function structureKey(model) {
 let _idCounter = 0;
 function uid(prefix) { return `${prefix}_${Date.now()}_${_idCounter++}`; }
 
-// Small pill/tab button that collapses/expands a floating panel — kept
-// separate from the panel content so it stays visible (and tappable) in
-// both the open and collapsed state.
-function CollapseToggle({ open, onClick, label, icon }) {
-  const { C: d } = useTheme();
-  return (
-    <button
-      onClick={onClick} title={label} aria-label={label} aria-expanded={open}
-      style={{
-        width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center',
-        background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
-        color: d.textMuted, fontSize: '15px', cursor: 'pointer', boxShadow: t.shadow.sm, flexShrink: 0,
-        pointerEvents: 'auto',
-      }}
-    >{icon}</button>
-  );
-}
-
 // Two-segment switcher between Design view (the full canvas, every
 // variable kind, model.graph.nodes) and Amounts + Flows view (stocks +
 // flows only, with their own persisted layout, model.graph.structureNodes
@@ -854,7 +839,7 @@ function saveRightPanelPrefs(modelId, patch) {
   try { localStorage.setItem(key, JSON.stringify({ ...loadRightPanelPrefs(modelId), ...patch })); } catch { /* ignore */ }
 }
 
-export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, onCanvasNodeSelect = null, onCanvasPaneClear = null, onNavigateToTab = null }) {
+export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, onCanvasNodeSelect = null, onCanvasPaneClear = null, onNavigateToTab = null, focusHealth = 0 }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -878,12 +863,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // itself) because select()/deselect() below — already the single
   // choke point for "something on the canvas got selected/cleared" — are
   // exactly where this should flip: selecting anything switches to
-  // 'variable', and deselecting (including onPaneClick's empty-canvas
-  // click, which calls deselect() itself) switches back to 'model'.
-  // Starts on 'model' regardless of any deep-link selection a caller
-  // might apply after mount (focusVariableId) — selecting via select()
-  // flips it to 'variable' at that point same as a manual click would.
-  const [rightPanelScope, setRightPanelScope] = useState('model');
+  // 'variable' (even while the panel is collapsed to a rail — see
+  // select()'s own comment), and deselecting (including onPaneClick's
+  // empty-canvas click, which calls deselect() itself) switches back to
+  // 'model'. Restored from this model's last saved scope on mount (falls
+  // back to 'model' for a model with nothing saved yet, or if there IS a
+  // deep-link selection at mount, select() flips it to 'variable' at that
+  // point same as a manual click would).
+  const [rightPanelScope, setRightPanelScope] = useState(() => loadRightPanelPrefs(model.id)?.scope || 'model');
   // 2G2: set when a cloud is clicked, alongside select()-ing its
   // underlying flow — tells InspectorPanel which of the flow's two
   // source/dest dropdowns to focus, one-shot "focus prop + onClear"
@@ -1028,14 +1015,15 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       return next;
     });
   }
-  // Causal links auto-sync from every equation reference and can pile up
-  // fast, so this panel starts collapsed to just its 🔗 toggle button on
-  // every viewport, not just phones — same rationale as visibleTypes above.
-  const [loopsPanelCollapsed, setLoopsPanelCollapsed] = useState(true);
-  // Inspector: a persistent collapsible sidebar on tablet/desktop, but a
+  // Right panel: a persistent collapsible sidebar on tablet/desktop, but a
   // fixed bottom sheet on phones (a 280px sidebar would eat most of a
-  // phone-width screen) that opens automatically on node selection instead.
-  const [inspectorOpen, setInspectorOpen] = useState(true);
+  // phone-width screen) that opens automatically on node selection instead
+  // — the collapse-to-rail behavior below is desktop/tablet only. Default
+  // true (open) matches the pre-Step-3 behavior for a model with no saved
+  // preference yet. Persisted per model — see the write-effect and the
+  // model.id-switch reset effect, both further down, alongside
+  // rightPanelScope's own persistence.
+  const [inspectorOpen, setInspectorOpen] = useState(() => loadRightPanelPrefs(model.id)?.open ?? true);
   // Horizontally resizable (desktop/tablet only) — long equations,
   // descriptions, and variable names in dropdowns were overflowing a
   // narrow panel. Default ~360px (wide enough for the new RightPanel's
@@ -1112,6 +1100,22 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   useEffect(() => {
     const saved = loadRightPanelPrefs(model.id)?.width;
     setInspectorWidth(saved >= INSPECTOR_WIDTH_MIN ? saved : INSPECTOR_WIDTH_DEFAULT);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [model.id]);
+  // Right panel open/closed and last scope (Model vs Variable) — same
+  // per-model sd.rightPanel.<modelId> blob as width above, written on
+  // every change so the very next reload (or model switch) restores
+  // exactly what the user left it as.
+  useEffect(() => {
+    saveRightPanelPrefs(model.id, { open: inspectorOpen });
+  }, [model.id, inspectorOpen]);
+  useEffect(() => {
+    saveRightPanelPrefs(model.id, { scope: rightPanelScope });
+  }, [model.id, rightPanelScope]);
+  useEffect(() => {
+    const prefs = loadRightPanelPrefs(model.id);
+    setInspectorOpen(prefs?.open ?? true);
+    setRightPanelScope(prefs?.scope || 'model');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model.id]);
   // Causal-link arrows are dense on any model with a handful of variables
@@ -1253,16 +1257,55 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // covers both cases without a separate call site.
   function deselect() { setSelectedId(null); setSelectedType(null); setRightPanelScope('model'); }
 
-  // Every path that selects something also expands the inspector — clicking
-  // a canvas node/edge, a loop, a reference-mode badge, an explorer row, or
-  // adding/duplicating a node should never be swallowed by a collapsed
-  // sidebar. `inspectorOpen` is desktop-only state (the mobile bottom sheet
-  // keys off selectedId alone), so calling this on every device is a safe
-  // no-op where the flag isn't read.
+  // CanvasToolbar's "Causal links" toggle (Step 4) — turning the overlay ON
+  // also expands the right panel (if collapsed) into Model scope, landing
+  // on the Links section: ModelTab's Links/Loops/Patterns sections only
+  // mount while showCausalLinks is true, so flipping it on remounts them
+  // fresh, which is what naturally leaves each CollapsibleSection at its
+  // own defaultOpen=true — no separate "scroll to/open the Links section"
+  // mechanism needed. Turning it OFF only hides the arrows (and, in
+  // lockstep, the Links/Loops/Patterns sections themselves — see
+  // CLAUDE.md's Active Sprint Notes) — the panel is left exactly where it
+  // is, open or collapsed, on whatever scope it was already showing.
+  // readOnly has no right panel to expand into at all, so this only ever
+  // touches inspectorOpen/rightPanelScope when !readOnly.
+  function handleToggleCausalLinks(next) {
+    setShowCausalLinks(next);
+    if (next && !readOnly) {
+      setInspectorOpen(true);
+      setRightPanelScope('model');
+    }
+  }
+
+  // Step 5: ModelDetail.jsx's model-health banner "review in Model panel"
+  // link bumps `focusHealth` (a counter, not a boolean — see its own
+  // comment there for why) after already switching to this tab/mode. This
+  // expands the panel and switches to Model scope here; the actual "open
+  // the Health section and scroll to it" step happens in ModelTab.jsx,
+  // which gets the same token forwarded through RightPanel below and
+  // reacts to it independently (ModelTab may not even be mounted yet on
+  // the render where this effect fires, if the panel was collapsed or on
+  // Variable scope). readOnly/mobile have no Model tab to expand into.
+  useEffect(() => {
+    if (focusHealth === 0 || readOnly || isMobile) return;
+    setInspectorOpen(true);
+    setRightPanelScope('model');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusHealth]);
+
+  // Every path that selects something also switches the right panel to
+  // Variable scope — clicking a canvas node/edge, a loop, a reference-mode
+  // badge, an explorer row, or adding/duplicating a node. This does NOT
+  // force the panel open (Step 3, collapse-to-rail): while collapsed, this
+  // just updates what the rail's Variable icon badge/tooltip shows and
+  // what scope a later plain "expand" lands on — the rail deliberately
+  // stays collapsed until the user asks for it, either via the plain
+  // expand chevron or by tapping the rail's Variable icon directly
+  // (RightPanelRail.jsx). Selecting on a mobile phone is unaffected either
+  // way — its bottom sheet keys off selectedId alone, never inspectorOpen.
   const select = useCallback((id, kind) => {
     setSelectedId(id);
     setSelectedType(kind);
-    setInspectorOpen(true);
     setRightPanelScope('variable');
     // 2G2: clears any stale focus-a-field request from a PRIOR cloud
     // click — onNodeClick's cloud branch calls setFocusInspectorField
@@ -2717,12 +2760,24 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // Derived straight from model.causalLinks (not the rendered/filtered
   // edges above), so every link is manageable here regardless of the
   // current view's visibility filters.
+  // fromKind/toKind (Step 4): resolved via getNodeType, same helper
+  // onNodeClick/duplicateSubModel/etc. already use — lets LinksSection's
+  // row clicks call select(id, kind) without LinksSection itself needing
+  // to know how a variable's kind is looked up. Not in this memo's own
+  // dependency array (getNodeType is a plain closure over `model`, not a
+  // useCallback) — an endpoint's kind changing independent of
+  // model.causalLinks itself changing would need the same id to be
+  // deleted from one variable collection and recreated in another, which
+  // doesn't happen in practice.
   const causalLinksList = useMemo(() => {
     const backedIds = new Set((model.backingLinks || []).filter(bl => bl.targetType === 'causal_link').map(bl => bl.targetId));
     return (model.causalLinks || []).map(l => ({
       id: l.id, polarity: l.polarity || '+', unbacked: !backedIds.has(l.id),
+      fromId: l.fromId, toId: l.toId,
       fromName: nameOf(l.fromId), toName: nameOf(l.toId),
+      fromKind: getNodeType(l.fromId), toKind: getNodeType(l.toId),
     }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model.causalLinks, model.backingLinks, nameOf]);
   const styledNodes = [
     ...fittedNodes
@@ -2959,20 +3014,19 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           <GuidedAddFlow onAdd={addNode} onClose={() => setGuidedOpen(false)} />
         )}
 
-        {/* Top-right floating overlay stack (Inspector collapse toggle,
-            loops/causal-links, sector filter) — a flex column so each
-            panel's actual rendered height (never hand-estimated) pushes
-            the next one down, instead of every panel independently
-            positioning itself off a guessed
-            pixel offset. The Inspector toggle used to be a second,
-            separately-absolutely-positioned element pinned to this exact
-            same top-right corner — same coordinates as this stack's first
-            child, so it painted on top of (and hid/ate clicks on) the
-            causal-links 🔗 button underneath it; folding it into the same
-            flex column fixes that the same way item 4 fixed the original
-            panel-overlap bug. LoopsPanel now always renders (Flow/Replay
-            needs its 🔗 toggle too, now that showCausalLinks can default
-            off there) — the rest stay Design-only authoring/analysis tools. */}
+        {/* Top-right floating overlay stack — the canvas toolbar always, and
+            (readOnly only, as of Step 4) the causal-links/loops floating
+            list. A flex column so each item's actual rendered height
+            (never hand-estimated) pushes the next one down, instead of
+            every item independently positioning itself off a guessed pixel
+            offset. Design mode's own Links/Loops/Patterns content moved
+            into RightPanel's Model tab in Step 4 (ModelTab.jsx) — readOnly
+            has no right panel to move it into (RightPanel is Design/
+            desktop-only), so LoopsPanel.jsx keeps a floating home there,
+            now built from the same LinksSection/LoopsSection/
+            PatternsSection ModelTab.jsx uses. Model health / evidence
+            coverage / leverage points moved into that same Model tab back
+            in Step 1. */}
         <div
           style={{
             position: 'absolute', top: '12px', right: '12px', zIndex: 10,
@@ -2980,23 +3034,21 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             maxHeight: 'calc(100% - 24px)',
           }}
         >
-          {!readOnly && !isMobile && (
-            <CollapseToggle
-              open={inspectorOpen} onClick={() => setInspectorOpen(o => !o)}
-              label={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'}
-              icon={inspectorOpen ? '›' : '‹'}
-            />
-          )}
           {/* Canvas toolbar — Design/Stocks & Flows view switcher (relocated
-              from a standalone stack item, unchanged) + Sub-models
-              dropdown. Also rendered in readOnly (Run tab's Diagram view) —
-              its own independent structureView pref (see
-              runStructureViewKey) means this switcher genuinely does
-              something different there now, not a mirror of whatever
-              Design was last left on (user report).
+              from a standalone stack item, unchanged), Sub-models dropdown,
+              and (Step 4) the Causal links / Loop labels toggles that used
+              to be checkboxes inside the floating LoopsPanel. All four
+              render in readOnly (Run tab's Diagram view) too — its own
+              independent structureView pref (see runStructureViewKey)
+              means the view switcher genuinely does something different
+              there now, not a mirror of whatever Design was last left on
+              (user report), and Flow/Replay needs its own way to toggle
+              causal links/loop labels just as much as Design does.
               handleSwitchToAmountsFlowsView's onChange call is already
               readOnly-safe (see its own comment) — readOnly never passes
-              onChange, so the seed step is just skipped there. */}
+              onChange, so the seed step is just skipped there. Sub-models
+              stays !readOnly-only (per-node assignment has no meaning on a
+              read-only canvas). */}
           <CanvasToolbar>
             <ViewSwitcher active={structureView} onSelectDesign={() => setStructureView(false)} onSelectAmountsFlows={handleSwitchToAmountsFlowsView} isMobile={isMobile} />
             {!readOnly && (
@@ -3009,41 +3061,50 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
                 onManageSubModels={onNavigateToTab ? () => onNavigateToTab('model', 'forms', 'sectors') : null}
               />
             )}
+            {/* Gated on there being anything to reveal at all -- same
+                condition the old floating LoopsPanel used to hide its own
+                checkbox row entirely (`allLoops.length === 0 &&
+                causalLinkCount === 0`). effectiveShowCausalLinks (not the
+                raw showCausalLinks) is what's actually rendered/filtered
+                on canvas -- currently a plain alias of it (no forcing left
+                anywhere), kept for parity with that other call site. */}
+            {(causalLinkCount > 0 || allLoops.length > 0) && (
+              <ToolbarToggleButton
+                pressed={effectiveShowCausalLinks}
+                onClick={() => handleToggleCausalLinks(!effectiveShowCausalLinks)}
+                icon={<IconLink size={14} />}
+                label="Causal links"
+                badge={causalLinkCount > 0 ? causalLinkCount : null}
+              />
+            )}
+            {/* 2G4 (ADR-031/UX-05): the opt-in canvas R/B chip overlay's own
+                toggle -- independent of the causal-links toggle above (a
+                loop's own summary marker is meaningful even with
+                individual link curves hidden), gated only on there being
+                at least one detected loop to label at all. */}
+            {allLoops.length > 0 && (
+              <ToolbarToggleButton
+                pressed={showLoopLabels}
+                onClick={() => setShowLoopLabels(!showLoopLabels)}
+                icon={<span style={{ fontSize: '10px', fontWeight: t.fontWeight.bold }}>R/B</span>}
+                label="Loop labels"
+                title="Loop labels (R/B) on canvas"
+              />
+            )}
           </CanvasToolbar>
-          {/* Auto-synced causal links can pile up fast on a model with more
-              than a few cross-referencing equations, so this checkbox is
-              the escape hatch: switch the whole overlay off to read the
-              physical stock-flow structure clearly. onSelectLoop/onHoverLoop
-              are no-ops in readOnly since they'd otherwise drive the
-              Inspector, which is hidden there. */}
-          <LoopsPanel
-            allLoops={allLoops} causalLinkCount={causalLinkCount}
-            // showCausalLinks is the raw preference in every view -- causal
-            // links are never forced on (see effectiveShowCausalLinks above),
-            // so the checkbox truthfully reflects what's rendered and toggles
-            // it in place, Structure view included, without dragging the
-            // canvas back to Design view.
-            showCausalLinks={effectiveShowCausalLinks}
-            onToggleShowCausalLinks={setShowCausalLinks}
-            onHoverLoop={readOnly ? null : setHoveredLoopId}
-            onSelectLoop={readOnly ? null : (stableId => select(stableId, 'feedbackLoop'))}
-            selectedLoopId={selectedType === 'feedbackLoop' ? selectedId : null}
-            collapsed={loopsPanelCollapsed} onCollapsedChange={setLoopsPanelCollapsed}
-            archetypeHints={archetypeHints}
-            onHoverPattern={readOnly ? null : setHoveredPatternLoopIds}
-            nameOf={nameOf}
-            causalLinks={causalLinksList}
-            onDeleteLink={readOnly ? null : deleteCausalLink}
-            showLoopLabels={showLoopLabels}
-            onToggleShowLoopLabels={setShowLoopLabels}
-          />
-          {/* Model health / evidence coverage / leverage points used to
-              live here as their own floating "Analysis" pill (AnalysisPanel)
-              — moved into RightPanel's Model tab (below, next to the
-              Inspector) as of the Design-screen right-panel consolidation,
-              so they're reachable via the same scroll container as
-              everything else instead of a separate overlay competing for
-              top-right space. */}
+          {readOnly && (
+            <LoopsPanel
+              allLoops={allLoops} causalLinks={causalLinksList} model={model} nameOf={nameOf}
+              showCausalLinks={effectiveShowCausalLinks}
+              archetypeHints={archetypeHints}
+              // Every one of these is a selection/highlight/edit side
+              // effect that would otherwise drive the (hidden, in
+              // readOnly) Inspector -- always null here, same as this
+              // component's own pre-Step-4 readOnly behavior.
+              onHoverLoop={null} onSelectLoop={null} selectedLoopId={null}
+              onHoverPattern={null} onDeleteLink={null}
+            />
+          )}
         </div>
 
         <ReactFlow
@@ -3296,16 +3357,18 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             </div>
           ))
         // Tablet/desktop: persistent collapsible, horizontally resizable
-        // sidebar (width animates to 0 rather than unmounting, so the
-        // toggle in the canvas layer above never has to reposition against
-        // a resized containing block; the resize-drag transition is
-        // suppressed so it doesn't fight the drag with a lagging animation).
+        // sidebar. Collapsed state (Step 3) is a ~44px rail
+        // (RightPanelRail.jsx) rather than width 0 — the canvas still
+        // reclaims most of the space, but there's always a sliver of
+        // chrome there to expand back from, instead of the panel fully
+        // vanishing. The resize-drag transition is suppressed so it
+        // doesn't fight the drag with a lagging animation.
         : (
           <div
             style={{
-              width: inspectorOpen ? `${inspectorWidth}px` : '0px',
+              width: inspectorOpen ? `${inspectorWidth}px` : '44px',
               overflow: 'hidden', transition: resizingInspector ? 'none' : 'width 0.15s', flexShrink: 0,
-              borderLeft: inspectorOpen ? `1px solid ${d.border}` : 'none',
+              borderLeft: `1px solid ${d.border}`,
               background: d.surfaceAlt, position: 'relative',
             }}
           >
@@ -3331,23 +3394,42 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
                 style={{ position: 'absolute', left: '-2px', top: 0, bottom: 0, width: '10px', cursor: 'col-resize', zIndex: 5, touchAction: 'none' }}
               />
             )}
-            <div style={{ width: `${inspectorWidth}px`, height: '100%', overflowY: 'auto' }}>
-              <RightPanel
-                scope={rightPanelScope} onScopeChange={setRightPanelScope}
-                model={model} onChange={onChange}
-                onSelect={(id, kind) => select(id, kind)}
-                onNavigateToRun={onNavigateToTab ? () => onNavigateToTab('execute') : null}
-                selectedId={selectedId} selectedType={selectedType}
-                onClose={selectedId ? deselect : null}
-                onDuplicate={(id, kind) => duplicateNode(id, kind)}
-                onDelete={(id) => { onNodesDelete([{ id }]); deselect(); }}
-                onSwitchToForms={onSwitchToForms}
-                onFocus={setFocusNodeId}
-                onRequestRename={() => setRenameTriggerId(selectedId)}
-                onOpenMenu={(x, y) => setNodeMenu({ x, y, nodeId: selectedId, nodeType: selectedType })}
-                focusField={focusInspectorField} onClearFocusField={() => setFocusInspectorField(null)}
+            {inspectorOpen ? (
+              <div style={{ width: `${inspectorWidth}px`, height: '100%', overflowY: 'auto' }}>
+                <RightPanel
+                  scope={rightPanelScope} onScopeChange={setRightPanelScope}
+                  onCollapse={() => setInspectorOpen(false)}
+                  model={model} onChange={onChange}
+                  onSelect={(id, kind) => select(id, kind)}
+                  onNavigateToRun={onNavigateToTab ? () => onNavigateToTab('execute') : null}
+                  showCausalLinks={effectiveShowCausalLinks}
+                  allLoops={allLoops} causalLinks={causalLinksList} archetypeHints={archetypeHints}
+                  variables={allVariables}
+                  onHoverLoop={setHoveredLoopId}
+                  onSelectLoop={stableId => select(stableId, 'feedbackLoop')}
+                  selectedLoopId={selectedType === 'feedbackLoop' ? selectedId : null}
+                  onHoverPattern={setHoveredPatternLoopIds}
+                  nameOf={nameOf}
+                  onDeleteLink={deleteCausalLink}
+                  focusHealth={focusHealth}
+                  selectedId={selectedId} selectedType={selectedType}
+                  onClose={selectedId ? deselect : null}
+                  onDuplicate={(id, kind) => duplicateNode(id, kind)}
+                  onDelete={(id) => { onNodesDelete([{ id }]); deselect(); }}
+                  onSwitchToForms={onSwitchToForms}
+                  onFocus={setFocusNodeId}
+                  onRequestRename={() => setRenameTriggerId(selectedId)}
+                  onOpenMenu={(x, y) => setNodeMenu({ x, y, nodeId: selectedId, nodeType: selectedType })}
+                  focusField={focusInspectorField} onClearFocusField={() => setFocusInspectorField(null)}
+                />
+              </div>
+            ) : (
+              <RightPanelRail
+                model={model} selectedId={selectedId} selectedType={selectedType}
+                scope={rightPanelScope}
+                onExpand={scope => { setRightPanelScope(scope); setInspectorOpen(true); }}
               />
-            </div>
+            )}
           </div>
         )}
     </div>
