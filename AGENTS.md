@@ -21,6 +21,31 @@
 
 ---
 
+## Bug Fix — Variable Explorer ">>" button dead on mobile Draw canvas
+**Date:** October 2026 | **Status:** ✅ Complete
+
+### Problem
+On a phone, tapping the collapsed Variable Explorer `>>` button on the Draw
+canvas did nothing. The canvas toolbar (S+F / Sub-models / Causal links / Loop
+labels) is anchored only at `right: 12px`; on a phone its buttons wrap into a row
+as wide as the whole canvas, which sat on top of the explorer button
+(`left: 12px`, 44px wide) and swallowed the tap. Reproduced in mobile Chromium
+(`elementFromPoint` at the button's centre returned the toolbar container).
+
+### Fix
+- `VisualDesigner.jsx`: on mobile the toolbar container gets `left: 68px`
+  (12px offset + 44px button + 12px gap), keeping it to the right of the button.
+- `VariableExplorer.jsx`: the expanded panel is `zIndex: 12` on mobile so it sits
+  above the toolbar and its Collapse button stays tappable.
+
+### Verification
+- New `tests/ui/VisualDesignerMobileExplorer.test.jsx` (3 tests, fail without the
+  fix). jsdom has no layout, so it pins the CSS contract; the real overlap was
+  confirmed and the fix verified by tapping the button in mobile Chromium.
+- `npm run test:ui` — 150 files, 1836 tests passing; `npm run build` succeeds.
+
+---
+
 ## Fix — Visible import validation errors, real cycle reporting, prompt-pack loop rule
 **Date:** October 2026 | **Status:** ✅ Complete
 

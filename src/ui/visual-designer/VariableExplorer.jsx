@@ -129,7 +129,10 @@ export default function VariableExplorer({
         // cap on phones (mirrors InspectorPanel's mobile bottom-sheet cap
         // below) — leaving it at calc(100% - 24px) on desktop/tablet so a
         // long variable list keeps its current room.
-        position: 'absolute', left: '12px', top: '12px', zIndex: 10,
+        // On phones the canvas toolbar (also zIndex 10, later in the DOM) can
+        // overlap this panel's header — lift the panel above it so the Collapse
+        // button stays tappable.
+        position: 'absolute', left: '12px', top: '12px', zIndex: isMobile ? 12 : 10,
         width: isMobile ? 'min(220px, 78vw)' : `${width}px`,
         maxHeight: isMobile ? '60vh' : 'calc(100% - 24px)',
         background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
