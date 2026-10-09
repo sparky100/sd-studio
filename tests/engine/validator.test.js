@@ -42,6 +42,21 @@ describe('validateModel', () => {
     expect(errors.some(e => e.toLowerCase().includes('circular'))).toBe(true);
   });
 
+  test('E4: the error shows the loop path and the stock hint, and only loop members', () => {
+    const m = minimal();
+    m.auxiliaries = [
+      { id: 'a1', name: 'X', units: '', equation: 'Y' },
+      { id: 'a2', name: 'Y', units: '', equation: 'SMOOTH(X, 2)' },
+      { id: 'a3', name: 'Z', units: '', equation: 'X + 1' },
+    ];
+    const { errors } = validateModel(m);
+    const e = errors.find(x => x.startsWith('Circular dependency among auxiliaries, flows, or table functions: '));
+    expect(e).toBeTruthy();
+    expect(e).toMatch(/X → Y → X|Y → X → Y/);
+    expect(e).not.toMatch(/\bZ\b/);
+    expect(e).toContain('pass through a stock');
+  });
+
   test('E5: stock initial equation references another stock → error', () => {
     const m = minimal();
     m.stocks.push({ id: 's2', name: 'T', units: 'units', initialEquation: 'S', nonNegative: false });

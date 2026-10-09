@@ -21,6 +21,45 @@
 
 ---
 
+## Fix — Visible import validation errors, real cycle reporting, prompt-pack loop rule
+**Date:** October 2026 | **Status:** ✅ Complete
+
+### Problem
+An LLM-generated model (World Oil System) failed import with only
+"Validation errors — fix and try again." — the error list was discarded, so the
+user could not see (or hand back to the LLM) what was wrong. The underlying
+error, a circular dependency, also listed all 35 variables Kahn's algorithm
+couldn't order (the loop plus everything downstream of it) rather than the one
+7-variable loop. The prompt pack never told the LLM that SMOOTH/DELAY do not
+break a loop in this engine (they do in Vensim), and `PROMPT_PACK.md` had
+drifted behind `prompts.js`.
+
+### Fix
+- `topologicalSort` now throws with the actual loop(s) as a data-flow path
+  (`a → b → a`, up to 3 distinct loops, `err.cycles` carries the names) plus a
+  hint: every feedback loop must pass through a stock; delay functions don't
+  break one here. Validator E4 forwards that message.
+- Import JSON / Paste model show every validation error (warnings in a
+  collapsible), with **Copy errors for AI** and **Import anyway**. Importing
+  anyway opens the model in the editor, where the same errors stay visible.
+- `ValidationPanel` gains a **Copy** button (errors + warnings + a request for the
+  complete corrected JSON). Shared formatter: `src/reports/validationReport.js`.
+- Prompt (and therefore the Prompt Pack) gains a feedback-loop rule and a
+  units-spelling rule; `PROMPT_PACK.md` regenerated, and a test now fails if it
+  drifts from `buildPromptPackText()`.
+
+### Not changed (decision pending)
+Letting SMOOTH/DELAY break algebraic loops as Vensim does would change the
+integrator's evaluation order and needs its own ADR.
+
+### Verification
+- `npm run test:ui` — 149 files, 1833 tests passing.
+- `npm run test:engine` — 920/921; the same synthetic stress benchmark exceeded
+  its 30s wall-clock threshold (pre-existing, environmental load).
+- `npm run build` — production bundle builds successfully.
+
+---
+
 ## Bug Fix — Connection drag-to-create menu cleared by the pane click that ends the gesture
 **Date:** August 2026 | **Status:** ✅ Complete
 

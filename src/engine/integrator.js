@@ -31,6 +31,46 @@ import { interpolateTable } from './tableInterpolation.js';
 import { wholeDayCountForTime } from './calendarTime.js';
 import { getSubscripts, hasSubscripts, subscriptsEqualOrdered, elementsOfSubscripts } from './subscriptUtils.js';
 
+// Every node left over after Kahn's algorithm has at least one dependency that
+// is also left over (otherwise its in-degree would have hit zero), so walking
+// "first remaining dependency" from any leftover node must eventually revisit a
+// node — that revisit closes a genuine cycle. Walking from each leftover node
+// and de-duplicating by member set yields the distinct loops (capped, since a
+// big tangled model can have a combinatorial number of them and the first few
+// are what the modeller needs). `deps[a]` holds what `a` depends on, so the
+// walk runs against data flow; each cycle is reversed so it reads in the
+// direction values actually propagate (a → b means "b uses a").
+const MAX_REPORTED_CYCLES = 3;
+function findDependencyCycles(deps, remaining) {
+  const cycles = [];
+  const seen = new Set();
+  for (const start of remaining) {
+    const path = [];
+    const index = new Map();
+    let cur = start;
+    while (cur !== undefined && !index.has(cur)) {
+      index.set(cur, path.length);
+      path.push(cur);
+      cur = [...deps[cur]].find(d => remaining.has(d));
+    }
+    if (cur === undefined) continue; // unreachable by the argument above; stay safe
+    const cycle = path.slice(index.get(cur)).reverse();
+    const key = [...cycle].sort().join('\u0000');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    cycles.push(cycle);
+    if (cycles.length >= MAX_REPORTED_CYCLES) break;
+  }
+  return cycles;
+}
+
+function describeCycles(loops) {
+  const paths = loops.map(c => [...c, c[0]].join(' → '));
+  const body = paths.length === 1 ? paths[0] : paths.map((p, i) => `(${i + 1}) ${p}`).join('; ');
+  return `${body}. Every feedback loop must pass through a stock — SMOOTH, DELAY and other delay functions do not break a loop in this engine. ` +
+    'Fix it by routing one link through a stock (e.g. an "expected"/"perceived" level that adjusts toward the value) or by basing the quantity on something outside the loop.';
+}
+
 // ── Topological sort of auxiliaries, flows, and table functions ─────────────
 // These three are the "computed fresh every step" variables — unlike
 // stocks (integrated state, already known before this pool runs) and
@@ -120,10 +160,18 @@ export function topologicalSort(auxiliaries, flows, constants, stocks = [], tabl
   }
 
   if (sorted.length !== computeIds.size) {
-    // Cycle detected — find the members
-    const remaining = [...computeIds].filter(id => !sorted.includes(id));
-    const names = remaining.map(id => byId[id]?.name ?? id);
-    throw new Error(`Circular dependency detected among auxiliaries, flows, or table functions: ${names.join(', ')}`);
+    // Cycle detected. `remaining` is every node Kahn's algorithm couldn't
+    // order — the cycle members PLUS everything merely downstream of one
+    // (which is most of a large model), so listing it tells the user almost
+    // nothing. Report the actual loops instead, as readable paths.
+    const sortedSet = new Set(sorted);
+    const remaining = new Set([...computeIds].filter(id => !sortedSet.has(id)));
+    const loops = findDependencyCycles(deps, remaining).map(c => c.map(id => byId[id]?.name ?? id));
+    const err = new Error(
+      `Circular dependency detected among auxiliaries, flows, or table functions: ${describeCycles(loops)}`
+    );
+    err.cycles = loops; // names, in data-flow order, first node not repeated at the end
+    throw err;
   }
 
   return sorted; // ordered list of auxiliary/flow/table-function IDs

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { getModels, getPublicModels, getSharedModels, getCollaboratedModelIds, createModel, deleteModel, duplicateModel, updateModelField } from '../../db/models.js';
 import { referenceModels } from '../../data/referenceModels.js';
 import { validateModel } from '../../engine/validator.js';
+import { formatValidationReport, copyText } from '../../reports/validationReport.js';
 import { xmileToModelJson } from '../../engine/xmile.js';
 import { mdlToModelJson } from '../../engine/mdlImport.js';
 import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
@@ -208,6 +209,11 @@ export default function ModelLibrary({ userId, userEmail, userName, isAdmin, onO
   const [pendingModelJson, setPendingModelJson] = useState(null);
   const [pasteText, setPasteText] = useState('');
   const [importError, setImportError] = useState('');
+  // Set when an imported JSON fails validation: the full error/warning lists
+  // plus the parsed model, so the dialog can show what is wrong, let the user
+  // copy it for an LLM, or import the model anyway and fix it in the editor.
+  const [importReport, setImportReport] = useState(null);
+  const [copied, setCopied] = useState(false);
   const [importingXmile, setImportingXmile] = useState(false);
   const jsonInputRef = useRef(null);
   const xmileInputRef = useRef(null);
@@ -241,6 +247,7 @@ export default function ModelLibrary({ userId, userEmail, userName, isAdmin, onO
     setCreateMode('start');
     setStartWith('ai');
     setImportError('');
+    setImportReport(null);
     setPasteText('');
     setNewName(''); setNewDesc('');
     setShowCreate(true);
@@ -251,28 +258,55 @@ export default function ModelLibrary({ userId, userEmail, userName, isAdmin, onO
     await createFromJson(modelJson, 'visual', name, description || '');
   }
 
+  function reportValidationFailure(parsed, errors, warnings, fallbackName) {
+    setImportError('');
+    setCopied(false);
+    setImportReport({ parsed, errors, warnings, name: newName || parsed?.name || fallbackName || '' });
+  }
+
   async function handleFileImport(e) {
-    const file = e.target.files?.[0];
+    const input = e.target;
+    const file = input.files?.[0];
     if (!file) return;
+    setImportReport(null);
     const reader = new FileReader();
     reader.onload = async () => {
       try {
         const parsed = JSON.parse(reader.result);
-        const { errors } = validateModel(parsed);
-        if (errors.length > 0) { setImportError(`Validation errors — fix and try again.`); return; }
+        const { errors, warnings } = validateModel(parsed);
+        if (errors.length > 0) { reportValidationFailure(parsed, errors, warnings, file.name.replace(/\.json$/i, '')); return; }
         await createFromJson(parsed, 'visual', newName || parsed.name || file.name.replace(/\.json$/i, ''), newDesc || parsed.description || '');
       } catch { setImportError('Could not parse this file as JSON.'); }
+      // Reset so choosing the same file again (after fixing it) re-fires onChange.
+      input.value = '';
     };
     reader.readAsText(file);
   }
 
   async function handlePasteValidate() {
+    setImportReport(null);
     try {
       const parsed = JSON.parse(pasteText);
-      const { errors } = validateModel(parsed);
-      if (errors.length > 0) { setImportError(`Validation errors — fix and try again.`); return; }
+      const { errors, warnings } = validateModel(parsed);
+      if (errors.length > 0) { reportValidationFailure(parsed, errors, warnings, ''); return; }
       await createFromJson(parsed, 'visual', newName || parsed.name || '', newDesc || parsed.description || '');
     } catch { setImportError('Could not parse as valid JSON.'); }
+  }
+
+  async function handleCopyReport() {
+    if (!importReport) return;
+    const ok = await copyText(formatValidationReport(importReport.errors, importReport.warnings, { modelName: importReport.name }));
+    setCopied(ok);
+    if (!ok) setImportError('Could not copy automatically — select the text in the error list and copy it manually.');
+  }
+
+  async function handleImportAnyway() {
+    if (!importReport) return;
+    const { parsed } = importReport;
+    const name = (newName || parsed?.name || '').trim();
+    if (!name) { setImportError('Model name is required.'); nameInputRef.current?.focus(); return; }
+    setImportReport(null);
+    await createFromJson(parsed, 'visual', name, newDesc || parsed?.description || '');
   }
 
   async function createFromJson(modelJson, mode, name, description) {
@@ -299,6 +333,7 @@ export default function ModelLibrary({ userId, userEmail, userName, isAdmin, onO
     setCreateMode('start');
     setPasteText('');
     setImportError('');
+    setImportReport(null);
     if (data) onOpenModel(data.id, mode);
   }
 
@@ -408,6 +443,30 @@ export default function ModelLibrary({ userId, userEmail, userName, isAdmin, onO
   const btnStyle = { background: 'none', border: `1px solid ${d.border}`, borderRadius: 6, color: d.text, cursor: 'pointer', padding: '8px 14px', fontSize: 12, fontWeight: 400 };
   const primaryBtn = { background: d.accent, color: d.accentText, border: 'none', borderRadius: 6, padding: '8px 18px', cursor: 'pointer', fontWeight: 700, fontSize: 12 };
   const optBtn = { background: d.bg, border: `1px solid ${d.border}`, borderRadius: 8, padding: '14px 16px', cursor: 'pointer', display: 'flex', alignItems: 'flex-start', gap: 10, textAlign: 'left', color: 'inherit', fontSize: 12 };
+
+  // Shown when an imported JSON fails validation. Lists every error (so the
+  // user can see exactly what blocked the import), summarises warnings, and
+  // offers Copy (for pasting back to an LLM) and Import anyway (the model
+  // opens in the editor, where the same errors stay visible until fixed).
+  const importReportPanel = importReport && React.createElement('div', {
+    role: 'alert', 'data-testid': 'import-validation-report',
+    style: { border: `1px solid ${d.danger}`, background: t.alpha(d.danger, 0.1), borderRadius: 8, padding: 12, marginTop: 8, textAlign: 'left' },
+  },
+    React.createElement('div', { style: { fontSize: 12, fontWeight: 700, color: d.danger, marginBottom: 6 } },
+      `${importReport.errors.length} validation error${importReport.errors.length === 1 ? '' : 's'} — the model cannot run until fixed`),
+    React.createElement('ol', { style: { margin: 0, paddingLeft: 20, fontSize: 12, color: d.text, maxHeight: 180, overflowY: 'auto', userSelect: 'text' } },
+      ...importReport.errors.map((e, i) => React.createElement('li', { key: i, style: { marginBottom: 4, wordBreak: 'break-word' } }, e))),
+    importReport.warnings.length > 0 && React.createElement('details', { style: { marginTop: 8, fontSize: 12, color: d.textMuted } },
+      React.createElement('summary', { style: { cursor: 'pointer' } }, `${importReport.warnings.length} warning${importReport.warnings.length === 1 ? '' : 's'}`),
+      React.createElement('ul', { style: { margin: '6px 0 0', paddingLeft: 20, maxHeight: 140, overflowY: 'auto', userSelect: 'text' } },
+        ...importReport.warnings.map((w, i) => React.createElement('li', { key: i, style: { marginBottom: 3, wordBreak: 'break-word' } }, w)))),
+    React.createElement('div', { style: { display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' } },
+      React.createElement('button', { type: 'button', onClick: handleCopyReport, style: btnStyle }, copied ? 'Copied ✓' : 'Copy errors for AI'),
+      React.createElement('button', { type: 'button', onClick: handleImportAnyway, disabled: creating, style: { ...btnStyle, border: `1px solid ${d.accent}`, color: d.accent } }, 'Import anyway'),
+    ),
+    React.createElement('div', { style: { fontSize: 10, color: d.textMuted, marginTop: 6 } },
+      'Copy sends the errors plus a fix request you can paste back to the LLM. Import anyway opens the model in the editor so you can fix it there.'),
+  );
 
   const tabs = [
     { id: 'mymodels', label: 'My Models', count: models.length },
@@ -569,8 +628,9 @@ export default function ModelLibrary({ userId, userEmail, userName, isAdmin, onO
                 newName && React.createElement('div', { style: { fontSize: 11, color: d.textMuted, marginBottom: 12 } }, 'Model: ', React.createElement('strong', { style: { color: d.text } }, newName)),
                 React.createElement('textarea', { value: pasteText, onChange: e => setPasteText(e.target.value), placeholder: '{\n  "stocks": [...],\n  ...\n}', spellCheck: false, rows: 8, style: { ...inputStyle, fontFamily: t.fontMono, resize: 'vertical', height: 200 } }),
                 importError && React.createElement('p', { style: { fontSize: 12, color: d.danger, marginTop: 8 } }, importError),
+                importReportPanel,
                 React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 8 } },
-                  React.createElement('button', { onClick: () => setCreateMode('start'), style: btnStyle }, 'Back'),
+                  React.createElement('button', { onClick: () => { setImportReport(null); setCreateMode('start'); }, style: btnStyle }, 'Back'),
                   React.createElement('button', { onClick: handlePasteValidate, style: { ...btnStyle, border: `1px solid ${d.accent}`, color: d.accent } }, 'Create'),
                 ),
               ),
@@ -685,6 +745,7 @@ export default function ModelLibrary({ userId, userEmail, userName, isAdmin, onO
               ),
 
               importError && React.createElement('p', { style: { fontSize: 12, color: d.danger, textAlign: 'left', whiteSpace: 'pre-line' } }, importError),
+              importReportPanel,
 
               React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 10 } },
                 React.createElement('button', { type: 'button', onClick: () => setShowCreate(false), style: btnStyle }, 'Cancel'),

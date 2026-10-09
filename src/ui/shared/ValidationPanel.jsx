@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import t from './tokens.js';
 import { useTheme } from './ThemeContext.jsx';
 import { IconCircleX, IconAlertTriangle, IconCheck } from './Icon.jsx';
+import { formatValidationReport, copyText } from '../../reports/validationReport.js';
 
 // `getItemLink`/`onGoTo` (both optional) let a caller make individual
 // messages clickable — getItemLink(message) resolves a message to a
@@ -25,10 +26,13 @@ export default function ValidationPanel({ errors = [], warnings = [], compact = 
   const { C: d } = useTheme();
   const [expanded, setExpanded] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const hasErrors   = errors.length   > 0;
   const hasWarnings = warnings.length > 0;
   const status = hasErrors ? 'error' : hasWarnings ? 'warning' : 'ok';
+
+  useEffect(() => { setCopied(false); }, [JSON.stringify(errors), JSON.stringify(warnings)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { setDismissed(false); }, [JSON.stringify(warnings)]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -91,6 +95,16 @@ export default function ValidationPanel({ errors = [], warnings = [], compact = 
       React.createElement('span', { style: { display: 'inline-block', transition: 'transform 0.15s', transform: expanded ? 'rotate(90deg)' : 'rotate(0deg)' } }, '▸'),
       React.createElement(Icon, { size: 14 }),
       React.createElement('span', { style: { flex: 1 } }, text),
+      // Copy the full report (errors + warnings + a fix request) so it can be
+      // pasted back to the LLM that generated the model.
+      status !== 'ok' && React.createElement('button', {
+        onClick: async (e) => { e.stopPropagation(); setCopied(await copyText(formatValidationReport(errors, warnings))); },
+        'aria-label': 'Copy validation errors', title: 'Copy errors and warnings to paste into an AI assistant',
+        style: {
+          background: 'none', border: `1px solid ${border}66`, borderRadius: t.radius.sm || 4, padding: '1px 8px', margin: 0, cursor: 'pointer',
+          color: border, fontSize: t.fontSize.xs, lineHeight: 1.5, flexShrink: 0,
+        },
+      }, copied ? 'Copied ✓' : 'Copy'),
       dismissible && status === 'warning' && React.createElement('button', {
         onClick: (e) => { e.stopPropagation(); setDismissed(true); },
         'aria-label': 'Dismiss warnings', title: 'Dismiss until the warnings change',
