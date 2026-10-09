@@ -3028,8 +3028,16 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             coverage / leverage points moved into that same Model tab back
             in Step 1. */}
         <div
+          data-testid="canvas-toolbar-container"
           style={{
             position: 'absolute', top: '12px', right: '12px', zIndex: 10,
+            // On a phone the toolbar's buttons wrap into a row as wide as the
+            // whole canvas; anchored only at `right`, that row sat on top of
+            // the Variable Explorer's collapsed ">>" button (left: 12px, 44px
+            // wide) and swallowed every tap on it. Stopping the container at
+            // paletteLeft keeps it to the right of that button (the expanded
+            // explorer is lifted above it instead — see VariableExplorer).
+            ...(isMobile ? { left: '68px' } : null),
             display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: t.space.sm,
             maxHeight: 'calc(100% - 24px)',
           }}
