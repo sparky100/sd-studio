@@ -405,6 +405,42 @@ describe('topologicalSort', () => {
     expect(() => topologicalSort(auxs, [], [])).toThrow(/[Cc]ircular/);
   });
 
+  test('the error names the actual loop as a path, not every unresolved downstream variable', () => {
+    const auxs = [
+      { id: 'a', name: 'price', equation: 'demand * 2' },
+      { id: 'b', name: 'demand', equation: 'price + 1' },
+      { id: 'c', name: 'downstream', equation: 'price * 3' }, // depends on the loop but is not in it
+    ];
+    let err;
+    try { topologicalSort(auxs, [], []); } catch (e) { err = e; }
+    expect(err).toBeTruthy();
+    expect(err.cycles).toHaveLength(1);
+    expect(err.cycles[0].slice().sort()).toEqual(['demand', 'price']);
+    expect(err.message).toMatch(/price → demand → price|demand → price → demand/);
+    expect(err.message).not.toContain('downstream');
+    expect(err.message).toContain('Every feedback loop must pass through a stock');
+  });
+
+  test('a loop closed only through SMOOTH is still circular (delays do not break it) and says so', () => {
+    const auxs = [
+      { id: 'a', name: 'price', equation: 'SMOOTH(target, 2)' },
+      { id: 'b', name: 'target', equation: '10 / price' },
+    ];
+    expect(() => topologicalSort(auxs, [], [])).toThrow(/SMOOTH, DELAY and other delay functions do not break a loop/);
+  });
+
+  test('independent loops are each reported (up to a cap)', () => {
+    const auxs = [
+      { id: 'a1', name: 'a1', equation: 'a2' }, { id: 'a2', name: 'a2', equation: 'a1' },
+      { id: 'b1', name: 'b1', equation: 'b2' }, { id: 'b2', name: 'b2', equation: 'b1' },
+    ];
+    let err;
+    try { topologicalSort(auxs, [], []); } catch (e) { err = e; }
+    expect(err.cycles).toHaveLength(2);
+    expect(err.message).toContain('(1)');
+    expect(err.message).toContain('(2)');
+  });
+
   test('returns correct order for linear dependency', () => {
     const auxs = [
       { id: 'a2', name: 'B', equation: 'A' },

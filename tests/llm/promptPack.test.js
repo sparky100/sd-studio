@@ -1,4 +1,5 @@
 import { describe, test, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { buildAIDesignerPrompt, buildPromptPackText } from '../../src/llm/prompts.js';
 
 const EMPTY_ARRAYS_RULE = 'Always return "referenceModes", "evidence", "assumptions", and "backingLinks" as empty arrays';
@@ -236,5 +237,26 @@ describe('experimentDefaults', () => {
     const p = buildPromptPackText();
     expect(p).toContain('experimentDefaults: {startTime, stopTime, dt, savePer, integrationMethod, timeUnit, startDate, warmupPeriod, seed: null, stochasticTerms: false, outputVariables: [], hiddenSliderParams: []}');
     expect(p).toContain('startTime must be less than stopTime');
+  });
+});
+
+describe('Feedback-loop and units rules', () => {
+  test('in-app prompt tells the LLM every feedback loop must pass through a stock and that SMOOTH/DELAY do not break one', () => {
+    const p = buildAIDesignerPrompt('Model an oil market', {}, []);
+    expect(p).toContain('Every feedback loop must pass through a stock');
+    expect(p).toContain('do NOT break such a loop in this engine');
+  });
+
+  test('the exported prompt pack carries the same loop rule and units-spelling rule', () => {
+    const p = buildPromptPackText();
+    expect(p).toContain('Every feedback loop must pass through a stock');
+    expect(p).toContain('spell each unit identically everywhere');
+  });
+});
+
+describe('PROMPT_PACK.md freshness', () => {
+  test('the committed PROMPT_PACK.md matches what the in-app download produces (run `npm run prompt-pack` if this fails)', () => {
+    const committed = readFileSync(new URL('../../PROMPT_PACK.md', import.meta.url), 'utf8');
+    expect(committed).toBe(buildPromptPackText());
   });
 });

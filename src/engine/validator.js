@@ -144,7 +144,7 @@ export function validateModel(modelJson) {
   try {
     topologicalSort(auxiliaries, flows, constants, stocks, tableFunctions);
   } catch (e) {
-    errors.push(`Circular dependency among auxiliaries, flows, or table functions: ${e.message.replace('Circular dependency detected among auxiliaries, flows, or table functions: ', '')}`);
+    errors.push(e.message.replace('Circular dependency detected among', 'Circular dependency among'));
   }
 
   // ── E6: DT zero or negative ───────────────────────────────────────────────────

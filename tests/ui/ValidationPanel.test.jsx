@@ -1,5 +1,5 @@
-import { describe, test, expect, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { describe, test, expect, afterEach, vi } from 'vitest';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import ValidationPanel from '../../src/ui/shared/ValidationPanel.jsx';
 
 afterEach(cleanup);
@@ -93,5 +93,27 @@ describe('ValidationPanel — dismissible warnings', () => {
     // dismissal should hold (content-keyed, not identity-keyed).
     rerender(<ValidationPanel warnings={['W1']} dismissible />);
     expect(screen.queryByText(/1 warning/)).toBeNull();
+  });
+});
+
+describe('ValidationPanel copy button', () => {
+  test('copies a report with errors, warnings and a fix request without toggling the panel', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    render(<ValidationPanel errors={['E1 broke']} warnings={['W1 odd']} />);
+    const copy = screen.getByRole('button', { name: 'Copy validation errors' });
+    fireEvent.click(copy);
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    const text = writeText.mock.calls[0][0];
+    expect(text).toContain('1. E1 broke');
+    expect(text).toContain('1. W1 odd');
+    expect(text).toContain('return the COMPLETE corrected model');
+    expect(screen.getByRole('button', { name: /1 error/ }).getAttribute('aria-expanded')).toBe('false');
+    await screen.findByText('Copied ✓');
+  });
+
+  test('no copy button when the model is valid', () => {
+    render(<ValidationPanel />);
+    expect(screen.queryByRole('button', { name: 'Copy validation errors' })).toBeNull();
   });
 });
