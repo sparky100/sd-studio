@@ -33,7 +33,6 @@ import SelectionToolbar from './panels/SelectionToolbar.jsx';
 import AlignmentGuidesOverlay from './panels/AlignmentGuidesOverlay.jsx';
 import { computeAlignmentGuides } from './alignmentGuides.js';
 import { detectLoops } from '../../engine/loops.js';
-import { detectArchetypeHints } from '../../engine/archetypes.js';
 import { computeAutoLayout, relayoutKinds } from './autoLayout.js';
 import { buildDropConnectModel, dropConnectMenu } from './dropConnect.js';
 import { renameVariableEverywhere, planVariableDelete } from '../../engine/variableUsage.js';
@@ -878,7 +877,6 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // ModelDetail.jsx).
   const [focusInspectorField, setFocusInspectorField] = useState(null);
   const [hoveredLoopId, setHoveredLoopId] = useState(null);
-  const [hoveredPatternLoopIds, setHoveredPatternLoopIds] = useState(null); // string[] of loop stableIds | null
   // 2G4: opt-in R/B loop-label overlay toggle (LOOP_LABELS_KEY above).
   const [showLoopLabels, setShowLoopLabels] = useState(() => {
     try { return localStorage.getItem(LOOP_LABELS_KEY) === 'true'; }
@@ -1401,12 +1399,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const allLoops = [...loops.reinforcing, ...loops.balancing];
   const allVariables = useMemo(() => [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])], [model]);
   const nameOf = useCallback(id => allVariables.find(v => v.id === id)?.name || id, [allVariables]);
-  const archetypeHints = useMemo(() => detectArchetypeHints(model), [model]);
   const hovLoop  = allLoops.find(l => l.id === hoveredLoopId);
-  const patternHighlightLoops = hoveredPatternLoopIds ? allLoops.filter(l => hoveredPatternLoopIds.includes(l.stableId)) : [];
   const hilited  = new Set([
     ...(hovLoop ? hovLoop.nodeIds : []),
-    ...patternHighlightLoops.flatMap(l => l.nodeIds),
   ]);
 
   // Sub-model registry — zero model/engine impact either way a sub-model is
@@ -3104,13 +3099,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             <LoopsPanel
               allLoops={allLoops} causalLinks={causalLinksList} model={model} nameOf={nameOf}
               showCausalLinks={effectiveShowCausalLinks}
-              archetypeHints={archetypeHints}
               // Every one of these is a selection/highlight/edit side
               // effect that would otherwise drive the (hidden, in
               // readOnly) Inspector -- always null here, same as this
               // component's own pre-Step-4 readOnly behavior.
               onHoverLoop={null} onSelectLoop={null} selectedLoopId={null}
-              onHoverPattern={null} onDeleteLink={null}
+              onDeleteLink={null}
             />
           )}
         </div>
@@ -3409,14 +3403,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
                   onCollapse={() => setInspectorOpen(false)}
                   model={model} onChange={onChange}
                   onSelect={(id, kind) => select(id, kind)}
-                  onNavigateToRun={onNavigateToTab ? () => onNavigateToTab('execute') : null}
                   showCausalLinks={effectiveShowCausalLinks}
-                  allLoops={allLoops} causalLinks={causalLinksList} archetypeHints={archetypeHints}
+                  allLoops={allLoops} causalLinks={causalLinksList}
                   variables={allVariables}
                   onHoverLoop={setHoveredLoopId}
                   onSelectLoop={stableId => select(stableId, 'feedbackLoop')}
                   selectedLoopId={selectedType === 'feedbackLoop' ? selectedId : null}
-                  onHoverPattern={setHoveredPatternLoopIds}
                   nameOf={nameOf}
                   onDeleteLink={deleteCausalLink}
                   focusHealth={focusHealth}

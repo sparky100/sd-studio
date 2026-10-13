@@ -3,7 +3,6 @@ import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import LinksSection from './LinksSection.jsx';
 import LoopsSection from './LoopsSection.jsx';
-import PatternsSection from './PatternsSection.jsx';
 
 // Horizontally resizable — the fixed 200px width truncated most link/loop
 // names ("wind_solar_capacity → i…"), with no way to see the full text
@@ -23,22 +22,21 @@ const WIDTH_STORAGE_KEY = 'sd.loopsPanelWidth';
 // Floating loop/causal-link overlay — Step 4 (design-panel-consolidation
 // sprint) restyled this to be READONLY-ONLY (Flow/Replay's Run > Diagram
 // view). In Design mode, this same content now lives in RightPanel's Model
-// tab instead (ModelTab.jsx's Links/Loops/Patterns sections, built from
-// the exact same LinksSection/LoopsSection/PatternsSection this file
-// renders) — readOnly has no right panel to move it into (RightPanel is
-// Design/desktop-only), so it keeps a floating home here. The overlay
-// toggle and the Loop-labels toggle both moved out to CanvasToolbar's new
-// toolbar buttons (rendered in both readOnly and Design), so this file no
-// longer owns any checkboxes of its own — only the LIST, gated by
-// `showCausalLinks` exactly like Design's Model tab sections are, so
-// toggling the toolbar button off hides this whole panel along with the
-// arrows (see CLAUDE.md's Active Sprint Notes on the overlay/content
-// lockstep). The old collapse-to-🔗-icon affordance is gone too — the
-// toolbar button already shows the same "is there anything to see, is the
-// overlay on" state and count, so keeping a second, redundant collapse
-// control here would be exactly the "don't leave both" the sprint's own
-// ground rules warn against.
-export default function LoopsPanel({ allLoops, causalLinks, model, nameOf, onHoverLoop, onSelectLoop, selectedLoopId, archetypeHints = [], onHoverPattern, showCausalLinks, onDeleteLink }) {
+// tab instead (ModelTab.jsx's Links/Loops sections, built from the exact
+// same LinksSection/LoopsSection this file renders) — readOnly has no right
+// panel to move it into (RightPanel is Design/desktop-only), so it keeps a
+// floating home here. The overlay toggle and the Loop-labels toggle both
+// moved out to CanvasToolbar's new toolbar buttons (rendered in both
+// readOnly and Design), so this file no longer owns any checkboxes of its
+// own — only the LIST, gated by `showCausalLinks` exactly like Design's
+// Model tab sections are, so toggling the toolbar button off hides this
+// whole panel along with the arrows (see CLAUDE.md's Active Sprint Notes on
+// the overlay/content lockstep). The old collapse-to-🔗-icon affordance is
+// gone too — the toolbar button already shows the same "is there anything to
+// see, is the overlay on" state and count, so keeping a second, redundant
+// collapse control here would be exactly the "don't leave both" the
+// sprint's own ground rules warn against.
+export default function LoopsPanel({ allLoops, causalLinks, model, nameOf, onHoverLoop, onSelectLoop, selectedLoopId, showCausalLinks, onDeleteLink }) {
   const { C: d } = useTheme();
   const [linksOpen, setLinksOpen] = useState(true);
   const [loopsOpen, setLoopsOpen] = useState(true);
@@ -96,7 +94,7 @@ export default function LoopsPanel({ allLoops, causalLinks, model, nameOf, onHov
   }
 
   if (!showCausalLinks) return null;
-  if (causalLinks.length === 0 && allLoops.length === 0 && archetypeHints.length === 0) return null;
+  if (causalLinks.length === 0 && allLoops.length === 0) return null;
 
   // LinksSection's own variable-filter type-ahead universe — same
   // stock/flow/auxiliary/constant union VisualDesigner.jsx's `allVariables`
@@ -168,11 +166,6 @@ export default function LoopsPanel({ allLoops, causalLinks, model, nameOf, onHov
           </div>
           {loopsOpen && <LoopsSection allLoops={allLoops} model={model} nameOf={nameOf} onHoverLoop={onHoverLoop} onSelectLoop={onSelectLoop} selectedLoopId={selectedLoopId} />}
         </>
-      )}
-      {archetypeHints.length > 0 && (
-        <div style={{ marginTop: t.space.xs, paddingTop: t.space.xs, borderTop: `1px solid ${d.border}` }}>
-          <PatternsSection archetypeHints={archetypeHints} onHoverPattern={onHoverPattern} />
-        </div>
       )}
     </div>
   );

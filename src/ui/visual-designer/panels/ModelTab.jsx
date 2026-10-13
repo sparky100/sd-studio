@@ -1,36 +1,38 @@
 import { useMemo, useRef, useState, useEffect } from 'react';
 import { validateModel } from '../../../engine/validator.js';
-import { classifyModelLevers } from '../../../engine/leveragePoints.js';
 import ModelHealthPanel, { summariseHealth } from './ModelHealthPanel.jsx';
 import EvidenceCoveragePanel, { hasCoverageItems, unbackedCount } from './EvidenceCoveragePanel.jsx';
-import LeveragePointsPanel, { hasLeverageData } from './LeveragePointsPanel.jsx';
 import CollapsibleSection from './CollapsibleSection.jsx';
 import LinksSection from './LinksSection.jsx';
 import LoopsSection from './LoopsSection.jsx';
-import PatternsSection from './PatternsSection.jsx';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 
 // The Model tab's body — RightPanel.jsx's "model-level diagnostics" side of
-// the unified right panel. Health, Coverage, Leverage points always show,
-// as stacked collapsible sections; Links, Loops and Patterns are inserted
-// ABOVE Health, but only while `showCausalLinks` is on (Step 4,
-// design-panel-consolidation sprint) — gated by the overlay itself, not by
-// canvas view, so the panel's data stays in lockstep with whether the
-// arrows they describe are even visible on canvas (see CLAUDE.md's Active
-// Sprint Notes: "gated by view" was corrected to "gated by the overlay").
-// Each is just a thin wrapper around content that used to be its own
-// floating overlay — no pill, no independent open state of its own kind —
-// the containing RightPanel is the single scroll container for all six.
+// the unified right panel. Health and Coverage always show, as stacked
+// collapsible sections; Links and Loops are inserted ABOVE Health, but only
+// while `showCausalLinks` is on (Step 4, design-panel-consolidation sprint)
+// — gated by the overlay itself, not by canvas view, so the panel's data
+// stays in lockstep with whether the arrows they describe are even visible
+// on canvas (see CLAUDE.md's Active Sprint Notes: "gated by view" was
+// corrected to "gated by the overlay"). Each is just a thin wrapper around
+// content that used to be its own floating overlay — no pill, no
+// independent open state of its own kind — the containing RightPanel is the
+// single scroll container for all of them.
+// The former "Patterns" (archetype hints) and "Leverage points" sections were
+// removed from this tab: both restated loops/coverage/health under borrowed
+// names and read as noise. Their engines (archetypes.js, leveragePoints.js)
+// and panel components remain in the repo — see PatternsSection.jsx /
+// LeveragePointsPanel.jsx — just unrendered here.
 // `focusHealth` (Step 5) is a one-shot signal (a changing counter, not a
 // boolean — see ModelDetail.jsx's own comment on why) from the model-
 // health banner's "review in Model panel" link: forces Health open and
 // scrolls it into view. Every other section here keeps its plain
 // uncontrolled CollapsibleSection default.
 export default function ModelTab({
-  model, onSelect, onNavigateToRun,
-  showCausalLinks, allLoops = [], causalLinks = [], archetypeHints = [], variables = [],
-  onHoverLoop, onSelectLoop, selectedLoopId, onHoverPattern, nameOf, onDeleteLink,
+  model, onSelect,
+  showCausalLinks, allLoops = [], causalLinks = [], variables = [],
+  onHoverLoop, onSelectLoop, selectedLoopId, nameOf, onDeleteLink,
   focusHealth,
 }) {
   const { C: d } = useTheme();
@@ -61,10 +63,6 @@ export default function ModelTab({
   const hasCoverage = hasCoverageItems(model);
   const unbacked = hasCoverage ? unbackedCount(model) : 0;
 
-  const leverageResult = useMemo(() => classifyModelLevers(model), [model]);
-  const hasLeverage = hasLeverageData(model);
-  const goalCount = leverageResult.tiers.goals.count;
-
   const emptyStyle = { fontSize: t.fontSize.sm, color: d.textMuted, padding: `${t.space.xs} 0` };
 
   return (
@@ -78,11 +76,6 @@ export default function ModelTab({
         <CollapsibleSection title="Loops" badge={{ text: String(allLoops.length), tone: 'muted' }}>
           <LoopsSection allLoops={allLoops} model={model} nameOf={nameOf} onHoverLoop={onHoverLoop} onSelectLoop={onSelectLoop} selectedLoopId={selectedLoopId} />
         </CollapsibleSection>
-      )}
-      {showCausalLinks && archetypeHints.length > 0 && (
-        <div style={{ borderBottom: `1px solid ${d.border}`, padding: `${t.space.sm} ${t.space.md} ${t.space.md}` }}>
-          <PatternsSection archetypeHints={archetypeHints} onHoverPattern={onHoverPattern} />
-        </div>
       )}
       <CollapsibleSection
         title="Health" sectionRef={healthRef}
@@ -100,32 +93,6 @@ export default function ModelTab({
           ? <EvidenceCoveragePanel model={model} onSelect={onSelect} />
           : <div style={emptyStyle}>Nothing to back yet — add stocks, flows, or causal links first.</div>}
       </CollapsibleSection>
-
-      {/* Not wrapped in CollapsibleSection like the two sections above —
-          LeveragePointsPanel already draws its own title, description, and
-          collapse toggle (a deliberate difference from ModelHealthPanel/
-          EvidenceCoveragePanel, which have never had a title of their own
-          and always got one from whatever embedded them). Wrapping it in a
-          second, generic section header would put two "Leverage points"
-          titles and two collapse chevrons stacked on top of each other.
-          The `badge` prop lets it fold the same count pill INTO its own
-          header instead. Just the bottom-border padding for rhythm, to
-          match the visual spacing CollapsibleSection gives its siblings. */}
-      <div style={{ borderBottom: `1px solid ${d.border}`, padding: `${t.space.sm} ${t.space.md} ${t.space.md}` }}>
-        {hasLeverage
-          ? (
-            <LeveragePointsPanel
-              model={model} onNavigateToRun={onNavigateToRun}
-              badge={{ text: goalCount === 0 ? 'no goals' : `${goalCount} goal${goalCount === 1 ? '' : 's'}`, tone: goalCount === 0 ? 'warning' : 'muted' }}
-            />
-          )
-          : (
-            <>
-              <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, color: d.text, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Leverage points</div>
-              <div style={emptyStyle}>Add stocks, flows, or causal links to see leverage-point analysis.</div>
-            </>
-          )}
-      </div>
     </div>
   );
 }

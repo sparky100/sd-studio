@@ -34,7 +34,7 @@ const causalLinks = [
 ];
 const nameOf = id => ({ s1: 'Population', a1: 'births', s2: 'Inventory', a2: 'adjustment' }[id] || id);
 
-const baseProps = { allLoops: [], causalLinks: [], model, nameOf, showCausalLinks: true, archetypeHints: [] };
+const baseProps = { allLoops: [], causalLinks: [], model, nameOf, showCausalLinks: true };
 
 describe('LoopsPanel (readOnly floating wrapper)', () => {
   test('renders nothing when showCausalLinks is off, regardless of content', () => {
@@ -57,11 +57,6 @@ describe('LoopsPanel (readOnly floating wrapper)', () => {
     render(<LoopsPanel {...baseProps} allLoops={allLoops} />);
     expect(screen.getByText('Loops')).toBeTruthy();
     expect(screen.getByText('R1 · 2 variables')).toBeTruthy();
-  });
-
-  test('renders PatternsSection when there are archetype hints', () => {
-    render(<LoopsPanel {...baseProps} allLoops={allLoops} archetypeHints={[{ archetypeName: 'Limits to Growth', hint: 'x', loopIds: ['R1'] }]} />);
-    expect(screen.getByText('Patterns (1)')).toBeTruthy();
   });
 
   test('the Links header collapses/expands its rows, keeping the header', () => {

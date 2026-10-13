@@ -39,12 +39,11 @@ function modelWithContent(overrides = {}) {
 }
 
 describe('RightPanel — Model tab', () => {
-  test('shows Health, Coverage, and Leverage points as stacked sections, each with a badge', () => {
+  test('shows Health and Coverage as stacked sections, each with a badge', () => {
     const { container } = render(<VisualDesigner model={modelWithContent()} onChange={() => {}} />);
     const panel = rightPanel(container);
     expect(panel.getByText('Health')).toBeTruthy();
     expect(panel.getByText('Coverage')).toBeTruthy();
-    expect(panel.getByText('Leverage points')).toBeTruthy();
     // Every variable here has empty units → Health has at least one warning.
     const healthSection = panel.getByText('Health').closest('button');
     expect(within(healthSection).getByText(/^\d+$/)).toBeTruthy();
@@ -57,13 +56,12 @@ describe('RightPanel — Model tab', () => {
     expect(panel.getByRole('tab', { name: 'Variable' }).getAttribute('aria-selected')).toBe('false');
   });
 
-  test('Coverage badge reflects the unbacked count, Leverage shows "no goals" when there are none', () => {
+  test('Coverage badge reflects the unbacked count', () => {
     const { container } = render(<VisualDesigner model={modelWithContent()} onChange={() => {}} />);
     const panel = rightPanel(container);
     // Nothing in modelWithContent() has a backingLink — every coverage item is unbacked.
     const coverageBadgeHost = panel.getByText('Coverage').closest('button');
     expect(within(coverageBadgeHost).getByText(/^\d+$/).textContent).not.toBe('0');
-    expect(panel.getByText('no goals')).toBeTruthy();
   });
 
   test('clicking a Coverage row selects that variable and switches the panel to the Variable tab', () => {
@@ -74,13 +72,6 @@ describe('RightPanel — Model tab', () => {
     // InspectorPanel's own Variable Inspector header, proving it's really showing.
     expect(panel.getByText('Variable Inspector')).toBeTruthy();
     expect(panel.getByDisplayValue('reservoir')).toBeTruthy();
-  });
-
-  test('the "Add a goal" link only appears when there are no goals, and calls onNavigateToTab(\'execute\')', () => {
-    // No onNavigateToTab passed — the link must not render at all rather
-    // than throw or silently no-op on click.
-    const { container: c1 } = render(<VisualDesigner model={modelWithContent()} onChange={() => {}} />);
-    expect(rightPanel(c1).queryByText(/Add a goal/)).toBeNull();
   });
 });
 

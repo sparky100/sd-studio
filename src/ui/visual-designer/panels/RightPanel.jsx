@@ -32,12 +32,12 @@ import CollapseToggle from './CollapseToggle.jsx';
 // so tests that mount RightPanel on its own don't need to stub it.
 export default function RightPanel({
   scope, onScopeChange, onCollapse,
-  model, onChange, onSelect, onNavigateToRun,
-  // Pass-through props for the Model tab's Links/Loops/Patterns sections
-  // (Step 4) — identical shape to what VisualDesigner.jsx used to hand the
-  // floating LoopsPanel directly.
-  showCausalLinks, allLoops, causalLinks, archetypeHints, variables,
-  onHoverLoop, onSelectLoop, selectedLoopId, onHoverPattern, nameOf, onDeleteLink,
+  model, onChange, onSelect,
+  // Pass-through props for the Model tab's Links/Loops sections (Step 4) —
+  // identical shape to what VisualDesigner.jsx used to hand the floating
+  // LoopsPanel directly.
+  showCausalLinks, allLoops, causalLinks, variables,
+  onHoverLoop, onSelectLoop, selectedLoopId, nameOf, onDeleteLink,
   // Step 5: one-shot "open Health and scroll to it" signal from the
   // model-health banner's "review in Model panel" link — forwarded
   // straight through to ModelTab, which owns Health's own open state.
@@ -66,11 +66,11 @@ export default function RightPanel({
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
         {scope === 'model' ? (
           <ModelTab
-            model={model} onSelect={onSelect} onNavigateToRun={onNavigateToRun}
+            model={model} onSelect={onSelect}
             showCausalLinks={showCausalLinks} allLoops={allLoops} causalLinks={causalLinks}
-            archetypeHints={archetypeHints} variables={variables}
+            variables={variables}
             onHoverLoop={onHoverLoop} onSelectLoop={onSelectLoop} selectedLoopId={selectedLoopId}
-            onHoverPattern={onHoverPattern} nameOf={nameOf} onDeleteLink={onDeleteLink}
+            nameOf={nameOf} onDeleteLink={onDeleteLink}
             focusHealth={focusHealth}
           />
         ) : (
