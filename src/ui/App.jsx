@@ -51,6 +51,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
   const [profileName, setProfileName] = useState(null);
+  const [profileAvatar, setProfileAvatar] = useState({ initials: null, color: null });
   const [currentView, setCurrentView] = useState('library');
   const [currentModelId, setCurrentModelId] = useState(null);
   const [initialAuthoringMode, setInitialAuthoringMode] = useState(null);
@@ -162,10 +163,11 @@ export default function App() {
   // getProfile in src/db/models.js) so the top bar shows their name instead
   // of a derivation from the email address.
   useEffect(() => {
-    if (!session?.user?.id) { setIsAdmin(false); setProfileName(null); return; }
-    getProfile(session.user.id).then(({ isAdmin, displayName }) => {
+    if (!session?.user?.id) { setIsAdmin(false); setProfileName(null); setProfileAvatar({ initials: null, color: null }); return; }
+    getProfile(session.user.id).then(({ isAdmin, displayName, initials, color }) => {
       setIsAdmin(isAdmin);
       setProfileName(displayName);
+      setProfileAvatar({ initials, color });
     });
   }, [session?.user?.id]);
 
@@ -207,6 +209,7 @@ export default function App() {
       userId: session.user.id,
       userEmail: session.user.email,
       userName,
+      userAvatar: profileAvatar,
       isAdmin,
       initialAuthoringMode,
       initialModelView,
@@ -219,6 +222,7 @@ export default function App() {
     userId: session.user.id,
     userEmail: session.user.email,
     userName,
+    userAvatar: profileAvatar,
     isAdmin,
     onOpenModel: openModel,
     onSignOut: () => supabase.auth.signOut(),

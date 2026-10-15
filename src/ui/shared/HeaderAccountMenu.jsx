@@ -24,7 +24,7 @@ import { createPortal } from 'react-dom';
 import t from './tokens.js';
 import { useTheme } from './ThemeContext.jsx';
 import { usePopover } from './usePopover.js';
-import { IconFeedback, IconInfo, IconHelp } from './Icon.jsx';
+import { IconFeedback, IconInfo } from './Icon.jsx';
 
 // Cross-app geometry from the spec's "Styling tokens" table. Kept as fixed
 // literals (rather than reusing tokens.js's own radius/shadow scale, whose
@@ -70,9 +70,10 @@ function TierLabel({ children, d }) {
 }
 
 // appName: for "About {appName}". isAdmin: conditionally render Admin panel.
-// onFeedback/onAbout/onHelp/onAdminPanel/onSignOut: existing handlers,
-// unchanged — this component only restructures how they're presented.
-export default function HeaderAccountMenu({ appName, isAdmin, onFeedback, onAbout, onHelp, onAdminPanel, onSignOut }) {
+// onFeedback/onAbout/onAdminPanel/onSignOut: existing handlers, unchanged —
+// this component only restructures how they're presented. Help is not in
+// this menu: it's a visible header button (see TopBarActions.jsx).
+export default function HeaderAccountMenu({ appName, isAdmin, onFeedback, onAbout, onAdminPanel, onSignOut }) {
   const { C: d } = useTheme();
   const { open, setOpen, triggerRef, popoverRef, pos } = usePopover();
 
@@ -134,7 +135,6 @@ export default function HeaderAccountMenu({ appName, isAdmin, onFeedback, onAbou
         React.createElement(TierLabel, { d }, 'Support'),
         React.createElement(SupportRow, { icon: React.createElement(IconFeedback, { size: MENU_ICON_SIZE }), label: 'Feedback', onClick: fire(onFeedback), d }),
         React.createElement(SupportRow, { icon: React.createElement(IconInfo, { size: MENU_ICON_SIZE }), label: `About ${appName}`, onClick: fire(onAbout), d }),
-        React.createElement(SupportRow, { icon: React.createElement(IconHelp, { size: MENU_ICON_SIZE }), label: 'Help', onClick: fire(onHelp), d }),
 
         // ── Divider ────────────────────────────────────────────────────
         React.createElement('div', { style: { borderTop: `1px solid ${MENU_DIVIDER_COLOR}`, margin: `${t.space.xs} 0` } }),

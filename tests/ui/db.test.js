@@ -372,7 +372,7 @@ describe('platform_config (admin AI settings)', () => {
     supabase.from.mockReturnValue(mockChain);
     const result = await getProfile('u1');
     expect(supabase.from).toHaveBeenCalledWith('profiles');
-    expect(mockChain.select).toHaveBeenCalledWith('id, role, display_name, full_name');
+    expect(mockChain.select).toHaveBeenCalledWith('id, role, display_name, full_name, initials, color');
     expect(result.isAdmin).toBe(true);
     expect(result.displayName).toBe('Alice');
   });

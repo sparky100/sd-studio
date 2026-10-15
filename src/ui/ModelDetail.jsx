@@ -143,7 +143,7 @@ export function rehydrateRestoredModel(restored, current) {
   return normalizeSubModels({ ...restored, id: current.id, is_public: current.is_public, is_locked: current.is_locked });
 }
 
-export default function ModelDetail({ modelId, userId, userEmail, userName, isAdmin, initialAuthoringMode, initialModelView, onSignOut, onBackToLibrary }) {
+export default function ModelDetail({ modelId, userId, userEmail, userName, userAvatar, isAdmin, initialAuthoringMode, initialModelView, onSignOut, onBackToLibrary }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const [rawModel, setRawModel]     = useState(null);
@@ -730,7 +730,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, isAd
         React.createElement('span', { style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.xl, color: d.accent, letterSpacing: '-0.02em' } }, 'Loop'),
       ),
       React.createElement(TopBarActions, {
-        userEmail, userName, userId, isAdmin, onSignOut, currentView: 'model',
+        userEmail, userName, userAvatar, userId, isAdmin, onSignOut, currentView: 'model',
         // Help Assistant's tab vocabulary (draw/define/describe/interview/run)
         // is coarser than this app's own state: activeView only distinguishes
         // Design from Run/Results/Access/Versions, and authoringMode only
