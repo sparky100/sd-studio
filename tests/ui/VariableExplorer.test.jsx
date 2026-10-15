@@ -187,6 +187,28 @@ describe('VariableExplorer readOnly value column', () => {
     expect(within(rowFor('birth_rate')).getByTestId('variable-value').textContent).toBe('4.2'); // 1 dp in 1-10 range
   });
 
+  // User report: subscripted variables showed their equation while scalar
+  // ones showed a live value — a per-element value isn't one number.
+  test('a subscripted variable shows its live min–max range, with each element in the tooltip', () => {
+    render(<VariableExplorer {...baseProps} readOnly scrubElementValues={{ a1: { NA: 0.6, 'EU|gas': 0.98 } }} />);
+    fireEvent.click(screen.getByText('Auxiliaries'));
+    const cell = within(rowFor('birth_rate')).getByTestId('variable-value');
+    expect(cell.textContent).toBe('0.60–0.98');
+    expect(cell.getAttribute('title')).toBe('NA: 0.60\nEU, gas: 0.98');
+  });
+
+  test('a subscripted variable whose elements all agree shows one number', () => {
+    render(<VariableExplorer {...baseProps} readOnly scrubElementValues={{ a1: { NA: 4.2, EU: 4.2 } }} />);
+    fireEvent.click(screen.getByText('Auxiliaries'));
+    expect(within(rowFor('birth_rate')).getByTestId('variable-value').textContent).toBe('4.2');
+  });
+
+  test('the value column widens with the panel instead of staying at a fixed 90px', () => {
+    render(<VariableExplorer {...baseProps} readOnly />);
+    fireEvent.click(screen.getByText('Auxiliaries'));
+    expect(within(rowFor('birth_rate')).getByTestId('variable-value').style.maxWidth).toBe('60%');
+  });
+
   test('fractional live values below 1 are shown with 2 dp, not rounded to a hidden 0', () => {
     render(<VariableExplorer {...baseProps} readOnly scrubValues={{ a1: 0.4 }} />);
     fireEvent.click(screen.getByText('Auxiliaries'));

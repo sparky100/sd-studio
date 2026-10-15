@@ -76,6 +76,32 @@ describe('buildResultsCsv', () => {
     expect(columns.find(c => c.id === 'f1').unit).toBeUndefined();
   });
 
+  // User report: the Results table was blank for subscripted variables —
+  // only the legacy singular `subscript` was read, so a `subscripts: []`
+  // variable came out as one scalar column over { element: value } objects.
+  test('expandOutputColumns splits a `subscripts` (array) variable into one column per element', () => {
+    const m = {
+      stocks: [{ id: 's1', name: 'reserves', units: 'Mb', subscripts: ['region'] }],
+      flows: [], auxiliaries: [], constants: [],
+      subscriptRanges: [{ id: 'region', name: 'Region', elements: ['NA', 'EU'] }],
+    };
+    const r = { timeAxis: [0, 1], timeSeries: { s1: [{ NA: 1, EU: 2 }, { NA: 3, EU: 4 }] } };
+    const columns = expandOutputColumns(r, m);
+    expect(columns.map(c => [c.element, c.label])).toEqual([['NA', 'reserves[NA]'], ['EU', 'reserves[EU]']]);
+    expect(buildResultsCsv(r, m).split('\n').slice(0, 3)).toEqual(['time,reserves[NA] (Mb),reserves[EU] (Mb)', '0,1,2', '1,3,4']);
+  });
+
+  test('expandOutputColumns handles the legacy singular `subscript` and two-dimensional variables', () => {
+    const m = {
+      stocks: [{ id: 's1', name: 'a', subscript: 'r' }],
+      flows: [{ id: 'f1', name: 'b', subscripts: ['r', 'p'] }],
+      auxiliaries: [], constants: [],
+      subscriptRanges: [{ id: 'r', elements: ['x', 'y'] }, { id: 'p', elements: ['oil', 'gas'] }],
+    };
+    const r = { timeAxis: [0], timeSeries: { s1: [{ x: 1, y: 2 }], f1: [{ 'x|oil': 1, 'x|gas': 2, 'y|oil': 3, 'y|gas': 4 }] } };
+    expect(expandOutputColumns(r, m).map(c => c.label)).toEqual(['a[x]', 'a[y]', 'b[x, oil]', 'b[x, gas]', 'b[y, oil]', 'b[y, gas]']);
+  });
+
   test('columnHeaderLabel: "Label (unit)" when present, bare label otherwise', () => {
     expect(columnHeaderLabel({ label: 'Inventory', unit: 'units' })).toBe('Inventory (units)');
     expect(columnHeaderLabel({ label: 'Shipment Rate', unit: undefined })).toBe('Shipment Rate');

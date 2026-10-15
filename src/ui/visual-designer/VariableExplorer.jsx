@@ -20,7 +20,22 @@ const SECTIONS = [
 
 const LIST_KEY = { stock: 'stocks', flow: 'flows', auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions' };
 
-function itemValue(item, kind, scrubValues) {
+// A subscripted variable's live value is one number per element — shown as
+// its min–max range across elements (a single number when they all agree),
+// with every element's value in the tooltip. Element keys are '|'-joined
+// composites for multi-dimensional variables; shown comma-separated.
+export function elementRangeValue(byElement) {
+  const entries = Object.entries(byElement || {}).filter(([, v]) => typeof v === 'number' && Number.isFinite(v));
+  if (entries.length === 0) return null;
+  const nums = entries.map(([, v]) => v);
+  const min = Math.min(...nums);
+  const max = Math.max(...nums);
+  const text = min === max ? formatDisplayNumber(min) : `${formatDisplayNumber(min)}–${formatDisplayNumber(max)}`;
+  const title = entries.map(([k, v]) => `${k.split('|').join(', ')}: ${formatDisplayNumber(v)}`).join('\n');
+  return { text, title };
+}
+
+function itemValue(item, kind, scrubValues, scrubElementValues) {
   // A live replay value is a number scaled to the variable's own magnitude,
   // so it must NOT be integer-rounded (Math.round turned every fractional
   // value into 0, which the readOnly column then hid behind its "—"
@@ -28,6 +43,8 @@ function itemValue(item, kind, scrubValues) {
   // the metric cards/sliders use: 0 dp above 10, 1 dp 1-10, 2 dp below 1,
   // commas for readability, "—" for non-finite.
   if (scrubValues && scrubValues[item.id] !== undefined) return formatDisplayNumber(scrubValues[item.id]);
+  const range = scrubElementValues ? elementRangeValue(scrubElementValues[item.id]) : null;
+  if (range) return range.text;
   if (kind === 'constant') return typeof item.value === 'number' && Number.isFinite(item.value) ? String(item.value) : '';
   if (kind === 'stock') return item.initialEquation || '';
   if (kind === 'flow' || kind === 'auxiliary') return item.equation || '';
@@ -46,7 +63,7 @@ function itemValue(item, kind, scrubValues) {
 const READONLY_SECTIONS = SECTIONS.filter(sec => sec.kind !== 'tableFunction');
 
 export default function VariableExplorer({
-  model, visibleTypes, onSelect, onAdd, onDragStart, scrubValues,
+  model, visibleTypes, onSelect, onAdd, onDragStart, scrubValues, scrubElementValues,
   onClearFocus, hasAutoLayout, hasFocus,
   collapsed, onCollapsedChange, isMobile, readOnly, filterIds, width = 220, onResizeStart, onResizeKeyDown,
   selectedId = null, selectedType = null,
@@ -229,7 +246,8 @@ export default function VariableExplorer({
               </div>
               {/* Items */}
               {isExpanded && items.map(item => {
-                const val = itemValue(item, sec.kind, scrubValues);
+                const val = itemValue(item, sec.kind, scrubValues, scrubElementValues);
+                const elementTitle = scrubElementValues ? elementRangeValue(scrubElementValues[item.id])?.title : undefined;
                 const isSelected = selectedId === item.id && selectedType === sec.kind;
                 return (
                   <div
@@ -269,15 +287,19 @@ export default function VariableExplorer({
                         equation ate too much of the panel, but readOnly rows
                         are almost always a short live replay number
                         (auxiliaries/constants recorded during the run), so a
-                        narrow, ellipsis-truncated column (full text still
-                        available via the native title tooltip) works where
-                        it didn't for Design's raw equations. */}
+                        ellipsis-truncated column that widens with the panel
+                        (full text still available via the native title
+                        tooltip) works where it didn't for Design's raw
+                        equations. */}
                     {readOnly && (
                       <span
                         data-testid="variable-value"
-                        title={val || undefined}
+                        title={elementTitle || val || undefined}
                         style={{
-                          flexShrink: 0, maxWidth: '90px', fontSize: t.fontSize.xs, fontFamily: t.fontMono,
+                          // Grows with the panel (user report: widening the
+                          // explorer left this column stuck at 90px) — up to
+                          // 60% of the row, never below a short number's width.
+                          flex: '0 1 auto', minWidth: '3.5em', maxWidth: '60%', fontSize: t.fontSize.xs, fontFamily: t.fontMono,
                           color: val && val !== '—' ? d.text : d.textMuted, overflow: 'hidden', textOverflow: 'ellipsis',
                           whiteSpace: 'nowrap', textAlign: 'right',
                         }}
