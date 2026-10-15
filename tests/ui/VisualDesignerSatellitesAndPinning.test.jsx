@@ -190,7 +190,7 @@ describe('Node pinning (ADR-026)', () => {
   test('"Re-layout" (Layout → Tidy unpinned) never moves a pinned node, but does move an unpinned one', () => {
     const onChange = vi.fn();
     render(<VisualDesigner model={twoStockModel(['s1'])} onChange={onChange} />);
-    fireEvent.click(screen.getByTitle('Re-layout the canvas')); // opens the Layout menu (UX-14)
+    fireEvent.click(screen.getByRole('button', { name: 'Layout' })); // opens the Layout menu (UX-14)
     fireEvent.click(screen.getByText('Tidy unpinned'));
     expect(onChange).toHaveBeenCalledTimes(1);
     const patch = onChange.mock.calls[0][0];
@@ -204,7 +204,7 @@ describe('Node pinning (ADR-026)', () => {
   test('"Re-layout all" clears every pin and lays out the previously-pinned node too, after a confirm', () => {
     const onChange = vi.fn();
     render(<VisualDesigner model={twoStockModel(['s1'])} onChange={onChange} />);
-    fireEvent.click(screen.getByTitle('Re-layout the canvas')); // opens the Layout menu (UX-14)
+    fireEvent.click(screen.getByRole('button', { name: 'Layout' })); // opens the Layout menu (UX-14)
     fireEvent.click(screen.getByText('Reset all (includes pinned…)'));
     expect(onChange).not.toHaveBeenCalled(); // not yet — the confirm dialog is up
     expect(screen.getByText('Reset all positions?')).toBeTruthy();
@@ -218,7 +218,7 @@ describe('Node pinning (ADR-026)', () => {
   test('"Re-layout all" does nothing if the confirm is declined', () => {
     const onChange = vi.fn();
     render(<VisualDesigner model={twoStockModel(['s1'])} onChange={onChange} />);
-    fireEvent.click(screen.getByTitle('Re-layout the canvas')); // opens the Layout menu (UX-14)
+    fireEvent.click(screen.getByRole('button', { name: 'Layout' })); // opens the Layout menu (UX-14)
     fireEvent.click(screen.getByText('Reset all (includes pinned…)'));
     fireEvent.click(screen.getByText('Cancel'));
     expect(onChange).not.toHaveBeenCalled();

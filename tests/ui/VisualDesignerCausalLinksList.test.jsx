@@ -1,6 +1,7 @@
 import { describe, test, expect, beforeAll, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
+import { toggleViewOption } from './viewMenuHelpers.js';
 
 beforeAll(() => {
   // @xyflow/react measures nodes via ResizeObserver, which jsdom doesn't
@@ -47,7 +48,7 @@ function linksSection(container) {
 describe('Individual causal links list (Design mode, Model tab\'s Links section) — mobile-friendly alternative to tapping a canvas edge', () => {
   test('lists every causal link by name, not just discovered loops', () => {
     const { container, getByTitle } = render(<VisualDesigner model={model} />);
-    fireEvent.click(getByTitle(/Causal links/i)); // toolbar toggle — turns the overlay on, expands the panel into Model → Links
+    toggleViewOption(/Causal links/); // toolbar toggle — turns the overlay on, expands the panel into Model → Links
     const links = linksSection(container);
     expect(links.getByTitle('births → Population')).toBeTruthy();
     expect(links.getByTitle(/^deaths → Population/)).toBeTruthy();
@@ -56,7 +57,7 @@ describe('Individual causal links list (Design mode, Model tab\'s Links section)
   test('clicking a specific link\'s delete button removes only that link', () => {
     const onChange = vi.fn();
     const { getByTitle } = render(<VisualDesigner model={model} onChange={onChange} />);
-    fireEvent.click(getByTitle(/Causal links/i));
+    toggleViewOption(/Causal links/);
     fireEvent.click(getByTitle('Delete link: deaths → Population'));
     expect(onChange).toHaveBeenCalledTimes(1);
     const updated = onChange.mock.calls[0][0];
@@ -65,14 +66,14 @@ describe('Individual causal links list (Design mode, Model tab\'s Links section)
 
   test('an unbacked link (no evidence/assumption) includes the same warning the canvas edge uses, alongside its full name', () => {
     const { container, getByTitle } = render(<VisualDesigner model={model} />);
-    fireEvent.click(getByTitle(/Causal links/i));
+    toggleViewOption(/Causal links/);
     const row = linksSection(container).getByTitle(/^deaths → Population/);
     expect(row.title).toBe('deaths → Population — no evidence or assumption backs this link yet');
   });
 
   test('clicking a link\'s variable name selects it and switches the panel to Variable', () => {
     const { container, getByTitle } = render(<VisualDesigner model={model} />);
-    fireEvent.click(getByTitle(/Causal links/i));
+    toggleViewOption(/Causal links/);
     fireEvent.click(linksSection(container).getByText('births'));
     expect(rightPanel(container).getByRole('tab', { name: 'Variable' }).getAttribute('aria-selected')).toBe('true');
     expect(rightPanel(container).getByDisplayValue('births')).toBeTruthy();
@@ -91,7 +92,7 @@ describe('Individual causal links list in readOnly Flow/Replay (still the floati
     // showCausalLinks defaults off everywhere, readOnly included (only the
     // node-kind filter, not the causal-link overlay, defaults differently
     // there) — same single toolbar-button click as Design mode.
-    fireEvent.click(getByTitle(/Causal links/i));
+    toggleViewOption(/Causal links/);
     expect(loopsPanelRoot(container).getByTitle('births → Population')).toBeTruthy();
     expect(loopsPanelRoot(container).queryByTitle(/Delete link/)).toBeNull();
   });

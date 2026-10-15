@@ -19,7 +19,6 @@ const baseProps = {
     tableFunctions: [],
   },
   visibleTypes: new Set(['stock', 'flow', 'auxiliary', 'constant', 'tableFunction']),
-  onToggleType: () => {},
   collapsed: false,
   onCollapsedChange: () => {},
   isMobile: false,
@@ -142,25 +141,22 @@ describe('VariableExplorer interaction', () => {
     expect(container.querySelector('[title="Focus on canvas"]')).toBeTruthy();
   });
 
-  test('the section-header icon toggles canvas visibility when onToggleType is provided', () => {
-    const onToggleType = vi.fn();
-    const { container } = render(<VariableExplorer {...baseProps} onToggleType={onToggleType} />);
-    fireEvent.click(container.querySelector('[title="Hide Auxiliaries on canvas"]'));
-    expect(onToggleType).toHaveBeenCalledWith('auxiliary');
-  });
-
-  // Regression guard: VisualDesigner.jsx passes onToggleType={readOnly ?
-  // null : toggleType} so calc/constant nodes can never be pulled onto the
-  // Run-view canvas — the icon still renders there (READONLY_SECTIONS
-  // includes auxiliary/constant), so it must degrade to an inert label
-  // rather than throw when clicked with no handler.
-  test('the section-header icon is inert (no crash, plain label) when onToggleType is absent (readOnly)', () => {
-    const { container } = render(<VariableExplorer {...baseProps} readOnly onToggleType={null} />);
-    const icon = container.querySelector('[title="Auxiliaries"]');
-    expect(icon).toBeTruthy();
-    expect(() => fireEvent.click(icon)).not.toThrow();
+  // Showing/hiding a kind on the canvas moved to the canvas View menu
+  // (ViewMenu.jsx) — the explorer is a list/navigator only. Its section
+  // icons used to be 30%-opacity toggles that looked disabled; now they're
+  // plain decoration, and rows of a kind not drawn on the canvas are dimmed.
+  test('section icons are decoration only — no show/hide controls in the explorer', () => {
+    const { container } = render(<VariableExplorer {...baseProps} />);
     expect(container.querySelector('[title="Hide Auxiliaries on canvas"]')).toBeNull();
     expect(container.querySelector('[title="Show Auxiliaries on canvas"]')).toBeNull();
+  });
+
+  test('rows of a kind not drawn on the canvas are dimmed', () => {
+    render(<VariableExplorer {...baseProps} visibleTypes={new Set(['stock', 'flow'])} />);
+    fireEvent.click(screen.getByText('Auxiliaries')); // collapsed by default
+    const rowOpacity = name => screen.getByText(name).closest('[style*="opacity"]').style.opacity;
+    expect(rowOpacity('reservoir')).toBe('1');
+    expect(rowOpacity('birth_rate')).toBe('0.4');
   });
 });
 
@@ -179,39 +175,39 @@ describe('VariableExplorer readOnly value column', () => {
   }
 
   test('shows the value without hovering, unlike Design mode', () => {
-    render(<VariableExplorer {...baseProps} readOnly onToggleType={null} />);
+    render(<VariableExplorer {...baseProps} readOnly />);
     fireEvent.click(screen.getByText('Auxiliaries'));
     // No mouseEnter here -- the value must already be visible.
     expect(within(rowFor('birth_rate')).getByTestId('variable-value').textContent).toBe('0.1 * population');
   });
 
   test('prefers the live scrubValues number over the raw equation when both are available', () => {
-    render(<VariableExplorer {...baseProps} readOnly onToggleType={null} scrubValues={{ a1: 4.2 }} />);
+    render(<VariableExplorer {...baseProps} readOnly scrubValues={{ a1: 4.2 }} />);
     fireEvent.click(screen.getByText('Auxiliaries'));
     expect(within(rowFor('birth_rate')).getByTestId('variable-value').textContent).toBe('4.2'); // 1 dp in 1-10 range
   });
 
   test('fractional live values below 1 are shown with 2 dp, not rounded to a hidden 0', () => {
-    render(<VariableExplorer {...baseProps} readOnly onToggleType={null} scrubValues={{ a1: 0.4 }} />);
+    render(<VariableExplorer {...baseProps} readOnly scrubValues={{ a1: 0.4 }} />);
     fireEvent.click(screen.getByText('Auxiliaries'));
     expect(within(rowFor('birth_rate')).getByTestId('variable-value').textContent).toBe('0.40');
   });
 
   test('negative fractional live values are shown too (not swallowed by falsy 0)', () => {
-    render(<VariableExplorer {...baseProps} readOnly onToggleType={null} scrubValues={{ a1: -0.25 }} />);
+    render(<VariableExplorer {...baseProps} readOnly scrubValues={{ a1: -0.25 }} />);
     fireEvent.click(screen.getByText('Auxiliaries'));
     expect(within(rowFor('birth_rate')).getByTestId('variable-value').textContent).toBe('-0.25');
   });
 
   test('a live value of exactly 0 renders as 0.00, never the placeholder dash', () => {
-    render(<VariableExplorer {...baseProps} readOnly onToggleType={null} scrubValues={{ a1: 0 }} />);
+    render(<VariableExplorer {...baseProps} readOnly scrubValues={{ a1: 0 }} />);
     fireEvent.click(screen.getByText('Auxiliaries'));
     expect(within(rowFor('birth_rate')).getByTestId('variable-value').textContent).toBe('0.00');
   });
 
   test('shows an em dash placeholder, not a blank cell, when there is no value at all', () => {
     const props = { ...baseProps, model: { ...baseProps.model, auxiliaries: [{ id: 'a2', name: 'no_formula_yet', equation: '' }] } };
-    render(<VariableExplorer {...props} readOnly onToggleType={null} />);
+    render(<VariableExplorer {...props} readOnly />);
     fireEvent.click(screen.getByText('Auxiliaries'));
     expect(within(rowFor('no_formula_yet')).getByTestId('variable-value').textContent).toBe('—');
   });
@@ -225,7 +221,7 @@ describe('VariableExplorer readOnly value column', () => {
   });
 
   test('readOnly hover no longer shows the old floating tooltip (redundant with the column)', () => {
-    render(<VariableExplorer {...baseProps} readOnly onToggleType={null} />);
+    render(<VariableExplorer {...baseProps} readOnly />);
     fireEvent.click(screen.getByText('Auxiliaries'));
     const row = screen.getByText('birth_rate').closest('div');
     fireEvent.mouseEnter(row);
@@ -233,54 +229,26 @@ describe('VariableExplorer readOnly value column', () => {
   });
 });
 
-// UX-14: three cryptic glyph-compound buttons (⇄ Auto / ⇄ Stocks+Flows /
-// 📌⇄ All) replaced with one labelled "Layout" menu, same three handlers
-// underneath.
-describe('VariableExplorer — Layout menu (UX-14)', () => {
+// The Layout menu moved out of the explorer onto the canvas toolbar
+// (LayoutMenu.jsx — see tests/ui/LayoutMenu.test.jsx); only the pin-on-drag
+// hint stays here.
+describe('VariableExplorer — layout hint', () => {
   afterEach(() => localStorage.removeItem('sd.hint.layoutPinning'));
 
-  test('no Layout button at all when auto-layout is unavailable (e.g. readOnly)', () => {
-    render(<VariableExplorer {...baseProps} hasAutoLayout={false} />);
+  test('no Layout button in the explorer any more', () => {
+    render(<VariableExplorer {...baseProps} hasAutoLayout />);
     expect(screen.queryByTitle('Re-layout the canvas')).toBeNull();
-  });
-
-  test('opens a menu with all three operations, each wired to its own handler', () => {
-    const onAutoLayout = vi.fn();
-    const onAutoLayoutAmountsFlows = vi.fn();
-    const onRelayoutAll = vi.fn();
-    render(
-      <VariableExplorer
-        {...baseProps} hasAutoLayout
-        onAutoLayout={onAutoLayout} onAutoLayoutAmountsFlows={onAutoLayoutAmountsFlows} onRelayoutAll={onRelayoutAll}
-      />,
-    );
-    fireEvent.click(screen.getByTitle('Re-layout the canvas'));
-    expect(screen.getByText('Tidy unpinned')).toBeTruthy();
-    expect(screen.getByText('Tidy stocks & flows')).toBeTruthy();
-    expect(screen.getByText('Reset all (includes pinned…)')).toBeTruthy();
-
-    fireEvent.click(screen.getByText('Tidy stocks & flows'));
-    expect(onAutoLayoutAmountsFlows).toHaveBeenCalledTimes(1);
-    expect(onAutoLayout).not.toHaveBeenCalled();
-    expect(onRelayoutAll).not.toHaveBeenCalled();
-  });
-
-  test('omits an item whose handler prop is absent', () => {
-    render(<VariableExplorer {...baseProps} hasAutoLayout onAutoLayout={vi.fn()} />);
-    fireEvent.click(screen.getByTitle('Re-layout the canvas'));
-    expect(screen.getByText('Tidy unpinned')).toBeTruthy();
-    expect(screen.queryByText('Tidy stocks & flows')).toBeNull();
-    expect(screen.queryByText('Reset all (includes pinned…)')).toBeNull();
+    expect(screen.queryByText('Tidy unpinned')).toBeNull();
   });
 
   test('shows the pin-on-drag hint once, and it stays dismissed after being closed', () => {
-    render(<VariableExplorer {...baseProps} hasAutoLayout onAutoLayout={vi.fn()} />);
+    render(<VariableExplorer {...baseProps} hasAutoLayout />);
     expect(screen.getByText(/Dragging a node pins it/)).toBeTruthy();
     fireEvent.click(screen.getByLabelText('Dismiss hint'));
     expect(screen.queryByText(/Dragging a node pins it/)).toBeNull();
 
     cleanup();
-    render(<VariableExplorer {...baseProps} hasAutoLayout onAutoLayout={vi.fn()} />);
+    render(<VariableExplorer {...baseProps} hasAutoLayout />);
     expect(screen.queryByText(/Dragging a node pins it/)).toBeNull();
   });
 });

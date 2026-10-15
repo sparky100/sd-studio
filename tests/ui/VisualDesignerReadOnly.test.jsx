@@ -1,6 +1,7 @@
 import { describe, test, expect, beforeAll, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
+import { viewCheckbox, toggleViewOption, currentDiagram } from './viewMenuHelpers.js';
 
 beforeAll(() => {
   // @xyflow/react measures nodes via ResizeObserver, which jsdom doesn't
@@ -47,19 +48,16 @@ describe('Flow/Replay (readOnly) diagram defaults', () => {
     expect(screen.getAllByText(/^Auxiliaries$/i).length + screen.getAllByText(/^Constants$/i).length).toBeGreaterThan(0);
   });
 
-  // Regression: the Calculations/Constants section-header icon used to
-  // toggle that kind onto the canvas even in readOnly (VisualDesigner.jsx
-  // passed onToggleType unconditionally) -- clicking it in Run view could
-  // pull calc/constant nodes onto the canvas, undoing the tidy stock/flow-
-  // only layout. It must now be an inert label there, not a canvas toggle.
-  test('the Calculations section icon cannot pull auxiliary nodes onto the canvas', () => {
+  // The explorer's section icons are decoration only; showing other kinds on
+  // the Run canvas is an explicit choice in Run's own View menu, which
+  // defaults to the stock/flow backbone.
+  test('auxiliaries stay off the Run canvas by default; the View menu can show them', () => {
     setMobile(false);
     const { container } = render(<VisualDesigner model={model} readOnly />);
-    const icon = container.querySelector('[title="Auxiliaries"]');
-    expect(icon).toBeTruthy(); // inert label, not "Show Calculations on canvas"
     expect(container.querySelector('[title="Show Auxiliaries on canvas"]')).toBeNull();
-    expect(() => fireEvent.click(icon)).not.toThrow();
-    expect(container.textContent).not.toMatch(/CALC/); // still no auxiliary node on canvas
+    expect(container.querySelector('.react-flow__node[data-id="a1"]')).toBeNull();
+    toggleViewOption('Auxiliaries');
+    expect(container.querySelector('.react-flow__node[data-id="a1"]')).toBeTruthy();
   });
 
   test('the flow fed by a hidden auxiliary shows a hidden-dependency badge', () => {
@@ -84,10 +82,10 @@ describe('Flow/Replay (readOnly) diagram defaults', () => {
     expect(screen.getAllByText('rate').length).toBeGreaterThan(0);
   });
 
-  test('the causal-link toggle (🔗) is available in readOnly, unlike before', () => {
+  test('the causal-links option is available in readOnly', () => {
     setMobile(false);
     render(<VisualDesigner model={model} readOnly />);
-    expect(screen.getByTitle(/Causal links/i)).toBeTruthy();
+    expect(viewCheckbox(/Causal links/)).toBeTruthy();
   });
 
   test('tapping empty canvas clears focus — no need to hunt for the panel button on mobile', () => {
@@ -184,34 +182,25 @@ describe('Flow/Replay (readOnly) diagram defaults', () => {
 });
 
 describe('Design view causal-links default', () => {
-  test('off by default on both phone and desktop widths (opt-in via the 🔗 toggle)', () => {
+  test('off by default on both phone and desktop widths (opt-in via the View menu)', () => {
     for (const isMobile of [true, false]) {
       setMobile(isMobile);
-      const { getByTitle, unmount } = render(<VisualDesigner model={model} />);
-      expect(getByTitle(/Causal links/i).getAttribute('aria-pressed')).toBe('false');
+      const { unmount } = render(<VisualDesigner model={model} />);
+      expect(viewCheckbox(/Causal links/).checked).toBe(false);
       unmount();
     }
   });
 
-  // The Run/Replay canvas shares the per-model view prefs with Design, so
-  // it should reflect the user's actual causal-link setting — never forced
-  // on just because the model was last viewed in Amounts+Flows (Structure)
-  // view in Design. Regression for the old `structureView || showCausalLinks`
-  // override, which made the checkbox read checked and clickable-but-useless
-  // whenever the structureView pref was true.
-  test('readOnly Flow/Replay follows the shared causal-links pref, not a forced-on Structure-view override', () => {
+  // Regression for the old `structureView || showCausalLinks` override:
+  // the Stocks & flows diagram must never force the causal-link overlay on.
+  test('readOnly Run in Stocks & flows follows its own causal-links pref, not a forced-on override', () => {
     setMobile(false);
-    localStorage.setItem('sd.viewPrefs.structurePrefTest', JSON.stringify({ structureView: true, showCausalLinks: false, visibleTypes: ['stock', 'flow'] }));
-    // structureView itself now lives in its own readOnly-only key (see
-    // runStructureViewKey) — set it too, so this still genuinely exercises
-    // "Structure view active in readOnly" while showCausalLinks stays shared.
-    localStorage.setItem('sd.runStructureView.structurePrefTest', 'true');
+    localStorage.setItem('sd.runViewPrefs.structurePrefTest', JSON.stringify({ structureView: true, showCausalLinks: false, visibleTypes: ['stock', 'flow'] }));
     const withId = { ...model, id: 'structurePrefTest' };
-    const { getByTitle, container } = render(<VisualDesigner model={withId} readOnly />);
-    expect(getByTitle(/Causal links/i).getAttribute('aria-pressed')).toBe('false'); // not forced on
+    const { container } = render(<VisualDesigner model={withId} readOnly />);
+    expect(viewCheckbox(/Causal links/).checked).toBe(false); // not forced on
     expect(container.querySelectorAll('.react-flow__edge-causalLink').length).toBe(0);
-    localStorage.removeItem('sd.viewPrefs.structurePrefTest');
-    localStorage.removeItem('sd.runStructureView.structurePrefTest');
+    localStorage.removeItem('sd.runViewPrefs.structurePrefTest');
   });
 });
 
@@ -338,37 +327,33 @@ describe('readOnly Variable Explorer also lists stocks and flows', () => {
 // on the stocks and flows view [it does] not adjust the view — as the node
 // isn't on the canvas". Stocks & Flows (structure) view hides every
 // auxiliary/constant entirely, so centering used to silently no-op.
-describe('selecting a hidden-in-this-view node switches back to Design view', () => {
+describe('selecting a hidden-in-this-view node switches back to the Full diagram', () => {
   const modelId = 'structureViewAuxFocusTest';
 
-  beforeAll(() => {
-    // visibleTypes already includes 'auxiliary' (as if the user had shown
-    // it from Design mode before ever switching to Stocks & Flows) --
-    // isolates this test to the structureView-forces-it-off case the
-    // report describes, not the separate (pre-existing, unrelated)
-    // visibleTypes-defaults-to-stock+flow-only limitation.
-    localStorage.setItem(`sd.viewPrefs.${modelId}`, JSON.stringify({ structureView: false, showCausalLinks: false, visibleTypes: ['stock', 'flow', 'auxiliary'] }));
-    localStorage.setItem(`sd.runStructureView.${modelId}`, 'true');
-  });
+  // Run starts in Stocks & flows via the LEGACY per-model run key (also
+  // exercising the upgrade fallback), with Run's own kinds at the default
+  // stocks + flows — so the auxiliary is hidden twice over: by the diagram
+  // AND by its kind being unticked. Focusing it must undo both.
+  beforeAll(() => { localStorage.setItem(`sd.runStructureView.${modelId}`, 'true'); });
   afterEach(() => {
-    localStorage.setItem(`sd.viewPrefs.${modelId}`, JSON.stringify({ structureView: false, showCausalLinks: false, visibleTypes: ['stock', 'flow', 'auxiliary'] }));
+    localStorage.removeItem(`sd.runViewPrefs.${modelId}`);
     localStorage.setItem(`sd.runStructureView.${modelId}`, 'true');
   });
 
-  test('selecting an auxiliary while Stocks & Flows view is active switches to Design view and centers it', () => {
+  test('selecting an auxiliary while Stocks & flows is active switches to Full and centers it', () => {
     setMobile(false);
     const withId = { ...model, id: modelId };
     const { container, getByText, getByRole } = render(<VisualDesigner model={withId} readOnly />);
 
-    // Starts in Stocks & Flows view: the auxiliary has no canvas node at all.
-    expect(getByRole('button', { name: 'Stocks & Flows' }).getAttribute('aria-pressed')).toBe('true');
+    // Starts in Stocks & flows: the auxiliary has no canvas node at all.
+    expect(currentDiagram()).toBe('Stocks & flows');
     expect(container.querySelector('.react-flow__node[data-id="a1"]')).toBeNull();
 
     fireEvent.click(getByText('Auxiliaries'));
     const row = getByRole('button', { name: 'Open rate details' });
     fireEvent.click(row);
 
-    expect(getByRole('button', { name: 'Design' }).getAttribute('aria-pressed')).toBe('true');
+    expect(currentDiagram()).toBe('Full');
     // The node now genuinely exists on canvas (fitView had something to
     // find, rather than silently no-op'ing) -- React Flow's own .selected
     // class is driven by an actual canvas-node click, not this row click,
@@ -383,6 +368,6 @@ describe('selecting a hidden-in-this-view node switches back to Design view', ()
     const withId = { ...model, id: modelId };
     const { getByRole } = render(<VisualDesigner model={withId} readOnly />);
     fireEvent.click(getByRole('button', { name: 'Open reservoir details' }));
-    expect(getByRole('button', { name: 'Stocks & Flows' }).getAttribute('aria-pressed')).toBe('true');
+    expect(currentDiagram()).toBe('Stocks & flows');
   });
 });

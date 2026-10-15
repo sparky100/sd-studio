@@ -21,6 +21,56 @@
 
 ---
 
+## Canvas View & Layout menus — simpler display controls
+**Date:** October 2026 | **Status:** ✅ Complete
+
+### Problem
+The Draw and Run canvases had seven display controls spread over four places
+(Design/S+F switcher, Sub-models dropdown, Causal links and Loop labels toolbar
+toggles, the Variable Explorer's 30%-opacity per-kind icons, plus the
+explorer's Layout button). S+F and the kind icons overlapped; the most useful
+filter was buried in a collapsed panel; each setting was remembered
+differently (Design per model, Run's S+F separately, loop labels globally, Run
+causal links not at all, and Run silently inherited Design's kinds with no
+control); names disagreed ("Design" vs. the Design tab, "S+F"/"Stocks & Flows"/
+"Structure view"/"Amounts+Flows"); the four buttons wrapped on phones.
+
+### Fix
+- `panels/ViewMenu.jsx` — one **View** menu: Diagram (**Full** / **Stocks &
+  flows**, the latter keeping its own separate layout — user decision), Show on
+  canvas (Stocks and Flows locked on — user decision; other kinds disabled with
+  a note in Stocks & flows), Overlays (Causal links with count, Loop labels),
+  Sub-models (show/hide each, Flatten, Manage… in Design only).
+- `panels/LayoutMenu.jsx` — **Layout** menu on the toolbar (moved out of the
+  explorer): Tidy unpinned / Tidy stocks & flows / Reset all in Full; only
+  Tidy stocks & flows in the Stocks & flows diagram. Design only.
+- Persistence: Design and Run each keep a complete per-model bundle
+  (`sd.viewPrefs.<id>` / `sd.runViewPrefs.<id>`, now including loop labels) —
+  user decision: Run independent of Design for every setting. Legacy
+  `sd.runStructureView.<id>` and global `sd.pref.loopLabels` are read only as
+  fallbacks when nothing is saved yet. Saved prefs that hid stocks/flows are
+  healed on load.
+- Variable Explorer is a list/navigator only: section icons are decoration,
+  off-canvas rows are still dimmed, and the Layout button is gone.
+- Focusing a variable (explorer row / 🔍) now also ticks its kind on if it was
+  hidden — needed because Run defaults to stocks + flows, where clicking an
+  auxiliary used to switch diagrams and still find nothing to centre on.
+- Removed `ViewSwitcher`, `SubModelsDropdown.jsx`, `ToolbarToggleButton.jsx`
+  (and their tests). USER_GUIDE §5 and Claude.md §16 updated.
+
+### Verification
+- New `tests/ui/ViewMenu.test.jsx` (View + Layout menus) and a shared
+  `tests/ui/viewMenuHelpers.js`; nine VisualDesigner/VariableExplorer test files
+  rewritten against the menus, plus new cases for Run/Design independence of
+  causal links, per-model loop labels, the legacy loop-labels fallback, locked
+  stocks/flows, and reveal-on-focus in Run.
+- `npm run test:ui` — 149 files, 1830 tests passing; `npm run build` succeeds.
+- Exercised in mobile (411px, touch) and desktop Chromium, Design and Run: one
+  toolbar row (View + Layout), menu fits the screen, ticking Auxiliaries draws
+  them, switching to Stocks & flows hides them and disables the kind boxes.
+
+---
+
 ## Bug Fix — Variable Explorer ">>" button dead on mobile Draw canvas
 **Date:** October 2026 | **Status:** ✅ Complete
 
