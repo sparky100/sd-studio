@@ -359,6 +359,16 @@ Same format as DES Studio ADRs.
 
 ## 16. Active Sprint Notes
 
+> **Superseded (October 2026):** the canvas toolbar described in the Step 2
+> and Step 4 findings below (Design/S+F switcher, Sub-models dropdown,
+> Causal links / Loop labels toggle buttons) and the Variable Explorer's
+> per-kind show/hide icons and Layout button were replaced by two toolbar
+> menus: `panels/ViewMenu.jsx` (every display-only setting) and
+> `panels/LayoutMenu.jsx` (node-moving actions). Design and the readOnly Run
+> diagram keep separate per-model view prefs (`sd.viewPrefs.<id>` /
+> `sd.runViewPrefs.<id>`, loop labels included); Stocks and Flows can't be
+> hidden. See AGENTS.md "Canvas View & Layout menus".
+
 ### Design screen right-panel consolidation (5-step sprint, branch prefix
 `claude/design-panel-consolidation-*`)
 

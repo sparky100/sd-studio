@@ -1,6 +1,7 @@
 import { describe, test, expect, beforeAll, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import VisualDesigner, { structurePositionMapKey, seedStructureLayout } from '../../src/ui/visual-designer/VisualDesigner.jsx';
+import { selectDiagram, currentDiagram, viewCheckbox, viewTrigger } from './viewMenuHelpers.js';
 
 beforeAll(() => {
   // @xyflow/react measures nodes via ResizeObserver, which jsdom doesn't
@@ -73,191 +74,171 @@ describe('seedStructureLayout', () => {
   });
 });
 
-describe('Design canvas Amounts + Flows view switcher', () => {
-  test('shows only Amounts + Flows, restoring exactly whatever per-kind visibility was set before, with no extra clicks', () => {
+// The Full / Stocks & flows diagram choice now lives in the canvas View menu
+// (ViewMenu.jsx), alongside the kind checkboxes and overlays — see
+// viewMenuHelpers.js for how these tests drive it.
+describe('Design canvas Stocks & flows diagram (View menu)', () => {
+  test('shows only stocks + flows, restoring exactly whatever per-kind visibility was set before, with no extra clicks', () => {
     setMobile(false);
-    const { container, getByTitle } = render(<VisualDesigner model={seededModel} />);
-    // Widen visibility to include Calculations first, same as a user who'd
-    // already opted into seeing auxiliaries on canvas.
-    fireEvent.click(container.querySelector('[title="Show Auxiliaries on canvas"]'));
+    const { container } = render(<VisualDesigner model={seededModel} />);
+    // Widen visibility to include Auxiliaries first, same as a user who'd
+    // already opted into seeing them on canvas.
+    fireEvent.click(viewCheckbox('Auxiliaries'));
     expect(container.textContent).toMatch(/AUX/);
 
-    fireEvent.click(getByTitle(/Stocks & Flows view/i));
+    selectDiagram('Stocks & flows');
     expect(container.textContent).toMatch(/STOCK/);
-    // 2G3: the valve-on-pipe redesign dropped FlowNode's "FLOW" text badge
-    // (the bow-tie glyph itself now carries that meaning, matching classic
-    // SD notation) -- assert the flow node is on canvas via its id instead.
+    // 2G3: FlowNode has no "FLOW" text badge — assert via node id.
     expect(container.querySelector('.react-flow__node[data-id="f1"]')).toBeTruthy();
-    expect(container.textContent).not.toMatch(/AUX/); // forced back down to Amounts+Flows
+    expect(container.textContent).not.toMatch(/AUX/); // forced down to the backbone
 
-    fireEvent.click(getByTitle(/Design view/i)); // switch back
+    selectDiagram('Full'); // switch back
     expect(container.textContent).toMatch(/AUX/); // restored exactly, no extra clicks
   });
 
-  // Regression guard for the same "scattered layout" bug the readOnly view
-  // already guards against — a model that's NEVER had this view opened
-  // (no graph.structureNodes yet) must auto-tidy the first time it's
-  // switched to, and that one-time tidy must actually persist via onChange
-  // (unlike the old ephemeral Structure view, which never called onChange
-  // at all).
-  test('first switch to Amounts + Flows view on an unseeded model auto-tidies and persists via onChange exactly once', () => {
+  // Regression guard for the "scattered layout" bug — a model that's NEVER
+  // had this diagram opened (no graph.structureNodes yet) must auto-tidy the
+  // first time, and that one-time tidy must persist via onChange.
+  test('first switch to Stocks & flows on an unseeded model auto-tidies and persists via onChange exactly once', () => {
     setMobile(false);
     const scatteredModel = {
       ...model,
       graph: { nodes: { s1: { x: 0, y: 0 }, f1: { x: 4000, y: 4000 } }, edges: [] },
     };
     const onChange = vi.fn();
-    const { container, getByTitle } = render(<VisualDesigner model={scatteredModel} onChange={onChange} />);
-    fireEvent.click(getByTitle(/Stocks & Flows view/i));
+    const { container } = render(<VisualDesigner model={scatteredModel} onChange={onChange} />);
+    selectDiagram('Stocks & flows');
     expect(container.textContent).toMatch(/STOCK/);
-    // 2G3: see the identical comment above -- FlowNode no longer has a
-    // "FLOW" text badge, so assert its presence via node id instead.
     expect(container.querySelector('.react-flow__node[data-id="f1"]')).toBeTruthy();
     expect(onChange).toHaveBeenCalledTimes(1);
     const patched = onChange.mock.calls[0][0];
     expect(Object.keys(patched.graph.structureNodes).sort()).toEqual(['f1', 's1']);
-    // The seed never touches graph.nodes — Design view's own manual layout
-    // is untouched by switching into Amounts+Flows view.
+    // The seed never touches graph.nodes — the Full diagram's own layout is
+    // untouched by switching into Stocks & flows.
     expect(patched.graph.nodes).toEqual(scatteredModel.graph.nodes);
   });
 
-  test('switching to Amounts + Flows view on an already-seeded model does not call onChange, and renders the exact seeded positions', () => {
+  test('switching to Stocks & flows on an already-seeded model does not call onChange', () => {
     setMobile(false);
     const onChange = vi.fn();
-    const { getByTitle } = render(<VisualDesigner model={seededModel} onChange={onChange} />);
-    fireEvent.click(getByTitle(/Stocks & Flows view/i));
+    render(<VisualDesigner model={seededModel} onChange={onChange} />);
+    selectDiagram('Stocks & flows');
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  test('does not force the causal-link overlay on in Amounts + Flows view — it follows the toolbar toggle preference', () => {
+  test('does not force the causal-link overlay on in Stocks & flows — it follows the View menu checkbox', () => {
     setMobile(false);
-    const { getByTitle } = render(<VisualDesigner model={seededModel} />);
-    expect(getByTitle(/Causal links/i).getAttribute('aria-pressed')).toBe('false');
-
-    fireEvent.click(getByTitle(/Stocks & Flows view/i));
-    expect(getByTitle(/Causal links/i).getAttribute('aria-pressed')).toBe('false'); // not forced on by Amounts+Flows view
-
-    fireEvent.click(getByTitle(/Design view/i)); // switch back
-    expect(getByTitle(/Causal links/i).getAttribute('aria-pressed')).toBe('false'); // still whatever it already was
+    render(<VisualDesigner model={seededModel} />);
+    expect(viewCheckbox(/Causal links/).checked).toBe(false);
+    selectDiagram('Stocks & flows');
+    expect(viewCheckbox(/Causal links/).checked).toBe(false); // not forced on
+    selectDiagram('Full');
+    expect(viewCheckbox(/Causal links/).checked).toBe(false); // still whatever it already was
   });
 
-  test('nodes are draggable in both Design and Amounts + Flows view — the Controls lock/unlock button stays visible', () => {
+  test('nodes are draggable in both diagrams — the Controls lock/unlock button stays visible', () => {
     setMobile(false);
-    const { container, getByTitle } = render(<VisualDesigner model={seededModel} />);
-    expect(container.querySelector('.react-flow__controls-interactive')).toBeTruthy(); // Design view
-    fireEvent.click(getByTitle(/Stocks & Flows view/i));
-    expect(container.querySelector('.react-flow__controls-interactive')).toBeTruthy(); // Amounts+Flows view, now also interactive
+    const { container } = render(<VisualDesigner model={seededModel} />);
+    expect(container.querySelector('.react-flow__controls-interactive')).toBeTruthy();
+    selectDiagram('Stocks & flows');
+    expect(container.querySelector('.react-flow__controls-interactive')).toBeTruthy();
   });
 
   // User report: "when I switch to the run view diagram it takes the last
-  // view I was on in design" — Run/Diagram (readOnly) now gets its own
-  // switcher and its own independent, per-model remembered choice,
-  // instead of silently mirroring whatever Design was last left on.
-  test('the view switcher IS present and functional in readOnly Flow/Replay', () => {
+  // view I was on in design" — the readOnly Run diagram has the same View
+  // menu and its own independent, per-model remembered settings.
+  test('the View menu IS present and functional in readOnly Run', () => {
     setMobile(false);
-    const { getByTitle } = render(<VisualDesigner model={seededModel} readOnly />);
-    expect(screen.getByRole('group', { name: /canvas view/i })).toBeTruthy();
-    expect(getByTitle(/Design view/i)).toBeTruthy();
-    fireEvent.click(getByTitle(/Stocks & Flows view/i));
-    expect(getByTitle(/Stocks & Flows view/i).getAttribute('aria-pressed')).toBe('true');
+    render(<VisualDesigner model={seededModel} readOnly />);
+    expect(currentDiagram()).toBe('Full');
+    selectDiagram('Stocks & flows');
+    expect(currentDiagram()).toBe('Stocks & flows');
   });
 
-  describe('readOnly Run/Diagram has its own, independent structureView pref', () => {
+  describe('readOnly Run has its own, independent view prefs', () => {
     const idModel = { ...seededModel, id: 'm1' };
 
     test("switching it in readOnly does not change Design's own saved choice for the same model", () => {
       setMobile(false);
-      const { getByTitle, unmount } = render(<VisualDesigner model={idModel} readOnly />);
-      fireEvent.click(getByTitle(/Stocks & Flows view/i));
+      const { unmount } = render(<VisualDesigner model={idModel} readOnly />);
+      selectDiagram('Stocks & flows');
       unmount();
-
-      // Design (not readOnly), same model — still its own default (Design/
-      // detailed), unaffected by the readOnly toggle above.
-      const { getByTitle: getByTitleDesign } = render(<VisualDesigner model={idModel} />);
-      expect(getByTitleDesign(/Design view/i).getAttribute('aria-pressed')).toBe('true');
+      render(<VisualDesigner model={idModel} />);
+      expect(currentDiagram()).toBe('Full');
     });
 
     test("switching Design's own choice does not change readOnly's independent pref for the same model", () => {
       setMobile(false);
-      const { getByTitle, unmount } = render(<VisualDesigner model={idModel} onChange={vi.fn()} />);
-      fireEvent.click(getByTitle(/Stocks & Flows view/i));
+      const { unmount } = render(<VisualDesigner model={idModel} onChange={vi.fn()} />);
+      selectDiagram('Stocks & flows');
       unmount();
-
-      // readOnly, same model — still its own default (Design/detailed),
-      // unaffected by Design's own toggle above.
-      const { getByTitle: getByTitleRO } = render(<VisualDesigner model={idModel} readOnly />);
-      expect(getByTitleRO(/Design view/i).getAttribute('aria-pressed')).toBe('true');
+      render(<VisualDesigner model={idModel} readOnly />);
+      expect(currentDiagram()).toBe('Full');
     });
 
     test('readOnly remembers its own choice across remounts, per model', () => {
       setMobile(false);
-      const { getByTitle, unmount } = render(<VisualDesigner model={idModel} readOnly />);
-      fireEvent.click(getByTitle(/Stocks & Flows view/i));
+      const { unmount } = render(<VisualDesigner model={idModel} readOnly />);
+      selectDiagram('Stocks & flows');
       unmount();
+      render(<VisualDesigner model={idModel} readOnly />);
+      expect(currentDiagram()).toBe('Stocks & flows');
+    });
 
-      const { getByTitle: getByTitle2 } = render(<VisualDesigner model={idModel} readOnly />);
-      expect(getByTitle2(/Stocks & Flows view/i).getAttribute('aria-pressed')).toBe('true');
+    test('causal links and loop labels are independent between Design and Run too', () => {
+      setMobile(false);
+      const { unmount } = render(<VisualDesigner model={idModel} />);
+      fireEvent.click(viewCheckbox(/Causal links/));
+      expect(viewCheckbox(/Causal links/).checked).toBe(true);
+      unmount();
+      render(<VisualDesigner model={idModel} readOnly />);
+      expect(viewCheckbox(/Causal links/).checked).toBe(false);
     });
   });
 
-  test('clicking a VariableExplorer kind icon while active switches back to Design view and shows that kind', () => {
+  test('in Stocks & flows the kind checkboxes are disabled; Full keeps its own kind choices', () => {
     setMobile(false);
-    const { container, getByTitle } = render(<VisualDesigner model={seededModel} />);
-    fireEvent.click(getByTitle(/Stocks & Flows view/i));
+    const { container } = render(<VisualDesigner model={seededModel} />);
+    fireEvent.click(viewCheckbox('Auxiliaries'));
+    selectDiagram('Stocks & flows');
+    expect(viewCheckbox('Auxiliaries').disabled).toBe(true);
     expect(container.textContent).not.toMatch(/AUX/);
-
-    fireEvent.click(container.querySelector('[title="Show Auxiliaries on canvas"]'));
-    expect(container.textContent).toMatch(/AUX/); // the click's own effect took hold
-    expect(getByTitle(/Design view/i)).toBeTruthy(); // switcher shows Design as active again
+    selectDiagram('Full');
+    expect(viewCheckbox('Auxiliaries').checked).toBe(true);
+    expect(container.textContent).toMatch(/AUX/);
   });
 
-  test('toggling the causal-links toolbar button while in Amounts + Flows view stays there and reflects the click', () => {
+  test('toggling causal links while in Stocks & flows stays there and reflects the click', () => {
     setMobile(false);
-    const { getByTitle } = render(<VisualDesigner model={seededModel} />);
-    fireEvent.click(getByTitle(/Stocks & Flows view/i));
-    expect(getByTitle(/Causal links/i).getAttribute('aria-pressed')).toBe('false'); // follows the preference, never forced on
-
-    fireEvent.click(getByTitle(/Causal links/i)); // turn it on
-    expect(getByTitle(/Causal links/i).getAttribute('aria-pressed')).toBe('true'); // the click's own effect took hold, in place
-    expect(getByTitle(/Stocks & Flows view/i)).toBeTruthy(); // still in Stocks & Flows view — no jump back to Design
-
-    fireEvent.click(getByTitle(/Causal links/i)); // turn it off again
-    expect(getByTitle(/Causal links/i).getAttribute('aria-pressed')).toBe('false'); // toggles off in place, too
-    expect(getByTitle(/Stocks & Flows view/i)).toBeTruthy(); // and still no jump back to Design
+    render(<VisualDesigner model={seededModel} />);
+    selectDiagram('Stocks & flows');
+    fireEvent.click(viewCheckbox(/Causal links/)); // on
+    expect(viewCheckbox(/Causal links/).checked).toBe(true);
+    expect(currentDiagram()).toBe('Stocks & flows'); // no jump back to Full
+    fireEvent.click(viewCheckbox(/Causal links/)); // off
+    expect(viewCheckbox(/Causal links/).checked).toBe(false);
+    expect(currentDiagram()).toBe('Stocks & flows');
   });
 
-  // A real React Flow drag gesture isn't simulated anywhere in this test
-  // suite (jsdom has no layout engine to make pointer-position math
-  // meaningful) — the routing logic itself is covered directly above by
-  // the structurePositionMapKey unit tests, same rationale
-  // resolveReconnect/resolveNodesDelete's own unit tests already lean on.
-  // Deletion's graph.structureNodes cascade-cleanup is covered the same
-  // way, as a resolveNodesDelete unit test in VisualDesigner.test.js.
+  test('Stocks and Flows can never be hidden in the Full diagram', () => {
+    setMobile(false);
+    const { container } = render(<VisualDesigner model={seededModel} />);
+    const stocks = viewCheckbox(/^Stocks/);
+    expect(stocks.checked).toBe(true);
+    expect(stocks.disabled).toBe(true);
+    expect(container.textContent).toMatch(/STOCK/);
+  });
 
-  // Regression: the full two-segment "Design" / "Amounts + Flows" control
-  // is ~220px wide, anchored top-right — on a mobile-width viewport the
-  // Variable Explorer panel's own width (min(220px, 78vw), capped at 220px
-  // on anything past a ~280px-wide screen) already reaches to x=232 from
-  // the left, leaving nowhere near enough room on a typical ~390-430px
-  // phone. The switcher ended up rendered right on top of the explorer's
-  // own close button, making it untappable. On mobile this collapses to a
-  // single compact button instead (see ViewSwitcher's own comment).
-  test('collapses to a single compact button on mobile, so it no longer overlaps the Variable Explorer panel', () => {
+  // On a phone the toolbar used to hold four buttons that wrapped into a
+  // canvas-wide row and covered the Variable Explorer — now it's the single
+  // View menu (plus Layout in Design), and the explorer stays usable.
+  test('on mobile the toolbar is just View + Layout, and the explorer stays reachable', () => {
     setMobile(true);
     const { getByTitle, queryByRole } = render(<VisualDesigner model={seededModel} />);
-    // The full two-segment control (and its group role) must not be
-    // rendered at all on mobile — only ever the single compact button.
     expect(queryByRole('group', { name: /canvas view/i })).toBeNull();
-    // Variable Explorer starts collapsed on mobile — expand it (the actual
-    // state the user's report was in) and confirm its own close affordance
-    // is still reachable, the control the switcher used to sit on top of.
+    expect(viewTrigger()).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Layout' })).toBeTruthy();
     fireEvent.click(getByTitle('Expand Variable Explorer'));
     expect(getByTitle('Collapse')).toBeTruthy();
-
-    const toggle = getByTitle(/Design view is active/i);
-    expect(toggle.textContent).toBe('Design');
-    fireEvent.click(toggle);
-    const toggledOn = getByTitle(/Stocks & Flows view is active/i);
-    expect(toggledOn.textContent).toBe('S+F');
   });
 });

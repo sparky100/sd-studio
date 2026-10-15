@@ -1,6 +1,7 @@
 import { describe, test, expect, beforeAll, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
+import { openViewMenu } from './viewMenuHelpers.js';
 
 // See docs/decisions/ADR-024-sub-models.md. Render-level smoke tests
 // complementing the pure-function coverage in VisualDesigner.test.js
@@ -20,12 +21,11 @@ function setMobile(isMobile) {
   });
 }
 
-// The Flatten sub-models checkbox lives inside the Sub-models dropdown's
-// popover now (SubModelsDropdown, replacing the old always-expanded-on-
-// desktop SectorFilterPanel card) — closed by default, so every test that
-// interacts with it opens the dropdown first.
+// The sub-model show/hide checkboxes and Flatten live in the canvas View
+// menu's Sub-models section (ViewMenu.jsx) — closed by default, so every
+// test that interacts with them opens the menu first.
 function openSubModelsDropdown() {
-  fireEvent.click(screen.getByRole('button', { name: 'Sub-models' }));
+  openViewMenu();
 }
 
 function modelWithSubModel(overrides = {}) {
@@ -165,14 +165,19 @@ describe('Flatten sub-models toggle (SubModelsDropdown)', () => {
     expect(container.textContent).not.toMatch(/STOCK/);
   });
 
-  test('the Sub-models dropdown (and so the flatten toggle) is hidden in readOnly mode', () => {
+  // Run has the same View menu (with its own remembered settings), so the
+  // sub-model show/hide + Flatten options are available there too — only
+  // "Manage sub-models…" (an authoring jump) is Design-only.
+  test('the Sub-models section is available in readOnly too, without Manage sub-models', () => {
     setMobile(false);
-    render(<VisualDesigner model={modelWithSubModel()} onChange={() => {}} readOnly />);
-    expect(screen.queryByRole('button', { name: 'Sub-models' })).toBeNull();
+    render(<VisualDesigner model={modelWithSubModel()} onChange={() => {}} readOnly onNavigateToTab={vi.fn()} />);
+    openSubModelsDropdown();
+    expect(screen.getByLabelText('Flatten sub-models')).toBeTruthy();
+    expect(screen.queryByText('Manage sub-models…')).toBeNull();
   });
 });
 
-describe('Sub-models show/hide checkboxes (SubModelsDropdown) — independent per sub-model', () => {
+describe('Sub-models show/hide checkboxes (View menu) — independent per sub-model', () => {
   function modelWithTwoSubModels() {
     return {
       stocks: [
@@ -196,7 +201,7 @@ describe('Sub-models show/hide checkboxes (SubModelsDropdown) — independent pe
     expect(container.querySelector('.react-flow__node[data-id="subModel:sm2"]')).toBeTruthy();
 
     openSubModelsDropdown();
-    fireEvent.click(screen.getAllByRole('checkbox')[0]); // Production (sm1)
+    fireEvent.click(screen.getByLabelText('Production')); // sm1
 
     expect(container.querySelector('.react-flow__node[data-id="subModel:sm1"]')).toBeNull();
     expect(container.querySelector('.react-flow__node[data-id="s1"]')).toBeNull();
@@ -209,7 +214,7 @@ describe('Sub-models show/hide checkboxes (SubModelsDropdown) — independent pe
     setMobile(false);
     const { container } = render(<VisualDesigner model={modelWithTwoSubModels()} onChange={() => {}} />);
     openSubModelsDropdown();
-    const checkbox = screen.getAllByRole('checkbox')[0];
+    const checkbox = screen.getByLabelText('Production');
     fireEvent.click(checkbox); // hide
     expect(container.querySelector('.react-flow__node[data-id="s1"]')).toBeNull();
     fireEvent.click(checkbox); // show again
@@ -222,13 +227,13 @@ describe('Sub-models show/hide checkboxes (SubModelsDropdown) — independent pe
     const onChange = vi.fn();
     render(<VisualDesigner model={modelWithTwoSubModels()} onChange={onChange} />);
     openSubModelsDropdown();
-    fireEvent.click(screen.getAllByRole('checkbox')[0]);
+    fireEvent.click(screen.getByLabelText('Production'));
     expect(onChange).not.toHaveBeenCalled();
   });
 });
 
-describe('"Manage sub-models…" (SubModelsDropdown)', () => {
-  test('calls onNavigateToTab(\'model\', \'forms\', \'sectors\') and closes the dropdown', () => {
+describe('"Manage sub-models…" (View menu)', () => {
+  test('calls onNavigateToTab(\'model\', \'forms\', \'sectors\') and closes the menu', () => {
     setMobile(false);
     const onNavigateToTab = vi.fn();
     render(<VisualDesigner model={modelWithSubModel()} onChange={() => {}} onNavigateToTab={onNavigateToTab} />);
@@ -359,7 +364,7 @@ describe('Sub-model boundaries auto-adjust as members move (ADR-024)', () => {
     const { container } = render(<VisualDesigner model={modelWithTwoStocks()} onChange={() => {}} />);
     const box = () => container.querySelector('.react-flow__node[data-id="subModel:sm1"]');
     const before = { width: box().style.width, height: box().style.height };
-    fireEvent.click(screen.getByTitle('Re-layout the canvas')); // opens the Layout menu (UX-14)
+    fireEvent.click(screen.getByRole('button', { name: 'Layout' })); // opens the Layout menu (UX-14)
     fireEvent.click(screen.getByText('Tidy unpinned'));
     const after = { width: box().style.width, height: box().style.height };
     // Auto-layout stacks the two overlapping stocks apart vertically —
@@ -372,7 +377,7 @@ describe('Sub-model boundaries auto-adjust as members move (ADR-024)', () => {
     setMobile(false);
     const onChange = vi.fn();
     render(<VisualDesigner model={modelWithTwoStocks()} onChange={onChange} />);
-    fireEvent.click(screen.getByTitle('Re-layout the canvas')); // opens the Layout menu (UX-14)
+    fireEvent.click(screen.getByRole('button', { name: 'Layout' })); // opens the Layout menu (UX-14)
     fireEvent.click(screen.getByText('Tidy unpinned'));
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(Object.keys(onChange.mock.calls[0][0].graph.nodes)).toEqual(['s1', 's2']);

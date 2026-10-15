@@ -1,6 +1,7 @@
 import { describe, test, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render, fireEvent, cleanup } from '@testing-library/react';
 import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
+import { selectDiagram } from './viewMenuHelpers.js';
 
 beforeAll(() => {
   // @xyflow/react measures nodes/viewport via ResizeObserver, which jsdom
@@ -68,9 +69,8 @@ describe('VisualDesigner drag-to-place (VariableExplorer -> canvas)', () => {
     });
     const { container } = render(<VisualDesigner model={model} onChange={onChange} />);
 
-    // Switch to Stocks & Flows (Structure) view -- desktop segmented
-    // ViewSwitcher's exact title (VisualDesigner.jsx's ViewSwitcher).
-    fireEvent.click(container.querySelector('[title="Stocks & Flows view — stocks and flows only, with their own layout"]'));
+    // Switch to the Stocks & flows diagram via the View menu.
+    selectDiagram('Stocks & flows');
 
     fireEvent.drop(wrapper(container), { dataTransfer: { getData: () => JSON.stringify({ kind: 'stock', id: 's1' }) } });
 

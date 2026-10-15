@@ -2,9 +2,8 @@ import { useState, useMemo, useRef, useEffect } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
-import { IconTrendingUp, IconSearch, IconChevronsRight, IconChevronsLeft, IconChevronDown, IconKindStock, IconKindFlow, IconKindAux, IconKindConstant } from '../shared/Icon.jsx';
+import { IconTrendingUp, IconSearch, IconChevronsRight, IconChevronsLeft, IconKindStock, IconKindFlow, IconKindAux, IconKindConstant } from '../shared/Icon.jsx';
 import { formatDisplayNumber } from '../shared/charts/formatValue.js';
-import ContextMenu from './ContextMenu.jsx';
 import DismissibleHint from '../shared/DismissibleHint.jsx';
 
 // Every kind now uses a themeable SVG glyph (currentColor-driven, so it
@@ -47,8 +46,8 @@ function itemValue(item, kind, scrubValues) {
 const READONLY_SECTIONS = SECTIONS.filter(sec => sec.kind !== 'tableFunction');
 
 export default function VariableExplorer({
-  model, visibleTypes, onToggleType, onSelect, onAdd, onDragStart, scrubValues,
-  onAutoLayout, onAutoLayoutAmountsFlows, onRelayoutAll, onClearFocus, hasAutoLayout, hasFocus,
+  model, visibleTypes, onSelect, onAdd, onDragStart, scrubValues,
+  onClearFocus, hasAutoLayout, hasFocus,
   collapsed, onCollapsedChange, isMobile, readOnly, filterIds, width = 220, onResizeStart, onResizeKeyDown,
   selectedId = null, selectedType = null,
   onFocusOnCanvas,
@@ -62,11 +61,6 @@ export default function VariableExplorer({
   const [expandedKinds, setExpandedKinds] = useState(() => new Set(['stock', 'flow']));
   const [hoveredId, setHoveredId] = useState(null);
   const itemRefs = useRef(new Map());
-  // UX-14: the three glyph-compound layout buttons (⇄ Auto / ⇄ Stocks+Flows
-  // / 📌⇄ All) folded into one labelled "Layout" menu — same three
-  // operations, same handlers, just discoverable words instead of glyphs.
-  const [layoutMenuAnchor, setLayoutMenuAnchor] = useState(null);
-  const layoutBtnRef = useRef(null);
 
   function toggleExpand(kind) {
     setExpandedKinds(prev => {
@@ -175,51 +169,24 @@ export default function VariableExplorer({
         ><IconChevronsLeft size={16} /></button>
       </div>
 
-      {/* Footer actions — auto-layout is author-only (never passed in
-          readOnly); Clear focus still applies since the hidden-dependency
-          badge (StockNode/FlowNode) can set focus in readOnly mode too.
-          UX-14: the old three glyph-compound buttons (⇄ Auto / ⇄
-          Stocks+Flows / 📌⇄ All — none of them self-explanatory, "📌⇄ All"
-          least of all) are one labelled "Layout" menu now; same three
-          handlers underneath, unchanged. */}
+      {/* Pinning hint + Clear focus. The Layout menu that used to live here
+          moved to the canvas toolbar (LayoutMenu.jsx), next to View — this
+          panel is now purely a list/navigator. Clear focus still applies in
+          readOnly, since the hidden-dependency badge (StockNode/FlowNode)
+          can set focus there too. */}
       {hasAutoLayout && (
         <DismissibleHint storageKey="layoutPinning">
           Dragging a node pins it — Re-layout leaves pinned nodes exactly where they are. Use Layout → Reset all to clear every pin and start fresh.
         </DismissibleHint>
       )}
-      {(hasAutoLayout || hasFocus) && (
+      {hasFocus && (
         <div style={{ display: 'flex', gap: t.space.xs, padding: t.space.xs, borderTop: `1px solid ${d.border}` }}>
-          {hasAutoLayout && (
-            <button
-              ref={layoutBtnRef}
-              onClick={() => {
-                const r = layoutBtnRef.current.getBoundingClientRect();
-                setLayoutMenuAnchor({ x: r.left, y: r.bottom + 4 });
-              }}
-              title="Re-layout the canvas"
-              style={{ flex: 1, padding: '4px 0', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' }}
-            >Layout <IconChevronDown size={11} /></button>
-          )}
-          {hasFocus && (
-            <button
-              onClick={onClearFocus} title="Clear focus"
-              style={{ flex: 1, padding: '4px 0', background: 'none', border: `1px solid ${d.danger}55`, borderRadius: t.radius.sm, color: d.danger, fontSize: '11px', cursor: 'pointer' }}
-            >✕ Clear focus</button>
-          )}
+          <button
+            onClick={onClearFocus} title="Clear focus"
+            style={{ flex: 1, padding: '4px 0', background: 'none', border: `1px solid ${d.danger}55`, borderRadius: t.radius.sm, color: d.danger, fontSize: '11px', cursor: 'pointer' }}
+          >✕ Clear focus</button>
         </div>
       )}
-      {layoutMenuAnchor && (
-        <ContextMenu
-          x={layoutMenuAnchor.x} y={layoutMenuAnchor.y}
-          onClose={() => setLayoutMenuAnchor(null)}
-          items={[
-            { label: 'Tidy unpinned', onClick: onAutoLayout },
-            onAutoLayoutAmountsFlows && { label: 'Tidy stocks & flows', onClick: onAutoLayoutAmountsFlows },
-            onRelayoutAll && { label: 'Reset all (includes pinned…)', onClick: onRelayoutAll, danger: true },
-          ].filter(Boolean)}
-        />
-      )}
-
       {/* Sections */}
       <div style={{ flex: 1, overflowY: 'auto' }}>
         {sections.map(sec => {
@@ -230,35 +197,26 @@ export default function VariableExplorer({
           // panel auto-expands those sections below so the narrowed result
           // is never hidden behind a collapsed header.
           if (filterIds) items = items.filter(item => filterIds.has(item.id));
-          const isVisible = visibleTypes.has(sec.kind);
           // While a search or a focus-filter is active, force every section
           // with matches open so results are never hidden behind a
           // collapsed section — same "filter forces expand" convention as
           // FormsEditor's effectiveExpanded.
           const isExpanded = (search.trim() || filterIds) ? items.length > 0 : expandedKinds.has(sec.kind);
           if (filterIds && items.length === 0) return null;
+          // Rows of a kind that isn't currently drawn on the canvas are dimmed
+          // (display only — the View menu is where kinds are shown/hidden).
+          const isVisible = !visibleTypes || visibleTypes.has(sec.kind);
 
           return (
             <div key={sec.kind}>
-              {/* Section header — the icon toggles this kind's canvas
-                  visibility (author-only — readOnly/Run view passes no
-                  onToggleType so calc/constant nodes can never be pulled
-                  onto that canvas, keeping it to just the stock/flow
-                  backbone); the rest of the row toggles this section's
-                  expand/collapse, independently. */}
+              {/* Section header — toggles this section's expand/collapse.
+                  Showing/hiding a kind on the canvas lives in the canvas
+                  View menu (ViewMenu.jsx), not here. */}
               <div
                 style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, padding: '6px 10px', borderBottom: `1px solid ${d.border}22`, cursor: 'pointer' }}
                 onClick={() => toggleExpand(sec.kind)}
               >
-                <span
-                  onClick={onToggleType ? (e => { e.stopPropagation(); onToggleType(sec.kind); }) : undefined}
-                  onKeyDown={onToggleType ? (e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onToggleType(sec.kind); } }) : undefined}
-                  role={onToggleType ? 'button' : undefined}
-                  tabIndex={onToggleType ? 0 : undefined}
-                  title={onToggleType ? (isVisible ? `Hide ${sec.label} on canvas` : `Show ${sec.label} on canvas`) : sec.label}
-                  aria-label={onToggleType ? (isVisible ? `Hide ${sec.label} on canvas` : `Show ${sec.label} on canvas`) : undefined}
-                  style={{ fontSize: '13px', opacity: isVisible ? 1 : 0.3, cursor: onToggleType ? 'pointer' : 'default' }}
-                >{sec.icon}</span>
+                <span aria-hidden="true" style={{ fontSize: '13px', display: 'flex' }}>{sec.icon}</span>
                 <span style={{ flex: 1, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, letterSpacing: '0.03em' }}>{sec.label}</span>
                 <span style={{ fontSize: '10px', color: d.textMuted }}>{items.length}</span>
                 {onAdd && (

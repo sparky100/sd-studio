@@ -1,6 +1,7 @@
 import { describe, test, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
+import { viewCheckbox, toggleViewOption, selectDiagram, currentDiagram } from './viewMenuHelpers.js';
 
 beforeAll(() => {
   // @xyflow/react measures nodes via ResizeObserver, which jsdom doesn't
@@ -27,24 +28,24 @@ const model = {
   experimentDefaults: {},
 };
 
-describe('Per-model view preferences (causal links, visible kinds, Design/Amounts+Flows) persist across reopens', () => {
+describe('Per-model view preferences (causal links, visible kinds, Full/Stocks & flows) persist across reopens', () => {
   test('turning on the causal-link overlay is remembered after unmounting and reopening the same model', () => {
     setMobile(false);
-    const { getByTitle, unmount } = render(<VisualDesigner model={model} onChange={() => {}} />);
-    fireEvent.click(getByTitle(/Causal links/i)); // the toolbar toggle itself, no separate "expand" step anymore
-    expect(getByTitle(/Causal links/i).getAttribute('aria-pressed')).toBe('true');
+    const { unmount } = render(<VisualDesigner model={model} onChange={() => {}} />);
+    toggleViewOption(/Causal links/);
+    expect(viewCheckbox(/Causal links/).checked).toBe(true);
     unmount();
 
     // Reopening: a fresh render of the same model.id, with no clicks at all.
-    const reopened = render(<VisualDesigner model={model} onChange={() => {}} />);
-    expect(reopened.getByTitle(/Causal links/i).getAttribute('aria-pressed')).toBe('true');
+    render(<VisualDesigner model={model} onChange={() => {}} />);
+    expect(viewCheckbox(/Causal links/).checked).toBe(true);
   });
 
   test('widening which kinds are shown is remembered after reopening', () => {
     setMobile(false);
     const { container, unmount } = render(<VisualDesigner model={model} onChange={() => {}} />);
     expect(container.textContent).not.toMatch(/AUX/); // default: hidden
-    fireEvent.click(container.querySelector('[title="Show Auxiliaries on canvas"]'));
+    fireEvent.click(viewCheckbox('Auxiliaries'));
     expect(container.textContent).toMatch(/AUX/);
     unmount();
 
@@ -52,33 +53,33 @@ describe('Per-model view preferences (causal links, visible kinds, Design/Amount
     expect(reopened.container.textContent).toMatch(/AUX/); // still shown, no click needed
   });
 
-  test('switching to Amounts + Flows view is remembered after reopening', () => {
+  test('switching to the Stocks & flows diagram is remembered after reopening', () => {
     setMobile(false);
     const seededModel = { ...model, graph: { ...model.graph, structureNodes: { s1: { x: 10, y: 20 }, f1: { x: 210, y: 20 } } } };
-    const { getByTitle, unmount } = render(<VisualDesigner model={seededModel} onChange={() => {}} />);
-    fireEvent.click(getByTitle(/Stocks & Flows view/i));
-    expect(getByTitle(/Design view/i)).toBeTruthy(); // switcher shows Amounts+Flows active (Design is the OTHER segment)
+    const { unmount } = render(<VisualDesigner model={seededModel} onChange={() => {}} />);
+    selectDiagram('Stocks & flows');
+    expect(currentDiagram()).toBe('Stocks & flows');
     unmount();
 
-    // Reopening lands directly on Amounts+Flows -- no click, and no flash
-    // of Design view first (the initial render's own useMemo, not just a
-    // later effect, must already know to render Amounts+Flows).
+    // Reopening lands directly on Stocks & flows -- no click, and no flash
+    // of the Full diagram first (the initial render's own useMemo, not just
+    // a later effect, must already know to render it).
     const reopened = render(<VisualDesigner model={seededModel} onChange={() => {}} />);
-    expect(reopened.getByTitle(/Design view/i)).toBeTruthy(); // still active on first paint
-    expect(reopened.container.textContent).not.toMatch(/AUX/); // Amounts+Flows kind filter already in effect
+    expect(currentDiagram()).toBe('Stocks & flows'); // active on first paint
+    expect(reopened.container.textContent).not.toMatch(/AUX/); // backbone-only filter already in effect
   });
 
   test('a model with no id at all never persists anything, and does not throw', () => {
     setMobile(false);
     const unsavedModel = { ...model, id: undefined };
-    const { getByTitle, unmount } = render(<VisualDesigner model={unsavedModel} onChange={() => {}} />);
-    expect(() => fireEvent.click(getByTitle(/Causal links/i))).not.toThrow();
+    const { unmount } = render(<VisualDesigner model={unsavedModel} onChange={() => {}} />);
+    expect(() => toggleViewOption(/Causal links/)).not.toThrow();
     unmount();
-    expect(Object.keys(localStorage).some(k => k.startsWith('sd.viewPrefs.'))).toBe(false);
+    expect(Object.keys(localStorage).some(k => k.startsWith('sd.viewPrefs.') || k.startsWith('sd.runViewPrefs.'))).toBe(false);
 
     // Reopening (same missing id) is unaffected -- always the plain defaults.
-    const reopened = render(<VisualDesigner model={unsavedModel} onChange={() => {}} />);
-    expect(reopened.getByTitle(/Causal links/i).getAttribute('aria-pressed')).toBe('false');
+    render(<VisualDesigner model={unsavedModel} onChange={() => {}} />);
+    expect(viewCheckbox(/Causal links/).checked).toBe(false);
   });
 
   test('two different models remember independent preferences -- opening model B never inherits model A\'s', () => {
@@ -86,7 +87,7 @@ describe('Per-model view preferences (causal links, visible kinds, Design/Amount
     const modelA = { ...model, id: 'model-A' };
     const modelB = { ...model, id: 'model-B' };
     const a = render(<VisualDesigner model={modelA} onChange={() => {}} />);
-    fireEvent.click(a.container.querySelector('[title="Show Auxiliaries on canvas"]'));
+    fireEvent.click(viewCheckbox('Auxiliaries'));
     expect(a.container.textContent).toMatch(/AUX/);
     a.unmount();
 
@@ -100,11 +101,11 @@ describe('Per-model view preferences (causal links, visible kinds, Design/Amount
   });
 });
 
-// 2G4 (ADR-031/UX-05): sd.pref.loopLabels -- unlike the four per-model
-// sd.viewPrefs.* entries above, this is a single global preference (same
-// convention as GuidedAddFlow.jsx's SHOW_ALL_KINDS_KEY), so these tests
-// don't need distinct model.ids the way "two different models" above does.
-describe('Loop-label overlay toggle (sd.pref.loopLabels) persists across reopens', () => {
+// 2G4 (ADR-031/UX-05): loop labels used to be a single global preference
+// (sd.pref.loopLabels) shared by every model and by Design and Run. It now
+// persists with the other per-model, per-surface view prefs; the old global
+// key is only read as a fallback when a model has nothing saved yet.
+describe('Loop-label overlay toggle persists across reopens (per model)', () => {
   const loopModel = {
     ...model,
     auxiliaries: [{ id: 'a1', name: 'rate', units: '', equation: '0.1' }, { id: 'a2', name: 'adjustment', units: '', equation: '0.1' }],
@@ -116,28 +117,42 @@ describe('Loop-label overlay toggle (sd.pref.loopLabels) persists across reopens
 
   test('defaults off', () => {
     setMobile(false);
-    // Loop labels is its own toolbar toggle now (Step 4) — independent of
-    // the causal-links overlay, no "expand the panel" step needed to reach it.
-    const { getByLabelText } = render(<VisualDesigner model={loopModel} onChange={() => {}} />);
-    expect(getByLabelText('Loop labels (R/B) on canvas').getAttribute('aria-pressed')).toBe('false');
+    render(<VisualDesigner model={loopModel} onChange={() => {}} />);
+    expect(viewCheckbox(/Loop labels/).checked).toBe(false);
   });
 
   test('turning it on is remembered after unmounting and reopening', () => {
     setMobile(false);
-    const { getByLabelText, unmount } = render(<VisualDesigner model={loopModel} onChange={() => {}} />);
-    fireEvent.click(getByLabelText('Loop labels (R/B) on canvas'));
-    expect(getByLabelText('Loop labels (R/B) on canvas').getAttribute('aria-pressed')).toBe('true');
+    const { unmount } = render(<VisualDesigner model={loopModel} onChange={() => {}} />);
+    toggleViewOption(/Loop labels/);
+    expect(viewCheckbox(/Loop labels/).checked).toBe(true);
     unmount();
 
-    const reopened = render(<VisualDesigner model={loopModel} onChange={() => {}} />);
-    expect(reopened.getByLabelText('Loop labels (R/B) on canvas').getAttribute('aria-pressed')).toBe('true');
+    render(<VisualDesigner model={loopModel} onChange={() => {}} />);
+    expect(viewCheckbox(/Loop labels/).checked).toBe(true);
   });
 
   test('once on, renders an R1 chip on canvas for the detected reinforcing loop', () => {
     setMobile(false);
-    const { getByLabelText, container } = render(<VisualDesigner model={loopModel} onChange={() => {}} />);
-    fireEvent.click(getByLabelText('Loop labels (R/B) on canvas'));
+    const { container } = render(<VisualDesigner model={loopModel} onChange={() => {}} />);
+    toggleViewOption(/Loop labels/);
     expect(container.querySelector('.react-flow__node[data-id^="loop-label-"]')).toBeTruthy();
     expect(container.textContent).toMatch(/R1/);
+  });
+
+  test('is remembered per model — another model does not inherit it', () => {
+    setMobile(false);
+    const { unmount } = render(<VisualDesigner model={loopModel} onChange={() => {}} />);
+    toggleViewOption(/Loop labels/);
+    unmount();
+    render(<VisualDesigner model={{ ...loopModel, id: 'model-other' }} onChange={() => {}} />);
+    expect(viewCheckbox(/Loop labels/).checked).toBe(false);
+  });
+
+  test('an old global loop-labels setting is still honoured for a model with nothing saved yet', () => {
+    setMobile(false);
+    localStorage.setItem('sd.pref.loopLabels', 'true');
+    render(<VisualDesigner model={loopModel} onChange={() => {}} />);
+    expect(viewCheckbox(/Loop labels/).checked).toBe(true);
   });
 });

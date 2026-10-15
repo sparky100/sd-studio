@@ -26,9 +26,8 @@ import NodePalette, { paletteItems } from './panels/NodePalette.jsx';
 import GuidedAddFlow from './GuidedAddFlow.jsx';
 import LoopsPanel from './panels/LoopsPanel.jsx';
 import CanvasToolbar from './panels/CanvasToolbar.jsx';
-import SubModelsDropdown from './panels/SubModelsDropdown.jsx';
-import ToolbarToggleButton from './panels/ToolbarToggleButton.jsx';
-import { IconLink } from '../shared/Icon.jsx';
+import ViewMenu from './panels/ViewMenu.jsx';
+import LayoutMenu from './panels/LayoutMenu.jsx';
 import SelectionToolbar from './panels/SelectionToolbar.jsx';
 import AlignmentGuidesOverlay from './panels/AlignmentGuidesOverlay.jsx';
 import { computeAlignmentGuides } from './alignmentGuides.js';
@@ -245,7 +244,7 @@ function buildSubModelContainers(model, gn, measuredSizeByNodeId = null, { useSt
   const layout = model.graph?.subModelLayout || {};
   const containerNodes = [];
   for (const sm of (model.subModels || [])) {
-    // Toggled off via the Sub-models dropdown — no container, no members
+    // Toggled off via the View menu's Sub-models section — no container, no members
     // (their own `hidden:true`, set below via hiddenIfCollapsed, keeps them
     // out of the canvas regardless; skipping the container here just means
     // an empty colored box doesn't linger behind nothing).
@@ -359,7 +358,7 @@ export function buildGraphFromModel(model, { useStructureNodes = false, measured
   const hiddenSubModels = hiddenSubModelIds || new Set();
   // A variable is hidden from the canvas if its sub-model is either
   // COLLAPSED (folded shut, members tucked behind the container) or fully
-  // HIDDEN (toggled off via the Sub-models dropdown — see
+  // HIDDEN (toggled off via the View menu's Sub-models section — see
   // VisualDesigner's own hiddenSubModelIds state) — one whose sub-model has
   // never been given a container (no members / not grouped) is unaffected
   // by either. React Flow hides a node's connected edges automatically
@@ -688,68 +687,6 @@ function structureKey(model) {
 let _idCounter = 0;
 function uid(prefix) { return `${prefix}_${Date.now()}_${_idCounter++}`; }
 
-// Two-segment switcher between Design view (the full canvas, every
-// variable kind, model.graph.nodes) and Amounts + Flows view (stocks +
-// flows only, with their own persisted layout, model.graph.structureNodes
-// -- the same layout read-only Flow/Replay uses when the model was last
-// viewed in Amounts + Flows). Design-only control: readOnly Flow/Replay
-// honors the saved structureView pref (it has no switcher of its own), so
-// the caller gates this whole control out there -- the run canvas just
-// mirrors whichever layout Design was last left in.
-//
-// isMobile collapses this to a single compact button rather than the full
-// two-segment control (regression: this stack is anchored top-right, and
-// the Variable Explorer panel's own mobile width -- min(220px, 78vw),
-// capped at 220px on anything wider than a ~280px-wide screen -- already
-// reaches to x=232 from the left. A ~220px-wide two-segment "Design" /
-// "Amounts + Flows" control anchored from the right overlaps that well
-// before the two panels' available gap opens up -- on a common ~390-430px
-// phone there's only ~130-165px of clear space, nowhere near enough for
-// the full labels, and the overlap lands squarely on the explorer's own
-// close button, making it unreachable. Every other control already in
-// this stack (LoopsPanel) sidesteps
-// exactly this by defaulting collapsed to icon width on any screen size;
-// this is the same fix applied here, specifically for mobile where the
-// available gap is actually tight. The compact button's label is
-// whichever view is CURRENTLY active (title spells out what tapping
-// does), so it still communicates state at a glance without needing two
-// visible segments.
-function ViewSwitcher({ active, onSelectDesign, onSelectAmountsFlows, isMobile }) {
-  const { C: d } = useTheme();
-  if (isMobile) {
-    return (
-      <button
-        onClick={active ? onSelectDesign : onSelectAmountsFlows}
-        title={active ? 'Stocks & Flows view is active — tap to switch to Design view' : 'Design view is active — tap to switch to Stocks & Flows view'}
-        style={{
-          flexShrink: 0, padding: '8px 10px', minHeight: '36px', whiteSpace: 'nowrap',
-          background: d.accent, border: 'none', borderRadius: t.radius.md,
-          color: d.surface, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold,
-          cursor: 'pointer', boxShadow: t.shadow.sm,
-        }}
-      >{active ? 'S+F' : 'Design'}</button>
-    );
-  }
-  const segStyle = isActive => ({
-    padding: '8px 10px', minHeight: '36px', border: 'none',
-    background: isActive ? d.accent : 'transparent',
-    color: isActive ? d.surface : d.textMuted,
-    fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, cursor: 'pointer',
-  });
-  return (
-    <div
-      role="group" aria-label="Canvas view"
-      style={{
-        display: 'flex', flexShrink: 0, background: d.surfaceAlt,
-        border: `1px solid ${d.border}`, borderRadius: t.radius.md,
-        boxShadow: t.shadow.sm, overflow: 'hidden',
-      }}
-    >
-      <button onClick={onSelectDesign} aria-pressed={!active} title="Design view — full canvas, all variable kinds" style={segStyle(!active)}>Design</button>
-      <button onClick={onSelectAmountsFlows} aria-pressed={active} title="Stocks & Flows view — stocks and flows only, with their own layout" style={segStyle(active)}>Stocks & Flows</button>
-    </div>
-  );
-}
 
 // Per-model "how I like to look at this" view preferences -- the causal-
 // link overlay on/off, which kinds are shown on canvas, and the Design vs
@@ -762,56 +699,64 @@ function ViewSwitcher({ active, onSelectDesign, onSelectAmountsFlows, isMobile }
 // remember different preferences. A model with no id yet (never saved)
 // can't be meaningfully keyed -- reads/writes are both no-ops in that
 // case, falling back to today's plain defaults.
-function viewPrefsKey(modelId) { return modelId ? `sd.viewPrefs.${modelId}` : null; }
-function loadViewPrefs(modelId) {
-  const key = viewPrefsKey(modelId);
+// Design and the readOnly Run diagram each keep their OWN complete set of
+// view prefs (user decision: "Run separate from Design for every setting"),
+// under sibling per-model keys. Run used to share most of Design's prefs
+// (and remember only its own Design-vs-Stocks&flows choice), which meant a
+// filter set in Design silently changed the Run diagram with no control
+// there to undo it.
+function viewPrefsKey(modelId, readOnly = false) {
+  if (!modelId) return null;
+  return readOnly ? `sd.runViewPrefs.${modelId}` : `sd.viewPrefs.${modelId}`;
+}
+// Stocks and flows are always shown (they're the backbone, and locking them
+// means the canvas can never be filtered to nothing) — enforced here on
+// read as well as in toggleType, so an older saved pref that hid them is
+// healed rather than honoured.
+const ALWAYS_VISIBLE_KINDS = ['stock', 'flow'];
+function withBackbone(types) {
+  const next = new Set(types);
+  for (const k of ALWAYS_VISIBLE_KINDS) next.add(k);
+  return next;
+}
+function loadViewPrefs(modelId, readOnly = false) {
+  const key = viewPrefsKey(modelId, readOnly);
   if (!key) return null;
   try {
     const parsed = JSON.parse(localStorage.getItem(key));
     if (!parsed || typeof parsed !== 'object') return null;
     return {
       showCausalLinks: !!parsed.showCausalLinks,
-      visibleTypes: Array.isArray(parsed.visibleTypes) ? new Set(parsed.visibleTypes) : null,
+      visibleTypes: Array.isArray(parsed.visibleTypes) ? withBackbone(parsed.visibleTypes) : null,
       structureView: !!parsed.structureView,
       flattenSubModels: !!parsed.flattenSubModels,
       hiddenSubModelIds: Array.isArray(parsed.hiddenSubModelIds) ? new Set(parsed.hiddenSubModelIds) : null,
+      showLoopLabels: typeof parsed.showLoopLabels === 'boolean' ? parsed.showLoopLabels : null,
     };
   } catch { return null; }
 }
 
-// The Design-vs-Stocks&Flows choice specifically gets its OWN, separate
-// per-model preference for the readOnly Run/Diagram canvas — deliberately
-// NOT shared with Design's own viewPrefsKey above. It used to be (comment
-// history: "restored in readOnly too, so Run/Replay's canvas mirrors
-// whichever layout Design was last left in"), but that meant switching it
-// in Design silently changed what the Run tab's Diagram view showed, with
-// no way to set it independently there — user report: "when I switch to
-// the run view diagram it takes the last view I was on in design", asking
-// for Run/Diagram to have its own toggle and its own memory. The other
-// three prefs (showCausalLinks/visibleTypes/flattenSubModels) stay shared
-// via viewPrefsKey — readOnly has no UI to change any of those, so there's
-// nothing to decouple for them.
-function runStructureViewKey(modelId) { return modelId ? `sd.runStructureView.${modelId}` : null; }
-function loadRunStructureView(modelId) {
-  const key = runStructureViewKey(modelId);
-  if (!key) return null;
+// Legacy fallbacks, read only when a surface has no saved bundle yet, so
+// nobody loses a setting on upgrade: Run's old standalone Design-vs-S&F
+// memory, and the old single global loop-labels switch.
+function loadLegacyRunStructureView(modelId) {
+  if (!modelId) return null;
   try {
-    const raw = localStorage.getItem(key);
+    const raw = localStorage.getItem(`sd.runStructureView.${modelId}`);
     return raw === null ? null : raw === 'true';
   } catch { return null; }
 }
-function saveRunStructureView(modelId, value) {
-  const key = runStructureViewKey(modelId);
-  if (!key) return;
-  try { localStorage.setItem(key, String(value)); } catch { /* ignore */ }
+function loadLegacyLoopLabels() {
+  try { return localStorage.getItem(LOOP_LABELS_KEY) === 'true'; } catch { return false; }
 }
 
-// Single source of truth for "which structureView pref applies here" —
-// used at every call site that used to read `loadViewPrefs(modelId)
-// ?.structureView` unconditionally, so Design and readOnly Run/Diagram
-// each consistently get their own independent value.
 function loadStructureViewPref(modelId, readOnly) {
-  return readOnly ? (loadRunStructureView(modelId) ?? false) : (loadViewPrefs(modelId)?.structureView ?? false);
+  const saved = loadViewPrefs(modelId, readOnly);
+  if (saved) return saved.structureView;
+  return readOnly ? (loadLegacyRunStructureView(modelId) ?? false) : false;
+}
+function loadLoopLabelsPref(modelId, readOnly) {
+  return loadViewPrefs(modelId, readOnly)?.showLoopLabels ?? loadLegacyLoopLabels();
 }
 
 // Right panel (RightPanel.jsx — the unified Model/Variable tab panel) UI
@@ -821,7 +766,7 @@ function loadStructureViewPref(modelId, readOnly) {
 // preferences, so it stays out of the viewPrefs blob and its effect deps.
 // Only `width` is read/written as of Step 1; `open`/`scope` land in Step 3
 // under the same key (merge-write via loadRightPanelPrefs + spread, same
-// idiom runStructureViewKey's siblings use, so an earlier-saved field
+// idiom loadViewPrefs uses, so an earlier-saved field
 // never gets clobbered by a later save that doesn't know about it yet).
 function rightPanelPrefsKey(modelId) { return modelId ? `sd.rightPanel.${modelId}` : null; }
 function loadRightPanelPrefs(modelId) {
@@ -851,7 +796,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // renders that correctly
   // from the very first paint, not a flash of today's plain defaults that
   // then snaps over once a later effect catches up.
-  const initial = useMemo(() => buildGraphForRender(model, loadStructureViewPref(model.id, readOnly), null, !!loadViewPrefs(model.id)?.flattenSubModels, loadViewPrefs(model.id)?.hiddenSubModelIds), []); // eslint-disable-line
+  const initial = useMemo(() => buildGraphForRender(model, loadStructureViewPref(model.id, readOnly), null, !!loadViewPrefs(model.id, readOnly)?.flattenSubModels, loadViewPrefs(model.id, readOnly)?.hiddenSubModelIds), []); // eslint-disable-line
   const [nodes, setNodes, onNodesChange] = useNodesState(initial.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
   const [selectedId,   setSelectedId]   = useState(null);
@@ -878,13 +823,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const [focusInspectorField, setFocusInspectorField] = useState(null);
   const [hoveredLoopId, setHoveredLoopId] = useState(null);
   // 2G4: opt-in R/B loop-label overlay toggle (LOOP_LABELS_KEY above).
-  const [showLoopLabels, setShowLoopLabels] = useState(() => {
-    try { return localStorage.getItem(LOOP_LABELS_KEY) === 'true'; }
-    catch { return false; }
-  });
-  useEffect(() => {
-    try { localStorage.setItem(LOOP_LABELS_KEY, String(showLoopLabels)); } catch { /* ignore */ }
-  }, [showLoopLabels]);
+  // Persisted with the other view prefs (per model, per surface) — it used
+  // to be one global switch shared by every model and by Design and Run.
+  const [showLoopLabels, setShowLoopLabels] = useState(() => loadLoopLabelsPref(model.id, readOnly));
   const [rfInstance, setRfInstance] = useState(null);
   const [paneMenu, setPaneMenu] = useState(null); // { x, y, flowPos }
   const [nodeMenu, setNodeMenu] = useState(null); // { x, y, nodeId, nodeType }
@@ -1128,7 +1069,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // always a way to widen back out. Restored from this model's saved view
   // prefs if there are any (see loadViewPrefs above) -- otherwise the
   // documented off-by-default.
-  const [showCausalLinks, setShowCausalLinks] = useState(() => loadViewPrefs(model.id)?.showCausalLinks ?? false);
+  const [showCausalLinks, setShowCausalLinks] = useState(() => loadViewPrefs(model.id, readOnly)?.showCausalLinks ?? false);
   const [focusNodeId, setFocusNodeId] = useState(null);
   // Both Design and Flow/Replay default to just the stock-flow backbone --
   // on a model with dozens of auxiliaries/constants/table functions,
@@ -1139,7 +1080,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // for that. VariableExplorer's per-icon toggle widens this back out.
   // Restored from this model's saved view prefs if there are any --
   // otherwise the documented stock+flow-only default.
-  const [visibleTypes, setVisibleTypes] = useState(() => loadViewPrefs(model.id)?.visibleTypes || new Set(['stock', 'flow']));
+  const [visibleTypes, setVisibleTypes] = useState(() => loadViewPrefs(model.id, readOnly)?.visibleTypes || new Set(ALWAYS_VISIBLE_KINDS));
   // Ephemeral "Structure view" -- Design-mode-only toggle that shows just
   // the Amounts+Flows backbone with an auto-tidied layout, the same
   // rendering readOnly Flow/Replay's canvas always uses (see
@@ -1168,21 +1109,20 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // below, which is emptied in this mode). The model itself is untouched —
   // each sub-model's graph.subModelLayout fold state is preserved and simply
   // ignored while the toggle is on, so turning it off falls straight back to
-  // the colored boxes and whatever was folded. Toggled from the Sub-models
-  // dropdown (SubModelsDropdown, in the canvas toolbar) in Design mode; the
-  // preference persists per model.id in this browser's view prefs like the
-  // other toggles, and still applies in readOnly Run/Replay, where the
-  // dropdown itself is hidden.
-  const [flattenSubModels, setFlattenSubModels] = useState(() => loadViewPrefs(model.id)?.flattenSubModels ?? false);
+  // the colored boxes and whatever was folded. Toggled from the View menu's
+  // Sub-models section (ViewMenu.jsx) on both Design and the readOnly Run
+  // diagram; persists in each surface's own view prefs like the other
+  // toggles.
+  const [flattenSubModels, setFlattenSubModels] = useState(() => loadViewPrefs(model.id, readOnly)?.flattenSubModels ?? false);
   // Which sub-models are toggled OFF entirely (their container and every
   // member excluded from the canvas — see buildGraphFromModel's own
-  // hiddenIfCollapsed) via the Sub-models dropdown's checkbox rows.
+  // hiddenIfCollapsed) via the View menu's Sub-models checkbox rows.
   // Replaces the old single-select "spotlight one sub-model, dim the rest"
   // filter (activeSectorId/computeSectorFiltered, both retired) — this is
   // independent per sub-model instead of one-at-a-time, and genuinely
   // excludes rather than just dimming. Same per-model view-prefs
   // persistence as flattenSubModels above.
-  const [hiddenSubModelIds, setHiddenSubModelIds] = useState(() => loadViewPrefs(model.id)?.hiddenSubModelIds || new Set());
+  const [hiddenSubModelIds, setHiddenSubModelIds] = useState(() => loadViewPrefs(model.id, readOnly)?.hiddenSubModelIds || new Set());
   function toggleSubModelHidden(subModelId) {
     setHiddenSubModelIds(prev => {
       const next = new Set(prev);
@@ -1202,7 +1142,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   //
   // Causal links, by contrast, are NOT overridden: they follow the user's
   // actual showCausalLinks preference in every view (Design, Structure, and
-  // readOnly Flow/Replay alike), so the LoopsPanel checkbox always means
+  // readOnly Flow/Replay alike), so the View menu's Causal links checkbox always means
   // exactly "links on/off" and never silently forces a setting. Toggling it
   // in Structure view just hides/shows the overlay there -- it stays in
   // Structure view.
@@ -1210,25 +1150,19 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const effectiveShowCausalLinks = showCausalLinks;
 
   // Persists the view prefs above to this browser's localStorage, keyed
-  // per model.id (see loadViewPrefs) -- every toggle (a kind-icon click,
-  // the causal-links checkbox, the Design/Amounts+Flows switcher, the
-  // Sub-models panel's flatten checkbox) re-fires this, so the very next
-  // click after any of them already has it saved; no explicit "remember
-  // this" action needed. A model with no id yet (never saved) skips this
-  // silently, same as loadViewPrefs does on read.
-  //
-  // readOnly (Run/Diagram) only ever has structureView to change -- there's
-  // no UI there for the other three -- so it writes just that, to its own
-  // separate key (see runStructureViewKey), leaving Design's own combined
-  // prefs bundle completely untouched.
+  // per model.id AND per surface (see viewPrefsKey) -- every change in the
+  // View menu re-fires this, so it's saved the moment it's made; no
+  // explicit "remember this" action needed. Design and the readOnly Run
+  // diagram write separate bundles, so neither ever changes the other. A
+  // model with no id yet (never saved) skips this silently, same as
+  // loadViewPrefs does on read.
   useEffect(() => {
-    if (readOnly) { saveRunStructureView(model.id, structureView); return; }
-    const key = viewPrefsKey(model.id);
+    const key = viewPrefsKey(model.id, readOnly);
     if (!key) return;
     try {
-      localStorage.setItem(key, JSON.stringify({ showCausalLinks, visibleTypes: Array.from(visibleTypes), structureView, flattenSubModels, hiddenSubModelIds: Array.from(hiddenSubModelIds) }));
+      localStorage.setItem(key, JSON.stringify({ showCausalLinks, visibleTypes: Array.from(visibleTypes), structureView, flattenSubModels, hiddenSubModelIds: Array.from(hiddenSubModelIds), showLoopLabels }));
     } catch { /* ignore */ }
-  }, [readOnly, model.id, showCausalLinks, visibleTypes, structureView, flattenSubModels, hiddenSubModelIds]);
+  }, [readOnly, model.id, showCausalLinks, visibleTypes, structureView, flattenSubModels, hiddenSubModelIds, showLoopLabels]);
 
   // Belt-and-suspenders re-sync if this same component instance ever ends
   // up rendering a DIFFERENT model.id without unmounting first (today's
@@ -1240,12 +1174,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // back to the plain defaults if nothing's saved for it yet -- never
   // leaves a previous model's view prefs bleeding into a new one.
   useEffect(() => {
-    const prefs = loadViewPrefs(model.id);
+    const prefs = loadViewPrefs(model.id, readOnly);
     setShowCausalLinks(prefs?.showCausalLinks ?? false);
-    setVisibleTypes(prefs?.visibleTypes || new Set(['stock', 'flow']));
+    setVisibleTypes(prefs?.visibleTypes || new Set(ALWAYS_VISIBLE_KINDS));
     setStructureView(loadStructureViewPref(model.id, readOnly));
     setFlattenSubModels(prefs?.flattenSubModels ?? false);
     setHiddenSubModelIds(prefs?.hiddenSubModelIds || new Set());
+    setShowLoopLabels(loadLoopLabelsPref(model.id, readOnly));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model.id]);
 
@@ -1333,9 +1268,18 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // actually exist in `nodes` -- exactly what the pending-ref effect
   // already does for focusVariableId below.
   const pendingFocusCenterRef = useRef(null);
+  //
+  // The same gap exists in the Full diagram when the node's KIND is
+  // unticked in the View menu (Run's own view prefs default to stocks +
+  // flows only, so clicking an auxiliary in Run's explorer hit it every
+  // time) — so the kind is ticked on too. That's a visible, persisted View
+  // change the user can untick again, never a model edit.
   const focusOnCanvas = useCallback((id, kind) => {
     select(id, { stock: 'stock', flow: 'flow', auxiliary: 'auxiliary', constant: 'constant', tableFunction: 'tableFunction' }[kind] ?? kind);
     if (structureView && !STRUCTURE_VIEW_KINDS.includes(kind)) setStructureView(false);
+    if (kind && !ALWAYS_VISIBLE_KINDS.includes(kind)) {
+      setVisibleTypes(prev => (prev.has(kind) ? prev : new Set(prev).add(kind)));
+    }
     pendingFocusCenterRef.current = id;
   }, [select, structureView]);
 
@@ -1670,6 +1614,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
 
   // Toggle node type visibility
   function toggleType(kind) {
+    if (ALWAYS_VISIBLE_KINDS.includes(kind)) return; // always shown — see withBackbone
     setVisibleTypes(prev => {
       const next = new Set(prev);
       if (next.has(kind)) next.delete(kind); else next.add(kind);
@@ -2902,34 +2847,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             filterIds narrows it to just the focused node's hidden inputs
             while a focus is active (see focusedHiddenDepIds above). */}
         <VariableExplorer
-          // Deliberately the raw visibleTypes here, not effectiveVisibleTypes
-          // -- this drives each kind icon's on/off look AND tooltip ("Hide
-          // X on canvas" / "Show X on canvas"), which must stay truthful to
-          // what clicking it will actually do (toggle the real preference).
-          // Showing the Structure-view-overridden value instead would make
-          // an aux icon read "Show Auxiliaries on canvas" while the real
-          // preference (and the canvas, once Structure view is later
-          // exited) is already showing it -- a click would then silently
-          // hide it, the opposite of what the tooltip promised.
-          model={model} visibleTypes={visibleTypes}
-          // Every kind's icon is a dead click on the canvas while Structure
-          // view forces it down to Amounts+Flows -- rather than add a new
-          // "disabled but distinguishable from readOnly's inert icon"
-          // visual state to VariableExplorer, clicking any icon here
-          // implicitly exits Structure view too, so the click always has
-          // the immediate, visible effect the tooltip promised (every
-          // kind's prior state reappears correctly, since visibleTypes was
-          // never touched while Structure view was on).
-          onToggleType={readOnly ? null : (kind => { toggleType(kind); if (structureView) setStructureView(false); })}
-          // readOnly: a plain row click centers the canvas on that node
-          // (same as the 🔍 icon below) rather than the Design-mode
-          // "open Inspector" behavior, which has nothing to open here.
+          model={model}
+          // What's actually drawn right now (Stocks & flows forces it to the
+          // backbone) — the explorer only uses it to dim off-canvas rows.
+          visibleTypes={effectiveVisibleTypes}
           onSelect={readOnly ? focusOnCanvas : (id, kind) => select(id, kind)}
           onAdd={readOnly ? null : addNode}
           scrubValues={scrubValues}
-          onAutoLayout={readOnly ? null : (nodes.length > 1 ? () => handleSDAwareLayout() : null)}
-          onAutoLayoutAmountsFlows={readOnly ? null : (nodes.length > 1 ? handleAutoLayoutAmountsFlows : null)}
-          onRelayoutAll={readOnly ? null : (nodes.length > 1 ? handleRelayoutAll : null)}
           onClearFocus={focusNodeId ? () => setFocusNodeId(null) : null}
           hasAutoLayout={!readOnly && nodes.length > 1}
           hasFocus={!!focusNodeId}
@@ -3037,61 +2961,46 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             maxHeight: 'calc(100% - 24px)',
           }}
         >
-          {/* Canvas toolbar — Design/Stocks & Flows view switcher (relocated
-              from a standalone stack item, unchanged), Sub-models dropdown,
-              and (Step 4) the Causal links / Loop labels toggles that used
-              to be checkboxes inside the floating LoopsPanel. All four
-              render in readOnly (Run tab's Diagram view) too — its own
-              independent structureView pref (see runStructureViewKey)
-              means the view switcher genuinely does something different
-              there now, not a mirror of whatever Design was last left on
-              (user report), and Flow/Replay needs its own way to toggle
-              causal links/loop labels just as much as Design does.
-              handleSwitchToAmountsFlowsView's onChange call is already
-              readOnly-safe (see its own comment) — readOnly never passes
-              onChange, so the seed step is just skipped there. Sub-models
-              stays !readOnly-only (per-node assignment has no meaning on a
-              read-only canvas). */}
+          {/* Canvas toolbar — two menus with a clear split: View (what the
+              canvas shows; display-only, never edits the model) and Layout
+              (actions that move nodes; undoable). View replaced the old
+              Design/S+F switcher, Sub-models dropdown, Causal links / Loop
+              labels toggles and the Variable Explorer's per-kind icons —
+              see ViewMenu.jsx. Both Design and the readOnly Run diagram get
+              the same View menu, each with its own remembered settings
+              (viewPrefsKey); Layout is Design-only, and in the Stocks &
+              flows diagram offers only that diagram's own tidy, since it
+              has a separate layout. */}
           <CanvasToolbar>
-            <ViewSwitcher active={structureView} onSelectDesign={() => setStructureView(false)} onSelectAmountsFlows={handleSwitchToAmountsFlowsView} isMobile={isMobile} />
-            {!readOnly && (
-              <SubModelsDropdown
-                sectors={sectors}
-                hiddenSubModelIds={hiddenSubModelIds}
-                onToggleHidden={toggleSubModelHidden}
-                flattenSubModels={flattenSubModels}
-                onToggleFlattenSubModels={setFlattenSubModels}
-                onManageSubModels={onNavigateToTab ? () => onNavigateToTab('model', 'forms', 'sectors') : null}
-              />
-            )}
-            {/* Gated on there being anything to reveal at all -- same
-                condition the old floating LoopsPanel used to hide its own
-                checkbox row entirely (`allLoops.length === 0 &&
-                causalLinkCount === 0`). effectiveShowCausalLinks (not the
-                raw showCausalLinks) is what's actually rendered/filtered
-                on canvas -- currently a plain alias of it (no forcing left
-                anywhere), kept for parity with that other call site. */}
-            {(causalLinkCount > 0 || allLoops.length > 0) && (
-              <ToolbarToggleButton
-                pressed={effectiveShowCausalLinks}
-                onClick={() => handleToggleCausalLinks(!effectiveShowCausalLinks)}
-                icon={<IconLink size={14} />}
-                label="Causal links"
-                badge={causalLinkCount > 0 ? causalLinkCount : null}
-              />
-            )}
-            {/* 2G4 (ADR-031/UX-05): the opt-in canvas R/B chip overlay's own
-                toggle -- independent of the causal-links toggle above (a
-                loop's own summary marker is meaningful even with
-                individual link curves hidden), gated only on there being
-                at least one detected loop to label at all. */}
-            {allLoops.length > 0 && (
-              <ToolbarToggleButton
-                pressed={showLoopLabels}
-                onClick={() => setShowLoopLabels(!showLoopLabels)}
-                icon={<span style={{ fontSize: '10px', fontWeight: t.fontWeight.bold }}>R/B</span>}
-                label="Loop labels"
-                title="Loop labels (R/B) on canvas"
+            <ViewMenu
+              structureView={structureView}
+              onSelectFull={() => setStructureView(false)}
+              onSelectStocksFlows={handleSwitchToAmountsFlowsView}
+              visibleTypes={visibleTypes}
+              onToggleType={toggleType}
+              showOverlays={causalLinkCount > 0 || allLoops.length > 0}
+              showCausalLinks={effectiveShowCausalLinks}
+              onToggleCausalLinks={handleToggleCausalLinks}
+              causalLinkCount={causalLinkCount}
+              hasLoops={allLoops.length > 0}
+              showLoopLabels={showLoopLabels}
+              onToggleLoopLabels={setShowLoopLabels}
+              sectors={sectors}
+              hiddenSubModelIds={hiddenSubModelIds}
+              onToggleSubModelHidden={toggleSubModelHidden}
+              flattenSubModels={flattenSubModels}
+              onToggleFlattenSubModels={setFlattenSubModels}
+              onManageSubModels={!readOnly && onNavigateToTab ? () => onNavigateToTab('model', 'forms', 'sectors') : null}
+            />
+            {!readOnly && nodes.length > 1 && (
+              <LayoutMenu
+                items={structureView
+                  ? [{ label: 'Tidy stocks & flows', onClick: handleAutoLayoutAmountsFlows, title: 'Re-arrange this Stocks & flows diagram (its own layout — the Full diagram is untouched)' }]
+                  : [
+                      { label: 'Tidy unpinned', onClick: () => handleSDAwareLayout(), title: 'Re-arrange everything you have not dragged by hand' },
+                      { label: 'Tidy stocks & flows', onClick: handleAutoLayoutAmountsFlows, title: 'Re-arrange only the stocks and flows' },
+                      { label: 'Reset all (includes pinned…)', onClick: handleRelayoutAll, danger: true, title: 'Fresh layout, ignoring and clearing every pin' },
+                    ]}
               />
             )}
           </CanvasToolbar>

@@ -1,6 +1,7 @@
 import { describe, test, expect, beforeAll, afterEach } from 'vitest';
 import { render, fireEvent, cleanup } from '@testing-library/react';
 import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
+import { viewCheckbox } from './viewMenuHelpers.js';
 
 beforeAll(() => {
   // @xyflow/react measures nodes via ResizeObserver, which jsdom doesn't
@@ -27,9 +28,9 @@ const model = {
 };
 
 function showAllKinds(container) {
-  fireEvent.click(container.querySelector('[title="Show Auxiliaries on canvas"]'));
-  fireEvent.click(container.querySelector('[title="Show Constants on canvas"]'));
-  fireEvent.click(container.querySelector('[title="Show Table Functions on canvas"]'));
+  fireEvent.click(viewCheckbox('Auxiliaries'));
+  fireEvent.click(viewCheckbox('Constants'));
+  fireEvent.click(viewCheckbox('Table Functions'));
 }
 
 function circleWrapper(container, nodeId) {
