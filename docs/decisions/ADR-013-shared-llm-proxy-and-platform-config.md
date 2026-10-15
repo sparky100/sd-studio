@@ -113,3 +113,25 @@ than owning new schema.
   Studio's own `AdminPanel.jsx` later adopts the same masking approach —
   at that point this note can be removed rather than treated as a permanent
   difference between the two apps' admin panels.
+
+## Amendment (October 2026): newer Claude models
+
+The proxy (source: `sparky100/des-studio`, `supabase/functions/llm-proxy`)
+is shared by Flow (DES Studio), Lens, Loop (this app) and Compass, all
+reading the single `platform_config` `key='llm'` row — so a model change
+applies to every app at once, and per-app model settings were considered and
+rejected (one model for all apps). Newer Claude models (Opus 4.7/4.8 and
+every 5.x model) reject the `temperature: 0.3` the proxy always sent, and
+5.x models reason before answering, which counts toward `max_tokens` (Lens
+sends 200-token JSON calls). The proxy now applies per-model request rules
+centrally (`anthropicModelTraits` / `buildAnthropicRequest`): `temperature`
+only for models that accept it, a 4096-token `max_tokens` floor and a default
+`low` effort for reasoning-by-default models, an optional per-request
+`effort`, and the server-side refusal fallback where it exists. Today's
+models (e.g. `claude-haiku-4-5`) get byte-identical requests — pinned by the
+proxy's own tests. Every app reads non-streamed replies by joining each
+content block's `text`, so a leading `thinking` block (no `text`) is
+already ignored and no app-side parsing change was needed. The admin model
+list is kept identical across Flow, Lens and Loop: Haiku 5.5, Sonnet 5.5,
+Opus 5.5, then Haiku 4.5 and Sonnet 4.6. The proxy must be deployed before
+the shared setting is switched to a 5.x model.
