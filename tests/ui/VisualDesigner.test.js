@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { buildGraphFromModel, refitSubModelContainers, computeScrubValues, resolveReconnect, resolveNodesDelete, ALL_VISIBLE_TYPES, PIPE_DEFAULT_MARKER_END } from '../../src/ui/visual-designer/VisualDesigner.jsx';
+import { buildGraphFromModel, refitSubModelContainers, computeScrubValues, computeScrubElementValues, resolveReconnect, resolveNodesDelete, ALL_VISIBLE_TYPES, PIPE_DEFAULT_MARKER_END } from '../../src/ui/visual-designer/VisualDesigner.jsx';
 import { toGhostNodeId } from '../../src/ui/visual-designer/ghosts.js';
 
 const baseModel = {
@@ -157,6 +157,14 @@ describe('ALL_VISIBLE_TYPES', () => {
 describe('PIPE_DEFAULT_MARKER_END', () => {
   test('markerUnits is userSpaceOnUse, not the SVG-default strokeWidth-relative sizing', () => {
     expect(PIPE_DEFAULT_MARKER_END.markerUnits).toBe('userSpaceOnUse');
+  });
+});
+
+describe('computeScrubElementValues', () => {
+  test('keeps only the subscripted (per-element object) outputs at the index', () => {
+    const result = { timeSeries: { s1: [10, 20], s2: [{ NA: 1 }, { NA: 2, EU: 3 }] } };
+    expect(computeScrubElementValues(result, 1)).toEqual({ s2: { NA: 2, EU: 3 } });
+    expect(computeScrubElementValues(null, 0)).toEqual({});
   });
 });
 

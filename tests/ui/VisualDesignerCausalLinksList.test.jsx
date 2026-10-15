@@ -80,20 +80,13 @@ describe('Individual causal links list (Design mode, Model tab\'s Links section)
   });
 });
 
-// readOnly mode has no right panel at all — this same content keeps its
-// pre-Step-4 floating home (LoopsPanel.jsx, top-right over the canvas).
-describe('Individual causal links list in readOnly Flow/Replay (still the floating LoopsPanel)', () => {
-  function loopsPanelRoot(container) {
-    return within(container.querySelector('[aria-label="Resize causal links panel"]').parentElement);
-  }
-
-  test('the list is visible but delete buttons are absent in readOnly Flow/Replay', () => {
-    const { container, getByTitle } = render(<VisualDesigner model={model} readOnly />);
-    // showCausalLinks defaults off everywhere, readOnly included (only the
-    // node-kind filter, not the causal-link overlay, defaults differently
-    // there) — same single toolbar-button click as Design mode.
+// The readOnly Run diagram has no Links/Loops list at all (it used to float
+// top-right over the canvas) — the causal-link overlay itself still toggles.
+describe('readOnly Run diagram has no Links/Loops panel', () => {
+  test('no causal links or loops list, even with the causal-link overlay on', () => {
+    const { container, queryByTitle } = render(<VisualDesigner model={model} readOnly />);
     toggleViewOption(/Causal links/);
-    expect(loopsPanelRoot(container).getByTitle('births → Population')).toBeTruthy();
-    expect(loopsPanelRoot(container).queryByTitle(/Delete link/)).toBeNull();
+    expect(container.querySelector('[aria-label="Resize causal links panel"]')).toBeNull();
+    expect(queryByTitle('births → Population')).toBeNull();
   });
 });

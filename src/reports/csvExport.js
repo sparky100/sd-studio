@@ -5,6 +5,7 @@
 // between pure formatting and browser-only output triggering.
 
 import { dateForTime, isCalendarModeEnabled } from '../engine/calendarTime.js';
+import { getSubscripts, elementsOfSubscripts } from '../engine/subscriptUtils.js';
 
 function getVariable(id, model) {
   const all = [
@@ -35,9 +36,15 @@ export function expandOutputColumns(result, model) {
   const columns = [];
   for (const id of Object.keys(result.timeSeries)) {
     const v = getVariable(id, model);
-    if (v?.subscript && ranges[v.subscript]) {
-      for (const element of ranges[v.subscript].elements) {
-        columns.push({ id, element, label: `${v.name}[${element}]`, unit: v.units });
+    // getSubscripts reads both the legacy `subscript` and the current
+    // `subscripts: []` shape — reading `.subscript` alone treated every
+    // `subscripts` variable as a scalar, so its column rendered blank
+    // (each step's value is an { element: number } object, not a number).
+    // Same element keys and labels as resultsSeries.js's expandSeries.
+    const subs = getSubscripts(v);
+    if (subs.length > 0) {
+      for (const element of elementsOfSubscripts(subs, ranges)) {
+        columns.push({ id, element, label: `${v.name}[${element.split('|').join(', ')}]`, unit: v.units });
       }
     } else {
       columns.push({ id, element: null, label: v?.name || id, unit: v?.units });

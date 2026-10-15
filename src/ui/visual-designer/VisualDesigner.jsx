@@ -24,7 +24,6 @@ import ContextMenu from './ContextMenu.jsx';
 import VariableExplorer from './VariableExplorer.jsx';
 import NodePalette, { paletteItems } from './panels/NodePalette.jsx';
 import GuidedAddFlow from './GuidedAddFlow.jsx';
-import LoopsPanel from './panels/LoopsPanel.jsx';
 import CanvasToolbar from './panels/CanvasToolbar.jsx';
 import ViewMenu from './panels/ViewMenu.jsx';
 import LayoutMenu from './panels/LayoutMenu.jsx';
@@ -510,6 +509,21 @@ export function computeScrubValues(simulationResult, scrubIndex) {
   for (const [id, series] of Object.entries(simulationResult.timeSeries)) {
     const v = series[scrubIndex];
     if (typeof v === 'number') values[id] = v;
+  }
+  return values;
+}
+
+// Per-element values at the scrub index for subscripted (array) outputs —
+// the ones computeScrubValues skips because node badges need one number.
+// The Variable Explorer shows these as a live min–max range instead of
+// falling back to the raw equation (user report: "why are some variables
+// shown as formulae and others as values").
+export function computeScrubElementValues(simulationResult, scrubIndex) {
+  const values = {};
+  if (!simulationResult?.timeSeries) return values;
+  for (const [id, series] of Object.entries(simulationResult.timeSeries)) {
+    const v = series[scrubIndex];
+    if (v && typeof v === 'object' && !Array.isArray(v)) values[id] = v;
   }
   return values;
 }
@@ -1065,8 +1079,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // Off by default everywhere — Design and Flow/Replay, phone and desktop —
   // matching the SD-tool convention this is based on (Vensim/Stella/Insight
   // Maker: causal/polarity overlays are opt-in, never the default view).
-  // LoopsPanel (the 🔗 toggle for this) renders in both modes, so there's
-  // always a way to widen back out. Restored from this model's saved view
+  // The View menu's Causal links checkbox (both modes) is always a way to
+  // widen back out. Restored from this model's saved view
   // prefs if there are any (see loadViewPrefs above) -- otherwise the
   // documented off-by-default.
   const [showCausalLinks, setShowCausalLinks] = useState(() => loadViewPrefs(model.id, readOnly)?.showCausalLinks ?? false);
@@ -1353,6 +1367,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // docs/decisions/ADR-024-sub-models.md / ADR-007-sectors.md.
   const sectors = model.subModels || model.sectors || [];
   const scrubValues  = useMemo(() => computeScrubValues(simulationResult, scrubIndex), [simulationResult, scrubIndex]);
+  const scrubElementValues = useMemo(() => computeScrubElementValues(simulationResult, scrubIndex), [simulationResult, scrubIndex]);
   // Skip the windowing/slicing work entirely when sparklines are off (the
   // toggle now lives in TimeScrubber, alongside play/pause/speed, since
   // replay is rendered directly on this canvas rather than a separate tab).
@@ -1425,7 +1440,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // of fittedNodes, recomputed every render" shape as cloudOverlay above.
   // Skipped entirely (empty array, no work) while the toggle is off, the
   // common case — loop detection itself (loops, above) still always runs
-  // since LoopsPanel's own list needs it regardless of this toggle.
+  // since the Model tab's Loops list needs it regardless of this toggle.
   const loopLabelOverlayNodes = useMemo(
     () => (showLoopLabels ? buildLoopLabelOverlay(loops, fittedNodes) : []),
     [showLoopLabels, loops, fittedNodes],
@@ -1703,9 +1718,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // 2G4: a loop-label chip isn't a model variable either — clicking it
     // selects the loop itself (opens InspectorPanel's feedbackLoop view),
     // same target select(stableId, 'feedbackLoop') already reaches from a
-    // LoopsPanel row click. Meaningless in readOnly (no Inspector there,
-    // same reasoning LoopsPanel's own onSelectLoop={readOnly ? null : ...}
-    // already applies) -- guarded the same way.
+    // Model-tab Loops row click. Meaningless in readOnly (no Inspector
+    // there) -- guarded accordingly.
     const loopStableId = parseLoopLabelNodeId(node.id);
     if (loopStableId) { if (!readOnly) selectAndNotify(loopStableId, 'feedbackLoop'); return; }
     selectAndNotify(resolveVariableId(node.id, model), getNodeType(node.id));
@@ -2691,7 +2705,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
 
   const causalLinkCount = edges.filter(e => e.type === 'causalLink').length;
   // Flat list of every individual causal link (not loops -- a discovered
-  // cycle among links), for LoopsPanel's own "Links" list: tapping a
+  // cycle among links), for the Model tab's "Links" list: tapping a
   // specific link's curve on a crowded canvas (many overlapping/crossing
   // causal links, common once a model has more than a handful of cross-
   // referencing equations) is unreliable on a phone even with the edge's
@@ -2854,6 +2868,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           onSelect={readOnly ? focusOnCanvas : (id, kind) => select(id, kind)}
           onAdd={readOnly ? null : addNode}
           scrubValues={scrubValues}
+          scrubElementValues={scrubElementValues}
           onClearFocus={focusNodeId ? () => setFocusNodeId(null) : null}
           hasAutoLayout={!readOnly && nodes.length > 1}
           hasFocus={!!focusNodeId}
@@ -2933,19 +2948,11 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           <GuidedAddFlow onAdd={addNode} onClose={() => setGuidedOpen(false)} />
         )}
 
-        {/* Top-right floating overlay stack — the canvas toolbar always, and
-            (readOnly only, as of Step 4) the causal-links/loops floating
-            list. A flex column so each item's actual rendered height
-            (never hand-estimated) pushes the next one down, instead of
-            every item independently positioning itself off a guessed pixel
-            offset. Design mode's own Links/Loops/Patterns content moved
-            into RightPanel's Model tab in Step 4 (ModelTab.jsx) — readOnly
-            has no right panel to move it into (RightPanel is Design/
-            desktop-only), so LoopsPanel.jsx keeps a floating home there,
-            now built from the same LinksSection/LoopsSection/
-            PatternsSection ModelTab.jsx uses. Model health / evidence
-            coverage / leverage points moved into that same Model tab back
-            in Step 1. */}
+        {/* Top-right floating overlay stack — the canvas toolbar. Design
+            mode's Links/Loops/Patterns live in RightPanel's Model tab
+            (ModelTab.jsx); the readOnly Run diagram no longer shows them
+            at all (user request, 2026-10-15) — loops still read on canvas
+            through the View menu's Loop labels. */}
         <div
           data-testid="canvas-toolbar-container"
           style={{
@@ -3004,18 +3011,6 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               />
             )}
           </CanvasToolbar>
-          {readOnly && (
-            <LoopsPanel
-              allLoops={allLoops} causalLinks={causalLinksList} model={model} nameOf={nameOf}
-              showCausalLinks={effectiveShowCausalLinks}
-              // Every one of these is a selection/highlight/edit side
-              // effect that would otherwise drive the (hidden, in
-              // readOnly) Inspector -- always null here, same as this
-              // component's own pre-Step-4 readOnly behavior.
-              onHoverLoop={null} onSelectLoop={null} selectedLoopId={null}
-              onDeleteLink={null}
-            />
-          )}
         </div>
 
         <ReactFlow
