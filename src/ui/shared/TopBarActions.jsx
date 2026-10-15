@@ -8,7 +8,7 @@ import AdminPanel from './AdminPanel.jsx';
 import SettingsPanel from './SettingsPanel.jsx';
 import HeaderAccountMenu from './HeaderAccountMenu.jsx';
 import { HelpAssistant } from './HelpAssistant.jsx';
-import { IconFeedback, IconInfo, IconGear, IconHelp } from './Icon.jsx';
+import { IconGear, IconHelp } from './Icon.jsx';
 // Re-exported for tests/ui/TopBarActions.test.js — clampPopoverPosition now
 // lives in its own module (see popoverPosition.js) so HeaderAccountMenu.jsx
 // can share it without importing back from this file.
@@ -36,20 +36,26 @@ export function displayName(name, email) {
   return local.charAt(0).toUpperCase() + local.slice(1);
 }
 
-// Top-bar account cluster — avatar + name, then (desktop) separate
-// Feedback/About/Help/Settings icon buttons plus an admin-gated Admin
-// button and a standalone Sign Out button, matching DES Studio's
-// AppNavBar.jsx pattern; or (mobile) the same Feedback/About/Help/Admin/Sign
-// Out actions collapsed into HeaderAccountMenu's two-tier "•••" dropdown,
-// with Settings staying outside it as its own persistent gear icon either
-// way. See docs/decisions/ADR-012-platform-roles-and-feedback.md and
-// docs/ (header-account-menu spec) for the shape of that dropdown.
+// Top-bar account cluster — the shared simmodlr header pattern, identical
+// in Loop, flow, Lens, Compass and Atlas (docs/header-pattern.md):
+//
+//   [? Help] [avatar + name] [gear Settings] [••• More]
+//
+// The same at every width; below the mobile breakpoint only the name text
+// is dropped (the avatar's title tooltip still carries it). Help is a
+// visible button rather than a menu row, Settings keeps its own gear, and
+// the "•••" menu holds Feedback, About, Admin panel (admins) and Sign Out.
 // openHelpSignal: optional — any value that CHANGES (e.g. an incrementing
 // counter) forces the Help Assistant open, for a caller that doesn't own
 // this component's internal helpOpen state (e.g. WelcomeModal.jsx's "Get
 // Help" card, one level up in ModelLibrary.jsx). Omit for the ordinary
-// case; the "?" button/menu item below still work exactly as before.
-export default function TopBarActions({ userEmail, userName, userId, isAdmin, onSignOut, currentTab, currentView, openHelpSignal }) {
+// case; the Help button below still works exactly as before.
+// userAvatar: optional { initials, color } from the shared profiles row, so
+// the avatar matches the one the sibling apps draw for the same user.
+export const HEADER_BUTTON_SIZE = '40px';
+export const HEADER_ICON_SIZE = 18;
+
+export default function TopBarActions({ userEmail, userName, userAvatar, userId, isAdmin, onSignOut, currentTab, currentView, openHelpSignal }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
@@ -62,87 +68,44 @@ export default function TopBarActions({ userEmail, userName, userId, isAdmin, on
     if (openHelpSignal) setHelpOpen(true);
   }, [openHelpSignal]);
 
-  // Settings — a persistent gear icon, deliberately separate from the
-  // HeaderAccountMenu dropdown below (per spec: theme switching is
-  // app-state, not navigation, so it opens its own screen rather than
-  // living inside the account menu). Same gear button, same handler, on
-  // both mobile and desktop — no reason for the two to diverge here.
-  const gearButton = React.createElement('button', {
-    onClick: () => setSettingsOpen(true), title: 'Settings', 'aria-label': 'Settings',
-    style: { width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${d.borderLight}`, borderRadius: t.radius.full, cursor: 'pointer', background: 'none', color: d.textMuted, padding: 0, flexShrink: 0 },
-  }, React.createElement(IconGear, { size: 13 }));
+  function iconButton({ label, onClick, icon }) {
+    return React.createElement('button', {
+      onClick, title: label, 'aria-label': label,
+      style: {
+        width: HEADER_BUTTON_SIZE, height: HEADER_BUTTON_SIZE, minWidth: HEADER_BUTTON_SIZE, display: 'flex', alignItems: 'center', justifyContent: 'center',
+        border: `1px solid ${d.borderLight}`, borderRadius: t.radius.full, cursor: 'pointer', background: 'none', color: d.textMuted, padding: 0, flexShrink: 0,
+      },
+    }, icon);
+  }
+
+  const avatarInitials = (userAvatar?.initials || '').trim() || initials(userName, userEmail);
 
   return React.createElement(React.Fragment, null,
     React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: t.space.sm } },
+      iconButton({ label: 'Help', onClick: () => setHelpOpen(true), icon: React.createElement(IconHelp, { size: HEADER_ICON_SIZE }) }),
+
       React.createElement('div', { title: userName || userEmail || undefined, style: { display: 'flex', alignItems: 'center', gap: t.space.xs, flexShrink: 0 } },
         React.createElement('span', {
+          'data-testid': 'header-avatar',
           style: {
             width: '28px', height: '28px', borderRadius: t.radius.full, display: 'flex', alignItems: 'center', justifyContent: 'center',
-            background: d.accent, color: d.accentText, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, flexShrink: 0,
+            // Profile colour when set (shared across apps), accent otherwise;
+            // fixed white text since the colour is per-user, not themed.
+            background: userAvatar?.color || d.accent, color: '#fff', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, flexShrink: 0,
           },
-        }, initials(userName, userEmail)),
-        // Name text is the first thing to go on mobile — the avatar's title
-        // tooltip still carries the "who am I" signal without the width cost.
+        }, avatarInitials),
         !isMobile && React.createElement('span', { style: { fontSize: t.fontSize.sm, color: d.text, whiteSpace: 'nowrap' } }, displayName(userName, userEmail)),
       ),
 
-      isMobile
-        // Mobile: Feedback/About/Help/Admin/Sign Out collapse into the
-        // HeaderAccountMenu's two-tier "•••" dropdown instead of five
-        // separate 36px targets — that row of individually-circled buttons
-        // plus Admin/Sign Out is what was overflowing the header on narrow
-        // screens. Settings stays out of the dropdown (see gearButton above)
-        // and rides along next to the trigger instead. Standardized icon
-        // order across Loop/flow/Lens: Avatar → gear → "•••" trigger, so the
-        // gear comes first here, immediately before the trigger.
-        ? React.createElement(React.Fragment, null,
-            gearButton,
-            React.createElement(HeaderAccountMenu, {
-              appName: 'Loop', isAdmin,
-              onFeedback: () => setFeedbackOpen(true),
-              onAbout: () => setAboutOpen(true),
-              onHelp: () => setHelpOpen(true),
-              onAdminPanel: () => setAdminOpen(true),
-              onSignOut,
-            }),
-          )
-        : React.createElement(React.Fragment, null,
-            React.createElement('button', {
-              onClick: () => setFeedbackOpen(true), title: 'Submit feedback', 'aria-label': 'Submit feedback',
-              style: { width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${d.borderLight}`, borderRadius: t.radius.full, cursor: 'pointer', background: 'none', color: d.textMuted, padding: 0 },
-            }, React.createElement(IconFeedback, { size: 13 })),
+      iconButton({ label: 'Settings', onClick: () => setSettingsOpen(true), icon: React.createElement(IconGear, { size: HEADER_ICON_SIZE }) }),
 
-            React.createElement('button', {
-              onClick: () => setAboutOpen(true), title: 'About Loop', 'aria-label': 'About Loop',
-              style: { width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${d.borderLight}`, borderRadius: t.radius.full, cursor: 'pointer', background: 'none', color: d.textMuted, padding: 0 },
-            }, React.createElement(IconInfo, { size: 13 })),
-
-            React.createElement('button', {
-              onClick: () => setHelpOpen(true), title: 'Help', 'aria-label': 'Help',
-              style: { width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${d.borderLight}`, borderRadius: t.radius.full, cursor: 'pointer', background: 'none', color: d.textMuted, padding: 0 },
-            }, React.createElement(IconHelp, { size: 13 })),
-            gearButton,
-
-            isAdmin && React.createElement('button', {
-              onClick: () => setAdminOpen(true), title: 'Admin panel',
-              style: {
-                padding: '7px 14px', minHeight: '36px', background: adminOpen ? d.accent + '14' : 'none',
-                color: adminOpen ? d.accent : d.textMuted, border: `1px solid ${adminOpen ? d.accent : d.border}`,
-                borderRadius: t.radius.md, cursor: 'pointer', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, whiteSpace: 'nowrap', flexShrink: 0,
-              },
-            }, 'Admin'),
-          ),
-
-      // Desktop only — on mobile, Sign Out now lives inside the
-      // HeaderAccountMenu's Account tier instead of standing next to it.
-      !isMobile && onSignOut && React.createElement('button', {
-        onClick: onSignOut, title: 'Sign out',
-        style: {
-          padding: '7px 14px', minHeight: '36px', background: 'none', color: d.textMuted,
-          border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer',
-          fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, whiteSpace: 'nowrap', flexShrink: 0,
-        },
-      }, 'Sign Out'),
+      React.createElement(HeaderAccountMenu, {
+        appName: 'Loop', isAdmin,
+        onFeedback: () => setFeedbackOpen(true),
+        onAbout: () => setAboutOpen(true),
+        onAdminPanel: () => setAdminOpen(true),
+        onSignOut,
+      }),
     ),
 
     React.createElement(FeedbackModal, { isOpen: feedbackOpen, onClose: () => setFeedbackOpen(false), userId, userEmail }),

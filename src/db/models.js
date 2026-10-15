@@ -376,15 +376,19 @@ export function normalizeProfileRole(role) {
 export async function getProfile(userId) {
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, role, display_name, full_name')
+    .select('id, role, display_name, full_name, initials, color')
     .eq('id', userId)
     .single();
-  if (error || !data) return { data: null, error, isAdmin: false, displayName: null };
+  if (error || !data) return { data: null, error, isAdmin: false, displayName: null, initials: null, color: null };
   return {
     data,
     error: null,
     isAdmin: normalizeProfileRole(data.role) === 'admin',
     displayName: data.display_name || data.full_name || null,
+    // Shared avatar identity — the same initials/colour Lens, flow and
+    // Compass draw for this user, so one person looks the same everywhere.
+    initials: data.initials || null,
+    color: data.color || null,
   };
 }
 
