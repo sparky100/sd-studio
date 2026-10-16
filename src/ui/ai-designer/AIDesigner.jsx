@@ -1,11 +1,12 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { callLLM, callModelBuilder } from '../../llm/apiClient.js';
-import { buildAIDesignerPrompt, buildAIDesignerSuggestionsPrompt, modelSummary } from '../../llm/prompts.js';
+import { buildAIDesignerPrompt, buildAIDesignerSuggestionsPrompt } from '../../llm/prompts.js';
 import { validateModel } from '../../engine/validator.js';
 import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
 import { ensureImportedModelLayout } from '../visual-designer/layoutPipeline.js';
 import VisualDesigner from '../visual-designer/VisualDesigner.jsx';
 import { restorePreservedFields } from './preservedFields.js';
+import ModelSummaryCard, { MODEL_SUMMARY_KIND, isModelSummaryMessage } from './ModelSummaryCard.jsx';
 import {
   normalizeModelVars, parseModelJson, isEmptyModel, diffModels, guessesToAssumptions,
   quickTestRun, loadChat, saveChat,
@@ -61,7 +62,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
   // Describe reads as editing "this model" rather than starting over.
   useEffect(() => {
     if (hasExistingModel && messages.length === 0) {
-      setMessages([{ role: 'assistant', content: `This model currently has:\n${modelSummary(model)}\n\nHow would you like to enhance it?` }]);
+      setMessages([{ role: 'assistant', kind: MODEL_SUMMARY_KIND, content: '' }]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model.id]);
@@ -108,7 +109,9 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
   }
 
   async function generate(displayText, promptText = displayText) {
-    const history = messages;
+    // The model-summary greeting is UI only: the prompt already carries the
+    // whole current model, so it isn't sent again as chat history.
+    const history = messages.filter(m => !isModelSummaryMessage(m));
     setMessages(m => [...m, { role: 'user', content: displayText }]);
     setCandidate(null);
     setCandidateErrors([]);
@@ -248,7 +251,11 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
               )}
             </div>
           )}
-          {messages.map((m, i) => (
+          {messages.map((m, i) => isModelSummaryMessage(m) ? (
+            <div key={i} style={{ marginBottom: t.space.md, padding: '10px 12px', borderRadius: t.radius.md, background: d.surfaceAlt, border: `1px solid ${d.border}`, maxWidth: '85%' }}>
+              <ModelSummaryCard model={model} d={d} />
+            </div>
+          ) : (
             <div key={i} style={{
               marginBottom: t.space.md, padding: '8px 12px', borderRadius: t.radius.md,
               background: m.role === 'user' ? d.accent : d.surfaceAlt, color: m.role === 'user' ? d.accentText : d.text,

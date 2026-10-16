@@ -84,3 +84,44 @@ describe('AIDesigner (Describe)', () => {
     expect(screen.getByText('Fill in the equations')).toBeTruthy();
   });
 });
+
+describe('AIDesigner — summary of an existing model', () => {
+  const existing = {
+    ...good, id: 'm2', name: 'UK Electricity System',
+    description: `A switchable model of the UK electricity system. ${'It has a lot to say. '.repeat(20)}v2: fixed three issues. v3: added gas capex.`,
+  };
+
+  test('opens with a compact card, not a wall of text: name, short description, counts that expand', () => {
+    render(<AIDesigner model={existing} onChange={() => {}} />);
+    const card = screen.getByTestId('model-summary-card');
+    expect(card.textContent).toMatch(/UK Electricity System/);
+    expect(card.textContent).not.toMatch(/v3: added gas capex/); // clamped
+    expect(card.textContent).not.toMatch(/This model currently has/);
+    fireEvent.click(screen.getByRole('button', { name: 'Show full description' }));
+    const paragraphs = [...card.querySelectorAll('p')].map(p => p.textContent);
+    expect(paragraphs.at(-1)).toBe('v3: added gas capex.'); // version notes on their own lines
+    fireEvent.click(screen.getByRole('button', { name: '1 stock' }));
+    expect(screen.getByTestId('model-summary-list').textContent).toBe('pop (people)');
+    fireEvent.click(screen.getByRole('button', { name: '1 constant' }));
+    expect(screen.getByTestId('model-summary-list').textContent).toBe('rate = 0.1');
+  });
+
+  test('the card is not sent to the AI as chat history (the prompt already has the model)', async () => {
+    callModelBuilder.mockResolvedValueOnce(JSON.stringify({ clarifyingQuestion: 'Which part?' }));
+    render(<AIDesigner model={existing} onChange={() => {}} />);
+    send('add storage');
+    await screen.findByText('Which part?');
+    const prompt = callModelBuilder.mock.calls[0][0];
+    expect(prompt).not.toMatch(/This model currently has/);
+    expect(prompt).not.toMatch(/^assistant: $/m);
+  });
+
+  test('a chat saved with the old text summary shows the card instead', () => {
+    localStorage.setItem('sd.describeChat.m2', JSON.stringify([
+      { role: 'assistant', content: 'This model currently has:\nModel: UK Electricity System\nStocks: pop (people)\n\nHow would you like to enhance it?' },
+    ]));
+    render(<AIDesigner model={existing} onChange={() => {}} />);
+    expect(screen.getByTestId('model-summary-card')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/This model currently has/);
+  });
+});
