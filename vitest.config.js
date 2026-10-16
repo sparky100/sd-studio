@@ -15,7 +15,7 @@ export default defineConfig({
     projects: [
       {
         extends: true,
-        test: { name: 'engine', environment: 'node', include: ['tests/engine/**/*.test.js', 'tests/llm/**/*.test.js'] },
+        test: { name: 'engine', environment: 'node', include: ['tests/engine/**/*.test.js', 'tests/llm/**/*.test.js', 'tests/db/**/*.test.js'] },
       },
       {
         extends: true,

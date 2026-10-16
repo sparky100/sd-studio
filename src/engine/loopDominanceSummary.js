@@ -1,0 +1,166 @@
+// Plain-language reading of computeLoopDominance's output (loopDominance.js)
+// for the Run → Dominance panel: readable loop names, a ranking that picks
+// the handful of loops worth charting, and a short "what drove this run"
+// summary. Pure — no React/DOM.
+
+const MAX_CHAIN_NAMES = 4;
+
+// A loop's name in the UI: the modeller's own name for it when they've given
+// one (model.loopNames, keyed by the loop's stableId so it survives
+// renumbering), else its variables in order — "Population → Births →
+// Population" says what the loop is in a way "R1" can't.
+export function loopDisplayName(loop, loopNames) {
+  const custom = loopNames?.[loop.stableId];
+  if (typeof custom === 'string' && custom.trim()) return custom.trim();
+  const names = loop.nodeNames?.length ? loop.nodeNames : [loop.id];
+  const shown = names.length > MAX_CHAIN_NAMES ? [...names.slice(0, MAX_CHAIN_NAMES - 1), '…'] : names;
+  return [...shown, names[0]].join(' → ');
+}
+
+export function loopTypeWords(loop) {
+  return loop.type === 'R' ? 'reinforcing' : 'balancing';
+}
+
+// Per loop: its mean share across the run (an unscorable interval counts as
+// 0) and how many intervals it was the dominant loop. Loops that can't be
+// scored at any interval are reported separately (`unscored`) rather than
+// ranked last with a misleading 0%.
+export function rankLoops(dom) {
+  const n = dom?.intervals?.length || 0;
+  const stats = new Map((dom?.loops || []).map(l => [l.id, { loop: l, sum: 0, scored: 0, dominant: 0 }]));
+  for (const iv of dom?.intervals || []) {
+    for (const { loopId, share } of iv.shares) {
+      const st = stats.get(loopId);
+      if (st && share != null) { st.sum += share; st.scored++; }
+    }
+    if (iv.dominantLoopId && stats.has(iv.dominantLoopId)) stats.get(iv.dominantLoopId).dominant++;
+  }
+  const scored = [];
+  const unscored = [];
+  for (const st of stats.values()) {
+    const entry = { loop: st.loop, meanShare: n ? st.sum / n : 0, dominantFraction: n ? st.dominant / n : 0 };
+    if (st.scored === 0) unscored.push(entry); else scored.push(entry);
+  }
+  scored.sort((a, b) => b.dominantFraction - a.dominantFraction || b.meanShare - a.meanShare);
+  return { scored, unscored };
+}
+
+// Chart rows for a stacked share chart: one key per top loop plus `__other`
+// (the summed share of every other scored loop), so a model with 30 loops
+// draws 6 bands instead of 30 tangled lines.
+export const OTHER_KEY = '__other';
+export function stackedShareRows(dom, topIds) {
+  const top = new Set(topIds);
+  return (dom?.intervals || []).map(iv => {
+    const row = { time: iv.time, [OTHER_KEY]: 0 };
+    for (const id of topIds) row[id] = 0;
+    for (const { loopId, share } of iv.shares) {
+      if (share == null) continue;
+      if (top.has(loopId)) row[loopId] = share; else row[OTHER_KEY] += share;
+    }
+    return row;
+  });
+}
+
+// Dominant-loop periods with brief flickers (shorter than `minFraction` of
+// the run) folded into the neighbouring period, so the summary describes
+// the real phases rather than every one-step handover. Returns
+// [{ loopId, startIdx, endIdx }] (endIdx exclusive).
+export function dominancePeriods(intervals, minFraction = 0.05) {
+  const n = intervals?.length || 0;
+  if (n === 0) return [];
+  let segs = [];
+  for (let i = 0; i < n; i++) {
+    const id = intervals[i].dominantLoopId;
+    const last = segs[segs.length - 1];
+    if (last && last.loopId === id) last.endIdx = i + 1;
+    else segs.push({ loopId: id, startIdx: i, endIdx: i + 1 });
+  }
+  const minLen = Math.max(1, Math.ceil(n * minFraction));
+  for (;;) {
+    if (segs.length <= 1) break;
+    let shortest = -1;
+    for (let i = 0; i < segs.length; i++) {
+      const len = segs[i].endIdx - segs[i].startIdx;
+      if (len < minLen && (shortest < 0 || len < segs[shortest].endIdx - segs[shortest].startIdx)) shortest = i;
+    }
+    if (shortest < 0) break;
+    const seg = segs[shortest];
+    // Fold into the longer neighbour.
+    const prev = segs[shortest - 1];
+    const next = segs[shortest + 1];
+    const into = !prev ? next : !next ? prev : (prev.endIdx - prev.startIdx >= next.endIdx - next.startIdx ? prev : next);
+    into.startIdx = Math.min(into.startIdx, seg.startIdx);
+    into.endIdx = Math.max(into.endIdx, seg.endIdx);
+    segs.splice(shortest, 1);
+    // Merge neighbours that now share a loop.
+    const merged = [];
+    for (const s of segs) {
+      const last = merged[merged.length - 1];
+      if (last && last.loopId === s.loopId) last.endIdx = s.endIdx;
+      else merged.push(s);
+    }
+    segs = merged;
+  }
+  return segs;
+}
+
+export function formatTime(v) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return String(v);
+  return String(Number(v.toPrecision(4)));
+}
+
+const MAX_PHASES = 4;
+const TYPE_EXPLAINER = {
+  R: 'a reinforcing loop, which feeds on itself and speeds change up',
+  B: 'a balancing loop, which pushes back toward a target or limit',
+};
+
+// A few plain-English sentences on which loops drove the run, and when.
+// `nameOf(loop)` gives the loop's display name.
+export function summarizeDominance(dom, nameOf) {
+  const intervals = dom?.intervals || [];
+  if (intervals.length === 0 || !(dom?.loops || []).length) return [];
+  const byId = new Map(dom.loops.map(l => [l.id, l]));
+  const timeAt = idx => formatTime(intervals[Math.min(idx, intervals.length - 1)].time);
+  const periods = dominancePeriods(intervals).filter(p => p.loopId);
+  if (periods.length === 0) {
+    return ['None of this model’s loops could be scored for this run, so there’s no dominant loop to show. The list below says why.'];
+  }
+  const sentences = [];
+  const first = byId.get(periods[0].loopId);
+  if (periods.length === 1) {
+    sentences.push(`“${nameOf(first)}” drives the behaviour for the whole run. It’s ${TYPE_EXPLAINER[first.type]}.`);
+  } else {
+    const startsLate = periods[0].startIdx > 0 ? ` from t=${timeAt(periods[0].startIdx)}` : '';
+    sentences.push(`“${nameOf(first)}” (${loopTypeWords(first)}) drives the behaviour first${startsLate}.`);
+    for (const p of periods.slice(1, MAX_PHASES)) {
+      const loop = byId.get(p.loopId);
+      sentences.push(`Around t=${timeAt(p.startIdx)}, “${nameOf(loop)}” (${loopTypeWords(loop)}) takes over.`);
+    }
+    if (periods.length > MAX_PHASES) {
+      sentences.push(`Control changes hands ${periods.length - MAX_PHASES} more time${periods.length - MAX_PHASES === 1 ? '' : 's'} after that — see the strip below.`);
+    }
+    const kinds = new Set(periods.map(p => byId.get(p.loopId).type));
+    if (kinds.size === 2) {
+      sentences.push('A switch from a reinforcing to a balancing loop is often where growth slows or levels off; the reverse is often where a decline or take-off begins.');
+    }
+  }
+  return sentences;
+}
+
+const REASON_WORDS = {
+  delay: 'uses a delay or smoothing function (DELAY, SMOOTH and similar), whose inner workings a finished run doesn’t record',
+  random: 'uses a random function, so its values can’t be recalculated exactly',
+  unreadable: 'has an equation that couldn’t be read',
+  'no-equation': 'has no equation yet',
+};
+
+// Why a loop has no score, in plain words.
+export function unscoredReason(loop) {
+  const blocked = loop.blockedBy || [];
+  if (blocked.length === 0) return 'Its values couldn’t be recalculated from this run.';
+  const parts = blocked.slice(0, 3).map(b => `${b.name} ${REASON_WORDS[b.reason] || 'can’t be recalculated'}`);
+  const more = blocked.length > 3 ? ` (and ${blocked.length - 3} more)` : '';
+  return `It goes through ${parts.join('; ')}${more}.`;
+}
