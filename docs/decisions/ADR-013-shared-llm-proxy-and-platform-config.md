@@ -135,3 +135,29 @@ already ignored and no app-side parsing change was needed. The admin model
 list is kept identical across Flow, Lens and Loop: Haiku 5.5, Sonnet 5.5,
 Opus 5.5, then Haiku 4.5 and Sonnet 4.6. The proxy must be deployed before
 the shared setting is switched to a 5.x model.
+
+## Amendment (October 2026): a separate model for building models
+
+One shared model is still the rule, with one exception: generating or
+editing a whole model as one long JSON document (Loop's Describe tab, Flow's
+AI model builder) is where a cheap model most often fails (wrong names,
+units, algebraic loops, or running out of tokens), while every other call
+(interview turns, narratives, suggestions, help) is fine on it.
+
+- `platform_config` `key='llm'` gains an optional `buildModel` (and an
+  optional `buildMaxTokensPerRun`, default 16000). Requests of kind
+  `model_builder` use `buildModel` when it is set; every other request, and
+  every request when it is unset, uses `model` exactly as before.
+- Build requests get their own output ceiling instead of `maxTokensPerRun`
+  (8192 in the live row), which is too small for a whole model plus the
+  reasoning that counts toward `max_tokens` on 5.x models.
+- Loop's Describe now sends its generate/retry/correction calls as
+  `model_builder`, streamed (`callModelBuilder` in `src/llm/apiClient.js`)
+  so a long generation can't hit the edge function's idle timeout. Flow
+  already sent `model_builder`; its non-streaming retry path's client
+  timeout went from 60s to 150s.
+- Admin → AI Settings in Flow, Lens and Loop shows "Model for building
+  models" ("Same as above" = unset). All three panels now save the stored
+  row with their fields laid over it, instead of a fresh object, so one
+  app's save can't silently drop a field another app's panel (or a stored
+  API key) relies on.
