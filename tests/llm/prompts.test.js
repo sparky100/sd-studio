@@ -76,13 +76,13 @@ describe('buildNarrativePrompt', () => {
   // line) used to spread the full time series as Math.min/max call
   // arguments, which blows V8's call-stack limit past roughly 100k
   // elements — an ordinary outcome for a fine-timestep, long-horizon run.
-  test('does not crash and reports correct min/max for a very long time series', () => {
+  test('does not crash on a very long time series, and still describes its shape', () => {
     const longSeries = Array.from({ length: 200000 }, (_, i) => i % 1000);
     const longResults = { timeSeries: { s: longSeries }, timeAxis: longSeries.map((_, i) => i) };
     let p;
     expect(() => { p = buildNarrativePrompt(model, {}, longResults); }).not.toThrow();
-    expect(p).toContain('min=0.00');
-    expect(p).toContain('max=999.00');
+    expect(p).toMatch(/: starts 0/);
+    expect(p).toMatch(/oscillates/);
   });
 
   // Regression: result.warnings (e.g. a nonNegative clamp firing) is
@@ -117,9 +117,9 @@ describe('buildNarrativePrompt', () => {
     };
     let p;
     expect(() => { p = buildNarrativePrompt(model, {}, subResults); }).not.toThrow();
-    expect(p).toContain('pop[North]: min=10.00, max=15.00');
+    expect(p).toContain('pop[North]: starts 10, ends 15');
     expect(p).toContain('pop[South]');
-    expect(p).toContain('total: min=30.00');
+    expect(p).toContain('total: constant at 30');
   });
 });
 
@@ -236,7 +236,8 @@ describe('grounding block — present in every rewired analysis prompt', () => {
     const p = buildLoopAnalysisPrompt(loopModel, loopResults, {
       loopDominance: { unsupported: null, loops: [{ id: 'R1', label: 'R1', type: 'R' }], intervals: [{ time: 0, shares: [{ loopId: 'R1', share: 1 }], dominantLoopId: 'R1' }] },
     });
-    expect(p).toContain('"currentShare"');
+    expect(p).toContain('"sharesOverTime"');
+    expect(p).toContain('"phases"');
   });
 
   test('extras.sensitivityRanking flows through into the sensitivity prompt', () => {
@@ -252,5 +253,17 @@ describe('grounding block — present in every rewired analysis prompt', () => {
     expect(() => buildNarrativePrompt(loopModel, {}, loopResults)).not.toThrow();
     expect(() => buildSensitivityPrompt(loopModel, loopResults, null)).not.toThrow();
     expect(() => buildReportRecommendationsPrompt(loopModel, loopResults)).not.toThrow();
+  });
+});
+
+describe('analysis prompts — readable, explanatory', () => {
+  test('the narrative gets the equations, the writing rules, and asks what/why/so-what', () => {
+    const p = buildNarrativePrompt(model, { stopTime: 10, dt: 1 }, results);
+    expect(p).toContain('Equations:');
+    expect(p).toMatch(/2–3 significant figures/);
+    expect(p).toMatch(/\*\*What happened\*\*/);
+    expect(p).toMatch(/\*\*Why\*\*/);
+    expect(p).toMatch(/\*\*So what\*\*/);
+    expect(p).not.toMatch(/min=\d/);
   });
 });

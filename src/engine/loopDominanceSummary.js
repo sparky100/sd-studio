@@ -118,11 +118,14 @@ const TYPE_EXPLAINER = {
 
 // A few plain-English sentences on which loops drove the run, and when.
 // `nameOf(loop)` gives the loop's display name.
-export function summarizeDominance(dom, nameOf) {
+// opts.timeLabel(time) words a time (default "t=12"; the AI prompts say
+// "week 12"); opts.moreHint ends the "changes hands N more times" sentence
+// (default points at the panel's strip).
+export function summarizeDominance(dom, nameOf, { timeLabel: timeLabelFn = v => `t=${formatTime(v)}`, moreHint = ' — see the strip below' } = {}) {
   const intervals = dom?.intervals || [];
   if (intervals.length === 0 || !(dom?.loops || []).length) return [];
   const byId = new Map(dom.loops.map(l => [l.id, l]));
-  const timeAt = idx => formatTime(intervals[Math.min(idx, intervals.length - 1)].time);
+  const timeAt = idx => timeLabelFn(intervals[Math.min(idx, intervals.length - 1)].time);
   const periods = dominancePeriods(intervals).filter(p => p.loopId);
   if (periods.length === 0) {
     return ['None of this model’s loops could be scored for this run, so there’s no dominant loop to show. The list below says why.'];
@@ -132,14 +135,14 @@ export function summarizeDominance(dom, nameOf) {
   if (periods.length === 1) {
     sentences.push(`“${nameOf(first)}” drives the behaviour for the whole run. It’s ${TYPE_EXPLAINER[first.type]}.`);
   } else {
-    const startsLate = periods[0].startIdx > 0 ? ` from t=${timeAt(periods[0].startIdx)}` : '';
+    const startsLate = periods[0].startIdx > 0 ? ` from ${timeAt(periods[0].startIdx)}` : '';
     sentences.push(`“${nameOf(first)}” (${loopTypeWords(first)}) drives the behaviour first${startsLate}.`);
     for (const p of periods.slice(1, MAX_PHASES)) {
       const loop = byId.get(p.loopId);
-      sentences.push(`Around t=${timeAt(p.startIdx)}, “${nameOf(loop)}” (${loopTypeWords(loop)}) takes over.`);
+      sentences.push(`Around ${timeAt(p.startIdx)}, “${nameOf(loop)}” (${loopTypeWords(loop)}) takes over.`);
     }
     if (periods.length > MAX_PHASES) {
-      sentences.push(`Control changes hands ${periods.length - MAX_PHASES} more time${periods.length - MAX_PHASES === 1 ? '' : 's'} after that — see the strip below.`);
+      sentences.push(`Control changes hands ${periods.length - MAX_PHASES} more time${periods.length - MAX_PHASES === 1 ? '' : 's'} after that${moreHint}.`);
     }
     const kinds = new Set(periods.map(p => byId.get(p.loopId).type));
     if (kinds.size === 2) {
