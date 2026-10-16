@@ -23,6 +23,32 @@ export function formatDateTick(ms, timeUnit) {
   }
 }
 
+// A single row's date (results table, replay time badge, chart tooltip) —
+// unlike an axis tick, every row must be distinguishable, so the detail
+// follows the spacing between rows, not just the model's time unit (user
+// report: a years-based run with DT 1/16 showed "2025" on 16 rows in a row).
+// `stepMs` is the gap to the next row; the label is never coarser than
+// formatDateTick's own unit format. Unknown/zero step falls back to it.
+const DAY_MS = 86400000;
+export function formatDateAtStep(ms, stepMs, timeUnit) {
+  if (typeof ms !== 'number' || !Number.isFinite(ms)) return '';
+  if (typeof stepMs !== 'number' || !Number.isFinite(stepMs) || stepMs <= 0) return formatDateTick(ms, timeUnit);
+  const d = dayjs(ms);
+  if (stepMs < DAY_MS || timeUnit === 'seconds') return d.format('MMM D, YYYY HH:mm');
+  if (stepMs < 28 * DAY_MS || !['years', 'quarters', 'months'].includes(timeUnit)) return d.format('MMM D, YYYY');
+  if ((timeUnit === 'years' && stepMs < 365 * DAY_MS) || (timeUnit === 'quarters' && stepMs < 89 * DAY_MS)) return d.format('MMM YYYY');
+  return formatDateTick(ms, timeUnit);
+}
+
+// Gap between the first two rows of a time axis, in epoch ms — the `stepMs`
+// formatDateAtStep wants. `toMs` maps an axis value to epoch ms.
+export function stepMsOf(values, toMs = v => v) {
+  if (!values || values.length < 2) return undefined;
+  const a = toMs(values[0]);
+  const b = toMs(values[1]);
+  return typeof a === 'number' && typeof b === 'number' ? Math.abs(b - a) : undefined;
+}
+
 // Compact axis tick label, e.g. 1234 -> "1.2k", 2_500_000 -> "2.5M".
 export function formatAxisTick(v) {
   if (typeof v !== 'number' || !Number.isFinite(v)) return '';

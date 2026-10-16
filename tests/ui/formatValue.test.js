@@ -1,5 +1,33 @@
 import { describe, test, expect } from 'vitest';
-import { formatConstantBadgeValue, formatDateTick, formatDuration } from '../../src/ui/shared/charts/formatValue.js';
+import { formatConstantBadgeValue, formatDateTick, formatDateAtStep, stepMsOf, formatDuration } from '../../src/ui/shared/charts/formatValue.js';
+
+describe('formatDateAtStep', () => {
+  const DAY = 86400000;
+  const T = Date.parse('2025-02-08T06:00:00');
+
+  test('a years run stepping in DT 1/16 (~23 days) shows full dates, not the same year on every row', () => {
+    expect(formatDateAtStep(T, 0.0625 * 365.25 * DAY, 'years')).toBe('Feb 8, 2025');
+  });
+
+  test('coarser steps fall back to month, then to the unit format', () => {
+    expect(formatDateAtStep(T, 0.25 * 365.25 * DAY, 'years')).toBe('Feb 2025');
+    expect(formatDateAtStep(T, 365.25 * DAY, 'years')).toBe('2025');
+    expect(formatDateAtStep(T, 30 * DAY, 'quarters')).toBe('Feb 2025');
+    expect(formatDateAtStep(T, 91 * DAY, 'quarters')).toBe('Q1 2025');
+    expect(formatDateAtStep(T, 30 * DAY, 'months')).toBe('Feb 2025');
+  });
+
+  test('sub-day steps add the time of day; unknown step keeps the unit format', () => {
+    expect(formatDateAtStep(T, DAY / 4, 'days')).toBe('Feb 8, 2025 06:00');
+    expect(formatDateAtStep(T, undefined, 'years')).toBe('2025');
+    expect(formatDateAtStep(undefined, DAY, 'years')).toBe('');
+  });
+
+  test('stepMsOf reads the gap between the first two rows', () => {
+    expect(stepMsOf([{ date: 10 }, { date: 35 }], r => r.date)).toBe(25);
+    expect(stepMsOf([{ date: 10 }], r => r.date)).toBeUndefined();
+  });
+});
 
 describe('formatDateTick', () => {
   const JAN_2026 = Date.parse('2026-01-15');
