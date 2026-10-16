@@ -8,8 +8,7 @@ vi.mock('../../src/ui/execute/ExecutePanel.jsx', () => ({ default: () => <div>RU
 vi.mock('../../src/ui/execute/SensitivityPanel.jsx', () => ({ default: () => <div>SENSITIVITY_PANEL</div> }));
 vi.mock('../../src/ui/execute/ScenarioPanel.jsx', () => ({ default: () => <div>SCENARIOS_PANEL</div> }));
 vi.mock('../../src/ui/execute/AIInsightsPanel.jsx', () => ({ default: () => <div>AI_PANEL</div> }));
-vi.mock('../../src/ui/execute/ModelFitPanel.jsx', () => ({ default: () => <div>FIT_PANEL</div> }));
-vi.mock('../../src/ui/execute/CalibrationPanel.jsx', () => ({ default: () => <div>CALIBRATE_PANEL</div> }));
+vi.mock('../../src/ui/execute/FitToDataPanel.jsx', () => ({ default: () => <div>FIT_PANEL</div> }));
 vi.mock('../../src/ui/execute/LoopDominancePanel.jsx', () => ({ default: () => <div>LOOPS_PANEL</div> }));
 
 const { default: ExecuteShell } = await import('../../src/ui/execute/ExecuteShell.jsx');
@@ -45,11 +44,13 @@ describe('ExecuteShell — content wrapper overflowY (Run-canvas fill fix)', () 
   });
 });
 
-describe('ExecuteShell — Calibrate tab (4D)', () => {
-  test('switching to Calibrate renders CalibrationPanel', () => {
+describe('ExecuteShell — Fit to data tab (Model Fit + Calibrate merged)', () => {
+  test('one "Fit to data" tab replaces the separate Model Fit and Calibrate tabs', () => {
     render(<ExecuteShell model={model()} />);
-    fireEvent.click(screen.getByText('Calibrate'));
-    expect(screen.getByText('CALIBRATE_PANEL')).toBeTruthy();
+    expect(screen.queryByText('Model Fit')).toBeNull();
+    expect(screen.queryByText('Calibrate')).toBeNull();
+    fireEvent.click(screen.getByText('Fit to data'));
+    expect(screen.getByText('FIT_PANEL')).toBeTruthy();
   });
 });
 

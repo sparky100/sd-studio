@@ -3,8 +3,7 @@ import ExecutePanel from './ExecutePanel.jsx';
 import SensitivityPanel from './SensitivityPanel.jsx';
 import ScenarioPanel from './ScenarioPanel.jsx';
 import AIInsightsPanel from './AIInsightsPanel.jsx';
-import ModelFitPanel from './ModelFitPanel.jsx';
-import CalibrationPanel from './CalibrationPanel.jsx';
+import FitToDataPanel from './FitToDataPanel.jsx';
 import LoopDominancePanel from './LoopDominancePanel.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -13,8 +12,9 @@ const TABS = [
   { key: 'run', label: 'Run' },
   { key: 'sensitivity', label: 'Sensitivity' },
   { key: 'scenarios', label: 'Scenarios' },
-  { key: 'fit', label: 'Model Fit' },
-  { key: 'calibrate', label: 'Calibrate' },
+  // Model Fit and Calibrate used to be two tabs over the same attached
+  // data; one tab now runs the whole check → improve → re-check loop.
+  { key: 'fit', label: 'Fit to data' },
   // Display label only -- 'Loops' collided with the Draw canvas's own
   // Loops panel (structure detection, always available, no run needed)
   // and, one level deeper, AI Insights' own inner "Loops" tab (LLM
@@ -77,8 +77,7 @@ export default function ExecuteShell({ model, modelId, validationErrors, userId,
         {tab === 'run' && <ExecutePanel model={model} validationErrors={validationErrors} userId={userId} onResult={onResult} simulationResult={simulationResult} onChange={onChange} onFocusVariable={onFocusVariable} zenMode={zenMode} onZenModeChange={onZenModeChange} onBeforeRun={onBeforeRun} runComparison={runComparison} />}
         {tab === 'sensitivity' && <SensitivityPanel model={model} onResults={setSensitivityResults} />}
         {tab === 'scenarios' && <ScenarioPanel model={model} modelId={modelId} userId={userId} onResults={setAllRunResults} onOpenRunHistory={onOpenRunHistory} />}
-        {tab === 'fit' && <ModelFitPanel model={model} result={simulationResult} />}
-        {tab === 'calibrate' && <CalibrationPanel model={model} result={simulationResult} onChange={onChange} />}
+        {tab === 'fit' && <FitToDataPanel model={model} result={simulationResult} onChange={onChange} onResult={onResult} />}
         {tab === 'loops' && <LoopDominancePanel model={model} result={simulationResult} onChange={onChange} />}
         {tab === 'ai' && <AIInsightsPanel model={model} result={simulationResult} sensitivityResults={sensitivityResults} allRunResults={allRunResults} />}
       </div>
