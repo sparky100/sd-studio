@@ -8,6 +8,12 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import Markdown from '../shared/Markdown.jsx';
 
+// The narrative is told which loop drove which phase when that can be
+// worked out; a model it can't score still gets a narrative.
+function safeDominance(model, result) {
+  try { return computeLoopDominance(model, result); } catch { return null; }
+}
+
 function Tab({ label, active, onClick, disabled, d }) {
   return (
     <button
@@ -125,7 +131,7 @@ export default function AIInsightsPanel({ model, result, sensitivityResults = nu
         {activeTab === 'Narrative' && (
           <div>
             <button
-              onClick={() => generate('Narrative', buildNarrativePrompt(model, config, result), 450)}
+              onClick={() => generate('Narrative', buildNarrativePrompt(model, config, result, { loopDominance: safeDominance(model, result) }), 600)}
               disabled={loading.Narrative}
               style={btnStyle}
             >{loading.Narrative ? 'Generating…' : texts.Narrative ? 'Regenerate' : 'Generate Narrative'}</button>
@@ -143,7 +149,7 @@ export default function AIInsightsPanel({ model, result, sensitivityResults = nu
                   // one-off, and result-specific — see analysisGrounding.js
                   // for why this isn't computed inside the grounding
                   // builder itself).
-                  onClick={() => generate('Loops', buildLoopAnalysisPrompt(model, result, { loopDominance: computeLoopDominance(model, result) }), 500)}
+                  onClick={() => generate('Loops', buildLoopAnalysisPrompt(model, result, { loopDominance: computeLoopDominance(model, result) }), 650)}
                   disabled={loading.Loops}
                   style={btnStyle}
                 >{loading.Loops ? 'Analysing…' : 'Analyse Dominance'}</button>
@@ -201,7 +207,7 @@ export default function AIInsightsPanel({ model, result, sensitivityResults = nu
                   </select>
                 </div>
                 <button
-                  onClick={() => generate('Compare', buildComparisonPrompt(model.name, allRunResults[compareA], allRunResults[compareB]), 500)}
+                  onClick={() => generate('Compare', buildComparisonPrompt(model.name, allRunResults[compareA], allRunResults[compareB], model), 500)}
                   disabled={loading.Compare || compareA === compareB}
                   style={btnStyle}
                 >{loading.Compare ? 'Comparing…' : texts.Compare ? 'Regenerate' : 'Compare Runs'}</button>

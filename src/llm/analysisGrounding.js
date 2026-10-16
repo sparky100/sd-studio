@@ -19,6 +19,8 @@ import { classifyModelLevers } from '../engine/leveragePoints.js';
 import { compareEmpiricalData } from '../engine/compareData.js';
 import { validateModel } from '../engine/validator.js';
 import { evaluateGoals } from '../engine/goalsEvaluation.js';
+import { summarizeDominance, loopDisplayName, rankLoops, unscoredReason } from '../engine/loopDominanceSummary.js';
+import { timeLabel } from './resultsDigest.js';
 
 // Long enough that a normal-sized model's full loop/goal/warning lists fit
 // without truncation; short enough that a pathological model (hundreds of
@@ -42,6 +44,47 @@ function nameIndex(model) {
     byId.set(v.id, v.name);
   }
   return byId;
+}
+
+const SHARE_SAMPLES = 8;
+const TOP_LOOPS = 5;
+
+// Loop dominance across the WHOLE run, not just its last step (an end-of-
+// run share alone left the model unable to say which loop drove which
+// phase): the phases in words, each scored loop's share of the run in
+// charge, its share at ~8 evenly spaced times (top 5 + "other"), its share
+// at the end, and the loops that can't be scored with the reason.
+function describeDominance(dom, model) {
+  const timeUnit = model.experimentDefaults?.timeUnit;
+  const label = l => `${loopDisplayName(l, model.loopNames)} (${l.id})`;
+  const { scored, unscored } = rankLoops(dom);
+  const top = scored.slice(0, TOP_LOOPS).map(e => e.loop.id);
+  const n = dom.intervals.length;
+  const step = Math.max(1, Math.floor((n - 1) / (SHARE_SAMPLES - 1)));
+  const sampleIdx = [];
+  for (let i = 0; i < n; i += step) sampleIdx.push(i);
+  if (sampleIdx.at(-1) !== n - 1) sampleIdx.push(n - 1);
+  const last = dom.intervals.at(-1);
+  return {
+    phases: summarizeDominance(dom, label, { timeLabel: v => timeLabel(v, timeUnit), moreHint: ' (see sharesOverTime)' }),
+    loops: scored.map(e => ({
+      id: e.loop.id, name: loopDisplayName(e.loop, model.loopNames), type: e.loop.type === 'R' ? 'reinforcing' : 'balancing',
+      shareOfRunInCharge: e.dominantFraction,
+      shareAtEnd: last?.shares.find(s => s.loopId === e.loop.id)?.share ?? null,
+    })),
+    sharesOverTime: sampleIdx.map(i => {
+      const iv = dom.intervals[i];
+      const row = { time: timeLabel(iv.time, timeUnit) };
+      let other = 0;
+      for (const { loopId, share } of iv.shares) {
+        if (share == null) continue;
+        if (top.includes(loopId)) row[loopId] = share; else other += share;
+      }
+      if (scored.length > TOP_LOOPS) row.other = other;
+      return row;
+    }),
+    unscoredLoops: unscored.map(e => ({ id: e.loop.id, name: loopDisplayName(e.loop, model.loopNames), why: unscoredReason(e.loop) })),
+  };
 }
 
 // buildAnalysisGrounding(model, result, extras) → a compact,
@@ -73,12 +116,20 @@ export function buildAnalysisGrounding(model, result, extras = {}) {
     if (dom.unsupported) loopDominance = `Not available (${dom.unsupported} model).`;
     else if (dom.loops.length === 0) loopDominance = 'No feedback loops to rank.';
     else {
-      const last = dom.intervals.at(-1);
-      loopDominance = dom.loops.map(l => ({ id: l.id, currentShare: last?.shares.find(s => s.loopId === l.id)?.share ?? null }));
+      loopDominance = describeDominance(dom, model);
     }
   }
 
-  const leverageTiers = classifyModelLevers(model).tiers;
+  const { delays, ...otherTiers } = classifyModelLevers(model).tiers;
+  // "delays: {count: 0}" read as "this model has no delays" even when its
+  // equations are full of SMOOTH/DELAY — it only counts links drawn with a
+  // delay marker. Both counts, labelled for what they are.
+  const delayFunctionCount = [...(model.flows || []), ...(model.auxiliaries || [])]
+    .filter(v => /\b(DELAY\w*|SMOOTH\w*)\s*\(/i.test(v.equation || '')).length;
+  const leverageTiers = {
+    ...otherTiers,
+    delays: { causalLinksMarkedAsDelayed: delays.count, causalLinksTotal: delays.total, variablesUsingDelayOrSmoothFunctions: delayFunctionCount },
+  };
 
   let fit = 'No simulation result to compare against empirical data.';
   if (result) {
@@ -116,10 +167,16 @@ export function buildAnalysisGrounding(model, result, extras = {}) {
   return { loops, loopDominance, leverageTiers, fit, validation: validationSummary, goals, sensitivityRanking };
 }
 
+// 3 significant figures in the JSON too — "rmse": 12.3456789 invites the
+// model to quote spurious precision back.
+function roundNumbers(_key, value) {
+  return typeof value === 'number' && Number.isFinite(value) && !Number.isInteger(value) ? Number(value.toPrecision(3)) : value;
+}
+
 // Every analysis prompt embeds the grounding block with this SAME framing —
 // the instruction that turns "here's some more data" into "explain these
 // already-computed findings, don't re-derive or re-guess them".
 export function groundingBlockText(grounding) {
   return `Deterministic analysis (already computed by the app — explain and interpret these findings; do NOT re-derive model structure, re-guess a metric already given here, or invent a value for a field that says data isn't available):
-${JSON.stringify(grounding, null, 2)}`;
+${JSON.stringify(grounding, roundNumbers, 2)}`;
 }

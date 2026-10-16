@@ -55,14 +55,19 @@ describe('buildAnalysisGrounding — extras (loopDominance / sensitivityRanking)
     expect(grounding.loopDominance).toBe('Not computed for this run.');
   });
 
-  test('with extras.loopDominance provided, the block reports each loop\'s current share', () => {
+  test('with extras.loopDominance provided, the block reports dominance across the whole run, not just the end', () => {
     const model = loopModel();
     const config = { stopTime: 10, dt: 0.5, integrationMethod: 'euler', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: [] };
     const result = buildModel(model, config).run();
     const dom = computeLoopDominance(model, result);
     const grounding = buildAnalysisGrounding(model, result, { loopDominance: dom });
-    expect(Array.isArray(grounding.loopDominance)).toBe(true);
-    expect(grounding.loopDominance.every(l => 'id' in l && 'currentShare' in l)).toBe(true);
+    const ld = grounding.loopDominance;
+    expect(Array.isArray(ld.phases)).toBe(true);
+    expect(ld.phases.length).toBeGreaterThan(0);
+    expect(ld.loops.every(l => 'id' in l && 'shareOfRunInCharge' in l && 'shareAtEnd' in l)).toBe(true);
+    // A sampled timeline, first and last step included.
+    expect(ld.sharesOverTime.length).toBeGreaterThan(1);
+    expect(ld.sharesOverTime[0].time).toBe('t=0');
   });
 
   test('a subscripted-model loopDominance (unsupported) is reported as not available, not silently dropped', () => {

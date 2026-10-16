@@ -1011,3 +1011,15 @@ Other changes:
 - Pure helpers in `src/engine/fitSummary.js`: `typicalGap` is MAPE, or RMSE over mean |observed| when some data is zero. It also exports `overallFit`, `variableFitWords` and `shapeWords`.
 - Subscripted targets (`compareData.subscriptedTargets`, now shared with `calibrate.js`) are named up front in both sections. `compareEmpiricalData` now skips a subscripted series, and any target with no scorable points, instead of returning NaN/null metrics. The UI used to crash calling `.toExponential` on those.
 - The data-vs-model mini chart is now 220px tall. At 120px the PNG button and legend left almost no plot area.
+
+## AI analysis prompts: timing, mechanisms, readable numbers
+
+The AI Insights output restated min/max/mean/final to 2 decimals ("peaks at 2,931.75"). It couldn't say when anything happened, and it called loop dominance "not computed" or end-of-run only.
+- **`src/llm/resultsDigest.js`** replaces `summariseResults`. Per variable it gives the start, each significant peak and trough with when it happened (a zigzag filter, so second waves show), and the end. It also says how the run ends: settled, still rising or falling, or oscillating. Yes/no indicators read as "true for X% of the run, first at …". Variables are named with their units, and the model's time unit is used ("week 65"). Numbers go through `formatNumber` (3 significant figures, thousands separators).
+- **`modelEquations`** adds the model's equations, with stock inflows and outflows, to the narrative, loop, Q&A and comparison prompts, so the AI can explain *why* things happened.
+- **Shared `WRITING_RULES`** in every analysis prompt: person-style numbers, names not ids, cause and effect over restating values, and caveats only where they change the conclusion. The narrative asks for **What happened** (phases with times), **Why** (loops and equations) and **So what** (the next experiment).
+- **Grounding (`analysisGrounding.js`)**:
+  - `loopDominance` now covers the whole run: `phases` in words with time labels, per-loop `shareOfRunInCharge` and `shareAtEnd`, `sharesOverTime` (about 8 samples, top 5 loops plus other), and `unscoredLoops` with reasons.
+  - `leverageTiers.delays` now separates links marked as delayed from variables using DELAY/SMOOTH functions. "0 delays" was being read as "this model has no delays".
+  - Non-integer numbers in the JSON are rounded to 3 significant figures.
+- **Callers**: the narrative call now passes loop dominance too, and the comparison call passes the model. `summarizeDominance` takes `{ timeLabel, moreHint }` options.

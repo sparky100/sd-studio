@@ -2,51 +2,35 @@
 
 import { FUNCTION_CATALOG } from '../engine/equations.js';
 import { buildAnalysisGrounding, groundingBlockText } from './analysisGrounding.js';
+import { digestResults, modelEquations } from './resultsDigest.js';
 
 const SYSTEM_BASE = `You are an expert System Dynamics modeller. You are helping a practitioner using Loop, a browser-based modelling tool. Be precise, grounded in the data provided, and concise.`;
 
-function summariseSeries(label, vals) {
-  // Not Math.min/max(...vals): spreading a long time series as call
-  // arguments blows V8's call-stack limit past roughly 100k elements.
-  const min = vals.reduce((a, b) => Math.min(a, b), Infinity), max = vals.reduce((a, b) => Math.max(a, b), -Infinity), final = vals.at(-1);
-  const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
-  return `${label}: min=${min.toFixed(2)}, max=${max.toFixed(2)}, mean=${mean.toFixed(2)}, final=${final.toFixed(2)}`;
+// Per-variable digest of a run (start, peak/trough and when, end, how it
+// ends), with sensibly rounded numbers — see resultsDigest.js.
+function summariseResults(results, model = null) {
+  return digestResults(results, model);
 }
 
-function summariseResults(results) {
-  if (!results?.timeSeries) return 'No results.';
-  const parts = [];
-  for (const [id, vals] of Object.entries(results.timeSeries)) {
-    // 3B (CR-13): a subscripted variable's series entries are
-    // {element: value} objects (integrator.js's collectSnapshot), not
-    // numbers — reducing them through Math.min/toFixed threw
-    // "final.toFixed is not a function" for ANY model with subscripts,
-    // killing every AI-insight call. Summarise per element instead.
-    if (vals.length && typeof vals[0] === 'object' && vals[0] !== null) {
-      for (const element of Object.keys(vals[0])) {
-        parts.push(summariseSeries(`${id}[${element}]`, vals.map(v => (v && typeof v === 'object' ? Number(v[element]) || 0 : 0))));
-      }
-    } else {
-      parts.push(summariseSeries(id, vals));
-    }
-  }
-  let summary = parts.join('; ');
-  // result.warnings (e.g. "Stock 'X' clamped at zero (nonNegative)") is
-  // computed by the engine for every run but was previously dropped before
-  // ever reaching a prompt — every insight/narrative/recommendation call
-  // described a floor-clamped plateau as if it were unremarkable dynamics,
-  // with no signal that a boundary condition kicked in. Surfaced explicitly
-  // here, with an instruction, so the LLM treats it as a caveat rather than
-  // silently ignoring or smoothing over it.
-  if (results.warnings?.length) {
-    summary += `\nWarnings from this run — mention these explicitly if they affect your interpretation (e.g. a value plateauing at a clamp floor is not necessarily a stable equilibrium): ${results.warnings.join('; ')}`;
-  }
-  return summary;
+// How numbers and claims should read in every analysis answer. The old
+// prompts produced "peaks at 2,931.75", the mean of a yes/no indicator, and
+// a closing paragraph of generic caveats.
+const WRITING_RULES = `Writing rules:
+- Quote numbers the way a person would: 2–3 significant figures with units ("about 2,900 people by week 34"), never more precision than the data below gives.
+- Use variable names and the model's own time unit ("week 65"), never internal ids for variables.
+- Explain cause and effect from the equations and loops given; don't just restate values.
+- If something can't be determined from the data below, say so in one short clause where it matters. Don't end with a paragraph of general caveats; mention a data-quality issue (unbacked links, validation warnings) only if it would change the conclusion.`;
+
+function runLine(config, model) {
+  const ed = model?.experimentDefaults || {};
+  const unit = ed.timeUnit && ed.timeUnit !== 'unitless' ? ed.timeUnit : 'time units';
+  return `Stop time: ${config?.stopTime ?? ed.stopTime ?? '?'}, DT: ${config?.dt ?? ed.dt ?? '?'}, method: ${config?.integrationMethod ?? ed.integrationMethod ?? 'rk4'} (time unit: ${unit})`;
 }
 
 export function modelSummary(model) {
   return [
     `Model: ${model.name}`,
+    ...(model.description ? [`Purpose: ${model.description}`] : []),
     `Stocks: ${(model.stocks||[]).map(s => `${s.name} (${s.units||'?'})`).join(', ')}`,
     `Flows: ${(model.flows||[]).map(f => f.name).join(', ')}`,
     `Auxiliaries: ${(model.auxiliaries||[]).map(a => a.name).join(', ')}`,
@@ -74,11 +58,21 @@ export function buildNarrativePrompt(model, config, results, extras = {}) {
   const grounding = buildAnalysisGrounding(model, results, extras);
   return `${SYSTEM_BASE}
 
-Interpret the following System Dynamics simulation results in 150-200 words. Identify the key dynamics: any oscillations, overshoot, equilibria, or S-curves. Reference specific variable names and time periods. Be grounded in the numbers. Do not speculate beyond the data.
+Interpret this simulation run for the modeller in about 200 words of markdown, in three short parts with bold lead-ins:
+1. **What happened**: the main phases of the run, each with when it happened and the one or two numbers that define it.
+2. **Why**: the mechanism behind each phase. Use "loopDominance.phases" and "loopDominance.sharesOverTime" below to say which loop drove which phase, and the equations to say how (e.g. which variable feeds which). If loop dominance isn't available, explain from the equations.
+3. **So what**: one or two implications, or the next experiment worth running (a scenario or sensitivity test on a specific constant), tied to this model.
+
+${WRITING_RULES}
 
 ${modelSummary(model)}
-Stop time: ${config?.stopTime}, DT: ${config?.dt}, method: ${config?.integrationMethod}
-Results summary: ${summariseResults(results)}
+${runLine(config, model)}
+
+Equations:
+${modelEquations(model)}
+
+What happened in this run:
+${summariseResults(results, model)}
 
 ${groundingBlockText(grounding)}`;
 }
@@ -87,10 +81,17 @@ export function buildLoopAnalysisPrompt(model, results, extras = {}) {
   const grounding = buildAnalysisGrounding(model, results, extras);
   return `${SYSTEM_BASE}
 
-Analyse which feedback loops in this model are dominating at different phases of the simulation. For each detected loop, describe when it dominates and what behaviour it produces. Reference specific time periods and variable values. Reference detected loops by the EXACT ids given in the "loops" field below (e.g. "R1", "B2") — never invent a loop id, and never describe a loop structure that doesn't appear there. If "loopDominance" gives per-loop shares, ground your "when does X dominate" claims in those numbers rather than eyeballing the results summary.
+Explain which feedback loops drive this run, and when, in about 200 words of markdown. Go phase by phase: for each phase in "loopDominance.phases", say which loop is in charge, what it does to the key variables (with numbers and times from the run), and why it takes over or gives way (which variable change shifts the balance, from the equations). Use "loopDominance.sharesOverTime" for how strong each loop is over time, not only "shareAtEnd". Refer to loops by name with the EXACT ids given in the "loops" field (e.g. "Word of mouth (R1)"); never invent a loop id or a loop that isn't listed. For loops in "loopDominance.unscoredLoops", say briefly what they likely do from their structure, and that their strength wasn't measured.
+
+${WRITING_RULES}
 
 ${modelSummary(model)}
-Results summary: ${summariseResults(results)}
+
+Equations:
+${modelEquations(model)}
+
+What happened in this run:
+${summariseResults(results, model)}
 
 ${groundingBlockText(grounding)}`;
 }
@@ -114,20 +115,26 @@ Explain the sensitivity of this model to parameter variation. For each parameter
     sensitivityResults?.isMonteCarlo ? ' Since this is a Monte Carlo run, also comment on the width of the resulting uncertainty band (5th-95th percentile) — is the output tightly or loosely constrained by the sampled parameters?' : ''
   }
 
+${WRITING_RULES}
+
 ${modelSummary(model)}
 Sensitivity: ${summary}
 
 ${groundingBlockText(grounding)}`;
 }
 
-export function buildComparisonPrompt(modelName, runA, runB) {
+export function buildComparisonPrompt(modelName, runA, runB, model = null) {
   return `${SYSTEM_BASE}
 
-Compare these two simulation runs and identify the most meaningful differences. What changed in the system behaviour? What are the practical implications for the decision being modelled?
+Compare these two simulation runs and identify the most meaningful differences: what changed in the system's behaviour, when the runs diverge, and why (from the equations, if given). What are the practical implications for the decision being modelled?
+
+${WRITING_RULES}
 
 Model: ${modelName}
-Run A (${runA.run_label}): ${summariseResults(runA.results)}
-Run B (${runB.run_label}): ${summariseResults(runB.results)}`;
+${model ? `Equations:\n${modelEquations(model)}\n` : ''}Run A (${runA.run_label}):
+${summariseResults(runA.results, model)}
+Run B (${runB.run_label}):
+${summariseResults(runB.results, model)}`;
 }
 
 export function buildResultsQueryPrompt(model, results, question) {
@@ -135,8 +142,15 @@ export function buildResultsQueryPrompt(model, results, question) {
 
 Answer the following question about this simulation run precisely and concisely. Reference specific numbers from the results.
 
+${WRITING_RULES}
+
 ${modelSummary(model)}
-Results: ${summariseResults(results)}
+
+Equations:
+${modelEquations(model)}
+
+What happened in this run:
+${summariseResults(results, model)}
 
 Question: ${question}`;
 }
@@ -151,8 +165,11 @@ Schema: [{"priority": 1, "headline": "≤10 words", "finding": "1-2 sentences wi
 
 confidence: HIGH if finding supported by clear trend, MEDIUM if directional but uncertain, LOW if inferred.
 
+Numbers in "finding" follow the same rules as prose: 2–3 significant figures with units and the model's time unit.
+
 ${modelSummary(model)}
-Results: ${summariseResults(results)}
+What happened in this run:
+${summariseResults(results, model)}
 
 ${groundingBlockText(grounding)}`;
 }
