@@ -994,3 +994,20 @@ Admin: the AI settings no longer show any part of the API key, only "Key configu
 - **Ranked loop list.** Loops are listed by share of the run in charge, with each loop's share at the end of the run.
 - **Loops that can't be scored** are listed separately with the reason. `computeLoopDominance` now returns `loops[].blockedBy`, with reason delay, random, unreadable or no-equation.
 - **Diagram.** Clicking a loop in the list, chart or strip shows it on an embedded read-only canvas. `VisualDesigner`'s new `highlightLoopId` prop (a stableId) fades everything outside the loop, colours the loop's links, zooms to it and shows stocks, flows, auxiliaries and causal links whatever that surface's saved view says.
+
+## Run → Fit to data (Model Fit and Calibrate merged)
+
+The two sub-tabs worked on the same attached data but never mentioned each other. They are now one tab, `src/ui/execute/FitToDataPanel.jsx`, with the internal key `'fit'`:
+1. **How close is the model to the data?** (`ModelFitPanel.jsx`)
+   - Leads with a plain verdict, e.g. "typically 8% away from the data — a close fit", and one line per variable on the gap and the shape.
+   - RMSE/MAE/MAPE/R² sit behind "Show the numbers", with a one-line explanation of each.
+   - An "Improve this fit →" link scrolls to section 2.
+2. **Improve the fit** (`CalibrationPanel.jsx`)
+   - Plain wording throughout. Max evaluations and restarts are under Advanced settings.
+   - Results show each constant's value before and after, and the typical gap before and after. "Before" is frozen when the search starts.
+   - After Apply, **Re-run and check the fit** runs the model from this tab (`useSimulation` + `onResult`), so section 1 shows the new fit straight away. Before any run, the tab offers its own "Run the model and check the fit".
+
+Other changes:
+- Pure helpers in `src/engine/fitSummary.js`: `typicalGap` is MAPE, or RMSE over mean |observed| when some data is zero. It also exports `overallFit`, `variableFitWords` and `shapeWords`.
+- Subscripted targets (`compareData.subscriptedTargets`, now shared with `calibrate.js`) are named up front in both sections. `compareEmpiricalData` now skips a subscripted series, and any target with no scorable points, instead of returning NaN/null metrics. The UI used to crash calling `.toExponential` on those.
+- The data-vs-model mini chart is now 220px tall. At 120px the PNG button and legend left almost no plot area.

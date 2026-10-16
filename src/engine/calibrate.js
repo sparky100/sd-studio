@@ -11,7 +11,7 @@
 
 import { buildModel } from './index.js';
 import { applyOverrides } from './applyOverrides.js';
-import { compareEmpiricalData, gatherTargets } from './compareData.js';
+import { compareEmpiricalData, subscriptedTargets } from './compareData.js';
 import { createPrng } from './distributions.js';
 
 // ── Generic Nelder-Mead simplex search ─────────────────────────────────────
@@ -176,13 +176,7 @@ export function calibrateModel(model, paramSpecs, config, options = {}) {
   // and quietly drop out with zero contribution to the payoff, which would
   // otherwise look like "this target fits perfectly" when it was never
   // scored at all. Detect and report those separately instead.
-  const allVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
-  const subscriptedTargetsSkipped = gatherTargets(model)
-    .filter(target => {
-      const v = allVars.find(x => x.id === target.variableId);
-      return v && (Array.isArray(v.subscripts) ? v.subscripts.length > 0 : !!v.subscript);
-    })
-    .map(target => target.name);
+  const subscriptedTargetsSkipped = subscriptedTargets(model).map(target => target.name);
 
   const rng = createPrng(seed);
   let evaluationsUsed = 0;

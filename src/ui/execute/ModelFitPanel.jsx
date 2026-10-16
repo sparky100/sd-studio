@@ -1,6 +1,7 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
-import { compareEmpiricalData } from '../../engine/compareData.js';
+import { compareEmpiricalData, subscriptedTargets } from '../../engine/compareData.js';
+import { overallFit, variableFitWords } from '../../engine/fitSummary.js';
 import { colorForId } from '../shared/charts/seriesColor.js';
 import { formatTooltipValue } from '../shared/charts/formatValue.js';
 import t from '../shared/tokens.js';
@@ -33,10 +34,10 @@ function MiniFitChart({ name, points, color, unit }) {
         mode="small-multiple"
         data={data}
         series={[
-          { key: 'observed', label: 'Observed', unit, color },
-          { key: 'simulated', label: 'Simulated', unit, color: d.textMuted, strokeDasharray: '4 2' },
+          { key: 'observed', label: 'Data', unit, color },
+          { key: 'simulated', label: 'Model', unit, color: d.textMuted, strokeDasharray: '4 2' },
         ]}
-        height={120}
+        height={220}
         xLabel="Time"
         showLegend
         exportFilename={`fit_${name.replace(/[^a-z0-9]+/gi, '_').toLowerCase()}.png`}
@@ -45,68 +46,112 @@ function MiniFitChart({ name, points, color, unit }) {
   );
 }
 
-export default function ModelFitPanel({ model, result }) {
+// "How close is the model to the data?" — the first half of Run → Fit to
+// data (FitToDataPanel.jsx). Leads with a plain-language verdict; the
+// statistician's numbers (RMSE/MAE/MAPE/R²) sit behind a toggle.
+export default function ModelFitPanel({ model, result, onImprove = null }) {
   const { C: d, resolvedThemeId } = useTheme();
   const chartPalette = resolvedThemeId === 'light' ? t.chartColorsLight : t.chartColors;
   const fit = useMemo(() => (result ? compareEmpiricalData(model, result) : { comparisons: [], summary: null }), [model, result]);
+  const skipped = useMemo(() => subscriptedTargets(model), [model]);
+  const [showNumbers, setShowNumbers] = useState(false);
+  const overall = useMemo(() => overallFit(fit.comparisons), [fit]);
+
+  const h = { fontSize: t.fontSize.md, fontWeight: t.fontWeight.semibold, color: d.text, margin: `0 0 ${t.space.sm}` };
 
   if (!result) {
     return (
-      <div style={{ padding: t.space.lg, color: d.textMuted, fontSize: t.fontSize.sm }}>
-        Run the model to see empirical-data fit metrics.
-      </div>
+      <section>
+        <h3 style={h}>How close is the model to the data?</h3>
+        <p style={{ color: d.textMuted, fontSize: t.fontSize.sm, margin: 0 }}>Run the model to compare it with the data.</p>
+      </section>
     );
   }
 
   if (fit.comparisons.length === 0) {
     return (
-      <div style={{ padding: t.space.lg, color: d.textMuted, fontSize: t.fontSize.sm }}>
-        No empirical data or reference-mode sketches attached to output variables yet. Add data points to evidence records or sketch a reference mode to enable model-fit comparison.
-      </div>
+      <section>
+        <h3 style={h}>How close is the model to the data?</h3>
+        <p style={{ color: d.textMuted, fontSize: t.fontSize.sm, margin: 0 }}>
+          {skipped.length > 0
+            ? 'The only variables with data have subscripts, which this comparison doesn’t handle yet (see below).'
+            : 'No data or reference-mode sketches are attached to the model’s variables yet. Add data points to an evidence record, or sketch a reference mode, to compare.'}
+        </p>
+        <SkippedNote skipped={skipped} d={d} />
+      </section>
     );
   }
 
-  return (
-    <div style={{ padding: t.space.lg, fontFamily: t.fontFamily }}>
-      <h3 style={{ fontSize: t.fontSize.md, fontWeight: t.fontWeight.semibold, color: d.text, margin: `0 0 ${t.space.md}` }}>Model Fit</h3>
+  const verdictColor = overall.verdict === 'close' ? d.success : overall.verdict === 'fair' ? d.warning : overall.verdict === 'far' ? d.danger : d.border;
+  const allVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
 
-      {fit.summary && (
-        <div style={{ display: 'flex', gap: t.space.sm, flexWrap: 'wrap', marginBottom: t.space.lg }}>
-          <MetricCard label="RMSE" value={fit.summary.rmse.toExponential(3)} />
-          <MetricCard label="MAE" value={fit.summary.mae.toExponential(3)} />
-          <MetricCard label="MAPE" value={`${(fit.summary.mape * 100).toFixed(1)}%`} />
-          <MetricCard label="Points" value={fit.summary.count} />
+  return (
+    <section>
+      <h3 style={h}>How close is the model to the data?</h3>
+      <div data-testid="fit-verdict" style={{ padding: t.space.md, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderLeft: `4px solid ${verdictColor}`, borderRadius: t.radius.md, fontSize: t.fontSize.sm, color: d.text, marginBottom: t.space.md }}>
+        <p style={{ margin: 0, lineHeight: 1.5 }}>{overall.sentence}</p>
+        <ul style={{ margin: `${t.space.sm} 0 0`, paddingLeft: '18px', color: d.textMuted, display: 'flex', flexDirection: 'column', gap: '2px' }}>
+          {fit.comparisons.map(c => (
+            <li key={c.variableId}><span style={{ color: d.text, fontWeight: t.fontWeight.medium }}>{c.name}</span>: {variableFitWords(c)}</li>
+          ))}
+        </ul>
+        {onImprove && (
+          <button type="button" onClick={onImprove} style={{ marginTop: t.space.sm, border: 'none', background: 'none', padding: 0, color: d.accent, cursor: 'pointer', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium }}>
+            {overall.verdict === 'close' ? 'Fine-tune the fit →' : 'Improve this fit →'}
+          </button>
+        )}
+      </div>
+
+      <SkippedNote skipped={skipped} d={d} />
+
+      <button type="button" aria-expanded={showNumbers} onClick={() => setShowNumbers(v => !v)} style={{ border: 'none', background: 'none', padding: 0, color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs, marginBottom: t.space.md }}>
+        {showNumbers ? 'Hide the numbers' : 'Show the numbers (RMSE, MAE, MAPE, R²)'}
+      </button>
+
+      {showNumbers && (
+        <div data-testid="fit-numbers">
+          <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: `0 0 ${t.space.sm}` }}>
+            RMSE and MAE are the typical gap in the variable’s own units (RMSE weighs big misses more). MAPE is the average gap as a % of the data. R² is how well the run follows the data’s ups and downs (1 is perfect).
+          </p>
+          {fit.summary && (
+            <div style={{ display: 'flex', gap: t.space.sm, flexWrap: 'wrap', marginBottom: t.space.lg }}>
+              <MetricCard label="RMSE" value={fit.summary.rmse.toExponential(3)} />
+              <MetricCard label="MAE" value={fit.summary.mae.toExponential(3)} />
+              <MetricCard label="MAPE" value={`${(fit.summary.mape * 100).toFixed(1)}%`} />
+              <MetricCard label="Points" value={fit.summary.count} />
+            </div>
+          )}
+          <div style={{ overflowX: 'auto', marginBottom: t.space.lg }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: t.fontSize.sm }}>
+              <thead>
+                <tr style={{ borderBottom: `2px solid ${d.border}` }}>
+                  <th style={{ textAlign: 'left', padding: '8px', color: d.textMuted }}>Variable</th>
+                  <th style={{ textAlign: 'right', padding: '8px', color: d.textMuted }}>RMSE</th>
+                  <th style={{ textAlign: 'right', padding: '8px', color: d.textMuted }}>MAE</th>
+                  <th style={{ textAlign: 'right', padding: '8px', color: d.textMuted }}>MAPE</th>
+                  <th style={{ textAlign: 'right', padding: '8px', color: d.textMuted }}>R²</th>
+                  <th style={{ textAlign: 'right', padding: '8px', color: d.textMuted }}>Points</th>
+                </tr>
+              </thead>
+              <tbody>
+                {fit.comparisons.map(c => (
+                  <tr key={c.variableId} style={{ borderBottom: `1px solid ${d.border}` }}>
+                    <td style={{ padding: '8px', color: d.text, fontWeight: t.fontWeight.medium }}>{c.name}</td>
+                    <td style={{ textAlign: 'right', padding: '8px', color: d.text }}>{c.rmse.toExponential(3)}</td>
+                    <td style={{ textAlign: 'right', padding: '8px', color: d.text }}>{c.mae.toExponential(3)}</td>
+                    <td style={{ textAlign: 'right', padding: '8px', color: d.text }}>{(c.mape * 100).toFixed(1)}%</td>
+                    <td style={{ textAlign: 'right', padding: '8px', color: d.text }}>{c.r2 != null ? c.r2.toFixed(3) : '—'}</td>
+                    <td style={{ textAlign: 'right', padding: '8px', color: d.text }}>{c.count}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
-      <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: t.space.lg, fontSize: t.fontSize.sm }}>
-        <thead>
-          <tr style={{ borderBottom: `2px solid ${d.border}` }}>
-            <th style={{ textAlign: 'left', padding: '8px', color: d.textMuted }}>Variable</th>
-            <th style={{ textAlign: 'right', padding: '8px', color: d.textMuted }}>RMSE</th>
-            <th style={{ textAlign: 'right', padding: '8px', color: d.textMuted }}>MAE</th>
-            <th style={{ textAlign: 'right', padding: '8px', color: d.textMuted }}>MAPE</th>
-            <th style={{ textAlign: 'right', padding: '8px', color: d.textMuted }}>R²</th>
-            <th style={{ textAlign: 'right', padding: '8px', color: d.textMuted }}>Points</th>
-          </tr>
-        </thead>
-        <tbody>
-          {fit.comparisons.map(c => (
-            <tr key={c.variableId} style={{ borderBottom: `1px solid ${d.border}` }}>
-              <td style={{ padding: '8px', color: d.text, fontWeight: t.fontWeight.medium }}>{c.name}</td>
-              <td style={{ textAlign: 'right', padding: '8px', color: d.text }}>{c.rmse.toExponential(3)}</td>
-              <td style={{ textAlign: 'right', padding: '8px', color: d.text }}>{c.mae.toExponential(3)}</td>
-              <td style={{ textAlign: 'right', padding: '8px', color: d.text }}>{(c.mape * 100).toFixed(1)}%</td>
-              <td style={{ textAlign: 'right', padding: '8px', color: d.text }}>{c.r2 != null ? c.r2.toFixed(3) : '—'}</td>
-              <td style={{ textAlign: 'right', padding: '8px', color: d.text }}>{c.count}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-
-      <h4 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, margin: `0 0 ${t.space.md}` }}>Observed vs Simulated</h4>
+      <h4 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, margin: `0 0 ${t.space.md}` }}>Data vs model</h4>
       {fit.comparisons.map(c => {
-        const allVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
         const v = allVars.find(x => x.id === c.variableId);
         return (
           <div key={c.variableId} style={{ marginBottom: t.space.lg }}>
@@ -117,6 +162,16 @@ export default function ModelFitPanel({ model, result }) {
           </div>
         );
       })}
-    </div>
+    </section>
+  );
+}
+
+// Data attached to a subscripted variable is listed, not silently dropped.
+export function SkippedNote({ skipped, d }) {
+  if (!skipped?.length) return null;
+  return (
+    <p data-testid="fit-skipped" style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: `0 0 ${t.space.md}` }}>
+      {`Not compared: ${skipped.map(s => s.name).join(', ')}. ${skipped.length === 1 ? 'It has' : 'They have'} a value for each subscript element (like each region), and fitting to data only handles single values so far.`}
+    </p>
   );
 }

@@ -1,0 +1,81 @@
+import { useEffect, useRef } from 'react';
+import ModelFitPanel from './ModelFitPanel.jsx';
+import CalibrationPanel from './CalibrationPanel.jsx';
+import { useSimulation } from './useSimulation.js';
+import { gatherTargets } from '../../engine/compareData.js';
+import t from '../shared/tokens.js';
+import { useTheme } from '../shared/ThemeContext.jsx';
+
+// Run → Fit to data: one tab for the whole "does my model match reality,
+// and if not, which numbers would make it?" loop. It used to be two
+// unrelated tabs (Model Fit, Calibrate) over the same attached data.
+//   1. How close is the model? (ModelFitPanel) — plain verdict first.
+//   2. Improve the fit (CalibrationPanel) — search, Apply, then re-run here
+//      so section 1 immediately shows the new values' fit.
+
+// Same run settings ExecutePanel builds for a normal Run.
+export function runConfigFor(model) {
+  const ed = model.experimentDefaults || {};
+  return {
+    stopTime: ed.stopTime || 100,
+    dt: ed.dt || 0.25,
+    integrationMethod: ed.integrationMethod || 'rk4',
+    warmupPeriod: ed.warmupPeriod || 0,
+    seed: ed.seed !== null && ed.seed !== undefined ? ed.seed : Math.floor(Math.random() * 2147483647),
+    stochasticTerms: !!ed.stochasticTerms,
+    outputVariables: ed.outputVariables || [],
+    timeUnit: ed.timeUnit,
+    startDate: ed.startDate,
+  };
+}
+
+export default function FitToDataPanel({ model, result, onChange, onResult }) {
+  const { C: d } = useTheme();
+  const sim = useSimulation();
+  const improveRef = useRef(null);
+  const hasData = gatherTargets(model).length > 0;
+
+  useEffect(() => {
+    if (sim.status === 'complete' && sim.result) onResult?.(sim.result);
+  }, [sim.status]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const rerun = onResult ? () => sim.run(JSON.parse(JSON.stringify(model)), runConfigFor(model)) : null;
+  const running = sim.status === 'running';
+
+  return (
+    <div style={{ padding: t.space.lg, fontFamily: t.fontFamily, display: 'flex', justifyContent: 'center' }}>
+      <div style={{ width: '100%', maxWidth: '900px' }}>
+        <h2 style={{ fontSize: t.fontSize.lg, fontWeight: t.fontWeight.semibold, color: d.text, margin: '0 0 4px' }}>Fit to data</h2>
+        <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: `0 0 ${t.space.lg}` }}>
+          Check how closely the model matches the real data attached to its variables, then let it search for constant values that match better.
+        </p>
+
+        {!hasData ? (
+          <div data-testid="fit-no-data" style={{ padding: t.space.md, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, color: d.text, fontSize: t.fontSize.sm, lineHeight: 1.5 }}>
+            <p style={{ margin: '0 0 6px', fontWeight: t.fontWeight.semibold }}>No data to fit to yet</p>
+            <p style={{ margin: 0, color: d.textMuted }}>
+              In Design, add an Evidence record with data points (type them in or import a CSV) and back a variable with it, or sketch a reference mode for a variable. Once a variable has data, this tab shows how close the model gets and can search for better values.
+            </p>
+          </div>
+        ) : (
+          <>
+            {!result && rerun && (
+              <div style={{ marginBottom: t.space.md }}>
+                <button type="button" onClick={rerun} disabled={running}
+                  style={{ padding: '8px 16px', border: 'none', borderRadius: t.radius.md, background: d.accent, color: d.accentText, cursor: running ? 'default' : 'pointer', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, opacity: running ? 0.6 : 1 }}
+                >{running ? 'Running…' : 'Run the model and check the fit'}</button>
+              </div>
+            )}
+            {sim.status === 'error' && (
+              <div role="alert" style={{ padding: t.space.sm, color: d.danger, fontSize: t.fontSize.sm, marginBottom: t.space.md }}>{`The run failed: ${sim.error}`}</div>
+            )}
+            <ModelFitPanel model={model} result={result} onImprove={() => improveRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })} />
+            <div ref={improveRef} style={{ borderTop: `1px solid ${d.border}`, marginTop: t.space.lg, paddingTop: t.space.lg }}>
+              <CalibrationPanel model={model} result={result} onChange={onChange} onRerun={rerun} rerunning={running} />
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

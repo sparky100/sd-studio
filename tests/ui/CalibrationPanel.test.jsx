@@ -33,43 +33,43 @@ function model() {
 describe('CalibrationPanel — target detection', () => {
   test('shows the empirical target count and names when data is attached', () => {
     render(<CalibrationPanel model={model()} onChange={vi.fn()} />);
-    expect(screen.getByText(/1 empirical target will drive the fit: y/)).toBeTruthy();
+    expect(screen.getByText(/It will try to match the data for: y\./)).toBeTruthy();
   });
 
   test('shows a guidance message and no Run button enablement when no data is attached', () => {
     const m = { ...model(), evidence: [], backingLinks: [] };
     render(<CalibrationPanel model={m} onChange={vi.fn()} />);
-    expect(screen.getByText(/No empirical data attached/)).toBeTruthy();
-    expect(screen.getByText('Run calibration').disabled).toBe(true);
+    expect(screen.getByText(/No data attached to any variable yet/)).toBeTruthy();
+    expect(screen.getByText('Find better values').disabled).toBe(true);
   });
 });
 
 describe('CalibrationPanel — parameter selection and Run', () => {
   test('Run stays disabled until at least one parameter is checked', () => {
     render(<CalibrationPanel model={model()} onChange={vi.fn()} />);
-    expect(screen.getByText('Run calibration').disabled).toBe(true);
-    fireEvent.click(screen.getByLabelText('a'));
-    expect(screen.getByText('Run calibration').disabled).toBe(false);
+    expect(screen.getByText('Find better values').disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText('Adjust a'));
+    expect(screen.getByText('Find better values').disabled).toBe(false);
   });
 
   test('checking a parameter reveals its bounds, defaulting from the constant\'s own min/max when set', () => {
     render(<CalibrationPanel model={model()} onChange={vi.fn()} />);
-    fireEvent.click(screen.getByLabelText('b'));
+    fireEvent.click(screen.getByLabelText('Adjust b'));
     expect(screen.getByLabelText('b minimum').value).toBe('0');
     expect(screen.getByLabelText('b maximum').value).toBe('20');
   });
 
   test('a constant with no min/max defaults to a ±10x span around its current value', () => {
     render(<CalibrationPanel model={model()} onChange={vi.fn()} />);
-    fireEvent.click(screen.getByLabelText('a')); // value 1, no min/max -> [0, 11]
+    fireEvent.click(screen.getByLabelText('Adjust a')); // value 1, no min/max -> [0, 11]
     expect(screen.getByLabelText('a minimum').value).toBe('0');
     expect(screen.getByLabelText('a maximum').value).toBe('11');
   });
 
   test('clicking Run calls the hook with the selected parameter\'s bounds', () => {
     render(<CalibrationPanel model={model()} onChange={vi.fn()} />);
-    fireEvent.click(screen.getByLabelText('a'));
-    fireEvent.click(screen.getByText('Run calibration'));
+    fireEvent.click(screen.getByLabelText('Adjust a'));
+    fireEvent.click(screen.getByText('Find better values'));
     expect(mockRun).toHaveBeenCalledTimes(1);
     const [, paramSpecs] = mockRun.mock.calls[0];
     expect(paramSpecs).toEqual([{ id: 'ca', min: 0, max: 11 }]);
@@ -85,7 +85,7 @@ describe('CalibrationPanel — results and apply', () => {
       error: null,
     };
     render(<CalibrationPanel model={model()} onChange={vi.fn()} />);
-    expect(screen.getByText('Apply best fit to model')).toBeTruthy();
+    expect(screen.getByText('Apply these values to the model')).toBeTruthy();
   });
 
   test('clicking Apply calls onChange with the model updated via applyOverrides', () => {
@@ -97,7 +97,7 @@ describe('CalibrationPanel — results and apply', () => {
     };
     const onChange = vi.fn();
     render(<CalibrationPanel model={model()} onChange={onChange} />);
-    fireEvent.click(screen.getByText('Apply best fit to model'));
+    fireEvent.click(screen.getByText('Apply these values to the model'));
     expect(onChange).toHaveBeenCalledTimes(1);
     const patched = onChange.mock.calls[0][0];
     expect(patched.constants.find(c => c.id === 'ca').value).toBe(3.001);
@@ -124,7 +124,7 @@ describe('CalibrationPanel — results and apply', () => {
       error: null,
     };
     render(<CalibrationPanel model={model()} onChange={vi.fn()} />);
-    expect(screen.getByText('did not fully converge')).toBeTruthy();
+    expect(screen.getByText(/ran out of runs before settling/)).toBeTruthy();
   });
 
   test('a subscripted target skipped by calibration is surfaced, not silently absorbed', () => {
@@ -135,8 +135,43 @@ describe('CalibrationPanel — results and apply', () => {
       error: null,
     };
     render(<CalibrationPanel model={model()} onChange={vi.fn()} />);
-    expect(screen.getByText(/Skipped \(subscripted/)).toBeTruthy();
-    expect(screen.getByText(/pop_by_region/)).toBeTruthy();
+    expect(screen.getByText(/Not matched \(subscripted\): pop_by_region/)).toBeTruthy();
+  });
+
+  test('subscripted targets are named before running, not only after', () => {
+    const m = model();
+    m.auxiliaries = [{ ...m.auxiliaries[0], subscripts: ['region'] }];
+    render(<CalibrationPanel model={m} onChange={vi.fn()} />);
+    expect(screen.getByTestId('fit-skipped').textContent).toMatch(/Not compared: y/);
+    expect(screen.getByText(/No data attached to any variable yet/)).toBeTruthy();
+  });
+
+  test('results show the gap as a % before and after, and the starting value', () => {
+    mockState = {
+      status: 'complete',
+      outcome: { bestParams: { ca: 3 }, payoff: 0.01, comparisons: [{ variableId: 'y', name: 'y', rmse: 0.5, mape: 0.05, points: [{ time: 0, observed: 10, simulated: 10.5 }] }], evaluations: 200, converged: true, subscriptedTargetsSkipped: [] },
+      progress: { evaluations: 200, total: 400, bestPayoff: 0.01 },
+      error: null,
+    };
+    render(<CalibrationPanel model={model()} onChange={vi.fn()} />);
+    const results = screen.getByTestId('calibration-results');
+    expect(results.textContent).toMatch(/Was/);
+    expect(results.textContent).toMatch(/5%/);
+  });
+
+  test('after Apply, offers to re-run and check the fit when the tab can run', () => {
+    mockState = {
+      status: 'complete',
+      outcome: { bestParams: { ca: 3 }, payoff: 0.01, comparisons: [], evaluations: 200, converged: true, subscriptedTargetsSkipped: [] },
+      progress: { evaluations: 200, total: 400, bestPayoff: 0.01 },
+      error: null,
+    };
+    const onRerun = vi.fn();
+    render(<CalibrationPanel model={model()} onChange={vi.fn()} onRerun={onRerun} />);
+    expect(screen.queryByText('Re-run and check the fit')).toBeNull();
+    fireEvent.click(screen.getByText('Apply these values to the model'));
+    fireEvent.click(screen.getByText('Re-run and check the fit'));
+    expect(onRerun).toHaveBeenCalledTimes(1);
   });
 
   test('cancelling reports the best point found before stopping, not a plain success', () => {
@@ -147,7 +182,7 @@ describe('CalibrationPanel — results and apply', () => {
       error: null,
     };
     render(<CalibrationPanel model={model()} onChange={vi.fn()} />);
-    expect(screen.getByText(/cancelled — best point found before stopping/)).toBeTruthy();
+    expect(screen.getByText(/Stopped early — these are the best values found/)).toBeTruthy();
   });
 
   test('a worker error is shown, not swallowed', () => {

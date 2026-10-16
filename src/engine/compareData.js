@@ -118,6 +118,17 @@ export function gatherTargets(model) {
   return [...targets.values()];
 }
 
+// Targets whose variable has a value per subscript element. Fitting
+// compares one number per time point, so these can't be scored yet —
+// callers list them up front instead of letting them vanish.
+export function subscriptedTargets(model) {
+  const allVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
+  return gatherTargets(model).filter(target => {
+    const v = allVars.find(x => x.id === target.variableId);
+    return v && (Array.isArray(v.subscripts) ? v.subscripts.length > 0 : !!v.subscript);
+  });
+}
+
 export function compareEmpiricalData(model, result) {
   if (!result?.timeSeries || !result?.timeAxis) return { comparisons: [], summary: null };
 
@@ -127,6 +138,9 @@ export function compareEmpiricalData(model, result) {
   for (const target of targets) {
     const series = result.timeSeries[target.variableId];
     if (!series) continue;
+    // A subscripted series holds one object per step ({ North: 3, … }),
+    // which has no single value to compare — skipped, not scored as NaN.
+    if (series.some(v => v !== null && typeof v === 'object')) continue;
 
     const points = target.points.map(p => {
       const simulated = linearInterpolate(result.timeAxis, series, p.time);
@@ -138,6 +152,7 @@ export function compareEmpiricalData(model, result) {
     const observed = points.map(p => p.observed);
     const simulated = points.map(p => p.simulated);
     const metrics = computeMetrics(observed, simulated);
+    if (!metrics) continue;
 
     comparisons.push({
       variableId: target.variableId,
