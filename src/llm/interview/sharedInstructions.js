@@ -45,8 +45,8 @@ export function responseFormatInstructions() {
   return `RESPONSE FORMAT — respond ONLY with one JSON object, no preamble, no markdown fences:
 {
   "extractedDelta": {
-    "variables": [{"id": "...", "name": "...", "type": "exogenous"|"auxiliary"}],
-    "stocks": [{"id": "...", "name": "..."}],
+    "variables": [{"id": "...", "name": "...", "type": "exogenous"|"auxiliary", "units": "...", "value": 0}],
+    "stocks": [{"id": "...", "name": "...", "units": "...", "initialEquation": "..."}],
     "flows": [{"id": "...", "name": "...", "sourceId": "...", "destId": "..."}],
     "causalLinks": [{"id": "...", "fromId": "...", "toId": "...", "polarity": "+"|"-", "delay": "none"|"short"|"long", "confidence": 0}],
     "referenceModes": [{"id": "...", "variableId": "...", "description": "...", "trendSketch": "..."}],
@@ -59,6 +59,7 @@ export function responseFormatInstructions() {
   "question": "the single next question to ask — never a battery of questions",
   "rationale": "1 short sentence on why this question, shown as a small caption in the UI"
 }
+"units", "value" and "initialEquation" are optional — only fill them in once the person has given a rough number or unit (see ROUGH NUMBERS below).
 Only include NEW or CHANGED elements in "extractedDelta" — omit a list entirely, or leave it empty, if nothing new was extracted this turn. Reuse an existing id (see "Extracted so far" below) to correct/update an item already captured; use a fresh id only for something genuinely new. Do not repeat unchanged elements — the client merges your delta into the running state.`;
 }
 
@@ -80,4 +81,26 @@ export function describeExtractedState(state) {
     `Reference modes: ${list(s.referenceModes, r => `${r.description} [${r.id}] (variableId: ${r.variableId ?? 'none'}, ${backingFor('reference_mode', r.id)})`)}`,
     `Open questions: ${list(s.openQuestions, q => q.text)}`,
   ].join('\n');
+}
+
+// The live model the interview is adding to. Without this the interview
+// can't know what already exists, and "Promote" used to append duplicates
+// (a second "population" next to the real one).
+export function existingModelInstructions(model) {
+  const names = key => (model?.[key] || []).map(v => v.name).filter(Boolean);
+  const parts = [
+    ['Stocks', names('stocks')], ['Flows', names('flows')],
+    ['Auxiliaries', names('auxiliaries')], ['Constants', names('constants')],
+  ].filter(([, list]) => list.length > 0);
+  if (parts.length === 0) return 'EXISTING MODEL: empty — everything you extract is new.';
+  return `EXISTING MODEL — the model already contains these elements:
+${parts.map(([label, list]) => `- ${label}: ${list.join(', ')}`).join('\n')}
+When the person talks about one of these, use exactly that name for it (so it is linked to the existing element instead of being added twice). Don't ask them to re-explain what the model already has unless it matters for the question you're asking.`;
+}
+
+// The structure alone runs as flat lines (every value 0). Once it has
+// stopped growing, a short pass for rough numbers and units gives the
+// promoted skeleton something to start from.
+export function roughNumbersInstructions() {
+  return `ROUGH NUMBERS: once the structure has stopped growing (the person says it covers things, or the last couple of answers added nothing new), switch to a short final pass: ask — one element at a time, starting with the main stocks, then the key constants — for a rough starting value and its unit ("roughly how many customers do you have today?"). Ballpark figures are fine; say so. Record each answer on that element in extractedDelta (stocks: "units", "initialEquation"; exogenous variables: "units", "value"). Stop when the main stocks and constants have a number, or the person says they don't know.`;
 }

@@ -46,10 +46,10 @@ function ClassicFlowCircle({ data, selected, d, hs }) {
           display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', textOverflow: 'ellipsis',
         }}
       />
-      {typeof data.scrubValue === 'number' && (
+      {(typeof data.scrubValue === 'number' || data.scrubRange) && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '3px', lineHeight: 1 }}>
-          <span style={{ fontSize: '8px', fontWeight: 700, color: d.sdFlow.text }}>
-            {Math.round(data.scrubValue)}
+          <span data-testid="node-value" title={data.scrubRange?.title} style={{ fontSize: '8px', fontWeight: 700, color: d.sdFlow.text }}>
+            {typeof data.scrubValue === 'number' ? Math.round(data.scrubValue) : data.scrubRange.text}
           </span>
         </div>
       )}
@@ -138,10 +138,10 @@ export default function FlowNode({ data, selected }) {
           display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', textOverflow: 'ellipsis',
         }}
       />
-      {typeof data.scrubValue === 'number' && (
+      {(typeof data.scrubValue === 'number' || data.scrubRange) && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '3px', lineHeight: 1 }}>
-          <span style={{ fontSize: '8px', fontWeight: 700, color: d.sdFlow.text }}>
-            {Math.round(data.scrubValue)}
+          <span data-testid="node-value" title={data.scrubRange?.title} style={{ fontSize: '8px', fontWeight: 700, color: d.sdFlow.text }}>
+            {typeof data.scrubValue === 'number' ? Math.round(data.scrubValue) : data.scrubRange.text}
           </span>
         </div>
       )}

@@ -1,57 +1,21 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { callLLM, callModelBuilder } from '../../llm/apiClient.js';
 import { buildAIDesignerPrompt, buildAIDesignerSuggestionsPrompt, modelSummary } from '../../llm/prompts.js';
-import { parseEquation } from '../../engine/equations.js';
 import { validateModel } from '../../engine/validator.js';
 import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
 import { ensureImportedModelLayout } from '../visual-designer/layoutPipeline.js';
+import VisualDesigner from '../visual-designer/VisualDesigner.jsx';
 import { restorePreservedFields } from './preservedFields.js';
+import {
+  normalizeModelVars, parseModelJson, isEmptyModel, diffModels, guessesToAssumptions,
+  quickTestRun, loadChat, saveChat,
+} from './describeHelpers.js';
+import { formatValidationReport, copyText } from '../../reports/validationReport.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
-import { IconSparkles, IconCheck, IconCircleX } from '../shared/Icon.jsx';
+import { IconSparkles, IconCheck, IconCircleX, IconClipboard } from '../shared/Icon.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
-
-// Post-processor: if the LLM names a variable "contact_rate" but writes
-// "const_contact_rate" in an equation, strip the prefix automatically.
-const PREFIXES = ['const_', 'stock_', 'flow_', 'aux_', 'rate_', 'var_'];
-function normalizeModelVars(model) {
-  const allNames = new Set();
-  for (const list of ['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions']) {
-    for (const v of (model[list] || [])) { if (v.name) allNames.add(v.name); }
-  }
-  // Also add any names that parse correctly (avoids false positives for function names, TIME, etc.)
-  function fixEquation(eq) {
-    if (!eq) return eq;
-    const tokens = eq.split(/\b/);
-    const fixed = tokens.map(t => {
-      if (!/[a-zA-Z_]/.test(t[0])) return t; // not an identifier
-      if (allNames.has(t) || t === 'TIME') return t; // already valid
-      // Try stripping common prefixes
-      for (const p of PREFIXES) {
-        if (t.startsWith(p)) {
-          const stripped = t.slice(p.length);
-          if (allNames.has(stripped)) return stripped;
-        }
-        // Try adding prefix (equation uses "contact_rate" but var is "const_contact_rate")
-        if (allNames.has(p + t)) return p + t;
-      }
-      return t; // can't fix, leave as-is (parser will error)
-    });
-    return fixed.join('');
-  }
-  // Per-element override equations (exceptEquations) get the same prefix
-  // fixing as the variable's own main equation — otherwise a subscripted
-  // variable's overrides would be the one equation field this pass misses.
-  function fixExceptEquations(v) {
-    if (!v.exceptEquations) return;
-    for (const k of Object.keys(v.exceptEquations)) v.exceptEquations[k] = fixEquation(v.exceptEquations[k]);
-  }
-  for (const f of (model.flows || [])) { if (f.equation) f.equation = fixEquation(f.equation); fixExceptEquations(f); }
-  for (const a of (model.auxiliaries || [])) { if (a.equation) a.equation = fixEquation(a.equation); fixExceptEquations(a); }
-  for (const s of (model.stocks || [])) { if (s.initialEquation) s.initialEquation = fixEquation(s.initialEquation); fixExceptEquations(s); }
-  return model;
-}
 
 const STATIC_SUGGESTIONS = [
   `Add a new ${NODE_LABELS.stock.singular.toLowerCase()} or ${NODE_LABELS.flow.singular.toLowerCase()}`,
@@ -60,38 +24,56 @@ const STATIC_SUGGESTIONS = [
   'Simplify the model',
 ];
 
-function isEmptyModel(model) {
-  return !['stocks', 'flows', 'auxiliaries', 'constants'].some(k => (model?.[k] || []).length > 0);
-}
+const CORRECTION_REQUEST = errors => `The model above has these validation errors. Fix them by editing that model — keep everything that is already correct — and return the complete corrected JSON. Equations must use the EXACT variable names defined in stocks/flows/auxiliaries/constants (e.g. "contact_rate", not "const_contact_rate"). Do not ask a clarifying question here. Errors:\n- ${errors.join('\n- ')}`;
 
-function parseModelJson(text) {
-  const jsonMatch = text.match(/\{[\s\S]*\}/);
-  const cleaned = jsonMatch ? jsonMatch[0] : text.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
-  return JSON.parse(cleaned); // throws SyntaxError on failure — caller handles it
-}
-
-
-export default function AIDesigner({ model, onChange }) {
+// Describe tab: chat on the left, a preview of the proposed model on the
+// right. Every generated model goes through the same steps — parse (one
+// retry), clean up names, validate, self-correct once by editing the failed
+// model, quick test run — and is then shown as a diff against the current
+// model. A model that still fails validation is kept (with its errors, a
+// copy button and "Accept anyway"), never thrown away.
+//
+// pendingPrompt: optional { id, display, prompt } — sent once, as if the
+// user had typed it (the Interview's "Fill in equations" handoff). `display`
+// is the short text shown in the chat; `prompt` is what the AI receives.
+export default function AIDesigner({ model, onChange, pendingPrompt = null, onSwitchMode = null }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
-  const [messages, setMessages] = useState([]);
+  const [messages, setMessages] = useState(() => loadChat(model.id));
   const [input, setInput] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [phase, setPhase] = useState(null); // null | status text while working
   const [candidate, setCandidate] = useState(null);
   const [candidateErrors, setCandidateErrors] = useState([]);
+  const [testRun, setTestRun] = useState(null);
+  const [saveGuesses, setSaveGuesses] = useState(true);
+  const [previewTab, setPreviewTab] = useState('changes');
+  const [copyStatus, setCopyStatus] = useState(null);
   const [suggestions, setSuggestions] = useState(STATIC_SUGGESTIONS);
   const [suggestLoading, setSuggestLoading] = useState(false);
+  const handledPending = useRef(null);
 
+  const loading = phase !== null;
   const hasExistingModel = !isEmptyModel(model);
 
-  // Greet with a summary of the existing model instead of an empty chat,
-  // so Describe mode reads as editing "this model" rather than starting over.
+  useEffect(() => { saveChat(model.id, messages); }, [model.id, messages]);
+
+  // Greet with a summary of the existing model instead of an empty chat, so
+  // Describe reads as editing "this model" rather than starting over.
   useEffect(() => {
     if (hasExistingModel && messages.length === 0) {
       setMessages([{ role: 'assistant', content: `This model currently has:\n${modelSummary(model)}\n\nHow would you like to enhance it?` }]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model.id]);
+
+  useEffect(() => {
+    if (!pendingPrompt || handledPending.current === pendingPrompt.id || loading) return;
+    handledPending.current = pendingPrompt.id;
+    generate(pendingPrompt.display, pendingPrompt.prompt);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingPrompt?.id]);
+
+  const say = content => setMessages(m => [...m, { role: 'assistant', content }]);
 
   async function fetchTailoredSuggestions() {
     if (suggestLoading) return;
@@ -102,232 +84,288 @@ export default function AIDesigner({ model, onChange }) {
       text = jsonMatch ? jsonMatch[0] : text.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
       const parsed = JSON.parse(text);
       if (Array.isArray(parsed) && parsed.length > 0) setSuggestions(parsed);
-    } catch (_) {
+    } catch {
       // Keep the existing (static) suggestions on failure.
     } finally {
       setSuggestLoading(false);
     }
   }
 
-  async function handleSubmit(e) {
-    e.preventDefault();
-    if (!input.trim() || loading) return;
-    const userMsg = input.trim();
-    setInput('');
-    setLoading(true);
-    const newMessages = [...messages, { role: 'user', content: userMsg }];
-    setMessages(newMessages);
-
+  // One model-builder call, parsed — with one retry when the reply isn't
+  // complete JSON (usually a cut-off reply on a big model).
+  async function requestModel(prompt, retryContext, history) {
+    const text = await callModelBuilder(prompt);
     try {
-      const prompt = buildAIDesignerPrompt(userMsg, model, messages);
-      const text = await callModelBuilder(prompt);
+      return parseModelJson(text);
+    } catch (e) {
+      console.error('AIDesigner: JSON parse failed, retrying', e);
+      const retry = await callModelBuilder(buildAIDesignerPrompt(
+        'Your previous response could not be parsed as JSON (it may have been cut off or contained a syntax error). Return ONLY the complete, valid JSON object for the model — no commentary, no markdown fences.',
+        retryContext, history,
+      ));
+      return parseModelJson(retry);
+    }
+  }
 
+  async function generate(displayText, promptText = displayText) {
+    const history = messages;
+    setMessages(m => [...m, { role: 'user', content: displayText }]);
+    setCandidate(null);
+    setCandidateErrors([]);
+    setTestRun(null);
+    setCopyStatus(null);
+    setPhase('Generating model…');
+    const withRequest = [...history, { role: 'user', content: promptText }];
+    try {
       let parsed;
       try {
-        parsed = parseModelJson(text);
+        parsed = await requestModel(buildAIDesignerPrompt(promptText, model, history), model, withRequest);
       } catch (e) {
-        // Most likely a truncated response for a large/complex request — give
-        // it one more shot before giving up, same as the validation-failure
-        // self-correction retry below.
-        console.error('AIDesigner: initial JSON parse failed, retrying', e, text);
-        try {
-          const retryPrompt = buildAIDesignerPrompt(
-            `Your previous response could not be parsed as JSON (it may have been cut off or contained a syntax error). Return ONLY the complete, valid JSON object for the model — no commentary, no markdown fences.`,
-            model, newMessages
-          );
-          const retryText = await callModelBuilder(retryPrompt);
-          parsed = parseModelJson(retryText);
-        } catch (retryErr) {
-          console.error('AIDesigner: retry JSON parse also failed', retryErr, text);
-          setMessages(m => [...m, { role: 'assistant', content: `Sorry, I couldn't generate a complete model for that description. Try simplifying it or breaking it into smaller pieces.` }]);
-          setLoading(false);
+        if (e instanceof SyntaxError) {
+          say('Sorry, I couldn’t generate a complete model for that description. Try simplifying it or breaking it into smaller pieces.');
           return;
         }
+        throw e;
       }
 
-      if (parsed.clarifyingQuestion) {
-        setMessages(m => [...m, { role: 'assistant', content: parsed.clarifyingQuestion }]);
-        setLoading(false);
-        return;
-      }
-
-      if (parsed.error) {
-        setMessages(m => [...m, { role: 'assistant', content: parsed.error }]);
-        setLoading(false);
-        return;
-      }
+      if (parsed.clarifyingQuestion) { say(parsed.clarifyingQuestion); return; }
+      if (parsed.error) { say(parsed.error); return; }
 
       normalizeModelVars(parsed);
-      const { errors } = validateModel(parsed);
+      let final = parsed;
+      let { errors } = validateModel(parsed);
+
       if (errors.length > 0) {
-        // Self-correction attempt
-        const errorDetail = errors.map(e => {
-          if (e.includes('Unknown variable')) {
-            const m = e.match(/Unknown variable '(\w+)'/);
-            if (m) return `The equation references '${m[1]}' but no variable with that name exists. Try naming it '${m[1].replace(/^const_|^stock_|^flow_|^aux_/, '')}' instead.`;
-          }
-          return e;
-        }).join('; ');
-        const corrPrompt = buildAIDesignerPrompt(
-          `The model has these validation errors. Fix them and return only the corrected JSON. Pay close attention to exact variable name matches — equations must use the EXACT variable name defined in stocks/flows/auxiliaries/constants, not "const_contact_rate" when the constant is named "contact_rate". Do not ask a clarifying question here — always return a corrected model. Errors: ${errorDetail}`,
-          model, newMessages
-        );
+        // Self-correction: hand the AI the model it just wrote as the thing
+        // to edit, so it fixes the listed problems instead of regenerating
+        // blind from the error list alone.
+        setPhase('Fixing validation errors…');
         try {
-          const corrText = await callModelBuilder(corrPrompt);
-          const corrParsed = parseModelJson(corrText);
-          const { errors: corrErrors } = validateModel(corrParsed);
-          if (corrErrors.length === 0) {
-            setCandidate(corrParsed);
-            setCandidateErrors([]);
-            const corrAssumptionsNote = Array.isArray(corrParsed.parameterGuesses) && corrParsed.parameterGuesses.length > 0
-              ? `\n\nAssumptions I made:\n${corrParsed.parameterGuesses.map(a => `- ${a}`).join('\n')}`
-              : '';
-            setMessages(m => [...m, { role: 'assistant', content: `I generated a model. Review the preview on the right.${corrAssumptionsNote}` }]);
-          } else {
-            setCandidateErrors(corrErrors);
-            setMessages(m => [...m, { role: 'assistant', content: `The model could not be validated. Errors: ${corrErrors.join('; ')}. Please rephrase your description.` }]);
+          const corrected = await requestModel(buildAIDesignerPrompt(CORRECTION_REQUEST(errors), parsed, withRequest), parsed, withRequest);
+          if (!corrected.clarifyingQuestion && !corrected.error) {
+            normalizeModelVars(corrected);
+            if (!corrected.parameterGuesses?.length && parsed.parameterGuesses?.length) corrected.parameterGuesses = parsed.parameterGuesses;
+            const after = validateModel(corrected).errors;
+            if (after.length <= errors.length) { final = corrected; errors = after; }
           }
-        } catch (_) {
-          setMessages(m => [...m, { role: 'assistant', content: `Could not generate a valid model. Please try again with more detail.` }]);
+        } catch (e) {
+          console.error('AIDesigner: self-correction failed', e);
         }
-      } else {
-        setCandidate(parsed);
-        setCandidateErrors([]);
-        const assumptionsNote = Array.isArray(parsed.parameterGuesses) && parsed.parameterGuesses.length > 0
-          ? `\n\nAssumptions I made:\n${parsed.parameterGuesses.map(a => `- ${a}`).join('\n')}`
-          : '';
-        setMessages(m => [...m, { role: 'assistant', content: `I generated a model. Review the preview on the right and accept or reject it.${assumptionsNote}` }]);
       }
+
+      setCandidate(final);
+      setCandidateErrors(errors);
+      const guesses = Array.isArray(final.parameterGuesses) ? final.parameterGuesses : [];
+      const guessNote = guesses.length ? `\n\nThings I had to guess:\n${guesses.map(g => `- ${g}`).join('\n')}` : '';
+
+      if (errors.length > 0) {
+        say(`I generated a model, but it still has ${errors.length} validation error${errors.length === 1 ? '' : 's'} — they’re listed with the preview. You can copy them, ask me to fix something specific, or accept it anyway and fix it in the editor.${guessNote}`);
+        return;
+      }
+
+      setPhase('Test-running the model…');
+      const run = quickTestRun(final);
+      setTestRun(run);
+      const runNote = run.status === 'ok' ? '' : run.status === 'issues' ? '\n\nThe quick test run found possible problems — see the preview.' : `\n\n${run.message}`;
+      say(`I generated a model. Review the changes on the right and accept or reject it.${runNote}${guessNote}`);
     } catch (err) {
-      setMessages(m => [...m, { role: 'assistant', content: `Error: ${err.message}` }]);
+      say(`Something went wrong talking to the AI: ${err.message}`);
     } finally {
-      setLoading(false);
+      setPhase(null);
     }
+  }
+
+  function handleSubmit(e) {
+    e?.preventDefault();
+    const text = input.trim();
+    if (!text || loading) return;
+    setInput('');
+    generate(text);
   }
 
   function accept() {
     if (!candidate) return;
-    // Strip the LLM's "parameterGuesses" list — it's chat-facing context, not
-    // part of the Loop model schema, and shouldn't leak into the saved
-    // model_json. (Named "parameterGuesses", not "assumptions" — the model's
-    // own "assumptions" field is structured evidence/assumption-tracking
-    // data, a different thing entirely.)
+    // "parameterGuesses" is chat-facing, not part of the model schema.
     const { parameterGuesses, ...candidateModel } = candidate;
     const modelOnly = restorePreservedFields(candidateModel, model);
-    // The LLM is instructed to include causalLinks (see buildAIDesignerPrompt
-    // in src/llm/prompts.js), but nothing enforces it actually did — this is
-    // a deterministic safety net that catches whatever it missed.
-    // ensureImportedModelLayout (ADR-030): an AI-generated model has no
-    // graph.nodes positions at all -- without this, every node falls
-    // through to buildGraphFromModel's index-based autoPosition()
-    // fallback, which has no coordination between a flow's index and its
-    // stock's, and can render them overlapping. Runs the SAME SD-aware
-    // lane layout the manual "⇄ Auto" button produces (not the older flat
-    // dagre this used to call directly), so the freshly-generated model
-    // opens looking like a deliberate layout, not a mid-relayout state.
+    const newAssumptions = saveGuesses ? guessesToAssumptions(parameterGuesses) : [];
+    if (newAssumptions.length) modelOnly.assumptions = [...(modelOnly.assumptions || []), ...newAssumptions];
+    // causalLinks: a deterministic safety net for any the AI didn't list.
+    // ensureImportedModelLayout (ADR-030): AI output has no positions; this
+    // runs the same SD-aware layout as the manual Auto button.
     onChange(ensureImportedModelLayout({ ...modelOnly, causalLinks: backfillCausalLinks(modelOnly) }));
+    const hadErrors = candidateErrors.length > 0;
     setCandidate(null);
-    setMessages(m => [...m, { role: 'assistant', content: 'Model accepted and applied.' }]);
+    setCandidateErrors([]);
+    setTestRun(null);
+    say(`Model accepted and applied.${newAssumptions.length ? ` ${newAssumptions.length} guess${newAssumptions.length === 1 ? ' was' : 'es were'} saved as assumptions (see Evidence & Assumptions).` : ''}${hadErrors ? ' It still has validation errors — they’re listed in the editor.' : ''}`);
   }
 
   function reject() {
     setCandidate(null);
-    setMessages(m => [...m, { role: 'assistant', content: 'Model rejected. Describe what you want changed.' }]);
+    setCandidateErrors([]);
+    setTestRun(null);
+    say('Model rejected. Describe what you want changed.');
   }
 
-  // Phones: stack the chat above the preview instead of squeezing both
-  // into fixed 55%/45% side-by-side columns (unusable under ~300px each).
-  return React.createElement('div', { style: { display: 'flex', flexDirection: isMobile ? 'column' : 'row', height: '100%', minHeight: 0, fontFamily: t.fontFamily } },
-    // Chat panel
-    React.createElement('div', {
-      style: isMobile
-        ? { flex: '0 0 45%', minHeight: 0, display: 'flex', flexDirection: 'column', borderBottom: `1px solid ${d.border}` }
-        : { width: '55%', display: 'flex', flexDirection: 'column', borderRight: `1px solid ${d.border}` },
-    },
-      React.createElement('div', { style: { flex: 1, overflowY: 'auto', padding: t.space.lg } },
-        messages.length === 0 && React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } },
-          'Describe a system in natural language, e.g. "Model a simple SIR epidemic with 10,000 people."'),
-        ...messages.map((m, i) => React.createElement('div', {
-          key: i,
-          style: {
-            marginBottom: t.space.md, padding: '8px 12px', borderRadius: t.radius.md,
-            background: m.role === 'user' ? d.accent : d.surfaceAlt,
-            color: m.role === 'user' ? d.accentText : d.text,
-            alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start',
-            maxWidth: '85%', fontSize: t.fontSize.sm, lineHeight: 1.5, whiteSpace: 'pre-line',
-          },
-        }, m.content)),
-        loading && React.createElement('div', { style: { color: d.textMuted, fontSize: t.fontSize.sm } }, 'Generating model…'),
-        hasExistingModel && !loading && React.createElement('div', { style: { marginTop: t.space.sm } },
-          React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: t.space.sm, marginBottom: t.space.sm } },
-            ...suggestions.map((s, i) => React.createElement('button', {
-              key: i, type: 'button', onClick: () => setInput(s),
-              style: {
-                padding: '4px 10px', fontSize: t.fontSize.sm, borderRadius: t.radius.pill || '999px',
-                border: `1px solid ${d.border}`, background: d.surfaceAlt, color: d.text, cursor: 'pointer',
-              },
-            }, s)),
-          ),
-          React.createElement('button', {
-            type: 'button', onClick: fetchTailoredSuggestions, disabled: suggestLoading,
-            style: {
-              padding: '4px 10px', fontSize: t.fontSize.sm, borderRadius: t.radius.md,
-              border: `1px solid ${d.border}`, background: 'transparent', color: d.textMuted, cursor: 'pointer',
-            },
-          }, suggestLoading ? 'Thinking of ideas…' : React.createElement(React.Fragment, null, React.createElement(IconSparkles, { size: 12, style: { marginRight: 4 } }), 'Suggest tailored ideas')),
-        ),
-      ),
-      React.createElement('form', { onSubmit: handleSubmit, style: { padding: t.space.md, borderTop: `1px solid ${d.border}`, display: 'flex', gap: t.space.sm } },
-        React.createElement('input', {
-          type: 'text', value: input, onChange: e => setInput(e.target.value),
-          placeholder: 'Describe the system…', disabled: loading,
-          style: { flex: 1, padding: '8px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, background: d.inputBg, color: d.text },
-        }),
-        React.createElement('button', {
-          type: 'submit', disabled: loading || !input.trim(),
-          style: { padding: '8px 16px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold },
-        }, 'Send'),
-      ),
-    ),
+  async function copyErrors() {
+    const ok = await copyText(formatValidationReport(candidateErrors, [], { modelName: candidate?.name || model.name || '' }));
+    setCopyStatus(ok ? 'Copied — paste it into your AI chat.' : 'Couldn’t copy — select the errors and copy them by hand.');
+  }
 
-    // Diff preview panel
-    React.createElement('div', { style: { flex: 1, overflowY: 'auto', padding: t.space.lg } },
-      !candidate
-        ? React.createElement('p', { style: { color: d.textMuted, fontSize: t.fontSize.sm } }, 'Generated model will appear here for review.')
-        : React.createElement('div', null,
-          React.createElement('h3', { style: { margin: '0 0 12px', color: d.text } }, candidate.name || 'Generated Model'),
-          candidate.description && React.createElement('p', { style: { fontSize: t.fontSize.sm, color: d.textMuted, marginBottom: t.space.md } }, candidate.description),
+  function clearChat() {
+    setMessages([]);
+    setCandidate(null);
+    setCandidateErrors([]);
+    setTestRun(null);
+  }
 
-          React.createElement('div', { style: { marginBottom: t.space.md } },
-            React.createElement('strong', { style: { fontSize: t.fontSize.sm, color: d.text } }, NODE_LABELS.stock.plural),
-            React.createElement('ul', { style: { margin: '4px 0', paddingLeft: '20px', fontSize: t.fontSize.sm, color: d.text } },
-              ...(candidate.stocks || []).map((s, i) => React.createElement('li', { key: i }, `${s.name} (${s.units||'?'}) = ${s.initialEquation}`)),
-            ),
-          ),
-          React.createElement('div', { style: { marginBottom: t.space.md } },
-            React.createElement('strong', { style: { fontSize: t.fontSize.sm, color: d.text } }, NODE_LABELS.flow.plural),
-            React.createElement('ul', { style: { margin: '4px 0', paddingLeft: '20px', fontSize: t.fontSize.sm, color: d.text } },
-              ...(candidate.flows || []).map((f, i) => React.createElement('li', { key: i }, `${f.name}: ${f.equation}`)),
-            ),
-          ),
-          React.createElement('div', { style: { marginBottom: t.space.md } },
-            React.createElement('strong', { style: { fontSize: t.fontSize.sm, color: d.text } }, NODE_LABELS.constant.plural),
-            React.createElement('ul', { style: { margin: '4px 0', paddingLeft: '20px', fontSize: t.fontSize.sm, color: d.text } },
-              ...(candidate.constants || []).map((c, i) => React.createElement('li', { key: i }, `${c.name} = ${c.value}`)),
-            ),
-          ),
+  const diff = useMemo(() => (candidate ? diffModels(hasExistingModel ? model : {}, candidate) : null), [candidate, model, hasExistingModel]);
+  const diagramModel = useMemo(() => {
+    if (!candidate || previewTab !== 'diagram') return null;
+    const { parameterGuesses: _g, ...m } = candidate;
+    return ensureImportedModelLayout({ ...m, id: undefined, causalLinks: backfillCausalLinks(m) });
+  }, [candidate, previewTab]);
+  const guesses = Array.isArray(candidate?.parameterGuesses) ? candidate.parameterGuesses : [];
 
-          React.createElement('div', { style: { display: 'flex', gap: t.space.sm, marginTop: t.space.lg } },
-            React.createElement('button', {
-              onClick: accept,
-              style: { padding: '8px 16px', background: d.success, color: '#fff', border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold, display: 'flex', alignItems: 'center', gap: '6px' },
-            }, React.createElement(IconCheck, { size: 14 }), 'Accept'),
-            React.createElement('button', {
-              onClick: reject,
-              style: { padding: '8px 16px', background: d.danger, color: '#fff', border: 'none', borderRadius: t.radius.md, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' },
-            }, React.createElement(IconCircleX, { size: 14 }), 'Reject'),
-          ),
-        ),
-    ),
+  const pill = { padding: '4px 10px', fontSize: t.fontSize.sm, borderRadius: t.radius.pill || '999px', border: `1px solid ${d.border}`, background: d.surfaceAlt, color: d.text, cursor: 'pointer' };
+  const linkBtn = { background: 'none', border: 'none', padding: 0, color: d.accent, cursor: 'pointer', fontSize: 'inherit', textDecoration: 'underline' };
+  const box = { marginBottom: t.space.md, padding: t.space.sm, borderRadius: t.radius.md, fontSize: t.fontSize.sm, lineHeight: 1.5 };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', height: '100%', minHeight: 0, fontFamily: t.fontFamily }}>
+      {/* Chat */}
+      <div style={isMobile
+        ? { flex: '0 0 50%', minHeight: 0, display: 'flex', flexDirection: 'column', borderBottom: `1px solid ${d.border}` }
+        : { width: '50%', display: 'flex', flexDirection: 'column', borderRight: `1px solid ${d.border}` }}>
+        <div style={{ flex: 1, overflowY: 'auto', padding: t.space.lg }}>
+          {messages.length === 0 && (
+            <div style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>
+              <p style={{ marginTop: 0 }}>Describe a system in plain language — a sentence or several paragraphs, e.g. “Model a simple SIR epidemic with 10,000 people.”</p>
+              {onSwitchMode && (
+                <p data-testid="describe-chooser">Know what you want? Describe it here. Exploring a problem? Let the{' '}
+                  <button type="button" style={linkBtn} onClick={() => onSwitchMode('interview')}>Interview</button> guide you.</p>
+              )}
+            </div>
+          )}
+          {messages.map((m, i) => (
+            <div key={i} style={{
+              marginBottom: t.space.md, padding: '8px 12px', borderRadius: t.radius.md,
+              background: m.role === 'user' ? d.accent : d.surfaceAlt, color: m.role === 'user' ? d.accentText : d.text,
+              marginLeft: m.role === 'user' ? 'auto' : 0, maxWidth: '85%', width: 'fit-content',
+              fontSize: t.fontSize.sm, lineHeight: 1.5, whiteSpace: 'pre-line',
+            }}>{m.content}</div>
+          ))}
+          {loading && <div role="status" style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>{phase}</div>}
+          {hasExistingModel && !loading && (
+            <div style={{ marginTop: t.space.sm }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm, marginBottom: t.space.sm }}>
+                {suggestions.map((s, i) => <button key={i} type="button" style={pill} onClick={() => setInput(s)}>{s}</button>)}
+              </div>
+              <button type="button" onClick={fetchTailoredSuggestions} disabled={suggestLoading}
+                style={{ ...pill, background: 'transparent', color: d.textMuted, borderRadius: t.radius.md }}>
+                {suggestLoading ? 'Thinking of ideas…' : <><IconSparkles size={12} style={{ marginRight: 4 }} />Suggest tailored ideas</>}
+              </button>
+            </div>
+          )}
+        </div>
+        <form onSubmit={handleSubmit} style={{ padding: t.space.md, borderTop: `1px solid ${d.border}`, display: 'flex', gap: t.space.sm, alignItems: 'flex-end' }}>
+          <textarea
+            aria-label="Describe the system" rows={3} value={input} disabled={loading}
+            placeholder="Describe the system… (Enter to send, Shift+Enter for a new line)"
+            onChange={e => setInput(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSubmit(); } }}
+            style={{ flex: 1, padding: '8px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, background: d.inputBg, color: d.text, resize: 'vertical', minHeight: '3.5em', fontFamily: 'inherit' }}
+          />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: t.space.xs }}>
+            <button type="submit" disabled={loading || !input.trim()}
+              style={{ padding: '8px 16px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold }}>Send</button>
+            {messages.length > 0 && !loading && (
+              <button type="button" onClick={clearChat} style={{ ...linkBtn, color: d.textMuted, fontSize: t.fontSize.xs }}>Clear chat</button>
+            )}
+          </div>
+        </form>
+      </div>
+
+      {/* Preview */}
+      <div style={{ flex: 1, minWidth: 0, overflowY: 'auto', padding: t.space.lg }}>
+        {!candidate ? (
+          <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>The proposed model will appear here for review — what it adds, changes and removes.</p>
+        ) : (
+          <div>
+            <h3 style={{ margin: '0 0 4px', color: d.text }}>{candidate.name || 'Generated model'}</h3>
+            {candidate.description && <p style={{ fontSize: t.fontSize.sm, color: d.textMuted, margin: '0 0 8px' }}>{candidate.description}</p>}
+            <p data-testid="diff-summary" style={{ fontSize: t.fontSize.sm, color: d.text, margin: '0 0 12px' }}>
+              {hasExistingModel
+                ? `${diff.totals.added} added · ${diff.totals.changed} changed · ${diff.totals.removed} removed`
+                : `New model: ${diff.totals.added} elements`}
+            </p>
+
+            {candidateErrors.length > 0 && (
+              <div data-testid="candidate-errors" style={{ ...box, border: `1px solid ${d.danger}`, background: d.danger + '12', color: d.text }}>
+                <strong>{candidateErrors.length} validation error{candidateErrors.length === 1 ? '' : 's'}</strong>
+                <ul style={{ margin: '4px 0', paddingLeft: '18px' }}>{candidateErrors.map((e, i) => <li key={i}>{e}</li>)}</ul>
+                <button type="button" onClick={copyErrors} style={{ ...pill, display: 'inline-flex', alignItems: 'center', gap: 4 }}><IconClipboard size={12} />Copy errors</button>
+                {copyStatus && <span role="status" style={{ marginLeft: 8, color: d.textMuted }}>{copyStatus}</span>}
+              </div>
+            )}
+
+            {testRun && testRun.status !== 'ok' && (
+              <div data-testid="test-run" style={{ ...box, border: `1px solid ${d.warning}`, background: d.warning + '14', color: d.text }}>
+                {testRun.message}
+                {testRun.issues.length > 0 && <ul style={{ margin: '4px 0 0', paddingLeft: '18px' }}>{testRun.issues.map((s, i) => <li key={i}>{s}</li>)}</ul>}
+              </div>
+            )}
+            {testRun?.status === 'ok' && <p data-testid="test-run" style={{ fontSize: t.fontSize.xs, color: d.success, margin: '0 0 12px' }}>✓ {testRun.message}</p>}
+
+            <div role="tablist" style={{ display: 'flex', gap: t.space.sm, marginBottom: t.space.sm }}>
+              {[['changes', 'Changes'], ['diagram', 'Diagram']].map(([id, label]) => (
+                <button key={id} type="button" role="tab" aria-selected={previewTab === id} onClick={() => setPreviewTab(id)}
+                  style={{ ...pill, background: previewTab === id ? d.accent + '18' : 'transparent', borderColor: previewTab === id ? d.accent : d.border, color: previewTab === id ? d.accent : d.text }}>{label}</button>
+              ))}
+            </div>
+
+            {previewTab === 'changes' && diff.kinds.filter(k => k.added.length || k.changed.length || k.removed.length || k.unchanged).map(k => (
+              <div key={k.key} style={{ marginBottom: t.space.md }}>
+                <strong style={{ fontSize: t.fontSize.sm, color: d.text }}>{k.label}</strong>
+                <ul style={{ margin: '4px 0', paddingLeft: '20px', fontSize: t.fontSize.sm, listStyle: 'none' }}>
+                  {k.added.map(n => <li key={`a-${n}`} style={{ color: d.success }}>+ {n}</li>)}
+                  {k.changed.map(c => <li key={`c-${c.name}`} style={{ color: d.warning }}>~ {c.name} <span style={{ color: d.textMuted }}>({c.what.join(', ')})</span></li>)}
+                  {k.removed.map(n => <li key={`r-${n}`} style={{ color: d.danger }}>− {n}</li>)}
+                  {k.unchanged > 0 && hasExistingModel && <li style={{ color: d.textMuted }}>{k.unchanged} unchanged</li>}
+                </ul>
+              </div>
+            ))}
+            {previewTab === 'diagram' && diagramModel && (
+              <div data-testid="diff-diagram" style={{ height: 340, border: `1px solid ${d.border}`, borderRadius: t.radius.md, overflow: 'hidden' }}>
+                <VisualDesigner model={diagramModel} readOnly />
+              </div>
+            )}
+
+            {guesses.length > 0 && (
+              <div style={{ ...box, background: d.surfaceAlt, color: d.text }}>
+                <strong>Things the AI had to guess</strong>
+                <ul style={{ margin: '4px 0', paddingLeft: '18px' }}>{guesses.map((g, i) => <li key={i}>{g}</li>)}</ul>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, color: d.textMuted }}>
+                  <input type="checkbox" checked={saveGuesses} onChange={e => setSaveGuesses(e.target.checked)} />
+                  Save these as model assumptions when I accept
+                </label>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: t.space.sm, marginTop: t.space.lg }}>
+              <button type="button" onClick={accept}
+                style={{ padding: '8px 16px', background: candidateErrors.length ? d.warning : d.success, color: '#fff', border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <IconCheck size={14} />{candidateErrors.length ? 'Accept anyway' : 'Accept'}
+              </button>
+              <button type="button" onClick={reject}
+                style={{ padding: '8px 16px', background: d.danger, color: '#fff', border: 'none', borderRadius: t.radius.md, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <IconCircleX size={14} />Reject
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }

@@ -2,7 +2,7 @@
 // over time that's worrying, work backward to the stocks that could produce
 // it, then flows, then the causal structure that closes the loop.
 
-import { evidenceAssumptionInstructions, leveragePointNudgeInstructions, responseFormatInstructions, describeExtractedState } from '../sharedInstructions.js';
+import { evidenceAssumptionInstructions, leveragePointNudgeInstructions, responseFormatInstructions, describeExtractedState, existingModelInstructions, roughNumbersInstructions } from '../sharedInstructions.js';
 import { STRATEGY_IDS, defaultIsConverged, defaultExtractModel } from '../strategyInterface.js';
 
 const TECHNIQUE_INSTRUCTIONS = `You are conducting a reference-mode-first System Dynamics elicitation interview — the classic SD facilitation technique. Guide the conversation through these steps, in order, but follow the person's actual answers rather than forcing a rigid script if they reveal the next thing early:
@@ -26,6 +26,10 @@ export function buildTurnPrompt(sessionState, userAnswer) {
 ${evidenceAssumptionInstructions()}
 
 ${leveragePointNudgeInstructions()}
+
+${roughNumbersInstructions()}
+
+${existingModelInstructions(sessionState?.existingModel)}
 
 Extracted so far:
 ${describeExtractedState(sessionState?.extractedState)}

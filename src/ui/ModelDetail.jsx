@@ -177,6 +177,9 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
   // away for structural/loop work. initialAuthoringMode overrides this,
   // e.g. ModelLibrary sending a freshly-imported model straight to Draw.
   const [authoringMode, setAuthoringMode] = useState(initialAuthoringMode || 'table');
+  // The Interview's "Fill in equations with Describe" hand-off: a one-shot
+  // prompt Describe sends as soon as it mounts. { id, display, prompt }.
+  const [describeHandoff, setDescribeHandoff] = useState(null);
   // Which variable (any type FormsEditor edits — stock/flow/auxiliary/
   // constant/tableFunction) to switch to and scroll to in Define. One-shot:
   // FormsEditor clears it via onClearFocusVariable once handled.
@@ -958,8 +961,8 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
           focusHealth: focusHealthToken,
         }),
       ),
-      activeView === 'model' && authoringMode === 'ai'     && React.createElement(AIDesigner, { model, onChange: handleModelChange, userId }),
-      activeView === 'model' && authoringMode === 'interview' && React.createElement(InterviewDesigner, { model, onChange: handleModelChange, userId, modelId }),
+      activeView === 'model' && authoringMode === 'ai'     && React.createElement(AIDesigner, { model, onChange: handleModelChange, userId, pendingPrompt: describeHandoff, onSwitchMode: setAuthoringMode }),
+      activeView === 'model' && authoringMode === 'interview' && React.createElement(InterviewDesigner, { model, onChange: handleModelChange, userId, modelId, onSwitchMode: setAuthoringMode, onHandoffToDescribe: (handoff) => { setDescribeHandoff({ ...handoff, id: Date.now() }); setAuthoringMode('ai'); } }),
       activeView === 'execute' && React.createElement(ExecuteShell, {
         model, modelId, validationErrors, userId, onChange: handleModelChange,
         simulationResult, onResult: setSimulationResult,

@@ -1,0 +1,98 @@
+import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+
+vi.mock('../../src/llm/apiClient.js', () => ({ callLLM: vi.fn() }));
+vi.mock('../../src/db/models.js', () => ({
+  getInterviewSessions: vi.fn().mockResolvedValue({ data: [] }),
+  getInterviewSession: vi.fn(),
+  createInterviewSession: vi.fn().mockResolvedValue({ data: { id: 'sess1' } }),
+  updateInterviewSession: vi.fn().mockResolvedValue({}),
+}));
+
+import InterviewDesigner from '../../src/ui/interview-designer/InterviewDesigner.jsx';
+import { callLLM } from '../../src/llm/apiClient.js';
+
+const model = { id: 'm1', stocks: [{ id: 'S_POP', name: 'population' }], flows: [], auxiliaries: [], constants: [], causalLinks: [] };
+const turn = (extra = {}) => JSON.stringify({ extractedDelta: {}, restatement: '', question: 'What worries you?', rationale: 'start with the problem', ...extra });
+
+beforeEach(() => vi.clearAllMocks());
+afterEach(cleanup);
+
+async function ready(props = {}) {
+  render(<InterviewDesigner model={model} onChange={() => {}} userId="u1" modelId="m1" {...props} />);
+  await waitFor(() => expect(screen.queryByText('Loading interview session…')).toBeNull());
+}
+
+describe('InterviewDesigner', () => {
+  test('picking a style asks the first question straight away, shown prominently with its reason', async () => {
+    callLLM.mockResolvedValueOnce(turn());
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: /Start with “Causal mapping”/ }));
+    const bubble = await screen.findByTestId('interview-turn');
+    expect(bubble.textContent).toContain('What worries you?');
+    expect(bubble.textContent).toContain('Why: start with the problem');
+    // The opening prompt tells the AI what the model already contains.
+    expect(callLLM.mock.calls[0][0]).toContain('Stocks: population');
+  });
+
+  test('retries once when the AI reply is not JSON, without blaming the answer', async () => {
+    callLLM.mockResolvedValueOnce('not json').mockResolvedValueOnce(turn());
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: /Start with “Reference mode first”/ }));
+    await screen.findByTestId('interview-turn');
+    expect(callLLM).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/rephrase/i)).toBeNull();
+  });
+
+  test('the draft shows causal links by name, and promoting links to existing elements instead of duplicating them', async () => {
+    callLLM.mockResolvedValueOnce(turn()).mockResolvedValueOnce(turn({
+      question: 'Anything else?',
+      extractedDelta: {
+        stocks: [{ id: 'd_pop', name: 'Population' }],
+        variables: [{ id: 'd_food', name: 'food supply', type: 'exogenous' }],
+        causalLinks: [{ id: 'l1', fromId: 'd_food', toId: 'd_pop', polarity: '+' }],
+      },
+    }));
+    const onChange = vi.fn();
+    const onHandoffToDescribe = vi.fn();
+    await ready({ onChange, onHandoffToDescribe });
+    fireEvent.click(screen.getByRole('button', { name: /Start with “Causal mapping”/ }));
+    await screen.findByTestId('interview-turn');
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'food feeds people' } });
+    fireEvent.keyDown(screen.getByLabelText('Your answer'), { key: 'Enter' });
+    expect(await screen.findByText(/food supply → Population/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '↑ Promote to model' }));
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    const promoted = onChange.mock.calls[0][0];
+    expect(promoted.stocks.map(s => s.name)).toEqual(['population']); // not a second "Population"
+    expect(promoted.constants.map(c => c.name)).toEqual(['food supply']);
+    expect(promoted.causalLinks.some(l => l.toId === 'S_POP')).toBe(true);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Fill in equations with Describe/ }));
+    expect(onHandoffToDescribe.mock.calls[0][0].prompt).toContain('Person: food feeds people');
+  });
+
+  test('says it looks complete after three answers add nothing new, and offers to promote', async () => {
+    callLLM
+      .mockResolvedValueOnce(turn())
+      .mockResolvedValueOnce(turn({ extractedDelta: { stocks: [{ id: 'd_food', name: 'food' }] } }))
+      .mockResolvedValue(turn({ question: 'Anything else?' }));
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: /Start with “Causal mapping”/ }));
+    await screen.findByTestId('interview-turn');
+    for (const answer of ['food', 'nothing', 'no', 'still no']) {
+      fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: answer } });
+      fireEvent.keyDown(screen.getByLabelText('Your answer'), { key: 'Enter' });
+      await waitFor(() => expect(screen.getByLabelText('Your answer').disabled).toBe(false));
+    }
+    expect((await screen.findByTestId('looks-complete')).textContent).toMatch(/Looks complete/);
+  });
+
+  test('offers Describe to someone who already knows what they want', async () => {
+    const onSwitchMode = vi.fn();
+    await ready({ onSwitchMode });
+    fireEvent.click(screen.getByRole('button', { name: 'Describe' }));
+    expect(onSwitchMode).toHaveBeenCalledWith('ai');
+  });
+});

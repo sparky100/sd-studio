@@ -9,7 +9,7 @@ vi.mock('../../src/db/models.js', () => ({
   logAdminAction: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('../../src/llm/apiClient.js', () => ({
-  getLlmProxyStatus: vi.fn().mockResolvedValue({ hasApiKey: true, apiKeyPreview: 'sk-ant-xxxx...' }),
+  getLlmProxyStatus: vi.fn().mockResolvedValue({ hasApiKey: true }),
 }));
 
 import AdminPanel, { buildLlmConfigValue } from '../../src/ui/shared/AdminPanel.jsx';
@@ -32,6 +32,16 @@ describe('buildLlmConfigValue', () => {
 
   test('a newly typed API key replaces the stored one', () => {
     expect(buildLlmConfigValue({ apiKey: 'old' }, { ...fields, apiKey: 'new' }).apiKey).toBe('new');
+  });
+});
+
+describe('AdminPanel AI Settings — key status', () => {
+  test('says a key is configured without showing any part of it', async () => {
+    getPlatformConfig.mockResolvedValue({ provider: 'anthropic', model: 'claude-haiku-5-5' });
+    render(<AdminPanel userId="u1" onClose={() => {}} />);
+    fireEvent.click(screen.getByText('AI Settings'));
+    expect(await screen.findByText('Key configured')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/sk-ant/);
   });
 });
 

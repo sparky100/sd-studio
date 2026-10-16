@@ -55,7 +55,8 @@ const TABS = [
 // docs/decisions/ADR-013-shared-llm-proxy-and-platform-config.md. Unlike
 // DES Studio's own AdminPanel, this never loads the real API key into the
 // browser — the "configured?" status comes from the proxy's own GET
-// diagnostic endpoint (hasApiKey/apiKeyPreview), and the key input starts
+// diagnostic endpoint (hasApiKey only — it no longer returns any part of the
+// key), and the key input starts
 // blank; saving with it left blank leaves the stored key untouched.
 function AiSettingsTab({ userId }) {
   const { C: d } = useTheme();
@@ -74,7 +75,7 @@ function AiSettingsTab({ userId }) {
   // The stored row as loaded, so a save keeps fields this form doesn't
   // edit (another app's settings, a stored key) instead of dropping them.
   const [storedCfg, setStoredCfg] = useState({});
-  const [keyStatus, setKeyStatus] = useState(null); // { hasApiKey, apiKeyPreview }
+  const [keyStatus, setKeyStatus] = useState(null); // { hasApiKey }
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState(null);
 
@@ -97,7 +98,7 @@ function AiSettingsTab({ userId }) {
           setMaxTokens(cfg.maxTokensPerRun ?? 450);
           setRateLimit(cfg.rateLimitPerHour ?? 25);
         }
-        if (proxyStatus) setKeyStatus({ hasApiKey: proxyStatus.hasApiKey, apiKeyPreview: proxyStatus.apiKeyPreview });
+        if (proxyStatus) setKeyStatus({ hasApiKey: proxyStatus.hasApiKey });
       } catch (err) {
         if (!cancelled) setStatus({ state: 'error', message: err.message });
       }
@@ -117,7 +118,7 @@ function AiSettingsTab({ userId }) {
       setApiKey('');
       setStoredCfg(value);
       const proxyStatus = await getLlmProxyStatus().catch(() => null);
-      if (proxyStatus) setKeyStatus({ hasApiKey: proxyStatus.hasApiKey, apiKeyPreview: proxyStatus.apiKeyPreview });
+      if (proxyStatus) setKeyStatus({ hasApiKey: proxyStatus.hasApiKey });
       setStatus({ state: 'success', message: 'AI settings saved.' });
     } catch (err) {
       setStatus({ state: 'error', message: err.message });
@@ -163,7 +164,7 @@ function AiSettingsTab({ userId }) {
       React.createElement('div', { style: { display: 'flex', gap: t.space.xs } },
         React.createElement('input', {
           type: showKey ? 'text' : 'password', value: apiKey, onChange: e => setApiKey(e.target.value),
-          placeholder: keyStatus?.hasApiKey ? `Configured (${keyStatus.apiKeyPreview}) — leave blank to keep it` : 'No key configured',
+          placeholder: keyStatus?.hasApiKey ? 'Configured — leave blank to keep it' : 'No key configured',
           style: { ...inputStyle, flex: 1 },
         }),
         React.createElement('button', {
@@ -172,7 +173,7 @@ function AiSettingsTab({ userId }) {
         }, showKey ? 'Hide' : 'Show'),
       ),
       React.createElement('p', { style: { margin: '4px 0 0', fontSize: t.fontSize.xs, color: keyStatus?.hasApiKey ? d.success : d.warning } },
-        keyStatus?.hasApiKey ? `Key configured (${keyStatus.apiKeyPreview})` : 'No key configured — AI features will not work until one is set.'),
+        keyStatus?.hasApiKey ? 'Key configured' : 'No key configured — AI features will not work until one is set.'),
     ),
 
     React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: t.space.md } },

@@ -56,9 +56,9 @@ export default function StockNode({ data, selected }) {
         style={{ fontWeight: 600, fontSize: '13px', textAlign: 'center', color: d.text, lineHeight: 1.2, cursor: 'text' }}
       />
       {data.units && <div style={{ fontSize: '10px', color: d.textMuted, marginTop: '2px' }}>{data.units}</div>}
-      {typeof data.scrubValue === 'number' && (
+      {(typeof data.scrubValue === 'number' || data.scrubRange) && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '3px' }}>
-          <span style={{ fontSize: '10px', fontWeight: 700, color: d.sdStock.text, background: d.sdStock.border + '25', borderRadius: t.radius.full, padding: '1px 8px' }}>{Math.round(data.scrubValue)}</span>
+          <span data-testid="node-value" title={data.scrubRange?.title} style={{ fontSize: '10px', fontWeight: 700, color: d.sdStock.text, background: d.sdStock.border + '25', borderRadius: t.radius.full, padding: '1px 8px' }}>{typeof data.scrubValue === 'number' ? Math.round(data.scrubValue) : data.scrubRange.text}</span>
         </div>
       )}
       {data.scrubHistory && data.scrubHistory.length >= 5 && (
