@@ -3,7 +3,7 @@ import { LineChart, Line, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Br
 import t from '../tokens.js';
 import { useTheme } from '../ThemeContext.jsx';
 import { colorForId } from './seriesColor.js';
-import { formatAxisTick, formatTooltipValue, formatDateTick } from './formatValue.js';
+import { formatAxisTick, formatTooltipValue, formatDateTick, formatDateAtStep, stepMsOf } from './formatValue.js';
 import { dateAxisProps } from './dateAxis.js';
 import { exportChartAsPng } from './chartExport.js';
 import { IconDownload } from '../Icon.jsx';
@@ -260,7 +260,7 @@ export default function ResultsChart({
               {showTooltip && (
                 <Tooltip
                   contentStyle={{ fontSize: '12px', background: d.surfaceAlt, border: `1px solid ${d.border}`, color: d.text }}
-                  labelFormatter={dateMode ? v => formatDateTick(v, timeUnit) : undefined}
+                  labelFormatter={dateMode ? v => formatDateAtStep(v, stepMsOf(data, row => row?.date), timeUnit) : undefined}
                   formatter={(value, name, props) => [formatTooltipValue(value, unitByKey[stripBaselinePrefix(props.dataKey)]), name]}
                 />
               )}

@@ -90,6 +90,17 @@ describe('ResultsTable', () => {
     expect(screen.getByText('1952')).toBeTruthy(); // t=2 (years)
   });
 
+  // User report: a years-based run saved every DT (1/16 year) showed "2025"
+  // on sixteen rows in a row — each row needs its own date.
+  test('rows closer together than the time unit get distinct full dates', () => {
+    const m = { ...model(), experimentDefaults: { startDate: '2025-01-01', timeUnit: 'years' } };
+    const r = { timeAxis: [0, 0.0625, 0.125], timeSeries: { s1: [10, 11, 12] } };
+    render(<ResultsTable result={r} model={m} dateMode />);
+    const dates = screen.getAllByRole('row').slice(1).map(row => row.firstChild.textContent);
+    expect(new Set(dates).size).toBe(3);
+    expect(dates[0]).toBe('Jan 1, 2025');
+  });
+
   test('dateMode alone is not enough — a unitless model (or one without a Start Date) keeps the plain Time column', () => {
     const unitless = { ...model(), experimentDefaults: { startDate: '1950-01-01', timeUnit: 'unitless' } };
     render(<ResultsTable result={result()} model={unitless} dateMode />);

@@ -6,7 +6,7 @@ import { buildRunAnalysisJson, buildRunAnalysisMarkdown } from '../../reports/ru
 import { IconDownload, IconClipboard } from '../shared/Icon.jsx';
 import { downloadText } from '../shared/downloadText.js';
 import { isCalendarModeEnabled, dateForTime } from '../../engine/calendarTime.js';
-import { formatDateTick } from '../shared/charts/formatValue.js';
+import { formatDateAtStep, stepMsOf } from '../shared/charts/formatValue.js';
 
 // `comparisons` (4A/FN-25, optional): [{ id, label, chartData, runAt, seed,
 // config, model, result }] — each chartData built via resultsSeries.js's
@@ -35,6 +35,7 @@ export default function ResultsTable({ result, model, hiddenKeys, dateMode, comp
   const showDates = dateMode && isCalendarModeEnabled(model?.experimentDefaults);
   const startDate = model?.experimentDefaults?.startDate;
   const timeUnit = model?.experimentDefaults?.timeUnit;
+  const dateStepMs = showDates ? stepMsOf(result.timeAxis, time => dateForTime(startDate, time, timeUnit)?.valueOf()) : undefined;
   const allColumns = expandOutputColumns(result, model);
   // Same curation as Overlay/Per variable (see resultsSeries.js's
   // computeDefaultHiddenKeys) — a model can record dozens of columns, so
@@ -83,6 +84,7 @@ export default function ResultsTable({ result, model, hiddenKeys, dateMode, comp
 
   function handleDownload() {
     const timeUnit = model?.experimentDefaults?.timeUnit;
+  const dateStepMs = showDates ? stepMsOf(result.timeAxis, time => dateForTime(startDate, time, timeUnit)?.valueOf()) : undefined;
     const csv = buildResultsCsv(result, model, timeUnit, comparisons);
     downloadText(csv, `${safeName}_results.csv`, 'text/csv');
   }
@@ -104,6 +106,7 @@ export default function ResultsTable({ result, model, hiddenKeys, dateMode, comp
   // pasting into an already-open spreadsheet instead of a file round-trip.
   function handleCopy() {
     const timeUnit = model?.experimentDefaults?.timeUnit;
+  const dateStepMs = showDates ? stepMsOf(result.timeAxis, time => dateForTime(startDate, time, timeUnit)?.valueOf()) : undefined;
     const csv = buildResultsCsv(result, model, timeUnit, comparisons);
     if (!navigator.clipboard?.writeText) { setCopyStatus('failed'); return; }
     navigator.clipboard.writeText(csv).then(
@@ -164,7 +167,7 @@ export default function ResultsTable({ result, model, hiddenKeys, dateMode, comp
                 <tr key={i}>
                   <td style={tdStyle}>
                     {showDates
-                      ? formatDateTick(dateForTime(startDate, time, timeUnit).valueOf(), timeUnit)
+                      ? formatDateAtStep(dateForTime(startDate, time, timeUnit).valueOf(), dateStepMs, timeUnit)
                       : joinTime}
                   </td>
                   {columns.map((c, ci) => {
