@@ -797,7 +797,7 @@ function saveRightPanelPrefs(modelId, patch) {
   try { localStorage.setItem(key, JSON.stringify({ ...loadRightPanelPrefs(modelId), ...patch })); } catch { /* ignore */ }
 }
 
-export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, onCanvasNodeSelect = null, onCanvasPaneClear = null, onNavigateToTab = null, focusHealth = 0 }) {
+export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, onCanvasNodeSelect = null, onCanvasPaneClear = null, onNavigateToTab = null, focusHealth = 0, highlightLoopId = null }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -881,7 +881,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // in an orphaned gap when the explorer is collapsed. Defaults collapsed on
   // phones (evaluated once at mount, not re-run on resize) so the canvas is
   // visible-first instead of a 220px panel eating most of the width.
-  const [explorerCollapsed, setExplorerCollapsed] = useState(isMobile);
+  // Also starts collapsed when embedded to show one loop (Run → Dominance),
+  // where the small canvas is the point.
+  const [explorerCollapsed, setExplorerCollapsed] = useState(isMobile || !!highlightLoopId);
   // Horizontally resizable (desktop/tablet only) — long variable names and
   // equations were overflowing the fixed 220px panel. Width is lifted here
   // (like explorerCollapsed) so the node palette's paletteLeft below can hug
@@ -1160,8 +1162,13 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // exactly "links on/off" and never silently forces a setting. Toggling it
   // in Structure view just hides/shows the overlay there -- it stays in
   // Structure view.
-  const effectiveVisibleTypes = structureView ? new Set(STRUCTURE_VIEW_KINDS) : visibleTypes;
-  const effectiveShowCausalLinks = showCausalLinks;
+  // Embedded to show one loop (Run → Dominance): every kind a loop can pass
+  // through, and the links between them, regardless of this surface's saved
+  // view — a loop through a hidden auxiliary would otherwise look broken.
+  const showingOneLoop = !!highlightLoopId;
+  const effectiveVisibleTypes = showingOneLoop ? new Set(['stock', 'flow', 'auxiliary'])
+    : structureView ? new Set(STRUCTURE_VIEW_KINDS) : visibleTypes;
+  const effectiveShowCausalLinks = showingOneLoop || showCausalLinks;
 
   // Persists the view prefs above to this browser's localStorage, keyed
   // per model.id AND per surface (see viewPrefsKey) -- every change in the
@@ -1361,6 +1368,19 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const hilited  = new Set([
     ...(hovLoop ? hovLoop.nodeIds : []),
   ]);
+  // Run → Dominance's diagram: one loop picked from outside (by stableId)
+  // stays at full strength and everything else fades, so "which loop is
+  // B5?" is answered by looking rather than by reading node lists.
+  const pickedLoop = highlightLoopId ? allLoops.find(l => l.stableId === highlightLoopId) : null;
+  const pickedLoopNodes = pickedLoop ? new Set(pickedLoop.nodeIds) : null;
+  const inPickedLoop = id => !pickedLoopNodes || pickedLoopNodes.has(resolveVariableId(id, model));
+  // Zoom to the picked loop whenever it changes (and once the canvas is up).
+  const pickedLoopKey = pickedLoop?.stableId || null;
+  useEffect(() => {
+    if (!pickedLoopKey || !rfInstance) return;
+    const ids = nodes.filter(n => pickedLoopNodes?.has(resolveVariableId(n.id, model))).map(n => ({ id: n.id }));
+    if (ids.length) rfInstance.fitView({ padding: 0.3, nodes: ids, duration: 300 });
+  }, [pickedLoopKey, rfInstance, nodes.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sub-model registry — zero model/engine impact either way a sub-model is
   // shown or hidden (canvas display only). See
@@ -2693,9 +2713,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         const targetSubModel = subModelIdByVariableId.get(resolveVariableId(e.target, model));
         const crossesLane = edgeCrossesLane(sourceSubModel, targetSubModel);
         const bundlePoint = bundlePointByEdgeId.get(e.id) || null;
+        const loopStyle = !pickedLoopNodes ? null
+          : inPickedLoop(e.source) && inPickedLoop(e.target) ? { stroke: d.accent, strokeWidth: 3 } : { opacity: 0.15 };
+        const styled = loopStyle ? { ...e, style: { ...e.style, ...loopStyle } } : e;
         return e.type === 'causalLink'
-          ? { ...e, data: { ...e.data, onTogglePolarity: togglePolarity, onOpenEditor: readOnly ? null : openEdgeEditor, crossesLane, bundlePoint } }
-          : e;
+          ? { ...styled, data: { ...e.data, onTogglePolarity: togglePolarity, onOpenEditor: readOnly ? null : openEdgeEditor, crossesLane, bundlePoint } }
+          : styled;
       }),
     ...(dropPhantom ? [dropPhantom.edge] : []),
     // 2G2: cloud<->flow pipe edges — same synthetic, never-persisted
@@ -2797,6 +2820,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           ...n.style,
           ...(focusNodeId && !focusNeighbors?.has(n.id) ? { opacity: 0.08, pointerEvents: 'none' } : {}),
           ...(hilited.has(n.id) ? { filter: 'brightness(0.7)' } : {}),
+          ...(!inPickedLoop(n.id) ? { opacity: 0.15 } : {}),
           // "Add causal link…" in progress — a ring on every other node
           // marks them as valid click targets; the armed source itself gets
           // a dimmer, non-interactive look instead so it reads as "already

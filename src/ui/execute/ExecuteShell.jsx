@@ -79,7 +79,7 @@ export default function ExecuteShell({ model, modelId, validationErrors, userId,
         {tab === 'scenarios' && <ScenarioPanel model={model} modelId={modelId} userId={userId} onResults={setAllRunResults} onOpenRunHistory={onOpenRunHistory} />}
         {tab === 'fit' && <ModelFitPanel model={model} result={simulationResult} />}
         {tab === 'calibrate' && <CalibrationPanel model={model} result={simulationResult} onChange={onChange} />}
-        {tab === 'loops' && <LoopDominancePanel model={model} result={simulationResult} />}
+        {tab === 'loops' && <LoopDominancePanel model={model} result={simulationResult} onChange={onChange} />}
         {tab === 'ai' && <AIInsightsPanel model={model} result={simulationResult} sensitivityResults={sensitivityResults} allRunResults={allRunResults} />}
       </div>
     </div>

@@ -1,5 +1,12 @@
-import { describe, test, expect, afterEach, beforeAll } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { describe, test, expect, afterEach, beforeAll, vi } from 'vitest';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+
+// The diagram is the real canvas in the app; here it just reports which
+// loop it was asked to highlight.
+vi.mock('../../src/ui/visual-designer/VisualDesigner.jsx', () => ({
+  default: ({ highlightLoopId }) => <div data-testid="mock-canvas">{highlightLoopId}</div>,
+}));
+import { detectLoops } from '../../src/engine/loops.js';
 import LoopDominancePanel, { buildDominanceSegments } from '../../src/ui/execute/LoopDominancePanel.jsx';
 
 beforeAll(() => {
@@ -77,8 +84,53 @@ describe('LoopDominancePanel', () => {
   test('a model with real loops and a result renders the dominance UI without throwing', () => {
     const timeSeries = { pop: [100, 105, 110], births: [10, 10.5, 11], deaths: [3, 3.5, 4] };
     render(<LoopDominancePanel model={model()} result={{ timeSeries, timeAxis: [0, 1, 2] }} />);
-    expect(screen.getByText('Current share (last interval)')).toBeTruthy();
-    expect(screen.getByText(/R1/)).toBeTruthy();
-    expect(screen.getByText(/B1/)).toBeTruthy();
+    expect(screen.getByTestId('dominance-summary').textContent).toMatch(/What drove this run/);
+    const rows = screen.getAllByTestId('dominance-loop-row');
+    expect(rows.length).toBe(2);
+    // Loops are named by their variables, with the short id alongside.
+    expect(rows.map(r => r.textContent).join(' ')).toMatch(/pop → births → pop/);
+    expect(rows.map(r => r.textContent).join(' ')).toMatch(/\(R1\)/);
+  });
+
+  test('the leading loop is on the diagram, and clicking another loop highlights that one', () => {
+    const timeSeries = { pop: [100, 105, 110], births: [10, 10.5, 11], deaths: [3, 3.5, 4] };
+    render(<LoopDominancePanel model={model()} result={{ timeSeries, timeAxis: [0, 1, 2] }} />);
+    const first = screen.getByTestId('mock-canvas').textContent;
+    expect(first).toBeTruthy();
+    const other = screen.getAllByTestId('dominance-loop-row').find(r => r.getAttribute('aria-pressed') === 'false');
+    fireEvent.click(other);
+    expect(screen.getByTestId('mock-canvas').textContent).not.toBe(first);
+  });
+
+  test('naming a loop saves it on the model, keyed by the loop', () => {
+    const timeSeries = { pop: [100, 105, 110], births: [10, 10.5, 11], deaths: [3, 3.5, 4] };
+    const onChange = vi.fn();
+    render(<LoopDominancePanel model={model()} result={{ timeSeries, timeAxis: [0, 1, 2] }} onChange={onChange} />);
+    fireEvent.click(screen.getByLabelText('Name loop R1'));
+    fireEvent.change(screen.getByLabelText('Name for loop R1'), { target: { value: 'Births compound' } });
+    fireEvent.click(screen.getByText('Save'));
+    const saved = onChange.mock.calls[0][0].loopNames;
+    expect(Object.values(saved)).toEqual(['Births compound']);
+  });
+
+  test('a saved name replaces the variable chain', () => {
+    const timeSeries = { pop: [100, 105, 110], births: [10, 10.5, 11], deaths: [3, 3.5, 4] };
+    const m = model();
+    const r1 = detectLoops(m).reinforcing[0];
+    m.loopNames = { [r1.stableId]: 'Births compound' };
+    render(<LoopDominancePanel model={m} result={{ timeSeries, timeAxis: [0, 1, 2] }} />);
+    const text = screen.getAllByTestId('dominance-loop-row').map(r => r.textContent).join(' ');
+    expect(text).toMatch(/Births compound \(R1\)/);
+    expect(screen.getByTestId('dominance-summary').textContent).toMatch(/Births compound|pop → deaths/);
+  });
+
+  test('loops that can never be scored are listed separately with the reason', () => {
+    const m = model();
+    m.flows = m.flows.map(f => f.id === 'births' ? { ...f, equation: 'SMOOTH(pop * 0.1, 2)' } : f);
+    const timeSeries = { pop: [100, 105, 110], births: [10, 10.5, 11], deaths: [3, 3.5, 4] };
+    render(<LoopDominancePanel model={m} result={{ timeSeries, timeAxis: [0, 1, 2] }} />);
+    const box = screen.getByTestId('dominance-unscored');
+    expect(box.textContent).toMatch(/can’t be scored/);
+    expect(box.textContent).toMatch(/births uses a delay or smoothing function/);
   });
 });

@@ -61,18 +61,23 @@ function buildContext(model) {
   // table function's data is static, no integrator state involved) as
   // long as __tableFunctions is populated in the scope, so they're left in.
   const astById = new Map();
+  // Why each excluded flow/aux can't be scored — surfaced per loop
+  // (`blockedBy`) so the panel can say "can't be scored because Order rate
+  // uses SMOOTH" instead of a bare "not computable".
+  const blockedById = new Map();
   for (const v of [...flows, ...auxiliaries]) {
-    if (!v.equation || !v.equation.trim()) continue;
+    if (!v.equation || !v.equation.trim()) { blockedById.set(v.id, 'no-equation'); continue; }
     const parsed = parseEquation(v.equation, allNames);
-    if (!parsed.ok) continue;
-    if (usesDelayOrInitial(parsed.ast) || usesStochastic(parsed.ast)) continue;
+    if (!parsed.ok) { blockedById.set(v.id, 'unreadable'); continue; }
+    if (usesDelayOrInitial(parsed.ast)) { blockedById.set(v.id, 'delay'); continue; }
+    if (usesStochastic(parsed.ast)) { blockedById.set(v.id, 'random'); continue; }
     astById.set(v.id, parsed.ast);
   }
 
   const tableByName = Object.fromEntries((tableFunctions || []).map(tf => [tf.name, tf]));
   const constValues = Object.fromEntries(constants.map(c => [c.name, Number(c.value ?? 0)]));
 
-  return { unsupported: null, byId, byName, stockIds, astById, tableByName, constValues };
+  return { unsupported: null, byId, byName, stockIds, astById, blockedById, tableByName, constValues };
 }
 
 // scope for step `i`: TIME + constants + every stock/flow/aux's recorded
@@ -184,9 +189,14 @@ function edgeScore(ctx, equationScores, flowShareScores, from, to, linkId) {
   return zScores[xVar.name] ?? 0;
 }
 
+function rotateToStock(nodeIds, stockIds) {
+  const i = nodeIds.findIndex(id => stockIds.has(id));
+  return i > 0 ? [...nodeIds.slice(i), ...nodeIds.slice(0, i)] : nodeIds;
+}
+
 // computeLoopDominance(model, result) → {
 //   unsupported: 'subscripted' | null,
-//   loops: [{ id, label, type, stableId }],
+//   loops: [{ id, label, type, stableId, nodeIds, nodeNames, blockedBy: [{ id, name, reason }] }],
 //   intervals: [{ time, shares: [{ loopId, share }], dominantLoopId }],
 // }
 // `intervals` has one entry per recorded interval [t_i, t_i+1] — length
@@ -244,7 +254,17 @@ export function computeLoopDominance(model, result) {
 
   return {
     unsupported: null,
-    loops: allLoops.map(l => ({ id: l.id, label: l.label, type: l.type, stableId: l.stableId })),
+    loops: allLoops.map(l => ({
+      id: l.id, label: l.label, type: l.type, stableId: l.stableId,
+      nodeIds: l.nodeIds,
+      // Read from a stock where the loop has one ("Customers → Adoption →
+      // Customers"), which is how modellers usually say a loop out loud.
+      nodeNames: rotateToStock(l.nodeIds, ctx.stockIds).map(id => ctx.byId.get(id)?.name || id),
+      // A loop routing through any of these is null at every interval —
+      // reason is 'delay' | 'random' | 'unreadable' | 'no-equation'.
+      blockedBy: [...new Set(l.nodeIds)].filter(id => ctx.blockedById.has(id))
+        .map(id => ({ id, name: ctx.byId.get(id)?.name || id, reason: ctx.blockedById.get(id) })),
+    })),
     intervals,
   };
 }

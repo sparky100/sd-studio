@@ -1,14 +1,17 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { computeLoopDominance } from '../../engine/loopDominance.js';
-import ResultsChart from '../shared/charts/ResultsChart.jsx';
+import {
+  loopDisplayName, loopTypeWords, rankLoops, stackedShareRows, OTHER_KEY,
+  summarizeDominance, unscoredReason, formatTime,
+} from '../../engine/loopDominanceSummary.js';
+import VisualDesigner from '../visual-designer/VisualDesigner.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
 // 4G (FN-11, LTM): which feedback loop is actually driving behaviour, and
 // when. Pure post-run analysis (loopDominance.js) — this component is just
 // the chart/strip/list rendering on top of it. See ADR-036 for the method.
-
-function loopColor(loop, d) { return loop.type === 'R' ? d.polarityPositive : d.polarityNegative; }
 
 // Contiguous runs of the same dominant loop, as [{ loopId, startIdx, endIdx }]
 // (endIdx exclusive) — the dominance strip's segments. A run of `null`
@@ -59,40 +62,132 @@ function SubscriptedHelp({ d }) {
   );
 }
 
-export default function LoopDominancePanel({ model, result }) {
-  const { C: d } = useTheme();
-  const [hiddenKeys, setHiddenKeys] = useState(new Set());
+// How many loops get their own band in the chart; the rest share "Other".
+const TOP_LOOPS = 5;
+
+function TypeTag({ loop, d }) {
+  return (
+    <span style={{ fontSize: '10px', padding: '1px 6px', borderRadius: '999px', border: `1px solid ${d.border}`, color: d.textMuted, whiteSpace: 'nowrap', flexShrink: 0 }}>
+      {loop.type === 'R' ? 'Reinforcing' : 'Balancing'}
+    </span>
+  );
+}
+
+function LoopNameEditor({ loop, name, hasCustom, onRename, d }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  if (!onRename) return null;
+  if (!editing) {
+    return (
+      <button
+        type="button"
+        onClick={e => { e.stopPropagation(); setDraft(hasCustom ? name : ''); setEditing(true); }}
+        aria-label={`Name loop ${loop.id}`}
+        style={{ border: 'none', background: 'none', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs, padding: '0 4px', flexShrink: 0 }}
+      >{hasCustom ? 'Rename' : 'Name it'}</button>
+    );
+  }
+  const save = () => { onRename(loop.stableId, draft.trim()); setEditing(false); };
+  return (
+    <span onClick={e => e.stopPropagation()} style={{ display: 'flex', gap: '4px', alignItems: 'center', flex: '1 1 200px' }}>
+      <input
+        autoFocus
+        value={draft}
+        onChange={e => setDraft(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setEditing(false); }}
+        placeholder="e.g. Word of mouth"
+        aria-label={`Name for loop ${loop.id}`}
+        style={{ flex: 1, minWidth: 0, fontSize: t.fontSize.xs, padding: '3px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.bg, color: d.text }}
+      />
+      <button type="button" onClick={save} style={{ fontSize: t.fontSize.xs, border: 'none', background: d.accent, color: d.accentText || '#fff', borderRadius: t.radius.sm, padding: '3px 8px', cursor: 'pointer' }}>Save</button>
+    </span>
+  );
+}
+
+export default function LoopDominancePanel({ model, result, onChange = null }) {
+  const { C: d, resolvedThemeId } = useTheme();
+  const palette = resolvedThemeId === 'light' ? t.chartColorsLight : t.chartColors;
+  const otherColor = d.textMuted;
 
   const dom = useMemo(() => (result ? computeLoopDominance(model, result) : null), [model, result]);
+  const loopNames = model?.loopNames;
+  const nameOf = loop => loopDisplayName(loop, loopNames);
 
-  function toggleKey(key) {
-    setHiddenKeys(prev => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key); else next.add(key);
-      return next;
-    });
-  }
+  const ranking = useMemo(() => rankLoops(dom), [dom]);
+  const topIds = useMemo(() => ranking.scored.slice(0, TOP_LOOPS).map(e => e.loop.id), [ranking]);
+  // Colour follows the loop: assigned once per run by rank, in the
+  // palette's fixed (CVD-checked) order — never cycled past the top five.
+  const colorOf = useMemo(() => {
+    const map = new Map(topIds.map((id, i) => [id, palette[i]]));
+    return id => map.get(id) || otherColor;
+  }, [topIds, palette, otherColor]);
 
-  const chartData = useMemo(() => {
-    if (!dom || dom.intervals.length === 0) return [];
-    return dom.intervals.map(iv => {
-      const row = { time: iv.time };
-      for (const s of iv.shares) row[s.loopId] = s.share;
-      return row;
-    });
-  }, [dom]);
-
+  const rows = useMemo(() => stackedShareRows(dom, topIds), [dom, topIds]);
+  const hasOther = ranking.scored.length > TOP_LOOPS;
+  const summary = dom && !dom.unsupported ? summarizeDominance(dom, nameOf) : [];
   const segments = useMemo(() => (dom ? buildDominanceSegments(dom.intervals) : []), [dom]);
   const loopById = useMemo(() => Object.fromEntries((dom?.loops || []).map(l => [l.id, l])), [dom]);
   const totalIntervals = dom?.intervals.length || 0;
   const lastInterval = dom?.intervals.at(-1) || null;
+
+  const [selectedId, setSelectedId] = useState(null);
+  const [showDiagram, setShowDiagram] = useState(true);
+  // Default the diagram to the loop that leads the run.
+  useEffect(() => {
+    if (!selectedId || !loopById[selectedId]) setSelectedId(ranking.scored[0]?.loop.id || ranking.unscored[0]?.loop.id || null);
+  }, [ranking, loopById]); // eslint-disable-line react-hooks/exhaustive-deps
+  const selected = selectedId ? loopById[selectedId] : null;
+
+  const renameLoop = onChange ? (stableId, name) => {
+    const next = { ...(model.loopNames || {}) };
+    if (name) next[stableId] = name; else delete next[stableId];
+    onChange({ ...model, loopNames: next });
+  } : null;
+
+  const sectionLabel = { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium, color: d.textMuted };
+  const shortName = loop => { const n = nameOf(loop); return n.length > 28 ? `${n.slice(0, 27)}…` : n; };
+
+  function LoopRow({ entry, scored }) {
+    const l = entry.loop;
+    const share = lastInterval?.shares.find(s => s.loopId === l.id)?.share ?? null;
+    const isSel = selectedId === l.id;
+    const hasCustom = !!loopNames?.[l.stableId]?.trim?.();
+    return (
+      <div
+        role="button"
+        tabIndex={0}
+        data-testid="dominance-loop-row"
+        aria-pressed={isSel}
+        onClick={() => setSelectedId(l.id)}
+        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedId(l.id); } }}
+        style={{
+          display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, fontSize: t.fontSize.xs, cursor: 'pointer',
+          padding: '6px 8px', borderRadius: t.radius.sm, border: `1px solid ${isSel ? d.accent : 'transparent'}`, background: isSel ? d.surfaceAlt : 'transparent',
+        }}
+      >
+        <span style={{ display: 'inline-block', width: '10px', height: '10px', borderRadius: '2px', background: scored ? colorOf(l.id) : 'transparent', border: scored ? 'none' : `1px dashed ${d.textMuted}`, flexShrink: 0 }} />
+        <span style={{ color: d.text, fontWeight: t.fontWeight.medium, flex: '1 1 220px', minWidth: 0, overflowWrap: 'anywhere' }} title={l.nodeNames?.join(' → ')}>
+          {nameOf(l)} <span style={{ color: d.textMuted, fontWeight: t.fontWeight.normal }}>({l.id})</span>
+        </span>
+        <TypeTag loop={l} d={d} />
+        {scored ? (
+          <span style={{ color: d.textMuted, whiteSpace: 'nowrap' }}>
+            {`in charge ${Math.round(entry.dominantFraction * 100)}% of the run · ${share == null ? 'no score' : `${Math.round(share * 100)}%`} at the end`}
+          </span>
+        ) : (
+          <span style={{ color: d.textMuted, flexBasis: '100%', paddingLeft: '18px' }}>{unscoredReason(l)}</span>
+        )}
+        <LoopNameEditor loop={l} name={nameOf(l)} hasCustom={hasCustom} onRename={renameLoop} d={d} />
+      </div>
+    );
+  }
 
   return (
     <div style={{ padding: t.space.lg, display: 'flex', justifyContent: 'center' }}>
       <div style={{ width: '100%', maxWidth: '900px' }}>
         <h3 style={{ margin: '0 0 4px', fontSize: t.fontSize.lg, color: d.text }}>Loop Dominance</h3>
         <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: 0, marginBottom: t.space.md }}>
-          Which feedback loop is driving behaviour, and when — reconstructed from the last run's recorded values.
+          Which feedback loop is in charge of the behaviour, and when — worked out from the last run’s results.
         </p>
 
         {!result && (
@@ -106,56 +201,100 @@ export default function LoopDominancePanel({ model, result }) {
         )}
 
         {result && dom?.unsupported == null && dom.loops.length > 0 && (
-          <div>
-            <ResultsChart
-              mode="overlay"
-              data={chartData}
-              series={dom.loops.map(l => ({ key: l.id, label: `${l.id} · ${l.type === 'R' ? 'Reinforcing' : 'Balancing'}`, color: loopColor(l, d) }))}
-              hiddenKeys={hiddenKeys}
-              onToggleKey={toggleKey}
-              xLabel="Time"
-              yDomain={[0, 1]}
-              exportFilename="loop_dominance.png"
-            />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: t.space.lg }}>
+            <div data-testid="dominance-summary" style={{ fontSize: t.fontSize.sm, color: d.text, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md }}>
+              <p style={{ margin: '0 0 4px', fontWeight: t.fontWeight.semibold }}>What drove this run</p>
+              {summary.map((line, i) => <p key={i} style={{ margin: '4px 0 0', lineHeight: 1.5 }}>{line}</p>)}
+            </div>
 
-            {/* Dominance strip — which loop leads, when, at a glance. Each
-                segment's width is proportional to how many recorded
-                intervals it spans; a null segment (nothing scorable that
-                stretch — e.g. every loop routes through an unreconstructable
-                link, see ADR-036) renders as a neutral gap, not hidden. */}
-            <div style={{ marginTop: t.space.lg }}>
-              <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium, color: d.textMuted }}>Dominance over time</span>
-              <div style={{ display: 'flex', height: '20px', borderRadius: t.radius.sm, overflow: 'hidden', border: `1px solid ${d.border}`, marginTop: '4px' }}>
+            {ranking.scored.length > 0 && (
+              <div>
+                <span style={sectionLabel}>Share of the behaviour each loop explains{hasOther ? ` (top ${TOP_LOOPS}; the rest are grouped as Other)` : ''}</span>
+                <div style={{ width: '100%', height: 260, marginTop: '4px' }}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={rows} margin={{ top: 5, right: 16, bottom: 5, left: 0 }}>
+                      <CartesianGrid stroke={d.border} strokeDasharray="3 3" vertical={false} />
+                      <XAxis dataKey="time" type="number" domain={['dataMin', 'dataMax']} tickFormatter={formatTime} tick={{ fontSize: t.chartTick.base, fill: d.textMuted }} stroke={d.border} />
+                      <YAxis domain={[0, 1]} tickFormatter={v => `${Math.round(v * 100)}%`} tick={{ fontSize: t.chartTick.base, fill: d.textMuted }} stroke={d.border} width={44} />
+                      <Tooltip
+                        contentStyle={{ background: d.surface, border: `1px solid ${d.border}`, fontSize: t.fontSize.xs, color: d.text }}
+                        labelFormatter={v => `t=${formatTime(v)}`}
+                        formatter={(value, key) => [`${Math.round(value * 100)}%`, key === OTHER_KEY ? 'Other loops' : shortName(loopById[key])]}
+                        itemSorter={item => -item.value}
+                      />
+                      {topIds.map(id => (
+                        <Area key={id} type="stepAfter" dataKey={id} stackId="share" stroke={d.surface} strokeWidth={1}
+                          fill={colorOf(id)} fillOpacity={selectedId && selectedId !== id ? 0.45 : 0.9} isAnimationActive={false}
+                          onClick={() => setSelectedId(id)} />
+                      ))}
+                      {hasOther && (
+                        <Area type="stepAfter" dataKey={OTHER_KEY} stackId="share" stroke={d.surface} strokeWidth={1} fill={otherColor} fillOpacity={0.35} isAnimationActive={false} />
+                      )}
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            )}
+
+            {/* Dominance strip — which loop leads, when, at a glance. A
+                segment wide enough to hold text is labelled with the loop's
+                name; every segment has a tooltip. A null segment (nothing
+                scorable that stretch — see ADR-036) is a neutral gap. */}
+            <div>
+              <span style={sectionLabel}>Which loop is in charge, over time</span>
+              <div data-testid="dominance-strip" style={{ display: 'flex', height: '24px', borderRadius: t.radius.sm, overflow: 'hidden', border: `1px solid ${d.border}`, marginTop: '4px' }}>
                 {segments.map((seg, i) => {
                   const loop = seg.loopId ? loopById[seg.loopId] : null;
                   const widthPct = totalIntervals > 0 ? ((seg.endIdx - seg.startIdx) / totalIntervals) * 100 : 0;
-                  const startTime = dom.intervals[seg.startIdx]?.time;
-                  const endTime = dom.intervals[Math.min(seg.endIdx, dom.intervals.length) - 1]?.time;
+                  const startTime = formatTime(dom.intervals[seg.startIdx]?.time);
+                  const endTime = formatTime(dom.intervals[Math.min(seg.endIdx, dom.intervals.length) - 1]?.time);
                   return (
                     <div
                       key={i}
-                      title={loop ? `${loop.id} dominant, t=${startTime}–${endTime}` : `No dominant loop (unscored), t=${startTime}–${endTime}`}
-                      style={{ width: `${widthPct}%`, background: loop ? loopColor(loop, d) : d.surfaceAlt, flexShrink: 0 }}
-                    />
+                      title={loop ? `${nameOf(loop)} (${loop.id}, ${loopTypeWords(loop)}) in charge, t=${startTime}–${endTime}` : `No loop could be scored, t=${startTime}–${endTime}`}
+                      onClick={loop ? () => setSelectedId(loop.id) : undefined}
+                      style={{
+                        width: `${widthPct}%`, background: loop ? colorOf(loop.id) : d.surfaceAlt, flexShrink: 0,
+                        cursor: loop ? 'pointer' : 'default', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis',
+                        fontSize: '10px', lineHeight: '24px', padding: widthPct >= 12 ? '0 6px' : 0, color: '#fff', textShadow: '0 0 3px rgba(0,0,0,0.7)', boxSizing: 'border-box',
+                        borderRight: i < segments.length - 1 ? `2px solid ${d.surface}` : 'none',
+                      }}
+                    >{loop && widthPct >= 12 ? shortName(loop) : ''}</div>
                   );
                 })}
               </div>
             </div>
 
-            {/* Per-loop current share, from the last recorded interval. */}
-            <div style={{ marginTop: t.space.lg, display: 'flex', flexDirection: 'column', gap: t.space.xs }}>
-              <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium, color: d.textMuted }}>Current share (last interval)</span>
-              {dom.loops.map(l => {
-                const share = lastInterval?.shares.find(s => s.loopId === l.id)?.share ?? null;
-                return (
-                  <div key={l.id} style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, fontSize: t.fontSize.xs }}>
-                    <span style={{ display: 'inline-block', width: '10px', height: '10px', borderRadius: '2px', background: loopColor(l, d), flexShrink: 0 }} />
-                    <span style={{ width: '100px', color: d.text, flexShrink: 0 }}>{`${l.id} (${l.type === 'R' ? 'Reinforcing' : 'Balancing'})`}</span>
-                    <span style={{ color: d.textMuted }}>{share == null ? 'not computable' : `${Math.round(share * 100)}%`}</span>
-                  </div>
-                );
-              })}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+              <span style={sectionLabel}>Loops, most influential first — click one to see it on the diagram</span>
+              {ranking.scored.map(entry => <LoopRow key={entry.loop.id} entry={entry} scored />)}
             </div>
+
+            {ranking.unscored.length > 0 && (
+              <div data-testid="dominance-unscored" style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                <span style={sectionLabel}>{`Loops that can’t be scored (${ranking.unscored.length})`}</span>
+                <p style={{ margin: '0 0 4px', fontSize: t.fontSize.xs, color: d.textMuted }}>
+                  These loops still matter — this method just can’t measure them from a finished run. To judge one, try Sensitivity on a number in the loop, or a scenario that cuts it.
+                </p>
+                {ranking.unscored.map(entry => <LoopRow key={entry.loop.id} entry={entry} scored={false} />)}
+              </div>
+            )}
+
+            {selected && (
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm }}>
+                  <span style={sectionLabel}>{`On the diagram: ${nameOf(selected)} (${selected.id})`}</span>
+                  <button type="button" onClick={() => setShowDiagram(v => !v)} style={{ border: 'none', background: 'none', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs }}>
+                    {showDiagram ? 'Hide' : 'Show'}
+                  </button>
+                </div>
+                {showDiagram && (
+                  <div data-testid="dominance-diagram" style={{ height: '440px', marginTop: '4px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, overflow: 'hidden' }}>
+                    <VisualDesigner model={model} readOnly highlightLoopId={selected.stableId} />
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>

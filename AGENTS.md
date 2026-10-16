@@ -983,3 +983,14 @@ Both tabs' empty states have a one-line chooser that links to the other tab.
 Run canvas: a subscripted variable's node badge now shows its range across elements (`scrubRange`, from `VariableExplorer`'s `elementRangeValue`) rather than nothing.
 
 Admin: the AI settings no longer show any part of the API key, only "Key configured". The matching proxy change, which removes `apiKeyPreview`, is in des-studio.
+
+## Run → Dominance: plain-language loop dominance
+
+`LoopDominancePanel.jsx`, with pure helpers in `src/engine/loopDominanceSummary.js`:
+- **"What drove this run" summary.** It says which loop leads first and when each other loop takes over, using `dominancePeriods`. Flickers shorter than 5% of the run are folded into their neighbours, at most four phases are named, and a reinforcing/balancing hand-over gets a one-line note on what it usually means.
+- **Readable loop names.** A loop is named by its variable chain, read from a stock ("Customers → Adoption → Customers"). The modeller can name a loop themselves: the name is saved in `model_json.loopNames`, keyed by the loop's `stableId`, and kept through Describe edits via `PRESERVED_FIELDS`. The round-trip test is `tests/db/loopNames.roundtrip.test.js`; `tests/db` is now in the vitest engine project.
+- **Fewer bands.** The chart is a stacked share chart of the top 5 loops plus "Other", replacing one line per loop. Colours come from the CVD-checked `chartColors` in rank order.
+- **Labelled strip.** The dominance strip labels each wide segment with the loop's name, and every segment has a tooltip.
+- **Ranked loop list.** Loops are listed by share of the run in charge, with each loop's share at the end of the run.
+- **Loops that can't be scored** are listed separately with the reason. `computeLoopDominance` now returns `loops[].blockedBy`, with reason delay, random, unreadable or no-equation.
+- **Diagram.** Clicking a loop in the list, chart or strip shows it on an embedded read-only canvas. `VisualDesigner`'s new `highlightLoopId` prop (a stableId) fades everything outside the loop, colours the loop's links, zooms to it and shows stocks, flows, auxiliaries and causal links whatever that surface's saved view says.
