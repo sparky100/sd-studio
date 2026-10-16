@@ -68,7 +68,7 @@ describe('LoopDominancePanel', () => {
     m.stocks = m.stocks.map(s => ({ ...s, subscripts: ['region'] }));
     render(<LoopDominancePanel model={m} result={{ timeSeries: {}, timeAxis: [0, 1] }} />);
     const help = screen.getByTestId('dominance-subscripted-help');
-    expect(help.textContent).toMatch(/doesn’t work yet for models with regions/);
+    expect(help.textContent).toMatch(/doesn’t work yet for models with subscripts/);
     // Says what to do instead, not just "not supported".
     expect(help.textContent).toMatch(/What you can do for now/);
     expect(help.querySelectorAll('li').length).toBe(5);
