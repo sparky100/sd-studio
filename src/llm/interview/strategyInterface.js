@@ -159,8 +159,12 @@ function freshId(prefix) {
 // causes that whole entry to be dropped rather than promoted broken. The
 // returned `dropped` counts let the caller report this instead of it
 // silently vanishing.
-export function remapDraftIds(draft) {
-  const idMap = new Map();
+export function remapDraftIds(draft, preMapped = new Map()) {
+  // preMapped: draft id -> an EXISTING model element's id, for draft
+  // elements that matchDraftToExisting() found already in the model. Their
+  // references (flows' stocks, causal links, reference modes, backing
+  // links) resolve to the existing element instead of being dropped.
+  const idMap = new Map(preMapped);
   const remap = (kind, items) => items.map(item => {
     const id = freshId(kind);
     idMap.set(item.id, id);
@@ -222,4 +226,51 @@ export function remapDraftIds(draft) {
     stocks, flows, auxiliaries, constants, causalLinks, referenceModes, evidence, assumptions, backingLinks, openQuestions,
     dropped: { causalLinks: droppedCausalLinks, backingLinks: droppedBackingLinks, unattachedReferenceModes },
   };
+}
+
+// Name match used to recognise a draft element the model already has
+// ("Population", "population" and "population " are the same thing; so are
+// "birth rate" and "birth_rate").
+export function normalizeElementName(name) {
+  return String(name || '').trim().toLowerCase().replace(/[\s_-]+/g, '_');
+}
+
+const MODEL_ELEMENT_KEYS = ['stocks', 'flows', 'auxiliaries', 'constants'];
+
+// Promote used to append every draft element, so an interview about an
+// existing model created duplicates. This takes out every draft
+// stock/flow/auxiliary/constant whose name the model already has and
+// returns the draft-id -> existing-id mapping for remapDraftIds, so links
+// to it attach to the real element. Matching is by name across all four
+// kinds (a variable the interview called "auxiliary" may be a constant in
+// the model — it's still the same thing to the person).
+export function matchDraftToExisting(draft, model) {
+  const existing = new Map();
+  for (const key of MODEL_ELEMENT_KEYS) {
+    for (const v of model?.[key] || []) existing.set(normalizeElementName(v.name), v.id);
+  }
+  const preMapped = new Map();
+  const matchedNames = [];
+  const filtered = { ...draft };
+  for (const key of MODEL_ELEMENT_KEYS) {
+    filtered[key] = (draft[key] || []).filter(item => {
+      const id = existing.get(normalizeElementName(item.name));
+      if (!id) return true;
+      preMapped.set(item.id, id);
+      matchedNames.push(item.name);
+      return false;
+    });
+  }
+  return { draft: filtered, preMapped, matchedNames };
+}
+
+// Causal links the model already has (same from/to) aren't added again.
+export function dropDuplicateLinks(links, existingLinks) {
+  const seen = new Set((existingLinks || []).map(l => `${l.fromId}->${l.toId}`));
+  return (links || []).filter(l => {
+    const key = `${l.fromId}->${l.toId}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }

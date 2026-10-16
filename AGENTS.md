@@ -955,3 +955,31 @@ foundation with a new UI surface over the same data shapes.
   settings and a stored key survive.
 - Tests: `tests/llm/apiClient.test.js` (`callModelBuilder`),
   `tests/ui/AdminPanel.aiSettings.test.jsx` (new).
+
+## Describe & Interview review fixes; subscripted values on the Run canvas
+
+Describe (`src/ui/ai-designer/AIDesigner.jsx`, pure helpers in `describeHelpers.js`):
+- Self-correction sends the failed model back as "Current model (edit this)" with the errors, normalises the corrected model, and keeps it only if it has no more errors than the original.
+- A model that still fails validation stays visible, with its errors, **Copy errors** and **Accept anyway**.
+- Before the preview, `quickTestRun` runs the candidate once and flags a failed run, NaN/infinite values or a negative stock. Models with more than 50,000 steps are skipped.
+- The preview has a diff (`diffModels`) covering every kind: stocks, flows, auxiliaries, constants, table functions, subscripts and sub-models. A Diagram tab shows a read-only `VisualDesigner`.
+- The AI's `parameterGuesses` can be saved as model assumptions; this is on by default.
+- The input is multi-line: Enter sends, Shift+Enter adds a new line.
+- The chat persists per model in localStorage (`sd.describeChat.<id>`) and has a Clear button.
+
+Interview (`src/ui/interview-designer/InterviewDesigner.jsx`, helpers in `interviewHelpers.js`):
+- The AI asks the first question (`OPENING_TURN`).
+- A non-JSON reply is retried once, and the error message doesn't blame the person.
+- Bubbles show the question in bold, the restatement muted and "Why: …" as a caption. The answer box is multi-line.
+- Causal links in the draft are shown by name.
+- The existing model's names go into the prompt (`existingModelInstructions`). Promote matches by name (`matchDraftToExisting` → `remapDraftIds(draft, preMapped)` → `dropDuplicateLinks`), so promoting twice doesn't duplicate elements.
+- A "Looks complete" banner appears when the strategy reports it has converged.
+- There is a New interview button.
+- Strategies end with an optional rough-numbers pass (`roughNumbersInstructions`), and the draft carries units and values.
+- After promote, **Fill in equations with Describe →** hands off to Describe through `ModelDetail`'s `describeHandoff`, using `buildFillEquationsPrompt(transcript)`.
+
+Both tabs' empty states have a one-line chooser that links to the other tab.
+
+Run canvas: a subscripted variable's node badge now shows its range across elements (`scrubRange`, from `VariableExplorer`'s `elementRangeValue`) rather than nothing.
+
+Admin: the AI settings no longer show any part of the API key, only "Key configured". The matching proxy change, which removes `apiKeyPreview`, is in des-studio.

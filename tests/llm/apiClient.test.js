@@ -70,7 +70,7 @@ describe('getLlmProxyStatus', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
   test('GETs the proxy diagnostic endpoint and returns its JSON', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ provider: 'anthropic', hasApiKey: true, apiKeyPreview: 'sk-ant-api0...' }));
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ provider: 'anthropic', hasApiKey: true }));
     global.fetch = fetchMock;
     const status = await getLlmProxyStatus();
     expect(fetchMock).toHaveBeenCalledTimes(1);

@@ -1,0 +1,189 @@
+// Pure helpers for the Describe tab (AIDesigner.jsx). Kept out of the
+// component so they can be unit-tested without AIDesigner's import chain
+// down to llm/apiClient.js -> db/supabase.js (same reason as
+// preservedFields.js).
+
+import { buildModel } from '../../engine/index.js';
+import { NODE_LABELS } from '../../shared/nodeLabels.js';
+
+// If the LLM names a variable "contact_rate" but writes "const_contact_rate"
+// in an equation (or the other way round), fix the reference. Mutates and
+// returns `model`. Applied to every generated model — the first attempt and
+// the self-corrected one alike.
+const PREFIXES = ['const_', 'stock_', 'flow_', 'aux_', 'rate_', 'var_'];
+export function normalizeModelVars(model) {
+  const allNames = new Set();
+  for (const list of ['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions']) {
+    for (const v of (model[list] || [])) { if (v.name) allNames.add(v.name); }
+  }
+  function fixEquation(eq) {
+    if (!eq || typeof eq !== 'string') return eq;
+    return eq.split(/\b/).map(tok => {
+      if (!/[a-zA-Z_]/.test(tok[0])) return tok;
+      if (allNames.has(tok) || tok === 'TIME') return tok;
+      for (const p of PREFIXES) {
+        if (tok.startsWith(p) && allNames.has(tok.slice(p.length))) return tok.slice(p.length);
+        if (allNames.has(p + tok)) return p + tok;
+      }
+      return tok;
+    }).join('');
+  }
+  // Per-element override equations get the same fixing as the main one.
+  function fixExceptEquations(v) {
+    if (!v.exceptEquations) return;
+    for (const k of Object.keys(v.exceptEquations)) v.exceptEquations[k] = fixEquation(v.exceptEquations[k]);
+  }
+  for (const f of (model.flows || [])) { f.equation = fixEquation(f.equation); fixExceptEquations(f); }
+  for (const a of (model.auxiliaries || [])) { a.equation = fixEquation(a.equation); fixExceptEquations(a); }
+  for (const s of (model.stocks || [])) { s.initialEquation = fixEquation(s.initialEquation); fixExceptEquations(s); }
+  return model;
+}
+
+export function parseModelJson(text) {
+  const jsonMatch = String(text || '').match(/\{[\s\S]*\}/);
+  const cleaned = jsonMatch ? jsonMatch[0] : String(text || '').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+  return JSON.parse(cleaned); // throws SyntaxError — caller handles it
+}
+
+export function isEmptyModel(model) {
+  return !['stocks', 'flows', 'auxiliaries', 'constants'].some(k => (model?.[k] || []).length > 0);
+}
+
+// ── Preview diff ────────────────────────────────────────────────────────────
+
+const json = v => JSON.stringify(v ?? null);
+const DIFF_KINDS = [
+  { key: 'stocks', label: NODE_LABELS.stock.plural, fields: [['initialEquation', 'initial value'], ['units', 'units'], ['subscripts', 'subscripts']] },
+  { key: 'flows', label: NODE_LABELS.flow.plural, fields: [['equation', 'equation'], ['units', 'units'], ['sourceStockId', 'from'], ['destStockId', 'to'], ['subscripts', 'subscripts']] },
+  { key: 'auxiliaries', label: NODE_LABELS.auxiliary.plural, fields: [['equation', 'equation'], ['units', 'units'], ['subscripts', 'subscripts']] },
+  { key: 'constants', label: NODE_LABELS.constant.plural, fields: [['value', 'value'], ['units', 'units'], ['subscripts', 'subscripts']] },
+  { key: 'tableFunctions', label: NODE_LABELS.tableFunction.plural, fields: [['xyData', 'points'], ['outputUnits', 'units']] },
+  { key: 'subscriptRanges', label: 'Subscripts', fields: [['elements', 'elements']] },
+  { key: 'subModels', label: 'Sub-models', fields: [] },
+];
+
+// What a candidate model changes relative to the current one, per kind.
+// Items are matched by id first, then by name (the LLM sometimes re-issues
+// ids for elements it kept). Every kind is covered — auxiliaries, table
+// functions, subscripts and sub-models included — so the preview never
+// hides part of what Accept would apply.
+export function diffModels(current, candidate) {
+  const kinds = DIFF_KINDS.map(({ key, label, fields }) => {
+    const before = current?.[key] || [];
+    const after = candidate?.[key] || [];
+    const byId = new Map(before.map(v => [v.id, v]));
+    const byName = new Map(before.map(v => [v.name, v]));
+    const matched = new Set();
+    const added = [];
+    const changed = [];
+    let unchanged = 0;
+    for (const item of after) {
+      const prev = (item.id != null && byId.get(item.id)) || byName.get(item.name);
+      if (!prev) { added.push(item.name || item.id); continue; }
+      matched.add(prev);
+      const what = fields.filter(([f]) => json(prev[f]) !== json(item[f])).map(([, name]) => name);
+      if (prev.name !== item.name) what.unshift(`renamed from ${prev.name}`);
+      if (what.length) changed.push({ name: item.name || item.id, what });
+      else unchanged++;
+    }
+    const removed = before.filter(v => !matched.has(v)).map(v => v.name || v.id);
+    return { key, label, added, changed, removed, unchanged };
+  });
+  const totals = kinds.reduce((t, k) => ({
+    added: t.added + k.added.length, changed: t.changed + k.changed.length, removed: t.removed + k.removed.length,
+  }), { added: 0, changed: 0, removed: 0 });
+  return { kinds, totals };
+}
+
+// ── Assumptions from the AI's guesses ───────────────────────────────────────
+
+let seq = 0;
+function freshId(prefix) {
+  seq += 1;
+  return `${prefix}_${Date.now().toString(36)}_${seq.toString(36)}`;
+}
+
+// The AI's "parameterGuesses" (values/units/structure it had to invent) as
+// model assumption records, so they show up in Evidence & Assumptions
+// instead of only living in the chat.
+export function guessesToAssumptions(guesses) {
+  return (Array.isArray(guesses) ? guesses : [])
+    .filter(g => typeof g === 'string' && g.trim())
+    .map(text => ({ id: freshId('as'), text: text.trim(), contested: false, confidence: 0.5 }));
+}
+
+// ── Quick test run ──────────────────────────────────────────────────────────
+
+const MAX_TEST_STEPS = 50000;
+
+function firstBadStep(series, test) {
+  for (let i = 0; i < series.length; i++) {
+    const v = series[i];
+    const values = v && typeof v === 'object' ? Object.values(v) : [v];
+    if (values.some(test)) return i;
+  }
+  return -1;
+}
+
+// Runs a validated candidate once before it's shown, so a model that blows
+// up (NaN/Infinity) or drives a stock negative is flagged before Accept
+// rather than discovered on the Run tab. Returns
+// { status: 'ok'|'issues'|'failed'|'skipped', issues: string[], message }.
+export function quickTestRun(model) {
+  const ed = model?.experimentDefaults || {};
+  const start = Number(ed.startTime ?? 0);
+  const stop = Number(ed.stopTime ?? 100);
+  const dt = Number(ed.dt ?? 0.25);
+  if (!(dt > 0) || (stop - start) / dt > MAX_TEST_STEPS) {
+    return { status: 'skipped', issues: [], message: 'Skipped the quick test run — this model has too many steps to run here.' };
+  }
+  let result;
+  try {
+    result = buildModel(model).run();
+  } catch (e) {
+    return { status: 'failed', issues: [], message: `The model didn't run: ${e.message}` };
+  }
+  const names = new Map();
+  const kindOf = new Map();
+  for (const [key, kind] of [['stocks', 'stock'], ['flows', 'flow'], ['auxiliaries', 'auxiliary']]) {
+    for (const v of model[key] || []) { names.set(v.id, v.name); kindOf.set(v.id, kind); }
+  }
+  const time = result.timeAxis || [];
+  const at = i => Math.round((time[i] ?? 0) * 1000) / 1000;
+  const issues = [];
+  for (const [id, series] of Object.entries(result.timeSeries || {})) {
+    const name = names.get(id) || id;
+    const bad = firstBadStep(series, v => typeof v !== 'number' || !Number.isFinite(v));
+    if (bad >= 0) { issues.push(`${name} stops being a real number (NaN or infinite) at t=${at(bad)}.`); continue; }
+    if (kindOf.get(id) === 'stock') {
+      const neg = firstBadStep(series, v => v < -1e-9);
+      if (neg > 0) issues.push(`${name} goes negative at t=${at(neg)}.`);
+    }
+  }
+  if (issues.length === 0) return { status: 'ok', issues: [], message: `Quick test run: ran from t=${start} to t=${stop} with no problems.` };
+  return { status: 'issues', issues: issues.slice(0, 6), message: 'Quick test run found possible problems:' };
+}
+
+// ── Chat persistence ────────────────────────────────────────────────────────
+
+const CHAT_LIMIT = 60;
+export const chatStorageKey = modelId => `sd.describeChat.${modelId || 'unsaved'}`;
+
+export function loadChat(modelId) {
+  try {
+    const raw = localStorage.getItem(chatStorageKey(modelId));
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter(m => m && typeof m.content === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveChat(modelId, messages) {
+  try {
+    if (!messages.length) localStorage.removeItem(chatStorageKey(modelId));
+    else localStorage.setItem(chatStorageKey(modelId), JSON.stringify(messages.slice(-CHAT_LIMIT)));
+  } catch {
+    // Storage full or blocked — the chat just won't survive a tab switch.
+  }
+}

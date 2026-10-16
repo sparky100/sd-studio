@@ -54,9 +54,9 @@ export default function AuxiliaryNode({ data, selected }) {
           display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', textOverflow: 'ellipsis',
         }}
       />
-      {typeof data.scrubValue === 'number' && (
+      {(typeof data.scrubValue === 'number' || data.scrubRange) && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '3px', marginTop: '2px' }}>
-          <span style={{ fontSize: '10px', fontWeight: 700, color: d.sdAux.text }}>{Math.round(data.scrubValue)}</span>
+          <span data-testid="node-value" title={data.scrubRange?.title} style={{ fontSize: '10px', fontWeight: 700, color: d.sdAux.text }}>{typeof data.scrubValue === 'number' ? Math.round(data.scrubValue) : data.scrubRange.text}</span>
         </div>
       )}
       {data.scrubHistory && data.scrubHistory.length >= 5 && (

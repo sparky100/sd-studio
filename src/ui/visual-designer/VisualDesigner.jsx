@@ -21,7 +21,7 @@ import InspectorPanel from './InspectorPanel.jsx';
 import RightPanel from './panels/RightPanel.jsx';
 import RightPanelRail from './panels/RightPanelRail.jsx';
 import ContextMenu from './ContextMenu.jsx';
-import VariableExplorer from './VariableExplorer.jsx';
+import VariableExplorer, { elementRangeValue } from './VariableExplorer.jsx';
 import NodePalette, { paletteItems } from './panels/NodePalette.jsx';
 import GuidedAddFlow from './GuidedAddFlow.jsx';
 import CanvasToolbar from './panels/CanvasToolbar.jsx';
@@ -2769,7 +2769,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               ...n.data, onRename: name => renameNode(realId, n.type, name),
               startEditing: n.id === renameTriggerId, onEditingStarted: () => setRenameTriggerId(null),
               pulse: n.id === pulseNodeId,
-              scrubValue: scrubValues[realId], scrubHistory: scrubHistory[realId] || [], scrubMin: globalRange[realId]?.min, scrubMax: globalRange[realId]?.max, readOnly,
+              scrubValue: scrubValues[realId],
+              // Subscripted outputs: the live min–max range across elements
+              // (each element's value in its tooltip), same as the Variable
+              // Explorer — one number can't stand for every region.
+              scrubRange: scrubValues[realId] === undefined && scrubElementValues[realId] ? elementRangeValue(scrubElementValues[realId]) : null,
+              scrubHistory: scrubHistory[realId] || [], scrubMin: globalRange[realId]?.min, scrubMax: globalRange[realId]?.max, readOnly,
               referenceMode: (model.referenceModes || []).find(rm => rm.variableId === realId) || null,
               onSelectReferenceMode: rmId => { select(rmId, 'referenceMode'); },
               evidenceById: Object.fromEntries((model.evidence || []).map(e => [e.id, e])),
