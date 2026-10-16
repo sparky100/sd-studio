@@ -32,6 +32,18 @@ function relativeTime(dateStr) {
   return new Date(dateStr).toLocaleDateString();
 }
 
+// The platform_config 'llm' value to save: the stored row with this form's
+// fields laid over it. Starting from the stored row (rather than a fresh
+// object) keeps fields this form doesn't edit — a stored API key when the
+// key box is left blank, settings another app's admin panel added. An
+// empty buildModel removes the field, so build requests fall back to model.
+export function buildLlmConfigValue(stored, { provider, model, temperature, maxTokensPerRun, rateLimitPerHour, buildModel, apiKey }) {
+  const value = { ...(stored || {}), provider, model, temperature, maxTokensPerRun, rateLimitPerHour };
+  if (buildModel) value.buildModel = buildModel; else delete value.buildModel;
+  if (apiKey) value.apiKey = apiKey;
+  return value;
+}
+
 const TABS = [
   { id: 'feedback', label: 'Feedback' },
   { id: 'ai', label: 'AI Settings' },
@@ -55,6 +67,13 @@ function AiSettingsTab({ userId }) {
   const [temperature, setTemperature] = useState(0.3);
   const [maxTokens, setMaxTokens] = useState(450);
   const [rateLimit, setRateLimit] = useState(25);
+  // Optional stronger model for whole-model generation (Loop's Describe
+  // tab) — the proxy sends requests of kind "model_builder" to it. Empty =
+  // those requests use the shared model like everything else.
+  const [buildModel, setBuildModel] = useState('');
+  // The stored row as loaded, so a save keeps fields this form doesn't
+  // edit (another app's settings, a stored key) instead of dropping them.
+  const [storedCfg, setStoredCfg] = useState({});
   const [keyStatus, setKeyStatus] = useState(null); // { hasApiKey, apiKeyPreview }
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState(null);
@@ -70,6 +89,8 @@ function AiSettingsTab({ userId }) {
         ]);
         if (cancelled) return;
         if (cfg) {
+          setStoredCfg(cfg);
+          setBuildModel(cfg.buildModel || '');
           setProvider(cfg.provider || 'anthropic');
           setModel(cfg.model || 'claude-sonnet-4-6');
           setTemperature(cfg.temperature ?? 0.3);
@@ -90,11 +111,11 @@ function AiSettingsTab({ userId }) {
     setSaving(true);
     setStatus(null);
     try {
-      const value = { provider, model, temperature, maxTokensPerRun: maxTokens, rateLimitPerHour: rateLimit };
-      if (apiKey) value.apiKey = apiKey;
+      const value = buildLlmConfigValue(storedCfg, { provider, model, temperature, maxTokensPerRun: maxTokens, rateLimitPerHour: rateLimit, buildModel, apiKey });
       await setPlatformConfig('llm', value, userId);
       logAdminAction('update_config', null, 'llm').catch(() => {}); // best-effort, never blocks the save
       setApiKey('');
+      setStoredCfg(value);
       const proxyStatus = await getLlmProxyStatus().catch(() => null);
       if (proxyStatus) setKeyStatus({ hasApiKey: proxyStatus.hasApiKey, apiKeyPreview: proxyStatus.apiKeyPreview });
       setStatus({ state: 'success', message: 'AI settings saved.' });
@@ -117,7 +138,7 @@ function AiSettingsTab({ userId }) {
       React.createElement('label', { style: labelStyle }, 'Provider'),
       React.createElement('select', {
         value: provider,
-        onChange: e => { setProvider(e.target.value); setModel(LLM_MODELS[e.target.value]?.[0] || ''); },
+        onChange: e => { setProvider(e.target.value); setModel(LLM_MODELS[e.target.value]?.[0] || ''); setBuildModel(''); },
         style: inputStyle,
       }, ...LLM_PROVIDERS.map(p => React.createElement('option', { key: p.value, value: p.value }, p.label))),
     ),
@@ -126,6 +147,15 @@ function AiSettingsTab({ userId }) {
       React.createElement('label', { style: labelStyle }, 'Model'),
       React.createElement('select', { value: model, onChange: e => setModel(e.target.value), style: inputStyle },
         ...(LLM_MODELS[provider] || []).map(m => React.createElement('option', { key: m, value: m }, m))),
+    ),
+
+    React.createElement('div', null,
+      React.createElement('label', { style: labelStyle, htmlFor: 'ai-build-model' }, 'Model for building models'),
+      React.createElement('select', { id: 'ai-build-model', value: buildModel, onChange: e => setBuildModel(e.target.value), style: inputStyle },
+        React.createElement('option', { value: '' }, 'Same as above'),
+        ...(LLM_MODELS[provider] || []).map(m => React.createElement('option', { key: m, value: m }, m))),
+      React.createElement('p', { style: { margin: '4px 0 0', fontSize: t.fontSize.xs, color: d.textMuted } },
+        'Used only when an app generates or edits a whole model in one go (Loop’s Describe tab), where a stronger model gets the structure right first time. Everything else keeps the model above.'),
     ),
 
     React.createElement('div', null,

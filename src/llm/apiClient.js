@@ -176,3 +176,21 @@ export async function streamNarrative(prompt, { onToken, onComplete, onError, si
     onError?.(error);
   }
 }
+
+// Whole-model generation/editing (Describe tab). Sent as kind
+// "model_builder", which the shared proxy routes to platform_config's
+// optional buildModel (a stronger model, chosen in Admin → AI Settings) with
+// its own larger output ceiling — a whole model plus the reasoning that
+// counts toward max_tokens doesn't fit the everyday per-run limit. Streamed
+// rather than buffered because a long generation can run past the edge
+// function's idle timeout if nothing is sent until the end; the caller
+// still gets one complete string back, exactly like callLLM().
+export function callModelBuilder(prompt, maxTokens = 16000) {
+  return new Promise((resolve, reject) => {
+    let text = '';
+    streamNarrative(
+      { kind: LLM_TASKS.MODEL_BUILDER, messages: [{ role: 'user', content: prompt }], maxTokens },
+      { onToken: token => { text += token; }, onComplete: () => resolve(text), onError: reject },
+    );
+  });
+}

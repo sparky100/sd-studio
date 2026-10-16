@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { callLLM } from '../../llm/apiClient.js';
+import { callLLM, callModelBuilder } from '../../llm/apiClient.js';
 import { buildAIDesignerPrompt, buildAIDesignerSuggestionsPrompt, modelSummary } from '../../llm/prompts.js';
 import { parseEquation } from '../../engine/equations.js';
 import { validateModel } from '../../engine/validator.js';
@@ -120,7 +120,7 @@ export default function AIDesigner({ model, onChange }) {
 
     try {
       const prompt = buildAIDesignerPrompt(userMsg, model, messages);
-      const text = await callLLM(prompt, 8000);
+      const text = await callModelBuilder(prompt);
 
       let parsed;
       try {
@@ -135,7 +135,7 @@ export default function AIDesigner({ model, onChange }) {
             `Your previous response could not be parsed as JSON (it may have been cut off or contained a syntax error). Return ONLY the complete, valid JSON object for the model — no commentary, no markdown fences.`,
             model, newMessages
           );
-          const retryText = await callLLM(retryPrompt, 8000);
+          const retryText = await callModelBuilder(retryPrompt);
           parsed = parseModelJson(retryText);
         } catch (retryErr) {
           console.error('AIDesigner: retry JSON parse also failed', retryErr, text);
@@ -173,7 +173,7 @@ export default function AIDesigner({ model, onChange }) {
           model, newMessages
         );
         try {
-          const corrText = await callLLM(corrPrompt, 8000);
+          const corrText = await callModelBuilder(corrPrompt);
           const corrParsed = parseModelJson(corrText);
           const { errors: corrErrors } = validateModel(corrParsed);
           if (corrErrors.length === 0) {

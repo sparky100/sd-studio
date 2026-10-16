@@ -8,7 +8,7 @@ vi.mock('../../src/db/supabase.js', () => ({
   },
 }));
 
-import { callLLM, getLlmProxyStatus, streamNarrative } from '../../src/llm/apiClient.js';
+import { callLLM, getLlmProxyStatus, streamNarrative, callModelBuilder } from '../../src/llm/apiClient.js';
 
 function jsonResponse(body, ok = true, status = 200) {
   return { ok, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) };
@@ -142,5 +142,28 @@ describe('streamNarrative — SSE chunk-boundary handling (CR-19)', () => {
       'data: {"delta":{"text":"tail"}}',
     ]);
     expect(text).toBe('tail');
+  });
+});
+
+describe('callModelBuilder', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  test('streams a model_builder request with a 16K budget and returns the whole text', async () => {
+    const encoder = new TextEncoder();
+    const chunks = ['data: {"delta":{"type":"thinking_delta","thinking":"hmm"}}\n\n', 'data: {"delta":{"text":"{\\"name\\":"}}\n\n', 'data: {"delta":{"text":" \\"x\\"}"}}\n\n'];
+    let i = 0;
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true, status: 200,
+      body: { getReader: () => ({ read: async () => (i < chunks.length ? { done: false, value: encoder.encode(chunks[i++]) } : { done: true }) }) },
+    });
+    const text = await callModelBuilder('build me a model');
+    expect(text).toBe('{"name": "x"}'); // thinking deltas are not part of the answer
+    const body = JSON.parse(global.fetch.mock.calls[0][1].body);
+    expect(body).toMatchObject({ kind: 'model_builder', maxTokens: 16000, stream: true });
+  });
+
+  test('rejects when the proxy returns an error', async () => {
+    global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 503, text: () => Promise.resolve('not configured') });
+    await expect(callModelBuilder('x')).rejects.toThrow(/503/);
   });
 });

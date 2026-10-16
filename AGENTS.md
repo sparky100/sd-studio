@@ -941,3 +941,17 @@ foundation with a new UI surface over the same data shapes.
 
 2625 tests passing, production build succeeds.
 
+
+---
+
+## Shared llm-proxy: separate model for building models
+**Date:** October 2026 | **Status:** ✅ Complete (see ADR-013 amendment)
+
+- Describe's model generation, retry and self-correction calls now go through
+  `callModelBuilder()` (kind `model_builder`, streamed, 16K tokens). The shared
+  proxy sends them to `platform_config.llm.buildModel` when set.
+- Admin → AI Settings: new "Model for building models" select. Saving keeps
+  every stored field it doesn't edit (`buildLlmConfigValue`), so another app's
+  settings and a stored key survive.
+- Tests: `tests/llm/apiClient.test.js` (`callModelBuilder`),
+  `tests/ui/AdminPanel.aiSettings.test.jsx` (new).
