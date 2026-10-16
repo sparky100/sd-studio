@@ -36,10 +36,10 @@ export function buildDominanceSegments(intervals) {
 // about what a user could do just now").
 const SUBSCRIPTED_WORKAROUNDS = [
   ['See your loops', 'In Design, open the Model tab and look at Loops. Or choose View → Loop labels to mark each loop on the diagram.'],
-  ['Find out what changed a variable', 'In Run → Per variable, click the magnifier on any chart. It shows what pushed that variable up or down, and works for each subscript element (each region) separately.'],
+  ['Find out what changed a variable', 'In Run → Per variable, click the magnifier on any chart. It shows what pushed that variable up or down, and works for each element separately.'],
   ['See how much a loop matters', 'In Sensitivity, change a number that sits on the loop (for example how fast something reacts) and see how much the results move.'],
   ['Turn a loop off and compare', 'Save a scenario where the loop is cut (for example set its effect to 0), then compare it with your normal run. Whatever changes is down to that loop.'],
-  ['Get the full chart', 'Make a copy of the model without subscripts (one combined total instead of a value per region). Dominance works on that copy.'],
+  ['Get the full chart', 'Make a copy of the model without subscripts (one combined total instead of a value per element). Dominance works on that copy.'],
 ];
 
 function SubscriptedHelp({ d }) {
@@ -47,7 +47,7 @@ function SubscriptedHelp({ d }) {
     <div data-testid="dominance-subscripted-help" style={{ fontSize: t.fontSize.sm, color: d.text, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md }}>
       <p style={{ margin: '0 0 6px', fontWeight: t.fontWeight.semibold }}>This doesn’t work yet for models with subscripts</p>
       <p style={{ margin: '0 0 10px', color: d.textMuted }}>
-        Some of your variables are subscripted: they have a separate value for each region (or for each item in another subscript range). Working out which loop is in charge gets much harder when those values are added up or averaged together (SUM, MEAN and similar), and we would rather show nothing than a wrong answer. We’re working on it.
+        Some of your variables use a subscript (like Region), so they hold a separate value for each element (North America, Europe, …). Working out which loop is in charge gets much harder when those values are added up or averaged together (SUM, MEAN and similar), and we would rather show nothing than a wrong answer. We’re working on it.
       </p>
       <p style={{ margin: '0 0 4px', fontWeight: t.fontWeight.medium }}>What you can do for now</p>
       <ul style={{ margin: 0, paddingLeft: '18px', color: d.textMuted, display: 'flex', flexDirection: 'column', gap: '4px' }}>
