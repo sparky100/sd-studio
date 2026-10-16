@@ -67,7 +67,11 @@ describe('LoopDominancePanel', () => {
     const m = model();
     m.stocks = m.stocks.map(s => ({ ...s, subscripts: ['region'] }));
     render(<LoopDominancePanel model={m} result={{ timeSeries: {}, timeAxis: [0, 1] }} />);
-    expect(screen.getByText(/doesn't yet support subscripted models/)).toBeTruthy();
+    const help = screen.getByTestId('dominance-subscripted-help');
+    expect(help.textContent).toMatch(/doesn’t work yet for models with regions/);
+    // Says what to do instead, not just "not supported".
+    expect(help.textContent).toMatch(/What you can do for now/);
+    expect(help.querySelectorAll('li').length).toBe(5);
   });
 
   test('a model with real loops and a result renders the dominance UI without throwing', () => {
