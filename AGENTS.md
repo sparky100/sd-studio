@@ -1023,3 +1023,11 @@ The AI Insights output restated min/max/mean/final to 2 decimals ("peaks at 2,93
   - `leverageTiers.delays` now separates links marked as delayed from variables using DELAY/SMOOTH functions. "0 delays" was being read as "this model has no delays".
   - Non-integer numbers in the JSON are rounded to 3 significant figures.
 - **Callers**: the narrative call now passes loop dominance too, and the comparison call passes the model. `summarizeDominance` takes `{ timeLabel, moreHint }` options.
+
+## Describe: model summary card instead of a text dump
+
+Describe used to greet an existing model with all of `modelSummary()` (the full description plus every stock, flow, auxiliary and constant) as one chat bubble. That text was also sent back to the AI as history with every request. `src/ui/ai-designer/ModelSummaryCard.jsx` replaces it:
+- It shows the model name and a description clamped to about 260 characters, with "Show full description". Expanded, "vN:" version notes each start a new paragraph.
+- Count chips ("9 stocks · 53 constants") expand into the names, with units and constant values.
+- It renders from the live model, so it stays current.
+- The greeting is stored as `{ kind: 'modelSummary' }` and filtered out of the AI history, since the prompt already carries the whole model. Old saved chats that start with the text dump render as the card too (`isModelSummaryMessage`).
