@@ -13,6 +13,7 @@ import SectorSelector from './SectorSelector.jsx';
 import DataPointsEditor from '../shared/DataPointsEditor.jsx';
 import { buildCoverageItems, TARGET_TYPE_LABELS } from '../visual-designer/panels/EvidenceCoveragePanel.jsx';
 import t from '../shared/tokens.js';
+import SubModelFilterPills, { matchesSubModelFilter } from './SubModelFilterPills.jsx';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import { IconClipboard, IconFile, IconKindStock, IconKindFlow, IconKindAux, IconKindConstant, IconTrendingUp, IconTrash, IconSearch, IconLink, IconAlertTriangle } from '../shared/Icon.jsx';
@@ -51,7 +52,6 @@ const TABS = [
 // Tabs whose items can belong to a sub-model (subModelId), and so get the
 // sub-model filter.
 const SUB_MODEL_FILTER_TABS = new Set(['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions']);
-const NO_SUB_MODEL = '__none__';
 
 const SWATCHES = ['#3498DB', '#1ABC9C', '#E74C3C', '#F39C12', '#9B59B6', '#2ECC71', '#E67E22', '#EC407A'];
 
@@ -155,9 +155,9 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
   const [elementsText, setElementsText] = useState('');
   const cardRefs = useRef({});
   const [pendingDelete, setPendingDelete] = useState(null); // { ids, items, summary } | null
-  // Sub-model filter on the variable tabs: '' = all, NO_SUB_MODEL, or a
-  // sub-model id.
-  const [subModelFilter, setSubModelFilter] = useState('');
+  // Sub-model filter on the variable tabs (SubModelFilterPills): [] = all,
+  // ['unassigned'], or sub-model ids.
+  const [subModelFilter, setSubModelFilter] = useState([]);
   // Items added on this tab since it was opened, newest first. They're shown
   // at the top of the list so a new item is in view without scrolling; the
   // model's own order is unchanged.
@@ -254,7 +254,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
     // "Attach to element" picker.
     else if (key === 'evidence') item = { id: uid('ev'), type: 'data', description: '', source: '', strength: 0.5, dateCaptured: new Date().toISOString().slice(0, 10) };
     else if (key === 'assumptions') item = { id: uid('as'), text: '', contested: false, confidence: 0.5 };
-    if (SUB_MODEL_FILTER_TABS.has(key) && subModelFilter && subModelFilter !== NO_SUB_MODEL) item = { ...item, subModelId: subModelFilter };
+    if (SUB_MODEL_FILTER_TABS.has(key) && activeSubModelFilter.length === 1 && activeSubModelFilter[0] !== 'unassigned') item = { ...item, subModelId: activeSubModelFilter[0] };
     onChange({ ...model, [listKeyFor(key)]: [...list, item] });
     setExpandedIds(prev => new Set([...prev, item.id]));
     setRecentIds(prev => [item.id, ...prev]);
@@ -380,15 +380,15 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
   // search is typed.
   const lcFilter = search.toLowerCase();
   const subModels = model.subModels || [];
-  // A filter for a sub-model that has since been deleted shows everything.
+  // Sub-models deleted since they were selected drop out of the filter.
   const activeSubModelFilter = SUB_MODEL_FILTER_TABS.has(activeTab) && subModels.length > 0
-    && (subModelFilter === NO_SUB_MODEL || subModels.some(sm => sm.id === subModelFilter)) ? subModelFilter : '';
+    ? subModelFilter.filter(id => id === 'unassigned' || subModels.some(sm => sm.id === id)) : [];
   const filteredItems = useMemo(() => {
     const key = activeTab;
     if (!listKeyFor(key)) return null;
     const matches = (model[listKeyFor(key)] || []).filter(v =>
       (!lcFilter || (v.name || v.description || v.text || '').toLowerCase().includes(lcFilter))
-      && (!activeSubModelFilter || (activeSubModelFilter === NO_SUB_MODEL ? !v.subModelId : v.subModelId === activeSubModelFilter))
+      && matchesSubModelFilter(v, activeSubModelFilter)
     );
     // Recently added items first, newest at the top.
     const rank = id => { const i = recentIds.indexOf(id); return i === -1 ? Infinity : i; };
@@ -397,7 +397,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
 
   const allItems = model[listKeyFor(activeTab)] || [];
   const items = filteredItems || allItems;
-  const isFiltered = !!lcFilter || !!activeSubModelFilter;
+  const isFiltered = !!lcFilter || activeSubModelFilter.length > 0;
   const color = sectionColor(activeTab);
   const activeTabConfig = TABS.find(tb => tb.key === activeTab);
   // Evidence/assumption cards render every field flat (no per-card
@@ -421,8 +421,8 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
       // created. Applies to every tab uniformly since it's keyed off the
       // shared `lcFilter`/`items` computed above, not per-tab logic.
       if (isFiltered) {
-        const where = activeSubModelFilter === NO_SUB_MODEL ? ' outside any sub-model'
-          : activeSubModelFilter ? ` in ${subModels.find(sm => sm.id === activeSubModelFilter)?.name || 'this sub-model'}` : '';
+        const where = activeSubModelFilter.includes('unassigned') ? ' outside any sub-model'
+          : activeSubModelFilter.length ? ` in ${activeSubModelFilter.map(id => subModels.find(sm => sm.id === id)?.name || 'this sub-model').join(' or ')}` : '';
         return React.createElement('div', { style: { padding: t.space.lg } },
           React.createElement('div', { style: { background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.lg, padding: '40px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 } },
             React.createElement('div', { style: { color: d.textMuted } }, React.createElement(IconClipboard, { size: 32, strokeWidth: 1.5 })),
@@ -943,30 +943,24 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
             style: { margin: `${t.space.xs} 0 0`, fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.5, maxWidth: '640px' },
           }, activeTabConfig?.explanation || NODE_LABELS[TAB_KIND[activeTab]].explanation),
         ),
+        // Sub-model filter — variable tabs only (sub-models themselves,
+        // subscripts, evidence and assumptions don't belong to one), and
+        // only once the model has sub-models.
+        SUB_MODEL_FILTER_TABS.has(activeTab) && subModels.length > 0 && React.createElement('div', { style: { padding: `${t.space.sm} ${t.space.sm} 0` } },
+          React.createElement(SubModelFilterPills, { subModels, selected: activeSubModelFilter, onChange: setSubModelFilter }),
+        ),
         // Filter + expand/collapse — gated on the UNFILTERED count (allItems),
         // not items.length (post-filter). Gating on items.length used to mean
         // that narrowing the results down to 0 or 1 match hid this whole row —
         // including the filter <input> itself — with no other way to clear
         // `search` and get back to the full list (regression report).
-        (allItems.length > 1 || activeSubModelFilter) && React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center', padding: t.space.sm, flexWrap: 'wrap' } },
+        (allItems.length > 1 || activeSubModelFilter.length > 0) && React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center', padding: t.space.sm, flexWrap: 'wrap' } },
           React.createElement('input', {
             type: 'text', value: search,
             onChange: e => setSearch(e.target.value),
             placeholder: activeTabConfig?.filterPlaceholder || 'Filter by name…',
             style: { flex: 1, minWidth: 140, background: 'transparent', border: `1px solid ${d.border}`, borderRadius: 4, color: d.text, fontSize: '11px', padding: '5px 8px' },
           }),
-          // Sub-model filter — variable tabs only (sub-models themselves,
-          // subscripts, evidence and assumptions don't belong to one), and
-          // only once the model has sub-models.
-          SUB_MODEL_FILTER_TABS.has(activeTab) && subModels.length > 0 && React.createElement('select', {
-            value: activeSubModelFilter, 'aria-label': 'Filter by sub-model',
-            onChange: e => setSubModelFilter(e.target.value),
-            style: { background: d.inputBg, border: `1px solid ${activeSubModelFilter ? d.accent : d.border}`, borderRadius: 4, color: activeSubModelFilter ? d.accent : d.text, fontSize: '11px', padding: '4px 6px', maxWidth: 200 },
-          },
-            React.createElement('option', { value: '' }, 'All sub-models'),
-            ...subModels.map(sm => React.createElement('option', { key: sm.id, value: sm.id }, sm.name || 'Untitled sub-model')),
-            React.createElement('option', { value: NO_SUB_MODEL }, 'No sub-model'),
-          ),
           !isRecordTab && React.createElement('button', {
             onClick: () => setExpandedIds(new Set(items.map(v => v.id))),
             style: { padding: '4px 8px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' },

@@ -29,8 +29,8 @@
 - The evidence and assumption text was a single-line input, much smaller than the description boxes on stocks and flows.
 
 ### Fix (`src/ui/editors/FormsEditor.jsx`)
-- **Sub-model filter.** A "Sub-model" dropdown sits next to the text filter on the stock, flow, auxiliary, constant and table-function tabs. Options are all sub-models, a single sub-model, or "No sub-model". It is hidden on the Sub-models, Subscripts, Evidence and Assumptions tabs, none of which belong to a sub-model, and when the model has no sub-models. The count reads "5 of 13 items" while filtered. A filter for a sub-model that has since been deleted shows everything.
-- **New items at the top.** An item added on the current tab is shown first, newest first, expanded, with the list scrolled to the top. The model's own order is unchanged: items are still appended. Switching tabs returns to the normal order. Adding clears the text filter so the new item can't be hidden. With a sub-model selected in the filter, the new item is put in that sub-model.
+- **Sub-model filter.** Pills above the text filter on the stock, flow, auxiliary, constant and table-function tabs (`src/ui/editors/SubModelFilterPills.jsx`), the same pattern as Flow's `SectionFilterTabs`. "All", then one pill per sub-model in its own colour (toggle; several can be on, with a dot when selected), then "Unassigned" for items in no sub-model (exclusive). They are hidden on the Sub-models, Subscripts, Evidence and Assumptions tabs, none of which belong to a sub-model, and when the model has no sub-models. The count reads "5 of 13 items" while filtered. Sub-models deleted while selected drop out of the filter.
+- **New items at the top.** An item added on the current tab is shown first, newest first, expanded, with the list scrolled to the top. The model's own order is unchanged: items are still appended. Switching tabs returns to the normal order. Adding clears the text filter so the new item can't be hidden. With exactly one sub-model selected in the filter, the new item is put in that sub-model.
 - **Evidence and assumption text** is a 4-line resizable box, like the description fields.
 
 ### Verification

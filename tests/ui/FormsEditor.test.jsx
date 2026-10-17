@@ -394,30 +394,37 @@ function withSubModels() {
   };
 }
 
-describe('FormsEditor sub-model filter', () => {
-  test('narrows the list to one sub-model, or to items in none', () => {
+describe('FormsEditor sub-model filter (pills, as in Flow)', () => {
+  const pill = name => screen.getByRole('button', { name: new RegExp(`^${name}$`) });
+
+  test('narrows the list to one or more sub-models, or to unassigned items', () => {
     render(<Live initial={withSubModels()} />);
+    expect(screen.getByRole('group', { name: 'Filter by sub-model' })).toBeTruthy();
     expect(cardNames()).toEqual(['reservoir', 'customers', 'cash']);
-    const select = screen.getByLabelText('Filter by sub-model');
-    fireEvent.change(select, { target: { value: 'sm2' } });
+    expect(pill('All').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(pill('Demand'));
     expect(cardNames()).toEqual(['customers']);
     expect(screen.getByText('1 of 3 items')).toBeTruthy();
-    fireEvent.change(select, { target: { value: '__none__' } });
+    expect(pill('All').getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(pill('Water'));
+    expect(cardNames()).toEqual(['reservoir', 'customers']);
+    fireEvent.click(pill('Unassigned'));
     expect(cardNames()).toEqual(['cash']);
-    fireEvent.change(select, { target: { value: '' } });
+    expect(pill('Water').getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(pill('All'));
     expect(cardNames()).toHaveLength(3);
   });
 
   test('is not offered on the Sub-models tab, or when the model has no sub-models', () => {
     const { unmount } = render(<Live initial={withSubModels()} />);
     fireEvent.click(screen.getByRole('tab', { name: /Sub-models/i }));
-    expect(screen.queryByLabelText('Filter by sub-model')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Filter by sub-model' })).toBeNull();
     unmount();
     render(<Live initial={{ ...baseModel(), stocks: [...baseModel().stocks, { id: 's2', name: 'b', initialEquation: '1' }] }} />);
-    expect(screen.queryByLabelText('Filter by sub-model')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Filter by sub-model' })).toBeNull();
   });
 
-  test('a stock added while a sub-model is selected goes into that sub-model', () => {
+  test('a stock added while one sub-model is selected goes into it', () => {
     let latest;
     function Spy({ initial }) {
       const [model, setModel] = useState(initial);
@@ -425,10 +432,14 @@ describe('FormsEditor sub-model filter', () => {
       return <FormsEditor model={model} onChange={setModel} />;
     }
     render(<Spy initial={withSubModels()} />);
-    fireEvent.change(screen.getByLabelText('Filter by sub-model'), { target: { value: 'sm1' } });
+    fireEvent.click(pill('Water'));
     fireEvent.click(screen.getByRole('button', { name: /^\+ Add Stock$/ }));
     expect(latest.stocks.at(-1).subModelId).toBe('sm1');
     expect(cardNames()).toEqual(['New Stock', 'reservoir']);
+    // With two selected it can't tell which, so the new item is unassigned.
+    fireEvent.click(pill('Demand'));
+    fireEvent.click(screen.getByRole('button', { name: /^\+ Add Stock$/ }));
+    expect(latest.stocks.at(-1).subModelId).toBeUndefined();
   });
 });
 
