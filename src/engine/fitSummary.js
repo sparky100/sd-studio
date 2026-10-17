@@ -44,7 +44,12 @@ export function shapeWords(r2) {
 export function variableFitWords(comparison) {
   const gap = typicalGap(comparison);
   const parts = [gap == null ? 'gap can’t be expressed as a %' : `typically ${formatGap(gap)} off`];
-  const shape = shapeWords(comparison?.r2);
+  // Any steadily rising (or falling) series scores a high R² against
+  // another, so with a large gap "follows the ups and downs closely" would
+  // contradict the verdict. Say what R² actually shows there.
+  const shape = gapVerdict(gap) === 'far' && comparison?.r2 >= 0.6
+    ? 'roughly the right shape, but off in size or timing'
+    : shapeWords(comparison?.r2);
   if (shape) parts.push(shape);
   return parts.join(' · ');
 }

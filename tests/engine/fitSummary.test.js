@@ -38,6 +38,8 @@ describe('words', () => {
   test('per variable and overall', () => {
     const c = cmp([[10, 11]], { mape: 0.1, rmse: 1, r2: 0.7, count: 1 });
     expect(variableFitWords(c)).toBe('typically 10% off · follows the general shape');
+    // A far-off fit with a high R² (both curves rise) doesn't claim it "follows closely".
+    expect(variableFitWords(cmp([[10, 15]], { mape: 0.5, rmse: 5, r2: 0.95, count: 1 }))).toBe('typically 50% off · roughly the right shape, but off in size or timing');
     expect(overallFit([c]).sentence).toBe('Across 1 variable, 1 data point, the model is typically 10% away from the data — a close fit.');
   });
 });
