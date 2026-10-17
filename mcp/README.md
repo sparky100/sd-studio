@@ -87,6 +87,7 @@ If your app shows MCP prompts, there is also a **build_model** prompt that asks 
 The server reuses Loop's own code from `../src`: the engine, the validator, the prompt pack, the results digest, loop dominance, the fit summary and calibration. `build.mjs` bundles it into one file that needs nothing installed.
 
 ```sh
+npm install     # in the repo root first: the bundled engine uses the app's own packages (e.g. dayjs)
 cd mcp
 npm install
 npm test        # builds dist/loop-mcp.mjs, then runs the end-to-end tests over MCP stdio

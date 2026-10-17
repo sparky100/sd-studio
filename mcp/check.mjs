@@ -13,7 +13,7 @@ const published = new URL('../public/downloads/', import.meta.url).pathname;
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'loop-mcp-check-'));
 const problems = [];
 try {
-  execFileSync(process.execPath, [`${here}build.mjs`], { stdio: 'ignore' });
+  execFileSync(process.execPath, [`${here}build.mjs`], { stdio: ['ignore', 'ignore', 'inherit'] });
   const fresh = readFileSync(`${here}dist/loop-mcp.mjs`);
   const read = f => { try { return readFileSync(f); } catch { return null; } };
   const served = read(`${published}loop-mcp.mjs`);
