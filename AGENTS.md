@@ -21,6 +21,23 @@
 
 ---
 
+## Define: sub-model filter, new items at the top, bigger evidence/assumption boxes
+
+### Problem
+- Define had no way to show one sub-model's variables, so a large model meant scrolling through every stock or flow.
+- A new item was appended to the end of the list, out of view, so the modeller had to scroll down to find it.
+- The evidence and assumption text was a single-line input, much smaller than the description boxes on stocks and flows.
+
+### Fix (`src/ui/editors/FormsEditor.jsx`)
+- **Sub-model filter.** A "Sub-model" dropdown sits next to the text filter on the stock, flow, auxiliary, constant and table-function tabs. Options are all sub-models, a single sub-model, or "No sub-model". It is hidden on the Sub-models, Subscripts, Evidence and Assumptions tabs, none of which belong to a sub-model, and when the model has no sub-models. The count reads "5 of 13 items" while filtered. A filter for a sub-model that has since been deleted shows everything.
+- **New items at the top.** An item added on the current tab is shown first, newest first, expanded, with the list scrolled to the top. The model's own order is unchanged: items are still appended. Switching tabs returns to the normal order. Adding clears the text filter so the new item can't be hidden. With a sub-model selected in the filter, the new item is put in that sub-model.
+- **Evidence and assumption text** is a 4-line resizable box, like the description fields.
+
+### Verification
+`tests/ui/FormsEditor.test.jsx` has 6 new tests covering the filter, the hidden cases, adding into the filtered sub-model, newest-first display with the model order unchanged, clearing the text filter on add, and the textarea. Also checked in a browser.
+
+---
+
 ## Loop MCP 0.2 — trying other values, scenarios and sensitivity; scenarios in Export/Import JSON
 
 ### Problem

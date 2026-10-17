@@ -48,6 +48,11 @@ const TABS = [
   },
 ];
 
+// Tabs whose items can belong to a sub-model (subModelId), and so get the
+// sub-model filter.
+const SUB_MODEL_FILTER_TABS = new Set(['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions']);
+const NO_SUB_MODEL = '__none__';
+
 const SWATCHES = ['#3498DB', '#1ABC9C', '#E74C3C', '#F39C12', '#9B59B6', '#2ECC71', '#E67E22', '#EC407A'];
 
 // LIST_KEY (variableFieldUpdate.js) only maps the five model-variable tabs
@@ -150,6 +155,14 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
   const [elementsText, setElementsText] = useState('');
   const cardRefs = useRef({});
   const [pendingDelete, setPendingDelete] = useState(null); // { ids, items, summary } | null
+  // Sub-model filter on the variable tabs: '' = all, NO_SUB_MODEL, or a
+  // sub-model id.
+  const [subModelFilter, setSubModelFilter] = useState('');
+  // Items added on this tab since it was opened, newest first. They're shown
+  // at the top of the list so a new item is in view without scrolling; the
+  // model's own order is unchanged.
+  const [recentIds, setRecentIds] = useState([]);
+  const scrollRef = useRef(null);
 
   // Sync elementsText when viewing a subscript range (must come after `items` declaration — see line ~140)
   useEffect(() => {
@@ -218,6 +231,10 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
 
   function handleAdd(key) {
     const list = model[listKeyFor(key)] || [];
+    // A filter could hide the new item the moment it's created ("New Stock"
+    // won't match the search text), so adding clears the text filter; a
+    // sub-model filter instead puts the new item in that sub-model.
+    setSearch('');
     let item;
     if (key === 'stocks') item = { id: uid('s'), name: `New ${NODE_LABELS.stock.singular}`, units: '', initialEquation: '0', nonNegative: false, description: '' };
     else if (key === 'flows') item = { id: uid('f'), name: `New ${NODE_LABELS.flow.singular}`, units: '', equation: '0', sourceStockId: null, destStockId: null, biflow: false, description: '' };
@@ -237,8 +254,11 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
     // "Attach to element" picker.
     else if (key === 'evidence') item = { id: uid('ev'), type: 'data', description: '', source: '', strength: 0.5, dateCaptured: new Date().toISOString().slice(0, 10) };
     else if (key === 'assumptions') item = { id: uid('as'), text: '', contested: false, confidence: 0.5 };
+    if (SUB_MODEL_FILTER_TABS.has(key) && subModelFilter && subModelFilter !== NO_SUB_MODEL) item = { ...item, subModelId: subModelFilter };
     onChange({ ...model, [listKeyFor(key)]: [...list, item] });
     setExpandedIds(prev => new Set([...prev, item.id]));
+    setRecentIds(prev => [item.id, ...prev]);
+    requestAnimationFrame(() => { if (scrollRef.current) scrollRef.current.scrollTop = 0; });
   }
 
   function handleDelete(key, id) {
@@ -359,16 +379,25 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
   // something useful there rather than hiding everything the instant a
   // search is typed.
   const lcFilter = search.toLowerCase();
+  const subModels = model.subModels || [];
+  // A filter for a sub-model that has since been deleted shows everything.
+  const activeSubModelFilter = SUB_MODEL_FILTER_TABS.has(activeTab) && subModels.length > 0
+    && (subModelFilter === NO_SUB_MODEL || subModels.some(sm => sm.id === subModelFilter)) ? subModelFilter : '';
   const filteredItems = useMemo(() => {
     const key = activeTab;
     if (!listKeyFor(key)) return null;
-    return (model[listKeyFor(key)] || []).filter(v =>
-      !lcFilter || (v.name || v.description || v.text || '').toLowerCase().includes(lcFilter)
+    const matches = (model[listKeyFor(key)] || []).filter(v =>
+      (!lcFilter || (v.name || v.description || v.text || '').toLowerCase().includes(lcFilter))
+      && (!activeSubModelFilter || (activeSubModelFilter === NO_SUB_MODEL ? !v.subModelId : v.subModelId === activeSubModelFilter))
     );
-  }, [model, activeTab, search]);
+    // Recently added items first, newest at the top.
+    const rank = id => { const i = recentIds.indexOf(id); return i === -1 ? Infinity : i; };
+    return recentIds.length ? [...matches].sort((a, b) => rank(a.id) - rank(b.id)) : matches;
+  }, [model, activeTab, search, activeSubModelFilter, recentIds]);
 
   const allItems = model[listKeyFor(activeTab)] || [];
   const items = filteredItems || allItems;
+  const isFiltered = !!lcFilter || !!activeSubModelFilter;
   const color = sectionColor(activeTab);
   const activeTabConfig = TABS.find(tb => tb.key === activeTab);
   // Evidence/assumption cards render every field flat (no per-card
@@ -391,11 +420,13 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
       // filter text either, so it would vanish from view the instant it's
       // created. Applies to every tab uniformly since it's keyed off the
       // shared `lcFilter`/`items` computed above, not per-tab logic.
-      if (lcFilter) {
+      if (isFiltered) {
+        const where = activeSubModelFilter === NO_SUB_MODEL ? ' outside any sub-model'
+          : activeSubModelFilter ? ` in ${subModels.find(sm => sm.id === activeSubModelFilter)?.name || 'this sub-model'}` : '';
         return React.createElement('div', { style: { padding: t.space.lg } },
           React.createElement('div', { style: { background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.lg, padding: '40px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 } },
             React.createElement('div', { style: { color: d.textMuted } }, React.createElement(IconClipboard, { size: 32, strokeWidth: 1.5 })),
-            React.createElement('div', { style: { fontSize: '14px', fontWeight: 600, color: d.text } }, `No ${pluralLower} match "${search}"`),
+            React.createElement('div', { style: { fontSize: '14px', fontWeight: 600, color: d.text } }, lcFilter ? `No ${pluralLower}${where} match "${search}"` : `No ${pluralLower}${where}`),
             React.createElement('div', { style: { fontSize: '13px', color: d.textMuted, lineHeight: 1.6, maxWidth: 380 } }, 'Try a different search, or clear the filter above to see all of them.'),
           ),
         );
@@ -793,11 +824,12 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
         },
           // Main field + delete
           React.createElement('div', { style: { display: 'flex', gap: t.space.xs, alignItems: 'flex-start' } },
-            React.createElement('input', {
-              type: 'text', value: (isEvidence ? record.description : record.text) || '',
+            React.createElement('textarea', {
+              value: (isEvidence ? record.description : record.text) || '', rows: 4,
               placeholder: isEvidence ? "What's the evidence?" : "What's being assumed?",
+              'aria-label': isEvidence ? 'Evidence' : 'Assumption',
               onChange: e => updateRecord(activeTab, record.id, isEvidence ? { description: e.target.value } : { text: e.target.value }),
-              style: { ...inStyle, flex: 1 },
+              style: { ...inStyle, flex: 1, resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.5 },
             }),
             React.createElement('button', {
               onClick: () => handleDelete(activeTab, record.id),
@@ -878,7 +910,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
     React.createElement('div', { style: { display: 'flex', gap: t.space.sm, padding: `${t.space.sm} ${t.space.md}`, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, flexShrink: 0, flexWrap: 'wrap', justifyContent: 'center' } },
       ...TABS.map(tab => React.createElement('button', {
         key: tab.key, role: 'tab', 'aria-selected': activeTab === tab.key,
-        onClick: () => { setActiveTab(tab.key); setExpandedIds(new Set()); },
+        onClick: () => { setActiveTab(tab.key); setExpandedIds(new Set()); setRecentIds([]); },
         style: {
           padding: '7px 14px', minHeight: '36px', boxSizing: 'border-box',
           border: `1px solid ${activeTab === tab.key ? d.accent : d.border}`, borderRadius: t.radius.full,
@@ -893,14 +925,14 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
     // every tab (not just Define) — see ModelDetail.jsx.
 
     // Content (centred) — includes section header, filter, and cards
-    React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } },
+    React.createElement('div', { ref: scrollRef, style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } },
       React.createElement('div', { style: { width: '100%', maxWidth: '800px', display: 'flex', flexDirection: 'column' } },
         // Section header — left-aligned title, right-aligned Add button, plain-English explanation below
         React.createElement('div', { style: { padding: t.space.md, borderBottom: `1px solid ${d.border}22` } },
           React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
             React.createElement('div', null,
               React.createElement('div', { style: { fontSize: '18px', fontWeight: 700, color: d.text } }, activeTabConfig?.label || activeTab),
-              React.createElement('div', { style: { fontSize: '12px', color: d.textMuted, marginTop: '2px' } }, `${items.length} item${items.length !== 1 ? 's' : ''}`),
+              React.createElement('div', { style: { fontSize: '12px', color: d.textMuted, marginTop: '2px' } }, isFiltered ? `${items.length} of ${allItems.length} item${allItems.length !== 1 ? 's' : ''}` : `${items.length} item${items.length !== 1 ? 's' : ''}`),
             ),
             React.createElement('button', {
               onClick: () => handleAdd(activeTab),
@@ -916,13 +948,25 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
         // that narrowing the results down to 0 or 1 match hid this whole row —
         // including the filter <input> itself — with no other way to clear
         // `search` and get back to the full list (regression report).
-        allItems.length > 1 && React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center', padding: t.space.sm } },
+        (allItems.length > 1 || activeSubModelFilter) && React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center', padding: t.space.sm, flexWrap: 'wrap' } },
           React.createElement('input', {
             type: 'text', value: search,
             onChange: e => setSearch(e.target.value),
             placeholder: activeTabConfig?.filterPlaceholder || 'Filter by name…',
-            style: { flex: 1, background: 'transparent', border: `1px solid ${d.border}`, borderRadius: 4, color: d.text, fontSize: '11px', padding: '5px 8px' },
+            style: { flex: 1, minWidth: 140, background: 'transparent', border: `1px solid ${d.border}`, borderRadius: 4, color: d.text, fontSize: '11px', padding: '5px 8px' },
           }),
+          // Sub-model filter — variable tabs only (sub-models themselves,
+          // subscripts, evidence and assumptions don't belong to one), and
+          // only once the model has sub-models.
+          SUB_MODEL_FILTER_TABS.has(activeTab) && subModels.length > 0 && React.createElement('select', {
+            value: activeSubModelFilter, 'aria-label': 'Filter by sub-model',
+            onChange: e => setSubModelFilter(e.target.value),
+            style: { background: d.inputBg, border: `1px solid ${activeSubModelFilter ? d.accent : d.border}`, borderRadius: 4, color: activeSubModelFilter ? d.accent : d.text, fontSize: '11px', padding: '4px 6px', maxWidth: 200 },
+          },
+            React.createElement('option', { value: '' }, 'All sub-models'),
+            ...subModels.map(sm => React.createElement('option', { key: sm.id, value: sm.id }, sm.name || 'Untitled sub-model')),
+            React.createElement('option', { value: NO_SUB_MODEL }, 'No sub-model'),
+          ),
           !isRecordTab && React.createElement('button', {
             onClick: () => setExpandedIds(new Set(items.map(v => v.id))),
             style: { padding: '4px 8px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' },
