@@ -54,6 +54,87 @@ export const referenceModels = [
   },
 
   {
+    id: 'ref-fit-to-data-walkthrough',
+    name: 'Fit to Data Walkthrough: Meal-Kit Adoption',
+    description: 'A worked example of Run → Fit to data. A new meal-kit service launches in a region of 50,000 households; the model (Bass diffusion) has 12 quarterly sales figures attached as evidence, but its two adoption rates start deliberately wrong. Follow the notes to see the fit, let calibration find better rates, and check the result.',
+    notes: `## What this example is for
+
+It walks through **Run → Fit to data** from start to finish: comparing a model with real data, searching for better values, and checking the result. It takes about five minutes.
+
+**The situation.** A meal-kit service launched in a region of **50,000 households**. Sales records give the number of customers every three months for three years. The model explains growth with two rates:
+
+- **advertising_effect**: the share of remaining households who sign up each month because of advertising, independent of anyone else.
+- **word_of_mouth**: how strongly existing customers bring in new ones.
+
+Both start as rough guesses (0.015 and 0.1), and they are wrong. The market size is known, so it stays fixed.
+
+The sales figures live in **Design → Define → Evidence** ("Quarterly sales records"), attached to **customers**. That attachment is what Fit to data compares against.
+
+## Step 1: Run the model
+
+Open **Run** and press **Run**. The customer curve rises, but too early and too gently.
+
+## Step 2: See how far off it is
+
+Open **Run → Fit to data**. The verdict reads something like *"the model is typically 52% away from the data — not a good fit yet"*. The **Data vs model** chart shows why: the model gains customers too fast at first and too slowly later, so it misses the data's steep S-shaped take-off.
+
+Click **Show the numbers** if you want RMSE, MAE, MAPE and R².
+
+## Step 3: Let the model find better rates
+
+Scroll down to **Improve the fit** and tick **advertising_effect** and **word_of_mouth**. Their search ranges are already set: 0–0.05 and 0–1. Leave **market_size** unticked, because it is known.
+
+Press **Find better values**. Loop re-runs the model a few hundred times with different rates and keeps the pair that matches the sales figures best.
+
+You should get **advertising_effect ≈ 0.0040** and **word_of_mouth ≈ 0.20**, with the typical gap falling from about **52% to about 2%**.
+
+## Step 4: Apply and check
+
+Press **Apply these values to the model**, then **Re-run and check the fit**. The verdict now reads *"typically 2% away from the data — a close fit"*, and the model line sits on the data points.
+
+## What to take from it
+
+- **A good fit is not proof.** It shows these rates are consistent with this data. Before relying on them, check they are believable: is 0.4% of households a month signing up from advertising alone plausible?
+- **Only fit what you don't know.** Fixing market_size from outside knowledge keeps the search honest. Fitting everything at once can find odd combinations that match the data for the wrong reasons.
+- **The data only covers what happened.** The fitted model is most trustworthy inside the range it was fitted to: three years, one region.
+- **To try it again**, set the two rates back to 0.015 and 0.1 in Define, or change them to anything you like, and repeat steps 1–4.
+
+*The sales figures are illustrative, generated from known rates plus a little noise, so you can see calibration recover them.*`,
+    stocks: [
+      { id: 'potential_customers', name: 'potential_customers', units: 'households', initialEquation: '50000', nonNegative: true, description: 'Households in the region that have not signed up yet' },
+      { id: 'customers', name: 'customers', units: 'households', initialEquation: '0', nonNegative: true, description: 'Households that have signed up (compared with the sales records)' },
+    ],
+    flows: [
+      { id: 'adoption', name: 'adoption', units: 'households/month', equation: '(advertising_effect + word_of_mouth * customers / market_size) * potential_customers', sourceStockId: 'potential_customers', destStockId: 'customers', biflow: false, description: 'New sign-ups each month: from advertising, plus word of mouth from existing customers' },
+    ],
+    auxiliaries: [],
+    constants: [
+      { id: 'advertising_effect', name: 'advertising_effect', units: '1/month', value: 0.015, min: 0, max: 0.05, description: 'Share of remaining households signing up each month because of advertising (deliberately a rough guess — calibrate me)' },
+      { id: 'word_of_mouth', name: 'word_of_mouth', units: '1/month', value: 0.1, min: 0, max: 1, description: 'Strength of word of mouth from existing customers (deliberately a rough guess — calibrate me)' },
+      { id: 'market_size', name: 'market_size', units: 'households', value: 50000, description: 'Households in the launch region (known — not calibrated)' },
+    ],
+    tableFunctions: [], causalLinks: [], goals: [],
+    evidence: [
+      {
+        id: 'ev-quarterly-sales', type: 'data', description: 'Quarterly sales records: customers at the end of each quarter',
+        source: 'Illustrative data for this walkthrough', strength: 0.8,
+        dataPoints: [
+          { time: 3, value: 850 }, { time: 6, value: 2180 }, { time: 9, value: 4800 }, { time: 12, value: 8410 },
+          { time: 15, value: 14460 }, { time: 18, value: 20920 }, { time: 21, value: 29770 }, { time: 24, value: 35580 },
+          { time: 27, value: 41820 }, { time: 30, value: 44050 }, { time: 33, value: 47700 }, { time: 36, value: 48020 },
+        ],
+      },
+    ],
+    assumptions: [],
+    backingLinks: [
+      { id: 'bl-quarterly-sales', recordType: 'evidence', recordId: 'ev-quarterly-sales', targetType: 'stock', targetId: 'customers' },
+    ],
+    referenceModes: [],
+    graph: { nodes: {}, edges: [] },
+    experimentDefaults: { stopTime: 36, dt: 0.25, timeUnit: 'months', integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['customers', 'potential_customers', 'adoption'] },
+  },
+
+  {
     id: 'ref-predator-prey',
     name: 'Predator-Prey (Lotka-Volterra)',
     description: 'Classic Lotka-Volterra predator-prey dynamics. Demonstrates how interacting populations produce sustained oscillations — a reinforcing loop (prey growth) and a balancing loop (predation).',

@@ -37,6 +37,7 @@ describe('detectLoops on reference models (pinned counts)', () => {
   const EXPECTED = {
     'SIR Epidemic': { reinforcing: 4, balancing: 4 },
     'Bass Diffusion': { reinforcing: 1, balancing: 2 },
+    'Fit to Data Walkthrough: Meal-Kit Adoption': { reinforcing: 1, balancing: 2 }, // same structure as Bass
     'Predator-Prey (Lotka-Volterra)': { reinforcing: 2, balancing: 5 },
     'Inventory Oscillation (Beer Game)': { reinforcing: 3, balancing: 4 },
     'Workforce Supply Chain': { reinforcing: 2, balancing: 3 },
