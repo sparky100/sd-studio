@@ -1,0 +1,103 @@
+# Loop for AI assistants (local MCP server)
+
+Connects an AI assistant on your computer to Loop. The assistant can then:
+
+- **read Loop's model format**: the same schema and equation rules Loop's own AI uses, with a complete example model;
+- **check** a model with Loop's own validator, and fix what it reports;
+- **run** a model with Loop's own simulation engine, and read how each stock and flow behaves, whether the model's goals are met, and things to check;
+- **explain** which feedback loop drives the behaviour, and when (the same analysis as **Run → Dominance**);
+- **compare** a model with its data, and **calibrate** uncertain constants to it (the same as **Run → Fit to data**);
+- **save** the model as a file you open in Loop with **Model Library → + New Model → Import JSON**.
+
+Everything runs on your computer. Models are plain JSON files in one folder, `Documents/Loop models` by default. Nothing is sent to Loop's servers, and you don't need to sign in.
+
+It works with desktop AI apps that support MCP: Claude Desktop, Claude Code, Cursor, VS Code and others. It doesn't work in the claude.ai website or phone apps.
+
+## Install
+
+### Claude Desktop (one click)
+
+1. In Loop's Model Library, click **Connect AI app** and download **`loop.mcpb`**.
+2. Double-click it, or drag it onto Claude Desktop, and choose **Install**.
+3. Optionally pick a different models folder in the extension's settings.
+
+### Any other MCP app (Claude Code, Cursor, VS Code, …)
+
+You need [Node.js](https://nodejs.org) 20 or later.
+
+1. In Loop's Model Library, click **Connect AI app** and download **`loop-mcp.mjs`**. Keep it somewhere permanent.
+2. Add it to your app's MCP settings. For example, in Claude Desktop's `claude_desktop_config.json`, or Cursor's `mcp.json`:
+
+   ```json
+   {
+     "mcpServers": {
+       "loop": {
+         "command": "node",
+         "args": ["/path/to/loop-mcp.mjs", "--folder", "/path/to/Loop models"]
+       }
+     }
+   }
+   ```
+
+   For Claude Code:
+
+   ```sh
+   claude mcp add loop -- node /path/to/loop-mcp.mjs --folder "/path/to/Loop models"
+   ```
+
+3. Restart the app. "loop" appears in its list of tools.
+
+`--folder` is optional; without it, models go to `Documents/Loop models`.
+
+## Use
+
+Just ask. For example:
+
+> Build me a Loop model of a town's water reservoir: rainfall fills it, the town draws about 2,000 m³ a day, and drawing is restricted when it's below 30% full. I want to see whether it runs dry in a drought.
+
+The assistant then:
+1. reads the format;
+2. drafts the model;
+3. validates it and fixes the errors;
+4. runs it and checks the behaviour makes sense;
+5. saves it, telling you the file name.
+
+In Loop, choose **Model Library → + New Model → Import JSON** and pick that file.
+
+To work on an existing model, export it from Loop (**Access & Sharing → Export JSON**) into the models folder and ask, for example: "Open *Bass diffusion.json*. Which loop drives the growth, and when does that change?" If the model has data attached, the assistant can say how well it fits and, if you agree, calibrate the constants you're unsure of.
+
+If your app shows MCP prompts, there is also a **build_model** prompt that asks for a description of the system.
+
+### Tools
+
+| Tool | What it does |
+|---|---|
+| `loop_get_format` | The model format: schema, equation rules, how to attach data, and an example model (`basic`, `with-data` or `none`) |
+| `loop_list_models` | Model files in the folder |
+| `loop_read_model` | A model file's JSON |
+| `loop_validate_model` | Loop's validator: errors (block running) and warnings |
+| `loop_run_model` | One run (optionally with a different stop time or dt): each stock's start, end, peak and trough with when they happen, flows and key variables, goals met or missed, stocks going negative |
+| `loop_loop_dominance` | Which loop is in charge in each phase of the run, loops ranked by influence, and each loop's share of the behaviour over time |
+| `loop_check_fit` | How far the model typically is from its attached data, in plain words, with RMSE and R² per variable |
+| `loop_calibrate` | Searches for values of the named constants that fit the data; reports before/after; `saveAs` saves a fitted copy, otherwise nothing changes |
+| `loop_save_model` | Saves a model file Loop imports; refuses a model with errors unless asked; never overwrites unless asked |
+
+## For maintainers
+
+The server reuses Loop's own code from `../src`: the engine, the validator, the prompt pack, the results digest, loop dominance, the fit summary and calibration. `build.mjs` bundles it into one file that needs nothing installed.
+
+```sh
+cd mcp
+npm install
+npm test        # builds dist/loop-mcp.mjs, then runs the end-to-end tests over MCP stdio
+npm run pack    # also builds dist/loop.mcpb, then publishes both to ../public/downloads/
+npm run check   # fails if public/downloads/ doesn't match a fresh build
+```
+
+The tool logic (`src/tools.js`) is also covered by `tests/mcp/` in the main test suite.
+
+**How users get it:** Loop serves both files from `public/downloads/`, which the **Connect AI app** dialog in the Model Library links to (`src/ui/library/AiAppConnectModal.jsx`). Nobody needs GitHub. `npm run pack` writes them there; commit them along with your change.
+
+**Keeping them current:** the bundle contains copies of Loop's engine and analysis code. So after changing those, run `npm run pack` and commit `public/downloads/`. The **Loop MCP downloads** CI workflow (`.github/workflows/mcp-bundle.yml`) runs `npm run check` and the end-to-end tests on any change to the bundled sources, and fails if the published files are stale.
+
+**New version:** bump `version` in `package.json`, `bundle/manifest.json` and `VERSION` in `src/tools.js` (`pack` refuses a manifest mismatch), then `npm run pack`.

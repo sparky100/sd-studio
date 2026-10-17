@@ -21,6 +21,33 @@
 
 ---
 
+## Loop for AI assistants — local MCP server (`mcp/`)
+
+### Problem
+Building a model with an outside AI meant the prompt pack: copy the pack into a chat, copy the JSON back, import it, find the errors, paste them back. The AI never saw Loop's validator, a run, or the data fit, so it couldn't check its own work.
+
+### Fix
+A local MCP server, the same pattern as Flow's (des-studio `mcp/`). It runs on the user's computer in desktop AI apps (Claude Desktop, Claude Code, Cursor, VS Code) and reuses Loop's own code, so its answers match the app:
+- `loop_get_format` — the prompt pack's schema and rules (without its chat response format), how to attach data, and an example model (Bass, or the Fit-to-data walkthrough).
+- `loop_validate_model`, `loop_run_model` (results digest, goals, stocks going negative), `loop_loop_dominance` (phases, ranked loops, shares over time — the Run → Dominance analysis), `loop_check_fit` and `loop_calibrate` (Run → Fit to data; `saveAs` saves a fitted copy, otherwise nothing changes).
+- `loop_list_models`, `loop_read_model`, `loop_save_model` — plain JSON files in one folder (`Documents/Loop models` by default), in the same format as Access & Sharing → Export JSON, imported with Model Library → + New Model → Import JSON. Saving refuses NaN and models with errors (unless asked) and never overwrites.
+
+Users get it from Loop itself, not GitHub: **Connect AI app** next to **↓ AI Prompt Pack** in the Model Library (`src/ui/library/AiAppConnectModal.jsx`) links to `public/downloads/loop.mcpb` (one-click Claude Desktop extension) and `loop-mcp.mjs` (one file, plain `node`, for other apps).
+
+### Decisions
+- Separate `mcp/package.json` for the server's dependencies (`@modelcontextprotocol/sdk`, `zod`; dev: `esbuild`, `@anthropic-ai/mcpb`) so the app's own dependencies are unchanged.
+- The tool logic (`mcp/src/tools.js`) has no MCP code, so `tests/mcp/` covers it in the main suite; `mcp/test/e2e.test.mjs` drives the bundled server over stdio.
+- Run length is capped at 200,000 steps and calibration at 90 seconds, so a bad request can't hang the assistant.
+
+### Keeping it current
+The bundle contains copies of the engine and analysis code. After changing `src/engine`, `src/llm`, `src/shared` or `src/data`, run `cd mcp && npm run pack` and commit `public/downloads/`. The **Loop MCP downloads** workflow (`.github/workflows/mcp-bundle.yml`) fails if they're stale.
+
+### Verification
+- `tests/mcp/loopMcpTools.test.js` (13) and `tests/ui/AiAppConnectModal.test.jsx` (4); `cd mcp && npm test` (12 end-to-end); `npm run check`.
+- By hand over MCP: the Fit-to-data walkthrough calibrates from 52% to 2% off, the same as the app, and the saved copy re-checks at 2%.
+
+---
+
 ## Canvas View & Layout menus — simpler display controls
 **Date:** October 2026 | **Status:** ✅ Complete
 
