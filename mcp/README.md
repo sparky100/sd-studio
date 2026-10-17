@@ -6,6 +6,7 @@ Connects an AI assistant on your computer to Loop. The assistant can then:
 - **check** a model with Loop's own validator, and fix what it reports;
 - **run** a model with Loop's own simulation engine, and read how each stock and flow behaves, whether the model's goals are met, and things to check;
 - **explain** which feedback loop drives the behaviour, and when (the same analysis as **Run → Dominance**);
+- **try other values** for constants or starting values without editing the model, **compare scenarios** side by side (including the scenarios saved with the model in Loop), and test **sensitivity** to one or two parameters, including where the behaviour changes shape;
 - **compare** a model with its data, and **calibrate** uncertain constants to it (the same as **Run → Fit to data**);
 - **save** the model as a file you open in Loop with **Model Library → + New Model → Import JSON**.
 
@@ -66,6 +67,8 @@ In Loop, choose **Model Library → + New Model → Import JSON** and pick that 
 
 To work on an existing model, export it from Loop (**Access & Sharing → Export JSON**) into the models folder and ask, for example: "Open *Bass diffusion.json*. Which loop drives the growth, and when does that change?" If the model has data attached, the assistant can say how well it fits and, if you agree, calibrate the constants you're unsure of.
 
+For "what if" questions, ask, for example: "What if word of mouth were twice as strong?", "Compare my saved scenarios", or "How sensitive is peak adoption to the advertising effect, and is there a point where the behaviour changes?" The assistant tries the values without changing your file. Scenarios saved in Loop are included when you export the model (**Export JSON**), and scenarios the assistant saves with a model become saved scenarios when you import it.
+
 If your app shows MCP prompts, there is also a **build_model** prompt that asks for a description of the system.
 
 ### Tools
@@ -76,15 +79,17 @@ If your app shows MCP prompts, there is also a **build_model** prompt that asks 
 | `loop_list_models` | Model files in the folder |
 | `loop_read_model` | A model file's JSON |
 | `loop_validate_model` | Loop's validator: errors (block running) and warnings |
-| `loop_run_model` | One run (optionally with a different stop time or dt): each stock's start, end, peak and trough with when they happen, flows and key variables, goals met or missed, stocks going negative |
-| `loop_loop_dominance` | Which loop is in charge in each phase of the run, loops ranked by influence, and each loop's share of the behaviour over time |
-| `loop_check_fit` | How far the model typically is from its attached data, in plain words, with RMSE and R² per variable |
+| `loop_run_model` | One run (optionally with a different stop time or dt, and with `set` to try other values for constants or starting values): each stock's start, end, peak and trough with when they happen, flows and key variables, goals met or missed, stocks going negative |
+| `loop_loop_dominance` | Which loop is in charge in each phase of the run, loops ranked by influence, and each loop's share of the behaviour over time (also takes `set`) |
+| `loop_check_fit` | How far the model typically is from its attached data, in plain words, with RMSE and R² per variable (also takes `set`) |
 | `loop_calibrate` | Searches for values of the named constants that fit the data; reports before/after; `saveAs` saves a fitted copy, otherwise nothing changes |
-| `loop_save_model` | Saves a model file Loop imports; refuses a model with errors unless asked; never overwrites unless asked |
+| `loop_compare_scenarios` | The model as it is alongside up to 8 scenarios, given inline or saved with the model: per output, end value and change, peak and when, lowest value, shape of the run; and goals met per scenario |
+| `loop_sensitivity` | Varies one parameter across a range (default 5 steps), or two as a grid (up to 49 runs): values per step, where the behaviour changes shape, which outputs move most, and goals met |
+| `loop_save_model` | Saves a model file Loop imports, including any `scenarios` (which become saved scenarios); refuses a model with errors unless asked; never overwrites unless asked |
 
 ## For maintainers
 
-The server reuses Loop's own code from `../src`: the engine, the validator, the prompt pack, the results digest, loop dominance, the fit summary and calibration. `build.mjs` bundles it into one file that needs nothing installed.
+The server reuses Loop's own code from `../src`: the engine, the validator, the prompt pack, the results digest, loop dominance, the fit summary, calibration and parameter overrides (the same ones the Scenarios panel uses). `build.mjs` bundles it into one file that needs nothing installed.
 
 ```sh
 npm install     # in the repo root first: the bundled engine uses the app's own packages (e.g. dayjs)

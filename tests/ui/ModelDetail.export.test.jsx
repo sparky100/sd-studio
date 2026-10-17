@@ -24,6 +24,7 @@ vi.mock('../../src/db/models.js', () => ({
   updateModel: vi.fn(() => Promise.resolve({})),
   updateModelField: vi.fn(() => Promise.resolve({})),
   createModelVersion: vi.fn(() => Promise.resolve({})),
+  getScenarios: vi.fn(() => Promise.resolve({ data: [] })),
   getCollaborators: vi.fn(() => Promise.resolve({ data: [] })),
   inviteCollaborator: vi.fn(() => Promise.resolve({})),
   updateCollaboratorRole: vi.fn(() => Promise.resolve({})),
@@ -31,6 +32,7 @@ vi.mock('../../src/db/models.js', () => ({
 }));
 
 const { default: ModelDetail, findNonFiniteNumbers, rehydrateRestoredModel } = await import('../../src/ui/ModelDetail.jsx');
+const { getScenarios } = await import('../../src/db/models.js');
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -116,6 +118,31 @@ describe('ModelDetail — Export JSON', () => {
     expect(parsed.name).toBe('Test Model'); // model content itself is still exported
     expect(parsed.stocks).toHaveLength(1);
     capture.restore();
+  });
+
+  test('includes the model\'s saved scenarios, and leaves them out when there are none', async () => {
+    mockModelJson = baseModelJson();
+    getScenarios.mockImplementationOnce(() => Promise.resolve({ data: [
+      { id: 'sc1', model_id: 'm1', user_id: 'u1', name: 'Big start', description: 'Double the population', overrides: { s1: 200 }, created_at: '2026-10-01' },
+    ] }));
+    renderAtAccessTab();
+    await screen.findByText('Export JSON');
+    const capture = captureExportedBlob();
+    fireEvent.click(screen.getByText('Export JSON'));
+    await waitFor(() => expect(capture.get()).toBeTruthy());
+    const parsed = JSON.parse(await blobToText(capture.get()));
+    expect(parsed.scenarios).toEqual([{ name: 'Big start', description: 'Double the population', overrides: { s1: 200 } }]);
+    expect(getScenarios).toHaveBeenCalledWith('m1');
+    capture.restore();
+
+    cleanup();
+    renderAtAccessTab();
+    await screen.findByText('Export JSON');
+    const again = captureExportedBlob();
+    fireEvent.click(screen.getByText('Export JSON'));
+    await waitFor(() => expect(again.get()).toBeTruthy());
+    expect(JSON.parse(await blobToText(again.get()))).not.toHaveProperty('scenarios');
+    again.restore();
   });
 
   test('exported JSON round-trips through validateModel (documents the "same structure Import accepts" claim)', async () => {

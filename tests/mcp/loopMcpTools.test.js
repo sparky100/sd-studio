@@ -7,7 +7,9 @@ import path from 'node:path';
 import {
   normaliseModelInput, resolveInFolder, safeFileName, nonFinitePaths, runConfig, formatGuide,
   validationReport, save, run, calibrate, ToolError, MAX_STEPS,
+  resolveSet, scenariosForFile, compareScenarios, sensitivity, shapeOf, seriesStats, fmtIn, changeText,
 } from '../../mcp/src/tools.js';
+import { splitImportedScenarios } from '../../src/db/scenarioTransfer.js';
 import { referenceModels } from '../../src/data/referenceModels.js';
 import { validateModel } from '../../src/engine/validator.js';
 import { prepareNewModelJson } from '../../src/ui/shared/prepareNewModelJson.js';
@@ -111,5 +113,109 @@ describe('saving and calibrating', () => {
     expect(out).toMatch(/has not been changed/);
     await expect(calibrate({ model: walkthrough, constants: [] }, folder)).rejects.toThrow(/Name the constants/);
     expect(await calibrate({ model: bass, constants: ['x'] }, folder)).toMatch(/No data is attached/);
+  });
+});
+
+// A small model whose ids differ from its names, so name → id handling is
+// actually exercised (in Bass they happen to coincide).
+const growth = {
+  name: 'Growth',
+  stocks: [{ id: 's_pop', name: 'population', units: 'people', initialEquation: '100' }],
+  flows: [{ id: 'f_births', name: 'births', units: 'people/year', equation: 'population * birth_rate', sourceStockId: null, destStockId: 's_pop' },
+    { id: 'f_deaths', name: 'deaths', units: 'people/year', equation: 'population * population / capacity * birth_rate', sourceStockId: 's_pop', destStockId: null }],
+  auxiliaries: [],
+  constants: [{ id: 'c_rate', name: 'birth_rate', units: '1/year', value: 0.1, min: 0, max: 0.5 }, { id: 'c_cap', name: 'capacity', units: 'people', value: 1000 }],
+  goals: [{ id: 'g1', label: 'Population above 500', variableId: 's_pop', metric: 'final', operator: '>', target: 500 }],
+  experimentDefaults: { startTime: 0, stopTime: 50, dt: 0.25, timeUnit: 'years' },
+};
+
+describe('trying other values', () => {
+  test('set resolves names (or ids) to the engine\'s override keys and describes the change', () => {
+    expect(resolveSet(normaliseModelInput(growth), { birth_rate: 0.2, s_pop: 50 })).toEqual({
+      overrides: { c_rate: 0.2, s_pop: 50 },
+      changes: ['birth_rate 0.1 → 0.2', 'population (starting value) 100 → 50'],
+    });
+    expect(() => resolveSet(normaliseModelInput(growth), { nope: 1 })).toThrow(/You can set: birth_rate, capacity, population/);
+    expect(() => resolveSet(normaliseModelInput(growth), { birth_rate: 'x' })).toThrow(/must be a number/);
+  });
+
+  test('run with set reports the change and leaves the model alone', async () => {
+    const out = await run({ model: growth, set: { birth_rate: 0.3 } });
+    expect(out).toMatch(/With: birth_rate 0\.1 → 0\.3 \(the model file is unchanged\)/);
+    expect(growth.constants[0].value).toBe(0.1);
+  });
+
+  test('shapes and number formatting', () => {
+    expect(shapeOf([0, 1, 2, 3])).toBe('rises');
+    expect(shapeOf([0, 5, 10, 5, 1])).toBe('rises, then falls');
+    expect(shapeOf([0, 10, 0, 10, 0, 10, 0])).toBe('oscillates');
+    expect(shapeOf([3, 3, 3])).toBe('flat');
+    expect(seriesStats([1, 5, 2], [0, 1, 2])).toMatchObject({ end: 2, peak: 5, peakAt: 1, low: 1 });
+    expect(fmtIn(1e-8, 2650)).toBe('≈0');
+    expect(fmtIn(122, 2650)).toBe('122');
+    expect(changeText(100, 150, 150)).toBe('+50 (+50%)');
+    expect(changeText(10000, 10000.5, 10000)).toBe('same');
+  });
+});
+
+describe('comparing scenarios', () => {
+  test('compares inline scenarios with the model as it is, including goals', async () => {
+    const out = await compareScenarios({ model: growth, scenarios: [{ name: 'Low births', set: { birth_rate: 0.02 } }], outputs: ['population'] });
+    expect(out).toMatch(/Compared 2 runs of "Growth"/);
+    expect(out).toMatch(/- Low births: birth_rate 0\.1 → 0\.02/);
+    expect(out).toMatch(/population \(people\):/);
+    expect(out).toMatch(/Low births\s+[\d,.]+\s+−[\d,.]+ \(−\d+%\)/);
+    expect(out).toMatch(/Population above 500\s+✓\s+✗/);
+  });
+
+  test('runs the scenarios saved with the model, by name or "all"', async () => {
+    const model = { ...growth, scenarios: [{ name: 'Crowded', description: 'Half the capacity', overrides: { c_cap: 500 } }] };
+    const out = await compareScenarios({ model, saved: 'all' });
+    expect(out).toMatch(/- Crowded: capacity 1,000 → 500 — Half the capacity/);
+    await expect(compareScenarios({ model, saved: ['Nope'] })).rejects.toThrow(/Saved scenarios: Crowded/);
+    await expect(compareScenarios({ model: growth, saved: 'all' })).rejects.toThrow(/Give at least one scenario/);
+  });
+});
+
+describe('sensitivity', () => {
+  test('one-way: a row per value, behaviour changes, ranking and goals', async () => {
+    const out = await sensitivity({ model: growth, parameter: 'birth_rate', steps: 3, outputs: ['population', 'births'] });
+    expect(out).toMatch(/Varied birth_rate from 0 to 0\.5 in 3 steps \(model's own value 0\.1\)/);
+    expect(out).toMatch(/Behaviour changes between birth_rate = 0 and 0\.25: flat → rises/);
+    expect(out).toMatch(/Most affected by birth_rate/);
+    expect(out).toMatch(/Goals:\nbirth_rate\s+Population above 500/);
+  });
+
+  test('two-way: a grid of end values', async () => {
+    const out = await sensitivity({ model: growth, parameter: 'birth_rate', range: [0.05, 0.2], steps: 2, parameter2: 'capacity', range2: [400, 1600], steps2: 2, outputs: ['population'] });
+    expect(out).toMatch(/4 runs/);
+    expect(out).toMatch(/population at the end \(people\) — rows capacity, columns birth_rate:/);
+    expect(out).toMatch(/Goals met \(of 1\)/);
+  });
+
+  test('limits and bad ranges are readable errors', async () => {
+    await expect(sensitivity({ model: growth, parameter: 'birth_rate', range: [1, 0] })).rejects.toThrow(/lowest first/);
+    await expect(sensitivity({ model: growth, parameter: 'birth_rate', steps: 10, parameter2: 'capacity', steps2: 10 })).rejects.toThrow(/up to 49/);
+    await expect(sensitivity({ model: growth })).rejects.toThrow(/Name the `parameter`/);
+  });
+});
+
+describe('scenarios saved with a model', () => {
+  test('names become ids, and Loop\'s import turns them into saved scenarios', async () => {
+    const folder = await mkdtemp(path.join(os.tmpdir(), 'loop-mcp-sc-'));
+    try {
+      const model = { ...growth, scenarios: [{ name: 'Fast', description: 'Higher births', overrides: { birth_rate: 0.3 } }] };
+      await save({ name: 'Growth', model }, folder);
+      const parsed = JSON.parse(await readFile(path.join(folder, 'Growth.json'), 'utf8'));
+      expect(parsed.scenarios).toEqual([{ name: 'Fast', description: 'Higher births', overrides: { c_rate: 0.3 } }]);
+      const { modelJson, scenarios } = splitImportedScenarios(parsed);
+      expect(modelJson).not.toHaveProperty('scenarios');
+      expect(scenarios).toEqual(parsed.scenarios);
+    } finally { await rm(folder, { recursive: true, force: true }); }
+  });
+
+  test('a scenario that changes nothing, or names an unknown variable, is refused', () => {
+    expect(() => scenariosForFile(normaliseModelInput(growth), [{ name: 'Empty', overrides: {} }])).toThrow(/doesn't change anything/);
+    expect(() => scenariosForFile(normaliseModelInput(growth), [{ name: 'Bad', overrides: { nope: 1 } }])).toThrow(/isn't a constant or a stock/);
   });
 });

@@ -21,6 +21,30 @@
 
 ---
 
+## Loop MCP 0.2 — trying other values, scenarios and sensitivity; scenarios in Export/Import JSON
+
+### Problem
+The Loop MCP could only answer "what if" by editing the model and re-running, one change at a time. It couldn't compare options side by side or show how results respond across a range of a parameter. And a model's saved scenarios never left Loop: they live in `sd_scenarios`, not in `model_json`, so Export JSON dropped them.
+
+### Fix
+- **`set`** on `loop_run_model`, `loop_loop_dominance` and `loop_check_fit`: try values for constants or stocks' starting values by name, without changing the file (applyOverrides, the same as the Scenarios panel).
+- **`loop_compare_scenarios`**: the model as it is plus up to 8 scenarios (inline, or saved with the model). Per output it gives the end value and change, peak and when, lowest value and the run's shape, plus goals met per scenario. Runs are deterministic, so differences are exact.
+- **`loop_sensitivity`**: one parameter over a range, or two as a grid (≤ 49 runs). It gives values per step, where the behaviour changes shape (rises / rises then falls / oscillates…), which outputs move most (relative to their largest value, not their end value, which can decay to ~0), and goals met.
+- **Scenarios in Export/Import JSON** (`src/db/scenarioTransfer.js`): Export JSON adds a top-level `scenarios` list (`name`, `description`, `overrides` by variable id). Import JSON splits it out before `model_json` is created and recreates the rows with `createScenario`. Like the Scenarios panel, it keeps only scenarios with a name and at least one numeric override. `loop_save_model` turns names in a scenario's overrides into ids.
+
+### Decisions
+- Scenario overrides stay keyed by id in the file, matching `sd_scenarios`. Imported models keep their ids, so the keys stay valid.
+- Values negligible next to an output's size show as "≈0", and changes as "same", rather than as numerical noise.
+- Totals are capped (2,000,000 simulation steps per call), as with calibration, so a big sweep can't hang the assistant.
+
+### Verification
+- `tests/db/scenarios.roundtrip.test.js` covers export → file → import.
+- `tests/ui/ModelDetail.export.test.jsx` covers the scenarios in Export JSON.
+- `tests/ui/ModelLibrary.importValidation.test.jsx` covers recreating them on import, with none reaching `model_json`.
+- `tests/mcp` (23 tests) and `mcp/test/e2e.test.mjs` (15 tests).
+
+---
+
 ## Loop for AI assistants — local MCP server (`mcp/`)
 
 ### Problem
