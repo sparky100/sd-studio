@@ -69,7 +69,7 @@ export default function AiAppConnectModal({ onClose }) {
 
         <div style={{ padding: t.space.lg, display: 'flex', flexDirection: 'column', gap: t.space.lg, overflowY: 'auto' }}>
           <p style={text}>
-            Your AI assistant can build Loop models for you, then check them with Loop&apos;s own validator, run them with Loop&apos;s simulation engine, see which feedback loops drive the behaviour and fit them to your data, fixing problems before you see them. Finished models are saved as files you open here with <b>+ New Model → Import JSON</b>.
+            Your AI assistant can build Loop models for you, then check them with Loop&apos;s own validator, run them with Loop&apos;s simulation engine, see which feedback loops drive the behaviour, compare scenarios, test sensitivity and fit them to your data, fixing problems before you see them. Finished models are saved as files you open here with <b>+ New Model → Import JSON</b>.
           </p>
           <p style={muted}>
             Runs on your computer, in desktop AI apps (not in a web browser). Models are saved in <b>Documents/Loop models</b>.

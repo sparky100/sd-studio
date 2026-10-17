@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useMediaQuery } from './shared/useMediaQuery.js';
-import { getModel, updateModel, updateModelField, createModelVersion } from '../db/models.js';
+import { getModel, updateModel, updateModelField, createModelVersion, getScenarios } from '../db/models.js';
+import { scenariosForExport } from '../db/scenarioTransfer.js';
 import { validateModel } from '../engine/validator.js';
 import { normalizeSubModels } from '../engine/modelNormalize.js';
 import { ensureImportedModelLayout } from './visual-designer/layoutPipeline.js';
@@ -620,7 +621,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
     URL.revokeObjectURL(url);
   }
 
-  function handleExportJson() {
+  async function handleExportJson() {
     if (!model) return;
     // Strip the same row-level fields handleSave keeps out of model_json —
     // they're this DB row's own metadata (id, visibility, lock state), not
@@ -634,6 +635,13 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
       setExportBadPaths(badPaths.map(p => describeBadPath(exportable, p)));
       return;
     }
+    // Saved scenarios live in their own table; they go in the file so they
+    // survive a re-import (scenarioTransfer.js). A failed fetch still
+    // exports the model itself.
+    let scenarioRows = null;
+    try { ({ data: scenarioRows } = await getScenarios(model.id)); } catch { /* export the model alone */ }
+    const scenarios = scenariosForExport(scenarioRows);
+    if (scenarios.length) exportable.scenarios = scenarios;
     const json = JSON.stringify(exportable, null, 2);
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);

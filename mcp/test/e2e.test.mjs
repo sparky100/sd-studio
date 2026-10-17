@@ -34,17 +34,18 @@ const call = async (name, args = {}) => {
   return { text: res.content.map(c => c.text).join('\n'), isError: !!res.isError };
 };
 
-test('lists the nine tools and the build_model prompt, with workflow instructions', async () => {
+test('lists the eleven tools and the build_model prompt, with workflow instructions', async () => {
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(t => t.name).sort(), [
-    'loop_calibrate', 'loop_check_fit', 'loop_get_format', 'loop_list_models', 'loop_loop_dominance',
-    'loop_read_model', 'loop_run_model', 'loop_save_model', 'loop_validate_model',
+    'loop_calibrate', 'loop_check_fit', 'loop_compare_scenarios', 'loop_get_format', 'loop_list_models', 'loop_loop_dominance',
+    'loop_read_model', 'loop_run_model', 'loop_save_model', 'loop_sensitivity', 'loop_validate_model',
   ]);
   const { prompts } = await client.listPrompts();
   assert.deepEqual(prompts.map(p => p.name), ['build_model']);
   const prompt = await client.getPrompt({ name: 'build_model', arguments: { system: 'a reservoir' } });
   assert.match(prompt.messages[0].content.text, /a reservoir/);
   assert.match(client.getInstructions(), /loop_validate_model/);
+  assert.match(client.getInstructions(), /loop_compare_scenarios/);
 });
 
 test('format: the schema and rules, with an example model', async () => {
@@ -153,4 +154,36 @@ test('launched as the desktop extension with no folder set, it uses Documents/Lo
     await ext.close();
     await rm(home, { recursive: true, force: true });
   }
+});
+
+test('run with set tries other values without changing the model', async () => {
+  const res = await call('loop_run_model', { model: bass, set: { q: 0.6 } });
+  assert.equal(res.isError, false, res.text);
+  assert.match(res.text, /With: q 0\.38 → 0\.6 \(the model file is unchanged\)/);
+  const bad = await call('loop_run_model', { model: bass, set: { nope: 1 } });
+  assert.equal(bad.isError, true);
+  assert.match(bad.text, /You can set: p, q, MSize/);
+});
+
+test('compare runs scenarios side by side, including ones saved with the model', async () => {
+  const saved = await call('loop_save_model', { name: 'Bass scenarios', model: { ...bass, scenarios: [{ name: 'Viral', description: 'Strong word of mouth', overrides: { q: 0.6 } }] } });
+  assert.match(saved.text, /Saved "Bass scenarios"/);
+  assert.match((await call('loop_read_model', { file: 'Bass scenarios' })).text, /Saved scenarios \(1\):\n- Viral — Strong word of mouth: q = 0\.6/);
+  const res = await call('loop_compare_scenarios', { file: 'Bass scenarios', saved: 'all', scenarios: [{ name: 'Ad push', set: { p: 0.08 } }], outputs: ['adoptionRate'] });
+  assert.equal(res.isError, false, res.text);
+  assert.match(res.text, /Compared 3 runs/);
+  assert.match(res.text, /- Viral: q 0\.38 → 0\.6 — Strong word of mouth/);
+  assert.match(res.text, /adoptionRate \(people\/period\):\n\s+End\s+vs As is\s+Peak \(when\)\s+Lowest\s+Shape/);
+  assert.match(res.text, /Goals:/);
+});
+
+test('sensitivity sweeps one parameter, or two as a grid', async () => {
+  const one = await call('loop_sensitivity', { model: bass, parameter: 'q', outputs: ['adopters', 'adoptionRate'] });
+  assert.equal(one.isError, false, one.text);
+  assert.match(one.text, /Varied q from 0 to 1 in 5 steps \(model's own value 0\.38\)/);
+  assert.match(one.text, /Behaviour changes between q = 0 and 0\.25: falls → rises, then falls/);
+  assert.match(one.text, /Most affected by q/);
+  const two = await call('loop_sensitivity', { model: bass, parameter: 'q', parameter2: 'p', steps: 3, steps2: 3, outputs: ['adopters'] });
+  assert.match(two.text, /9 runs/);
+  assert.match(two.text, /adopters at the end \(people\) — rows p, columns q:/);
 });

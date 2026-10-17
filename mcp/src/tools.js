@@ -22,10 +22,15 @@ import { applyOverrides, listOverridableVariables } from '../../src/engine/apply
 import { evaluateGoals } from '../../src/engine/goalsEvaluation.js';
 import { referenceModels } from '../../src/data/referenceModels.js';
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
+export const MAX_SCENARIOS = 8;
+export const MAX_SWEEP_RUNS = 49;
+// Total simulation steps one compare or sensitivity call may take (runs ×
+// steps per run), so a big sweep can't hang the assistant.
+const MAX_TOTAL_STEPS = 2_000_000;
 
 export class ToolError extends Error {}
 
@@ -108,7 +113,7 @@ export async function readModel(folder, file) {
   const counts = ['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions', 'goals', 'evidence']
     .map(k => `${model[k].length} ${k}`).join(', ');
   const { graph: _g, ...body } = model;
-  return `"${model.name || file}"\n${counts}\n\n${JSON.stringify(body, null, 2)}`;
+  return [`"${model.name || file}"`, counts, ...savedScenarioLines(model), '', JSON.stringify(body, null, 2)].join('\n');
 }
 
 // ── The model format ───────────────────────────────────────────────────────
@@ -127,6 +132,8 @@ export function formatGuide(example = 'basic') {
     rules,
     '',
     'ATTACHING DATA (so loop_check_fit and loop_calibrate can use it): add an "evidence" record with type "data" and "dataPoints": [{ "time": <model time>, "value": <observed value> }, …], and a "backingLinks" entry { "recordType": "evidence", "recordId": <evidence id>, "targetType": "stock" | "flow" | "variable", "targetId": <variable id> } pointing at the variable the data measures.',
+    '',
+    'SAVED SCENARIOS (optional): "scenarios": [{ "name": "High growth", "description": "why it matters", "overrides": { "<constant or stock name>": <value> } }]. Each is a named set of values for constants or stocks\' starting values. Loop imports them as saved scenarios, and loop_compare_scenarios can run them (saved: "all"). To try values without saving them, use `set` on loop_run_model instead.',
   ];
   const exampleModel = example === 'with-data'
     ? referenceModels.find(m => m.id === 'ref-fit-to-data-walkthrough')
@@ -189,6 +196,316 @@ export function runOnce(model, config = {}) {
   }
 }
 
+// ── Changing parameters ────────────────────────────────────────────────────
+
+// What can be changed without editing the model: constants and stocks'
+// starting values (the same set the Scenarios panel offers). Looked up by
+// name, or by id as saved scenarios store them.
+function findSettable(model, key) {
+  const vars = listOverridableVariables(model);
+  const k = String(key).trim();
+  const hit = vars.find(v => v.id === k) || vars.find(v => v.name === k)
+    || vars.find(v => v.name.toLowerCase() === k.toLowerCase());
+  if (hit) return hit;
+  const names = vars.map(v => v.name);
+  throw new ToolError(`"${k}" isn't a constant or a stock in this model, so it can't be set. You can set: ${names.slice(0, 40).join(', ')}${names.length > 40 ? ', …' : ''}.`);
+}
+
+// { name or id: number } → the engine's override map ({ id: number }) plus a
+// readable list of the changes ("word_of_mouth 0.1 → 0.2").
+export function resolveSet(model, set) {
+  if (set == null) return { overrides: {}, changes: [] };
+  if (typeof set !== 'object' || Array.isArray(set)) throw new ToolError('`set` must be an object of name → value, e.g. { "word_of_mouth": 0.2 }.');
+  const overrides = {};
+  const changes = [];
+  for (const [key, raw] of Object.entries(set)) {
+    const v = findSettable(model, key);
+    const value = Number(raw);
+    if (raw === null || raw === '' || !Number.isFinite(value)) throw new ToolError(`The value for "${v.name}" must be a number (got ${JSON.stringify(raw)}).`);
+    overrides[v.id] = value;
+    changes.push(`${v.name}${v.kind === 'stock-initial' ? ' (starting value)' : ''} ${fmt(v.value)} → ${fmt(value)}`);
+  }
+  return { overrides, changes };
+}
+
+function withSet(model, set) {
+  const { overrides, changes } = resolveSet(model, set);
+  return { model: changes.length ? applyOverrides(model, overrides).model : model, changes };
+}
+
+function changedLine(changes) {
+  return changes.length ? [`With: ${changes.join(', ')} (the model file is unchanged).`] : [];
+}
+
+function guardTotalSteps(model, config, runs) {
+  const ed = model.experimentDefaults || {};
+  const start = num(config.startTime ?? ed.startTime, 0);
+  const stop = num(config.stopTime ?? ed.stopTime, 100);
+  const dt = num(config.dt ?? ed.dt, 0.25);
+  const total = ((stop - start) / dt) * runs;
+  if (total > MAX_TOTAL_STEPS) throw new ToolError(`That is ${runs} runs of ${Math.round((stop - start) / dt).toLocaleString('en-US')} steps — more than this tool runs at once. Use fewer runs, a larger dt or a shorter run.`);
+}
+
+// ── Comparing runs ─────────────────────────────────────────────────────────
+
+const NAMEABLE_KINDS = [['stocks', 'stock'], ['flows', 'flow'], ['auxiliaries', 'variable']];
+
+// The variables to report: the ones asked for (by name), else every scalar
+// stock (up to 6) — the quantities a modeller usually reads first.
+function pickOutputs(model, names) {
+  const all = NAMEABLE_KINDS.flatMap(([k]) => (model[k] || []).map(v => ({ id: v.id, name: v.name, units: v.units })));
+  if (Array.isArray(names) && names.length) {
+    return names.map(n => {
+      const hit = all.find(v => v.name === n || v.id === n) || all.find(v => v.name.toLowerCase() === String(n).toLowerCase());
+      if (!hit) throw new ToolError(`No stock, flow or variable called "${n}". Choose from: ${all.map(v => v.name).slice(0, 40).join(', ')}.`);
+      return hit;
+    });
+  }
+  return (model.stocks || []).filter(s => !s.subscripts?.length).slice(0, 6).map(s => ({ id: s.id, name: s.name, units: s.units }));
+}
+
+function seriesOf(result, id) {
+  const vals = result?.timeSeries?.[id];
+  return Array.isArray(vals) && vals.length && typeof vals[0] !== 'object' ? vals.map(Number) : null;
+}
+
+// End, peak and lowest value of one series, with when the peak happens.
+export function seriesStats(vals, timeAxis) {
+  let hi = 0, lo = 0;
+  for (let i = 1; i < vals.length; i++) { if (vals[i] > vals[hi]) hi = i; if (vals[i] < vals[lo]) lo = i; }
+  return { end: vals.at(-1), peak: vals[hi], peakAt: timeAxis?.[hi] ?? hi, low: vals[lo], lowAt: timeAxis?.[lo] ?? lo };
+}
+
+// The shape of a run, in words — so a sweep can say where behaviour changes
+// (e.g. from steady growth to overshoot), not only how numbers move.
+export function shapeOf(vals) {
+  if (!vals?.length) return '—';
+  let min = Infinity, max = -Infinity;
+  for (const v of vals) { if (v < min) min = v; if (v > max) max = v; }
+  const range = max - min;
+  if (range <= Math.abs(max) * 1e-9 || range === 0) return 'flat';
+  const tol = range * 0.05;
+  const turns = [];
+  let dir = 0, ext = 0;
+  for (let i = 1; i < vals.length; i++) {
+    const v = vals[i];
+    if (dir >= 0 && v > vals[ext]) { ext = i; if (dir === 0 && v - vals[0] > tol) dir = 1; continue; }
+    if (dir <= 0 && v < vals[ext]) { ext = i; if (dir === 0 && vals[0] - v > tol) dir = -1; continue; }
+    if (dir === 1 && vals[ext] - v > tol) { turns.push('peak'); dir = -1; ext = i; }
+    else if (dir === -1 && v - vals[ext] > tol) { turns.push('trough'); dir = 1; ext = i; }
+  }
+  if (turns.length >= 3) return 'oscillates';
+  const first = vals[0], last = vals.at(-1);
+  if (turns.length === 2) return turns[0] === 'peak' ? 'falls, then recovers' : 'rises, falls, then rises';
+  if (turns.length === 1) return turns[0] === 'peak' ? 'rises, then falls' : 'falls, then recovers';
+  return last > first ? 'rises' : 'falls';
+}
+
+function goalsMet(model, result) {
+  return evaluateGoals(model.goals, result, model);
+}
+
+function goalLabel(g) { return g.label || `${g.metric} ${g.operator} ${g.target}`; }
+
+function signed(v) { return `${v > 0 ? '+' : v < 0 ? '−' : '±'}${fmt(Math.abs(v))}`; }
+
+// A number in a column whose values run up to `scale`: values that are
+// negligible next to the rest (a flow that has died away to 1e-8) read
+// "≈0" instead of noise.
+export function fmtIn(v, scale) {
+  if (!Number.isFinite(v)) return '—';
+  return scale > 0 && v !== 0 && Math.abs(v) < scale * 1e-4 ? '≈0' : fmt(v);
+}
+
+// The change from the base run, e.g. "+120 (+3.4%)"; "same" when it is
+// negligible next to the output's size.
+export function changeText(a, b, scale) {
+  const d = b - a;
+  if (!Number.isFinite(d)) return '—';
+  if (Math.abs(d) <= Math.max(scale, Math.abs(a)) * 1e-3) return 'same';
+  if (a === 0 || Math.abs(a) < scale * 1e-4) return signed(d);
+  const p = (d / Math.abs(a)) * 100;
+  const ps = Math.abs(p) < 10 ? Math.abs(p).toFixed(1).replace(/\.0$/, '') : fmt(Math.round(Math.abs(p)));
+  return `${signed(d)} (${p > 0 ? '+' : '−'}${ps}%)`;
+}
+
+function scaleOf(seriesList) {
+  let m = 0;
+  for (const vals of seriesList) for (const v of vals || []) if (Number.isFinite(v) && Math.abs(v) > m) m = Math.abs(v);
+  return m;
+}
+
+// Saved scenarios carried in the model file (Export JSON includes them).
+function savedScenarios(model) {
+  return (Array.isArray(model.scenarios) ? model.scenarios : []).filter(s => s && s.name && s.overrides && typeof s.overrides === 'object');
+}
+
+function savedScenarioLines(model) {
+  const saved = savedScenarios(model);
+  if (!saved.length) return [];
+  return ['', `Saved scenarios (${saved.length}):`, ...saved.map(s => {
+    const parts = Object.entries(s.overrides).map(([id, v]) => {
+      const hit = listOverridableVariables(model).find(o => o.id === id);
+      return `${hit ? hit.name : id} = ${fmt(Number(v))}`;
+    });
+    return `- ${s.name}${s.description ? ` — ${s.description}` : ''}: ${parts.join(', ')}`;
+  })];
+}
+
+// The runs to compare: the model as it is, then each scenario given inline
+// ({ name, set }) and each saved scenario asked for by name (or "all").
+function scenarioList(model, args) {
+  const list = [{ name: args.baseName || 'As is', set: null }];
+  const saved = savedScenarios(model);
+  const wantSaved = args.saved === 'all' ? saved.map(s => s.name) : Array.isArray(args.saved) ? args.saved : args.saved ? [args.saved] : [];
+  for (const n of wantSaved) {
+    const s = saved.find(x => x.name === n) || saved.find(x => x.name.toLowerCase() === String(n).toLowerCase());
+    if (!s) throw new ToolError(saved.length ? `No saved scenario called "${n}". Saved scenarios: ${saved.map(x => x.name).join(', ')}.` : 'This model has no saved scenarios. Scenarios saved in Loop are included when the model is exported with Export JSON; or describe the scenarios with `scenarios`.');
+    list.push({ name: s.name, set: s.overrides, description: s.description });
+  }
+  for (const s of Array.isArray(args.scenarios) ? args.scenarios : []) {
+    if (!s || typeof s !== 'object' || !s.name) throw new ToolError('Each scenario needs a `name` and a `set` of values, e.g. { "name": "Fast word of mouth", "set": { "word_of_mouth": 0.2 } }.');
+    list.push({ name: String(s.name), set: s.set || {} });
+  }
+  if (list.length < 2) throw new ToolError('Give at least one scenario to compare with the model as it is: `scenarios` (e.g. [{ "name": "High", "set": { "rate": 0.3 } }]) and/or `saved` (names of saved scenarios, or "all").');
+  if (list.length > MAX_SCENARIOS + 1) throw new ToolError(`Up to ${MAX_SCENARIOS} scenarios at a time.`);
+  return list;
+}
+
+export function table(header, rows) {
+  const all = [header, ...rows];
+  const widths = header.map((_, c) => Math.max(...all.map(r => String(r[c] ?? '').length)));
+  return all.map(r => r.map((cell, c) => (c === 0 ? String(cell ?? '').padEnd(widths[c]) : String(cell ?? '—').padStart(widths[c]))).join('  ')).join('\n');
+}
+
+export async function compareScenarios(args, folder) {
+  const model = await modelFrom(args, folder);
+  const { errors, text } = validationReport(model);
+  if (errors.length) return `Not run — fix these first.\n${text}`;
+  const list = scenarioList(model, args);
+  const config = runConfig(model, args);
+  guardTotalSteps(model, config, list.length);
+  const outputs = pickOutputs(model, args.outputs);
+  const unit = model.experimentDefaults?.timeUnit;
+  const runs = list.map(sc => {
+    const { model: m, changes } = withSet(model, sc.set);
+    return { ...sc, changes, model: m, result: runOnce(m, config) };
+  });
+  const base = runs[0];
+  const lines = [`Compared ${runs.length} runs of "${model.name || 'model'}" from ${timeLabel(base.result.timeAxis[0], unit)} to ${timeLabel(base.result.timeAxis.at(-1), unit)}. The model is deterministic, so every difference below is real, not chance.`, ''];
+  for (const r of runs) lines.push(`- ${r.name}: ${r.changes.length ? r.changes.join(', ') : 'the model as it is'}${r.description ? ` — ${r.description}` : ''}`);
+  for (const o of outputs) {
+    const scale = scaleOf(runs.map(r => seriesOf(r.result, o.id)));
+    const baseVals = seriesOf(base.result, o.id);
+    const b = baseVals && seriesStats(baseVals, base.result.timeAxis);
+    const rows = runs.map(r => {
+      const vals = seriesOf(r.result, o.id);
+      if (!vals) return [r.name, '—', '', '—', '—', '—'];
+      const st = seriesStats(vals, r.result.timeAxis);
+      return [r.name, fmtIn(st.end, scale), r === base || !b ? '' : changeText(b.end, st.end, scale), `${fmtIn(st.peak, scale)} (${timeLabel(st.peakAt, unit)})`, fmtIn(st.low, scale), shapeOf(vals)];
+    });
+    lines.push('', `${o.name}${o.units ? ` (${o.units})` : ''}:`, table(['', 'End', 'vs ' + base.name, 'Peak (when)', 'Lowest', 'Shape'], rows));
+  }
+  if (model.goals?.length) {
+    const evals = runs.map(r => goalsMet(r.model, r.result));
+    lines.push('', 'Goals:', table(['', ...runs.map(r => r.name)], model.goals.map((g, i) => [goalLabel(evals[0][i] || g), ...evals.map(e => (!e[i]?.evaluated ? '?' : e[i].pass ? '✓' : '✗'))])));
+  }
+  lines.push('', 'To keep a scenario, save the model with it in `scenarios` (loop_save_model); Loop imports them as saved scenarios.');
+  return lines.join('\n');
+}
+
+// ── Sensitivity ────────────────────────────────────────────────────────────
+
+function sweepValues(v, model, range, steps) {
+  const own = model.constants.find(c => c.id === v.baseId);
+  let lo, hi;
+  if (Array.isArray(range) && range.length === 2) [lo, hi] = range.map(Number);
+  else if (own?.min != null && own?.max != null && own.min !== '' && own.max !== '') [lo, hi] = [Number(own.min), Number(own.max)];
+  else if (v.value === 0) [lo, hi] = [-1, 1];
+  else [lo, hi] = [v.value * 0.5, v.value * 1.5].sort((a, b) => a - b);
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo >= hi) throw new ToolError(`The range for "${v.name}" must be two numbers, lowest first (got ${JSON.stringify(range)}).`);
+  const n = Math.max(2, Math.min(21, Math.round(steps)));
+  return Array.from({ length: n }, (_, i) => Number((lo + ((hi - lo) * i) / (n - 1)).toPrecision(10)));
+}
+
+// How much an output moves across the sweep — the larger of the spread in
+// its end value and in its peak — relative to its size in the model as it
+// is (its largest value in that run), so outputs on different scales can
+// be ranked. Not relative to the end value: a flow that dies away to ~0
+// would make any change look enormous.
+function spreadOf(stats, scale) {
+  const ok = stats.filter(Boolean);
+  if (ok.length < 2 || !(scale > 0)) return null;
+  const span = k => Math.max(...ok.map(x => x[k])) - Math.min(...ok.map(x => x[k]));
+  return Math.max(span('end'), span('peak')) / scale;
+}
+
+export async function sensitivity(args, folder) {
+  const model = await modelFrom(args, folder);
+  const { errors, text } = validationReport(model);
+  if (errors.length) return `Not run — fix these first.\n${text}`;
+  if (!args.parameter) throw new ToolError('Name the `parameter` to vary, e.g. "word_of_mouth".');
+  const p1 = findSettable(model, args.parameter);
+  const v1 = sweepValues(p1, model, args.range, args.steps ?? 5);
+  const p2 = args.parameter2 ? findSettable(model, args.parameter2) : null;
+  if (p2 && p2.id === p1.id) throw new ToolError('`parameter2` must be a different parameter.');
+  const v2 = p2 ? sweepValues(p2, model, args.range2, args.steps2 ?? 5) : [null];
+  const total = v1.length * v2.length;
+  if (total > MAX_SWEEP_RUNS) throw new ToolError(`That's ${total} runs; up to ${MAX_SWEEP_RUNS} at a time. Use fewer steps.`);
+  const config = runConfig(model, args);
+  guardTotalSteps(model, config, total);
+  const outputs = pickOutputs(model, args.outputs);
+  const unit = model.experimentDefaults?.timeUnit;
+  const base = runOnce(model, config);
+
+  const grid = v2.map(b => v1.map(a => {
+    const overrides = { [p1.id]: a, ...(p2 ? { [p2.id]: b } : {}) };
+    const m = applyOverrides(model, overrides).model;
+    try { const result = runOnce(m, config); return { a, b, m, result }; }
+    catch (e) { return { a, b, m, error: e.message }; }
+  }));
+
+  const rangeText = (p, vals) => `${p.name}${p.kind === 'stock-initial' ? ' (starting value)' : ''} from ${fmt(vals[0])} to ${fmt(vals.at(-1))} in ${vals.length} steps (model's own value ${fmt(p.value)})`;
+  const lines = [`Varied ${rangeText(p1, v1)}${p2 ? `, and ${rangeText(p2, v2)} — ${total} runs` : ''}, from ${timeLabel(base.timeAxis[0], unit)} to ${timeLabel(base.timeAxis.at(-1), unit)}.`];
+  const failed = grid.flat().filter(r => r.error);
+  if (failed.length) lines.push(`${failed.length} run${failed.length === 1 ? '' : 's'} failed (e.g. ${p1.name} = ${fmt(failed[0].a)}: ${failed[0].error.replace(/^The model didn't run: /, '')}).`);
+
+  if (!p2) {
+    const row = grid[0];
+    const ranking = [];
+    for (const o of outputs) {
+      const baseVals = seriesOf(base, o.id);
+      const stats = row.map(r => { const vals = r.result && seriesOf(r.result, o.id); return vals ? { ...seriesStats(vals, r.result.timeAxis), shape: shapeOf(vals) } : null; });
+      const scale = scaleOf(row.map(r => r.result && seriesOf(r.result, o.id)));
+      lines.push('', `${o.name}${o.units ? ` (${o.units})` : ''}:`, table([p1.name, 'End', 'Peak (when)', 'Lowest', 'Shape'],
+        row.map((r, i) => (stats[i] ? [fmt(r.a), fmtIn(stats[i].end, scale), `${fmtIn(stats[i].peak, scale)} (${timeLabel(stats[i].peakAt, unit)})`, fmtIn(stats[i].low, scale), stats[i].shape] : [fmt(r.a), 'failed', '', '', '']))));
+      for (let i = 1; i < stats.length; i++) {
+        if (stats[i] && stats[i - 1] && stats[i].shape !== stats[i - 1].shape) lines.push(`Behaviour changes between ${p1.name} = ${fmt(row[i - 1].a)} and ${fmt(row[i].a)}: ${stats[i - 1].shape} → ${stats[i].shape}.`);
+      }
+      const spread = spreadOf(stats, scaleOf([baseVals]));
+      if (spread != null) ranking.push({ name: o.name, spread });
+    }
+    if (ranking.length > 1) {
+      ranking.sort((x, y) => y.spread - x.spread);
+      lines.push('', `Most affected by ${p1.name} (how far the end value or peak moves across the range, relative to the output's largest value in the model as it is):`, ...ranking.map(r => `- ${r.name}: ${r.spread < 0.005 ? 'barely moves' : `${Math.round(r.spread * 100)}%`}`));
+    }
+    if (model.goals?.length) {
+      lines.push('', 'Goals:', table([p1.name, ...model.goals.map(g => goalLabel(g))], row.map(r => [fmt(r.a), ...(r.result ? goalsMet(r.m, r.result).map(e => (!e.evaluated ? '?' : e.pass ? '✓' : '✗')) : model.goals.map(() => '—'))])));
+    }
+  } else {
+    for (const o of outputs.slice(0, 3)) {
+      const scale = scaleOf(grid.flat().map(r => r.result && seriesOf(r.result, o.id)));
+      lines.push('', `${o.name} at the end${o.units ? ` (${o.units})` : ''} — rows ${p2.name}, columns ${p1.name}:`, table([`${p2.name} \\ ${p1.name}`, ...v1.map(fmt)], grid.map(row => [fmt(row[0].b), ...row.map(r => { const vals = r.result && seriesOf(r.result, o.id); return vals ? fmtIn(vals.at(-1), scale) : 'failed'; })])));
+    }
+    if (outputs.length > 3) lines.push(`(${outputs.length - 3} more outputs not shown; name them in \`outputs\` to see them.)`);
+    if (model.goals?.length) {
+      lines.push('', `Goals met (of ${model.goals.length}) — rows ${p2.name}, columns ${p1.name}:`, table([`${p2.name} \\ ${p1.name}`, ...v1.map(fmt)], grid.map(row => [fmt(row[0].b), ...row.map(r => (r.result ? String(goalsMet(r.m, r.result).filter(e => e.evaluated && e.pass).length) : '—'))])));
+    }
+  }
+  lines.push('', 'The model file is unchanged.');
+  return lines.join('\n');
+}
+
 function goalLines(model, result) {
   const goals = evaluateGoals(model.goals, result, model);
   if (!goals.length) return [];
@@ -216,13 +533,15 @@ function negativeStockLines(model, result) {
 }
 
 export async function run(args, folder) {
-  const model = await modelFrom(args, folder);
-  const { errors, text } = validationReport(model);
+  const original = await modelFrom(args, folder);
+  const { errors, text } = validationReport(original);
   if (errors.length) return `Not run — fix these first.\n${text}`;
+  const { model, changes } = withSet(original, args.set);
   const result = runOnce(model, runConfig(model, args));
   const checks = negativeStockLines(model, result);
   return [
     `Ran "${model.name || 'model'}".`,
+    ...changedLine(changes),
     digestResults(result, model),
     ...goalLines(model, result),
     ...(checks.length ? ['', 'Things to check:', ...checks] : []),
@@ -231,18 +550,13 @@ export async function run(args, folder) {
 
 // ── Loop dominance ─────────────────────────────────────────────────────────
 
-function table(header, rows) {
-  const all = [header, ...rows];
-  const widths = header.map((_, c) => Math.max(...all.map(r => String(r[c] ?? '').length)));
-  return all.map(r => r.map((cell, c) => (c === 0 ? String(cell).padEnd(widths[c]) : String(cell ?? '—').padStart(widths[c]))).join('  ')).join('\n');
-}
-
 // Which feedback loop drives the behaviour, and when — the same analysis as
 // Run → Dominance, through the same grounding the in-app AI gets.
 export async function loopDominance(args, folder) {
-  const model = await modelFrom(args, folder);
-  const { errors, text } = validationReport(model);
+  const original = await modelFrom(args, folder);
+  const { errors, text } = validationReport(original);
   if (errors.length) return `Not run — fix these first.\n${text}`;
+  const { model, changes } = withSet(original, args.set);
   const result = runOnce(model, runConfig(model, args));
   const dom = buildAnalysisGrounding(model, result, { loopDominance: computeLoopDominance(model, result) }).loopDominance;
   if (typeof dom === 'string') {
@@ -250,7 +564,7 @@ export async function loopDominance(args, folder) {
       ? 'Loop dominance can’t be worked out for models with subscripts yet. Use loop_run_model to see the behaviour, or test a loop by changing a constant on it and comparing runs.'
       : `Loop dominance: ${dom}`;
   }
-  const lines = ['Which loop drives the behaviour, and when:', ...dom.phases.map(p => `- ${p}`)];
+  const lines = [...changedLine(changes), 'Which loop drives the behaviour, and when:', ...dom.phases.map(p => `- ${p}`)];
   if (dom.loops.length) {
     lines.push('', 'Loops, most influential first:');
     for (const l of dom.loops) {
@@ -288,10 +602,11 @@ export function fitReport(model, result) {
 }
 
 export async function checkFit(args, folder) {
-  const model = await modelFrom(args, folder);
-  const { errors, text } = validationReport(model);
+  const original = await modelFrom(args, folder);
+  const { errors, text } = validationReport(original);
   if (errors.length) return `Not run — fix these first.\n${text}`;
-  return fitReport(model, runOnce(model, runConfig(model, args)));
+  const { model, changes } = withSet(original, args.set);
+  return [...changedLine(changes), fitReport(model, runOnce(model, runConfig(model, args)))].join('\n');
 }
 
 // Default search range for a constant with no min/max of its own: 10× its
@@ -364,12 +679,26 @@ export function nonFinitePaths(value, at = '') {
   return [];
 }
 
+// Scenarios saved with a model become Loop's saved scenarios on import
+// (src/db/scenarioTransfer.js), which key their values by variable id; the
+// assistant may write names, so they're turned into ids here.
+export function scenariosForFile(model, scenarios) {
+  if (!Array.isArray(scenarios)) throw new ToolError('`scenarios` must be a list of { "name", "description", "overrides": { name: value } }.');
+  return scenarios.map(sc => {
+    if (!sc?.name) throw new ToolError('Each scenario needs a name.');
+    const { overrides } = resolveSet(model, sc.overrides ?? sc.set ?? {});
+    if (!Object.keys(overrides).length) throw new ToolError(`Scenario "${sc.name}" doesn't change anything; give it at least one value in "overrides".`);
+    return { name: String(sc.name), description: String(sc.description || ''), overrides };
+  });
+}
+
 export async function save(args, folder) {
   const model = normaliseModelInput(args.model);
   const name = String(args.name || model.name || '').trim();
   if (!name) throw new ToolError('Give the model a name.');
   model.name = name;
   if (args.description != null) model.description = String(args.description);
+  if (model.scenarios != null) model.scenarios = scenariosForFile(model, model.scenarios);
   const bad = nonFinitePaths(model);
   if (bad.length) return `Not saved — these values aren't real numbers (NaN or infinite): ${bad.slice(0, 8).join(', ')}.`;
   const { errors, warnings, text } = validationReport(model);

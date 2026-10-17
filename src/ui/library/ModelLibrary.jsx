@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { getModels, getPublicModels, getSharedModels, getCollaboratedModelIds, createModel, deleteModel, duplicateModel, updateModelField } from '../../db/models.js';
+import { getModels, getPublicModels, getSharedModels, getCollaboratedModelIds, createModel, deleteModel, duplicateModel, updateModelField, createScenario } from '../../db/models.js';
+import { splitImportedScenarios } from '../../db/scenarioTransfer.js';
 import { referenceModels } from '../../data/referenceModels.js';
 import { validateModel } from '../../engine/validator.js';
 import { formatValidationReport, copyText } from '../../reports/validationReport.js';
@@ -325,8 +326,14 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
     // (each step is idempotent — see prepareNewModelJson.js), not replaced
     // by this. A blank new model (no JSON at all) has no variables to lay
     // out, so it passes straight through as undefined.
-    const modelJsonToCreate = prepareNewModelJson(modelJson);
+    // A file exported with saved scenarios carries them as `scenarios`;
+    // they become scenario rows, not part of model_json.
+    const { modelJson: withoutScenarios, scenarios } = splitImportedScenarios(modelJson);
+    const modelJsonToCreate = prepareNewModelJson(withoutScenarios);
     const { data } = await createModel(userId, name.trim(), (description || '').trim(), modelJsonToCreate);
+    if (data) {
+      for (const s of scenarios) await createScenario(data.id, userId, s.name, s.overrides, s.description);
+    }
     setCreating(false);
     setShowCreate(false);
     setPendingModelJson(null);

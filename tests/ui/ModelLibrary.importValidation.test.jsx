@@ -12,13 +12,14 @@ vi.mock('../../src/db/models.js', () => ({
   duplicateModel: vi.fn(() => Promise.resolve({ data: {} })),
   updateModel: vi.fn(() => Promise.resolve({})),
   updateModelField: vi.fn(() => Promise.resolve({ data: { row_version: 2 }, error: null })),
+  createScenario: vi.fn(() => Promise.resolve({ data: {} })),
 }));
 
 vi.mock('../../src/llm/prompts.js', () => ({
   buildPromptPackText: vi.fn(() => ''),
 }));
 
-import { createModel } from '../../src/db/models.js';
+import { createModel, createScenario } from '../../src/db/models.js';
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -80,5 +81,26 @@ describe('Importing a model that fails validation', () => {
     await waitFor(() => expect(createModel).toHaveBeenCalledTimes(1));
     expect(createModel.mock.calls[0][1]).toBe('Cyclic');
     expect(createModel.mock.calls[0][3].auxiliaries).toHaveLength(2);
+  });
+});
+
+describe('Importing a file that carries saved scenarios', () => {
+  test('creates them as scenarios of the new model, not as part of model_json', async () => {
+    const withScenarios = {
+      name: 'Growth', stocks: [{ id: 's1', name: 'S', units: 'u', initialEquation: '1' }],
+      flows: [], auxiliaries: [], constants: [{ id: 'c1', name: 'rate', units: '1/t', value: 0.1 }], tableFunctions: [], causalLinks: [],
+      experimentDefaults: { startTime: 0, stopTime: 10, dt: 0.25 },
+      scenarios: [{ name: 'Fast', description: 'Higher rate', overrides: { c1: 0.3 } }],
+    };
+    render(<ModelLibrary userId="u1" userEmail="a@b.c" isAdmin={false} onOpenModel={vi.fn()} onSignOut={vi.fn()} />);
+    await screen.findByText('+ New Model');
+    fireEvent.click(screen.getByText('+ New Model'));
+    fireEvent.change(await screen.findByPlaceholderText('e.g. SIR Epidemic Model'), { target: { value: 'Growth' } });
+    fireEvent.click(screen.getByText('Paste model'));
+    fireEvent.change(await screen.findByPlaceholderText(/"stocks"/), { target: { value: JSON.stringify(withScenarios) } });
+    fireEvent.click(screen.getByText('Create'));
+    await waitFor(() => expect(createScenario).toHaveBeenCalledTimes(1));
+    expect(createModel.mock.calls[0][3]).not.toHaveProperty('scenarios');
+    expect(createScenario).toHaveBeenCalledWith('new1', 'u1', 'Fast', { c1: 0.3 }, 'Higher rate');
   });
 });
