@@ -90,7 +90,7 @@ function BackingSection({ model, onChange, d, inStyle, Field, targetType, target
             const backCount = countBacking(ev.id);
             return (
               <div key={bl.id} style={{ border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: t.space.sm, marginBottom: t.space.xs }}>
-                <input type="text" value={ev.description || ''} placeholder="What's the evidence?" onChange={e => updateEvidence(ev.id, { description: e.target.value })} style={{ ...inStyle, marginBottom: t.space.xs }} />
+                <textarea value={ev.description || ''} rows={4} placeholder="What's the evidence?" aria-label="Evidence" onChange={e => updateEvidence(ev.id, { description: e.target.value })} style={{ ...inStyle, resize: 'vertical', marginBottom: t.space.xs }} />
                 <div style={{ display: 'flex', gap: t.space.xs, alignItems: 'center', marginBottom: t.space.xs }}>
                   <select value={ev.type || 'data'} onChange={e => updateEvidence(ev.id, { type: e.target.value })} style={{ ...inStyle, flex: 1 }}>
                     <option value="data">Data</option>
@@ -130,7 +130,7 @@ function BackingSection({ model, onChange, d, inStyle, Field, targetType, target
             const backCount = countBacking(as.id);
             return (
               <div key={bl.id} style={{ border: `1px solid ${as.contested ? d.warning : d.border}`, borderRadius: t.radius.sm, padding: t.space.sm, marginBottom: t.space.xs }}>
-                <input type="text" value={as.text || ''} placeholder="What's being assumed?" onChange={e => updateAssumption(as.id, { text: e.target.value })} style={{ ...inStyle, marginBottom: t.space.xs }} />
+                <textarea value={as.text || ''} rows={4} placeholder="What's being assumed?" aria-label="Assumption" onChange={e => updateAssumption(as.id, { text: e.target.value })} style={{ ...inStyle, resize: 'vertical', marginBottom: t.space.xs }} />
                 <label style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, cursor: 'pointer', color: as.contested ? d.warning : d.text, fontSize: t.fontSize.xs }}>
                   <input type="checkbox" checked={!!as.contested} onChange={e => updateAssumption(as.id, { contested: e.target.checked })} />
                   {as.contested ? <><IconAlertTriangle size={12} /> Contested</> : 'Contested?'}
