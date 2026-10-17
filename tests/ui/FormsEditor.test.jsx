@@ -371,3 +371,121 @@ describe('FormsEditor — Evidence/Assumptions tabs', () => {
     expect(screen.queryByDisplayValue('Industry report')).toBeNull();
   });
 });
+
+// Keeps the model in state so adds and edits show up, as in the app.
+function Live({ initial }) {
+  const [model, setModel] = useState(initial);
+  return <FormsEditor model={model} onChange={setModel} />;
+}
+
+function cardNames() {
+  return screen.getAllByLabelText('Name').map(i => i.value);
+}
+
+function withSubModels() {
+  return {
+    ...baseModel(),
+    subModels: [{ id: 'sm1', name: 'Water', color: '#3498DB' }, { id: 'sm2', name: 'Demand', color: '#E74C3C' }],
+    stocks: [
+      { id: 's1', name: 'reservoir', units: '', initialEquation: '100', subModelId: 'sm1' },
+      { id: 's2', name: 'customers', units: '', initialEquation: '10', subModelId: 'sm2' },
+      { id: 's3', name: 'cash', units: '', initialEquation: '0' },
+    ],
+  };
+}
+
+describe('FormsEditor sub-model filter (pills, as in Flow)', () => {
+  const pill = name => screen.getByRole('button', { name: new RegExp(`^${name}$`) });
+
+  test('narrows the list to one or more sub-models, or to unassigned items', () => {
+    render(<Live initial={withSubModels()} />);
+    expect(screen.getByRole('group', { name: 'Filter by sub-model' })).toBeTruthy();
+    expect(cardNames()).toEqual(['reservoir', 'customers', 'cash']);
+    expect(pill('All').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(pill('Demand'));
+    expect(cardNames()).toEqual(['customers']);
+    expect(screen.getByText('1 of 3 items')).toBeTruthy();
+    expect(pill('All').getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(pill('Water'));
+    expect(cardNames()).toEqual(['reservoir', 'customers']);
+    fireEvent.click(pill('Unassigned'));
+    expect(cardNames()).toEqual(['cash']);
+    expect(pill('Water').getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(pill('All'));
+    expect(cardNames()).toHaveLength(3);
+  });
+
+  test('is not offered on the Sub-models tab, or when the model has no sub-models', () => {
+    const { unmount } = render(<Live initial={withSubModels()} />);
+    fireEvent.click(screen.getByRole('tab', { name: /Sub-models/i }));
+    expect(screen.queryByRole('group', { name: 'Filter by sub-model' })).toBeNull();
+    unmount();
+    render(<Live initial={{ ...baseModel(), stocks: [...baseModel().stocks, { id: 's2', name: 'b', initialEquation: '1' }] }} />);
+    expect(screen.queryByRole('group', { name: 'Filter by sub-model' })).toBeNull();
+  });
+
+  test('a stock added while one sub-model is selected goes into it', () => {
+    let latest;
+    function Spy({ initial }) {
+      const [model, setModel] = useState(initial);
+      latest = model;
+      return <FormsEditor model={model} onChange={setModel} />;
+    }
+    render(<Spy initial={withSubModels()} />);
+    fireEvent.click(pill('Water'));
+    fireEvent.click(screen.getByRole('button', { name: /^\+ Add Stock$/ }));
+    expect(latest.stocks.at(-1).subModelId).toBe('sm1');
+    expect(cardNames()).toEqual(['New Stock', 'reservoir']);
+    // With two selected it can't tell which, so the new item is unassigned.
+    fireEvent.click(pill('Demand'));
+    fireEvent.click(screen.getByRole('button', { name: /^\+ Add Stock$/ }));
+    expect(latest.stocks.at(-1).subModelId).toBeUndefined();
+  });
+});
+
+describe('FormsEditor adding', () => {
+  test('a new item appears at the top of the list, newest first, without reordering the model', () => {
+    let latest;
+    function Spy({ initial }) {
+      const [model, setModel] = useState(initial);
+      latest = model;
+      return <FormsEditor model={model} onChange={setModel} />;
+    }
+    render(<Spy initial={withSubModels()} />);
+    const add = screen.getByRole('button', { name: /^\+ Add Stock$/ });
+    fireEvent.click(add);
+    expect(cardNames()[0]).toBe('New Stock');
+    // Rename the first new stock so the two new ones can be told apart.
+    const first = screen.getAllByLabelText('Name')[0];
+    fireEvent.focus(first);
+    fireEvent.change(first, { target: { value: 'first_added' } });
+    fireEvent.blur(first);
+    fireEvent.click(add);
+    expect(cardNames().slice(0, 2)).toEqual([latest.stocks.at(-1).name, 'first_added']);
+    expect(cardNames().slice(2)).toEqual(['reservoir', 'customers', 'cash']);
+    // The model's own order is unchanged: new stocks are appended.
+    expect(latest.stocks.map(s => s.name).slice(0, 4)).toEqual(['reservoir', 'customers', 'cash', 'first_added']);
+  });
+
+  test('adding clears a text filter so the new item is not hidden', () => {
+    render(<Live initial={withSubModels()} />);
+    const filter = screen.getByPlaceholderText('Filter by name…');
+    fireEvent.change(filter, { target: { value: 'cash' } });
+    expect(cardNames()).toEqual(['cash']);
+    fireEvent.click(screen.getByRole('button', { name: /^\+ Add Stock$/ }));
+    expect(filter.value).toBe('');
+    expect(cardNames()[0]).toBe('New Stock');
+  });
+});
+
+describe('FormsEditor evidence and assumption text', () => {
+  test('is a multi-line box, like a description', () => {
+    render(<Live initial={{ ...baseModel(), evidence: [{ id: 'e1', type: 'literature', description: 'A study' }], assumptions: [{ id: 'as1', text: 'Linear' }] }} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Evidence' }));
+    const ev = screen.getByLabelText('Evidence');
+    expect(ev.tagName).toBe('TEXTAREA');
+    expect(ev.getAttribute('rows')).toBe('4');
+    fireEvent.click(screen.getByRole('tab', { name: 'Assumptions' }));
+    expect(screen.getByLabelText('Assumption').tagName).toBe('TEXTAREA');
+  });
+});
