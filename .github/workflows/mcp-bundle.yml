@@ -37,7 +37,14 @@ jobs:
         with:
           node-version: "20"
           cache: "npm"
-          cache-dependency-path: mcp/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            mcp/package-lock.json
+      # The bundled engine imports the app's own packages (e.g. dayjs), so
+      # install those as well as the server's.
+      - name: Install the app's dependencies
+        run: npm ci
+        working-directory: .
       - run: npm ci
       - name: Published downloads match a fresh build
         run: npm run check
