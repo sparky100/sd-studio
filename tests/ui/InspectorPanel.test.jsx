@@ -297,6 +297,27 @@ describe('InspectorPanel — Evidence/Assumptions stay editable across re-render
   });
 });
 
+describe('InspectorPanel — evidence and assumption text boxes', () => {
+  test('are multi-line, like the Define cards', () => {
+    const model = {
+      ...baseModel,
+      constants: [{ id: 'c1', name: 'total_population' }],
+      evidence: [{ id: 'e1', type: 'literature', description: 'Census' }],
+      assumptions: [{ id: 'as1', text: 'Linear' }],
+      backingLinks: [
+        { id: 'bl1', recordType: 'evidence', recordId: 'e1', targetType: 'variable', targetId: 'c1' },
+        { id: 'bl2', recordType: 'assumption', recordId: 'as1', targetType: 'variable', targetId: 'c1' },
+      ],
+    };
+    render(<InspectorPanel model={model} onChange={() => {}} selectedId="c1" selectedType="constant" />);
+    for (const label of ['Evidence', 'Assumption']) {
+      const box = screen.getByLabelText(label);
+      expect(box.tagName).toBe('TEXTAREA');
+      expect(box.getAttribute('rows')).toBe('4');
+    }
+  });
+});
+
 // BackingSection's reciprocal "Open in Define" jump icon (IconLink) — lets
 // an evidence/assumption chip shown here open that same record's own card
 // on the Define tab's Evidence/Assumptions list (FormsEditor.jsx), instead
