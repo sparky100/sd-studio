@@ -12,6 +12,7 @@ import t from '../shared/tokens.js';
 import TopBarActions from '../shared/TopBarActions.jsx';
 import ValidationPanel from '../shared/ValidationPanel.jsx';
 import WelcomeModal, { welcomeModalSeen } from './WelcomeModal.jsx';
+import AiAppConnectModal from './AiAppConnectModal.jsx';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
@@ -194,6 +195,7 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
   // first-ever visit. Lazy initializer so this is decided once per mount,
   // not re-evaluated on every render.
   const [showWelcome, setShowWelcome] = useState(() => !welcomeModalSeen());
+  const [showConnectAi, setShowConnectAi] = useState(false);
   // Bumped (not just toggled) each time WelcomeModal's "Get Help" card is
   // used — TopBarActions owns the actual open/closed help state internally
   // and has no other way for a sibling like this modal to force it open;
@@ -560,6 +562,7 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
         ),
         React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
           React.createElement('button', { onClick: handleDownloadPromptPack, style: btnStyle, title: 'Download the model-generation prompt for use with an external LLM' }, '↓ AI Prompt Pack'),
+          React.createElement('button', { onClick: () => setShowConnectAi(true), style: btnStyle, title: 'Let an AI app on your computer build, run and save Loop models' }, 'Connect AI app'),
           React.createElement('button', { onClick: openBlankModal, style: { ...primaryBtn, padding: '8px 18px' } }, '+ New Model'),
         ),
       ),
@@ -768,6 +771,8 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
       onDownloadPromptPack: handleDownloadPromptPack,
       onOpenHelp: () => setHelpSignal(s => s + 1),
     }),
+
+    showConnectAi && React.createElement(AiAppConnectModal, { onClose: () => setShowConnectAi(false) }),
 
   );
 }

@@ -1,0 +1,156 @@
+// End-to-end: starts the BUNDLED server (dist/loop-mcp.mjs) exactly as a
+// desktop client would, and drives it over MCP stdio with the SDK's client.
+// Run with `npm test` in mcp/ (builds first).
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { referenceModels } from '../../src/data/referenceModels.js';
+
+const here = path.dirname(new URL(import.meta.url).pathname);
+const server = path.join(here, '..', 'dist', 'loop-mcp.mjs');
+const bass = referenceModels.find(m => m.id === 'ref-bass-diffusion');
+const walkthrough = referenceModels.find(m => m.id === 'ref-fit-to-data-walkthrough');
+
+let folder;
+let client;
+
+before(async () => {
+  folder = await mkdtemp(path.join(os.tmpdir(), 'loop-mcp-'));
+  client = new Client({ name: 'e2e', version: '1.0.0' });
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [server, '--folder', folder], stderr: 'ignore' }));
+});
+
+after(async () => {
+  await client?.close();
+  await rm(folder, { recursive: true, force: true });
+});
+
+const call = async (name, args = {}) => {
+  const res = await client.callTool({ name, arguments: args });
+  return { text: res.content.map(c => c.text).join('\n'), isError: !!res.isError };
+};
+
+test('lists the nine tools and the build_model prompt, with workflow instructions', async () => {
+  const { tools } = await client.listTools();
+  assert.deepEqual(tools.map(t => t.name).sort(), [
+    'loop_calibrate', 'loop_check_fit', 'loop_get_format', 'loop_list_models', 'loop_loop_dominance',
+    'loop_read_model', 'loop_run_model', 'loop_save_model', 'loop_validate_model',
+  ]);
+  const { prompts } = await client.listPrompts();
+  assert.deepEqual(prompts.map(p => p.name), ['build_model']);
+  const prompt = await client.getPrompt({ name: 'build_model', arguments: { system: 'a reservoir' } });
+  assert.match(prompt.messages[0].content.text, /a reservoir/);
+  assert.match(client.getInstructions(), /loop_validate_model/);
+});
+
+test('format: the schema and rules, with an example model', async () => {
+  const res = await call('loop_get_format');
+  assert.match(res.text, /Required schema:/);
+  assert.match(res.text, /EXAMPLE — a complete, valid model \("Bass Diffusion"\)/);
+  assert.doesNotMatch(res.text, /RESPONSE FORMAT:/);
+  assert.match((await call('loop_get_format', { example: 'with-data' })).text, /"dataPoints"/);
+});
+
+test('validate reports blocking errors', async () => {
+  const res = await call('loop_validate_model', { model: { name: 'bad', stocks: [{ id: 's', name: 'S', initialEquation: 'foo' }] } });
+  assert.match(res.text, /1 error — Loop won't run this model/);
+  assert.match(res.text, /'foo' isn't a variable/);
+});
+
+test('run summarises the behaviour and the goals', async () => {
+  const res = await call('loop_run_model', { model: bass });
+  assert.equal(res.isError, false, res.text);
+  assert.match(res.text, /Ran "Bass Diffusion"/);
+  assert.match(res.text, /adopters \(people\): starts 0, ends 10,000/);
+  assert.match(res.text, /Goals:\n- ✓ /);
+});
+
+test('a model with errors is not run', async () => {
+  const res = await call('loop_run_model', { model: { name: 'bad', stocks: [{ id: 's', name: 'S', initialEquation: 'foo' }] } });
+  assert.match(res.text, /Not run — fix these first/);
+});
+
+test('a run over the step limit is refused with a way out', async () => {
+  const res = await call('loop_run_model', { model: bass, dt: 0.0001, stopTime: 100 });
+  assert.equal(res.isError, true);
+  assert.match(res.text, /step limit/);
+});
+
+test('loop dominance names the loop in charge and shows shares over time', async () => {
+  const res = await call('loop_loop_dominance', { model: bass });
+  assert.equal(res.isError, false, res.text);
+  assert.match(res.text, /Which loop drives the behaviour, and when:/);
+  assert.match(res.text, /Loops, most influential first:/);
+  assert.match(res.text, /Share of the behaviour each loop explains, over time:/);
+});
+
+test('check fit and calibrate reproduce the in-app walkthrough, and saveAs keeps the fitted copy', async () => {
+  const before = await call('loop_check_fit', { model: walkthrough });
+  assert.match(before.text, /typically 52% away from the data — not a good fit yet/);
+  assert.match((await call('loop_check_fit', { model: bass })).text, /No data is attached/);
+
+  const fitted = await call('loop_calibrate', { model: walkthrough, constants: ['advertising_effect', 'word_of_mouth'], saveAs: 'Walkthrough fitted' });
+  assert.equal(fitted.isError, false, fitted.text);
+  assert.match(fitted.text, /customers: 52% → 2%/);
+  assert.match(fitted.text, /Saved "Walkthrough fitted"/);
+  const after = await call('loop_check_fit', { file: 'Walkthrough fitted' });
+  assert.match(after.text, /typically 2% away from the data — a close fit/);
+
+  const unknown = await call('loop_calibrate', { model: walkthrough, constants: ['nope'] });
+  assert.equal(unknown.isError, true);
+  assert.match(unknown.text, /No constant called "nope"/);
+});
+
+test('save writes a file Loop imports, never overwriting; list and read find it', async () => {
+  const first = await call('loop_save_model', { name: 'Bass / test', model: bass, description: 'from e2e' });
+  assert.match(first.text, /Saved "Bass \/ test"/);
+  assert.match(first.text, /\+ New Model → Import JSON/);
+  const second = await call('loop_save_model', { name: 'Bass / test', model: bass });
+  assert.match(second.text, /Bass test \(2\)\.json/);
+  const files = (await readdir(folder)).filter(f => f.startsWith('Bass')).sort();
+  assert.deepEqual(files, ['Bass test (2).json', 'Bass test.json']);
+  const saved = JSON.parse(await readFile(path.join(folder, 'Bass test.json'), 'utf8'));
+  assert.equal(saved.name, 'Bass / test');
+  assert.equal(saved.description, 'from e2e');
+  assert.equal(saved.id, undefined, 'database-only fields are dropped, as in Loop\'s own export');
+  assert.ok(saved.stocks.length > 0);
+
+  assert.match((await call('loop_list_models')).text, /Bass test\.json — "Bass \/ test"/);
+  assert.match((await call('loop_read_model', { file: 'Bass test' })).text, /"stocks"/);
+  assert.match((await call('loop_run_model', { file: 'Bass test.json' })).text, /Ran "Bass \/ test"/);
+});
+
+test('a model with errors is not saved unless allowErrors', async () => {
+  const broken = { stocks: [{ id: 's', name: 'S', initialEquation: 'foo' }] };
+  assert.match((await call('loop_save_model', { name: 'Broken', model: broken })).text, /Not saved/);
+  assert.match((await call('loop_save_model', { name: 'Broken', model: broken, allowErrors: true })).text, /won't run until they're fixed/);
+});
+
+test('files outside the models folder are refused', async () => {
+  const res = await call('loop_read_model', { file: '../../etc/passwd' });
+  assert.equal(res.isError, true);
+  assert.match(res.text, /inside your Loop models folder/);
+});
+
+test('launched as the desktop extension with no folder set, it uses Documents/Loop models', async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'loop-mcp-home-'));
+  const ext = new Client({ name: 'e2e-ext', version: '1.0.0' });
+  try {
+    await ext.connect(new StdioClientTransport({
+      command: process.execPath,
+      args: [server],
+      // What Claude Desktop passes when the optional folder setting is empty.
+      env: { ...process.env, HOME: home, USERPROFILE: home, LOOP_MODELS_DIR: '${user_config.models_folder}' },
+      stderr: 'ignore',
+    }));
+    const res = await ext.callTool({ name: 'loop_list_models', arguments: {} });
+    assert.match(res.content[0].text, new RegExp(`${path.join(home, 'Documents', 'Loop models').replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}`));
+  } finally {
+    await ext.close();
+    await rm(home, { recursive: true, force: true });
+  }
+});

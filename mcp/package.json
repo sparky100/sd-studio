@@ -1,0 +1,28 @@
+{
+  "name": "@simmodlr/loop-mcp",
+  "version": "0.1.0",
+  "description": "Local MCP server for Loop (simmodlr system dynamics): lets an AI assistant check, run, analyse, fit and save Loop models on your computer.",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "loop-mcp": "dist/loop-mcp.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "pack": "node build.mjs && node pack.mjs",
+    "check": "node check.mjs",
+    "start": "node dist/loop-mcp.mjs",
+    "test": "npm run build && node --test test/e2e.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.1",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@anthropic-ai/mcpb": "^2.1.2",
+    "esbuild": "^0.25.10"
+  }
+}

@@ -1,0 +1,87 @@
+{
+  "manifest_version": "0.3",
+  "name": "loop-mcp",
+  "display_name": "Loop (simmodlr)",
+  "version": "0.1.0",
+  "description": "Build, check, run and fit Loop system dynamics models with your AI assistant, on your own computer.",
+  "long_description": "Lets your assistant read Loop's model format, validate models with Loop's own validator, run them with Loop's simulation engine, explain which feedback loop drives the behaviour and when, compare a model with its data and calibrate uncertain constants to it, and save models as files you open in Loop with Model Library → + New Model → Import JSON. Everything runs on your computer; models are plain JSON files in one folder.",
+  "author": {
+    "name": "simmodlr"
+  },
+  "server": {
+    "type": "node",
+    "entry_point": "server/loop-mcp.mjs",
+    "mcp_config": {
+      "command": "node",
+      "args": [
+        "${__dirname}/server/loop-mcp.mjs"
+      ],
+      "env": {
+        "LOOP_MODELS_DIR": "${user_config.models_folder}"
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "loop_get_format",
+      "description": "Loop's model format: schema, equation rules and a complete example model."
+    },
+    {
+      "name": "loop_list_models",
+      "description": "List the model files in your Loop models folder."
+    },
+    {
+      "name": "loop_read_model",
+      "description": "Read a model file, e.g. one exported from Loop."
+    },
+    {
+      "name": "loop_validate_model",
+      "description": "Check a model with Loop's own validator."
+    },
+    {
+      "name": "loop_run_model",
+      "description": "Run a model: how each stock and flow behaves, goals met or missed, things to check."
+    },
+    {
+      "name": "loop_loop_dominance",
+      "description": "Which feedback loop drives the behaviour, and when."
+    },
+    {
+      "name": "loop_check_fit",
+      "description": "How close the model is to its attached data, in plain words."
+    },
+    {
+      "name": "loop_calibrate",
+      "description": "Find values for uncertain constants that fit the data; optionally save a fitted copy."
+    },
+    {
+      "name": "loop_save_model",
+      "description": "Save a model as a file Loop can import. Never overwrites by default."
+    }
+  ],
+  "user_config": {
+    "models_folder": {
+      "type": "directory",
+      "title": "Loop models folder",
+      "description": "Where models are read from and saved to. Leave empty to use Documents/Loop models.",
+      "required": false
+    }
+  },
+  "compatibility": {
+    "platforms": [
+      "darwin",
+      "win32",
+      "linux"
+    ],
+    "runtimes": {
+      "node": ">=20.0.0"
+    }
+  },
+  "keywords": [
+    "simulation",
+    "system-dynamics",
+    "loop",
+    "simmodlr"
+  ],
+  "prompts_generated": true
+}
