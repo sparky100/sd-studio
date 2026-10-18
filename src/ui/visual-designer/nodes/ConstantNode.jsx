@@ -2,6 +2,7 @@ import { Handle, Position } from '@xyflow/react';
 import EditableLabel from './EditableLabel.jsx';
 import ReferenceModeBadge from './ReferenceModeBadge.jsx';
 import PinnedBadge from './PinnedBadge.jsx';
+import HiddenLinksBadge from './HiddenLinksBadge.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { formatConstantBadgeValue } from '../../shared/charts/formatValue.js';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
@@ -70,6 +71,7 @@ export default function ConstantNode({ data, selected }) {
     >
       <ReferenceModeBadge referenceMode={data.referenceMode} evidenceById={data.evidenceById} onSelect={data.onSelectReferenceMode} />
       <PinnedBadge isPinned={data.isPinned} />
+      <HiddenLinksBadge hidden={data.hiddenNeighbours} onShow={data.onShowHiddenNeighbours} />
       <div style={{ fontSize: '9px', fontWeight: 'bold', letterSpacing: '0.08em', color: d.sdConstant.text, textTransform: 'uppercase', marginBottom: '1px', opacity: 0.7 }}>{NODE_LABELS.constant.badge}</div>
       {data.isGhost && (
         <div

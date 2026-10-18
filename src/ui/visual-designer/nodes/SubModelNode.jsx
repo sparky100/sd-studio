@@ -98,7 +98,7 @@ export default function SubModelNode({ data, selected }) {
             color: d.textMuted, fontSize: '12px', lineHeight: 1, cursor: 'pointer', padding: 0,
           }}
         >+</button>
-        <OverviewTitle name={data.name} color={color} d={d} nowrap />
+        <OverviewTitle name={data.name} color={color} d={d} />
         <div style={{ fontSize: '9px', fontWeight: 'bold', letterSpacing: '0.08em', color: d.textMuted, textTransform: 'uppercase', opacity: 0.7 }}>SUB-MODEL</div>
         <div style={{ fontWeight: 600, fontSize: '13px', color: d.text, lineHeight: 1.25, wordBreak: 'break-word' }}>{data.name || 'Sub-model'}</div>
         <div style={{ fontSize: '10px', color: d.textMuted }}>{memberCount} variable{memberCount === 1 ? '' : 's'}</div>
@@ -171,18 +171,18 @@ export default function SubModelNode({ data, selected }) {
 // The sub-model's name drawn large enough to read when the canvas is zoomed
 // far out. Hidden until VisualDesigner puts sd-low-detail on the canvas;
 // --sd-inv-zoom then keeps it a constant size on screen
-// (reactFlowHandleChrome.css).
-function OverviewTitle({ name, color, d, nowrap = false }) {
+// (reactFlowHandleChrome.css). It may run past a narrow box rather than be
+// cut short: far out, the members it would cover are unreadable anyway.
+function OverviewTitle({ name, color, d }) {
   return (
     <div
       className="sd-overview-title"
       aria-hidden="true"
       style={{
-        position: 'absolute', top: 0, left: 0, ...(nowrap ? {} : { right: 0 }),
+        position: 'absolute', top: 0, left: 0, whiteSpace: 'nowrap',
         padding: '0.15em 0.3em', boxSizing: 'border-box', pointerEvents: 'none',
         fontWeight: 700, lineHeight: 1.1, color: d.text, background: color + '40',
         borderRadius: t.radius.md,
-        ...(nowrap ? { whiteSpace: 'nowrap' } : { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
       }}
     >{name || 'Sub-model'}</div>
   );

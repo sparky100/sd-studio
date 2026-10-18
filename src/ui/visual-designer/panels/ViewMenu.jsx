@@ -37,6 +37,7 @@ export default function ViewMenu({
   showOverlays, showCausalLinks, onToggleCausalLinks, causalLinkCount,
   hasLoops, showLoopLabels, onToggleLoopLabels,
   sectors = [], hiddenSubModelIds, onToggleSubModelHidden, flattenSubModels, onToggleFlattenSubModels, onManageSubModels,
+  hiddenElementCount = 0, onShowHiddenElements,
 }) {
   const { C: d } = useTheme();
   const { open, setOpen, triggerRef, popoverRef, pos } = usePopover();
@@ -107,6 +108,15 @@ export default function ViewMenu({
           {structureView && (
             <div style={{ fontSize: t.fontSize.xs, color: d.textMuted, padding: '2px 6px 4px' }}>
               The Stocks &amp; flows diagram shows only stocks and flows. Switch to Full to show other kinds.
+            </div>
+          )}
+          {hiddenElementCount > 0 && onShowHiddenElements && (
+            <div style={{ ...rowStyle(false), cursor: 'default' }} title="Elements you hid one at a time (right-click → Hide from canvas, or the eye in the Variable Explorer)">
+              <span style={{ ...labelText, flex: 1 }}>{hiddenElementCount} hidden individually</span>
+              <button
+                onClick={onShowHiddenElements}
+                style={{ background: 'none', border: 'none', padding: '2px 4px', color: d.accent, fontSize: t.fontSize.sm, cursor: 'pointer' }}
+              >Show all</button>
             </div>
           )}
 
