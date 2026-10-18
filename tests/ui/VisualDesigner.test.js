@@ -407,7 +407,7 @@ describe('buildGraphFromModel — sub-model containers (ADR-024)', () => {
     expect(containerIndex).toBeLessThan(a1Index);
   });
 
-  test('the container is not draggable and its bounds enclose its members plus padding', () => {
+  test('the container is not a React Flow drag (it moves from its header) and its bounds enclose its members plus padding', () => {
     const { nodes } = buildGraphFromModel(modelWithSubModel());
     const container = nodes.find(n => n.id === 'subModel:sm1');
     expect(container.draggable).toBe(false);

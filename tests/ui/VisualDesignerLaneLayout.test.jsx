@@ -68,14 +68,14 @@ describe('"Re-layout" uses the SD-aware lane algorithm (ADR-027)', () => {
   });
 });
 
-describe('"Re-layout this sub-model" (per-lane, ADR-027)', () => {
+describe('"Tidy this sub-model" (per-lane, ADR-027)', () => {
   test('appears on a sub-model container\'s context menu and only touches that lane', () => {
     const onChange = vi.fn();
     const { container } = render(<VisualDesigner model={laneModel()} onChange={onChange} />);
     const containerNode = container.querySelector('.react-flow__node[data-id="subModel:sm_a"]');
     fireEvent.contextMenu(containerNode);
-    expect(screen.getByText('Re-layout this sub-model')).toBeTruthy();
-    fireEvent.click(screen.getByText('Re-layout this sub-model'));
+    expect(screen.getByText('Tidy this sub-model')).toBeTruthy();
+    fireEvent.click(screen.getByText('Tidy this sub-model'));
     expect(onChange).toHaveBeenCalledTimes(1);
     const patch = onChange.mock.calls[0][0];
     // sm_a's members got a fresh position...
@@ -87,10 +87,10 @@ describe('"Re-layout this sub-model" (per-lane, ADR-027)', () => {
     expect(patch.graph.nodes.s2).toEqual({ x: 0, y: 500 });
   });
 
-  test('a full node\'s (non-sub-model) context menu never offers "Re-layout this sub-model"', () => {
+  test('a full node\'s (non-sub-model) context menu never offers "Tidy this sub-model"', () => {
     const { container } = render(<VisualDesigner model={laneModel()} onChange={() => {}} />);
     fireEvent.contextMenu(container.querySelector('.react-flow__node[data-id="s1"]'));
-    expect(screen.queryByText('Re-layout this sub-model')).toBeNull();
+    expect(screen.queryByText('Tidy this sub-model')).toBeNull();
   });
 });
 

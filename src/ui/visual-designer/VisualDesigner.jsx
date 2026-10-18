@@ -45,7 +45,7 @@ import { VARIABLE_LIST_KEY, createVariable } from '../shared/variableFactory.js'
 import { NODE_SHAPES, DEFAULT_SHAPE, SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT } from './nodeShapes.js';
 import { computeLayoutMetrics, buildLayoutMetricsInput } from './layoutMetrics.js';
 import { classifySatelliteConstants, applySatelliteDocking, isDockedSatelliteEdge } from './satellites.js';
-import { isPinned, pinIds, unpinIds } from './pinning.js';
+import { isPinned, pinIds, unpinIds, pinsKeyFor, PINS_KEY, STRUCTURE_PINS_KEY } from './pinning.js';
 import { edgeCrossesLane } from './laneLayout.js';
 import { runSDAwareLayoutPipeline } from './layoutPipeline.js';
 import { computeBundlePoints } from './edgeBundling.js';
@@ -266,9 +266,14 @@ function buildSubModelContainers(model, gn, measuredSizeByNodeId = null, { useSt
     const containerNodeId = `subModel:${sm.id}`;
     containerNodes.push({
       id: containerNodeId, type: 'subModel',
-      // Not React-Flow-draggable as its own node — see the function
-      // comment above. Still selectable (clicking it opens the Inspector
-      // on the sub-model) and its header handles rename/collapse locally.
+      // Not a React Flow drag: a draggable node gets React Flow's `nopan`
+      // class, which would stop the canvas panning anywhere inside a big
+      // expanded box. SubModelNode drives the move itself from its header
+      // (or the whole collapsed box) through data.onGroupDrag*, which move
+      // every member by the same offset (containerMemberMoves). The box is
+      // re-fitted from its members every render, so it has no stored
+      // position of its own. Selectable (opens the Inspector on the
+      // sub-model); its header also handles rename/collapse locally.
       draggable: false,
       ...subModelContainerGeometry(bounds, collapsed),
       data: { ...sm, collapsed, memberCount: allMembers.length },
@@ -352,7 +357,11 @@ export function buildGraphFromModel(model, { useStructureNodes = false, measured
   // one exception: they're computed from whichever member positions are
   // actually on screen, so buildSubModelContainers below gets both maps
   // (see its own comment).
-  const sn = useStructureNodes ? (model.graph?.structureNodes || {}) : gn;
+  // A stock/flow with no structure-view position yet (added before this
+  // view was ever saved, or the map was only partly written) falls back to
+  // its Full-diagram position rather than autoPosition's index stacking, so
+  // one missing entry can't pile nodes on top of each other.
+  const sn = useStructureNodes ? { ...gn, ...(model.graph?.structureNodes || {}) } : gn;
   const nodes = [], edges = [];
   const subModelLayout = model.graph?.subModelLayout || {};
   const hiddenSubModels = hiddenSubModelIds || new Set();
@@ -499,6 +508,13 @@ export function seedStructureLayout(model) {
   );
 }
 
+// graph.structureNodes, or — if the Stocks & flows diagram has never been
+// saved — the tidied layout it is currently showing (seedStructureLayout).
+export function structureNodesOrSeed(model) {
+  const existing = model.graph?.structureNodes || {};
+  return Object.keys(existing).length > 0 ? existing : (seedStructureLayout(model) || {});
+}
+
 // Scrubbed value per node id at a given recorded time-step index — powers
 // the value badge on Stock/Flow/Auxiliary nodes in the "Replay" tab.
 // Subscripted (array) outputs are skipped (a per-element value can't be
@@ -549,6 +565,10 @@ export function computeScrubHistory(simulationResult, scrubIndex, windowSize = 4
   return history;
 }
 
+function allVariablesForLayout(model) {
+  return [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || []), ...(model.tableFunctions || [])];
+}
+
 // Which graph.* map a dragged primary node's position should persist into,
 // given its kind and whether Amounts+Flows view is active. Ghosts never
 // reach this -- onNodeDragStop's isGhostNodeId branch handles those via
@@ -557,6 +577,86 @@ export function computeScrubHistory(simulationResult, scrubIndex, windowSize = 4
 // this suite simulates a real React Flow drag gesture).
 export function structurePositionMapKey(nodeType, structureView) {
   return structureView && STRUCTURE_VIEW_KINDS.includes(nodeType) ? 'structureNodes' : 'nodes';
+}
+
+// Moved-node kinds whose position the model stores. Containers, clouds and
+// loop chips are derived every render; docked satellites follow their
+// consumer.
+const PERSISTED_POSITION_KINDS = new Set(['stock', 'flow', 'auxiliary', 'constant', 'tableFunction', 'annotation']);
+
+// The graph patch for a finished drag of one or more nodes. Every moved node
+// is written, not only the one under the pointer: React Flow moves the whole
+// selection, and writing just the grabbed node let the rest snap back on the
+// next rebuild (switching view, showing a sub-model, any structural edit).
+// Primaries are pinned, ghosts write their own graph.ghosts entry. In the
+// Stocks & flows diagram, stocks/flows land in graph.structureNodes; if that
+// map has never been saved it starts from the tidied layout the view is
+// showing, so the first drag there doesn't send every other stock/flow back
+// to its Full-diagram position. Exported for direct unit testing.
+export function buildMovedNodesGraphPatch(model, movedNodes, { structureView = false } = {}) {
+  const graph = { ...(model.graph || {}) };
+  let ghosts = graph.ghosts || [];
+  const pinnedByKey = {};
+  const maps = {};
+  const mapFor = key => {
+    if (!maps[key]) {
+      maps[key] = { ...(key === 'structureNodes' ? structureNodesOrSeed(model) : (graph[key] || {})) };
+    }
+    return maps[key];
+  };
+  for (const n of movedNodes) {
+    if (!n?.position) continue;
+    const pos = { x: n.position.x, y: n.position.y };
+    if (isGhostNodeId(n.id)) {
+      const entryId = ghostEntryIdFromNodeId(n.id);
+      ghosts = ghosts.map(g => (g.id === entryId ? { ...g, x: pos.x, y: pos.y } : g));
+      continue;
+    }
+    if (!PERSISTED_POSITION_KINDS.has(n.type) || n.data?.docked) continue;
+    mapFor(structurePositionMapKey(n.type, structureView))[n.id] = pos;
+    if (n.type !== 'annotation') {
+      const key = pinsKeyFor(n.type, structureView);
+      (pinnedByKey[key] = pinnedByKey[key] || []).push(n.id);
+    }
+  }
+  const pins = Object.fromEntries(Object.entries(pinnedByKey).map(([key, ids]) => [key, pinIds(model, ids, key)]));
+  return {
+    ...graph,
+    ...maps,
+    ...(ghosts !== (graph.ghosts || []) ? { ghosts } : {}),
+    ...pins,
+  };
+}
+
+// Dragging a sub-model container carries its members with it — whether the
+// box is expanded or collapsed (a collapsed box's members are hidden but
+// still positioned, and the box sits at their top-left). Given the drag-start
+// positions and the nodes React Flow is moving, returns the members' new
+// positions as [{ ...node, position }]. Members already being dragged (part
+// of the same selection) are left to React Flow. In the Stocks & flows
+// diagram only stocks/flows move, since the other kinds keep their Full-
+// diagram positions there. Exported for direct unit testing.
+export function containerMemberMoves(liveNodes, startPositions, draggingNodes, { structureView = false } = {}) {
+  const draggingIds = new Set(draggingNodes.map(n => n.id));
+  const deltaBySubModel = new Map();
+  for (const n of draggingNodes) {
+    if (n.type !== 'subModel') continue;
+    const start = startPositions.get(n.id);
+    if (!start) continue;
+    deltaBySubModel.set(n.id.slice('subModel:'.length), { dx: n.position.x - start.x, dy: n.position.y - start.y });
+  }
+  if (deltaBySubModel.size === 0) return [];
+  const moves = [];
+  for (const n of liveNodes) {
+    if (n.type === 'subModel' || draggingIds.has(n.id)) continue;
+    const delta = deltaBySubModel.get(n.data?.subModelId);
+    if (!delta) continue;
+    if (structureView && !STRUCTURE_VIEW_KINDS.includes(n.type)) continue;
+    const start = startPositions.get(n.id);
+    if (!start) continue;
+    moves.push({ ...n, position: { x: start.x + delta.dx, y: start.y + delta.dy } });
+  }
+  return moves;
 }
 
 // React Flow calls onReconnect(oldEdge, newConnection) as two positional
@@ -1779,39 +1879,41 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const onSelectionChange = useCallback(({ nodes: selNodes }) => {
     setSelectedNodeIds(new Set(selNodes.map(n => n.id)));
   }, []);
-  const onNodeDragStop = useCallback((_, node) => {
+  // Moving a whole sub-model from its header (or a collapsed box) — see
+  // SubModelNode. Members follow live; the drop is one onChange.
+  const groupDragRef = useRef(null);
+  function startGroupDrag(containerNodeId) {
+    groupDragRef.current = { id: containerNodeId, start: new Map(nodesRef.current.map(n => [n.id, n.position])), moves: [] };
+  }
+  function moveGroupDrag(dx, dy) {
+    const drag = groupDragRef.current;
+    const start = drag && drag.start.get(drag.id);
+    if (!start) return;
+    const moves = containerMemberMoves(nodesRef.current, drag.start, [{ id: drag.id, type: 'subModel', position: { x: start.x + dx, y: start.y + dy } }], { structureView });
+    drag.moves = moves;
+    const byId = new Map(moves.map(m => [m.id, m.position]));
+    setNodes(nds => nds.map(n => (byId.has(n.id) ? { ...n, position: byId.get(n.id) } : n)));
+  }
+  function endGroupDrag() {
+    const drag = groupDragRef.current;
+    groupDragRef.current = null;
+    if (drag?.moves.length) onChange({ ...model, graph: buildMovedNodesGraphPatch(model, drag.moves, { structureView }) });
+  }
+
+  // Persists EVERY node the drag moved (the whole selection, plus the
+  // members of any sub-model container being dragged) in one onChange — a
+  // second onChange in the same handler would spread a stale `model` and
+  // drop the first write. See buildMovedNodesGraphPatch.
+  const onNodeDragStop = useCallback((_, node, draggingNodes) => {
     setAlignmentGuides([]);
-    // A ghost's dropped position writes into model.graph.ghosts (its own
-    // entry), never into model.graph.nodes — that field stays the primary's
-    // placement exclusively. See ghosts.js.
-    if (isGhostNodeId(node.id)) {
-      const entryId = ghostEntryIdFromNodeId(node.id);
-      onChange({ ...model, graph: { ...(model.graph || {}), ghosts: setGhostPosition(model, entryId, { x: node.position.x, y: node.position.y }) } });
-      return;
-    }
-    // Amounts+Flows view has its own persisted layout — a stock/flow drag
-    // while it's active must land in graph.structureNodes, never
-    // graph.nodes (which would silently corrupt Design view's own manual
-    // layout with a position the user only meant for the other view).
-    const mapKey = structurePositionMapKey(node.type, structureView);
-    // Dragging IS the pin signal (Ticket 2, ADR-026) — a manually placed
-    // node is never allowed to move again under Re-layout, in either view
-    // (pinnedIds is one set, not per-map, so a stock pinned while dragged
-    // in Amounts+Flows also holds still for Design view's own Re-layout).
-    // Combined into this SAME onChange as the position write, not a
-    // second call — two onChange calls in one handler would either push
-    // two separate undo-history entries or, worse, have the second spread
-    // a stale pre-drag `model` and silently discard the position this
-    // handler just wrote.
-    onChange({
-      ...model,
-      graph: {
-        ...(model.graph || {}),
-        [mapKey]: { ...(model.graph?.[mapKey] || {}), [node.id]: { x: node.position.x, y: node.position.y } },
-        pinnedIds: pinIds(model, [node.id]),
-      },
-    });
+    const dragged = draggingNodes && draggingNodes.length ? draggingNodes : [node];
+    // React Flow's drag-stop nodes carry the dropped position; prefer the
+    // live node for anything else (type, data) in case it was rebuilt.
+    const live = new Map(nodesRef.current.map(n => [n.id, n]));
+    const moved = dragged.map(n => ({ ...(live.get(n.id) || n), position: n.position }));
+    onChange({ ...model, graph: buildMovedNodesGraphPatch(model, moved, { structureView }) });
   }, [model, onChange, structureView]);
+  const onSelectionDragStop = useCallback((e, draggingNodes) => onNodeDragStop(e, null, draggingNodes), [onNodeDragStop]);
 
   // Recomputed on every drag frame — a pure visual aid (dashed guide lines)
   // that also snaps the node's live position to a nearby alignment within a
@@ -1821,7 +1923,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // that never lands within the snap threshold of anything behaves exactly
   // as before.
   const onNodeDrag = useCallback((_e, node, draggingNodes) => {
-    if (node.type === 'annotation' || (draggingNodes && draggingNodes.length > 1)) {
+    if (!node || node.type === 'annotation' || (draggingNodes && draggingNodes.length > 1)) {
       setAlignmentGuides([]);
       return;
     }
@@ -1839,6 +1941,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       setNodes(nds => nds.map(n => n.id === node.id ? { ...n, position: snappedPosition } : n));
     }
   }, [nodes, rfInstance, setNodes, satelliteByConstantId]);
+  const onSelectionDrag = useCallback((e, draggingNodes) => onNodeDrag(e, null, draggingNodes), [onNodeDrag]);
 
   // Every delete entry point in this file (Inspector's Delete button, the
   // node context-menu's Delete item, SelectionToolbar's bulk delete, and
@@ -2563,8 +2666,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // limitation, not a bug — see ADR-026 and ADR-008's own note that
     // constraint-based layout (elkjs) is the upgrade path dagre doesn't
     // support today.
+    // Members of a sub-model hidden from the View menu are left exactly
+    // where they are: tidying what's on screen must not move what isn't.
+    const pinsKey = mapKey === 'structureNodes' ? STRUCTURE_PINS_KEY : PINS_KEY;
+    const inHiddenSubModel = n => !!n.data?.subModelId && hiddenSubModelIds.has(n.data.subModelId);
     const positions = computeAutoLayout(
-      nodes.filter(n => !isGhostNodeId(n.id) && n.type !== 'subModel' && !satelliteByConstantId.has(n.id) && (ignorePins || !isPinned(model, n.id)) && (!onlyKinds || onlyKinds.includes(n.type)))
+      nodes.filter(n => !isGhostNodeId(n.id) && n.type !== 'subModel' && !satelliteByConstantId.has(n.id) && !inHiddenSubModel(n) && (ignorePins || !isPinned(model, n.id, pinsKey)) && (!onlyKinds || onlyKinds.includes(n.type)))
         // size: a node already rendered taller than its kind's default (a
         // long wrapped name) carries that real size through to dagre, so
         // it's spaced from its neighbors using its actual footprint
@@ -2576,8 +2683,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       ...model,
       graph: {
         ...(model.graph || {}),
-        [mapKey]: { ...(model.graph?.[mapKey] || {}), ...positions },
-        ...(clearPins ? { pinnedIds: [] } : {}),
+        // A never-saved Stocks & flows layout starts from the tidied one the
+        // view is showing, so pinned/hidden stocks keep their place.
+        [mapKey]: { ...(mapKey === 'structureNodes' ? structureNodesOrSeed(model) : (model.graph?.[mapKey] || {})), ...positions },
+        ...(clearPins ? { [pinsKey]: [] } : {}),
       },
     });
     setNodes(ns => ns.map(n => (positions[n.id] ? { ...n, position: positions[n.id] } : n)));
@@ -2612,21 +2721,49 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // true by construction, not by two implementations happening to agree.
   function handleSDAwareLayout({ ignorePins = false, clearPins = false, onlySubModelId } = {}) {
     const measuredSizeByNodeId = new Map(nodes.filter(n => n.measured).map(n => [n.id, n.measured]));
-    const { positions, mergedNodes, autoGhostResult } = runSDAwareLayoutPipeline(model, {
-      pinnedIds: ignorePins ? new Set() : new Set(model.graph?.pinnedIds || []),
-      measuredSizeByNodeId,
-      existingPositions: model.graph?.nodes || {},
-      onlySubModelId,
-    });
-    onChange({
-      ...model,
-      graph: {
-        ...(model.graph || {}),
-        nodes: mergedNodes,
-        ...(clearPins ? { pinnedIds: [] } : {}),
-        ...(autoGhostResult ? { ghosts: autoGhostResult.ghosts, autoGhostSeen: autoGhostResult.autoGhostSeen } : {}),
-      },
-    });
+    const pins = ignorePins ? new Set() : new Set(model.graph?.pinnedIds || []);
+    // Which lanes to tidy, each in place:
+    //  - one sub-model (its context menu / the Layout menu with it
+    //    selected): an explicit "tidy this one", so its own hand-placed
+    //    members are re-arranged too (pins kept for later whole-model tidies);
+    //  - some sub-models hidden from the View menu: every visible lane,
+    //    anchored where it sits, so hidden ones (and the space they occupy)
+    //    are untouched and nothing lands on top of them when shown again;
+    //  - otherwise the whole-model lane stack, as before.
+    let laneIds = null;
+    if (onlySubModelId !== undefined) {
+      laneIds = [onlySubModelId];
+      for (const v of allVariablesForLayout(model)) if (v.subModelId === onlySubModelId) pins.delete(v.id);
+    } else if (hiddenSubModelIds.size > 0) {
+      const used = new Set(allVariablesForLayout(model).map(v => v.subModelId || null));
+      laneIds = [...used].filter(id => id === null || !hiddenSubModelIds.has(id));
+    }
+    let working = model;
+    const positions = {};
+    for (const laneId of (laneIds || [undefined])) {
+      const result = runSDAwareLayoutPipeline(working, {
+        pinnedIds: pins,
+        measuredSizeByNodeId,
+        existingPositions: working.graph?.nodes || {},
+        onlySubModelId: laneId,
+      });
+      Object.assign(positions, result.positions);
+      working = {
+        ...working,
+        graph: {
+          ...(working.graph || {}),
+          nodes: result.mergedNodes,
+          ...(result.autoGhostResult ? { ghosts: result.autoGhostResult.ghosts, autoGhostSeen: result.autoGhostResult.autoGhostSeen } : {}),
+        },
+      };
+    }
+    // Clearing pins only clears them for what was laid out — a hidden
+    // sub-model keeps its hand-placed members pinned.
+    const laneSet = laneIds && new Set(laneIds);
+    const clearedPins = !clearPins ? null
+      : !laneSet ? []
+      : unpinIds(model, allVariablesForLayout(model).filter(v => laneSet.has(v.subModelId || null)).map(v => v.id));
+    onChange({ ...working, graph: { ...working.graph, ...(clearedPins ? { pinnedIds: clearedPins } : {}) } });
     setNodes(ns => ns.map(n => (positions[n.id] ? { ...n, position: positions[n.id] } : n)));
   }
 
@@ -2802,6 +2939,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
                 // ADR-024's Run View Mechanics.
                 onToggleCollapsed: stable(`smToggle:${n.id}`, () => toggleSubModelCollapsed(n.data.id)),
                 onRename: readOnly ? null : stable(`smRename:${n.id}`, name => renameSubModel(n.data.id, name)),
+                onGroupDragStart: readOnly ? null : stable(`smDragStart:${n.id}`, () => startGroupDrag(n.id)),
+                onGroupDrag: readOnly ? null : stable(`smDrag:${n.id}`, (dx, dy) => moveGroupDrag(dx, dy)),
+                onGroupDragEnd: readOnly ? null : stable(`smDragEnd:${n.id}`, () => endGroupDrag()),
                 startEditing: n.id === renameTriggerId, onEditingStarted: stable('editingStarted', () => setRenameTriggerId(null)),
                 // Headline sparkline (ADR-024) — reuses the exact same
                 // scrubValues/scrubHistory every other node's value badge
@@ -2833,7 +2973,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               // Pin/Unpin for it too — applySatelliteDocking overrides its
               // position every render regardless), so it never shows this
               // badge even if a stale pinnedIds entry somehow lingered.
-              isPinned: !n.data?.docked && isPinned(model, n.id),
+              isPinned: !n.data?.docked && isPinned(model, n.id, pinsKeyFor(n.type, structureView)),
             },
         style: {
           // Sub-model containers carry their computed {width,height} in
@@ -3057,9 +3197,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
                 items={structureView
                   ? [{ label: 'Tidy stocks & flows', onClick: handleAutoLayoutAmountsFlows, title: 'Re-arrange this Stocks & flows diagram (its own layout — the Full diagram is untouched)' }]
                   : [
-                      { label: 'Tidy unpinned', onClick: () => handleSDAwareLayout(), title: 'Re-arrange everything you have not dragged by hand' },
+                      ...(selectedType === 'subModel' && selectedId ? [{
+                        label: `Tidy “${sectors.find(sm => `subModel:${sm.id}` === selectedId)?.name || 'sub-model'}”`,
+                        onClick: () => handleSDAwareLayout({ onlySubModelId: selectedId.slice('subModel:'.length) }),
+                        title: 'Re-arrange just this sub-model, where it sits (including anything in it you placed by hand)',
+                      }] : []),
+                      { label: hiddenSubModelIds.size > 0 ? 'Tidy unpinned (shown sub-models)' : 'Tidy unpinned', onClick: () => handleSDAwareLayout(), title: 'Re-arrange everything you have not dragged by hand. Hidden sub-models are not moved.' },
                       { label: 'Tidy stocks & flows', onClick: handleAutoLayoutAmountsFlows, title: 'Re-arrange only the stocks and flows' },
-                      { label: 'Reset all (includes pinned…)', onClick: handleRelayoutAll, danger: true, title: 'Fresh layout, ignoring and clearing every pin' },
+                      { label: 'Reset all (includes pinned…)', onClick: handleRelayoutAll, danger: true, title: 'Fresh layout, ignoring and clearing every pin. Hidden sub-models are not moved.' },
                     ]}
               />
             )}
@@ -3070,7 +3215,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           nodes={styledNodes} edges={edgesWithH}
           nodeTypes={NODE_TYPES} edgeTypes={EDGE_TYPES}
           onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} onConnectEnd={onConnectEnd}
-          onNodeClick={onNodeClick} onPaneClick={onPaneClick} onNodeDrag={onNodeDrag} onNodeDragStop={onNodeDragStop} onNodesDelete={onNodesDelete}
+          onNodeClick={onNodeClick} onPaneClick={onPaneClick} onNodeDrag={onNodeDrag} onNodeDragStop={onNodeDragStop}
+          onSelectionDrag={onSelectionDrag} onSelectionDragStop={onSelectionDragStop} onNodesDelete={onNodesDelete}
           onBeforeDelete={onBeforeDelete}
           onSelectionChange={onSelectionChange}
           onInit={setRfInstance}
@@ -3217,7 +3363,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             // stripped the same way every other subModel-id-from-nodeId
             // call site in this file already does (e.g. toggleSubModelCollapsed).
             if (nodeMenu.nodeType === 'subModel') {
-              items.push({ label: 'Re-layout this sub-model', onClick: () => handleSDAwareLayout({ onlySubModelId: nodeMenu.nodeId.slice('subModel:'.length) }) });
+              items.push({ label: 'Tidy this sub-model', onClick: () => handleSDAwareLayout({ onlySubModelId: nodeMenu.nodeId.slice('subModel:'.length) }) });
             }
             // Only auxiliaries/constants/table functions are ghostable in
             // v1 — see ghosts.js's ghostableKind and
@@ -3235,10 +3381,11 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             // positioned either (ADR-024).
             const isDocked = !!fittedNodes.find(n => n.id === nodeMenu.nodeId)?.data?.docked;
             if (!isDocked && nodeMenu.nodeType !== 'subModel') {
-              const pinned = isPinned(model, nodeMenu.nodeId);
+              const pinsKey = pinsKeyFor(nodeMenu.nodeType, structureView);
+              const pinned = isPinned(model, nodeMenu.nodeId, pinsKey);
               items.push({
                 label: pinned ? 'Unpin' : 'Pin',
-                onClick: () => onChange({ ...model, graph: { ...(model.graph || {}), pinnedIds: pinned ? unpinIds(model, [nodeMenu.nodeId]) : pinIds(model, [nodeMenu.nodeId]) } }),
+                onClick: () => onChange({ ...model, graph: { ...(model.graph || {}), [pinsKey]: pinned ? unpinIds(model, [nodeMenu.nodeId], pinsKey) : pinIds(model, [nodeMenu.nodeId], pinsKey) } }),
               });
             }
           }
