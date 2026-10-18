@@ -82,6 +82,12 @@ function DropGhostEdge({ id, sourceX, sourceY, sourcePosition, targetX, targetY,
   return <BaseEdge id={id} path={path} style={{ stroke: PIPE_STROKE_COLOR, strokeWidth: 6, strokeDasharray: '5 4', pointerEvents: 'none' }} />;
 }
 
+// Fit view can zoom out to MIN_ZOOM; below LOW_DETAIL_ZOOM, where a node's
+// 13px name is under 5px on screen, nodes show as plain coloured shapes and
+// sub-models get a large title instead.
+export const MIN_ZOOM = 0.1;
+export const LOW_DETAIL_ZOOM = 0.35;
+
 const NODE_TYPES = {
   stock: StockNode,
   flow: FlowNode,
@@ -995,6 +1001,20 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // edge/center lines up with another node's) — see alignmentGuides.js.
   const [alignmentGuides, setAlignmentGuides] = useState([]);
   const wrapperRef = useRef(null);
+  // Overview look below LOW_DETAIL_ZOOM: a class and an inverse-zoom CSS
+  // variable on the wrapper, set straight on the DOM so zooming never
+  // re-renders the canvas (see reactFlowHandleChrome.css's sd-low-detail).
+  const updateZoomDetail = useCallback(zoom => {
+    const el = wrapperRef.current;
+    if (!el || !(zoom > 0)) return;
+    el.classList.toggle('sd-low-detail', zoom < LOW_DETAIL_ZOOM);
+    el.style.setProperty('--sd-inv-zoom', String(1 / zoom));
+  }, []);
+  const onViewportMove = useCallback((_, viewport) => updateZoomDetail(viewport.zoom), [updateZoomDetail]);
+  const onFlowInit = useCallback(instance => {
+    setRfInstance(instance);
+    updateZoomDetail(instance.getZoom());
+  }, [updateZoomDetail]);
   // Lifted out of VariableExplorer (rather than local state there) so the
   // node palette below can track its right edge and never end up floating
   // in an orphaned gap when the explorer is collapsed. Defaults collapsed on
@@ -3219,7 +3239,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           onSelectionDrag={onSelectionDrag} onSelectionDragStop={onSelectionDragStop} onNodesDelete={onNodesDelete}
           onBeforeDelete={onBeforeDelete}
           onSelectionChange={onSelectionChange}
-          onInit={setRfInstance}
+          onInit={onFlowInit}
           onPaneContextMenu={onPaneContextMenu} onNodeContextMenu={onNodeContextMenu}
           onReconnect={onReconnect} onDragOver={onDragOver} onDrop={onDrop}
           // Amounts+Flows view has its own persisted layout now (same as
@@ -3246,18 +3266,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             markerEnd: PIPE_DEFAULT_MARKER_END,
           }}
           fitView fitViewOptions={{ padding: 0.2 }}
-          // @xyflow/react already defaults minZoom to 0.5 internally — so a
-          // pinch-zoom-to-illegible-labels floor already existed, just not
-          // as a value declared anywhere in this codebase (and therefore
-          // one version bump away from silently changing). Declaring the
-          // same value explicitly here (R4) makes it a deliberate product
-          // decision instead of an implicit library default, and pins it
-          // against a future @xyflow/react default change. zoomOnPinch/
-          // panOnDrag are also both true by default — untouched here since
-          // they already do the right thing. Real-device pinch/pan feel
-          // (does it fight page scroll etc.) still needs an actual tablet,
-          // not a resized desktop browser, to confirm.
-          minZoom={0.5}
+          // MIN_ZOOM is low enough for Fit view (which never goes below
+          // minZoom) to show a large model whole. Labels can't be read that
+          // far out, so below LOW_DETAIL_ZOOM onMove switches the canvas to
+          // its overview look (see updateZoomDetail).
+          minZoom={MIN_ZOOM}
+          onMove={onViewportMove}
           style={{ background: d.bg }}
         >
           <Background color={d.border} gap={20} variant="dots" />
