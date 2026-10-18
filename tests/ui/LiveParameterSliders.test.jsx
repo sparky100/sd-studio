@@ -230,3 +230,23 @@ describe('LiveParameterSliders — filter', () => {
     expect(screen.getByRole('slider', { name: 'Param 3' }).value).toBe('4');
   });
 });
+
+describe('LiveParameterSliders — grouped by sub-model', () => {
+  test('shows sub-model headings, in sub-model order then A-Z', () => {
+    const grouped = {
+      ...model,
+      subModels: [{ id: 'sm_a', name: 'Pathway settings' }, { id: 'sm_b', name: 'Reform options' }],
+      constants: [
+        { id: 'c1', name: 'zeta_option', value: 1, subModelId: 'sm_b' },
+        { id: 'c2', name: 'alpha_option', value: 1, subModelId: 'sm_b' },
+        { id: 'c3', name: 'firm_priority', value: 0.15, subModelId: 'sm_a' },
+      ],
+    };
+    render(<LiveParameterSliders model={grouped} onRunWithOverrides={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { expanded: false }));
+    const text = document.body.textContent;
+    expect(text.indexOf('Pathway settings')).toBeLessThan(text.indexOf('firm_priority'));
+    expect(text.indexOf('firm_priority')).toBeLessThan(text.indexOf('Reform options'));
+    expect(text.indexOf('alpha_option')).toBeLessThan(text.indexOf('zeta_option'));
+  });
+});

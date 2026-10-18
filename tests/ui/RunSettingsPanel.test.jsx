@@ -73,3 +73,72 @@ describe('RunSettingsPanel — Start date / Time unit coupling', () => {
     expect(screen.queryByText(/Calendar dates won't appear/)).toBeNull();
   });
 });
+
+describe('RunSettingsPanel — slider parameters grouped by sub-model', () => {
+  const model = {
+    ...baseModel({ hiddenSliderParams: ['c3'] }),
+    subModels: [{ id: 'sm_a', name: 'Pathway settings' }, { id: 'sm_b', name: 'Reform options' }],
+    constants: [
+      { id: 'c1', name: 'vat_rate', value: 0.05, subModelId: 'sm_b' },
+      { id: 'c2', name: 'firm_priority', value: 0.15, subModelId: 'sm_a' },
+      { id: 'c3', name: 'cap_period', value: 0.25, subModelId: 'sm_b' },
+    ],
+  };
+
+  test('lists parameters under their sub-model headings, in sub-model order then A-Z', () => {
+    render(<RunSettingsPanel model={model} onChange={() => {}} />);
+    const text = document.body.textContent;
+    expect(text.indexOf('Pathway settings')).toBeLessThan(text.indexOf('firm_priority'));
+    expect(text.indexOf('firm_priority')).toBeLessThan(text.indexOf('Reform options'));
+    expect(text.indexOf('cap_period')).toBeLessThan(text.indexOf('vat_rate'));
+  });
+
+  test('None hides every parameter in that group and keeps other hidden ones', () => {
+    const onChange = vi.fn();
+    render(<RunSettingsPanel model={model} onChange={onChange} />);
+    fireEvent.click(screen.getByLabelText('Hide all in Pathway settings'));
+    expect(onChange.mock.calls[0][0].experimentDefaults.hiddenSliderParams.sort()).toEqual(['c2', 'c3']);
+  });
+
+  test('All shows every parameter in that group', () => {
+    const onChange = vi.fn();
+    render(<RunSettingsPanel model={model} onChange={onChange} />);
+    fireEvent.click(screen.getByLabelText('Show all in Reform options'));
+    expect(onChange.mock.calls[0][0].experimentDefaults.hiddenSliderParams).toEqual([]);
+  });
+});
+
+describe('RunSettingsPanel — output variables grouped by sub-model', () => {
+  const model = {
+    ...baseModel({ outputVariables: ['a1'] }),
+    subModels: [{ id: 'sm_a', name: 'Bills' }, { id: 'sm_b', name: 'Emissions' }],
+    stocks: [{ id: 's1', name: 'cumulative_emissions', subModelId: 'sm_b' }],
+    auxiliaries: [
+      { id: 'a1', name: 'unit_rate', subModelId: 'sm_a' },
+      { id: 'a2', name: 'dual_fuel_bill', subModelId: 'sm_a' },
+      { id: 'a3', name: 'annual_emissions', subModelId: 'sm_b' },
+    ],
+  };
+
+  test('lists outputs under sub-model headings, A-Z within each', () => {
+    render(<RunSettingsPanel model={model} onChange={() => {}} />);
+    const text = document.body.textContent;
+    expect(text.indexOf('Bills')).toBeLessThan(text.indexOf('dual_fuel_bill'));
+    expect(text.indexOf('dual_fuel_bill')).toBeLessThan(text.indexOf('unit_rate'));
+    expect(text.indexOf('unit_rate')).toBeLessThan(text.indexOf('annual_emissions'));
+  });
+
+  test('All selects every output in that group and keeps the others', () => {
+    const onChange = vi.fn();
+    render(<RunSettingsPanel model={model} onChange={onChange} />);
+    fireEvent.click(screen.getByLabelText('Select all outputs in Emissions'));
+    expect(onChange.mock.calls[0][0].experimentDefaults.outputVariables.sort()).toEqual(['a1', 'a3', 's1']);
+  });
+
+  test('None clears every output in that group', () => {
+    const onChange = vi.fn();
+    render(<RunSettingsPanel model={model} onChange={onChange} />);
+    fireEvent.click(screen.getByLabelText('Clear outputs in Bills'));
+    expect(onChange.mock.calls[0][0].experimentDefaults.outputVariables).toEqual([]);
+  });
+});
