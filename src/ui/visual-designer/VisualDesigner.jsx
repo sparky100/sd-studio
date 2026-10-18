@@ -38,6 +38,7 @@ import SubModelNode from './nodes/SubModelNode.jsx';
 import CloudNode from './nodes/CloudNode.jsx';
 import LoopLabelNode from './nodes/LoopLabelNode.jsx';
 import { buildCloudOverlay, parseCloudNodeId } from './cloudOverlay.js';
+import { useStableItems, useStableCallbacks } from './stableRenderItems.js';
 import { buildLoopLabelOverlay, parseLoopLabelNodeId } from './loopLabelOverlay.js';
 import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable, buildInstancesByVariableId, buildCollapsedContainerMap, resolveNearestInstancePair } from './ghosts.js';
 import { VARIABLE_LIST_KEY, createVariable } from '../shared/variableFactory.js';
@@ -797,6 +798,9 @@ function saveRightPanelPrefs(modelId, patch) {
   try { localStorage.setItem(key, JSON.stringify({ ...loadRightPanelPrefs(modelId), ...patch })); } catch { /* ignore */ }
 }
 
+// Shared empty history, so a node with no run data keeps an equal `data`.
+const NO_HISTORY = [];
+
 export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, onCanvasNodeSelect = null, onCanvasPaneClear = null, onNavigateToTab = null, focusHealth = 0, highlightLoopId = null }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
@@ -811,7 +815,22 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // from the very first paint, not a flash of today's plain defaults that
   // then snaps over once a later effect catches up.
   const initial = useMemo(() => buildGraphForRender(model, loadStructureViewPref(model.id, readOnly), null, !!loadViewPrefs(model.id, readOnly)?.flattenSubModels, loadViewPrefs(model.id, readOnly)?.hiddenSubModelIds), []); // eslint-disable-line
-  const [nodes, setNodes, onNodesChange] = useNodesState(initial.nodes);
+  const [nodes, setNodes, onNodesChangeRaw] = useNodesState(initial.nodes);
+  const stable = useStableCallbacks();
+  // React Flow re-measures the render-only overlay nodes (clouds, loop-label
+  // chips, docked copies) whenever the node list it's given changes, and
+  // reports their sizes here. They aren't in `nodes`, so applying those
+  // changes did nothing, but it still produced a new `nodes` array and a full
+  // re-render, which rebuilt the overlays and set off another measurement.
+  // On a large model that cascade ran on every zoom step. Changes that touch
+  // no node in state are dropped before they reach the state.
+  const nodesRef = useRef(nodes);
+  nodesRef.current = nodes;
+  const onNodesChange = useCallback(changes => {
+    const ids = new Set(nodesRef.current.map(n => n.id));
+    const relevant = changes.filter(c => c.type === 'add' || ids.has(c.id));
+    if (relevant.length) onNodesChangeRaw(relevant);
+  }, [onNodesChangeRaw]);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
   const [selectedId,   setSelectedId]   = useState(null);
   const [selectedType, setSelectedType] = useState(null);
@@ -2681,7 +2700,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         },
       }
     : null;
-  const edgesWithH = [
+  const edgesWithH = useStableItems([
     ...ghostAwareEdges
       // A docked satellite constant's own causal link to its consumer
       // (ADR-026) is never drawn — the chip's physical proximity IS the
@@ -2717,14 +2736,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           : inPickedLoop(e.source) && inPickedLoop(e.target) ? { stroke: d.accent, strokeWidth: 3 } : { opacity: 0.15 };
         const styled = loopStyle ? { ...e, style: { ...e.style, ...loopStyle } } : e;
         return e.type === 'causalLink'
-          ? { ...styled, data: { ...e.data, onTogglePolarity: togglePolarity, onOpenEditor: readOnly ? null : openEdgeEditor, crossesLane, bundlePoint } }
+          ? { ...styled, data: { ...e.data, onTogglePolarity: stable('togglePolarity', togglePolarity), onOpenEditor: readOnly ? null : stable('openEdgeEditor', openEdgeEditor), crossesLane, bundlePoint } }
           : styled;
       }),
     ...(dropPhantom ? [dropPhantom.edge] : []),
     // 2G2: cloud<->flow pipe edges — same synthetic, never-persisted
     // overlay as cloudOverlay.nodes above.
     ...visibleCloudEdges,
-  ];
+  ]);
 
   const causalLinkCount = edges.filter(e => e.type === 'causalLink').length;
   // Flat list of every individual causal link (not loops -- a discovered
@@ -2756,7 +2775,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model.causalLinks, model.backingLinks, nameOf]);
-  const styledNodes = [
+  // Built once per evidence change and shared by every node, not rebuilt per
+  // node per render (hundreds of nodes × dozens of records on a large model).
+  const evidenceById = useMemo(() => Object.fromEntries((model.evidence || []).map(e => [e.id, e])), [model.evidence]);
+  // Node callbacks go through stable() so an unchanged node keeps the same
+  // object and React Flow skips re-rendering it (see stableRenderItems.js).
+  const styledNodes = useStableItems([
     ...fittedNodes
       .filter(n => focusNodeId || visibleNodeIds.has(n.id))
       .map(n => {
@@ -2768,7 +2792,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       return {
         ...n,
         data: n.type === 'annotation'
-          ? { ...n.data, onTextChange: text => updateAnnotation(n.id, { text }), onColorChange: color => updateAnnotation(n.id, { color }) }
+          ? { ...n.data, onTextChange: stable(`annText:${n.id}`, text => updateAnnotation(n.id, { text })), onColorChange: stable(`annColor:${n.id}`, color => updateAnnotation(n.id, { color })) }
           : n.type === 'subModel'
             ? {
                 ...n.data,
@@ -2776,33 +2800,33 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
                 // readOnly mode (Run/Flow-replay), unlike every other
                 // interactive callback threaded onto a node below. See
                 // ADR-024's Run View Mechanics.
-                onToggleCollapsed: () => toggleSubModelCollapsed(n.data.id),
-                onRename: readOnly ? null : (name => renameSubModel(n.data.id, name)),
-                startEditing: n.id === renameTriggerId, onEditingStarted: () => setRenameTriggerId(null),
+                onToggleCollapsed: stable(`smToggle:${n.id}`, () => toggleSubModelCollapsed(n.data.id)),
+                onRename: readOnly ? null : stable(`smRename:${n.id}`, name => renameSubModel(n.data.id, name)),
+                startEditing: n.id === renameTriggerId, onEditingStarted: stable('editingStarted', () => setRenameTriggerId(null)),
                 // Headline sparkline (ADR-024) — reuses the exact same
                 // scrubValues/scrubHistory every other node's value badge
                 // already reads below; empty in Design view (no
                 // simulationResult), so the collapsed box naturally falls
                 // back to name + member count with no extra branching.
                 headlineScrubValue: n.data.headlineVariableId ? scrubValues[n.data.headlineVariableId] : undefined,
-                headlineScrubHistory: n.data.headlineVariableId ? (scrubHistory[n.data.headlineVariableId] || []) : [],
+                headlineScrubHistory: n.data.headlineVariableId ? (scrubHistory[n.data.headlineVariableId] || NO_HISTORY) : NO_HISTORY,
                 headlineVariableName: n.data.headlineVariableId ? nameOf(n.data.headlineVariableId) : null,
               }
             : {
-              ...n.data, onRename: name => renameNode(realId, n.type, name),
-              startEditing: n.id === renameTriggerId, onEditingStarted: () => setRenameTriggerId(null),
+              ...n.data, onRename: stable(`rename:${n.id}:${realId}:${n.type}`, name => renameNode(realId, n.type, name)),
+              startEditing: n.id === renameTriggerId, onEditingStarted: stable('editingStarted', () => setRenameTriggerId(null)),
               pulse: n.id === pulseNodeId,
               scrubValue: scrubValues[realId],
               // Subscripted outputs: the live min–max range across elements
               // (each element's value in its tooltip), same as the Variable
               // Explorer — one number can't stand for every region.
               scrubRange: scrubValues[realId] === undefined && scrubElementValues[realId] ? elementRangeValue(scrubElementValues[realId]) : null,
-              scrubHistory: scrubHistory[realId] || [], scrubMin: globalRange[realId]?.min, scrubMax: globalRange[realId]?.max, readOnly,
+              scrubHistory: scrubHistory[realId] || NO_HISTORY, scrubMin: globalRange[realId]?.min, scrubMax: globalRange[realId]?.max, readOnly,
               referenceMode: (model.referenceModes || []).find(rm => rm.variableId === realId) || null,
-              onSelectReferenceMode: rmId => { select(rmId, 'referenceMode'); },
-              evidenceById: Object.fromEntries((model.evidence || []).map(e => [e.id, e])),
+              onSelectReferenceMode: stable('selectReferenceMode', rmId => { select(rmId, 'referenceMode'); }),
+              evidenceById,
               hiddenDeps: hiddenDepsByNodeId.get(n.id) || null,
-              onFocusHiddenDeps: () => setFocusNodeId(n.id),
+              onFocusHiddenDeps: stable(`focusDeps:${n.id}`, () => setFocusNodeId(n.id)),
               // Keyed by this node's own id (not realId) -- a ghost pins
               // independently of its primary (see onNodeDragStop). A docked
               // satellite chip is never pinnable (the context menu omits
@@ -2863,7 +2887,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
         },
       };
     }),
-  ];
+  ]);
 
   // 12px explorer offset + its current width (44px collapsed / explorerWidth
   // px expanded) + 12px gap — keeps the node palette hugging VariableExplorer's
@@ -3110,7 +3134,16 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           {!isMobile && !readOnly && (
             <MiniMap
               style={{ background: d.surface, border: `1px solid ${d.border}` }}
-              nodeColor={n => ({ stock: d.sdStock.border, flow: d.sdFlow.border, auxiliary: d.sdAux.border, constant: d.sdConstant.border, tableFunction: d.sdTable.border }[n.type] || '#555')}
+              // Sub-model containers are big regions behind their members: a
+              // solid fill hid the variables and, where containers overlap,
+              // stacked into dark grey. Their own colour, faint, with an
+              // outline keeps them readable as regions. Other helper nodes
+              // (clouds, notes, loop labels) are drawn light, not dark.
+              nodeColor={n => n.type === 'subModel'
+                ? (n.data?.color || '#3498DB') + '22'
+                : ({ stock: d.sdStock.border, flow: d.sdFlow.border, auxiliary: d.sdAux.border, constant: d.sdConstant.border, tableFunction: d.sdTable.border }[n.type] || d.border)}
+              nodeStrokeColor={n => n.type === 'subModel' ? (n.data?.color || '#3498DB') : 'transparent'}
+              nodeStrokeWidth={2}
             />
           )}
         </ReactFlow>

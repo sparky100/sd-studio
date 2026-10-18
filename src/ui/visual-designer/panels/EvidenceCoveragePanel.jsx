@@ -32,21 +32,40 @@ export function backingStatus(backingLinks, targetType, targetId) {
 // so FormsEditor's Evidence/Assumptions tabs can reuse the exact same
 // backable-element list, both to label an existing backingLinks target
 // (chip text) and to populate the "attach to element" picker.
+// Cached per model object: the Model tab asks for this list three times a
+// render, and on a large model (hundreds of elements, thousands of backing
+// links, loop detection) building it took about a second each time. Models
+// are replaced, never mutated, on every edit, so a new object means new items.
+const coverageCache = new WeakMap();
+
 export function buildCoverageItems(model) {
+  const cached = coverageCache.get(model);
+  if (cached) return cached;
   const backingLinks = model.backingLinks || [];
+  // Status by "targetType:targetId" in one pass, rather than filtering every
+  // backing link for every element.
+  const statusByKey = new Map();
+  for (const a of backingLinks) {
+    const key = `${a.targetType}:${a.targetId}`;
+    if (a.recordType === 'evidence') statusByKey.set(key, 'evidenced');
+    else if (!statusByKey.has(key)) statusByKey.set(key, 'assumed');
+  }
+  const statusOf = (targetType, id) => statusByKey.get(`${targetType}:${id}`) || 'unbacked';
   const allVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
-  const nameOf = id => allVars.find(v => v.id === id)?.name || id;
+  const nameById = new Map(allVars.map(v => [v.id, v.name]));
+  const nameOf = id => nameById.get(id) || id;
   const { reinforcing, balancing } = detectLoops(model);
   const items = [];
 
-  for (const s of model.stocks || []) items.push({ id: s.id, targetType: 'stock', selectType: 'stock', label: s.name, status: backingStatus(backingLinks, 'stock', s.id) });
-  for (const f of model.flows || []) items.push({ id: f.id, targetType: 'flow', selectType: 'flow', label: f.name, status: backingStatus(backingLinks, 'flow', f.id) });
-  for (const a of model.auxiliaries || []) items.push({ id: a.id, targetType: 'variable', selectType: 'auxiliary', label: a.name, status: backingStatus(backingLinks, 'variable', a.id) });
-  for (const c of model.constants || []) items.push({ id: c.id, targetType: 'variable', selectType: 'constant', label: c.name, status: backingStatus(backingLinks, 'variable', c.id) });
-  for (const l of model.causalLinks || []) items.push({ id: l.id, targetType: 'causal_link', selectType: 'causalLink', label: `${nameOf(l.fromId)} → ${nameOf(l.toId)}`, status: backingStatus(backingLinks, 'causal_link', l.id) });
-  for (const r of model.referenceModes || []) items.push({ id: r.id, targetType: 'reference_mode', selectType: 'referenceMode', label: r.description || '(untitled reference mode)', status: backingStatus(backingLinks, 'reference_mode', r.id) });
-  for (const loop of [...reinforcing, ...balancing]) items.push({ id: loop.stableId, targetType: 'feedback_loop', selectType: 'feedbackLoop', label: `${loop.label} (${loop.type === 'R' ? 'reinforcing' : 'balancing'})`, status: backingStatus(backingLinks, 'feedback_loop', loop.stableId) });
+  for (const s of model.stocks || []) items.push({ id: s.id, targetType: 'stock', selectType: 'stock', label: s.name, status: statusOf('stock', s.id) });
+  for (const f of model.flows || []) items.push({ id: f.id, targetType: 'flow', selectType: 'flow', label: f.name, status: statusOf('flow', f.id) });
+  for (const a of model.auxiliaries || []) items.push({ id: a.id, targetType: 'variable', selectType: 'auxiliary', label: a.name, status: statusOf('variable', a.id) });
+  for (const c of model.constants || []) items.push({ id: c.id, targetType: 'variable', selectType: 'constant', label: c.name, status: statusOf('variable', c.id) });
+  for (const l of model.causalLinks || []) items.push({ id: l.id, targetType: 'causal_link', selectType: 'causalLink', label: `${nameOf(l.fromId)} → ${nameOf(l.toId)}`, status: statusOf('causal_link', l.id) });
+  for (const r of model.referenceModes || []) items.push({ id: r.id, targetType: 'reference_mode', selectType: 'referenceMode', label: r.description || '(untitled reference mode)', status: statusOf('reference_mode', r.id) });
+  for (const loop of [...reinforcing, ...balancing]) items.push({ id: loop.stableId, targetType: 'feedback_loop', selectType: 'feedbackLoop', label: `${loop.label} (${loop.type === 'R' ? 'reinforcing' : 'balancing'})`, status: statusOf('feedback_loop', loop.stableId) });
 
+  coverageCache.set(model, items);
   return items;
 }
 

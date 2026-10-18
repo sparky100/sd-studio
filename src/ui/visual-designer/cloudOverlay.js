@@ -79,7 +79,9 @@ function axisDirection(field, flowCenter, connectedNode) {
 // not model.graph, so a cloud tracks its flow through drags and
 // re-layouts with no stored position of its own). `flows` is model.flows.
 export function buildCloudOverlay(flows, liveNodes) {
-  const nodeById = new Map((liveNodes || []).map(n => [n.id, n]));
+  // Hidden nodes (members of a hidden or collapsed sub-model) count as off
+  // screen: their flows' clouds used to be drawn anyway, floating alone.
+  const nodeById = new Map((liveNodes || []).filter(n => !n.hidden).map(n => [n.id, n]));
   const nodes = [];
   const edges = [];
 

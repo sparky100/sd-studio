@@ -1,6 +1,7 @@
 import { describe, test, expect, beforeAll, afterEach } from 'vitest';
 import { render, fireEvent, cleanup } from '@testing-library/react';
 import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
+import { EXPLORER_CONTROLS_CLEARANCE } from '../../src/ui/visual-designer/VariableExplorer.jsx';
 
 beforeAll(() => {
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
@@ -47,5 +48,19 @@ describe('Design canvas on mobile: toolbar must not cover the Variable Explorer 
     fireEvent.click(getByTitle('Expand Variable Explorer'));
     const panel = getByTitle('Collapse').closest('div[style*="position: absolute"]');
     expect(Number(panel.style.zIndex)).toBeGreaterThan(Number(getByTestId('canvas-toolbar-container').style.zIndex));
+  });
+});
+
+// A long variable list used to run the explorer to the bottom of the canvas,
+// over React Flow's zoom/fit controls in the bottom-left corner.
+describe('Design canvas on desktop: the Variable Explorer leaves the zoom controls clear', () => {
+  test('the expanded explorer stops above the bottom-left controls', () => {
+    setMobile(false);
+    const { getByTitle, container } = render(<VisualDesigner model={model} />);
+    if (!container.querySelector('[title="Collapse"]')) fireEvent.click(getByTitle('Expand Variable Explorer'));
+    const panel = getByTitle('Collapse').closest('div[style*="position: absolute"]');
+    expect(panel.style.maxHeight).toBe(`calc(100% - ${EXPLORER_CONTROLS_CLEARANCE}px)`);
+    expect(EXPLORER_CONTROLS_CLEARANCE).toBeGreaterThanOrEqual(12 + 4 * 26 + 15);
+    expect(container.querySelector('.react-flow__controls')).toBeTruthy();
   });
 });

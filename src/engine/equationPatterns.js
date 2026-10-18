@@ -132,7 +132,15 @@ export const EQUATION_PATTERNS = [
   },
 ];
 
+// Cached per model object: scoring builds the index once per candidate, so
+// on a model with several hundred variables selecting a node (which ranks
+// patterns for it) took seconds rebuilding the same index. Models are
+// replaced, never mutated, on edit.
+const variableIndexCache = new WeakMap();
+
 function buildVariableIndex(model) {
+  const cached = variableIndexCache.get(model);
+  if (cached) return cached;
   const index = new Map();
   const add = (arr, type) => (arr || []).forEach(v => { if (v.name) index.set(v.id, { ...v, type }); });
   add(model.stocks, 'stock');
@@ -140,6 +148,7 @@ function buildVariableIndex(model) {
   add(model.auxiliaries, 'auxiliary');
   add(model.constants, 'constant');
   add(model.tableFunctions, 'tableFunction');
+  variableIndexCache.set(model, index);
   return index;
 }
 

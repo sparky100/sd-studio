@@ -12,6 +12,7 @@ import ExceptClauseEditor from './ExceptClauseEditor.jsx';
 import SectorSelector from './SectorSelector.jsx';
 import DataPointsEditor from '../shared/DataPointsEditor.jsx';
 import { buildCoverageItems, TARGET_TYPE_LABELS } from '../visual-designer/panels/EvidenceCoveragePanel.jsx';
+import { BackingSection } from '../visual-designer/InspectorPanel.jsx';
 import t from '../shared/tokens.js';
 import SubModelFilterPills, { matchesSubModelFilter } from './SubModelFilterPills.jsx';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -64,14 +65,29 @@ const SWATCHES = ['#3498DB', '#1ABC9C', '#E74C3C', '#F39C12', '#9B59B6', '#2ECC7
 // leak into unrelated rename/delete logic there).
 function listKeyFor(key) { return LIST_KEY[key] || key; }
 
-// Which VARIABLE_TABS tab currently holds variable `id` (any of
-// stocks/flows/auxiliaries/constants/tableFunctions), or null if it isn't
-// in any of them. Shared by the initial-tab pick and goToVariable below.
+// Which tab currently holds `id`: a variable (stocks/flows/auxiliaries/
+// constants/tableFunctions) or an evidence/assumption record (the
+// Inspector's "Open in Define" passes a record id), or null if none does.
+// Shared by the initial-tab pick and goToVariable below.
 function tabForVariable(model, id) {
   for (const tabKey of VARIABLE_TABS) {
     if ((model[LIST_KEY[tabKey]] || []).some(v => v.id === id)) return tabKey;
   }
+  for (const tabKey of ['evidence', 'assumptions']) {
+    if ((model[tabKey] || []).some(r => r.id === id)) return tabKey;
+  }
   return null;
+}
+
+// Which backingLinks targetType a Define card's item is attached under —
+// the same mapping the Inspector uses (auxiliaries and constants are both
+// 'variable'). Table functions, sub-models and subscripts aren't backable.
+const BACKING_TARGET_TYPE = { stocks: 'stock', flows: 'flow', auxiliaries: 'variable', constants: 'variable' };
+
+// One-line preview of an evidence/assumption record for its collapsed card.
+function recordSnippet(text) {
+  const s = (text || '').replace(/\s+/g, ' ').trim();
+  return s.length > 140 ? `${s.slice(0, 139)}…` : s;
 }
 
 function itemSummary(item, key) {
@@ -149,6 +165,8 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState(() => (focusVariableId && tabForVariable(model, focusVariableId)) || 'stocks');
   const [expandedIds, setExpandedIds] = useState(new Set());
+  // Variable cards whose "Evidence & assumptions" section is open.
+  const [backingOpenIds, setBackingOpenIds] = useState(new Set());
   const [csvMsg, setCsvMsg] = useState(null);
   const csvRef = useRef(null);
   const [tfView, setTfView] = useState('table');
@@ -400,14 +418,15 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
   const isFiltered = !!lcFilter || activeSubModelFilter.length > 0;
   const color = sectionColor(activeTab);
   const activeTabConfig = TABS.find(tb => tb.key === activeTab);
-  // Evidence/assumption cards render every field flat (no per-card
-  // expand/collapse — see renderRecordCards) since a record has far fewer
-  // fields than a variable card; the generic Expand/Collapse-all buttons
-  // below don't apply to them.
+  // Evidence/assumption cards open collapsed too (a large model has dozens
+  // of records, each a 4-line box with its links), showing a one-line
+  // preview; see renderRecordCards.
   const isRecordTab = activeTab === 'evidence' || activeTab === 'assumptions';
 
   // ── Expand all / collapse all ───────────────────────────────────────────
-  const effectiveExpanded = lcFilter ? new Set(items.map(v => v.id)) : expandedIds;
+  // Records stay collapsed while filtering: their one-line preview is what
+  // the filter matched, and dozens of open records would bury each other.
+  const effectiveExpanded = lcFilter && !isRecordTab ? new Set(items.map(v => v.id)) : expandedIds;
 
   function renderCards() {
     if (items.length === 0) {
@@ -478,8 +497,41 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
           ),
           // Expanded editing form
           isExpanded && renderForm(activeTab, v),
+          isExpanded && BACKING_TARGET_TYPE[activeTab] && renderBacking(activeTab, v),
         );
       }),
+    );
+  }
+
+  // The evidence and assumptions attached to this variable — the same
+  // section the Draw Inspector shows, collapsed behind a count so a card
+  // with many records stays short. "Open in Define" on a record jumps to
+  // its card on the Evidence/Assumptions tab.
+  function renderBacking(key, item) {
+    const targetType = BACKING_TARGET_TYPE[key];
+    const links = (model.backingLinks || []).filter(bl => bl.targetType === targetType && bl.targetId === item.id);
+    const nEv = links.filter(bl => bl.recordType === 'evidence').length;
+    const nAs = links.length - nEv;
+    const open = backingOpenIds.has(item.id);
+    const toggle = () => setBackingOpenIds(prev => {
+      const next = new Set(prev);
+      if (next.has(item.id)) next.delete(item.id); else next.add(item.id);
+      return next;
+    });
+    return React.createElement('div', { style: { borderTop: `1px solid ${d.border}`, paddingTop: t.space.sm } },
+      React.createElement('button', {
+        onClick: toggle, 'aria-expanded': open,
+        style: { background: 'none', border: 'none', cursor: 'pointer', padding: '2px 0', color: d.textMuted, fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, display: 'flex', gap: 6, alignItems: 'center' },
+      }, `${open ? '▾' : '▸'} Evidence & assumptions`,
+        React.createElement('span', { style: { fontWeight: t.fontWeight.normal } },
+          links.length ? `(${nEv} evidence, ${nAs} assumption${nAs === 1 ? '' : 's'})` : '(none yet)'),
+      ),
+      open && React.createElement('div', { style: { marginTop: t.space.sm } },
+        React.createElement(BackingSection, {
+          model, onChange, d, inStyle, Field, targetType, targetId: item.id,
+          onSwitchToForms: goToVariable,
+        }),
+      ),
     );
   }
 
@@ -818,10 +870,41 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
     return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: t.space.sm, padding: t.space.md } },
       ...items.map(record => {
         const links = (model.backingLinks || []).filter(bl => bl.recordType === recordType && bl.recordId === record.id);
+        const isExpanded = effectiveExpanded.has(record.id);
+        const cardStyle = { background: d.surface, border: `1px solid ${!isEvidence && record.contested ? d.warning : d.border}`, borderLeft: `3px solid ${color}`, borderRadius: t.radius.md, padding: t.space.md, display: 'flex', flexDirection: 'column', gap: t.space.sm };
+        if (!isExpanded) {
+          const text = recordSnippet(isEvidence ? record.description : record.text);
+          return React.createElement('div', { key: record.id, ref: el => cardRefs.current[record.id] = el, style: { ...cardStyle, padding: `${t.space.sm} ${t.space.md}` } },
+            React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+              React.createElement('button', {
+                onClick: () => toggleExpand(record.id), 'aria-expanded': false,
+                'aria-label': `Expand ${isEvidence ? 'evidence' : 'assumption'}`,
+                style: { flex: 1, minWidth: 0, display: 'flex', gap: 8, alignItems: 'center', background: 'none', border: 'none', cursor: 'pointer', padding: '2px 0', textAlign: 'left', color: d.text },
+              },
+                React.createElement('span', { style: { color: d.textMuted, fontSize: '11px', flexShrink: 0 } }, '▸'),
+                !isEvidence && record.contested && React.createElement('span', { title: 'Contested', style: { color: d.warning, display: 'flex', flexShrink: 0 } }, React.createElement(IconAlertTriangle, { size: 12 })),
+                React.createElement('span', { style: { flex: 1, minWidth: 0, fontSize: t.fontSize.sm, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: text ? d.text : d.textMuted } },
+                  text || (isEvidence ? '(no description)' : '(no text)')),
+                React.createElement('span', { style: { flexShrink: 0, fontSize: '10px', color: d.textMuted, background: d.surfaceAlt, borderRadius: 3, padding: '2px 6px' } },
+                  `${links.length} link${links.length === 1 ? '' : 's'}`),
+              ),
+              React.createElement('button', {
+                onClick: () => handleDelete(activeTab, record.id),
+                title: 'Delete', 'aria-label': `Delete ${isEvidence ? 'evidence' : 'assumption'}`,
+                style: { flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, display: 'flex', padding: '2px 4px' },
+              }, React.createElement(IconTrash, { size: 14 })),
+            ),
+          );
+        }
         return React.createElement('div', {
-          key: record.id,
-          style: { background: d.surface, border: `1px solid ${!isEvidence && record.contested ? d.warning : d.border}`, borderLeft: `3px solid ${color}`, borderRadius: t.radius.md, padding: t.space.md, display: 'flex', flexDirection: 'column', gap: t.space.sm },
+          key: record.id, ref: el => cardRefs.current[record.id] = el,
+          style: cardStyle,
         },
+          React.createElement('button', {
+            onClick: () => toggleExpand(record.id), 'aria-expanded': true,
+            'aria-label': `Collapse ${isEvidence ? 'evidence' : 'assumption'}`,
+            style: { alignSelf: 'flex-start', background: 'none', border: 'none', cursor: 'pointer', padding: '2px 0', color, fontSize: '11px' },
+          }, '▾ Collapse'),
           // Main field + delete
           React.createElement('div', { style: { display: 'flex', gap: t.space.xs, alignItems: 'flex-start' } },
             React.createElement('textarea', {
@@ -961,11 +1044,11 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
             placeholder: activeTabConfig?.filterPlaceholder || 'Filter by name…',
             style: { flex: 1, minWidth: 140, background: 'transparent', border: `1px solid ${d.border}`, borderRadius: 4, color: d.text, fontSize: '11px', padding: '5px 8px' },
           }),
-          !isRecordTab && React.createElement('button', {
+          React.createElement('button', {
             onClick: () => setExpandedIds(new Set(items.map(v => v.id))),
             style: { padding: '4px 8px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' },
           }, 'Expand all'),
-          !isRecordTab && React.createElement('button', {
+          React.createElement('button', {
             onClick: () => setExpandedIds(new Set()),
             style: { padding: '4px 8px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' },
           }, 'Collapse all'),

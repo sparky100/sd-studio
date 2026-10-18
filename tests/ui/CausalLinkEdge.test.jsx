@@ -9,10 +9,9 @@ import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 // same as that file's approach for the pure edgeCrossesLane predicate, this
 // tests CausalLinkEdge in isolation — mocking @xyflow/react's
 // useInternalNode (bypassing the ResizeObserver dependency) and
-// EdgeLabelRenderer (a portal that needs a live ReactFlow store to find its
+// EdgeLabelPortal (a portal that needs a live ReactFlow store to find its
 // target) down to a plain children pass-through.
 vi.mock('@xyflow/react', () => ({
-  EdgeLabelRenderer: ({ children }) => children,
   useInternalNode: id => ({
     id,
     type: id === 'n1' ? 'stock' : 'auxiliary',
@@ -21,6 +20,7 @@ vi.mock('@xyflow/react', () => ({
     data: {},
   }),
 }));
+vi.mock('../../src/ui/visual-designer/edges/EdgeLabelPortal.jsx', () => ({ default: ({ children }) => children }));
 
 const { default: CausalLinkEdge } = await import('../../src/ui/visual-designer/edges/CausalLinkEdge.jsx');
 
