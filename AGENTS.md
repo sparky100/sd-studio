@@ -21,6 +21,24 @@
 
 ---
 
+## Admin: read-only Users and Usage tabs
+
+### Problem
+Flow's admin panel shows who has signed up and how much they use it; Loop's showed only Feedback and AI Settings.
+
+### Fix
+- **Users** (default tab, `src/ui/shared/AdminUsageTabs.jsx`): each user's email (admin/suspended tags), when they signed up, when they were last active, Loop models, Loop runs in the last 30 days, and their use of the other apps (Flow models, Lens projects). The table is sortable and filterable by email. A note says new sign-ups are emailed to support@simmodlr.app, with a **Send test email** button (the shared `notify-new-signup` function, admin-only) that reports delivery errors.
+- **Usage**: tiles for users, new in 30 days, active in 7 and 30 days, Loop users, Loop models and Loop runs in 30 days; a cross-app line; a sign-ups-per-day chart for the last 30 days; and Loop activity by user.
+- **Data:** `get_admin_app_usage()` (`supabase/migrations/010_admin_app_usage.sql`, admin-only) and the shared `get_signup_counts()`. "Last active" is the latest of the profile's own `last_active_at` and the user's latest model or run in any app, because using an app doesn't always touch the profile. The panel is wider (920px) to fit the table.
+- **Read-only** by design: promote, suspend and plans stay in Flow (ADR-012, updated).
+
+### Verification
+- `tests/ui/AdminUsageTabs.test.jsx` (9 tests) and `tests/db/adminAppUsage.test.js` (row mapping).
+- The SELECT was checked against the live data with totals only (19 users, 18 Loop models, 74 Loop runs, matching the tables).
+- The panel was rendered in a browser with sample data.
+
+---
+
 ## Define: sub-model filter, new items at the top, bigger evidence/assumption boxes
 
 ### Problem

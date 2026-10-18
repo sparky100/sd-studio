@@ -476,3 +476,51 @@ export async function updateFeedbackStatus(id, status) {
     .select()
     .single();
 }
+
+// ── Admin: users and usage ───────────────────────────────────────────────────
+// Read-only views for Admin → Users / Usage. get_admin_app_usage() is Loop's
+// own (supabase/migrations/010_admin_app_usage.sql); get_signup_counts() is
+// the shared one Flow's and Lens's panels already use. Both raise for
+// non-admins.
+
+export function mapAdminUsageRow(row) {
+  return {
+    id: row.id,
+    email: row.email || '',
+    role: row.role || 'user',
+    plan: row.plan || 'free',
+    suspended: !!row.suspended,
+    signupAt: row.signup_at || null,
+    lastActiveAt: row.last_active_at || null,
+    loopModels: Number(row.loop_models ?? 0),
+    loopRuns: Number(row.loop_runs ?? 0),
+    loopRuns30d: Number(row.loop_runs_30d ?? 0),
+    loopLastActiveAt: row.loop_last_active || null,
+    flowModels: Number(row.flow_models ?? 0),
+    lensProjects: Number(row.lens_projects ?? 0),
+  };
+}
+
+export async function getAdminAppUsage() {
+  const { data, error } = await supabase.rpc('get_admin_app_usage');
+  if (error) return { data: [], error };
+  return { data: (data || []).map(mapAdminUsageRow), error: null };
+}
+
+export async function getSignupCounts(days = 30) {
+  const { data, error } = await supabase.rpc('get_signup_counts', { p_days: days });
+  if (error) return { data: [], error };
+  return { data: (data || []).map(r => ({ day: r.day, count: Number(r.count) })), error: null };
+}
+
+// Sends a test sign-up notification email (shared notify-new-signup edge
+// function; admin-only there). Returns { ok, to } or { ok: false, error }.
+export async function sendTestSignupEmail() {
+  const { data, error } = await supabase.functions.invoke('notify-new-signup', { body: { test: true } });
+  if (error) {
+    let detail = error.message;
+    try { const body = await error.context?.json?.(); if (body?.error) detail = body.error; } catch { /* keep message */ }
+    return { ok: false, error: detail };
+  }
+  return data?.ok ? { ok: true, to: data.to } : { ok: false, error: data?.error || 'Unknown error' };
+}
