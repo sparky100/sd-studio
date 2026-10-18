@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { listOverridableVariables } from '../../engine/applyOverrides.js';
-import { computeSliderRange } from './sliderUtils.js';
+import { computeSliderRange, groupSliderParams } from './sliderUtils.js';
 import { isBooleanConstant } from './resultsSeries.js';
 import { formatDisplayNumber } from '../shared/charts/formatValue.js';
 import t from '../shared/tokens.js';
@@ -117,7 +117,12 @@ export default function LiveParameterSliders({ model, onRunWithOverrides }) {
         {filtered.length === 0 && (
           <p style={{ fontSize: t.fontSize.sm, color: d.textMuted }}>No parameters match "{filter}".</p>
         )}
-        {filtered.map(p => {
+        {groupSliderParams(filtered, model).map((g, _, groups) => (
+          <div key={g.id ?? 'none'}>
+            {g.name && groups.length > 1 && (
+              <p style={{ fontSize: '10px', fontWeight: t.fontWeight.semibold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.04em', margin: `${t.space.md} 0 ${t.space.sm}` }}>{g.name}</p>
+            )}
+            {g.items.map(p => {
         const isBool = isBooleanConstant(p, model);
         if (isBool) {
           const boolVal = overrides[p.id] ?? p.value ?? 0;
@@ -172,7 +177,9 @@ export default function LiveParameterSliders({ model, onRunWithOverrides }) {
             {renderDescriptionText(p)}
           </div>
         );
-      })}</div>}
+      })}
+          </div>
+        ))}</div>}
     </div>
   );
 }

@@ -190,6 +190,23 @@ The bundle contains copies of the engine and analysis code. After changing `src/
 
 ---
 
+## Run settings and sliders grouped by sub-model
+**Date:** October 2026 | **Status:** ✅ Complete
+
+### Problem
+The Run tab's Settings lists (Output Variables, Slider Parameters) and the Live Parameter Sliders followed the order variables were created in, which reads as random in a large model (the UK energy pathways model has 207 constants and 222 outputs), and there was no quick way to show only a few.
+
+### Fix
+- `sliderUtils.js`: `groupBySubModel` (sub-model order, A–Z inside each group, "Not in a sub-model" last; one unnamed group when the model has no sub-models) and `groupSliderParams` (subscript rows follow their base constant via `baseId`).
+- `RunSettingsPanel.jsx`: both lists grouped under sub-model headings, each with **All** / **None**.
+- `LiveParameterSliders.jsx`: sliders grouped under the same headings (headings only when there is more than one group).
+
+### Verification
+- New tests in `tests/ui/sliderUtils.test.js`, `RunSettingsPanel.test.jsx`, `LiveParameterSliders.test.jsx`.
+- `npm run test:ui` — 162 files, 1935 tests passing; `npm run build` succeeds.
+
+---
+
 ## Canvas View & Layout menus — simpler display controls
 **Date:** October 2026 | **Status:** ✅ Complete
 

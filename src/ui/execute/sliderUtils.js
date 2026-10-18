@@ -10,3 +10,25 @@ export function computeSliderRange(param) {
   const half = Math.abs(v) * 0.5;
   return { min: v - half, max: v + half };
 }
+
+// Groups items (slider parameters, output variables) by sub-model, in the
+// model's sub-model order, A–Z inside each group, unassigned last. Without
+// this the Run settings and slider lists followed creation order, which reads
+// as random in a large model. A model with no sub-models gets one unnamed
+// group, still A–Z. `subModelIdOf(item)` says which sub-model an item is in.
+export function groupBySubModel(items, model, subModelIdOf) {
+  const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+  const subModels = model.subModels || [];
+  const groups = subModels.map(s => ({ id: s.id, name: s.name, items: [] }));
+  const index = Object.fromEntries(groups.map(g => [g.id, g]));
+  const other = { id: null, name: subModels.length ? 'Not in a sub-model' : null, items: [] };
+  for (const item of items) (index[subModelIdOf(item)] || other).items.push(item);
+  return [...groups, other].filter(g => g.items.length > 0).map(g => ({ ...g, items: [...g.items].sort(byName) }));
+}
+
+// Slider parameters grouped by their constant's sub-model. Expanded
+// subscript rows follow their base constant via `baseId`.
+export function groupSliderParams(params, model) {
+  const subModelOf = Object.fromEntries((model.constants || []).map(c => [c.id, c.subModelId || null]));
+  return groupBySubModel(params, model, p => subModelOf[p.baseId || p.id]);
+}
