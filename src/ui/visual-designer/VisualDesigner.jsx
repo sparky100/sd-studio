@@ -82,6 +82,12 @@ function DropGhostEdge({ id, sourceX, sourceY, sourcePosition, targetX, targetY,
   return <BaseEdge id={id} path={path} style={{ stroke: PIPE_STROKE_COLOR, strokeWidth: 6, strokeDasharray: '5 4', pointerEvents: 'none' }} />;
 }
 
+// Fit view can zoom out to MIN_ZOOM; below LOW_DETAIL_ZOOM, where a node's
+// 13px name is under 5px on screen, nodes show as plain coloured shapes and
+// sub-models get a large title instead.
+export const MIN_ZOOM = 0.1;
+export const LOW_DETAIL_ZOOM = 0.35;
+
 const NODE_TYPES = {
   stock: StockNode,
   flow: FlowNode,
@@ -847,6 +853,7 @@ function loadViewPrefs(modelId, readOnly = false) {
       flattenSubModels: !!parsed.flattenSubModels,
       hiddenSubModelIds: Array.isArray(parsed.hiddenSubModelIds) ? new Set(parsed.hiddenSubModelIds) : null,
       showLoopLabels: typeof parsed.showLoopLabels === 'boolean' ? parsed.showLoopLabels : null,
+      hiddenElementIds: Array.isArray(parsed.hiddenElementIds) ? new Set(parsed.hiddenElementIds) : null,
     };
   } catch { return null; }
 }
@@ -995,6 +1002,20 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // edge/center lines up with another node's) — see alignmentGuides.js.
   const [alignmentGuides, setAlignmentGuides] = useState([]);
   const wrapperRef = useRef(null);
+  // Overview look below LOW_DETAIL_ZOOM: a class and an inverse-zoom CSS
+  // variable on the wrapper, set straight on the DOM so zooming never
+  // re-renders the canvas (see reactFlowHandleChrome.css's sd-low-detail).
+  const updateZoomDetail = useCallback(zoom => {
+    const el = wrapperRef.current;
+    if (!el || !(zoom > 0)) return;
+    el.classList.toggle('sd-low-detail', zoom < LOW_DETAIL_ZOOM);
+    el.style.setProperty('--sd-inv-zoom', String(1 / zoom));
+  }, []);
+  const onViewportMove = useCallback((_, viewport) => updateZoomDetail(viewport.zoom), [updateZoomDetail]);
+  const onFlowInit = useCallback(instance => {
+    setRfInstance(instance);
+    updateZoomDetail(instance.getZoom());
+  }, [updateZoomDetail]);
   // Lifted out of VariableExplorer (rather than local state there) so the
   // node palette below can track its right edge and never end up floating
   // in an orphaned gap when the explorer is collapsed. Defaults collapsed on
@@ -1265,6 +1286,25 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       return next;
     });
   }
+  // Single variables hidden by hand (right-click → Hide from canvas, or the
+  // Variable Explorer's eye), by variable id, so a variable's ghosts go
+  // with it. A view setting, saved per surface like the sub-model toggles.
+  // Ids of since-deleted variables are harmless and ignored.
+  const [hiddenElementIds, setHiddenElementIds] = useState(() => loadViewPrefs(model.id, readOnly)?.hiddenElementIds || new Set());
+  const setElementsHidden = useCallback((ids, hide) => {
+    setHiddenElementIds(prev => {
+      const next = new Set(prev);
+      for (const id of ids) { if (hide) next.add(id); else next.delete(id); }
+      return next.size === prev.size && ids.every(id => prev.has(id) === hide) ? prev : next;
+    });
+  }, []);
+  const toggleElementHidden = useCallback(id => {
+    setHiddenElementIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }, []);
   // Structure view forces visibleTypes to the stock+flow backbone purely at
   // render time (never mutating visibleTypes itself), so turning it off
   // falls straight back to whatever the user already had -- an override
@@ -1300,9 +1340,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     const key = viewPrefsKey(model.id, readOnly);
     if (!key) return;
     try {
-      localStorage.setItem(key, JSON.stringify({ showCausalLinks, visibleTypes: Array.from(visibleTypes), structureView, flattenSubModels, hiddenSubModelIds: Array.from(hiddenSubModelIds), showLoopLabels }));
+      localStorage.setItem(key, JSON.stringify({ showCausalLinks, visibleTypes: Array.from(visibleTypes), structureView, flattenSubModels, hiddenSubModelIds: Array.from(hiddenSubModelIds), showLoopLabels, hiddenElementIds: Array.from(hiddenElementIds) }));
     } catch { /* ignore */ }
-  }, [readOnly, model.id, showCausalLinks, visibleTypes, structureView, flattenSubModels, hiddenSubModelIds, showLoopLabels]);
+  }, [readOnly, model.id, showCausalLinks, visibleTypes, structureView, flattenSubModels, hiddenSubModelIds, showLoopLabels, hiddenElementIds]);
 
   // Belt-and-suspenders re-sync if this same component instance ever ends
   // up rendering a DIFFERENT model.id without unmounting first (today's
@@ -1320,6 +1360,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     setStructureView(loadStructureViewPref(model.id, readOnly));
     setFlattenSubModels(prefs?.flattenSubModels ?? false);
     setHiddenSubModelIds(prefs?.hiddenSubModelIds || new Set());
+    setHiddenElementIds(prefs?.hiddenElementIds || new Set());
     setShowLoopLabels(loadLoopLabelsPref(model.id, readOnly));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model.id]);
@@ -1420,8 +1461,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     if (kind && !ALWAYS_VISIBLE_KINDS.includes(kind)) {
       setVisibleTypes(prev => (prev.has(kind) ? prev : new Set(prev).add(kind)));
     }
+    setElementsHidden([id], false);
     pendingFocusCenterRef.current = id;
-  }, [select, structureView]);
+  }, [select, structureView, setElementsHidden]);
 
   // Sync with Forms Editor changes. structureKey deliberately excludes node
   // x/y (see its own comment) so ordinary dragging isn't fought by this
@@ -1741,6 +1783,36 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     }
     return map;
   }, [ghostAwareEdges, nodeTypeById, effectiveVisibleTypes, model]);
+  // Elements hidden one at a time. Embedded to show one loop (Run →
+  // Dominance), nothing is hidden, for the same reason as
+  // effectiveVisibleTypes above.
+  const isElementHidden = nodeId => !showingOneLoop && hiddenElementIds.size > 0 && VARIABLE_LIST_KEY[nodeTypeById.get(nodeId)] !== undefined && hiddenElementIds.has(resolveVariableId(nodeId, model));
+  // For each shown node, the hand-hidden elements it's linked to (causal
+  // links and pipes, either direction), for HiddenLinksBadge.
+  const hiddenNeighboursByNodeId = useMemo(() => {
+    const map = new Map();
+    if (showingOneLoop || hiddenElementIds.size === 0) return map;
+    const hiddenReal = nodeId => (VARIABLE_LIST_KEY[nodeTypeById.get(nodeId)] !== undefined && hiddenElementIds.has(resolveVariableId(nodeId, model))) ? resolveVariableId(nodeId, model) : null;
+    const add = (nodeId, hiddenId) => {
+      const list = map.get(nodeId) || [];
+      if (!list.some(h => h.id === hiddenId)) list.push({ id: hiddenId, name: nameOf(hiddenId) });
+      map.set(nodeId, list);
+    };
+    for (const e of ghostAwareEdges) {
+      if (e.type !== 'causalLink' && e.type !== 'pipeFlow') continue;
+      const hs = hiddenReal(e.source);
+      const ht = hiddenReal(e.target);
+      if (hs && !ht) add(e.target, hs);
+      if (ht && !hs) add(e.source, ht);
+    }
+    return map;
+  }, [ghostAwareEdges, nodeTypeById, hiddenElementIds, showingOneLoop, model]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hiddenElementCount = useMemo(() => {
+    if (hiddenElementIds.size === 0) return 0;
+    let count = 0;
+    for (const key of Object.values(VARIABLE_LIST_KEY)) for (const v of model[key] || []) if (hiddenElementIds.has(v.id)) count++;
+    return count;
+  }, [hiddenElementIds, model]);
   // While a node is focused (via its hidden-deps badge, the right-click
   // "Focus" menu item, or InspectorPanel's onFocus), narrow
   // VariableExplorer down to just that node's hidden inputs instead of the
@@ -2784,7 +2856,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // Sub-model containers, like annotations, always show regardless of the
     // stock/flow/auxiliary/constant visibility toggles — they're
     // organizational chrome, not a variable kind (ADR-024).
-    ...fittedNodes.filter(n => effectiveVisibleTypes.has(n.type) || n.type === 'annotation' || n.type === 'subModel').map(n => n.id),
+    ...fittedNodes
+      .filter(n => effectiveVisibleTypes.has(n.type) || n.type === 'annotation' || n.type === 'subModel')
+      .filter(n => !isElementHidden(n.id))
+      .map(n => n.id),
   ]);
   // 2G2: a cloud attached to a currently-hidden flow shouldn't float on
   // screen alone -- filter clouds down to the ones whose flow actually
@@ -2967,6 +3042,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               evidenceById,
               hiddenDeps: hiddenDepsByNodeId.get(n.id) || null,
               onFocusHiddenDeps: stable(`focusDeps:${n.id}`, () => setFocusNodeId(n.id)),
+              hiddenNeighbours: hiddenNeighboursByNodeId.get(n.id) || null,
+              onShowHiddenNeighbours: stable(`showHidden:${n.id}`, () => setElementsHidden((hiddenNeighboursByNodeId.get(n.id) || []).map(h => h.id), false)),
               // Keyed by this node's own id (not realId) -- a ghost pins
               // independently of its primary (see onNodeDragStop). A docked
               // satellite chip is never pinnable (the context menu omits
@@ -3078,6 +3155,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           selectedId={selectedId}
           selectedType={selectedType}
           onFocusOnCanvas={focusOnCanvas}
+          hiddenIds={showingOneLoop ? null : hiddenElementIds}
+          onToggleHidden={showingOneLoop ? null : toggleElementHidden}
         />
 
         {/* Floating node-add palette — hidden in read-only mode / on phones
@@ -3191,6 +3270,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               flattenSubModels={flattenSubModels}
               onToggleFlattenSubModels={setFlattenSubModels}
               onManageSubModels={!readOnly && onNavigateToTab ? () => onNavigateToTab('model', 'forms', 'sectors') : null}
+              hiddenElementCount={showingOneLoop ? 0 : hiddenElementCount}
+              onShowHiddenElements={() => setHiddenElementIds(new Set())}
             />
             {!readOnly && nodes.length > 1 && (
               <LayoutMenu
@@ -3219,7 +3300,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           onSelectionDrag={onSelectionDrag} onSelectionDragStop={onSelectionDragStop} onNodesDelete={onNodesDelete}
           onBeforeDelete={onBeforeDelete}
           onSelectionChange={onSelectionChange}
-          onInit={setRfInstance}
+          onInit={onFlowInit}
           onPaneContextMenu={onPaneContextMenu} onNodeContextMenu={onNodeContextMenu}
           onReconnect={onReconnect} onDragOver={onDragOver} onDrop={onDrop}
           // Amounts+Flows view has its own persisted layout now (same as
@@ -3246,18 +3327,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             markerEnd: PIPE_DEFAULT_MARKER_END,
           }}
           fitView fitViewOptions={{ padding: 0.2 }}
-          // @xyflow/react already defaults minZoom to 0.5 internally — so a
-          // pinch-zoom-to-illegible-labels floor already existed, just not
-          // as a value declared anywhere in this codebase (and therefore
-          // one version bump away from silently changing). Declaring the
-          // same value explicitly here (R4) makes it a deliberate product
-          // decision instead of an implicit library default, and pins it
-          // against a future @xyflow/react default change. zoomOnPinch/
-          // panOnDrag are also both true by default — untouched here since
-          // they already do the right thing. Real-device pinch/pan feel
-          // (does it fight page scroll etc.) still needs an actual tablet,
-          // not a resized desktop browser, to confirm.
-          minZoom={0.5}
+          // MIN_ZOOM is low enough for Fit view (which never goes below
+          // minZoom) to show a large model whole. Labels can't be read that
+          // far out, so below LOW_DETAIL_ZOOM onMove switches the canvas to
+          // its overview look (see updateZoomDetail).
+          minZoom={MIN_ZOOM}
+          onMove={onViewportMove}
           style={{ background: d.bg }}
         >
           <Background color={d.border} gap={20} variant="dots" />
@@ -3348,6 +3423,18 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             // discoverable, click-based, touch-friendly equivalent.
             { label: 'Add causal link…', onClick: () => setLinkingFromId(nodeMenu.nodeId) },
           ];
+          // Hides the variable (with its ghosts) from this view, or every
+          // selected variable when this node is part of a multi-selection.
+          if (VARIABLE_LIST_KEY[nodeMenu.nodeType] !== undefined) {
+            const inSelection = selectedNodeIds.size > 1 && selectedNodeIds.has(nodeMenu.nodeId);
+            const ids = [...new Set((inSelection ? [...selectedNodeIds] : [nodeMenu.nodeId])
+              .filter(id => VARIABLE_LIST_KEY[nodeTypeById.get(id)] !== undefined)
+              .map(id => resolveVariableId(id, model)))];
+            items.push({
+              label: ids.length > 1 ? `Hide ${ids.length} from canvas` : 'Hide from canvas',
+              onClick: () => setElementsHidden(ids, true),
+            });
+          }
           if (isGhost) {
             // "Add ghost" anchored at this ghost's own position — same
             // logic duplicateNode already special-cases for a ghost id.

@@ -3,6 +3,7 @@ import EditableLabel from './EditableLabel.jsx';
 import ReferenceModeBadge from './ReferenceModeBadge.jsx';
 import HiddenDepsBadge from './HiddenDepsBadge.jsx';
 import PinnedBadge from './PinnedBadge.jsx';
+import HiddenLinksBadge from './HiddenLinksBadge.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
 
@@ -35,6 +36,7 @@ function ClassicFlowCircle({ data, selected, d, hs }) {
       <ReferenceModeBadge referenceMode={data.referenceMode} evidenceById={data.evidenceById} onSelect={data.onSelectReferenceMode} />
       <HiddenDepsBadge hiddenDeps={data.hiddenDeps} onFocus={data.onFocusHiddenDeps} />
       <PinnedBadge isPinned={data.isPinned} />
+      <HiddenLinksBadge hidden={data.hiddenNeighbours} onShow={data.onShowHiddenNeighbours} />
       <Handle type="target" position={Position.Left} id="left" style={hs} />
       <Handle type="target" position={Position.Top} id="top" style={hs} />
       <div style={{ fontSize: '9px', fontWeight: 'bold', letterSpacing: '0.08em', color: d.sdFlow.text, textTransform: 'uppercase', marginBottom: '1px', opacity: 0.7 }}>{NODE_LABELS.flow.badge}</div>
@@ -105,6 +107,7 @@ export default function FlowNode({ data, selected }) {
       <ReferenceModeBadge referenceMode={data.referenceMode} evidenceById={data.evidenceById} onSelect={data.onSelectReferenceMode} />
       <HiddenDepsBadge hiddenDeps={data.hiddenDeps} onFocus={data.onFocusHiddenDeps} />
       <PinnedBadge isPinned={data.isPinned} />
+      <HiddenLinksBadge hidden={data.hiddenNeighbours} onShow={data.onShowHiddenNeighbours} />
       {/* target handles left/top match the old circle's -- unchanged, the
           shape change doesn't affect which sides are source vs target. */}
       <Handle type="target" position={Position.Left} id="left" style={hs} />

@@ -38,6 +38,7 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
   // root style's overflowY comment below for why this gates the
   // hidden-overflow trick.
   const isTablet = useMediaQuery(`(max-width: ${t.breakpoints.tablet}px)`);
+  const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   // Per variable is the default landing view, matching the Run tab.
   const [view, setView] = useState('Per variable');
   const [hiddenKeys, setHiddenKeys] = useState(new Set());
@@ -85,11 +86,13 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
   // OTHER view must turn it back off too, or a user who leaves Flow while
   // zen is on would have no visible way left to turn it back off. Only
   // depends on `view` (not `zenMode`) so a manual toggle while still on
-  // Flow isn't immediately fought by this effect re-firing.
+  // Flow isn't immediately fought by this effect re-firing. Not on phones:
+  // zen mode hides the tabs and view switcher, and a phone has no Escape
+  // key, so it stays a manual choice there (ResultsFlowReplay's ⛶ button).
   useEffect(() => {
-    onZenModeChange?.(view === 'Flow');
+    onZenModeChange?.(view === 'Flow' && !isMobile);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view]);
+  }, [view, isMobile]);
 
   useEffect(() => {
     setView('Per variable');

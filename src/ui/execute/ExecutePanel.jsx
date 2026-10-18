@@ -351,10 +351,13 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   // exit control is guaranteed to be mounted. Depends on `view` and
   // `showResults`, not `zenMode` itself, so a manual toggle while still on
   // a shown Flow view isn't immediately fought by this effect re-firing.
+  // Not on phones: zen mode hides the tabs and Run controls, and a phone
+  // has no Escape key, so it stays a manual choice there (ResultsFlowReplay's
+  // ⛶ button).
   useEffect(() => {
-    onZenModeChange?.(!!(view === 'Flow' && showResults));
+    onZenModeChange?.(!!(view === 'Flow' && showResults && !isMobile));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, showResults]);
+  }, [view, showResults, isMobile]);
 
   // Evaluate goals against the latest result
   const goalsEval = displayResult && model.goals ? evaluateGoals(model.goals, displayResult, model) : [];

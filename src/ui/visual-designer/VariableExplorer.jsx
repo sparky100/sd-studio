@@ -2,7 +2,7 @@ import { useState, useMemo, useRef, useEffect } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
-import { IconTrendingUp, IconSearch, IconChevronsRight, IconChevronsLeft, IconKindStock, IconKindFlow, IconKindAux, IconKindConstant } from '../shared/Icon.jsx';
+import { IconTrendingUp, IconSearch, IconEye, IconEyeOff, IconChevronsRight, IconChevronsLeft, IconKindStock, IconKindFlow, IconKindAux, IconKindConstant } from '../shared/Icon.jsx';
 import { formatDisplayNumber } from '../shared/charts/formatValue.js';
 import DismissibleHint from '../shared/DismissibleHint.jsx';
 
@@ -73,6 +73,7 @@ export default function VariableExplorer({
   collapsed, onCollapsedChange, isMobile, readOnly, filterIds, width = 220, onResizeStart, onResizeKeyDown,
   selectedId = null, selectedType = null,
   onFocusOnCanvas,
+  hiddenIds = null, onToggleHidden = null,
 }) {
   const { C: d } = useTheme();
   const [search, setSearch] = useState('');
@@ -255,6 +256,8 @@ export default function VariableExplorer({
                 const val = itemValue(item, sec.kind, scrubValues, scrubElementValues);
                 const elementTitle = scrubElementValues ? elementRangeValue(scrubElementValues[item.id])?.title : undefined;
                 const isSelected = selectedId === item.id && selectedType === sec.kind;
+                const isHidden = !!hiddenIds?.has(item.id);
+                const isHovered = hoveredId === `${sec.kind}:${item.id}`;
                 return (
                   <div
                     key={item.id}
@@ -281,7 +284,7 @@ export default function VariableExplorer({
                     style={{
                       position: 'relative', display: 'flex', alignItems: 'center', gap: t.space.xs,
                       padding: '4px 10px 4px 28px', borderBottom: `1px solid ${d.border}11`,
-                      cursor: onSelect ? 'pointer' : 'default', opacity: isVisible ? 1 : 0.4,
+                      cursor: onSelect ? 'pointer' : 'default', opacity: isVisible && !isHidden ? 1 : 0.4,
                       background: isSelected ? d.accent + '22' : 'transparent',
                       outline: isSelected ? `1px solid ${d.accent}66` : 'none',
                     }}
@@ -321,6 +324,21 @@ export default function VariableExplorer({
                           display: 'flex', color: d.accent, cursor: 'pointer', lineHeight: 1,
                         }}
                       ><IconSearch size={12} /></button>
+                    )}
+                    {/* Hide/show this one element on the canvas. Always
+                        shown on phones (no hover) and for a hidden row, so
+                        it can always be brought back from here. */}
+                    {onToggleHidden && (isHidden || isHovered || isMobile) && (
+                      <button
+                        onClick={e => { e.stopPropagation(); onToggleHidden(item.id); }}
+                        title={isHidden ? 'Show on canvas' : 'Hide from canvas'}
+                        aria-label={isHidden ? `Show ${item.name} on canvas` : `Hide ${item.name} from canvas`}
+                        aria-pressed={isHidden}
+                        style={{
+                          flexShrink: 0, background: 'none', border: 'none', padding: isMobile ? '6px' : 0, margin: isMobile ? '-6px 0' : 0,
+                          display: 'flex', color: isHidden ? d.textMuted : d.accent, cursor: 'pointer', lineHeight: 1,
+                        }}
+                      >{isHidden ? <IconEyeOff size={12} /> : <IconEye size={12} />}</button>
                     )}
                     {onSelect && hoveredId === `${sec.kind}:${item.id}` && !isMobile && (
                       <span style={{ flexShrink: 0, fontSize: t.fontSize.xs, color: d.accent, marginLeft: 'auto', paddingLeft: t.space.xs }}>›</span>

@@ -324,20 +324,21 @@ export default function ResultsFlowReplay({
               not already claimed by VariableExplorer's collapse icon
               (top-left) or the Causal Links/Loops panel (top-right), and
               sitting just above TimeScrubber (a sibling outside this canvas
-              wrapper, so it can never overlap it). Gated on !isMobile:
-              mobile already falls back to a stacked layout and has no
-              physical Escape key, so a single small tap target is a worse
-              trade there than the space it'd reclaim. onZenModeChange is
+              wrapper, so it can never overlap it). On phones it sits
+              bottom-left instead: Controls moves to bottom-right there and
+              the MiniMap is hidden. It must show on phones too, since
+              they have no Escape key and zen mode hides every other way
+              back (the tabs and the view switcher). onZenModeChange is
               optional so this component still works standalone (e.g. in
               isolation tests) without it. */}
-          {!isMobile && onZenModeChange && (
+          {onZenModeChange && (
             <button
               onClick={() => onZenModeChange(!zenMode)}
               aria-pressed={zenMode}
               aria-label={zenMode ? 'Exit zen mode' : 'Enter zen mode — hide all chrome'}
               title={zenMode ? 'Exit zen mode (Esc)' : 'Zen mode — hide all chrome'}
               style={{
-                position: 'absolute', right: '12px', bottom: '12px', zIndex: 10,
+                position: 'absolute', [isMobile ? 'left' : 'right']: '12px', bottom: '12px', zIndex: 10,
                 width: '44px', height: '44px', background: d.surfaceAlt, border: `1px solid ${d.border}`,
                 borderRadius: t.radius.md, color: d.textMuted, fontSize: '18px', cursor: 'pointer',
                 boxShadow: t.shadow.sm,

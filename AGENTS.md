@@ -21,6 +21,24 @@
 
 ---
 
+## Canvas: hide single elements, zoom out on large models, Diagram exit on phones
+
+### Problem
+- **No per-element control.** The canvas could only show or hide whole kinds (View menu) or whole sub-models, so a busy variable in a large model was all or nothing.
+- **Zoom stopped at 50%.** `minZoom={0.5}` was React Flow's default written down for legibility on phones (R4), never chosen for large models. Fit view never goes below minZoom, so the pathways model couldn't be shown whole.
+- **Stuck in Diagram on a phone.** Choosing Diagram in Run or Results turned on zen mode, which hides the header, tabs and view switcher. Its exit (the ⛶ button) was hidden on phones, and phones have no Escape key, so only a reload got back.
+
+### Fix
+- **Hide from canvas** (`VisualDesigner.jsx`): right-click → Hide from canvas (or "Hide N from canvas" on a multi-selection) in Design; an eye on each Variable Explorer row in Design and Run (shown on hover, always on phones and on hidden rows). Hidden by variable id, so ghosts go too. Saved in each surface's view prefs as `hiddenElementIds`, so Design and Run keep separate lists. A node linked (causal link or pipe) to a hidden element shows `HiddenLinksBadge` (top-centre, eye-off + count); tapping it shows them again. View menu: "N hidden individually · Show all". Focusing a variable from the explorer unhides it. Showing one loop (Run → Dominance) ignores the list.
+- **Zoom** (`VisualDesigner.jsx`, `reactFlowHandleChrome.css`, `SubModelNode.jsx`): `MIN_ZOOM` 0.1. Below `LOW_DETAIL_ZOOM` (0.35) the wrapper gets `sd-low-detail` and `--sd-inv-zoom`, set on the DOM in `onMove`/`onInit` so zooming doesn't re-render: variable nodes show only their shape, link badges and loop labels go, and each sub-model shows its name at a constant 16px on screen.
+- **Diagram on phones** (`ExecutePanel.jsx`, `ResultsSummaryPanel.jsx`, `ResultsFlowReplay.jsx`): zen mode no longer turns on by itself on phones, and the ⛶/✕ button shows there too, bottom-left (Controls are bottom-right on phones).
+
+### Verification
+- New `tests/ui/VisualDesignerHideElements.test.jsx` (4) and `tests/ui/VisualDesignerZoomDetail.test.jsx` (3); phone cases added to `ExecutePanel.baseline`, `ResultsSummaryPanel` and `ResultsFlowReplay` tests. Full suite 3,079 passing; the one failure is the synthetic stress benchmark's 30s wall-clock limit (environmental, as before). Build succeeds.
+- Pathways model in Chromium: after Reset all, Fit view reaches 10% with the overview look and every sub-model title readable.
+
+---
+
 ## Draw: layouts that stay put; moving and tidying sub-models
 
 ### Problem

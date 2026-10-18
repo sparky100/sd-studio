@@ -85,3 +85,26 @@
 .sd-node-pulse {
   animation: sd-place-pulse 1.2s ease-out 1;
 }
+
+/* Overview look when zoomed far out (VisualDesigner's LOW_DETAIL_ZOOM, set
+   as .sd-low-detail on the canvas wrapper). Names, badges and values are
+   too small to read there, so variable nodes keep only their shape (the
+   flow valve is its aria-hidden svg), loop labels and link badges go, and
+   each sub-model shows its name at a constant on-screen size. */
+.sd-overview-title {
+  display: none;
+}
+
+.sd-low-detail .sd-overview-title {
+  display: block;
+  font-size: calc(16px * var(--sd-inv-zoom, 1));
+}
+
+.sd-low-detail :is(.react-flow__node-stock, .react-flow__node-flow, .react-flow__node-auxiliary, .react-flow__node-constant, .react-flow__node-tableFunction) > div > :not(svg[aria-hidden="true"]) {
+  visibility: hidden;
+}
+
+.sd-low-detail .react-flow__node-loopLabel,
+.sd-low-detail .react-flow__edgelabel-renderer {
+  display: none;
+}

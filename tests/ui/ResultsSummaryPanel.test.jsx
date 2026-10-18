@@ -218,6 +218,21 @@ describe('ResultsSummaryPanel', () => {
       expect(onZenModeChange).toHaveBeenCalledWith(false);
     });
 
+    test('on a phone, switching to Diagram does not turn zen mode on', () => {
+      const originalMatchMedia = window.matchMedia;
+      window.matchMedia = query => ({
+        matches: true, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
+      });
+      try {
+        const onZenModeChange = vi.fn();
+        render(<ResultsSummaryPanel model={modelSnapshot} run={run} onZenModeChange={onZenModeChange} />);
+        fireEvent.click(screen.getByText('Diagram'));
+        expect(onZenModeChange).not.toHaveBeenCalledWith(true);
+      } finally {
+        window.matchMedia = originalMatchMedia;
+      }
+    });
+
     test('a run with no model_snapshot (Diagram unavailable) never turns zen mode on', () => {
       const onZenModeChange = vi.fn();
       const runWithoutSnapshot = { ...run, model_snapshot: null };
