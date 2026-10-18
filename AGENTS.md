@@ -46,8 +46,14 @@ Found with the UK energy pathways model (37 stocks, 57 flows, 185 calculations, 
 - Pathways model in Chromium (dev build): 20 zoom steps 14.8s → 2.8s with no frame over 50ms; first render 6.3s → 3.3s; selecting a node with all 847 nodes shown 4.1s → 1.5s; dominance 45s → 1.8s.
 - New tests: `tests/ui/FormsEditor.test.jsx` (collapsed records, Open in Define, attach existing), `tests/ui/VisualDesignerMobileExplorer.test.jsx` (explorer clearance), `tests/ui/evidenceCoverageCache.test.js`. Full suite 3,028 passing; MCP bundle regenerated.
 
+### Follow-up in the same PR: redraw only what changed
+- **Every node and edge re-rendered on every click.** `styledNodes`/`edgesWithH` are rebuilt each render with fresh callbacks, and React Flow only skips an item whose object is unchanged. `stableRenderItems.js`: `useStableItems` reuses last render's object when an item is equal one level down, and `useStableCallbacks` gives per-node callbacks a stable identity that calls the latest handler. `NO_HISTORY` replaces `|| []` so empty run history compares equal.
+- **Each causal link's polarity badge ran `querySelector` over the whole canvas on every store update** (React Flow's `EdgeLabelRenderer` selector). `edges/EdgeLabelPortal.jsx` does the same portal with the label layer looked up once.
+- **Clouds and loop-label chips for hidden sub-models** were still drawn (49 orphan clouds with one sub-model shown). `cloudOverlay.js` and `loopLabelOverlay.js` skip `hidden` nodes.
+- Production build, pathways model, against `main`: show every kind 56s → 4.4s; 10 zoom steps with everything shown 18.5s → 1.0s (worst frame 967ms → 33ms); select a node 3.0s → 0.4s; first render 4.1s → 2.7s.
+- Tests: `tests/ui/stableRenderItems.test.jsx`, overlay hidden-node cases; `CausalLinkEdge.test.jsx` mocks the new portal.
+
 ### Not done
-- Selecting a node still re-renders every node, because `styledNodes` is rebuilt each render. Memoising it per node is the next step if large models stay slow.
 - `detectLoops` lists a stock-drain loop twice when the model also has an explicit stock → outflow causal link (it runs alongside the implicit pipe edge): 20 of the pathways model's 277 loops are such duplicates.
 
 ---
