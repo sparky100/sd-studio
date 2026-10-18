@@ -54,15 +54,15 @@ describe('Sub-model overview title', () => {
 
   // The title was drawn at a fixed on-screen size with no width limit, so
   // far out it ran past its box and over its neighbours' titles. It now has
-  // to fit its own box: the box is an inline-size container (the CSS sizes
-  // the title in cqi and caps it at the box's width), and the title wraps.
+  // to fit its own box: the box is a CSS container (the CSS sizes the title
+  // in container units and caps it at the box), and the title wraps.
   test('the title is kept inside its own box', () => {
     for (const collapsed of [false, true]) {
       const { container, unmount } = render(
         <ReactFlowProvider><SubModelNode id="sm1" data={{ name: 'Firm capacity & security of supply', color: '#3498DB', collapsed, memberCount: 3 }} selected={false} /></ReactFlowProvider>
       );
       const title = container.querySelector('.sd-overview-title');
-      expect(title.parentElement.style.containerType).toBe('inline-size');
+      expect(title.parentElement.style.containerType).toBe(collapsed ? 'inline-size' : 'size');
       expect(title.style.whiteSpace).toBe('');
       unmount();
     }

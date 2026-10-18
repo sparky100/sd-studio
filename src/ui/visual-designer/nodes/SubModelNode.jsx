@@ -135,7 +135,7 @@ export default function SubModelNode({ data, selected }) {
       style={{
         width: '100%', height: '100%', boxSizing: 'border-box',
         borderRadius: t.radius.md, border: `2px dashed ${selected ? color : color + '80'}`,
-        background: color + '0c', position: 'relative', containerType: 'inline-size',
+        background: color + '0c', position: 'relative', containerType: 'size',
       }}
     >
       <OverviewTitle name={data.name} color={color} d={d} />
@@ -173,9 +173,11 @@ export default function SubModelNode({ data, selected }) {
 // The sub-model's name drawn large enough to read when the canvas is zoomed
 // far out. Hidden until VisualDesigner puts sd-low-detail on the canvas;
 // --sd-inv-zoom then keeps it a constant size on screen
-// (reactFlowHandleChrome.css), but never wider than its own box: it wraps
-// at word breaks and shrinks to fit a narrow box (the box is an inline-size
-// container), so titles of neighbouring sub-models don't run into each other.
+// (reactFlowHandleChrome.css), but never bigger than its own box: it wraps
+// at word breaks and shrinks to fit a narrow or short box (the box is a CSS
+// container: size when expanded, which has a fixed height; inline-size when
+// collapsed, which grows with its content), so titles of neighbouring
+// sub-models don't run into each other.
 function OverviewTitle({ name, color, d }) {
   return (
     <div

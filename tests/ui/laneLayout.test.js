@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { groupBySubModel, findStockFlowComponents, computeLaneOrder, computeSDAwareLayout, edgeCrossesLane } from '../../src/ui/visual-designer/laneLayout.js';
+import { groupBySubModel, findStockFlowComponents, computeLaneOrder, computeSDAwareLayout, edgeCrossesLane, computeStructureLaneLayout } from '../../src/ui/visual-designer/laneLayout.js';
 import { SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT } from '../../src/ui/visual-designer/nodeShapes.js';
 import { chipRowExtent } from '../../src/ui/visual-designer/satellites.js';
 
@@ -367,5 +367,49 @@ describe('edgeCrossesLane', () => {
     expect(edgeCrossesLane(null, 'sm_b')).toBe(false);
     expect(edgeCrossesLane('sm_a', null)).toBe(false);
     expect(edgeCrossesLane(undefined, undefined)).toBe(false);
+  });
+});
+
+// The Stocks & flows diagram's tidy used to be one dagre pass over every
+// stock and flow, ignoring sub-models, so their boxes overlapped.
+describe('computeStructureLaneLayout', () => {
+  const twoSubModels = {
+    subModels: [{ id: 'A', name: 'A' }, { id: 'B', name: 'B' }],
+    stocks: [
+      { id: 'a1', name: 'a1', subModelId: 'A' }, { id: 'a2', name: 'a2', subModelId: 'A' },
+      { id: 'b1', name: 'b1', subModelId: 'B' }, { id: 'b2', name: 'b2', subModelId: 'B' },
+    ],
+    flows: [
+      { id: 'fa', name: 'fa', subModelId: 'A', sourceStockId: 'a1', destStockId: 'a2' },
+      { id: 'fb', name: 'fb', subModelId: 'B', sourceStockId: 'b1', destStockId: 'b2' },
+    ],
+    auxiliaries: [{ id: 'x', name: 'x', subModelId: 'A' }],
+    constants: [{ id: 'c', name: 'c', subModelId: 'B' }],
+    tableFunctions: [],
+    causalLinks: [{ id: 'l1', fromId: 'a2', toId: 'fb' }, { id: 'l2', fromId: 'x', toId: 'fa' }],
+    graph: { nodes: {} },
+  };
+  const yRange = (pos, ids) => [Math.min(...ids.map(id => pos[id].y)), Math.max(...ids.map(id => pos[id].y))];
+
+  test('places only stocks and flows, each sub-model in its own band', () => {
+    const pos = computeStructureLaneLayout(twoSubModels);
+    expect(Object.keys(pos).sort()).toEqual(['a1', 'a2', 'b1', 'b2', 'fa', 'fb']);
+    const [aTop, aBottom] = yRange(pos, ['a1', 'a2', 'fa']);
+    const [bTop, bBottom] = yRange(pos, ['b1', 'b2', 'fb']);
+    expect(aBottom < bTop || bBottom < aTop).toBe(true);
+  });
+
+  test('leaves pinned stocks and flows out', () => {
+    const pos = computeStructureLaneLayout(twoSubModels, { pinnedIds: new Set(['a1']) });
+    expect(pos.a1).toBeUndefined();
+    expect(pos.a2).toBeDefined();
+  });
+
+  test('with a sub-model hidden, tidies the shown one in place and leaves the hidden one alone', () => {
+    const existingPositions = { a1: { x: 1000, y: 2000 }, a2: { x: 1300, y: 2000 }, fa: { x: 1150, y: 2000 }, b1: { x: 0, y: 0 }, b2: { x: 9, y: 9 }, fb: { x: 5, y: 5 } };
+    const pos = computeStructureLaneLayout(twoSubModels, { existingPositions, hiddenSubModelIds: new Set(['B']) });
+    expect(Object.keys(pos).sort()).toEqual(['a1', 'a2', 'fa']);
+    expect(Math.min(...['a1', 'a2', 'fa'].map(id => pos[id].x))).toBeGreaterThanOrEqual(1000 - 1);
+    expect(Math.min(...['a1', 'a2', 'fa'].map(id => pos[id].y))).toBeGreaterThanOrEqual(2000 - 1);
   });
 });

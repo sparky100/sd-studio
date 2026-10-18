@@ -31,7 +31,7 @@ import SelectionToolbar from './panels/SelectionToolbar.jsx';
 import AlignmentGuidesOverlay from './panels/AlignmentGuidesOverlay.jsx';
 import { computeAlignmentGuides } from './alignmentGuides.js';
 import { detectLoops } from '../../engine/loops.js';
-import { computeAutoLayout, relayoutKinds } from './autoLayout.js';
+import { computeAutoLayout } from './autoLayout.js';
 import { buildDropConnectModel, dropConnectMenu } from './dropConnect.js';
 import { renameVariableEverywhere, planVariableDelete } from '../../engine/variableUsage.js';
 import SubModelNode from './nodes/SubModelNode.jsx';
@@ -46,7 +46,7 @@ import { NODE_SHAPES, DEFAULT_SHAPE, SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT } 
 import { computeLayoutMetrics, buildLayoutMetricsInput } from './layoutMetrics.js';
 import { classifySatelliteConstants, applySatelliteDocking, isDockedSatelliteEdge } from './satellites.js';
 import { isPinned, pinIds, unpinIds, pinsKeyFor, PINS_KEY, STRUCTURE_PINS_KEY } from './pinning.js';
-import { edgeCrossesLane } from './laneLayout.js';
+import { edgeCrossesLane, computeStructureLaneLayout } from './laneLayout.js';
 import { runSDAwareLayoutPipeline } from './layoutPipeline.js';
 import { computeBundlePoints } from './edgeBundling.js';
 import t from '../shared/tokens.js';
@@ -115,7 +115,7 @@ const EDGE_TYPES = { causalLink: CausalLinkEdge, pipeFlow: PipeFlowEdge, dropGho
 // the full-set constant for anywhere that still needs it (e.g. tests).
 export const ALL_VISIBLE_TYPES = ['stock', 'flow', 'auxiliary', 'constant', 'tableFunction'];
 // The subset Structure view forces visibleTypes down to (see
-// effectiveVisibleTypes below) -- same set relayoutKinds is scoped to.
+// effectiveVisibleTypes below) -- the kinds the Stocks & flows tidy lays out.
 const STRUCTURE_VIEW_KINDS = ['stock', 'flow'];
 
 // 2G4 (ADR-031/UX-05): loop labels default OFF (a canvas full of R/B chips
@@ -481,37 +481,38 @@ export function buildGraphFromModel(model, { useStructureNodes = false, measured
 // between both. buildGraphFromModel already reads it for stocks/flows when
 // useStructureLayout is true; the one remaining gap is a model that's
 // never had this view opened (structureNodes empty/absent), which falls
-// back to an ephemeral relayoutKinds computation purely for this render —
+// back to an ephemeral computeStructureLaneLayout pass purely for this render —
 // it never writes into model.graph.structureNodes (or model.graph.nodes),
 // so nothing is persisted until seedStructureLayout below actually seeds
 // it (Design mode only — read-only has no onChange to persist through, so
 // it keeps recomputing this fallback on every render for a model that's
 // simply never been visited in Design's Amounts+Flows view).
+//
+// The fallback goes in as the structureNodes map rather than over the built
+// nodes' positions: members of a sub-model are positioned relative to its
+// container, and the container is sized from its members, so both have to
+// be built from the same positions.
 function buildGraphForRender(model, useStructureLayout, measuredSizeByNodeId, flattenSubModels = false, hiddenSubModelIds = null) {
-  const built = buildGraphFromModel(model, { useStructureNodes: useStructureLayout, measuredSizeByNodeId, flattenSubModels, hiddenSubModelIds });
-  if (!useStructureLayout) return built;
-  const hasSeededLayout = Object.keys(model.graph?.structureNodes || {}).length > 0;
-  return hasSeededLayout ? built : relayoutKinds(built, STRUCTURE_VIEW_KINDS);
+  const opts = { useStructureNodes: useStructureLayout, measuredSizeByNodeId, flattenSubModels, hiddenSubModelIds };
+  if (!useStructureLayout || Object.keys(model.graph?.structureNodes || {}).length > 0) return buildGraphFromModel(model, opts);
+  const structureNodes = computeStructureLaneLayout(model);
+  return buildGraphFromModel({ ...model, graph: { ...(model.graph || {}), structureNodes } }, opts);
 }
 
 // Returns the one-time auto-tidied stock+flow position map to seed
 // model.graph.structureNodes with, or null if there's nothing to seed
 // (already seeded, or the model has no stock/flow yet). Reuses
-// relayoutKinds' exact dagre computation so the persisted seed is
+// the same computeStructureLaneLayout pass so the persisted seed is
 // pixel-identical to whatever the ephemeral fallback above would already
 // have shown for this model -- switching to Amounts+Flows view the first
 // time never visibly "jumps" at the moment it seeds. Exported for direct
-// unit testing; deliberately model-aware (unlike relayoutKinds/
-// computeAutoLayout, which stay pure) since it has to decide WHETHER to
+// unit testing; deliberately model-aware (unlike
+// computeStructureLaneLayout, which stays pure) since it has to decide WHETHER to
 // seed by reading model.graph itself.
 export function seedStructureLayout(model) {
   if (Object.keys(model.graph?.structureNodes || {}).length > 0) return null;
-  const built = buildGraphFromModel(model);
-  if (!built.nodes.some(n => STRUCTURE_VIEW_KINDS.includes(n.type))) return null;
-  const { nodes: relayouted } = relayoutKinds(built, STRUCTURE_VIEW_KINDS);
-  return Object.fromEntries(
-    relayouted.filter(n => STRUCTURE_VIEW_KINDS.includes(n.type)).map(n => [n.id, n.position]),
-  );
+  if ((model.stocks || []).length + (model.flows || []).length === 0) return null;
+  return computeStructureLaneLayout(model);
 }
 
 // graph.structureNodes, or — if the Stocks & flows diagram has never been
@@ -1240,7 +1241,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // Ephemeral "Structure view" -- Design-mode-only toggle that shows just
   // the Amounts+Flows backbone with an auto-tidied layout, the same
   // rendering readOnly Flow/Replay's canvas always uses (see
-  // buildGraphForRender/relayoutKinds above), without ever leaving Design
+  // buildGraphForRender above), without ever leaving Design
   // mode: Inspector editing, add/delete, VariableExplorer, running the sim,
   // and undo/redo all stay fully live. Causal links are NOT forced on here
   // (they follow showCausalLinks in every view) -- the checkbox works in
@@ -1475,10 +1476,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // the canvas instead of only in model.graph.nodes. structureView is also
   // a dependency here (not a separate effect) -- toggling it needs exactly
   // the same rebuild-from-model-then-conditionally-relayout this effect
-  // already does, and relayoutKinds is a cheap, pure dagre call over just
+  // already does, and the Stocks & flows fallback layout is a cheap, pure call over just
   // stock+flow nodes, so there's no cost concern to recomputing it on every
   // flip. Turning structureView off relies on this same rebuild to bring
-  // manual positions back -- relayoutKinds only ever overwrote the local
+  // manual positions back -- that fallback only ever overwrote the local
   // React Flow node state, never model.graph.nodes itself.
   const sk = structureKey(model);
   // Queues a fit-to-view for the effect below, but only when THIS effect's
@@ -2767,7 +2768,24 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // Targets whichever map is actually being rendered right now -- graph.nodes
   // in Design view, graph.structureNodes while Amounts+Flows view is active
   // (see handleFlatAutoLayout's mapKey comment above).
-  const handleAutoLayoutAmountsFlows = () => handleFlatAutoLayout(STRUCTURE_VIEW_KINDS, structureView ? 'structureNodes' : 'nodes');
+  const handleAutoLayoutAmountsFlows = () => (structureView ? handleStructureTidy() : handleFlatAutoLayout(STRUCTURE_VIEW_KINDS, 'nodes'));
+
+  // "Tidy stocks & flows" in the Stocks & flows diagram: sub-model lanes,
+  // like the Full diagram's tidy (computeStructureLaneLayout), so the
+  // sub-model boxes don't land on top of each other. Pins and hidden
+  // sub-models are left where they are.
+  function handleStructureTidy() {
+    const measuredSizeByNodeId = new Map(nodes.filter(n => n.measured).map(n => [n.id, n.measured]));
+    const existing = structureNodesOrSeed(model);
+    const positions = computeStructureLaneLayout(model, {
+      pinnedIds: new Set(model.graph?.[STRUCTURE_PINS_KEY] || []),
+      measuredSizeByNodeId,
+      existingPositions: existing,
+      hiddenSubModelIds,
+    });
+    onChange({ ...model, graph: { ...(model.graph || {}), structureNodes: { ...existing, ...positions } } });
+    setNodes(ns => ns.map(n => (positions[n.id] ? { ...n, position: positions[n.id] } : n)));
+  }
 
   // SD-aware layered layout with sub-model lanes (Ticket 3, ADR-027) — the
   // new default engine behind Design view's "Re-layout"/"Re-layout all"/

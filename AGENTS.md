@@ -21,20 +21,29 @@
 
 ---
 
-## Canvas overview: sub-model titles stay inside their boxes
+## Canvas overview: sub-model titles stay inside their boxes; Stocks & flows tidy by sub-model
 
 ### Problem
-Zoomed out below 35% (the overview look), each sub-model's title was drawn at a fixed 16px on screen with no width limit. Small boxes, such as those on a phone, got titles much wider than themselves, which ran over the neighbouring sub-models' titles. Member nodes were also drawn on top of the titles, because an expanded sub-model sits behind its members.
+- **Titles ran over each other.** Zoomed out below 35% (the overview look), each sub-model's title was drawn at a fixed 16px on screen with no size limit. Small boxes, such as those on a phone, got titles much wider than themselves, which ran over the neighbouring sub-models' titles. Member nodes were also drawn on top of the titles, because an expanded sub-model sits behind its members.
+- **Sub-model boxes overlapped in Stocks & flows.** That diagram's tidy (`relayoutKinds`) was one dagre pass over every stock and flow, ignoring sub-models. Each box is drawn around wherever its members land, so the boxes ended up on top of one another. A never-saved Stocks & flows layout also replaced member positions after the containers had been built, so the boxes didn't match their members.
 
-### Fix (`nodes/SubModelNode.jsx`, `reactFlowHandleChrome.css`)
-- The sub-model box is an inline-size container. The title is capped at the box's width, wraps at word breaks, and shrinks (`min(16px on screen, 14cqi)`) when the box is too narrow for its longest word.
-- In the overview, an expanded sub-model (`.sd-submodel-box`) is lifted above its members with `pointer-events: none`, so clicks still reach the members. Only its header strip takes the pointer, so it can still be dragged and selected. The title's background is mixed with the canvas colour so members don't show through the text.
+### Fix
+- **Titles** (`nodes/SubModelNode.jsx`, `reactFlowHandleChrome.css`):
+  - The sub-model box is a CSS container (`size` when expanded, `inline-size` when collapsed). The title is capped at the box, wraps at word breaks, and shrinks (`min(16px on screen, 14cqi, 36cqb)`) when the box is too narrow or too short.
+  - In the overview, an expanded sub-model (`.sd-submodel-box`) is lifted above its members with `pointer-events: none`, so clicks still reach the members. Only its header strip takes the pointer, so it can still be dragged and selected.
+  - The title's background is mixed with the canvas colour so members don't show through the text.
+- **Stocks & flows tidy** (`laneLayout.js` `computeStructureLaneLayout`, `VisualDesigner.jsx` `handleStructureTidy`):
+  - It uses the Full diagram's sub-model lanes (`computeSDAwareLayout`) over stocks and flows only. Causal links between stocks and flows still set the lane order.
+  - Pins (`graph.structurePinnedIds`) are left out. With sub-models hidden, each shown lane is tidied in place.
+  - The same layout seeds a never-saved Stocks & flows diagram. The fallback is now passed in as `structureNodes`, so the containers are built from it.
+  - **Tidy stocks & flows** in the Full diagram is unchanged (flat dagre on `graph.nodes`).
 
-### Not changed
-The Stocks & flows tidy (`relayoutKinds`) lays out stocks and flows across the whole model, ignoring sub-models, so in that diagram the sub-model boxes can overlap one another.
+### Note
+A model with a saved Stocks & flows layout keeps that layout until **Layout → Tidy stocks & flows** is pressed.
 
 ### Verification
-Two new cases in `tests/ui/VisualDesignerZoomDetail.test.jsx`. Full UI suite 1,946 passing; build succeeds. Pathways model in phone-sized Chromium (Stocks & flows, Fit view): every title is readable inside its box, 39 of 40 on-screen stocks still take a click at their centre, and all 10 sub-model headers take the pointer.
+- Tests: `tests/ui/VisualDesignerZoomDetail.test.jsx` (2 new cases) and `tests/ui/laneLayout.test.js` (3 new `computeStructureLaneLayout` cases). Full UI suite 1,949 passing; build succeeds.
+- Pathways model in phone-sized Chromium (Stocks & flows, Fit view): the ten sub-models stack in bands with no overlap, and every title is readable inside its box. Checked with the title fix alone: 39 of 40 on-screen stocks still take a click at their centre, and all 10 sub-model headers take the pointer.
 
 ---
 

@@ -91,16 +91,20 @@
    too small to read there, so variable nodes keep only their shape (the
    flow valve is its aria-hidden svg), loop labels and link badges go, and
    each sub-model shows its name at a constant on-screen size, kept inside
-   its box: wrapped at word breaks and, in a box too narrow for its longest
-   word, shrunk to the box (cqi is a percent of the sub-model's width). */
+   its box: wrapped at word breaks and, in a box too narrow or too short,
+   shrunk to the box (cqi/cqb are percents of the sub-model's width/height;
+   a collapsed box has no fixed height, so there cqb falls back to the
+   viewport and only the width limits it). */
 .sd-overview-title {
   display: none;
 }
 
 .sd-low-detail .sd-overview-title {
   display: block;
-  font-size: min(calc(16px * var(--sd-inv-zoom, 1)), 14cqi);
+  font-size: min(calc(16px * var(--sd-inv-zoom, 1)), 14cqi, 36cqb);
   max-width: 100%;
+  max-height: 100%;
+  overflow: hidden;
   white-space: normal;
   overflow-wrap: anywhere;
 }
