@@ -1,6 +1,50 @@
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
+import { useRef } from 'react';
+import { useStore } from '@xyflow/react';
 import EditableLabel from './EditableLabel.jsx';
+
+const DRAG_THRESHOLD_PX = 3;
+const zoomSelector = s => s.transform[2];
+
+// Moves the whole sub-model by pointer drag, in flow units. Not React Flow's
+// own node drag: that would mark the container `nopan` and stop the canvas
+// panning anywhere inside a big expanded box. Below the threshold it is a
+// plain click (select / rename / collapse still work).
+function useGroupDrag(data) {
+  const zoom = useStore(zoomSelector);
+  const latest = useRef({ data, zoom });
+  latest.current = { data, zoom };
+  if (!data.onGroupDragStart) return {};
+  return {
+    onPointerDown(e) {
+      if (e.button !== 0 || e.target.closest('button, input, textarea')) return;
+      const x0 = e.clientX, y0 = e.clientY;
+      let started = false;
+      // Window listeners, not pointer capture: the header is only ~14px tall
+      // at low zoom, so the pointer leaves it on the first move, and capture
+      // from the start would steal the click from the label/buttons.
+      const move = ev => {
+        const dx = ev.clientX - x0, dy = ev.clientY - y0;
+        if (!started) {
+          if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
+          started = true;
+          latest.current.data.onGroupDragStart();
+        }
+        latest.current.data.onGroupDrag(dx / latest.current.zoom, dy / latest.current.zoom);
+      };
+      const end = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', end);
+        window.removeEventListener('pointercancel', end);
+        if (started) latest.current.data.onGroupDragEnd();
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', end);
+      window.addEventListener('pointercancel', end);
+    },
+  };
+}
 
 // A sub-model's container node — a named, colored region that visually
 // groups its member stocks/flows/auxiliaries/constants (via
@@ -23,6 +67,8 @@ export default function SubModelNode({ data, selected }) {
   const color = data.color || '#3498DB';
   const collapsed = !!data.collapsed;
   const memberCount = data.memberCount ?? 0;
+  const groupDrag = useGroupDrag(data);
+  const movable = !!data.onGroupDragStart;
 
   function toggle(e) {
     e.stopPropagation();
@@ -32,13 +78,15 @@ export default function SubModelNode({ data, selected }) {
   if (collapsed) {
     return (
       <div
-        title={`${data.name || 'Sub-model'} — ${memberCount} variable${memberCount === 1 ? '' : 's'}, collapsed`}
+        {...groupDrag}
+        className={movable ? 'nopan nodrag' : undefined}
+        title={`${data.name || 'Sub-model'} — ${memberCount} variable${memberCount === 1 ? '' : 's'}, collapsed${movable ? '. Drag to move it.' : ''}`}
         style={{
           width: '160px', minHeight: '64px', boxSizing: 'border-box',
           borderRadius: t.radius.md, border: `2px solid ${color}`, background: color + '18',
           boxShadow: selected ? `0 0 0 2px ${color}, 0 0 12px ${color}44` : t.shadow.sm,
           padding: '8px 26px 8px 10px', display: 'flex', flexDirection: 'column', gap: '3px',
-          position: 'relative', transition: 'box-shadow 0.15s',
+          position: 'relative', transition: 'box-shadow 0.15s', cursor: movable ? 'grab' : 'default',
         }}
       >
         <button
@@ -88,12 +136,15 @@ export default function SubModelNode({ data, selected }) {
       }}
     >
       <div
+        {...groupDrag}
+        className={movable ? 'submodel-drag-handle nopan nodrag' : 'submodel-drag-handle'}
+        title={movable ? 'Drag to move the whole sub-model' : undefined}
         style={{
           position: 'absolute', top: 0, left: 0, right: 0, height: '28px',
           display: 'flex', alignItems: 'center', gap: '6px', padding: '0 8px',
           background: color + '22', borderBottom: `1px solid ${color}55`,
           borderTopLeftRadius: t.radius.md, borderTopRightRadius: t.radius.md,
-          cursor: 'grab',
+          cursor: movable ? 'grab' : 'default',
         }}
       >
         <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: color, flexShrink: 0 }} />

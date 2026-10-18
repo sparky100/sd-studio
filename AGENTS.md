@@ -21,6 +21,33 @@
 
 ---
 
+## Draw: layouts that stay put; moving and tidying sub-models
+
+### Problem
+- **Moved nodes snapped back.** `onNodeDragStop` saved only the node under the pointer. Dragging a selection moved every node on screen, but the rest were never written to the model, so they jumped back at the next rebuild: switching Full ↔ Stocks & flows, showing a hidden sub-model, or any structural edit.
+- **Stocks & flows layout reset on first drag.** If that diagram had never been saved (e.g. the view was restored from prefs on open), the first drag wrote one entry to `graph.structureNodes`; every other stock/flow then had no entry and fell back to `autoPosition`'s index stacking.
+- **One set of pins for two layouts.** A stock dragged in Full was also frozen for Stocks & flows' tidy, and vice versa.
+- **Tidy moved hidden sub-models.** "Tidy unpinned" re-laid out every lane, including sub-models hidden from the View menu, so showing them again showed a changed layout.
+- **Sub-models couldn't be moved as a unit**, expanded or collapsed. "Re-layout this sub-model" skipped anything placed by hand (every drag pins), so after any manual change it did little.
+
+### Fix (`VisualDesigner.jsx`, `pinning.js`, `nodes/SubModelNode.jsx`)
+- `buildMovedNodesGraphPatch` writes every moved node in one `onChange` (node drags and selection drags); ghosts go to `graph.ghosts`.
+- `structureNodesOrSeed`: the first write to a never-saved Stocks & flows layout starts from the tidied layout the view is showing. A stock/flow missing from a partly saved map falls back to its Full position.
+- Stocks & flows pins are `graph.structurePinnedIds` (`pinsKeyFor`); Full keeps `graph.pinnedIds`.
+- With sub-models hidden, Tidy tidies each shown lane in place; hidden ones, and their pins under Reset all, are untouched. The S&F tidy also skips hidden members.
+- Sub-models move by dragging the header (expanded) or the whole box (collapsed); members, hidden ones included, follow live and are saved on drop (`containerMemberMoves`). This is a pointer handler in `SubModelNode`, not React Flow's node drag, because a draggable node gets `nopan` and would stop panning inside a large box.
+- "Tidy this sub-model" (context menu, and the Layout menu when a sub-model is selected) also re-arranges that sub-model's hand-placed members, anchored where it sits; pins are kept.
+
+### Not changed
+- Whole-model Tidy still stacks lanes from the top-left and doesn't avoid pinned nodes (ADR-026's known limitation).
+- `minZoom` 0.5 means a very large model can't be fitted on screen.
+
+### Verification
+- `tests/ui/VisualDesignerLayoutPersistence.test.jsx` (10). Full UI suite 1,919 passing; build succeeds.
+- Pathways model in Chromium: dragging a sub-model header moved all 87 members by the same offset in one change; a collapsed box moved its members; a two-node selection drag saved both; Full ↔ Stocks & flows flips kept both layouts.
+
+---
+
 ## Large models: Draw speed, Define evidence, minimap and explorer fixes
 
 Found with the UK energy pathways model (37 stocks, 57 flows, 185 calculations, 207 constants, 888 causal links, 277 loops, 1,925 backing links).
