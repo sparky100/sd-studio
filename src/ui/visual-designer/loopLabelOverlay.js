@@ -71,7 +71,9 @@ function placeLoopType(list, type, nodeById, nodes) {
 // for a given model build; the plan explicitly calls stable ids across
 // edits out of scope for v1.
 export function buildLoopLabelOverlay(loops, liveNodes) {
-  const nodeById = new Map((liveNodes || []).map(n => [n.id, n]));
+  // Hidden nodes (members of a hidden or collapsed sub-model) are off
+  // screen, so they don't place a loop's chip.
+  const nodeById = new Map((liveNodes || []).filter(n => !n.hidden).map(n => [n.id, n]));
   const nodes = [];
   placeLoopType(loops?.reinforcing || [], 'R', nodeById, nodes);
   placeLoopType(loops?.balancing || [], 'B', nodeById, nodes);

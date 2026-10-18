@@ -174,3 +174,15 @@ describe('buildCloudOverlay never perturbs dagre\'s output for real nodes', () =
     expect(second.positions).toEqual(first.positions);
   });
 });
+
+// A flow in a hidden or collapsed sub-model is on the node list with
+// hidden: true; its clouds used to be drawn anyway, floating on their own.
+describe('buildCloudOverlay — hidden flows', () => {
+  test('a hidden flow gets no clouds; a visible one still does', () => {
+    const flows = [{ id: 'f1', sourceStockId: null, destStockId: null }, { id: 'f2', sourceStockId: null, destStockId: null }];
+    const liveNodes = [{ ...flowNode('f1', 0), hidden: true }, flowNode('f2', 300)];
+    const { nodes, edges } = buildCloudOverlay(flows, liveNodes);
+    expect(nodes.map(n => n.data.flowId)).toEqual(['f2', 'f2']);
+    expect(edges.every(e => e.source === 'f2' || e.target === 'f2')).toBe(true);
+  });
+});

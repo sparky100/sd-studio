@@ -51,6 +51,13 @@ describe('buildLoopLabelOverlay', () => {
     expect(labelByStableId.b1).toBe('B1');
   });
 
+  test('members hidden in a hidden or collapsed sub-model don\'t place a chip', () => {
+    const loops = { reinforcing: [{ stableId: 'x', nodeIds: ['a', 'b'] }], balancing: [] };
+    expect(buildLoopLabelOverlay(loops, [{ ...liveNode('a', 0, 0), hidden: true }, { ...liveNode('b', 100, 0), hidden: true }])).toEqual([]);
+    const [chip] = buildLoopLabelOverlay(loops, [{ ...liveNode('a', 0, 0), hidden: true }, liveNode('b', 100, 0)]);
+    expect(chip.position.x).toBeCloseTo(142 - 14, 5);
+  });
+
   test('a loop with none of its members on screen this frame is skipped, not crashed on', () => {
     const loops = { reinforcing: [{ stableId: 'x', nodeIds: ['ghost-only'] }], balancing: [] };
     expect(buildLoopLabelOverlay(loops, [liveNode('a', 0, 0)])).toEqual([]);
