@@ -188,7 +188,7 @@ function ScenarioForm({ model, initialValues, onSubmit, onCancel }) {
   );
 }
 
-export default function ScenarioPanel({ model, modelId, userId, onResults, onOpenRunHistory }) {
+export default function ScenarioPanel({ model, modelId, userId, onResults, onOpenRunHistory, viewOnly = false }) {
   const { C: d } = useTheme();
   const rowStyle = { display: 'flex', alignItems: 'center', gap: t.space.sm, padding: '8px 0', borderBottom: `1px solid ${d.border}` };
   const btnStyle = { padding: '4px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text };
@@ -364,7 +364,7 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm, justifyContent: 'space-between', alignItems: 'center', marginBottom: t.space.xs }}>
           <h3 style={{ margin: 0, fontSize: t.fontSize.lg, color: d.text }}>Scenarios</h3>
           {!showForm && !editingScenario && (
-            <button onClick={() => setShowForm(true)} disabled={overridables.length === 0} style={{ ...btnStyle, background: d.accent, color: d.accentText, border: 'none' }}>+ New Scenario</button>
+            <button onClick={() => setShowForm(true)} disabled={overridables.length === 0 || viewOnly} title={viewOnly ? 'Make a copy of this model to save your own scenarios' : undefined} style={{ ...btnStyle, background: d.accent, color: d.accentText, border: 'none', opacity: viewOnly ? 0.5 : 1 }}>+ New Scenario</button>
           )}
         </div>
         {/* B1: always visible (not just the empty state below) — the

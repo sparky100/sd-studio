@@ -215,6 +215,7 @@ export default function App() {
       initialModelView,
       onSignOut: () => supabase.auth.signOut(),
       onBackToLibrary: () => { setCurrentView('library'); setCurrentModelId(null); setInitialAuthoringMode(null); setInitialModelView(null); },
+      onOpenModel: openModel,
     });
   }
 

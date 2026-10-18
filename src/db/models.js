@@ -181,6 +181,15 @@ export async function inviteCollaborator(modelId, invitedByUserId, email, role =
     .single();
 }
 
+// The signed-in user's own collaborator role on a model ('editor' |
+// 'viewer'), or null when they aren't invited. RLS only lets an invitee see
+// their own invitation rows, so no email filter is needed here.
+export async function getMyCollaboratorRole(modelId) {
+  const { data } = await supabase.from('sd_model_collaborators').select('role').eq('model_id', modelId);
+  const roles = (data || []).map(r => r.role);
+  return roles.includes('editor') ? 'editor' : roles.includes('viewer') ? 'viewer' : null;
+}
+
 export async function updateCollaboratorRole(id, role) {
   return supabase
     .from('sd_model_collaborators')

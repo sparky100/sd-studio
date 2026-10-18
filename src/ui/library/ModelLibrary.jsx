@@ -88,10 +88,13 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleL
           onClick: e => { e.stopPropagation(); onOpen(model.id, undefined, 'access'); },
           title: 'Share', 'aria-label': 'Share model',
         }, React.createElement(IconLink, { size: 14 })),
-        !readOnly && React.createElement('button', {
+        onDuplicate && React.createElement('button', {
           style: { ...iconBtnStyle, color: d.textMuted },
           onClick: e => { e.stopPropagation(); onDuplicate(model); },
-          title: 'Duplicate', 'aria-label': 'Duplicate model',
+          // Someone else's model (Public / Shared): copying is how you get
+          // an editable version of your own.
+          title: readOnly ? 'Make a copy you can edit' : 'Duplicate',
+          'aria-label': readOnly ? 'Make a copy' : 'Duplicate model',
         }, React.createElement(IconDuplicate, { size: 15 })),
         !readOnly && React.createElement('button', {
           style: { ...iconBtnStyle, color: model.is_locked ? d.warning : d.textMuted },
@@ -385,6 +388,14 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
       }
       setModels(m => [data, ...m]);
     }
+    return data;
+  }
+
+  // Copying someone else's model (Public / Shared tabs) opens the copy
+  // straight away, so it's obvious where it went.
+  async function handleCopyAndOpen(model) {
+    const data = await handleDuplicate(model);
+    if (data) onOpenModel(data.id);
   }
 
   async function handleSaveTags(id, tags) {
@@ -545,7 +556,7 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
       ...filtered.map(m => React.createElement(ModelCard, {
         key: m.id, model: m, onOpen: onOpenModel,
         ...(readOnly
-          ? { readOnly: true }
+          ? { readOnly: true, onDuplicate: handleCopyAndOpen }
           : { onDelete: handleDelete, onDuplicate: handleDuplicate, onSaveTags: handleSaveTags, onToggleLock: handleToggleLock, sharedByMe: sharedByMe.has(m.id) }),
       })),
     );

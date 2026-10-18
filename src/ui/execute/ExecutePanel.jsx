@@ -36,7 +36,7 @@ const VIEW_OPTIONS = ['Per variable', 'Overlay', 'Table', 'Flow'];
 // data (displayResult, seriesList, chartData, goalsEval, …) that these pieces
 // need, since most of it depends on `result` from useSimulation() plus
 // `simulationResult` from the parent.
-export default function ExecutePanel({ model, validationErrors = [], userId, onResult, simulationResult, onChange, onFocusVariable, zenMode, onZenModeChange, onBeforeRun, runComparison }) {
+export default function ExecutePanel({ model, validationErrors = [], userId, onResult, simulationResult, onChange, onFocusVariable, zenMode, onZenModeChange, onBeforeRun, runComparison, viewOnly = false }) {
   const { C: d } = useTheme();
   const { run, cancel, status, result, error } = useSimulation();
   const [resolvedSeed, setResolvedSeed] = useState(null);
@@ -161,7 +161,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   // run label is kept, matching the non-slider auto-save's own
   // "<name> — date — seed" convention below.
   function saveSliderRun(name) {
-    if (!displayResult || !snapshotRef || !userId) return;
+    if (!displayResult || !snapshotRef || !userId || viewOnly) return;
     const ed = snapshotRef.experimentDefaults || {};
     const runLabel = `${name} — ${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} — ${resolvedSeed}`;
     // Save as scenario for comparison
@@ -198,7 +198,9 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
 
   // Write run record when complete (skip slider-triggered runs)
   useEffect(() => {
-    if (status === 'complete' && result && snapshotRef && userId && !isSliderRun.current) {
+    // View-only (someone else's model): the run is shown but not recorded —
+    // the visitor can't write runs to it.
+    if (status === 'complete' && result && snapshotRef && userId && !viewOnly && !isSliderRun.current) {
       const ed = snapshotRef.experimentDefaults || {};
       const runLabel = `${snapshotRef.name || 'Model'} — ${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} — ${resolvedSeed}`;
       const runRecord = {

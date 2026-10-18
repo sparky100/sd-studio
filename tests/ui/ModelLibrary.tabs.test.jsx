@@ -137,3 +137,22 @@ describe('ModelLibrary tab structure', () => {
     await screen.findByText('No public models yet');
   });
 });
+
+describe('Copying someone else’s model', () => {
+  test('a Public model card offers Make a copy, which copies it and opens the copy', async () => {
+    const { duplicateModel } = await import('../../src/db/models.js');
+    duplicateModel.mockResolvedValueOnce({ data: { id: 'copy1', name: 'SIR Public (copy)', model_json: { causalLinks: [] }, row_version: 1 } });
+    getModels.mockResolvedValue({ data: [] });
+    getPublicModels.mockResolvedValue({ data: [model({ id: 'p1', name: 'SIR Public', is_public: true })] });
+    getSharedModels.mockResolvedValue({ data: [] });
+    getCollaboratedModelIds.mockResolvedValue({ data: [] });
+    const onOpenModel = vi.fn();
+    render(<ModelLibrary userId="u1" userEmail="a@b.c" isAdmin={false} onOpenModel={onOpenModel} onSignOut={vi.fn()} />);
+    fireEvent.click(await screen.findByText('Public Models (1)'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Make a copy' }));
+    await vi.waitFor(() => expect(onOpenModel).toHaveBeenCalledWith('copy1'));
+    expect(duplicateModel).toHaveBeenCalledWith('p1', 'u1');
+    // Owner-only actions stay hidden on someone else's model.
+    expect(screen.queryByRole('button', { name: 'Delete model' })).toBeNull();
+  });
+});

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useMediaQuery } from './shared/useMediaQuery.js';
-import { getModel, updateModel, updateModelField, createModelVersion, getScenarios } from '../db/models.js';
+import { getModel, updateModel, updateModelField, createModelVersion, getScenarios, getMyCollaboratorRole, duplicateModel } from '../db/models.js';
 import { scenariosForExport } from '../db/scenarioTransfer.js';
 import { validateModel } from '../engine/validator.js';
 import { normalizeSubModels } from '../engine/modelNormalize.js';
@@ -144,7 +144,7 @@ export function rehydrateRestoredModel(restored, current) {
   return normalizeSubModels({ ...restored, id: current.id, is_public: current.is_public, is_locked: current.is_locked });
 }
 
-export default function ModelDetail({ modelId, userId, userEmail, userName, userAvatar, isAdmin, initialAuthoringMode, initialModelView, onSignOut, onBackToLibrary }) {
+export default function ModelDetail({ modelId, userId, userEmail, userName, userAvatar, isAdmin, initialAuthoringMode, initialModelView, onSignOut, onBackToLibrary, onOpenModel }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const [rawModel, setRawModel]     = useState(null);
@@ -208,6 +208,13 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
   // shape as focusVariableId above, just without a per-target id to carry.
   const [focusHealthToken, setFocusHealthToken] = useState(0);
   const [loading, setLoading]       = useState(true);
+  // Someone else's model (public, or shared as a viewer) opens view-only:
+  // they can explore and run it but nothing is saved, and "Make a copy"
+  // gives them their own editable copy. The database already refuses their
+  // saves (sd_models RLS: owner or invited editor only); this makes the
+  // screen say so instead of letting edits fail silently.
+  const [viewOnly, setViewOnly] = useState(false);
+  const [copyState, setCopyState] = useState(null); // null | 'copying' | 'error'
   const [loadError, setLoadError]   = useState(null);
   const [saving, setSaving]         = useState(false);
   const [editingName, setEditingName] = useState(false);
@@ -266,7 +273,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
     // belt-and-braces for any future path that changes modelId in place.)
     let cancelled = false;
     setLoading(true);
-    getModel(modelId).then(({ data, error }) => {
+    getModel(modelId).then(async ({ data, error }) => {
       if (cancelled) return;
       if (error || !data) { setLoadError('Failed to load model.'); setLoading(false); return; }
       // normalizeSubModels: one-time additive migration of legacy
@@ -291,6 +298,11 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
       setSavedModel(fullModel);
       setRowVersion(data.row_version ?? null);
       historyHook.pushChange(fullModel);
+      if (data.user_id && data.user_id !== userId) {
+        const role = await getMyCollaboratorRole(modelId).catch(() => null);
+        if (cancelled) return;
+        setViewOnly(role !== 'editor');
+      }
       setLoading(false);
     }).catch(() => {
       if (cancelled) return;
@@ -348,8 +360,16 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
     onBackToLibrary();
   }
 
+  async function handleMakeCopy() {
+    setCopyState('copying');
+    const { data, error } = await duplicateModel(modelId, userId);
+    if (error || !data) { setCopyState('error'); return; }
+    setCopyState(null);
+    if (onOpenModel) onOpenModel(data.id); else onBackToLibrary();
+  }
+
   function handleModelChange(updated) {
-    if (model?.is_locked) return;
+    if (model?.is_locked || viewOnly) return;
     historyHook.pushChange(updated);
   }
 
@@ -414,7 +434,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
   // a backoff retry. Success is handled identically either way, so the
   // chip always reflects reality regardless of which path last saved.
   async function handleSave(source = 'manual') {
-    if (!isDirty || !model || model.is_locked) return;
+    if (!isDirty || !model || model.is_locked || viewOnly) return;
     // Autosave defers to the conflict dialog once it's open — repeatedly
     // retrying underneath it would just race whatever the user is about to
     // choose there. A manual Save can't reach this branch: the Save button
@@ -468,7 +488,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
   // cancels the pending timer outright rather than letting it fire into a
   // guard that will just reject it.
   useEffect(() => {
-    if (!model || model.is_locked || conflict) return;
+    if (!model || model.is_locked || viewOnly || conflict) return;
     if (!isDirty) return;
     // A fresh edit landing while the chip still reads "Saved · Xm ago"
     // would keep showing that stale, now-inaccurate label for up to
@@ -708,8 +728,12 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
     // opening the toggle first.
     { key: 'execute',  label: 'Run', badge: (model.goals || []).length, badgeTone: 'neutral' },
     { key: 'history',  label: 'Run History' },
-    { key: 'access',   label: 'Access & Sharing' },
-    { key: 'versions', label: 'Versions' },
+    // Sharing and version history are the owner's; a view-only visitor
+    // can't change either.
+    ...(viewOnly ? [] : [
+      { key: 'access',   label: 'Access & Sharing' },
+      { key: 'versions', label: 'Versions' },
+    ]),
   ];
 
   // UX-35: undo/redo used to be gated on activeView === 'model', but every
@@ -773,8 +797,8 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
             style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.lg, background: d.inputBg, border: `1px solid ${d.accent}`, borderRadius: t.radius.sm, padding: '2px 8px', color: d.text, minWidth: isMobile ? '100px' : '200px', flexShrink: 0 },
           })
         : React.createElement('span', {
-            onClick: () => { if (model.is_locked) return; setTempName(model.name); setEditingName(true); },
-            style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.lg, cursor: model.is_locked ? 'default' : 'text', color: d.text, whiteSpace: 'nowrap', flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: isMobile ? '120px' : 'none' },
+            onClick: () => { if (model.is_locked || viewOnly) return; setTempName(model.name); setEditingName(true); },
+            style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.lg, cursor: model.is_locked || viewOnly ? 'default' : 'text', color: d.text, whiteSpace: 'nowrap', flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: isMobile ? '120px' : 'none' },
           }, model.name),
 
       React.createElement('span', {
@@ -862,6 +886,20 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
     // it (handleReviewHealth) switches to Draw/visual and bumps
     // focusHealthToken, which VisualDesigner reads to expand the panel,
     // switch to Model scope, and open+scroll to Health. ─────────────────
+    viewOnly && React.createElement('div', {
+      role: 'status', 'data-testid': 'view-only-banner',
+      style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, padding: `${t.space.sm} ${t.space.lg}`, background: d.accent + '14', borderBottom: `1px solid ${d.border}`, flexShrink: 0, fontSize: t.fontSize.sm, color: d.text },
+    },
+      React.createElement('span', { style: { flex: '1 1 280px' } },
+        React.createElement('b', null, 'View only. '),
+        'This is someone else\u2019s model. You can explore and run it, but changes aren\u2019t saved. Make a copy to edit your own version.'),
+      copyState === 'error' && React.createElement('span', { role: 'alert', style: { color: d.danger, fontSize: t.fontSize.xs } }, 'Couldn\u2019t make a copy. Try again.'),
+      React.createElement('button', {
+        onClick: handleMakeCopy, disabled: copyState === 'copying',
+        style: { padding: '6px 14px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.sm },
+      }, copyState === 'copying' ? 'Copying\u2026' : 'Make a copy'),
+    ),
+
     (validationErrors.length > 0 || validationWarnings.length > 0) && React.createElement('div', {
       style: { padding: `${t.space.xs} ${t.space.lg}`, flexShrink: 0 },
     },
@@ -987,6 +1025,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
         // Scenarios' "Comparing saved runs instead?" pointer — same
         // thread-a-navigation-callback pattern as handleFocusVariable above.
         onOpenRunHistory: () => changeActiveView('history'),
+        viewOnly,
       }),
       activeView === 'history' && React.createElement(ResultsShell, { modelId, model, userId, zenMode, onZenModeChange: setZenMode, runComparison }),
       activeView === 'access' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(CollaboratorsPanel, { modelId, userId, model, onChange: handleModelChange, onExportXmile: handleExportXmile, onExportJson: handleExportJson, inline: true, rowVersion, onVersionChange: setRowVersion }))),
