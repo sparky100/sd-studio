@@ -160,6 +160,25 @@ describe('ExecutePanel — Diagram (Flow) view drives zen mode automatically (on
     expect(onZenModeChange).toHaveBeenCalledWith(true);
   });
 
+  // On a phone zen mode would hide the tabs and Run controls with no
+  // Escape key to undo it, so it never turns on by itself there.
+  test('on a phone, switching to Flow after a run does NOT turn zen mode on', async () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = query => ({
+      matches: true, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
+    });
+    try {
+      const onZenModeChange = vi.fn();
+      render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} onZenModeChange={onZenModeChange} />);
+      act(() => { screen.getByText('Run').click(); });
+      await waitFor(() => expect(screen.getByText('METRIC_CARDS')).toBeTruthy());
+      act(() => { screen.getByText('Switch to Diagram').click(); });
+      expect(onZenModeChange).not.toHaveBeenCalledWith(true);
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
+
   test('switching away from a shown Flow view to another view turns zen mode back off', async () => {
     const onZenModeChange = vi.fn();
     render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} onZenModeChange={onZenModeChange} />);

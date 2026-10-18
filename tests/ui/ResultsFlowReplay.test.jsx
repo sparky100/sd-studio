@@ -291,11 +291,17 @@ describe('ResultsFlowReplay — zen mode toggle', () => {
     expect(onZenModeChange).toHaveBeenCalledWith(false);
   });
 
-  test('button is absent on mobile even when onZenModeChange is passed', () => {
+  // A phone has no Escape key, and zen mode hides the tabs and the view
+  // switcher, so without this button a phone user in zen mode is stuck.
+  test('on mobile the button still shows, bottom-left, and exits zen mode', () => {
     setViewport({ isMobile: true, isTablet: true });
     const onZenModeChange = vi.fn();
-    render(<ResultsFlowReplay {...baseProps({ zenMode: false, onZenModeChange })} />);
-    expect(screen.queryByTitle('Zen mode — hide all chrome')).toBeNull();
+    render(<ResultsFlowReplay {...baseProps({ zenMode: true, onZenModeChange })} />);
+    const button = screen.getByTitle('Exit zen mode (Esc)');
+    expect(button.style.left).toBe('12px');
+    expect(button.style.right).toBe('');
+    fireEvent.click(button);
+    expect(onZenModeChange).toHaveBeenCalledWith(false);
   });
 
   test('Escape calls onZenModeChange(false) while zenMode is true', () => {
