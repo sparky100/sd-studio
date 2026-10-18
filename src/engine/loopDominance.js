@@ -73,11 +73,15 @@ function buildContext(model) {
     if (usesStochastic(parsed.ast)) { blockedById.set(v.id, 'random'); continue; }
     astById.set(v.id, parsed.ast);
   }
+  // Parsed once here rather than per interval: a large model (hundreds of
+  // equations over hundreds of steps) spent most of its time re-walking ASTs.
+  const refsById = new Map([...astById].map(([id, ast]) => [id, [...getReferencedVariables(ast)]]));
 
   const tableByName = Object.fromEntries((tableFunctions || []).map(tf => [tf.name, tf]));
   const constValues = Object.fromEntries(constants.map(c => [c.name, Number(c.value ?? 0)]));
+  const flowsByStock = new Map(stocks.map(st => [st.id, flows.filter(f => f.sourceStockId === st.id || f.destStockId === st.id)]));
 
-  return { unsupported: null, byId, byName, stockIds, astById, blockedById, tableByName, constValues };
+  return { unsupported: null, byId, byName, stockIds, astById, refsById, blockedById, tableByName, constValues, flowsByStock };
 }
 
 // scope for step `i`: TIME + constants + every stock/flow/aux's recorded
@@ -111,7 +115,7 @@ function computeEquationScores(ctx, timeSeries, timeAxis, i) {
   const out = new Map();
 
   for (const [zId, ast] of ctx.astById) {
-    const refs = [...getReferencedVariables(ast)];
+    const refs = ctx.refsById ? ctx.refsById.get(zId) : [...getReferencedVariables(ast)];
     let baseline;
     try { baseline = evaluateEquation(ast, scope); } catch { out.set(zId, null); continue; }
     if (typeof baseline !== 'number' || !Number.isFinite(baseline)) { out.set(zId, null); continue; }
@@ -130,9 +134,17 @@ function computeEquationScores(ctx, timeSeries, timeAxis, i) {
         nextVal = (typeof v === 'number' && Number.isFinite(v)) ? v : scope[name];
       }
       if (nextVal === undefined) { deltas[name] = 0; continue; }
+      // Perturb in place and restore, rather than copying the whole scope
+      // for every input: the copy made this O(variables) per evaluation and
+      // took tens of seconds on a model with a few hundred variables.
+      const had = Object.prototype.hasOwnProperty.call(scope, name);
+      const saved = scope[name];
+      scope[name] = nextVal;
       let perturbed;
-      try { perturbed = evaluateEquation(ast, { ...scope, [name]: nextVal }); }
-      catch { failed = true; break; }
+      try { perturbed = evaluateEquation(ast, scope); }
+      catch { failed = true; }
+      finally { if (had) scope[name] = saved; else delete scope[name]; }
+      if (failed) break;
       if (typeof perturbed !== 'number' || !Number.isFinite(perturbed)) { failed = true; break; }
       const d = Math.abs(perturbed - baseline);
       deltas[name] = d;
@@ -152,10 +164,11 @@ function computeEquationScores(ctx, timeSeries, timeAxis, i) {
 // flow's share of the stock's net change is |flow·dt| / Σ|flows·dt|" with
 // dt cancelling (every flow at the same stock, same interval, shares the
 // same dt). Returns Map<stockId, Map<flowId, score>>.
-function computeFlowShareScores(model, timeSeries, i) {
+function computeFlowShareScores(model, timeSeries, i, flowsByStock = null) {
   const out = new Map();
   for (const s of model.stocks || []) {
-    const related = (model.flows || []).filter(f => f.sourceStockId === s.id || f.destStockId === s.id);
+    const related = flowsByStock?.get(s.id)
+      ?? (model.flows || []).filter(f => f.sourceStockId === s.id || f.destStockId === s.id);
     const abs = {};
     let sum = 0;
     for (const f of related) {
@@ -224,7 +237,7 @@ export function computeLoopDominance(model, result) {
   const intervals = [];
   for (let i = 0; i < nSteps - 1; i++) {
     const equationScores = computeEquationScores(ctx, timeSeries, timeAxis, i);
-    const flowShareScores = computeFlowShareScores(model, timeSeries, i);
+    const flowShareScores = computeFlowShareScores(model, timeSeries, i, ctx.flowsByStock);
 
     const raw = loopEdges.map(edges => {
       let product = 1;

@@ -39,7 +39,7 @@ import { getSubscripts, hasSubscripts, elementsOfSubscripts } from '../../engine
 // being assumed?" on every keystroke, kicking focus out after each
 // character typed (regression report: "won't let me enter evidence").
 // Hoisting it here gives it a stable identity so React updates it in place.
-function BackingSection({ model, onChange, d, inStyle, Field, targetType, targetId, onSwitchToForms }) {
+export function BackingSection({ model, onChange, d, inStyle, Field, targetType, targetId, onSwitchToForms }) {
   const targetLinks = (model.backingLinks || []).filter(a => a.targetType === targetType && a.targetId === targetId);
   const evidenceById = Object.fromEntries((model.evidence || []).map(e => [e.id, e]));
   const assumptionById = Object.fromEntries((model.assumptions || []).map(a => [a.id, a]));
@@ -76,9 +76,26 @@ function BackingSection({ model, onChange, d, inStyle, Field, targetType, target
   function detach(backingLinkId) {
     onChange({ ...model, backingLinks: (model.backingLinks || []).filter(a => a.id !== backingLinkId) });
   }
+  // Attach a record that already exists (e.g. one source backing several
+  // elements), rather than only being able to create a new one here.
+  function attachExisting(recordType, recordId) {
+    const blId = `bl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    onChange({ ...model, backingLinks: [...(model.backingLinks || []), { id: blId, recordType, recordId, targetType, targetId }] });
+  }
 
   const evidenceLinks = targetLinks.filter(a => a.recordType === 'evidence');
   const assumptionLinks = targetLinks.filter(a => a.recordType === 'assumption');
+  const linkedIds = new Set(targetLinks.map(a => a.recordId));
+  const unlinkedEvidence = (model.evidence || []).filter(e => !linkedIds.has(e.id));
+  const unlinkedAssumptions = (model.assumptions || []).filter(a => !linkedIds.has(a.id));
+  const snippet = text => { const s = (text || '').trim() || '(empty)'; return s.length > 90 ? `${s.slice(0, 89)}…` : s; };
+  const attachSelect = (recordType, records, textOf, label) => records.length > 0 && (
+    <select value="" aria-label={label} onChange={e => { if (e.target.value) attachExisting(recordType, e.target.value); }}
+      style={{ ...inStyle, fontSize: t.fontSize.xs, padding: '5px 8px', marginTop: t.space.xs }}>
+      <option value="">{label}…</option>
+      {records.map(r => <option key={r.id} value={r.id}>{snippet(textOf(r))}</option>)}
+    </select>
+  );
 
   return (
     <div>
@@ -119,6 +136,7 @@ function BackingSection({ model, onChange, d, inStyle, Field, targetType, target
             );
           })}
           <button onClick={addEvidence} style={{ width: '100%', padding: '6px 10px', background: 'none', border: `1px dashed ${d.border}`, borderRadius: t.radius.sm, color: d.accent, fontSize: t.fontSize.xs, cursor: 'pointer' }}>+ Add evidence</button>
+          {attachSelect('evidence', unlinkedEvidence, r => r.description, 'Attach existing evidence')}
         </div>,
       )}
 
@@ -145,6 +163,7 @@ function BackingSection({ model, onChange, d, inStyle, Field, targetType, target
             );
           })}
           <button onClick={addAssumption} style={{ width: '100%', padding: '6px 10px', background: 'none', border: `1px dashed ${d.border}`, borderRadius: t.radius.sm, color: d.accent, fontSize: t.fontSize.xs, cursor: 'pointer' }}>+ Add assumption</button>
+          {attachSelect('assumption', unlinkedAssumptions, r => r.text, 'Attach existing assumption')}
         </div>,
       )}
     </div>

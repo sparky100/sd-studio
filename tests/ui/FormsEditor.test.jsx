@@ -255,6 +255,11 @@ function ControlledFormsEditor({ initialModel, ...props }) {
   return <FormsEditor model={model} onChange={setModel} {...props} />;
 }
 
+// Evidence/assumption cards open collapsed; open every one on screen.
+function expandRecords() {
+  for (const b of screen.queryAllByLabelText(/^Expand (evidence|assumption)$/)) fireEvent.click(b);
+}
+
 describe('FormsEditor — Evidence/Assumptions tabs', () => {
   function modelWithBackables() {
     return { ...baseModel(), evidence: [], assumptions: [], backingLinks: [] };
@@ -287,6 +292,7 @@ describe('FormsEditor — Evidence/Assumptions tabs', () => {
     };
     render(<ControlledFormsEditor initialModel={model} onFocusVariable={() => {}} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Evidence' }));
+    expandRecords();
     expect(screen.getByLabelText('Show reservoir on canvas')).toBeTruthy();
     fireEvent.click(screen.getByLabelText('Detach'));
     // The chip (and its jump icons) is gone -- 'reservoir' still legitimately
@@ -320,6 +326,7 @@ describe('FormsEditor — Evidence/Assumptions tabs', () => {
     const onFocusVariable = vi.fn();
     render(<ControlledFormsEditor initialModel={model} onFocusVariable={onFocusVariable} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Evidence' }));
+    expandRecords();
 
     fireEvent.click(screen.getByLabelText('Show reservoir on canvas'));
     expect(onFocusVariable).toHaveBeenCalledWith('s1');
@@ -340,6 +347,7 @@ describe('FormsEditor — Evidence/Assumptions tabs', () => {
     };
     render(<ControlledFormsEditor initialModel={model} onFocusVariable={() => {}} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Assumptions' }));
+    expandRecords();
     expect(screen.getByLabelText(/^Show .* on canvas$/)).toBeTruthy();
     expect(screen.queryByLabelText(/^Edit .* in Define$/)).toBeNull();
   });
@@ -352,6 +360,7 @@ describe('FormsEditor — Evidence/Assumptions tabs', () => {
     let latest = null;
     render(<FormsEditor model={model} onChange={m => { latest = m; }} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Assumptions' }));
+    expandRecords();
     fireEvent.click(screen.getByLabelText('Contested?'));
     expect(latest.assumptions[0].contested).toBe(true);
   });
@@ -367,8 +376,8 @@ describe('FormsEditor — Evidence/Assumptions tabs', () => {
     render(<ControlledFormsEditor initialModel={model} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Evidence' }));
     fireEvent.change(screen.getByPlaceholderText('Filter by description…'), { target: { value: 'census' } });
-    expect(screen.getByDisplayValue('Census figure')).toBeTruthy();
-    expect(screen.queryByDisplayValue('Industry report')).toBeNull();
+    expect(screen.getByText('Census figure')).toBeTruthy();
+    expect(screen.queryByText('Industry report')).toBeNull();
   });
 });
 
@@ -478,14 +487,52 @@ describe('FormsEditor adding', () => {
   });
 });
 
+describe('FormsEditor evidence and assumption cards', () => {
+  test('open collapsed, with a one-line preview and link count, and expand on click', () => {
+    render(<Live initial={{ ...baseModel(), evidence: [{ id: 'e1', type: 'literature', description: 'A study' }], assumptions: [],
+      backingLinks: [{ id: 'bl1', recordType: 'evidence', recordId: 'e1', targetType: 'stock', targetId: 's1' }] }} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Evidence' }));
+    expect(screen.getByText('A study')).toBeTruthy();
+    expect(screen.getByText('1 link')).toBeTruthy();
+    expect(screen.queryByLabelText('Evidence')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Expand evidence'));
+    expect(screen.getByLabelText('Evidence').value).toBe('A study');
+    fireEvent.click(screen.getByLabelText('Collapse evidence'));
+    expect(screen.queryByLabelText('Evidence')).toBeNull();
+  });
+
+  test('"Open in Define" from a variable lands on the record, expanded', () => {
+    render(<Live initial={{ ...baseModel(), evidence: [{ id: 'e1', type: 'literature', description: 'A study' }], assumptions: [],
+      backingLinks: [{ id: 'bl1', recordType: 'evidence', recordId: 'e1', targetType: 'stock', targetId: 's1' }] }} />);
+    // The stock card's Evidence & assumptions section, from Define itself.
+    fireEvent.click(screen.getAllByText('▸')[0]);
+    fireEvent.click(screen.getByRole('button', { name: /Evidence & assumptions/ }));
+    expect(screen.getByRole('button', { name: /Evidence & assumptions/ }).textContent).toContain('1 evidence, 0 assumptions');
+    fireEvent.click(screen.getByLabelText('Open evidence in Define'));
+    expect(screen.getByRole('tab', { name: 'Evidence' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByLabelText('Evidence').value).toBe('A study');
+  });
+
+  test('a variable card can attach an existing record', () => {
+    render(<Live initial={{ ...baseModel(), evidence: [{ id: 'e1', type: 'literature', description: 'A study' }], assumptions: [], backingLinks: [] }} />);
+    fireEvent.click(screen.getAllByText('▸')[0]);
+    fireEvent.click(screen.getByRole('button', { name: /Evidence & assumptions/ }));
+    fireEvent.change(screen.getByLabelText('Attach existing evidence'), { target: { value: 'e1' } });
+    expect(screen.getByLabelText('Evidence').value).toBe('A study');
+    expect(screen.queryByLabelText('Attach existing evidence')).toBeNull();
+  });
+});
+
 describe('FormsEditor evidence and assumption text', () => {
   test('is a multi-line box, like a description', () => {
     render(<Live initial={{ ...baseModel(), evidence: [{ id: 'e1', type: 'literature', description: 'A study' }], assumptions: [{ id: 'as1', text: 'Linear' }] }} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Evidence' }));
+    expandRecords();
     const ev = screen.getByLabelText('Evidence');
     expect(ev.tagName).toBe('TEXTAREA');
     expect(ev.getAttribute('rows')).toBe('4');
     fireEvent.click(screen.getByRole('tab', { name: 'Assumptions' }));
+    expandRecords();
     expect(screen.getByLabelText('Assumption').tagName).toBe('TEXTAREA');
   });
 });

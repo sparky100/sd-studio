@@ -6,6 +6,11 @@ import { IconTrendingUp, IconSearch, IconChevronsRight, IconChevronsLeft, IconKi
 import { formatDisplayNumber } from '../shared/charts/formatValue.js';
 import DismissibleHint from '../shared/DismissibleHint.jsx';
 
+// Top margin (12px) plus room for React Flow's Controls in the canvas's
+// bottom-left corner (four 26px buttons, 15px inset) with a small gap.
+// Phones put the Controls bottom-right instead, so this applies off-mobile.
+export const EXPLORER_CONTROLS_CLEARANCE = 12 + 4 * 27 + 15 + 12;
+
 // Every kind now uses a themeable SVG glyph (currentColor-driven, so it
 // tracks light/dark/high-contrast automatically) instead of a typographic
 // stand-in or a color emoji — the latter renders differently per OS and
@@ -138,14 +143,15 @@ export default function VariableExplorer({
         // from ever exceeding ~4/5 of a phone-width canvas — and the resize
         // handle is omitted. maxHeight only tightens to a viewport-relative
         // cap on phones (mirrors InspectorPanel's mobile bottom-sheet cap
-        // below) — leaving it at calc(100% - 24px) on desktop/tablet so a
-        // long variable list keeps its current room.
+        // below). On desktop/tablet it stops short of the canvas's
+        // bottom-left zoom/fit controls (EXPLORER_CONTROLS_CLEARANCE), which a
+        // long variable list used to cover.
         // On phones the canvas toolbar (also zIndex 10, later in the DOM) can
         // overlap this panel's header — lift the panel above it so the Collapse
         // button stays tappable.
         position: 'absolute', left: '12px', top: '12px', zIndex: isMobile ? 12 : 10,
         width: isMobile ? 'min(220px, 78vw)' : `${width}px`,
-        maxHeight: isMobile ? '60vh' : 'calc(100% - 24px)',
+        maxHeight: isMobile ? '60vh' : `calc(100% - ${EXPLORER_CONTROLS_CLEARANCE}px)`,
         background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
         boxShadow: t.shadow.md, display: 'flex', flexDirection: 'column',
       }}

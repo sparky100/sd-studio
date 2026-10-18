@@ -21,6 +21,37 @@
 
 ---
 
+## Large models: Draw speed, Define evidence, minimap and explorer fixes
+
+Found with the UK energy pathways model (37 stocks, 57 flows, 185 calculations, 207 constants, 888 causal links, 277 loops, 1,925 backing links).
+
+### Problem
+- **Zoom on Draw was slow** (each wheel step took about 0.7s). React Flow re-measures the render-only overlay nodes (clouds, loop labels) whenever its node list changes and reports their sizes through `onNodesChange`. They aren't in `nodes`, so the change did nothing, but it still made a new `nodes` array and a full re-render, which rebuilt the overlays and set off another measurement, about 8 re-renders per zoom step. Each re-render rebuilt the Model tab's coverage list three times (each running loop detection and filtering every backing link per element).
+- **Selecting a node** took about 4s with everything shown: the Inspector's pattern chips rebuilt the variable index once per candidate (`equationPatterns.js`).
+- **Run → Dominance** took 45s: every perturbation copied the whole scope.
+- **Define → Evidence/Assumptions** opened 80 records fully expanded. Define's variable cards had no way to see their evidence, and the Inspector's "Open in Define" on a record landed on Stocks (`tabForVariable` only knew variable tabs).
+- **The Variable Explorer** ran to the bottom of the canvas, over the zoom/fit controls.
+- **The minimap** drew sub-model containers solid `#555`, so overlapping containers stacked into dark grey.
+
+### Fix
+- `VisualDesigner.jsx`: `onNodesChange` drops changes for ids not in `nodes` (they were no-ops). `evidenceById` is built once per render, not per node.
+- `EvidenceCoveragePanel.jsx`: `buildCoverageItems` is cached per model object (WeakMap) and indexes backing links in one pass. `equationPatterns.js`: `buildVariableIndex` is cached the same way. Both rely on models being replaced, never mutated, on edit.
+- `loopDominance.js`: perturbs the scope in place and restores it; references and per-stock flows are computed once. Output is identical (checked on the pathways model).
+- `FormsEditor.jsx`: evidence/assumption cards open collapsed with a one-line preview, link count and contested mark; Expand all / Collapse all apply; filtering doesn't expand them. Stock, flow, auxiliary and constant cards get a collapsed **Evidence & assumptions** section (the Inspector's `BackingSection`, now exported). `tabForVariable` resolves record ids, so "Open in Define" lands on the record, expanded.
+- `InspectorPanel.jsx` `BackingSection`: **Attach existing evidence / assumption** pickers, so one record can back several elements without going to the Evidence tab.
+- `VariableExplorer.jsx`: desktop max height leaves `EXPLORER_CONTROLS_CLEARANCE` for the controls.
+- Minimap: sub-models in their own colour, faint, with an outline; other helper nodes light.
+
+### Verification
+- Pathways model in Chromium (dev build): 20 zoom steps 14.8s → 2.8s with no frame over 50ms; first render 6.3s → 3.3s; selecting a node with all 847 nodes shown 4.1s → 1.5s; dominance 45s → 1.8s.
+- New tests: `tests/ui/FormsEditor.test.jsx` (collapsed records, Open in Define, attach existing), `tests/ui/VisualDesignerMobileExplorer.test.jsx` (explorer clearance), `tests/ui/evidenceCoverageCache.test.js`. Full suite 3,028 passing; MCP bundle regenerated.
+
+### Not done
+- Selecting a node still re-renders every node, because `styledNodes` is rebuilt each render. Memoising it per node is the next step if large models stay slow.
+- `detectLoops` lists a stock-drain loop twice when the model also has an explicit stock → outflow causal link (it runs alongside the implicit pipe edge): 20 of the pathways model's 277 loops are such duplicates.
+
+---
+
 ## Define: sub-model filter, new items at the top, bigger evidence/assumption boxes
 
 ### Problem

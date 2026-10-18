@@ -811,7 +811,21 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // from the very first paint, not a flash of today's plain defaults that
   // then snaps over once a later effect catches up.
   const initial = useMemo(() => buildGraphForRender(model, loadStructureViewPref(model.id, readOnly), null, !!loadViewPrefs(model.id, readOnly)?.flattenSubModels, loadViewPrefs(model.id, readOnly)?.hiddenSubModelIds), []); // eslint-disable-line
-  const [nodes, setNodes, onNodesChange] = useNodesState(initial.nodes);
+  const [nodes, setNodes, onNodesChangeRaw] = useNodesState(initial.nodes);
+  // React Flow re-measures the render-only overlay nodes (clouds, loop-label
+  // chips, docked copies) whenever the node list it's given changes, and
+  // reports their sizes here. They aren't in `nodes`, so applying those
+  // changes did nothing, but it still produced a new `nodes` array and a full
+  // re-render, which rebuilt the overlays and set off another measurement.
+  // On a large model that cascade ran on every zoom step. Changes that touch
+  // no node in state are dropped before they reach the state.
+  const nodesRef = useRef(nodes);
+  nodesRef.current = nodes;
+  const onNodesChange = useCallback(changes => {
+    const ids = new Set(nodesRef.current.map(n => n.id));
+    const relevant = changes.filter(c => c.type === 'add' || ids.has(c.id));
+    if (relevant.length) onNodesChangeRaw(relevant);
+  }, [onNodesChangeRaw]);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
   const [selectedId,   setSelectedId]   = useState(null);
   const [selectedType, setSelectedType] = useState(null);
@@ -2756,6 +2770,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model.causalLinks, model.backingLinks, nameOf]);
+  // Built once per evidence change and shared by every node, not rebuilt per
+  // node per render (hundreds of nodes × dozens of records on a large model).
+  const evidenceById = useMemo(() => Object.fromEntries((model.evidence || []).map(e => [e.id, e])), [model.evidence]);
   const styledNodes = [
     ...fittedNodes
       .filter(n => focusNodeId || visibleNodeIds.has(n.id))
@@ -2800,7 +2817,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               scrubHistory: scrubHistory[realId] || [], scrubMin: globalRange[realId]?.min, scrubMax: globalRange[realId]?.max, readOnly,
               referenceMode: (model.referenceModes || []).find(rm => rm.variableId === realId) || null,
               onSelectReferenceMode: rmId => { select(rmId, 'referenceMode'); },
-              evidenceById: Object.fromEntries((model.evidence || []).map(e => [e.id, e])),
+              evidenceById,
               hiddenDeps: hiddenDepsByNodeId.get(n.id) || null,
               onFocusHiddenDeps: () => setFocusNodeId(n.id),
               // Keyed by this node's own id (not realId) -- a ghost pins
@@ -3110,7 +3127,16 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           {!isMobile && !readOnly && (
             <MiniMap
               style={{ background: d.surface, border: `1px solid ${d.border}` }}
-              nodeColor={n => ({ stock: d.sdStock.border, flow: d.sdFlow.border, auxiliary: d.sdAux.border, constant: d.sdConstant.border, tableFunction: d.sdTable.border }[n.type] || '#555')}
+              // Sub-model containers are big regions behind their members: a
+              // solid fill hid the variables and, where containers overlap,
+              // stacked into dark grey. Their own colour, faint, with an
+              // outline keeps them readable as regions. Other helper nodes
+              // (clouds, notes, loop labels) are drawn light, not dark.
+              nodeColor={n => n.type === 'subModel'
+                ? (n.data?.color || '#3498DB') + '22'
+                : ({ stock: d.sdStock.border, flow: d.sdFlow.border, auxiliary: d.sdAux.border, constant: d.sdConstant.border, tableFunction: d.sdTable.border }[n.type] || d.border)}
+              nodeStrokeColor={n => n.type === 'subModel' ? (n.data?.color || '#3498DB') : 'transparent'}
+              nodeStrokeWidth={2}
             />
           )}
         </ReactFlow>
