@@ -87,6 +87,7 @@ export default function SubModelNode({ data, selected }) {
           boxShadow: selected ? `0 0 0 2px ${color}, 0 0 12px ${color}44` : t.shadow.sm,
           padding: '8px 26px 8px 10px', display: 'flex', flexDirection: 'column', gap: '3px',
           position: 'relative', transition: 'box-shadow 0.15s', cursor: movable ? 'grab' : 'default',
+          containerType: 'inline-size',
         }}
       >
         <button
@@ -130,10 +131,11 @@ export default function SubModelNode({ data, selected }) {
 
   return (
     <div
+      className="sd-submodel-box"
       style={{
         width: '100%', height: '100%', boxSizing: 'border-box',
         borderRadius: t.radius.md, border: `2px dashed ${selected ? color : color + '80'}`,
-        background: color + '0c', position: 'relative',
+        background: color + '0c', position: 'relative', containerType: 'inline-size',
       }}
     >
       <OverviewTitle name={data.name} color={color} d={d} />
@@ -171,17 +173,21 @@ export default function SubModelNode({ data, selected }) {
 // The sub-model's name drawn large enough to read when the canvas is zoomed
 // far out. Hidden until VisualDesigner puts sd-low-detail on the canvas;
 // --sd-inv-zoom then keeps it a constant size on screen
-// (reactFlowHandleChrome.css). It may run past a narrow box rather than be
-// cut short: far out, the members it would cover are unreadable anyway.
+// (reactFlowHandleChrome.css), but never wider than its own box: it wraps
+// at word breaks and shrinks to fit a narrow box (the box is an inline-size
+// container), so titles of neighbouring sub-models don't run into each other.
 function OverviewTitle({ name, color, d }) {
   return (
     <div
       className="sd-overview-title"
       aria-hidden="true"
       style={{
-        position: 'absolute', top: 0, left: 0, whiteSpace: 'nowrap',
+        position: 'absolute', top: 0, left: 0,
         padding: '0.15em 0.3em', boxSizing: 'border-box', pointerEvents: 'none',
-        fontWeight: 700, lineHeight: 1.1, color: d.text, background: color + '40',
+        fontWeight: 700, lineHeight: 1.1, color: d.text,
+        // Mixed with the canvas colour, not see-through: in the overview the
+        // title sits above the sub-model's members (reactFlowHandleChrome.css).
+        background: `color-mix(in srgb, ${color} 35%, ${d.bg})`,
         borderRadius: t.radius.md,
       }}
     >{name || 'Sub-model'}</div>

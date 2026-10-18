@@ -21,6 +21,23 @@
 
 ---
 
+## Canvas overview: sub-model titles stay inside their boxes
+
+### Problem
+Zoomed out below 35% (the overview look), each sub-model's title was drawn at a fixed 16px on screen with no width limit. Small boxes, such as those on a phone, got titles much wider than themselves, which ran over the neighbouring sub-models' titles. Member nodes were also drawn on top of the titles, because an expanded sub-model sits behind its members.
+
+### Fix (`nodes/SubModelNode.jsx`, `reactFlowHandleChrome.css`)
+- The sub-model box is an inline-size container. The title is capped at the box's width, wraps at word breaks, and shrinks (`min(16px on screen, 14cqi)`) when the box is too narrow for its longest word.
+- In the overview, an expanded sub-model (`.sd-submodel-box`) is lifted above its members with `pointer-events: none`, so clicks still reach the members. Only its header strip takes the pointer, so it can still be dragged and selected. The title's background is mixed with the canvas colour so members don't show through the text.
+
+### Not changed
+The Stocks & flows tidy (`relayoutKinds`) lays out stocks and flows across the whole model, ignoring sub-models, so in that diagram the sub-model boxes can overlap one another.
+
+### Verification
+Two new cases in `tests/ui/VisualDesignerZoomDetail.test.jsx`. Full UI suite 1,946 passing; build succeeds. Pathways model in phone-sized Chromium (Stocks & flows, Fit view): every title is readable inside its box, 39 of 40 on-screen stocks still take a click at their centre, and all 10 sub-model headers take the pointer.
+
+---
+
 ## Canvas: hide single elements, zoom out on large models, Diagram exit on phones
 
 ### Problem

@@ -51,4 +51,31 @@ describe('Sub-model overview title', () => {
       unmount();
     }
   });
+
+  // The title was drawn at a fixed on-screen size with no width limit, so
+  // far out it ran past its box and over its neighbours' titles. It now has
+  // to fit its own box: the box is an inline-size container (the CSS sizes
+  // the title in cqi and caps it at the box's width), and the title wraps.
+  test('the title is kept inside its own box', () => {
+    for (const collapsed of [false, true]) {
+      const { container, unmount } = render(
+        <ReactFlowProvider><SubModelNode id="sm1" data={{ name: 'Firm capacity & security of supply', color: '#3498DB', collapsed, memberCount: 3 }} selected={false} /></ReactFlowProvider>
+      );
+      const title = container.querySelector('.sd-overview-title');
+      expect(title.parentElement.style.containerType).toBe('inline-size');
+      expect(title.style.whiteSpace).toBe('');
+      unmount();
+    }
+  });
+
+  test('only an expanded box is lifted above its members in the overview', () => {
+    const { container: expanded } = render(
+      <ReactFlowProvider><SubModelNode id="sm1" data={{ name: 'Heat', color: '#3498DB', collapsed: false, memberCount: 3 }} selected={false} /></ReactFlowProvider>
+    );
+    expect(expanded.querySelector('.sd-submodel-box')).not.toBeNull();
+    const { container: collapsedBox } = render(
+      <ReactFlowProvider><SubModelNode id="sm2" data={{ name: 'Heat', color: '#3498DB', collapsed: true, memberCount: 3 }} selected={false} /></ReactFlowProvider>
+    );
+    expect(collapsedBox.querySelector('.sd-submodel-box')).toBeNull();
+  });
 });
