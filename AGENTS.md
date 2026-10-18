@@ -58,6 +58,25 @@ Found with the UK energy pathways model (37 stocks, 57 flows, 185 calculations, 
 
 ---
 
+## Someone else's model opens view-only, with "Make a copy"
+
+### Problem
+Opening another person's public model let a visitor edit it as if it were theirs. The database refused the saves, because sd_models RLS allows writes only by the owner or an invited editor. Autosave therefore failed quietly and kept retrying, and the visitor's changes were lost when they left. The model itself was always safe, but the experience was confusing.
+
+### Fix
+- **`ModelDetail.jsx`:** when the signed-in user doesn't own the model and isn't an invited editor (`getMyCollaboratorRole`), it opens **view-only**:
+  - A banner explains this and offers **Make a copy**, which uses `duplicateModel` and opens the copy (new `onOpenModel` prop from `App.jsx`).
+  - Edits aren't applied and autosave/save are skipped, as for a locked model. The name can't be edited.
+  - The Access & Sharing and Versions tabs are hidden.
+- **Run:** still works. `ExecutePanel` doesn't try to record runs (`viewOnly`), so there's no "run not saved" error, and Scenarios' "+ New Scenario" is disabled with a hint to make a copy.
+- **Model Library:** Public and Shared-with-me cards get a **Make a copy** button, which copies the model and opens the copy. Owner actions stay hidden.
+- **Invited editors and owners** are unaffected.
+
+### Verification
+`tests/ui/ModelDetail.viewOnly.test.jsx` (5 tests: visitor, copy, copy failure, editor, owner) and a new library test (Make a copy on a Public card).
+
+---
+
 ## Admin: read-only Users and Usage tabs
 
 ### Problem
