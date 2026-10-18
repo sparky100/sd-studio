@@ -78,6 +78,10 @@ feedback — that infrastructure (webhook endpoint, project secrets) already
 exists project-wide from DES Studio's setup and is out of scope for this
 app's own decisions to touch.
 
+### Update, 2026-10: read-only Users and Usage
+
+Admin now also has read-only **Users** and **Usage** tabs: who has signed up, when they were last active, and how much they use Loop and the sibling apps. They are backed by one admin-only function, `get_admin_app_usage()` (`supabase/migrations/010_admin_app_usage.sql`, gated by `is_platform_admin()`), and the shared `get_signup_counts()`. Flow's `get_admin_user_stats()` counts only Flow models and runs, so it can't show Loop usage. The line above still holds for management: promoting, suspending and plans stay in Flow's admin panel. The Users tab also says where sign-up notifications go and can send a test. The notifications themselves (trigger and `notify-new-signup` function) are project-wide infrastructure in des-studio.
+
 ## Consequences
 
 - Because the admin role is project-wide, promoting a user to admin in this
