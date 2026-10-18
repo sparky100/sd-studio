@@ -7,6 +7,9 @@ vi.mock('../../src/db/models.js', () => ({
   getPlatformConfig: vi.fn(),
   setPlatformConfig: vi.fn().mockResolvedValue({ ok: true }),
   logAdminAction: vi.fn().mockResolvedValue(undefined),
+  getAdminAppUsage: vi.fn().mockResolvedValue({ data: [], error: null }),
+  getSignupCounts: vi.fn().mockResolvedValue({ data: [], error: null }),
+  sendTestSignupEmail: vi.fn(),
 }));
 vi.mock('../../src/llm/apiClient.js', () => ({
   getLlmProxyStatus: vi.fn().mockResolvedValue({ hasApiKey: true }),

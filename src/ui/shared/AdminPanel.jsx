@@ -3,6 +3,7 @@ import { getFeedback, updateFeedbackStatus, getPlatformConfig, setPlatformConfig
 import { getLlmProxyStatus } from '../../llm/apiClient.js';
 import t from './tokens.js';
 import { useTheme } from './ThemeContext.jsx';
+import { UsersTab, UsageTab } from './AdminUsageTabs.jsx';
 
 const CATEGORY_LABEL = { bug: 'Bug', feature: 'Feature', question: 'Question', other: 'Other' };
 
@@ -45,6 +46,8 @@ export function buildLlmConfigValue(stored, { provider, model, temperature, maxT
 }
 
 const TABS = [
+  { id: 'users', label: 'Users' },
+  { id: 'usage', label: 'Usage' },
   { id: 'feedback', label: 'Feedback' },
   { id: 'ai', label: 'AI Settings' },
 ];
@@ -213,16 +216,17 @@ function AiSettingsTab({ userId }) {
   );
 }
 
-// Admin panel — scoped to feedback triage and AI/LLM provider settings
-// (both shared, project-wide surfaces this app reuses rather than owning —
-// see docs/decisions/ADR-012-platform-roles-and-feedback.md and ADR-013).
-// Everything read here is already gated server-side by is_platform_admin()
-// RLS, so a non-admin hitting this component would just see empty/error
-// results, not a crash. This is not a full user/tier management console —
-// see ADR-012's "what was explicitly not built" for why.
+// Admin panel — read-only Users and Usage (AdminUsageTabs.jsx), feedback
+// triage and AI/LLM provider settings (shared, project-wide surfaces this app
+// reuses rather than owning — see
+// docs/decisions/ADR-012-platform-roles-and-feedback.md and ADR-013).
+// Everything read here is already gated server-side by is_platform_admin(),
+// so a non-admin hitting this component would just see empty/error results,
+// not a crash. Users is a view, not a management console: promoting,
+// suspending and plans stay in Flow's admin panel (ADR-012).
 export default function AdminPanel({ onClose, userId }) {
   const { C: d } = useTheme();
-  const [tab, setTab] = useState('feedback');
+  const [tab, setTab] = useState('users');
   const [feedback, setFeedback] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('new');
@@ -247,7 +251,7 @@ export default function AdminPanel({ onClose, userId }) {
     onClick: e => { if (e.target === e.currentTarget) onClose(); },
   },
     React.createElement('div', {
-      style: { background: d.surface, borderRadius: t.radius.lg, width: 'min(680px, 100%)', maxHeight: '80vh', display: 'flex', flexDirection: 'column', boxShadow: t.shadow.xl, border: `1px solid ${d.border}` },
+      style: { background: d.surface, borderRadius: t.radius.lg, width: 'min(920px, 100%)', maxHeight: '85vh', display: 'flex', flexDirection: 'column', boxShadow: t.shadow.xl, border: `1px solid ${d.border}` },
     },
       React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: `${t.space.md} ${t.space.lg}`, borderBottom: `1px solid ${d.border}` } },
         React.createElement('h3', { id: 'admin-title', style: { margin: 0, color: d.text } }, 'Admin'),
@@ -301,6 +305,14 @@ export default function AdminPanel({ onClose, userId }) {
                 }, item.status === 'new' ? 'Mark reviewed' : 'Mark new'),
               )),
         ),
+      ),
+
+      tab === 'users' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', padding: t.space.lg } },
+        React.createElement(UsersTab),
+      ),
+
+      tab === 'usage' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', padding: t.space.lg } },
+        React.createElement(UsageTab),
       ),
 
       tab === 'ai' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', padding: t.space.lg } },
