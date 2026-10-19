@@ -121,6 +121,10 @@ export function buildRows(model) {
         editable: cfg.eqField ? true : !hasSubscripts(item),
         units: item.units,
         description: item.description,
+        // Not a column: TableTab's sub-model filter strip needs each row's
+        // membership to filter by, and BuildDefinitionsCsv's explicit field
+        // list never picks this up, so it stays out of exports.
+        subModelId: item.subModelId,
         // min/max aren't shown as columns in TableTab's desktop table (only
         // in Define's forms) but ARE exported by its CSV button, and by
         // runAnalysisExport.js's Model table — they're simply undefined on

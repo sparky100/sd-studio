@@ -14,6 +14,7 @@ import { downloadText } from '../shared/downloadText.js';
 import { buildDefinitionsCsv } from '../../reports/csvExport.js';
 import { buildRows, TYPE_LABEL, KIND_CONFIG } from '../../reports/modelDefinitionRows.js';
 import { importDefinitionsCsv } from './definitionsCsvImport.js';
+import SubModelFilterPills, { matchesSubModelFilter } from './SubModelFilterPills.jsx';
 
 // Kinds exposed by the table's own "+ Add" menu. TableFunctions are not shown
 // in the table, so they aren't listed here — use Define or Draw to add one.
@@ -688,6 +689,10 @@ export default function TableTab({ model, onChange, onFocusVariable, onFocusVari
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const [nameFilter, setNameFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
+  // Sub-model filter strip — [] = all, otherwise sub-model ids (and/or
+  // SubModelFilterPills' UNASSIGNED). Same shared component and matching
+  // rule Define's variable tabs use, so the two screens read alike.
+  const [subModelFilter, setSubModelFilter] = useState([]);
   const [sortKey, setSortKey] = useState('name');
   const [sortDir, setSortDir] = useState('asc');
   const [collapsed, setCollapsed] = useState(() => new Set());
@@ -729,6 +734,7 @@ export default function TableTab({ model, onChange, onFocusVariable, onFocusVari
   }
 
   const rows = useMemo(() => buildRows(model), [model]);
+  const subModels = model.subModels || [];
 
   // Re-apply default widths when the viewport crosses the mobile breakpoint
   // so a phone in portrait starts from the compact layout rather than
@@ -751,9 +757,10 @@ export default function TableTab({ model, onChange, onFocusVariable, onFocusVari
     const lc = nameFilter.trim().toLowerCase();
     return rows.filter(r =>
       (!lc || r.name.toLowerCase().includes(lc)) &&
-      (typeFilter === 'all' || r.key === typeFilter),
+      (typeFilter === 'all' || r.key === typeFilter) &&
+      matchesSubModelFilter(r, subModelFilter),
     );
-  }, [rows, nameFilter, typeFilter]);
+  }, [rows, nameFilter, typeFilter, subModelFilter]);
 
   const sorted = useMemo(() => {
     const copy = [...filtered];
@@ -1014,6 +1021,15 @@ export default function TableTab({ model, onChange, onFocusVariable, onFocusVari
               Every Stock, Flow, Auxiliary, and Constant, grouped by type. Click a Name or Formula/Initial cell to edit it — Enter commits, Escape cancels, and Tab moves between Formula/Initial cells.
             </p>
           </div>
+
+          {/* Sub-model filter, the same strip Define's variable tabs show —
+              above the name filter so it reads as the coarser cut of the
+              two. Hidden entirely on a model with no sub-models. */}
+          {subModels.length > 0 && (
+            <div style={{ padding: `0 ${t.space.sm}px ${t.space.sm}px`, flexShrink: 0 }}>
+              <SubModelFilterPills subModels={subModels} selected={subModelFilter} onChange={setSubModelFilter} />
+            </div>
+          )}
 
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', padding: t.space.sm, flexWrap: 'wrap', flexShrink: 0 }}>
             <div ref={addBtnRef} style={{ position: 'relative' }}>

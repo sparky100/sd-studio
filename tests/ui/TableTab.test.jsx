@@ -1112,3 +1112,87 @@ describe('Edit in Define action', () => {
     expect(onFocusVariableInDefine).toHaveBeenCalledWith('c1');
   });
 });
+
+// The sub-model filter strip Define's variable tabs have, added above the
+// name filter on the Edit tab at the user's request. Same shared component
+// (SubModelFilterPills) and matching rule, so the two screens read alike.
+function subModelModel() {
+  return {
+    ...baseModel(),
+    stocks: [
+      { id: 's1', name: 'reservoir', initialEquation: 'kappa', subModelId: 'smA' },
+      { id: 's2', name: 'tank', initialEquation: '0', subModelId: 'smB' },
+    ],
+    auxiliaries: [{ id: 'a1', name: 'rate', equation: '0.1', subModelId: 'smA' }],
+    constants: [
+      { id: 'c1', name: 'kappa', value: 5, subModelId: null },
+      { id: 'c2', name: 'loss', value: 1, subModelId: 'smB' },
+    ],
+    subModels: [
+      { id: 'smA', name: 'Inflow side', color: '#3498DB' },
+      { id: 'smB', name: 'Outflow side', color: '#F59E0B' },
+    ],
+  };
+}
+function pills() {
+  return screen.getByRole('group', { name: 'Filter by sub-model' });
+}
+
+describe('sub-model filter (Edit tab)', () => {
+  test('omitted on a model with no sub-models', () => {
+    render(<TableTab model={baseModel()} onChange={() => {}} />);
+    expect(screen.queryByRole('group', { name: 'Filter by sub-model' })).toBeNull();
+  });
+
+  test('sits above the name filter, one pill per sub-model plus All and Unassigned', () => {
+    render(<TableTab model={subModelModel()} onChange={() => {}} />);
+    const nameInput = screen.getByPlaceholderText('Filter by name…');
+    // DOCUMENT_POSITION_FOLLOWING: the input comes after the pills.
+    expect(pills().compareDocumentPosition(nameInput) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const label of ['All', 'Inflow side', 'Outflow side', 'Unassigned']) {
+      expect(within(pills()).getByText(label)).toBeTruthy();
+    }
+  });
+
+  test('clicking a sub-model pill keeps only that sub-model\'s variables', () => {
+    render(<TableTab model={subModelModel()} onChange={() => {}} />);
+    fireEvent.click(within(pills()).getByText('Inflow side'));
+    expect(rowFor('reservoir')).toBeTruthy();
+    expect(rowFor('rate')).toBeTruthy();
+    expect(rowFor('tank')).toBeFalsy();
+    expect(rowFor('loss')).toBeFalsy();
+    expect(rowFor('outflow')).toBeFalsy();
+    expect(rowFor('kappa')).toBeFalsy();
+    expect(screen.getByText(/^2 of \d+ variables$/)).toBeTruthy();
+  });
+
+  test('a second pill adds to the first, and All clears the selection', () => {
+    render(<TableTab model={subModelModel()} onChange={() => {}} />);
+    fireEvent.click(within(pills()).getByText('Inflow side'));
+    fireEvent.click(within(pills()).getByText('Outflow side'));
+    expect(rowFor('reservoir')).toBeTruthy();
+    expect(rowFor('tank')).toBeTruthy();
+    expect(rowFor('outflow')).toBeFalsy();
+    fireEvent.click(within(pills()).getByText('All'));
+    expect(rowFor('outflow')).toBeTruthy();
+  });
+
+  test('Unassigned shows only variables in no sub-model, and is exclusive with a sub-model pill', () => {
+    render(<TableTab model={subModelModel()} onChange={() => {}} />);
+    fireEvent.click(within(pills()).getByText('Inflow side'));
+    fireEvent.click(within(pills()).getByText('Unassigned'));
+    // flows and the unassigned constant only
+    expect(rowFor('outflow')).toBeTruthy();
+    expect(rowFor('inflow')).toBeTruthy();
+    expect(rowFor('kappa')).toBeTruthy();
+    expect(rowFor('reservoir')).toBeFalsy();
+  });
+
+  test('the name filter narrows within the selected sub-model', () => {
+    render(<TableTab model={subModelModel()} onChange={() => {}} />);
+    fireEvent.click(within(pills()).getByText('Inflow side'));
+    fireEvent.change(screen.getByPlaceholderText('Filter by name…'), { target: { value: 'res' } });
+    expect(rowFor('reservoir')).toBeTruthy();
+    expect(rowFor('rate')).toBeFalsy();
+  });
+});

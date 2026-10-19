@@ -21,6 +21,37 @@
 
 ---
 
+## Edit tab: sub-model filter pills above the name filter
+**Date:** October 2026 | **Status:** ✅ Complete
+
+### Problem
+The **Edit** tab (the spreadsheet view of every stock, flow, auxiliary and
+constant) could be filtered by name and by kind but not by sub-model, so the
+one tab that shows the whole model at once was the only one where a large
+model's sub-model structure wasn't usable as a filter. Define's variable tabs
+already had the pills.
+
+### Fix
+- `src/reports/modelDefinitionRows.js`: `buildRows` rows now carry
+  `subModelId`. Filter-only — `buildDefinitionsCsv` lists its columns
+  explicitly, so the CSV exports are unchanged.
+- `src/ui/editors/TableTab.jsx`: new `subModelFilter` state, the `filtered`
+  memo also applies `matchesSubModelFilter`, and the shared
+  `SubModelFilterPills` strip renders above the **Filter by name…** input
+  (hidden entirely when the model has no sub-models). The CSV buttons export
+  the filtered list, so the pills scope the export too.
+- Same shared component and matching rule as Define's stock/flow/etc. tabs
+  (`SubModelFilterPills.jsx`), so the two screens read alike.
+
+### Verification
+- `tests/ui/TableTab.test.jsx` (6 new): the strip is hidden with no
+  sub-models; it sits above the name input; one pill filters and updates the
+  count; a second pill adds to the filter and **All** clears it;
+  **Unassigned** is exclusive; the name filter narrows within a selected pill.
+- Full UI suite 167 files / 1,994 passing; production build succeeds.
+
+---
+
 ## Tidy relocates the diagram: whole-model tidy anchored, Stocks & flows tidy entry points fixed
 **Date:** October 2026 | **Status:** ✅ Complete
 

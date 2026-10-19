@@ -46,7 +46,7 @@ Once a model is open, six top-level tabs run across the top:
 
 | Detail sub-tab | What it's for |
 |---|---|
-| **Edit** | Every Stock, Flow, Auxiliary, and Constant in one sortable, filterable spreadsheet — click a Formula/Value cell to edit it inline. The toolbar's **Download CSV** / **Copy CSV** / **Import CSV** buttons export the current view or bulk-create/update variables from a spreadsheet |
+| **Edit** | Every Stock, Flow, Auxiliary, and Constant in one sortable, filterable spreadsheet — filter by name, by kind, or by sub-model (the pill strip above the name box, when the model has sub-models) — click a Formula/Value cell to edit it inline. The toolbar's **Download CSV** / **Copy CSV** / **Import CSV** buttons export the current view or bulk-create/update variables from a spreadsheet |
 | **Draw** | The visual canvas — drag shapes from the palette, connect them, see the diagram |
 | **Define** | Spreadsheet-style forms — one form per item, precise control over every field |
 | **Describe** | Chat with AI to draft or edit the model in plain language |
