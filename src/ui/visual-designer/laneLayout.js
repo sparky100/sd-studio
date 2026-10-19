@@ -3,9 +3,9 @@
 // Pure module, no React/DOM dependency, same convention as autoLayout.js/
 // edgeGeometry.js/satellites.js. Replaces generic whole-model dagre as the
 // DEFAULT auto-layout for Design view's "Re-layout"/"Re-layout all"
-// (VisualDesigner.jsx's handleSDAwareLayout) — the Amounts+Flows view's own
-// scoped stock/flow-only relayout keeps using plain computeAutoLayout
-// unchanged, since that view deliberately ignores sub-models entirely.
+// (VisualDesigner.jsx's handleSDAwareLayout). The Stocks & flows diagram's
+// own tidy uses the same lanes over stocks and flows only
+// (computeStructureLaneLayout, at the end of this file).
 //
 // Three stages, matching the ticket's own algorithm spec:
 //  1. Spine extraction (extractStockFlowSpines) — connected components of
@@ -626,4 +626,37 @@ export function computeSDAwareLayout(model, {
 // verification that doesn't depend on that.
 export function edgeCrossesLane(sourceSubModelId, targetSubModelId) {
   return !!sourceSubModelId && !!targetSubModelId && sourceSubModelId !== targetSubModelId;
+}
+
+// The Stocks & flows diagram's tidy: the same sub-model lanes as the Full
+// diagram's, over stocks and flows only. It used to be one dagre pass over
+// every stock and flow in the model, which ignored sub-models, so their
+// containers (drawn around wherever their members landed) overlapped one
+// another. Causal links between stocks and flows still decide the lane
+// order. Returns stock/flow positions for graph.structureNodes; pinned ids
+// (graph.structurePinnedIds) are left out, as in computeSDAwareLayout.
+// hiddenSubModelIds: when any are hidden, each shown lane is tidied in place
+// (anchored on existingPositions), so the hidden ones and the space they
+// take are untouched — the same rule as the Full diagram's tidy.
+export function computeStructureLaneLayout(model, {
+  pinnedIds = new Set(),
+  measuredSizeByNodeId = null,
+  existingPositions = {},
+  hiddenSubModelIds = null,
+} = {}) {
+  const ids = new Set([...(model.stocks || []), ...(model.flows || [])].map(v => v.id));
+  const structureOnly = {
+    ...model,
+    auxiliaries: [], constants: [], tableFunctions: [],
+    causalLinks: (model.causalLinks || []).filter(l => ids.has(l.fromId) && ids.has(l.toId)),
+  };
+  const opts = { pinnedIds, measuredSizeByNodeId, existingPositions };
+  if (!hiddenSubModelIds || hiddenSubModelIds.size === 0) return computeSDAwareLayout(structureOnly, opts);
+  const laneIds = new Set([...(model.stocks || []), ...(model.flows || [])].map(v => v.subModelId || null));
+  const positions = {};
+  for (const laneId of laneIds) {
+    if (laneId !== null && hiddenSubModelIds.has(laneId)) continue;
+    Object.assign(positions, computeSDAwareLayout(structureOnly, { ...opts, onlySubModelId: laneId }));
+  }
+  return positions;
 }
