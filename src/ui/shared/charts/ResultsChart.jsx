@@ -75,6 +75,11 @@ export default function ResultsChart({
   emptyMessage = 'No data to display.',
   loading = false,
   dateMode = false,
+  // Animate lines on data change / mount (Recharts' default). Turned off
+  // for the Diagram replay's tile grid (ResultsFlowReplay): there every
+  // scrub tick grows `data`, so per-tile line animations fired ~40×/second
+  // during playback and were the single largest cost in that view.
+  animate = true,
   // The model's Time unit — passed along to formatDateTick so date labels
   // match the run's granularity (years -> "2026", months -> "Jul 2026", …).
   // Left undefined keeps the full-date default, so non-date callers (and
@@ -322,6 +327,7 @@ export default function ResultsChart({
                   // array instead of a separate baseline-only prop.
                   strokeOpacity={s.opacity}
                   dot={false} hide={hiddenKeys?.has(s.key)}
+                  isAnimationActive={animate}
                   label={s.endLabel ? endLabelRenderer(s) : undefined}
                 />
               ))}
@@ -340,6 +346,7 @@ export default function ResultsChart({
                   stroke={s.color ?? colorForId(s.colorKey ?? s.key, chartPalette)}
                   strokeWidth={1.25} opacity={0.55}
                   dot={false} hide={hiddenKeys?.has(s.key)}
+                  isAnimationActive={animate}
                 />
               ))}
               {referenceDots.map((dot, i) => (

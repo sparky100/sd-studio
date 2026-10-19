@@ -248,7 +248,7 @@ describe('ExecutePanel — baseline availability (regression)', () => {
   // hasBaseline and the baselineSeries/baselineChartData useMemos deriving
   // from it were only guaranteed correct on whatever render happened to run
   // next — in this codebase that's normally the SAME effect-flush window
-  // (a separate effect resets scrubIndex/hiddenKeys on every completed run
+  // (a separate effect resets hiddenKeys on every completed run
   // regardless of createRun, which incidentally forces a re-render and
   // masks the staleness here), but relying on an unrelated effect to paper
   // over a memo whose own dependency is a ref read is fragile — nothing

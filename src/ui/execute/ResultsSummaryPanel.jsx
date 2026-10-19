@@ -43,9 +43,8 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
   const [view, setView] = useState('Per variable');
   const [hiddenKeys, setHiddenKeys] = useState(new Set());
   const [showModelDiff, setShowModelDiff] = useState(false);
-  const [scrubIndex, setScrubIndex] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const [showSparklines, setShowSparklines] = useState(false);
+  // Replay position (scrub/playing/sparklines) is ResultsFlowReplay's own
+  // state — see its comment; scrubbing no longer re-renders this panel.
   const [traceRootId, setTraceRootId] = useState(null); // 4C (FN-14)
 
   const snapshot = run?.model_snapshot || model;
@@ -96,8 +95,6 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
 
   useEffect(() => {
     setView('Per variable');
-    setScrubIndex(0);
-    setPlaying(false);
     setHiddenKeys(computeDefaultHiddenKeys(seriesList, snapshot?.experimentDefaults?.outputVariables));
   }, [run?.id, seriesList, snapshot]);
 
@@ -257,12 +254,6 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
           <ResultsFlowReplay
             model={run.model_snapshot}
             displayResult={result}
-            scrubIndex={scrubIndex}
-            onScrubIndexChange={setScrubIndex}
-            playing={playing}
-            onPlayingChange={setPlaying}
-            showSparklines={showSparklines}
-            onShowSparklinesChange={setShowSparklines}
             seriesList={seriesForChart}
             chartData={chartData}
             hiddenKeys={hiddenKeys}

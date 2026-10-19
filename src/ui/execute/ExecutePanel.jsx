@@ -91,9 +91,9 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   // remounts CausesStripPanel with a fresh drill path, instead of carrying
   // over a stale breadcrumb from whatever was traced before.
   const [traceRootId, setTraceRootId] = useState(null);
-  const [scrubIndex, setScrubIndex] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const [showSparklines, setShowSparklines] = useState(false);
+  // Replay position (scrub/playing/sparklines) is NOT this panel's state —
+  // ResultsFlowReplay owns it (see its comment), so scrubbing no longer
+  // re-renders the whole Run tab on every tick.
   const [hiddenKeys, setHiddenKeys] = useState(new Set());
 
   const displayResult = result || simulationResult;
@@ -250,14 +250,14 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
 
   const seriesList = useMemo(() => expandSeries(displayResult, model), [displayResult, model]);
 
-  // Reset scrub position and series-visibility when a new result arrives —
-  // see computeDefaultHiddenKeys for why a fresh run doesn't start with
+  // Reset series-visibility when a new result arrives (the replay's own
+  // scrub position resets itself inside ResultsFlowReplay) — see
+  // computeDefaultHiddenKeys for why a fresh run doesn't start with
   // every series visible. The Output Variables block in RunSettingsPanel is
   // now the single source of truth for what is recorded; the chart legend
   // click-to-hide is still available as a temporary view filter.
   useEffect(() => {
     if (!displayResult) return;
-    setScrubIndex(0);
     setHiddenKeys(computeDefaultHiddenKeys(seriesList, model.experimentDefaults?.outputVariables));
   }, [displayResult]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -488,9 +488,6 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           {view === 'Flow' && (
             <ResultsFlowReplay
               model={model} displayResult={displayResult}
-              scrubIndex={scrubIndex} onScrubIndexChange={setScrubIndex}
-              playing={playing} onPlayingChange={setPlaying}
-              showSparklines={showSparklines} onShowSparklinesChange={setShowSparklines}
               seriesList={seriesList} chartData={chartData} hiddenKeys={hiddenKeys} onToggleKey={toggleSeriesKey}
               zenMode={zenMode} onZenModeChange={onZenModeChange}
               dateMode={dateMode} canToggleTimeAxis={canToggleTimeAxis} onTimeAxisModeChange={setTimeAxisDates}

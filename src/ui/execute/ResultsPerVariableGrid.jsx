@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo, memo } from 'react';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
 import { lineStyle, comparisonLineStyle, comparisonRunBadge } from './resultsSeries.js';
 import { stableSeriesColor } from '../shared/charts/seriesColor.js';
@@ -8,6 +8,11 @@ import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
 import { xAxisLabel } from '../shared/charts/dateAxis.js';
 import { IconSearch } from '../shared/Icon.jsx';
+
+// Module-level so `comparisonRuns = NO_RUNS` gives callers that pass nothing
+// a *stable* default — a fresh `[]` per render would defeat both this
+// component's memoization and each tile's useMemo below.
+const NO_RUNS = [];
 
 // The "Per variable" results view — one small chart per output series, laid
 // out in an auto-filling grid. Hovering any tile highlights the same time
@@ -32,6 +37,18 @@ import { IconSearch } from '../shared/Icon.jsx';
 // Both undefined by default, so the other callers (which pass the full,
 // non-scrub-truncated chartData and don't need either) are unaffected.
 //
+// `animate` (optional, default true): Recharts' own line animation on data
+// change. ResultsFlowReplay's Diagram tiles pass `false` — there the data
+// grows on every scrub tick, so leaving it on animated every tile's line
+// ~40×/second during playback.
+//
+// The default export is memoized: a parent re-render with unchanged props
+// (a chart-column resize drag re-renders ResultsFlowReplay ~60×/sec, and
+// typing in its filter box re-renders on every keystroke) used to rebuild
+// the whole grid and every tile's data. It only actually re-renders when
+// one of the props above changes — chartData/cursorX still change on every
+// scrub tick, so the Diagram's per-tick update path is unaffected by this.
+//
 // `fillHeight` (optional, default false): fits tiles to the available
 // container height instead of each using a fixed per-breakpoint pixel
 // height — for a caller with a genuinely bounded height to fill (a flex
@@ -40,7 +57,7 @@ import { IconSearch } from '../shared/Icon.jsx';
 // stacking every other caller relies on. Its row-height floor matches this
 // component's own smallest fixed tier (mobile, below) so neither path ever
 // renders a tile so short its curve reads as a flat line.
-export default function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, dateMode, comparisonRuns = [], onTraceVariable, xDomain, cursorX, fillHeight = false }) {
+function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, dateMode, comparisonRuns = NO_RUNS, onTraceVariable, xDomain, cursorX, fillHeight = false, animate = true }) {
   const { C: d, resolvedThemeId } = useTheme();
   // UX-39: each tile's single line, colored by that variable's position in
   // the FULL seriesList — same scheme SeriesSelectList's swatches and the
@@ -145,75 +162,120 @@ export default function ResultsPerVariableGrid({ model, seriesList, chartData, h
           ...(fillHeight ? { flex: '1 1 0%', minHeight: 0, alignContent: 'start', overflowY: 'auto' } : {}),
         }}
       >
-        {visible.map(s => {
-          const seriesData = chartData.map(row => {
-            const point = { time: row.time, date: row.date, [s.key]: row[s.key] };
-            for (const run of comparisonRuns) point[`cmp_${run.id}_${s.key}`] = row[`cmp_${run.id}_${s.key}`];
-            return point;
-          });
-          const comparisonLines = comparisonRuns.map((run, runIdx) => {
-            const style = comparisonLineStyle(runIdx);
-            return {
-              key: `cmp_${run.id}_${s.key}`, label: `${s.label} (${run.label})`, unit: s.unit,
-              color: stableSeriesColor(s.key, seriesList, chartPalette),
-              strokeWidth: 1.25, strokeDasharray: style.strokeDasharray, opacity: style.opacity,
-              endLabel: comparisonRunBadge(runIdx),
-            };
-          });
-          const chart = (
-            <ResultsChart
-              mode="small-multiple"
-              data={seriesData}
-              series={[{ key: s.key, label: s.label, unit: s.unit, color: stableSeriesColor(s.key, seriesList, chartPalette), ...lineStyle(s.id, model) }, ...comparisonLines]}
-              syncId="pervar-grid"
-              showLegend={false}
-              xLabel={xLabel}
-              dateMode={resolvedDateMode}
-              xDomain={xDomain}
-              cursorX={cursorX}
-              timeUnit={model?.experimentDefaults?.timeUnit}
-              height={chartHeight}
-              yDomain={startAtZero ? [0, 'auto'] : undefined}
-              exportFilename={`${modelSafeName}_${s.label.replace(/[^a-z0-9]+/gi, '_').toLowerCase()}.png`}
-            />
-          );
-          return (
-            <div
-              key={s.key}
-              style={{
-                background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md,
-                // Standard shape for every tile, independent of how many
-                // there are — see the grid container's own comment above.
-                ...(fillHeight ? { display: 'flex', flexDirection: 'column', minHeight: 0, aspectRatio: '16 / 9' } : {}),
-              }}
-            >
-              {/* Same "Name (unit)" convention as ResultsMetricCards' own
-                  card title, right next to this grid in the same view --
-                  s.unit is already resolved by resultsSeries.js's
-                  expandSeries (v.units ?? v.outputUnits off the model
-                  variable), no new plumbing needed. */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.xs, marginBottom: t.space.sm, flexShrink: 0 }}>
-                <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text }}>{s.label}{s.unit ? ` (${s.unit})` : ''}</div>
-                {onTraceVariable && (
-                  <button
-                    onClick={() => onTraceVariable(s.id)}
-                    title={`Trace what drives ${s.label}`}
-                    aria-label={`Trace ${s.label}`}
-                    style={{ padding: '3px', display: 'flex', border: 'none', background: 'none', color: d.textMuted, cursor: 'pointer', flexShrink: 0 }}
-                  ><IconSearch size={13} /></button>
-                )}
-              </div>
-              {/* height="100%" (fillHeight) needs an ancestor with a
-                  genuinely definite height to resolve against — see
-                  ResultsChart.jsx's own comment on this exact requirement;
-                  this wrapper (flex:1, minHeight:0) is that definite
-                  ancestor, sized by whatever's left after the title row
-                  above takes its own natural height. */}
-              {fillHeight ? <div style={{ flex: '1 1 0%', minHeight: 0 }}>{chart}</div> : chart}
-            </div>
-          );
-        })}
+        {visible.map(s => (
+          <ResultTile
+            key={s.key}
+            series={s}
+            seriesList={seriesList}
+            chartData={chartData}
+            comparisonRuns={comparisonRuns}
+            model={model}
+            modelSafeName={modelSafeName}
+            chartPalette={chartPalette}
+            xLabel={xLabel}
+            resolvedDateMode={resolvedDateMode}
+            xDomain={xDomain}
+            cursorX={cursorX}
+            startAtZero={startAtZero}
+            chartHeight={chartHeight}
+            fillHeight={fillHeight}
+            animate={animate}
+            onTraceVariable={onTraceVariable}
+          />
+        ))}
       </div>
     </div>
   );
 }
+
+// One tile: its chart title, the optional Trace affordance, and that single
+// small-multiple ResultsChart. Split out of the grid (and memoized) so it
+// only re-renders when its own data actually changes, and its per-tile
+// `seriesData`/`comparisonLines` are real useMemo results rather than being
+// rebuilt on every parent render — during Diagram replay the grid's props
+// (chartData/cursorX) legitimately change every scrub tick, but a resize
+// drag or a keystroke in the parent's filter box used to rebuild every tile
+// too.
+function ResultTile({ series: s, seriesList, chartData, comparisonRuns, model, modelSafeName, chartPalette, xLabel, resolvedDateMode, xDomain, cursorX, startAtZero, chartHeight, fillHeight, animate, onTraceVariable }) {
+  const { C: d } = useTheme();
+
+  // UX-39: the tile's line color comes from this variable's position in the
+  // FULL seriesList (see the grid comment above), not from what's visible.
+  const color = useMemo(() => stableSeriesColor(s.key, seriesList, chartPalette), [s.key, seriesList, chartPalette]);
+
+  const seriesData = useMemo(() => chartData.map(row => {
+    const point = { time: row.time, date: row.date, [s.key]: row[s.key] };
+    for (const run of comparisonRuns) point[`cmp_${run.id}_${s.key}`] = row[`cmp_${run.id}_${s.key}`];
+    return point;
+  }), [chartData, s.key, comparisonRuns]);
+
+  const comparisonLines = useMemo(() => comparisonRuns.map((run, runIdx) => {
+    const style = comparisonLineStyle(runIdx);
+    return {
+      key: `cmp_${run.id}_${s.key}`, label: `${s.label} (${run.label})`, unit: s.unit,
+      color, strokeWidth: 1.25, strokeDasharray: style.strokeDasharray, opacity: style.opacity,
+      endLabel: comparisonRunBadge(runIdx),
+    };
+  }), [comparisonRuns, s.key, s.label, s.unit, color]);
+
+  const chartSeries = useMemo(() => [
+    { key: s.key, label: s.label, unit: s.unit, color, ...lineStyle(s.id, model) },
+    ...comparisonLines,
+  ], [s.key, s.label, s.unit, s.id, color, model, comparisonLines]);
+
+  const chart = (
+    <ResultsChart
+      mode="small-multiple"
+      data={seriesData}
+      series={chartSeries}
+      syncId="pervar-grid"
+      showLegend={false}
+      xLabel={xLabel}
+      dateMode={resolvedDateMode}
+      xDomain={xDomain}
+      cursorX={cursorX}
+      timeUnit={model?.experimentDefaults?.timeUnit}
+      height={chartHeight}
+      yDomain={startAtZero ? [0, 'auto'] : undefined}
+      animate={animate}
+      exportFilename={`${modelSafeName}_${s.label.replace(/[^a-z0-9]+/gi, '_').toLowerCase()}.png`}
+    />
+  );
+
+  return (
+    <div
+      style={{
+        background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md,
+        // Standard shape for every tile, independent of how many
+        // there are — see the grid container's own comment above.
+        ...(fillHeight ? { display: 'flex', flexDirection: 'column', minHeight: 0, aspectRatio: '16 / 9' } : {}),
+      }}
+    >
+      {/* Same "Name (unit)" convention as ResultsMetricCards' own
+          card title, right next to this grid in the same view --
+          s.unit is already resolved by resultsSeries.js's
+          expandSeries (v.units ?? v.outputUnits off the model
+          variable), no new plumbing needed. */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.xs, marginBottom: t.space.sm, flexShrink: 0 }}>
+        <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text }}>{s.label}{s.unit ? ` (${s.unit})` : ''}</div>
+        {onTraceVariable && (
+          <button
+            onClick={() => onTraceVariable(s.id)}
+            title={`Trace what drives ${s.label}`}
+            aria-label={`Trace ${s.label}`}
+            style={{ padding: '3px', display: 'flex', border: 'none', background: 'none', color: d.textMuted, cursor: 'pointer', flexShrink: 0 }}
+          ><IconSearch size={13} /></button>
+        )}
+      </div>
+      {/* height="100%" (fillHeight) needs an ancestor with a
+          genuinely definite height to resolve against — see
+          ResultsChart.jsx's own comment on this exact requirement;
+          this wrapper (flex:1, minHeight:0) is that definite
+          ancestor, sized by whatever's left after the title row
+          above takes its own natural height. */}
+      {fillHeight ? <div style={{ flex: '1 1 0%', minHeight: 0 }}>{chart}</div> : chart}
+    </div>
+  );
+}
+
+export default memo(ResultsPerVariableGrid);

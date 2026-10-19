@@ -34,8 +34,10 @@ const CHART_WIDTH_DEFAULT = 420; // roughly the ~1/3 split this layout started a
 // the chart stacked underneath. TimeScrubber always spans full width
 // under both, driving whichever layout is showing.
 export default function ResultsFlowReplay({
-  model, displayResult, scrubIndex, onScrubIndexChange, playing, onPlayingChange,
-  showSparklines, onShowSparklinesChange,
+  model, displayResult,
+  scrubIndex: scrubIndexProp, onScrubIndexChange: onScrubIndexChangeProp,
+  playing: playingProp, onPlayingChange: onPlayingChangeProp,
+  showSparklines: showSparklinesProp, onShowSparklinesChange: onShowSparklinesChangeProp,
   seriesList, chartData, hiddenKeys,
   zenMode, onZenModeChange,
   dateMode: dateModeProp, canToggleTimeAxis, onTimeAxisModeChange,
@@ -43,6 +45,33 @@ export default function ResultsFlowReplay({
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const isTablet = useMediaQuery(`(max-width: ${t.breakpoints.tablet}px)`);
+
+  // Replay state is owned HERE, uncontrolled, by default. It used to live in
+  // ExecutePanel/ResultsSummaryPanel, so every scrub tick (~40×/second during
+  // playback) called setState at the top of the Run tab and re-rendered
+  // everything under it — metric cards, parameters, goals, settings, the
+  // collapsible Results section — none of which depends on the replay
+  // position. Callers can still take control by passing any of these props
+  // (today only tests do, to pin the scrub position they assert on).
+  const [selfScrubIndex, setSelfScrubIndex] = useState(0);
+  const [selfPlaying, setSelfPlaying] = useState(false);
+  const [selfShowSparklines, setSelfShowSparklines] = useState(false);
+  const scrubIndex = scrubIndexProp ?? selfScrubIndex;
+  const playing = playingProp ?? selfPlaying;
+  const showSparklines = showSparklinesProp ?? selfShowSparklines;
+  const onScrubIndexChange = onScrubIndexChangeProp ?? setSelfScrubIndex;
+  const onPlayingChange = onPlayingChangeProp ?? setSelfPlaying;
+  const onShowSparklinesChange = onShowSparklinesChangeProp ?? setSelfShowSparklines;
+  // A new run starts the replay back at 0 and stops playback — the same reset
+  // ExecutePanel/ResultsSummaryPanel used to do, now scoped to the component
+  // that actually reads the position. (Sparklines stay as they were: it's a
+  // display preference, not a per-run position.) Only affects uncontrolled
+  // props; a controlled caller owns its own reset.
+  useEffect(() => {
+    setSelfScrubIndex(0);
+    setSelfPlaying(false);
+  }, [displayResult]);
+
   // Side-by-side column only — mirrors VariableExplorer.jsx's collapsed/
   // onCollapsedChange naming convention (not its position:absolute
   // positioning, which doesn't apply to a real flex sibling like this).
@@ -197,6 +226,9 @@ export default function ResultsFlowReplay({
   function renderTileGrid(fillHeightFlag) {
     const gridProps = {
       model, chartData: revealedData, hiddenKeys, dateMode, xDomain, cursorX,
+      // No line animation: `data` grows on every scrub tick, so Recharts
+      // would re-animate each tile's line up to ~40×/second during playback.
+      animate: false,
       ...(fillHeightFlag ? { fillHeight: true } : {}),
     };
     if (subModelGroups) {

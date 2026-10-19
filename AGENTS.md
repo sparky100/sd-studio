@@ -21,6 +21,59 @@
 
 ---
 
+## Diagram replay speed: state ownership, no line animation, culled nodes
+**Date:** October 2026 | **Status:** ✅ Complete
+
+### Problem
+Scrubbing (and especially playing) the Run/Results **Diagram** view was
+heavy: `scrubIndex`/`playing`/`showSparklines` lived in `ExecutePanel` and
+`ResultsSummaryPanel`, so every scrub tick (~40×/second at 5× playback)
+called `setState` at the top of the tab and re-rendered its whole subtree —
+metric cards, parameters, goals, settings, the collapsible Results section —
+none of which depends on the replay position. Each tick also restarted
+Recharts' line animation on every per-variable tile (the data array grows
+every tick), and a `ResultsPerVariableGrid` re-render rebuilt every tile's
+`seriesData`; a chart-column resize drag or a keystroke in the replay's
+filter box rebuilt the entire grid too. On the read-only canvas React Flow
+still mounted and re-rendered every node and edge, including the ones far
+outside the viewport.
+
+### Fix
+- **Replay state is `ResultsFlowReplay`'s own** (`src/ui/execute/
+  ResultsFlowReplay.jsx`): `scrubIndex`/`playing`/`showSparklines` are now
+  uncontrolled `useState` by default, with the previous props kept as an
+  optional controlled override (tests pin the position they assert on).
+  `ExecutePanel.jsx` and `ResultsSummaryPanel.jsx` no longer hold them or
+  pass them; the new-run reset (position 0, playback stopped) moved into
+  the replay (an effect keyed on `displayResult`), so a scrub tick re-renders
+  only the replay.
+- **No line animation on the replay tiles:** `ResultsChart` gained
+  `animate` (default `true`, preserving every other caller) and sets
+  `isAnimationActive={animate}` on its series and comparison lines; the
+  replay passes `animate: false` through `ResultsPerVariableGrid`.
+- **`ResultsPerVariableGrid` is memoized** and each tile is its own memoized
+  `ResultTile` with `useMemo`d `seriesData`/`comparisonLines`/chart series
+  (`comparisonRuns` defaults to a module-level `NO_RUNS` so callers that
+  pass nothing don't defeat the memos with a fresh `[]`). Scrubbing still
+  re-renders the tiles — that's the point of the view — but a resize drag,
+  a filter keystroke or any other parent-only re-render no longer does.
+- **`onlyRenderVisibleElements={readOnly}`** on VisualDesigner's `ReactFlow`:
+  off-screen nodes/edges are culled from the DOM on the read-only replay
+  canvas. Nodes React Flow hasn't measured yet still render first
+  (`getNodesInside`'s `forceInitialRender`), and fitView/centering work from
+  node positions, not the DOM. Design keeps everything mounted — editing,
+  drag and selection there rely on the node elements existing.
+
+### Verification
+- New `tests/ui/ResultsFlowReplay.scrubState.test.jsx` (5): the scrubber
+  advances/steps back on its own with no props; a new result resets to step
+  1 and stops playback; controlled props still win; the replay's charts
+  receive `animate={false}` while `ResultsPerVariableGrid` keeps it on by
+  default.
+- Full UI suite 168 files / 1,999 passing; production build succeeds.
+
+---
+
 ## Edit tab: sub-model filter pills above the name filter
 **Date:** October 2026 | **Status:** ✅ Complete
 

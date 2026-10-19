@@ -3464,6 +3464,18 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           // non-draggable: its canvas is look-only regardless of which
           // view it's rendering.
           nodesDraggable={!readOnly}
+          // Cull off-screen nodes and edges from the DOM. Read-only only
+          // (the Run/Results replay path, where a large model is panned
+          // around constantly while the scrub ticks): during playback every
+          // scrub tick rebuilds node `data` (value badges), and with a
+          // 100+-node model most of those nodes are outside the viewport —
+          // React Flow re-renders them all anyway with the flag off. Nodes
+          // React Flow hasn't measured yet always render first
+          // (getNodesInside's forceInitialRender), so nothing needs
+          // measuring twice, and fitView/centering work off node positions,
+          // not the DOM. Design keeps everything mounted: editing, drag and
+          // selection there have long relied on node elements existing.
+          onlyRenderVisibleElements={readOnly}
           // markerEnd puts an arrowhead on every edge that doesn't override
           // it — PipeFlowEdge.jsx forwards it onto the pipe's <BaseEdge>,
           // and CausalLinkEdge.jsx forwards it onto its own path, so both
