@@ -4,6 +4,7 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 import Markdown from '../shared/Markdown.jsx';
 import { hintSeen, markSeen } from '../shared/DismissibleHint.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
+import ApproachCard from './ApproachCard.jsx';
 
 // R12: a freshly created, still-empty model has no guided entry point —
 // HelpAssistant is reactive-only (the user has to know to open it), and
@@ -113,6 +114,8 @@ export default function OverviewTab({ model, onChange }) {
             />
           )}
         </div>
+
+        {!isEmptyModel(model) && <ApproachCard model={model} />}
 
         <div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: t.space.sm }}>

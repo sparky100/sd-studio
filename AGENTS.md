@@ -21,6 +21,32 @@
 
 ---
 
+## Overview: "Excel or Loop?" — does this model need system dynamics?
+
+### Problem
+Some models built in Loop are really calculations from inputs that a spreadsheet would do as well, and nothing told the modeller. Simon found this with an electricity pricing model whose options were static switches with little feedback.
+
+### Fix
+- **`src/engine/approachAnalysis.js`** (deterministic, no AI): `analyseApproach(model, result?)`.
+  - Builds the dependency graph from the **equations** (flows, auxiliaries and table functions; flow → its stocks), not the drawn causal links, and finds feedback as strongly connected components (iterative Tarjan, so large models don't overflow the stack).
+  - A component with one stock, at most three variables, no delay and no nonlinear effect is "simple" (compounding or draining, one formula per row in a spreadsheet) and doesn't count.
+  - Scores: stocks driving each other in a loop (+2) or a loop through several variables (+1); share of calculated variables on substantive feedback (≥40% +2, ≥15% +1); a delay/SMOOTH in a loop (+1); a nonlinear effect in a loop (+1). With a run: control passing between substantive loops (`computeLoopDominance` + `dominancePeriods`, +2) and stocks on those loops changing direction (+1). ≥5 Loop, 2–4 Either, otherwise Excel; no substantive feedback is always Excel.
+  - Suggestions: calculated inputs that follow a set path over time (TIME, STEP, RAMP, PULSE) and feed a stock without being on a loop, and loops with no delay.
+- **Overview tab** (`src/ui/overview/ApproachCard.jsx`): the verdict from structure, **Why?** for the reasons and suggestions, and **Check a run too**, which runs the model (`useSimulation`, `runConfigFor`) and adds behaviour. An edit drops the run's verdict. Hidden on an empty model.
+- **Loop MCP 0.3**: `loop_check_approach` (same analysis, runs the model when it has no errors). Bundle regenerated.
+
+### Results on existing models
+All eight reference models come out as Loop. Simon's uploaded "UK Electricity System" model comes out as **Either**: one loop through 8 of 54 calculated variables, with wind/solar, nuclear and CfD build following set paths. The project's current pricing and pathways models come out as Loop.
+
+### Not done
+- No AI check in Describe of a description before a model is built.
+- The verdict doesn't test what happens when loops are cut. Scoring is a heuristic and is worded as advice.
+
+### Verification
+`tests/engine/approachAnalysis.test.js` (14), `tests/ui/ApproachCard.test.jsx` (4), `tests/mcp` (2 new), `mcp/test/e2e.test.mjs` (16).
+
+---
+
 ## Canvas overview: sub-model titles stay inside their boxes; Stocks & flows tidy by sub-model
 
 ### Problem

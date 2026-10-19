@@ -15,6 +15,7 @@ import { buildPromptPackText } from '../../src/llm/prompts.js';
 import { digestResults, formatNumber, timeLabel } from '../../src/llm/resultsDigest.js';
 import { buildAnalysisGrounding } from '../../src/llm/analysisGrounding.js';
 import { computeLoopDominance } from '../../src/engine/loopDominance.js';
+import { analyseApproach } from '../../src/engine/approachAnalysis.js';
 import { compareEmpiricalData, gatherTargets, subscriptedTargets } from '../../src/engine/compareData.js';
 import { overallFit, variableFitWords, typicalGap, formatGap } from '../../src/engine/fitSummary.js';
 import { calibrateModel } from '../../src/engine/calibrate.js';
@@ -22,7 +23,7 @@ import { applyOverrides, listOverridableVariables } from '../../src/engine/apply
 import { evaluateGoals } from '../../src/engine/goalsEvaluation.js';
 import { referenceModels } from '../../src/data/referenceModels.js';
 
-export const VERSION = '0.2.0';
+export const VERSION = '0.3.0';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -579,6 +580,31 @@ export async function loopDominance(args, folder) {
     lines.push('', 'Loops that can’t be scored:', ...dom.unscoredLoops.map(u => `- ${u.name} (${u.id}): ${u.why}`));
   }
   return lines.join('\n');
+}
+
+// ── Excel or Loop? ─────────────────────────────────────────────────────────
+
+// Does this model need system dynamics, or would a spreadsheet do? The same
+// check as Overview → Excel or Loop?, with a run when the model has no errors.
+export async function checkApproach(args, folder) {
+  const model = await modelFrom(args, folder);
+  const { errors } = validationReport(model);
+  let result = null;
+  let runNote = 'Not run (the model has errors), so this is from structure only.';
+  if (!errors.length) {
+    try { result = runOnce(model, runConfig(model, args)); runNote = null; }
+    catch (e) { runNote = `Not run (${e.message}), so this is from structure only.`; }
+  }
+  const a = analyseApproach(model, result);
+  const mark = { loop: 'Points to Loop', excel: 'Points to a spreadsheet', neutral: 'Note' };
+  return [
+    `${a.headline}. ${a.summary}`,
+    ...(runNote ? [runNote] : []),
+    '',
+    'Why:',
+    ...a.reasons.map(r => `- ${mark[r.favours]}: ${r.text}`),
+    ...(a.suggestions.length ? ['', 'To get more from system dynamics:', ...a.suggestions.map(s => `- ${s}`)] : []),
+  ].join('\n');
 }
 
 // ── Fit to data ────────────────────────────────────────────────────────────
