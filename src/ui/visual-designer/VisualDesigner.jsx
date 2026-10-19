@@ -2839,7 +2839,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // like the Full diagram's tidy (computeStructureLaneLayout), so the
   // sub-model boxes don't land on top of each other. Pins and hidden
   // sub-models are left where they are.
-  function handleStructureTidy() {
+  function handleStructureTidy({ onlySubModelId } = {}) {
     const measuredSizeByNodeId = new Map(nodes.filter(n => n.measured).map(n => [n.id, n.measured]));
     const existing = structureNodesOrSeed(model);
     const positions = computeStructureLaneLayout(model, {
@@ -2854,6 +2854,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       // mismatch the Full diagram's tidy fixes in laneLayout.js).
       existingPositions: { ...(model.graph?.nodes || {}), ...existing },
       hiddenSubModelIds,
+      ...(onlySubModelId !== undefined ? { onlySubModelId } : {}),
     });
     onChange({ ...model, graph: { ...(model.graph || {}), structureNodes: { ...existing, ...positions } } });
     setNodes(ns => ns.map(n => (positions[n.id] ? { ...n, position: positions[n.id] } : n)));
@@ -3515,7 +3516,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               ...items.map(item => ({ label: item.label, onClick: () => addNode(item.kind, paneMenu.flowPos) })),
               'divider',
               { label: 'Fit view', onClick: () => rfInstance?.fitView({ padding: 0.2 }) },
-              { label: 'Re-layout', onClick: () => handleSDAwareLayout() },
+              // In the Stocks & flows diagram the tidy must go through
+              // handleStructureTidy — handleSDAwareLayout writes the FULL
+              // map (graph.nodes), which this view reads only as a
+              // fallback, so the right tidy either snapped back on the next
+              // rebuild or leaked Full-diagram positions into view.
+              { label: 'Re-layout', onClick: () => (structureView ? handleStructureTidy() : handleSDAwareLayout()) },
             ]}
           />
         )}
@@ -3572,7 +3578,10 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             // stripped the same way every other subModel-id-from-nodeId
             // call site in this file already does (e.g. toggleSubModelCollapsed).
             if (nodeMenu.nodeType === 'subModel') {
-              items.push({ label: 'Tidy this sub-model', onClick: () => handleSDAwareLayout({ onlySubModelId: nodeMenu.nodeId.slice('subModel:'.length) }) });
+              // Same map split as the pane menu's Re-layout: this view has
+              // its own layout map, so this view's tidy writes (and reads)
+              // it — see handleStructureTidy's onlySubModelId passthrough.
+              items.push({ label: 'Tidy this sub-model', onClick: () => (structureView ? handleStructureTidy({ onlySubModelId: nodeMenu.nodeId.slice('subModel:'.length) }) : handleSDAwareLayout({ onlySubModelId: nodeMenu.nodeId.slice('subModel:'.length) })) });
             }
             // Only auxiliaries/constants/table functions are ghostable in
             // v1 — see ghosts.js's ghostableKind and

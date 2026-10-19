@@ -21,6 +21,58 @@
 
 ---
 
+## Tidy relocates the diagram: whole-model tidy anchored, Stocks & flows tidy entry points fixed
+**Date:** October 2026 | **Status:** ✅ Complete
+
+### Problem
+- **"I tidy the model, it moves its position."** Every whole-model tidy
+  (`Tidy unpinned` / pane `Re-layout` with nothing hidden, and Stocks &
+  flows' `Tidy stocks & flows`) went through `stackLanesVertically`, which
+  starts its first lane at `top = 0` over dagre local coordinates that start
+  near 0 — so the output was origin-anchored no matter where the model sat
+  on screen, and the whole diagram visibly jumped to the top-left. This was
+  ADR-026's documented "stacks lanes from the top-left" known limitation.
+- **The Stocks & flows diagram's right-click tidies wrote the wrong map.**
+  Pane `Re-layout` and a sub-model's `Tidy this sub-model` always called
+  `handleSDAwareLayout`, which reads/writes the **Full** map
+  (`graph.nodes`); this view renders `graph.structureNodes` (Full only as a
+  fallback), so the tidy either snapped back on the next rebuild or leaked
+  Full-diagram positions into the structure view.
+
+### Fix
+- `laneLayout.js` `computeSDAwareLayout`: the full-stack path now runs the
+  SAME anchor as the `onlySubModelId` branch — the identical member set
+  through both `lanePositionResolvers` position sources (drawn rule:
+  stored → build fallback → docked chip), pure-translation `dx`/`dy` on the
+  stack's bounds top-left. Lanes still re-arrange relative to each other;
+  the diagram no longer relocates. Pinned/satellite members aren't in the
+  stack output, resolve identically on both sides and cancel.
+- `computeStructureLaneLayout` gains an `onlySubModelId` passthrough
+  (honoured whether or not any sub-models are hidden — previously the
+  entry point silently fell through to the whole-diagram tidy).
+- `VisualDesigner.jsx`: in the Stocks & flows diagram, pane `Re-layout`
+  and the sub-model context `Tidy this sub-model` route to
+  `handleStructureTidy` (which now takes `{ onlySubModelId }`) — correct
+  map, correct anchor, only that lane touched.
+
+### Not changed
+- Flat `Tidy stocks & flows` **in the Full diagram** (dagre via
+  `handleFlatAutoLayout`) still relocates to origin — different engine,
+  not in the reported path.
+- Pins are still not avoided by the layout itself (ADR-026); the anchor
+  preserves the drawn top-left, it doesn't constrain dagre.
+
+### Verification
+- `tests/ui/laneLayout.test.js` (4 new: Full-path top-left invariance with
+  far-apart lanes, structure-path invariance, `onlySubModelId` passthrough,
+  missing-entry fallback anchor) and
+  `tests/ui/VisualDesignerStructureView.test.jsx` (3 new: Layout-menu tidy
+  writes `structureNodes` anchored, pane `Re-layout` map routing, sub-model
+  context tidy lane-only + anchored).
+- Full UI suite 167 files / 1,986 tests passing; production build succeeds.
+
+---
+
 ## Overview: "Excel or Loop?" — does this model need system dynamics?
 
 ### Problem
@@ -109,8 +161,7 @@ A model with a saved Stocks & flows layout keeps that layout until **Layout → 
 - "Tidy this sub-model" (context menu, and the Layout menu when a sub-model is selected) also re-arranges that sub-model's hand-placed members, anchored where it sits; pins are kept.
 
 ### Not changed
-- Whole-model Tidy still stacks lanes from the top-left and doesn't avoid pinned nodes (ADR-026's known limitation).
-- `minZoom` 0.5 means a very large model can't be fitted on screen.
+- Whole-model Tidy doesn't avoid pinned nodes (ADR-026's known limitation). (The "stacks lanes from the top-left" part was fixed in October 2026 — see "Tidy relocates the diagram".)
 
 ### Verification
 - `tests/ui/VisualDesignerLayoutPersistence.test.jsx` (10). Full UI suite 1,919 passing; build succeeds.

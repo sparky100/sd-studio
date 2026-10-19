@@ -242,3 +242,83 @@ describe('Design canvas Stocks & flows diagram (View menu)', () => {
     expect(getByTitle('Collapse')).toBeTruthy();
   });
 });
+
+// User report: "I am in a stocks and flows view... I tidy the model, it
+// moves its position." Every tidy entry point in this diagram must (a) write
+// THIS diagram's layout map (graph.structureNodes — the Full map is only a
+// fallback here, so writing graph.nodes either snapped back on rebuild or
+// leaked Full positions into view) and (b) re-arrange in place: the drawn
+// top-left of the tidied members is preserved exactly.
+describe('Stocks & flows tidy writes structureNodes and keeps the diagram in place', () => {
+  test('Layout → Tidy stocks & flows writes structureNodes, anchored at the drawn top-left; graph.nodes untouched', () => {
+    setMobile(false);
+    const onChange = vi.fn();
+    render(<VisualDesigner model={seededModel} onChange={onChange} />);
+    selectDiagram('Stocks & flows');
+    fireEvent.click(screen.getByRole('button', { name: 'Layout' }));
+    fireEvent.click(screen.getByText('Tidy stocks & flows'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const patch = onChange.mock.calls[0][0];
+    expect(Object.keys(patch.graph.structureNodes).sort()).toEqual(['f1', 's1']);
+    expect(patch.graph.nodes).toEqual(seededModel.graph.nodes);
+    const min = {
+      x: Math.min(patch.graph.structureNodes.s1.x, patch.graph.structureNodes.f1.x),
+      y: Math.min(patch.graph.structureNodes.s1.y, patch.graph.structureNodes.f1.y),
+    };
+    expect(min.x).toBeCloseTo(10, 6);  // seeded at s1 (10, 20), f1 (210, 20)
+    expect(min.y).toBeCloseTo(20, 6);
+  });
+
+  test('pane right-click → Re-layout writes structureNodes, not graph.nodes', () => {
+    setMobile(false);
+    const onChange = vi.fn();
+    const { container } = render(<VisualDesigner model={seededModel} onChange={onChange} />);
+    selectDiagram('Stocks & flows');
+    fireEvent.contextMenu(container.querySelector('.react-flow__pane'));
+    fireEvent.click(screen.getByText('Re-layout'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const patch = onChange.mock.calls[0][0];
+    expect(Object.keys(patch.graph.structureNodes).sort()).toEqual(['f1', 's1']);
+    expect(patch.graph.nodes).toEqual(seededModel.graph.nodes);
+  });
+
+  test('sub-model right-click → Tidy this sub-model writes structureNodes for that lane only, anchored', () => {
+    setMobile(false);
+    const subModelFixture = {
+      id: 'sfTidy',
+      stocks: [
+        { id: 'a1', name: 'a1', initialEquation: '1', subModelId: 'A' },
+        { id: 'b1', name: 'b1', initialEquation: '1', subModelId: 'B' },
+      ],
+      flows: [
+        { id: 'fa', name: 'fa', equation: '1', sourceStockId: null, destStockId: 'a1', subModelId: 'A' },
+        { id: 'fb', name: 'fb', equation: '1', sourceStockId: null, destStockId: 'b1', subModelId: 'B' },
+      ],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [],
+      subModels: [{ id: 'A', name: 'Lane A', color: '#3498DB' }, { id: 'B', name: 'Lane B', color: '#F59E0B' }],
+      graph: {
+        nodes: { a1: { x: 500, y: 500 }, b1: { x: 1500, y: 500 } },
+        structureNodes: { a1: { x: 300, y: 300 }, fa: { x: 500, y: 300 }, b1: { x: 900, y: 800 }, fb: { x: 1100, y: 800 } },
+      },
+      experimentDefaults: {},
+    };
+    const onChange = vi.fn();
+    const { container } = render(<VisualDesigner model={subModelFixture} onChange={onChange} />);
+    selectDiagram('Stocks & flows');
+    fireEvent.contextMenu(container.querySelector('.react-flow__node[data-id="subModel:A"]'));
+    fireEvent.click(screen.getByText('Tidy this sub-model'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const patch = onChange.mock.calls[0][0];
+    // lane A re-laid into structureNodes...
+    expect(patch.graph.structureNodes.a1).toBeDefined();
+    expect(patch.graph.structureNodes.fa).toBeDefined();
+    // lane B untouched, Full map untouched (before the routing fix this
+    // entry point called handleSDAwareLayout and wrote graph.nodes instead)
+    expect(patch.graph.structureNodes.b1).toEqual({ x: 900, y: 800 });
+    expect(patch.graph.structureNodes.fb).toEqual({ x: 1100, y: 800 });
+    expect(patch.graph.nodes).toEqual(subModelFixture.graph.nodes);
+    // anchored at lane A's drawn top-left (300, 300), re-arranged not moved
+    expect(Math.min(patch.graph.structureNodes.a1.x, patch.graph.structureNodes.fa.x)).toBeCloseTo(300, 6);
+    expect(Math.min(patch.graph.structureNodes.a1.y, patch.graph.structureNodes.fa.y)).toBeCloseTo(300, 6);
+  });
+});

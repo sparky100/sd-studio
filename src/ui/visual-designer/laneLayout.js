@@ -648,7 +648,11 @@ function layoutOneLane(group, model, pinnedIds, measuredSizeByNodeId, chipCountB
 // out fresh anchored where its members currently RENDER on canvas (the
 // drawn rule — stored position, build fallback, or docked chip — see
 // lanePositionResolvers) rather than the full lane order/stack pass —
-// "re-layout this sub-model" without moving anything else.
+// "re-layout this sub-model" without moving anything else. Without
+// onlySubModelId the full stack pass runs, and its output is anchored by
+// the same rule (bounds top-left preserved), so a whole-model tidy
+// re-arranges lanes relative to each other without relocating the
+// diagram on screen.
 export function computeSDAwareLayout(model, {
   pinnedIds = new Set(),
   measuredSizeByNodeId = null,
@@ -723,7 +727,41 @@ export function computeSDAwareLayout(model, {
   const crossLaneWeights = buildCrossLaneWeights(model, laneOf);
   const order = [...computeLaneOrder(realLaneIds, crossLaneWeights), ...(nonEmptyLaneIds.includes(null) ? [null] : [])];
 
-  return stackLanesVertically(order, laneLocalById, kindByIdByLane, measuredSizeByNodeId, chipCountByConsumerId);
+  const stacked = stackLanesVertically(order, laneLocalById, kindByIdByLane, measuredSizeByNodeId, chipCountByConsumerId);
+  // Anchor the whole stack where the diagram currently renders — the SAME
+  // pure-translation rule the onlySubModelId branch above uses (run the
+  // identical member set through both position resolvers, so anything the
+  // stack doesn't emit resolves to the same existing point on both sides
+  // and cancels). Lanes still re-arrange RELATIVE to each other (order,
+  // stacking), but a whole-model tidy no longer slides the entire model
+  // across the canvas to the top-left origin, which is what it did before:
+  // stackLanesVertically starts its first lane at 0 and dagre local
+  // coordinates start near 0, so the output was origin-anchored no matter
+  // where the model actually sat on screen. Same drawn-rule caveat as
+  // below: anchorBounds must read positions exactly as VisualDesigner
+  // draws them (stored, build fallback, docked chip), or the aim-point
+  // differs from what's rendered and the model still jumps.
+  const anchorMembers = [];
+  for (const laneId of nonEmptyLaneIds) {
+    const g = groups.get(laneId);
+    anchorMembers.push(
+      ...g.stocks.map(s => ({ id: s.id, kind: 'stock' })), ...g.flows.map(f => ({ id: f.id, kind: 'flow' })),
+      ...g.auxiliaries.map(a => ({ id: a.id, kind: 'auxiliary' })), ...g.constants.map(c => ({ id: c.id, kind: 'constant' })),
+      ...g.tableFunctions.map(f => ({ id: f.id, kind: 'tableFunction' })),
+    );
+  }
+  const { existing: existingOf, layout: layoutOf } = lanePositionResolvers(model, {
+    positions: stacked, existingPositions, satelliteByConstantId, measuredSizeByNodeId,
+  });
+  const anchorBounds = drawnBoundsOf(anchorMembers, existingOf, measuredSizeByNodeId);
+  const stackedBounds = drawnBoundsOf(anchorMembers, layoutOf, measuredSizeByNodeId);
+  if (!anchorBounds || !stackedBounds) return stacked;
+  const dx = anchorBounds.left - stackedBounds.left;
+  const dy = anchorBounds.top - stackedBounds.top;
+  if (dx === 0 && dy === 0) return stacked;
+  const shifted = {};
+  for (const [id, p] of Object.entries(stacked)) shifted[id] = { x: p.x + dx, y: p.y + dy };
+  return shifted;
 }
 
 // A rendered edge crosses a lane boundary when both ends carry a REAL
@@ -752,11 +790,16 @@ export function edgeCrossesLane(sourceSubModelId, targetSubModelId) {
 // hiddenSubModelIds: when any are hidden, each shown lane is tidied in place
 // (anchored on existingPositions), so the hidden ones and the space they
 // take are untouched — the same rule as the Full diagram's tidy.
+// onlySubModelId: tidy just this lane's stocks/flows where it sits (the
+// structure view's "Tidy this sub-model"), honored whether or not any
+// sub-models are hidden — without this passthrough the entry point below
+// silently fell through to the whole-diagram tidy.
 export function computeStructureLaneLayout(model, {
   pinnedIds = new Set(),
   measuredSizeByNodeId = null,
   existingPositions = {},
   hiddenSubModelIds = null,
+  onlySubModelId,
 } = {}) {
   const ids = new Set([...(model.stocks || []), ...(model.flows || [])].map(v => v.id));
   const structureOnly = {
@@ -765,6 +808,7 @@ export function computeStructureLaneLayout(model, {
     causalLinks: (model.causalLinks || []).filter(l => ids.has(l.fromId) && ids.has(l.toId)),
   };
   const opts = { pinnedIds, measuredSizeByNodeId, existingPositions };
+  if (onlySubModelId !== undefined) return computeSDAwareLayout(structureOnly, { ...opts, onlySubModelId });
   if (!hiddenSubModelIds || hiddenSubModelIds.size === 0) return computeSDAwareLayout(structureOnly, opts);
   const laneIds = new Set([...(model.stocks || []), ...(model.flows || [])].map(v => v.subModelId || null));
   const positions = {};

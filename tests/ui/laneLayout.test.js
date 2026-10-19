@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import { groupBySubModel, findStockFlowComponents, computeLaneOrder, computeSDAwareLayout, edgeCrossesLane, computeStructureLaneLayout } from '../../src/ui/visual-designer/laneLayout.js';
-import { SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT } from '../../src/ui/visual-designer/nodeShapes.js';
+import { SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT, autoPosition } from '../../src/ui/visual-designer/nodeShapes.js';
 import { chipRowExtent } from '../../src/ui/visual-designer/satellites.js';
 
 describe('groupBySubModel', () => {
@@ -411,5 +411,82 @@ describe('computeStructureLaneLayout', () => {
     expect(Object.keys(pos).sort()).toEqual(['a1', 'a2', 'fa']);
     expect(Math.min(...['a1', 'a2', 'fa'].map(id => pos[id].x))).toBeGreaterThanOrEqual(1000 - 1);
     expect(Math.min(...['a1', 'a2', 'fa'].map(id => pos[id].y))).toBeGreaterThanOrEqual(2000 - 1);
+  });
+
+  test('onlySubModelId tidies just that lane in place, whether or not any sub-models are hidden', () => {
+    const existingPositions = { a1: { x: 1000, y: 2000 }, a2: { x: 1300, y: 2000 }, fa: { x: 1150, y: 2000 }, b1: { x: 50, y: 60 }, b2: { x: 350, y: 60 }, fb: { x: 200, y: 60 } };
+    // No hiddenSubModelIds at all — before the passthrough was added this
+    // fell through to the whole-diagram tidy (lane B got laid out too).
+    const pos = computeStructureLaneLayout(twoSubModels, { existingPositions, onlySubModelId: 'A' });
+    expect(Object.keys(pos).sort()).toEqual(['a1', 'a2', 'fa']);
+    expect(Math.min(...['a1', 'a2', 'fa'].map(id => pos[id].x))).toBeCloseTo(1000, 6);
+    expect(Math.min(...['a1', 'a2', 'fa'].map(id => pos[id].y))).toBeCloseTo(2000, 6);
+  });
+
+  test('a whole tidy with nothing hidden keeps the drawn top-left — the model re-arranges instead of jumping to the origin', () => {
+    // Lanes deliberately far apart: the tidy must pull them together (real
+    // re-arrangement) while the overall top-left stays exactly where both
+    // lanes currently render. stackLanesVertically's raw output starts at
+    // its own origin, so without the anchor the min below would land near
+    // (0, 0) and the whole diagram would visibly relocate.
+    const existingPositions = {
+      a1: { x: 7000, y: 6500 }, a2: { x: 7300, y: 6500 }, fa: { x: 7150, y: 6500 },
+      b1: { x: 5000, y: 5000 }, b2: { x: 5300, y: 5000 }, fb: { x: 5150, y: 5000 },
+    };
+    const ids = Object.keys(existingPositions);
+    const pos = computeStructureLaneLayout(twoSubModels, { existingPositions });
+    expect(Object.keys(pos).sort()).toEqual(ids.slice().sort());
+    const minAfter = { x: Math.min(...ids.map(id => pos[id].x)), y: Math.min(...ids.map(id => pos[id].y)) };
+    expect(minAfter.x).toBeCloseTo(5000, 6);
+    expect(minAfter.y).toBeCloseTo(5000, 6);
+    // the far lane was pulled in — the anchor translates, it is not a no-op
+    expect(pos.a1.y).toBeLessThan(6500 - 300);
+  });
+});
+
+describe('a whole-model tidy in the Full diagram keeps the drawn top-left too', () => {
+  test('two far-apart lanes stack next to each other without relocating the diagram', () => {
+    const model = {
+      stocks: [{ id: 's1', subModelId: 'top' }, { id: 's2', subModelId: 'bottom' }],
+      flows: [
+        { id: 'f1', sourceStockId: null, destStockId: 's1', subModelId: 'top' },
+        { id: 'f2', sourceStockId: null, destStockId: 's2', subModelId: 'bottom' },
+      ],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [],
+      subModels: [{ id: 'top', name: 'Top' }, { id: 'bottom', name: 'Bottom' }],
+    };
+    const existingPositions = {
+      s2: { x: 5000, y: 4000 }, f2: { x: 5200, y: 4000 },
+      s1: { x: 9000, y: 7000 }, f1: { x: 9200, y: 7000 },
+    };
+    const ids = Object.keys(existingPositions);
+    const pos = computeSDAwareLayout(model, { existingPositions });
+    expect(Object.keys(pos).sort()).toEqual(ids.slice().sort());
+    const minAfter = { x: Math.min(...ids.map(id => pos[id].x)), y: Math.min(...ids.map(id => pos[id].y)) };
+    expect(minAfter.x).toBeCloseTo(5000, 6);
+    expect(minAfter.y).toBeCloseTo(4000, 6);
+    // the two lanes were 3000px apart and are now one stacked block
+    expect(Math.abs(pos.s1.y - pos.s2.y)).toBeLessThan(1000);
+  });
+
+  test('a member missing from existingPositions anchors on the same fallback the build draws it at', () => {
+    const model = {
+      stocks: [{ id: 's1', subModelId: 'sm' }],
+      flows: [{ id: 'f1', sourceStockId: null, destStockId: 's1', subModelId: 'sm' }],
+      auxiliaries: [{ id: 'a1', equation: 's1', subModelId: 'sm' }],
+      constants: [], tableFunctions: [],
+      causalLinks: [{ id: 'cl1', fromId: 's1', toId: 'a1' }],
+      subModels: [{ id: 'sm', name: 'Lane' }],
+    };
+    // a1 has no stored entry — it renders at autoPosition('auxiliary', 0)
+    // on canvas, so the anchor has to include that fallback point too (a
+    // stored-map-only anchor would aim at (800, 900) while the drawn box
+    // starts further left/up, and the model would still jump).
+    const existingPositions = { s1: { x: 800, y: 900 }, f1: { x: 1000, y: 900 } };
+    const fallbackA1 = autoPosition('auxiliary', 0);
+    const pos = computeSDAwareLayout(model, { existingPositions });
+    const minAfter = { x: Math.min(pos.s1.x, pos.f1.x, pos.a1.x), y: Math.min(pos.s1.y, pos.f1.y, pos.a1.y) };
+    expect(minAfter.x).toBeCloseTo(Math.min(800, 1000, fallbackA1.x), 6);
+    expect(minAfter.y).toBeCloseTo(Math.min(900, 900, fallbackA1.y), 6);
   });
 });
