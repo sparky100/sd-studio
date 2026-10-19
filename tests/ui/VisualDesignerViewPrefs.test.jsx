@@ -156,3 +156,44 @@ describe('Loop-label overlay toggle persists across reopens (per model)', () => 
     expect(viewCheckbox(/Loop labels/).checked).toBe(true);
   });
 });
+
+// Loop labels annotate the causal links they sit on, so the two toggles are a
+// coupled pair: links off ⇒ labels off, labels on ⇒ links on. A saved pair
+// from before the coupling (or the old global switch) heals to links ON at
+// load rather than silently showing nothing.
+describe('Causal links and loop labels are coupled (View menu)', () => {
+  const loopModel = {
+    ...model,
+    auxiliaries: [{ id: 'a1', name: 'rate', units: '', equation: '0.1' }, { id: 'a2', name: 'adjustment', units: '', equation: '0.1' }],
+    causalLinks: [
+      { id: 'cl1', fromId: 'a1', toId: 'a2', polarity: '+' },
+      { id: 'cl2', fromId: 'a2', toId: 'a1', polarity: '+' },
+    ],
+  };
+
+  test('turning loop labels on also ticks causal links', () => {
+    setMobile(false);
+    render(<VisualDesigner model={loopModel} onChange={() => {}} />);
+    expect(viewCheckbox(/Causal links/).checked).toBe(false);
+    toggleViewOption(/Loop labels/);
+    expect(viewCheckbox(/Loop labels/).checked).toBe(true);
+    expect(viewCheckbox(/Causal links/).checked).toBe(true);
+  });
+
+  test('turning causal links off unticks loop labels', () => {
+    setMobile(false);
+    render(<VisualDesigner model={loopModel} onChange={() => {}} />);
+    toggleViewOption(/Loop labels/); // labels on ⇒ links on
+    toggleViewOption(/Causal links/); // links off ⇒ labels forced off
+    expect(viewCheckbox(/Causal links/).checked).toBe(false);
+    expect(viewCheckbox(/Loop labels/).checked).toBe(false);
+  });
+
+  test('a pre-coupling saved pair (labels on, links off) heals to links on at load', () => {
+    setMobile(false);
+    localStorage.setItem('sd.viewPrefs.model-1', JSON.stringify({ showCausalLinks: false, showLoopLabels: true }));
+    render(<VisualDesigner model={loopModel} onChange={() => {}} />);
+    expect(viewCheckbox(/Loop labels/).checked).toBe(true);
+    expect(viewCheckbox(/Causal links/).checked).toBe(true);
+  });
+});

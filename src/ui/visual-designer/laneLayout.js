@@ -44,8 +44,8 @@
 // reconcile a pinned node's absolute position at all.
 
 import { computeAutoLayout } from './autoLayout.js';
-import { NODE_SHAPES, DEFAULT_SHAPE, SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT } from './nodeShapes.js';
-import { chipRowExtent } from './satellites.js';
+import { NODE_SHAPES, DEFAULT_SHAPE, SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT, autoPosition } from './nodeShapes.js';
+import { chipRowExtent, dockedPosition } from './satellites.js';
 
 const KIND_LIST_KEY = { stock: 'stocks', flow: 'flows', auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions' };
 const SPINE_GAP = 60;   // vertical gap between stacked stock-flow chains within one lane
@@ -107,6 +107,112 @@ function boundsOf(members, positions, measuredSizeByNodeId, chipCountByConsumerI
   }
   if (left === Infinity) return null;
   return { left, top, right, bottom };
+}
+
+// One member's RENDERED box exactly as VisualDesigner.jsx's memberBox
+// computes it for refitSubModelContainers: plain node size (live measured
+// wins), top-left at the node position — NO chip-row inset, because a
+// docked satellite chip is enclosed by the satellite's OWN member box
+// below its consumer. boundsOf/effectiveExtent above is for layout
+// SPACING; anchoring on it made the aim-point wider than what's drawn.
+function drawnMemberBox(kind, id, measuredSizeByNodeId) {
+  const measured = measuredSizeByNodeId?.get(id);
+  const shape = NODE_SHAPES[kind] || DEFAULT_SHAPE;
+  const width  = measured?.width  ?? (shape.shape === 'circle' ? shape.diameter : shape.width);
+  const height = measured?.height ?? (shape.shape === 'circle' ? shape.diameter : shape.height);
+  return { width, height };
+}
+
+// Bounding box over `members` with each member's position taken from
+// `resolve(member)` — a function rather than a map, so the anchor side and
+// the freshly-laid-out side can run the SAME member set through different
+// position sources (the only way the two boxes are guaranteed to differ by
+// a pure translation; see computeSDAwareLayout's onlySubModelId branch).
+function drawnBoundsOf(members, resolve, measuredSizeByNodeId) {
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const m of members) {
+    const p = resolve(m);
+    if (!p) continue;
+    const { width, height } = drawnMemberBox(m.kind, m.id, measuredSizeByNodeId);
+    left = Math.min(left, p.x); top = Math.min(top, p.y);
+    right = Math.max(right, p.x + width); bottom = Math.max(bottom, p.y + height);
+  }
+  if (left === Infinity) return null;
+  return { left, top, right, bottom };
+}
+
+// Position resolvers for the per-submodel tidy's anchor (the only place
+// this module compares "where members are now" against "where the fresh
+// layout puts them"): BOTH sides run the same member set through the same
+// drawn rule, differing only in position source — `existing` (the canvas's
+// current truth) and `layout` (the fresh output, falling back to existing
+// for members the layout doesn't touch: pinned, satellite). The drawn rule
+// mirrors VisualDesigner.jsx's buildGraphFromModel + applySatelliteDocking
+// exactly:
+//   • a member with no position in the source renders at autoPosition's
+//     index stack — a pipe-connected flow at its endpoints' midpoint
+//     instead (same as the build);
+//   • a satellite constant renders docked under its consumer, never at
+//     its own stored entry (which docking never writes to) — same
+//     sibling order as applySatelliteDocking (satelliteByConstantId
+//     insertion order, grouped per consumer), and a consumer that is
+//     itself missing falls back the same way the build would.
+// The old anchor skipped members with no stored entry entirely and read a
+// satellite's stale stored position, so the aim-point differed from what
+// was drawn and the whole lane (box included) jumped on every tidy.
+function lanePositionResolvers(model, { positions, existingPositions, satelliteByConstantId, measuredSizeByNodeId }) {
+  const kindById = new Map();
+  const indexById = new Map();
+  for (const [kind, listKey] of Object.entries(KIND_LIST_KEY)) {
+    (model[listKey] || []).forEach((v, i) => { kindById.set(v.id, kind); indexById.set(v.id, i); });
+  }
+  const siblingsByConsumer = new Map();
+  for (const [satId, consumerId] of satelliteByConstantId) {
+    if (!siblingsByConsumer.has(consumerId)) siblingsByConsumer.set(consumerId, []);
+    siblingsByConsumer.get(consumerId).push(satId);
+  }
+  const fallbackOf = (m, get) => {
+    if (m.kind === 'flow') {
+      const f = (model.flows || []).find(x => x.id === m.id);
+      const stocks = model.stocks || [];
+      const si = f?.sourceStockId ? stocks.findIndex(s => s.id === f.sourceStockId) : -1;
+      const di = f?.destStockId ? stocks.findIndex(s => s.id === f.destStockId) : -1;
+      if (f && si >= 0 && di >= 0) {
+        const sp = get(stocks[si].id) ?? autoPosition('stock', si);
+        const dp = get(stocks[di].id) ?? autoPosition('stock', di);
+        return { x: (sp.x + dp.x) / 2, y: (sp.y + dp.y) / 2 - 60 };
+      }
+    }
+    return autoPosition(m.kind, indexById.get(m.id) ?? 0);
+  };
+  function resolver(get) {
+    const memo = new Map();
+    return (m) => {
+      if (memo.has(m.id)) return memo.get(m.id);
+      let p = null;
+      const consumerId = satelliteByConstantId.get(m.id);
+      if (consumerId !== undefined) {
+        const consumerKind = kindById.get(consumerId);
+        const consumerPos = consumerKind
+          ? (get(consumerId) ?? fallbackOf({ id: consumerId, kind: consumerKind }, get))
+          : null;
+        if (consumerPos) {
+          const siblings = siblingsByConsumer.get(consumerId) || [];
+          p = dockedPosition(
+            { type: consumerKind, position: consumerPos, measured: measuredSizeByNodeId?.get(consumerId) },
+            siblings.indexOf(m.id), siblings.length,
+          );
+        }
+      }
+      if (!p) p = get(m.id) ?? fallbackOf(m, get);
+      memo.set(m.id, p);
+      return p;
+    };
+  }
+  return {
+    existing: resolver(id => existingPositions[id]),
+    layout: resolver(id => positions[id] ?? existingPositions[id]),
+  };
 }
 
 // Partitions every stock/flow/auxiliary/constant/tableFunction by
@@ -539,8 +645,9 @@ function layoutOneLane(group, model, pinnedIds, measuredSizeByNodeId, chipCountB
 // every stage the exact same way handleAutoLayout already excludes
 // them — they have no independent position for this algorithm to compute
 // either. onlySubModelId: when set, only that lane is (re)computed, laid
-// out fresh at its OWN current on-canvas anchor (existingPositions'
-// bounding box for that lane) rather than the full lane order/stack pass —
+// out fresh anchored where its members currently RENDER on canvas (the
+// drawn rule — stored position, build fallback, or docked chip — see
+// lanePositionResolvers) rather than the full lane order/stack pass —
 // "re-layout this sub-model" without moving anything else.
 export function computeSDAwareLayout(model, {
   pinnedIds = new Set(),
@@ -571,17 +678,24 @@ export function computeSDAwareLayout(model, {
   if (onlySubModelId !== undefined) {
     const group = groups.get(onlySubModelId);
     if (!group) return {};
-    const { positions, kindById } = layoutOneLane(group, model, excluded, measuredSizeByNodeId, chipCountByConsumerId);
-    // Anchor to wherever this lane's members currently sit (their existing
-    // graph.nodes bounding box), so re-tidying one lane doesn't relocate it
-    // relative to every other lane on the canvas.
+    const { positions } = layoutOneLane(group, model, excluded, measuredSizeByNodeId, chipCountByConsumerId);
+    // Anchor to wherever this lane's members currently RENDER (the drawn
+    // rule both bounds below share — see lanePositionResolvers), so
+    // re-tidying one lane re-arranges content inside the box without
+    // moving the box relative to every other lane on the canvas. Running
+    // the SAME anchorMembers set through both resolvers keeps dx/dy a pure
+    // translation even with pinned members or docked satellites present
+    // (those resolve identically on both sides and cancel).
     const anchorMembers = [
       ...group.stocks.map(s => ({ id: s.id, kind: 'stock' })), ...group.flows.map(f => ({ id: f.id, kind: 'flow' })),
       ...group.auxiliaries.map(a => ({ id: a.id, kind: 'auxiliary' })), ...group.constants.map(c => ({ id: c.id, kind: 'constant' })),
       ...group.tableFunctions.map(f => ({ id: f.id, kind: 'tableFunction' })),
     ];
-    const anchorBounds = boundsOf(anchorMembers, existingPositions, measuredSizeByNodeId, chipCountByConsumerId);
-    const localBounds = boundsOf([...kindById.keys()].map(id => ({ id, kind: kindById.get(id) })), positions, measuredSizeByNodeId, chipCountByConsumerId);
+    const { existing: existingOf, layout: layoutOf } = lanePositionResolvers(model, {
+      positions, existingPositions, satelliteByConstantId, measuredSizeByNodeId,
+    });
+    const anchorBounds = drawnBoundsOf(anchorMembers, existingOf, measuredSizeByNodeId);
+    const localBounds = drawnBoundsOf(anchorMembers, layoutOf, measuredSizeByNodeId);
     if (!anchorBounds || !localBounds) return positions;
     const dx = anchorBounds.left - localBounds.left;
     const dy = anchorBounds.top - localBounds.top;

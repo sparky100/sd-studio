@@ -12,6 +12,7 @@ function renderControls(isMobile, overrides = {}) {
       showSettings={false} onToggleSettings={() => {}}
       showGoals={false} onToggleGoals={() => {}}
       showRealityChecks={false} onToggleRealityChecks={() => {}}
+      showSliders={false} onToggleSliders={() => {}}
       canSaveRun={false} onSaveRun={() => {}} runSaved={null}
       resolvedSeed={null}
       hasBaseline={false} showBaseline={false} onShowBaselineChange={() => {}}
@@ -58,6 +59,31 @@ describe('RunControls — Reality Checks toggle (4E)', () => {
     expect(screen.queryByRole('button', { name: /Reality Checks/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
     expect(screen.getByRole('button', { name: /Reality Checks/ })).toBeTruthy();
+  });
+});
+
+// The live-parameter sliders lost their own full-width header card —
+// their toggle is now a "Parameters" button on the same row as Settings.
+describe('RunControls — Parameters toggle', () => {
+  test('desktop: Parameters sits on the settings row and calls onToggleSliders', () => {
+    const onToggle = vi.fn();
+    renderControls(false, { showSliders: false, onToggleSliders: onToggle });
+    const btn = screen.getByRole('button', { name: /Parameters/ });
+    expect(btn.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(btn);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+  });
+
+  test('desktop: aria-expanded follows showSliders', () => {
+    renderControls(false, { showSliders: true });
+    expect(screen.getByRole('button', { name: /Parameters/ }).getAttribute('aria-expanded')).toBe('true');
+  });
+
+  test('mobile: Parameters is in the ☰ menu alongside Settings', () => {
+    renderControls(true);
+    expect(screen.queryByRole('button', { name: /Parameters/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+    expect(screen.getByRole('button', { name: /Parameters/ })).toBeTruthy();
   });
 });
 

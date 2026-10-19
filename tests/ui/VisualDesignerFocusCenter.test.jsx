@@ -1,0 +1,108 @@
+import { describe, test, expect, beforeAll, afterEach, vi } from 'vitest';
+import { render, fireEvent, cleanup, screen, waitFor, act } from '@testing-library/react';
+
+// The explorer's "Focus on canvas" 🔍 (and a readOnly row click) must PAN/
+// ZOOM the canvas to the element — rfInstance.fitView — not merely select it.
+// rfInstance is the instance React Flow hands to onInit, so the ReactFlow
+// component is wrapped (real component rendered underneath, everything else
+// untouched) purely to capture its props; the test then feeds a fake
+// instance through that same onInit and asserts on its fitView. jsdom has
+// no layout, so spying is the only way to observe viewport movement here.
+const cap = vi.hoisted(() => ({ props: null }));
+vi.mock('@xyflow/react', async (importOriginal) => {
+  const actual = await importOriginal();
+  const { createElement } = await import('react');
+  return {
+    ...actual,
+    ReactFlow: (props) => {
+      cap.props = props;
+      return createElement(actual.ReactFlow, props);
+    },
+  };
+});
+
+const { default: VisualDesigner } = await import('../../src/ui/visual-designer/VisualDesigner.jsx');
+
+beforeAll(() => {
+  global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  window.matchMedia = query => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+  Element.prototype.scrollIntoView = () => {}; // jsdom — selecting a row scrolls it into view
+});
+afterEach(() => { cleanup(); localStorage.clear(); cap.props = null; });
+
+const model = {
+  id: 'm-focus-center',
+  stocks: [
+    { id: 's1', name: 'reservoir', units: '', initialEquation: '100' },
+    { id: 's2', name: 'basin', units: '', initialEquation: '0' },
+  ],
+  flows: [{ id: 'f1', name: 'transfer', units: '', equation: 'reservoir * 0.1', sourceStockId: 's1', destStockId: 's2', biflow: false }],
+  auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [],
+  graph: { nodes: {}, edges: [] },
+  experimentDefaults: {},
+};
+
+const node = (container, id) => container.querySelector(`.react-flow__node[data-id="${id}"]`);
+
+function explorerRow(name) {
+  if (!screen.queryByLabelText(`Open ${name} details`)) fireEvent.click(screen.getByTitle('Expand Variable Explorer'));
+  return screen.getByLabelText(`Open ${name} details`);
+}
+
+// React Flow already called onInit with its real instance at mount (the
+// mount-time fitView happened on that one); replacing it through the same
+// prop gives the test a spy for everything AFTER mount.
+async function installFakeInstance() {
+  const fake = { fitView: vi.fn(), getZoom: () => 1, getViewport: () => ({ x: 0, y: 0, zoom: 1 }) };
+  await waitFor(() => expect(cap.props?.onInit).toBeTruthy());
+  await act(async () => { cap.props.onInit(fake); });
+  return fake;
+}
+
+const centeredOn = id => ({ padding: 0.25, nodes: [{ id }], duration: 300 });
+
+describe('explorer Focus on canvas actually pans/zooms, not just selects', () => {
+  test('Design: the 🔍 icon centers the element on an already-mounted canvas', async () => {
+    const { container } = render(<VisualDesigner model={model} onChange={() => {}} />);
+    await waitFor(() => expect(node(container, 's2')).toBeTruthy());
+    const fake = await installFakeInstance();
+
+    fireEvent.mouseEnter(explorerRow('basin'));
+    fireEvent.click(screen.getByTitle('Focus on canvas'));
+
+    // Regression: this used to never fire — the centering is deferred to a
+    // pending-ref effect keyed on [nodes, rfInstance], and a selection
+    // changes neither, so only the Inspector updated.
+    await waitFor(() => expect(fake.fitView).toHaveBeenCalledWith(centeredOn('s2')));
+  });
+
+  test('readOnly: a plain row click centers it too (there is no Inspector to show instead)', async () => {
+    const { container } = render(<VisualDesigner model={model} readOnly />);
+    await waitFor(() => expect(node(container, 's2')).toBeTruthy());
+    const fake = await installFakeInstance();
+
+    fireEvent.click(explorerRow('basin'));
+
+    await waitFor(() => expect(fake.fitView).toHaveBeenCalledWith(centeredOn('s2')));
+  });
+
+  test('an individually hidden element still selects, but focus must NOT yank the viewport to it', async () => {
+    const { container } = render(<VisualDesigner model={model} onChange={() => {}} />);
+    await waitFor(() => expect(node(container, 's2')).toBeTruthy());
+    const fake = await installFakeInstance();
+
+    // Hide via the eye, then focus the (still hidden) element.
+    fireEvent.mouseEnter(explorerRow('basin'));
+    fireEvent.click(screen.getByLabelText('Hide basin from canvas'));
+    await waitFor(() => expect(node(container, 's2')).toBeNull());
+    fireEvent.click(screen.getByTitle('Focus on canvas'));
+
+    // Selection happens (the row highlights) …
+    await waitFor(() => expect(explorerRow('basin').style.background).not.toBe('transparent'));
+    // … but the element isn't rendered: fitView with an id React Flow can't
+    // find fits an empty box and would jump the viewport to the origin.
+    expect(fake.fitView).not.toHaveBeenCalled();
+    // And it stays hidden — focus must not unhide it (the eye is untouched).
+    expect(screen.getByLabelText('Show basin on canvas').getAttribute('aria-pressed')).toBe('true');
+  });
+});

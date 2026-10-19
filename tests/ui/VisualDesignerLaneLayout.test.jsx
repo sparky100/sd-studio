@@ -94,6 +94,69 @@ describe('"Tidy this sub-model" (per-lane, ADR-027)', () => {
   });
 });
 
+// "Tidy this sub-model" must be a pure re-arrangement INSIDE the box: the
+// container's own top-left is what the anchor branch in laneLayout.js aims
+// at, and it has to match what the canvas actually draws — buildGraphFromModel
+// renders a member with no graph.nodes entry at autoPosition(kind, i), and a
+// satellite constant (ADR-026) docked under its consumer instead of at its
+// stored graph.nodes entry. Anchoring on the raw graph.nodes map alone used
+// to skip the former and read the latter's stale position, so the whole lane
+// shifted and the box visibly jumped.
+describe('"Tidy this sub-model" keeps the container top-left exactly where it is', () => {
+  function messyLaneModel() {
+    return {
+      id: 'laneAnchorTest',
+      stocks: [{ id: 's1', name: 'S1', initialEquation: '1', subModelId: 'sm_a' }],
+      flows: [{ id: 'f1', name: 'F1', equation: '1', sourceStockId: null, destStockId: 's1', subModelId: 'sm_a' }],
+      auxiliaries: [{ id: 'a1', name: 'A1', equation: 's1 * cSat', subModelId: 'sm_a' }],
+      constants: [
+        { id: 'cMissing', name: 'cMissing', value: 1, subModelId: 'sm_a' }, // never positioned — renders at autoPosition
+        { id: 'cSat', name: 'cSat', value: 2, subModelId: 'sm_a' },         // one equation reference — docked chip of a1
+      ],
+      tableFunctions: [], causalLinks: [],
+      subModels: [{ id: 'sm_a', name: 'Alpha', color: '#3498DB' }],
+      // cMissing deliberately absent; cSat's stored position is far away from
+      // where it actually renders (docked under a1 at x~2000).
+      graph: { nodes: { s1: { x: 2000, y: 0 }, f1: { x: 2200, y: 0 }, a1: { x: 2000, y: 120 }, cSat: { x: -800, y: -400 } } },
+      experimentDefaults: {},
+    };
+  }
+
+  function containerPos(container) {
+    const el = container.querySelector('.react-flow__node[data-id="subModel:sm_a"]');
+    const m = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(el.style.transform || '');
+    return m ? { x: parseFloat(m[1]), y: parseFloat(m[2]) } : null;
+  }
+
+  test('before and after the tidy, the box sits at the identical top-left', () => {
+    const onChange = vi.fn();
+    const { container } = render(<VisualDesigner model={messyLaneModel()} onChange={onChange} />);
+    const before = containerPos(container);
+    expect(before).not.toBeNull();
+
+    fireEvent.contextMenu(container.querySelector('.react-flow__node[data-id="subModel:sm_a"]'));
+    fireEvent.click(screen.getByText('Tidy this sub-model'));
+
+    const after = containerPos(container);
+    expect(after).not.toBeNull();
+    expect(after.x).toBeCloseTo(before.x, 5);
+    expect(after.y).toBeCloseTo(before.y, 5);
+  });
+
+  test('the tidy still actually rearranges the lane (the anchor is not a no-op)', () => {
+    const onChange = vi.fn();
+    render(<VisualDesigner model={messyLaneModel()} onChange={onChange} />);
+    fireEvent.contextMenu(document.querySelector('.react-flow__node[data-id="subModel:sm_a"]'));
+    fireEvent.click(screen.getByText('Tidy this sub-model'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const patch = onChange.mock.calls[0][0];
+    // every member — including the one with no stored entry — now has a real
+    // position written by the layout
+    for (const id of ['s1', 'f1', 'a1', 'cMissing']) expect(patch.graph.nodes[id]).toBeDefined();
+    expect(patch.graph.nodes.cMissing).not.toEqual({ x: 100, y: 560 }); // moved off its autoPosition fallback
+  });
+});
+
 // Cross-lane edge dimming (Ticket 3, ADR-027) is NOT exercised via a real
 // rendered edge here — confirmed during this ticket that no edge (pipe or
 // causal link) ever renders as a `.react-flow__edge` DOM node under this

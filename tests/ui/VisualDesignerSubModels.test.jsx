@@ -1,4 +1,5 @@
 import { describe, test, expect, beforeAll, afterEach, vi } from 'vitest';
+import { useState } from 'react';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
 import { openViewMenu } from './viewMenuHelpers.js';
@@ -229,6 +230,76 @@ describe('Sub-models show/hide checkboxes (View menu) — independent per sub-mo
     openSubModelsDropdown();
     fireEvent.click(screen.getByLabelText('Production'));
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('Fold from the View menu — same collapsed:true state as the canvas fold toggle', () => {
+  function modelWithTwoSubModels() {
+    return {
+      stocks: [
+        { id: 's1', name: 'reservoir', units: '', initialEquation: '100', subModelId: 'sm1' },
+        { id: 's2', name: 'headcount', units: '', initialEquation: '10', subModelId: 'sm2' },
+      ],
+      flows: [], auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [],
+      subModels: [
+        { id: 'sm1', name: 'Production', color: '#3498DB' },
+        { id: 'sm2', name: 'HR', color: '#E74C3C' },
+      ],
+      graph: { nodes: { s1: { x: 0, y: 0 }, s2: { x: 400, y: 0 } }, subModelLayout: {} },
+      experimentDefaults: {},
+    };
+  }
+
+  test('the row\'s fold button writes graph.subModelLayout collapsed:true via onChange', () => {
+    setMobile(false);
+    const onChange = vi.fn();
+    render(<VisualDesigner model={modelWithTwoSubModels()} onChange={onChange} />);
+    openSubModelsDropdown();
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse Production' }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const patch = onChange.mock.calls[0][0];
+    expect(patch.graph.subModelLayout.sm1.collapsed).toBe(true);
+    // sm2 was left alone — per-sub-model, not all-or-nothing.
+    expect(patch.graph.subModelLayout.sm2?.collapsed ?? false).toBe(false);
+  });
+
+  test('Collapse all folds every sub-model in one change; Expand all opens them again', () => {
+    setMobile(false);
+    const onChange = vi.fn();
+    // Stateful harness: the canvas only reflects collapsed state through the
+    // model prop, so feed each patch back in the way ModelDetail does.
+    function Harness() {
+      const [m, setM] = useState(modelWithTwoSubModels());
+      return (
+        <VisualDesigner
+          model={m}
+          onChange={p => { onChange(p); setM(prev => ({ ...prev, ...p, graph: { ...prev.graph, ...(p.graph || {}) } })); }}
+        />
+      );
+    }
+    const { container } = render(<Harness />);
+    openSubModelsDropdown();
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const patch = onChange.mock.calls[0][0];
+    expect(patch.graph.subModelLayout.sm1.collapsed).toBe(true);
+    expect(patch.graph.subModelLayout.sm2.collapsed).toBe(true);
+    // Folded into their boxes: both containers now offer Expand, not Collapse.
+    expect(container.querySelectorAll('[title="Expand sub-model"]').length).toBe(2);
+    expect(container.querySelectorAll('[title="Collapse sub-model"]').length).toBe(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand all' }));
+    expect(container.querySelectorAll('[title="Collapse sub-model"]').length).toBe(2);
+    expect(container.querySelectorAll('[title="Expand sub-model"]').length).toBe(0);
+  });
+
+  test('folding from the View menu works in readOnly too (it is a view action, ADR-024)', () => {
+    setMobile(false);
+    const onChange = vi.fn();
+    render(<VisualDesigner model={modelWithTwoSubModels()} onChange={onChange} readOnly />);
+    openSubModelsDropdown();
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse Production' }));
+    expect(onChange.mock.calls[0][0].graph.subModelLayout.sm1.collapsed).toBe(true);
   });
 });
 

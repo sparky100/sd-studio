@@ -1,11 +1,32 @@
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { useRef } from 'react';
-import { useStore } from '@xyflow/react';
+import { useStore, useReactFlow } from '@xyflow/react';
 import EditableLabel from './EditableLabel.jsx';
 
 const DRAG_THRESHOLD_PX = 3;
 const zoomSelector = s => s.transform[2];
+
+// Edge auto-pan while a group drag is held near (or past) the canvas edge:
+// dragging a sub-model toward the screen edge scrolls the viewport the same
+// way, so a model bigger than the screen can be traversed in one drag —
+// the standard canvas-tool behaviour this drag was missing. Speed scales
+// with how deep the pointer is into the edge zone (half the penetration,
+// capped), so it starts gently. A zero-size viewport rect (jsdom, or a
+// not-yet-laid-out canvas) never pans.
+const PAN_ZONE_PX = 48;
+const PAN_MAX_SPEED = 14;    // viewport px per tick at full penetration
+const PAN_INTERVAL_MS = 24;
+
+export function panVelocity(px, py, rect) {
+  if (!rect || rect.width <= 0 || rect.height <= 0) return { x: 0, y: 0 };
+  const v = { x: 0, y: 0 };
+  if (px < rect.left + PAN_ZONE_PX) v.x = -Math.min(PAN_MAX_SPEED, (rect.left + PAN_ZONE_PX - px) / 2);
+  else if (px > rect.right - PAN_ZONE_PX) v.x = Math.min(PAN_MAX_SPEED, (px - (rect.right - PAN_ZONE_PX)) / 2);
+  if (py < rect.top + PAN_ZONE_PX) v.y = -Math.min(PAN_MAX_SPEED, (rect.top + PAN_ZONE_PX - py) / 2);
+  else if (py > rect.bottom - PAN_ZONE_PX) v.y = Math.min(PAN_MAX_SPEED, (py - (rect.bottom - PAN_ZONE_PX)) / 2);
+  return v;
+}
 
 // Moves the whole sub-model by pointer drag, in flow units. Not React Flow's
 // own node drag: that would mark the container `nopan` and stop the canvas
@@ -13,27 +34,58 @@ const zoomSelector = s => s.transform[2];
 // plain click (select / rename / collapse still work).
 function useGroupDrag(data) {
   const zoom = useStore(zoomSelector);
-  const latest = useRef({ data, zoom });
-  latest.current = { data, zoom };
+  const rf = useReactFlow();
+  const latest = useRef({ data, zoom, rf });
+  latest.current = { data, zoom, rf };
   if (!data.onGroupDragStart) return {};
   return {
     onPointerDown(e) {
       if (e.button !== 0 || e.target.closest('button, input, textarea')) return;
+      const canvas = e.currentTarget.closest('.react-flow');
       const x0 = e.clientX, y0 = e.clientY;
       let started = false;
+      let px = x0, py = y0;            // latest pointer position
+      let panX = 0, panY = 0;          // cumulative auto-pan this drag moved the viewport (screen px)
+      let panTimer = null;
+      // The offset reported to VisualDesigner: raw screen movement MINUS
+      // whatever the auto-pan has already scrolled, because the pan moves
+      // the members visually along with the pane — without this
+      // compensation the group would slide out from under the pointer the
+      // moment the viewport starts scrolling.
+      const apply = () => {
+        latest.current.data.onGroupDrag((px - x0 - panX) / latest.current.zoom, (py - y0 - panY) / latest.current.zoom);
+      };
+      const startPanning = () => {
+        if (panTimer) return;
+        panTimer = window.setInterval(() => {
+          if (!started) return;
+          const v = panVelocity(px, py, canvas ? canvas.getBoundingClientRect() : null);
+          if (!v.x && !v.y) return;
+          const vp = latest.current.rf.getViewport();
+          panX += v.x; panY += v.y;
+          latest.current.rf.setViewport({ x: vp.x + v.x, y: vp.y + v.y, zoom: vp.zoom });
+          apply();
+        }, PAN_INTERVAL_MS);
+      };
+      const stopPanning = () => {
+        if (panTimer) { window.clearInterval(panTimer); panTimer = null; }
+      };
       // Window listeners, not pointer capture: the header is only ~14px tall
       // at low zoom, so the pointer leaves it on the first move, and capture
       // from the start would steal the click from the label/buttons.
       const move = ev => {
-        const dx = ev.clientX - x0, dy = ev.clientY - y0;
+        px = ev.clientX; py = ev.clientY;
+        const dx = px - x0, dy = py - y0;
         if (!started) {
           if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
           started = true;
           latest.current.data.onGroupDragStart();
+          startPanning();
         }
-        latest.current.data.onGroupDrag(dx / latest.current.zoom, dy / latest.current.zoom);
+        apply();
       };
       const end = () => {
+        stopPanning();
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', end);
         window.removeEventListener('pointercancel', end);

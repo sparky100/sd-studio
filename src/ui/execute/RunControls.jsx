@@ -10,6 +10,20 @@ import { IconTarget, IconSave, IconMenu, IconGear, IconAlertTriangle, IconCheck 
 // distinguished from the validation-error use of the same glyph by label.
 const IconRealityChecks = IconAlertTriangle;
 
+// Sliders glyph for the Parameters toggle — no dedicated icon in
+// Icon.jsx, and it's used nowhere else, so it stays local like
+// IconRealityChecks above.
+function IconSliders({ size = 12 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <line x1="2" y1="5" x2="14" y2="5" />
+      <circle cx="10.5" cy="5" r="1.7" fill="currentColor" stroke="none" />
+      <line x1="2" y1="11" x2="14" y2="11" />
+      <circle cx="5.5" cy="11" r="1.7" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 // The top control row: run/cancel, validation summary, settings/goals
 // toggles (collapsed into a hamburger menu on mobile), the slider-run save
 // prompt, seed display, baseline overlay toggle, and — once a result exists —
@@ -27,6 +41,7 @@ export default function RunControls({
   showSettings, onToggleSettings,
   showGoals, onToggleGoals,
   showRealityChecks, onToggleRealityChecks,
+  showSliders, onToggleSliders,
   canSaveRun, onSaveRun, runSaved,
   resolvedSeed,
   hasBaseline, showBaseline, onShowBaselineChange,
@@ -73,6 +88,11 @@ export default function RunControls({
                   style={{ padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: showSettings ? d.accent + '18' : 'none', color: showSettings ? d.accent : d.text, cursor: 'pointer', fontSize: t.fontSize.xs, textAlign: 'left', display: 'flex', alignItems: 'center', gap: '4px' }}
                 ><IconGear size={12} />Settings</button>
                 <button
+                  onClick={() => { onToggleSliders(); setShowMenu(false); }}
+                  style={{ padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: showSliders ? d.accent + '18' : 'none', color: showSliders ? d.accent : d.text, cursor: 'pointer', fontSize: t.fontSize.xs, textAlign: 'left', display: 'flex', alignItems: 'center', gap: '4px' }}
+                  title='Adjust parameters to preview — click "Save this preview" to keep a result.'
+                ><IconSliders size={12} />Parameters</button>
+                <button
                   onClick={() => { onToggleGoals(); setShowMenu(false); }}
                   style={{ padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: showGoals ? d.accent + '18' : 'none', color: showGoals ? d.accent : d.text, cursor: 'pointer', fontSize: t.fontSize.xs, textAlign: 'left' }}
                 ><IconTarget size={12} style={{ marginRight: 4 }} />Goals</button>
@@ -90,6 +110,12 @@ export default function RunControls({
             onClick={onToggleSettings}
             style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: showSettings ? d.accent : 'none', color: showSettings ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs, display: 'flex', alignItems: 'center', gap: '4px' }}
           ><IconGear size={12} />Settings</button>
+          <button
+            onClick={onToggleSliders}
+            aria-expanded={!!showSliders}
+            title='Adjust parameters to preview — click "Save this preview" to keep a result.'
+            style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: showSliders ? d.accent : 'none', color: showSliders ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs, display: 'flex', alignItems: 'center', gap: '4px' }}
+          ><IconSliders size={12} />Parameters</button>
           <button
             onClick={onToggleGoals}
             style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: showGoals ? d.accent : 'none', color: showGoals ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs }}

@@ -98,6 +98,61 @@ describe('ViewMenu', () => {
     fireEvent.click(screen.getByText('Manage sub-models…'));
     expect(p.onManageSubModels).toHaveBeenCalledTimes(1);
   });
+
+  test('each sub-model row has a fold button that toggles its collapsed state', () => {
+    const p = props({
+      sectors: [{ id: 'sm1', name: 'Supply', color: '#f00' }],
+      collapsedSubModelIds: new Set(), onToggleSubModelCollapsed: vi.fn(),
+    });
+    open(p);
+    const fold = screen.getByRole('button', { name: 'Collapse Supply' });
+    expect(fold.textContent).toBe('▾');
+    fireEvent.click(fold);
+    expect(p.onToggleSubModelCollapsed).toHaveBeenCalledWith('sm1');
+  });
+
+  test('a collapsed sub-model\'s fold button reads Expand', () => {
+    const p = props({
+      sectors: [{ id: 'sm1', name: 'Supply', color: '#f00' }],
+      collapsedSubModelIds: new Set(['sm1']), onToggleSubModelCollapsed: vi.fn(),
+    });
+    open(p);
+    expect(screen.getByRole('button', { name: 'Expand Supply' }).textContent).toBe('▸');
+  });
+
+  test('Collapse all / Expand all run their handlers and only show when both are given', () => {
+    const p = props({
+      sectors: [{ id: 'sm1', name: 'Supply', color: '#f00' }],
+      collapsedSubModelIds: new Set(), onToggleSubModelCollapsed: vi.fn(),
+      onCollapseAllSubModels: vi.fn(), onExpandAllSubModels: vi.fn(),
+    });
+    open(p);
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }));
+    expect(p.onCollapseAllSubModels).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Expand all' }));
+    expect(p.onExpandAllSubModels).toHaveBeenCalledTimes(1);
+
+    // Without the pair of handlers (the current props() default), the bulk
+    // buttons are not rendered at all.
+    cleanup();
+    open(props({ sectors: [{ id: 'sm1', name: 'Supply', color: '#f00' }] }));
+    expect(screen.queryByRole('button', { name: 'Collapse all' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Expand all' })).toBeNull();
+  });
+
+  test('Flatten disables the fold buttons, with a tooltip explaining why', () => {
+    const p = props({
+      sectors: [{ id: 'sm1', name: 'Supply', color: '#f00' }],
+      flattenSubModels: true, collapsedSubModelIds: new Set(), onToggleSubModelCollapsed: vi.fn(),
+      onCollapseAllSubModels: vi.fn(), onExpandAllSubModels: vi.fn(),
+    });
+    open(p);
+    expect(screen.getByRole('button', { name: 'Collapse Supply' }).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Collapse all' }).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Expand all' }).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse Supply' }));
+    expect(p.onToggleSubModelCollapsed).not.toHaveBeenCalled();
+  });
 });
 
 describe('LayoutMenu', () => {

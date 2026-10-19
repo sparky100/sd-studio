@@ -49,3 +49,15 @@ export const DEFAULT_SHAPE = { shape: 'rect', width: 140, height: 60 };
 // having this chrome silently eaten out of it.
 export const SUBMODEL_PADDING = 24;
 export const SUBMODEL_HEADER_HEIGHT = 28;
+
+// The one fallback position for a member with NO stored graph.nodes entry —
+// buildGraphFromModel renders it here (index = its position in the model's
+// own kind list), so every layout/anchor calculation that has to name "where
+// this node currently renders" must use this SAME function (shared between
+// VisualDesigner.jsx and laneLayout.js's per-submodel tidy anchor — a
+// private copy of the position table is exactly how the anchor and the
+// canvas drift apart).
+export function autoPosition(kind, index) {
+  const p = { stock: { y: 220, xBase: 100, xStep: 220 }, flow: { y: 220, xBase: 220, xStep: 220 }, auxiliary: { y: 420, xBase: 100, xStep: 180 }, constant: { y: 560, xBase: 100, xStep: 180 }, tableFunction: { y: 420, xBase: 300, xStep: 180 }, annotation: { y: 40, xBase: 100, xStep: 200 } }[kind] || { y: 300, xBase: 100, xStep: 180 };
+  return { x: p.xBase + index * p.xStep, y: p.y };
+}

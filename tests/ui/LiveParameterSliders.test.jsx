@@ -35,33 +35,32 @@ function setup(overrides = {}) {
   return { onRunWithOverrides };
 }
 
-// The panel now starts collapsed (user report: with Metrics/Parameters
-// also collapsed by default, this was the one section still pushing the
-// actual results below the fold on load) — most of the tests below are
-// exercising OTHER behavior (descriptions, bounds, wrapping CSS, the
-// filter) that needs the row list actually visible, so they expand the
-// panel first via this helper rather than each re-deriving the click.
+// Collapsed/expanded now lives on the parent — RunControls' "Parameters"
+// button (same row as Settings) drives ExecutePanel's `expanded` prop, and
+// the old full-width header toggle card is gone (it took too much of the
+// Run view). Uncontrolled (no `expanded` prop, as most tests below render
+// it) the list is simply open, so these tests need no expand click first.
 function renderOpen(props) {
-  const result = render(<LiveParameterSliders {...props} />);
-  fireEvent.click(screen.getByRole('button', { expanded: false }));
-  return result;
+  return render(<LiveParameterSliders {...props} />);
 }
 
 describe('LiveParameterSliders', () => {
-  test('starts collapsed, with no sliders shown, until the header toggle is opened', () => {
+  test('uncontrolled, it renders the parameter list open', () => {
     setup();
-    expect(screen.getByRole('button', { expanded: false })).toBeTruthy();
+    expect(screen.getByRole('slider', { name: 'Growth rate' })).toBeTruthy();
+    expect(screen.getByRole('slider', { name: 'Initial population' })).toBeTruthy();
+  });
+
+  test('controlled closed (expanded={false}), it renders nothing', () => {
+    const { container } = render(<LiveParameterSliders model={model} onRunWithOverrides={vi.fn()} expanded={false} />);
+    expect(container.firstChild).toBeNull();
     expect(screen.queryByRole('slider')).toBeNull();
   });
 
-  test('header toggle expands the parameter list, and collapses it again', () => {
-    setup();
-    const toggle = screen.getByRole('button', { expanded: false });
-    fireEvent.click(toggle);
+  test('controlled open (expanded={true}), it renders the list and the preview hint', () => {
+    render(<LiveParameterSliders model={model} onRunWithOverrides={vi.fn()} expanded={true} />);
     expect(screen.getByRole('slider', { name: 'Growth rate' })).toBeTruthy();
-    expect(screen.getByRole('slider', { name: 'Initial population' })).toBeTruthy();
-    fireEvent.click(toggle);
-    expect(screen.queryByRole('slider')).toBeNull();
+    expect(screen.getByText(/Adjust parameters to preview/)).toBeTruthy();
   });
 
   test('returns null when there are no overridable constants', () => {
@@ -243,7 +242,6 @@ describe('LiveParameterSliders — grouped by sub-model', () => {
       ],
     };
     render(<LiveParameterSliders model={grouped} onRunWithOverrides={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { expanded: false }));
     const text = document.body.textContent;
     expect(text.indexOf('Pathway settings')).toBeLessThan(text.indexOf('firm_priority'));
     expect(text.indexOf('firm_priority')).toBeLessThan(text.indexOf('Reform options'));

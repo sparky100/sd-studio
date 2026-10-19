@@ -42,7 +42,7 @@ import { useStableItems, useStableCallbacks } from './stableRenderItems.js';
 import { buildLoopLabelOverlay, parseLoopLabelNodeId } from './loopLabelOverlay.js';
 import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable, buildInstancesByVariableId, buildCollapsedContainerMap, resolveNearestInstancePair } from './ghosts.js';
 import { VARIABLE_LIST_KEY, createVariable } from '../shared/variableFactory.js';
-import { NODE_SHAPES, DEFAULT_SHAPE, SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT } from './nodeShapes.js';
+import { NODE_SHAPES, DEFAULT_SHAPE, SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT, autoPosition } from './nodeShapes.js';
 import { computeLayoutMetrics, buildLayoutMetricsInput } from './layoutMetrics.js';
 import { classifySatelliteConstants, applySatelliteDocking, isDockedSatelliteEdge } from './satellites.js';
 import { isPinned, pinIds, unpinIds, pinsKeyFor, PINS_KEY, STRUCTURE_PINS_KEY } from './pinning.js';
@@ -147,11 +147,6 @@ export const PIPE_DEFAULT_MARKER_END = { type: MarkerType.ArrowClosed, color: PI
 // onConnect) rather than in defaultEdgeOptions, since that default is
 // shared by both edge types and causal links must not inherit this size.
 export const PIPE_MARKER_END = { type: MarkerType.ArrowClosed, color: PIPE_STROKE_COLOR, width: 30, height: 30, markerUnits: 'userSpaceOnUse' };
-
-function autoPosition(kind, index) {
-  const p = { stock: { y: 220, xBase: 100, xStep: 220 }, flow: { y: 220, xBase: 220, xStep: 220 }, auxiliary: { y: 420, xBase: 100, xStep: 180 }, constant: { y: 560, xBase: 100, xStep: 180 }, tableFunction: { y: 420, xBase: 300, xStep: 180 }, annotation: { y: 40, xBase: 100, xStep: 200 } }[kind] || { y: 300, xBase: 100, xStep: 180 };
-  return { x: p.xBase + index * p.xStep, y: p.y };
-}
 
 // Bounding box enclosing every box in the list (which must be non-empty —
 // both call sites below already bail out on a container with no members to
@@ -882,6 +877,19 @@ function loadLoopLabelsPref(modelId, readOnly) {
   return loadViewPrefs(modelId, readOnly)?.showLoopLabels ?? loadLegacyLoopLabels();
 }
 
+// Causal links and loop labels are a coupled pair (labels annotate the
+// links): links off ⇒ labels off, labels on ⇒ links on. Saved prefs from
+// before the coupling — and the old global loop-labels switch — can still
+// say "labels on, links off"; heal those to links ON at load, so the
+// labels the user asked for are actually visible. One read returns both
+// values, so the showCausalLinks/showLoopLabels initializers and the
+// model.id re-sync effect can never disagree with each other.
+function loadLinkedOverlayPrefs(modelId, readOnly = false) {
+  const labels = loadLoopLabelsPref(modelId, readOnly);
+  const links = !!loadViewPrefs(modelId, readOnly)?.showCausalLinks || labels;
+  return { links, labels };
+}
+
 // Right panel (RightPanel.jsx — the unified Model/Variable tab panel) UI
 // prefs: its own per-model localStorage key, sibling to viewPrefsKey above
 // but deliberately separate from it — this is right-panel CHROME (width,
@@ -1226,7 +1234,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // widen back out. Restored from this model's saved view
   // prefs if there are any (see loadViewPrefs above) -- otherwise the
   // documented off-by-default.
-  const [showCausalLinks, setShowCausalLinks] = useState(() => loadViewPrefs(model.id, readOnly)?.showCausalLinks ?? false);
+  const [showCausalLinks, setShowCausalLinks] = useState(() => loadLinkedOverlayPrefs(model.id, readOnly).links);
   const [focusNodeId, setFocusNodeId] = useState(null);
   // Both Design and Flow/Replay default to just the stock-flow backbone --
   // on a model with dozens of auxiliaries/constants/table functions,
@@ -1329,6 +1337,11 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   const effectiveVisibleTypes = showingOneLoop ? new Set(['stock', 'flow', 'auxiliary'])
     : structureView ? new Set(STRUCTURE_VIEW_KINDS) : visibleTypes;
   const effectiveShowCausalLinks = showingOneLoop || showCausalLinks;
+  // Loop labels ride on the causal-link overlay (user rule: links off ⇒
+  // labels off, labels on ⇒ links on) — this is the render-time guard, so
+  // even a stale saved pair (labels on, links off, saved before the two
+  // were coupled) never draws labels the user can't see links for.
+  const effectiveShowLoopLabels = showLoopLabels && effectiveShowCausalLinks;
 
   // Persists the view prefs above to this browser's localStorage, keyed
   // per model.id AND per surface (see viewPrefsKey) -- every change in the
@@ -1356,13 +1369,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // leaves a previous model's view prefs bleeding into a new one.
   useEffect(() => {
     const prefs = loadViewPrefs(model.id, readOnly);
-    setShowCausalLinks(prefs?.showCausalLinks ?? false);
+    const overlay = loadLinkedOverlayPrefs(model.id, readOnly);
+    setShowCausalLinks(overlay.links);
     setVisibleTypes(prefs?.visibleTypes || new Set(ALWAYS_VISIBLE_KINDS));
     setStructureView(loadStructureViewPref(model.id, readOnly));
     setFlattenSubModels(prefs?.flattenSubModels ?? false);
     setHiddenSubModelIds(prefs?.hiddenSubModelIds || new Set());
     setHiddenElementIds(prefs?.hiddenElementIds || new Set());
-    setShowLoopLabels(loadLoopLabelsPref(model.id, readOnly));
+    setShowLoopLabels(overlay.labels);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model.id]);
 
@@ -1386,10 +1400,21 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // touches inspectorOpen/rightPanelScope when !readOnly.
   function handleToggleCausalLinks(next) {
     setShowCausalLinks(next);
+    // Loop labels are meaningless without the links they annotate —
+    // switching links off takes the labels with them (View menu coupling).
+    if (!next) setShowLoopLabels(false);
     if (next && !readOnly) {
       setInspectorOpen(true);
       setRightPanelScope('model');
     }
+  }
+
+  // The View menu's Loop labels toggle: turning labels ON also turns the
+  // causal links on (a label with nothing drawn under it is nonsense), so
+  // the pair can never be saved in an inconsistent state going forward.
+  function handleToggleLoopLabels(next) {
+    if (next) setShowCausalLinks(true);
+    setShowLoopLabels(next);
   }
 
   // Step 5: ModelDetail.jsx's model-health banner "review in Model panel"
@@ -1447,24 +1472,41 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // don't adjust the view"). Switching back to Design view first fixes
   // the visibility gap, but the resulting graph rebuild is async (a
   // render + effect), so the fitView itself has to wait for the node to
-  // actually exist in `nodes` -- exactly what the pending-ref effect
-  // already does for focusVariableId below.
+  // actually be rendered -- exactly what the pending-ref effect (placed
+  // after styledNodes below) already does for focusVariableId too.
   const pendingFocusCenterRef = useRef(null);
+  //
+  // focusCenterTick: a selection alone changes neither the `nodes` state
+  // (useNodesState) nor rfInstance, so an effect keyed only on those never
+  // re-ran on an already-mounted canvas — the Inspector updated but the
+  // viewport never moved ("the search doesn't zoom to the element"). Each
+  // focus request bumps this counter, which re-runs the pending-center
+  // effect below. O(1): no node/edge list rebuild, so the stable-render-
+  // items performance contract (useStableItems / stable callbacks) is
+  // untouched — node objects keep their identity across the extra render.
+  const [focusCenterTick, setFocusCenterTick] = useState(0);
   //
   // The same gap exists in the Full diagram when the node's KIND is
   // unticked in the View menu (Run's own view prefs default to stocks +
   // flows only, so clicking an auxiliary in Run's explorer hit it every
   // time) — so the kind is ticked on too. That's a visible, persisted View
   // change the user can untick again, never a model edit.
+  //
+  // Deliberately does NOT unhide an individually hidden element (the
+  // per-element eye/hide list is the user's own curation — focus must not
+  // silently undo it): focusing a hidden element still selects it (the
+  // Inspector/explorer show it), but it stays hidden on canvas until the
+  // eye (or the badge/View menu) brings it back. With the node not
+  // rendered, the centering below simply finds nothing to center on.
   const focusOnCanvas = useCallback((id, kind) => {
     select(id, { stock: 'stock', flow: 'flow', auxiliary: 'auxiliary', constant: 'constant', tableFunction: 'tableFunction' }[kind] ?? kind);
     if (structureView && !STRUCTURE_VIEW_KINDS.includes(kind)) setStructureView(false);
     if (kind && !ALWAYS_VISIBLE_KINDS.includes(kind)) {
       setVisibleTypes(prev => (prev.has(kind) ? prev : new Set(prev).add(kind)));
     }
-    setElementsHidden([id], false);
     pendingFocusCenterRef.current = id;
-  }, [select, structureView, setElementsHidden]);
+    setFocusCenterTick(t => t + 1);
+  }, [select, structureView]);
 
   // Sync with Forms Editor changes. structureKey deliberately excludes node
   // x/y (see its own comment) so ordinary dragging isn't fought by this
@@ -1624,8 +1666,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // common case — loop detection itself (loops, above) still always runs
   // since the Model tab's Loops list needs it regardless of this toggle.
   const loopLabelOverlayNodes = useMemo(
-    () => (showLoopLabels ? buildLoopLabelOverlay(loops, fittedNodes) : []),
-    [showLoopLabels, loops, fittedNodes],
+    () => (effectiveShowLoopLabels ? buildLoopLabelOverlay(loops, fittedNodes) : []),
+    [effectiveShowLoopLabels, loops, fittedNodes],
   );
 
   // Focus-mode dimming below needs each loop chip's member node ids to
@@ -1784,15 +1826,17 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     }
     return map;
   }, [ghostAwareEdges, nodeTypeById, effectiveVisibleTypes, model]);
-  // Elements hidden one at a time. Embedded to show one loop (Run →
-  // Dominance), nothing is hidden, for the same reason as
-  // effectiveVisibleTypes above.
-  const isElementHidden = nodeId => !showingOneLoop && hiddenElementIds.size > 0 && VARIABLE_LIST_KEY[nodeTypeById.get(nodeId)] !== undefined && hiddenElementIds.has(resolveVariableId(nodeId, model));
+  // Elements hidden one at a time. Shown one loop (Run → Dominance) is no
+  // exception: the per-element hide list is the user's curation and stays
+  // respected there too (a hidden member keeps its gap; the hidden-links
+  // badge on the loop's shown members offers to bring it back), while the
+  // loop mode's own kind forcing above still applies.
+  const isElementHidden = nodeId => hiddenElementIds.size > 0 && VARIABLE_LIST_KEY[nodeTypeById.get(nodeId)] !== undefined && hiddenElementIds.has(resolveVariableId(nodeId, model));
   // For each shown node, the hand-hidden elements it's linked to (causal
   // links and pipes, either direction), for HiddenLinksBadge.
   const hiddenNeighboursByNodeId = useMemo(() => {
     const map = new Map();
-    if (showingOneLoop || hiddenElementIds.size === 0) return map;
+    if (hiddenElementIds.size === 0) return map;
     const hiddenReal = nodeId => (VARIABLE_LIST_KEY[nodeTypeById.get(nodeId)] !== undefined && hiddenElementIds.has(resolveVariableId(nodeId, model))) ? resolveVariableId(nodeId, model) : null;
     const add = (nodeId, hiddenId) => {
       const list = map.get(nodeId) || [];
@@ -1807,7 +1851,7 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       if (ht && !hs) add(e.source, ht);
     }
     return map;
-  }, [ghostAwareEdges, nodeTypeById, hiddenElementIds, showingOneLoop, model]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ghostAwareEdges, nodeTypeById, hiddenElementIds, model]); // eslint-disable-line react-hooks/exhaustive-deps
   const hiddenElementCount = useMemo(() => {
     if (hiddenElementIds.size === 0) return 0;
     let count = 0;
@@ -1893,16 +1937,18 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       select(focusVariableId, kind);
       setFocusNodeId(focusVariableId);
       pendingFocusCenterRef.current = focusVariableId;
+      // Same trigger as focusOnCanvas — see focusCenterTick above: without
+      // it, a focus request landing while the canvas is already mounted
+      // (validation "Go to…", Table's Show-on-canvas without a tab switch)
+      // would set the pending ref and never re-run the effect below.
+      setFocusCenterTick(t => t + 1);
     }
     onClearFocusVariable?.();
   }, [focusVariableId]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    const id = pendingFocusCenterRef.current;
-    if (!id || !rfInstance) return;
-    if (!nodes.some(n => n.id === id)) return; // not built into the graph yet this frame
-    pendingFocusCenterRef.current = null;
-    rfInstance.fitView({ padding: 0.25, nodes: [{ id }], duration: 300 });
-  }, [nodes, rfInstance]);
+
+  // (The pending-center companion effect deliberately lives AFTER
+  // styledNodes below — it keys off styledNodes, and deps are evaluated
+  // during render, so it can't be declared before its own dependency.)
 
   // Diagram/Replay's "click a canvas node -> narrow the tile grid to it"
   // (ResultsFlowReplay.jsx) rides the exact same select() call sites a
@@ -2603,6 +2649,25 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     onChange({ ...model, graph: { ...(model.graph || {}), subModelLayout: { ...layout, [subModelId]: { ...layout[subModelId], collapsed: !current } } } });
   }
 
+  // Which sub-models the View menu shows as folded. Collapse state lives
+  // in graph.subModelLayout — the model, shared Design↔Run (ADR-024) — so
+  // it's read straight off the model rather than surface-local state.
+  const collapsedSubModelIdsForMenu = useMemo(
+    () => new Set((model.subModels || []).filter(sm => model.graph?.subModelLayout?.[sm.id]?.collapsed).map(sm => sm.id)),
+    [model.subModels, model.graph?.subModelLayout],
+  );
+
+  // Collapse/expand EVERY sub-model in one write (the View menu's
+  // "Collapse all" / "Expand all") — same graph.subModelLayout persistence
+  // as the per-box toggle, so it is a view action too: not gated on
+  // readOnly, and Design and Run see each other's change, exactly like
+  // folding a single box by hand.
+  function setAllSubModelsCollapsed(collapsed) {
+    const layout = { ...(model.graph?.subModelLayout || {}) };
+    for (const sm of (model.subModels || [])) layout[sm.id] = { ...layout[sm.id], collapsed };
+    onChange({ ...model, graph: { ...(model.graph || {}), subModelLayout: layout } });
+  }
+
   function renameSubModel(subModelId, newName) {
     onChange({ ...model, subModels: (model.subModels || []).map(sm => sm.id === subModelId ? { ...sm, name: newName } : sm) });
   }
@@ -2780,7 +2845,14 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     const positions = computeStructureLaneLayout(model, {
       pinnedIds: new Set(model.graph?.[STRUCTURE_PINS_KEY] || []),
       measuredSizeByNodeId,
-      existingPositions: existing,
+      // The anchor has to see positions exactly as this view DRAWS them:
+      // buildGraphFromModel renders stocks/flows from {...gn,
+      // ...structureNodes}, so a structure entry that's missing falls back
+      // to the Full-diagram position — feeding only structureNodes here
+      // would make the anchor name autoPosition for such a member while the
+      // node renders at its gn position (same class of anchor-vs-drawn
+      // mismatch the Full diagram's tidy fixes in laneLayout.js).
+      existingPositions: { ...(model.graph?.nodes || {}), ...existing },
       hiddenSubModelIds,
     });
     onChange({ ...model, graph: { ...(model.graph || {}), structureNodes: { ...existing, ...positions } } });
@@ -3124,6 +3196,34 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     }),
   ]);
 
+  // Pending-center companion effect (pendingFocusCenterRef / focusCenterTick
+  // declared up at focusOnCanvas; deliberately placed here, AFTER
+  // styledNodes, because it keys off styledNodes and deps are evaluated
+  // during render).
+  //
+  // `nodes`/rfInstance: the original triggers (graph rebuild, init);
+  // focusCenterTick: a focus request on a steady-state canvas, which
+  // changes neither; styledNodes: visibility/rendering caught even when
+  // nothing else moved. Guarding on styledNodes — exactly what React Flow's
+  // store receives — means an individually hidden element (focus must not
+  // unhide it), a collapsed sub-model's member, or a kind unticked from the
+  // View menu keeps the request pending instead of letting fitView target
+  // an id the store can't find: empty bounds would zoom/pan the viewport to
+  // the origin instead of to the element (and later renders retry via the
+  // pending ref, so showing it again does bring it into view).
+  //
+  // Perf: the body is O(1) whenever no focus is pending (the ref check
+  // returns first), and although styledNodes' per-render identity re-runs
+  // this every render, the node objects themselves stay identical
+  // (useStableItems), so no canvas node re-renders because of this.
+  useEffect(() => {
+    const id = pendingFocusCenterRef.current;
+    if (!id || !rfInstance) return;
+    if (!styledNodes.some(n => n.id === id)) return; // not rendered this frame
+    pendingFocusCenterRef.current = null;
+    rfInstance.fitView({ padding: 0.25, nodes: [{ id }], duration: 300 });
+  }, [nodes, rfInstance, focusCenterTick, styledNodes]);
+
   // 12px explorer offset + its current width (44px collapsed / explorerWidth
   // px expanded) + 12px gap — keeps the node palette hugging VariableExplorer's
   // edge either way, and tracks the drag-resized width live instead of
@@ -3173,8 +3273,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
           selectedId={selectedId}
           selectedType={selectedType}
           onFocusOnCanvas={focusOnCanvas}
-          hiddenIds={showingOneLoop ? null : hiddenElementIds}
-          onToggleHidden={showingOneLoop ? null : toggleElementHidden}
+          hiddenIds={hiddenElementIds}
+          onToggleHidden={toggleElementHidden}
         />
 
         {/* Floating node-add palette — hidden in read-only mode / on phones
@@ -3280,15 +3380,19 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
               onToggleCausalLinks={handleToggleCausalLinks}
               causalLinkCount={causalLinkCount}
               hasLoops={allLoops.length > 0}
-              showLoopLabels={showLoopLabels}
-              onToggleLoopLabels={setShowLoopLabels}
+              showLoopLabels={effectiveShowLoopLabels}
+              onToggleLoopLabels={handleToggleLoopLabels}
               sectors={sectors}
               hiddenSubModelIds={hiddenSubModelIds}
               onToggleSubModelHidden={toggleSubModelHidden}
               flattenSubModels={flattenSubModels}
               onToggleFlattenSubModels={setFlattenSubModels}
+              collapsedSubModelIds={collapsedSubModelIdsForMenu}
+              onToggleSubModelCollapsed={toggleSubModelCollapsed}
+              onCollapseAllSubModels={() => setAllSubModelsCollapsed(true)}
+              onExpandAllSubModels={() => setAllSubModelsCollapsed(false)}
               onManageSubModels={!readOnly && onNavigateToTab ? () => onNavigateToTab('model', 'forms', 'sectors') : null}
-              hiddenElementCount={showingOneLoop ? 0 : hiddenElementCount}
+              hiddenElementCount={hiddenElementCount}
               onShowHiddenElements={() => setHiddenElementIds(new Set())}
             />
             {!readOnly && nodes.length > 1 && (

@@ -1,11 +1,13 @@
 import { describe, test, expect, beforeAll, afterEach } from 'vitest';
 import { render, fireEvent, cleanup, screen, waitFor } from '@testing-library/react';
 import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
+import { detectLoops } from '../../src/engine/loops.js';
 import { openViewMenu } from './viewMenuHelpers.js';
 
 beforeAll(() => {
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
   window.matchMedia = query => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+  Element.prototype.scrollIntoView = () => {}; // jsdom — selecting a row scrolls it into view
 });
 afterEach(() => { cleanup(); localStorage.clear(); });
 
@@ -22,6 +24,18 @@ const model = {
 };
 
 const node = (container, id) => container.querySelector(`.react-flow__node[data-id="${id}"]`);
+
+// pop -> births -> pop is a reinforcing loop (same fixture as
+// VisualDesignerLoopHighlight.test.jsx) — used below for the loop-mode case.
+const loopModel = {
+  id: 'hl1',
+  stocks: [{ id: 'pop', name: 'pop', initialEquation: '100' }, { id: 'c', name: 'other', initialEquation: '1' }],
+  flows: [{ id: 'births', name: 'births', equation: 'pop * 0.1', sourceStockId: null, destStockId: 'pop' }],
+  auxiliaries: [], constants: [], tableFunctions: [],
+  causalLinks: [{ id: 'cl1', fromId: 'pop', toId: 'births', polarity: '+' }],
+  graph: { nodes: { pop: { x: 0, y: 0 }, births: { x: -200, y: 0 }, c: { x: 300, y: 200 } }, edges: [] },
+  experimentDefaults: {},
+};
 
 function explorerRow(name) {
   if (!screen.queryByLabelText(`Open ${name} details`)) fireEvent.click(screen.getByTitle('Expand Variable Explorer'));
@@ -87,5 +101,37 @@ describe('Hiding single elements from the canvas', () => {
 
     const { container } = render(<VisualDesigner model={model} readOnly />);
     await waitFor(() => expect(node(container, 's2')).toBeTruthy());
+  });
+
+  test('Focus on canvas does NOT unhide a hidden element — only the eye (or a badge/Show all) brings it back', async () => {
+    const { container } = render(<VisualDesigner model={model} onChange={() => {}} />);
+    await waitFor(() => expect(node(container, 's2')).toBeTruthy());
+    hideFromExplorer('basin');
+    await waitFor(() => expect(node(container, 's2')).toBeNull());
+
+    fireEvent.mouseEnter(explorerRow('basin'));
+    fireEvent.click(screen.getByTitle('Focus on canvas'));
+    // The row is selected (the Inspector's scope switches to it), but the
+    // element stays hidden and the eye stays pressed:
+    await waitFor(() => expect(screen.getByLabelText('Show basin on canvas').getAttribute('aria-pressed')).toBe('true'));
+    expect(node(container, 's2')).toBeNull();
+  });
+
+  test('showing one loop (highlightLoopId) still respects the hidden list', async () => {
+    // Loop canvas is the Run/readOnly surface: seed ITS view-prefs key with
+    // a hidden loop member (births), then show the loop it belongs to.
+    localStorage.setItem('sd.runViewPrefs.hl1', JSON.stringify({ hiddenElementIds: ['births'] }));
+    const loop = detectLoops(loopModel).reinforcing[0];
+    const { container } = render(<VisualDesigner model={loopModel} readOnly highlightLoopId={loop.stableId} />);
+    await waitFor(() => expect(node(container, 'pop')).toBeTruthy());
+    // Old behaviour: the loop mode ignored the list and drew it anyway.
+    expect(node(container, 'births')).toBeNull();
+    // The View menu still reports the hidden element while a loop is shown...
+    const menu = openViewMenu();
+    expect(menu.getByText('1 hidden individually')).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    // ...and the hidden member's shown neighbours still carry the badge that
+    // brings it back.
+    expect(container.querySelector('[aria-label^="Linked to 1 hidden element"]')).toBeTruthy();
   });
 });

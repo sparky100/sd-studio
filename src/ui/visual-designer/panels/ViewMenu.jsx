@@ -37,6 +37,7 @@ export default function ViewMenu({
   showOverlays, showCausalLinks, onToggleCausalLinks, causalLinkCount,
   hasLoops, showLoopLabels, onToggleLoopLabels,
   sectors = [], hiddenSubModelIds, onToggleSubModelHidden, flattenSubModels, onToggleFlattenSubModels, onManageSubModels,
+  collapsedSubModelIds = null, onToggleSubModelCollapsed, onCollapseAllSubModels, onExpandAllSubModels,
   hiddenElementCount = 0, onShowHiddenElements,
 }) {
   const { C: d } = useTheme();
@@ -142,13 +143,55 @@ export default function ViewMenu({
             <>
               {divider}
               {sectionTitle('Sub-models')}
-              {sectors.map(sm => (
-                <label key={sm.id} style={rowStyle(false)}>
-                  <input type="checkbox" checked={!hiddenSubModelIds.has(sm.id)} onChange={() => onToggleSubModelHidden(sm.id)} />
-                  <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: sm.color, flexShrink: 0 }} />
-                  <span style={{ ...labelText, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sm.name}</span>
-                </label>
-              ))}
+              {sectors.map(sm => {
+                const collapsed = !!collapsedSubModelIds?.has(sm.id);
+                const foldDisabled = flattenSubModels || !onToggleSubModelCollapsed;
+                return (
+                  <div key={sm.id} style={rowStyle(false)}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: 0, cursor: 'pointer' }}>
+                      <input type="checkbox" checked={!hiddenSubModelIds.has(sm.id)} onChange={() => onToggleSubModelHidden(sm.id)} />
+                      <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: sm.color, flexShrink: 0 }} />
+                      <span style={{ ...labelText, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sm.name}</span>
+                    </label>
+                    <button
+                      onClick={() => onToggleSubModelCollapsed?.(sm.id)}
+                      disabled={foldDisabled}
+                      aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${sm.name}`}
+                      title={flattenSubModels
+                        ? 'Flatten sub-models expands them all — turn Flatten off first'
+                        : collapsed ? 'Expand this sub-model' : 'Collapse this sub-model'}
+                      style={{
+                        background: 'none', border: 'none', padding: '0 4px', flexShrink: 0, cursor: foldDisabled ? 'default' : 'pointer',
+                        color: d.textMuted, fontSize: t.fontSize.xs, opacity: foldDisabled ? 0.55 : 1, lineHeight: 1,
+                      }}
+                    >{collapsed ? '▸' : '▾'}</button>
+                  </div>
+                );
+              })}
+              {onCollapseAllSubModels && onExpandAllSubModels && (
+                <div style={{ display: 'flex', gap: '6px', margin: '4px 6px 2px' }}>
+                  <button
+                    onClick={onCollapseAllSubModels}
+                    disabled={flattenSubModels}
+                    title={flattenSubModels ? 'Flatten sub-models expands them all — turn Flatten off first' : 'Fold every sub-model into its collapsed box'}
+                    style={{
+                      flex: 1, padding: '4px 6px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm,
+                      color: flattenSubModels ? d.textMuted : d.text, fontSize: t.fontSize.xs, cursor: flattenSubModels ? 'default' : 'pointer',
+                      opacity: flattenSubModels ? 0.55 : 1,
+                    }}
+                  >Collapse all</button>
+                  <button
+                    onClick={onExpandAllSubModels}
+                    disabled={flattenSubModels}
+                    title={flattenSubModels ? 'Already expanded — Flatten shows every sub-model flat' : 'Open every sub-model box'}
+                    style={{
+                      flex: 1, padding: '4px 6px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm,
+                      color: flattenSubModels ? d.textMuted : d.text, fontSize: t.fontSize.xs, cursor: flattenSubModels ? 'default' : 'pointer',
+                      opacity: flattenSubModels ? 0.55 : 1,
+                    }}
+                  >Expand all</button>
+                </div>
+              )}
               <label
                 style={rowStyle(false)}
                 title="Expand every sub-model and hide its colored container — members render flat on the canvas. Turning this off restores the colored boxes and each sub-model's own fold state."

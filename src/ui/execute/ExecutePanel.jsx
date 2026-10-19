@@ -45,6 +45,9 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const [showSettings, setShowSettings] = useState(false);
   const [showGoals, setShowGoals] = useState(false);
   const [showRealityChecks, setShowRealityChecks] = useState(false);
+  // The Parameters toggle in RunControls' top row opens the live sliders
+  // below it (they used to own a full-width header card of their own).
+  const [showSliders, setShowSliders] = useState(false);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   // Matches ResultsFlowReplay.jsx's own breakpoint for switching from the
   // side-by-side canvas/chart layout to its stacked fallback -- the
@@ -389,6 +392,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           showSettings={showSettings} onToggleSettings={() => setShowSettings(s => !s)}
           showGoals={showGoals} onToggleGoals={() => setShowGoals(s => !s)}
           showRealityChecks={showRealityChecks} onToggleRealityChecks={() => setShowRealityChecks(s => !s)}
+          showSliders={showSliders} onToggleSliders={() => setShowSliders(s => !s)}
           canSaveRun={isSliderRun.current && status === 'complete' && !!displayResult} onSaveRun={() => setSavingSliderRun(true)}
           runSaved={runSaved}
           resolvedSeed={resolvedSeed}
@@ -433,7 +437,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           than after them — a control belongs next to what it controls, not
           on the far side of a scroll from it. */}
       {!zenMode && (
-        <LiveParameterSliders model={model} onRunWithOverrides={overrides => handleRun(overrides)} />
+        <LiveParameterSliders model={model} onRunWithOverrides={overrides => handleRun(overrides)} expanded={showSliders} />
       )}
 
       {/* Results: chart / per-variable / table / diagram */}
