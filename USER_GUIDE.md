@@ -35,7 +35,7 @@ Once a model is open, six top-level tabs run across the top:
 
 | Tab | What it's for |
 |---|---|
-| **Overview** | The model's name, description, and free-form notes (Markdown preview included) — a good place to document what the model is for |
+| **Overview** | The model's name, description, and free-form notes (Markdown preview included) — a good place to document what the model is for. **Excel or Loop?** says whether the model's behaviour really comes from feedback or a spreadsheet would do, why, and what would make system dynamics worth using; **Check a run too** adds what happens in a run |
 | **Detail** | Build and edit the model — has its own five sub-tabs, see below |
 | **Run** | Simulate the model and see results — has its own seven sub-tabs, see below |
 | **Run History** | Pick a past run and inspect it — has its own Summary / History sub-tabs, see below |

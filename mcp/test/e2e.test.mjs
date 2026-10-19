@@ -34,10 +34,10 @@ const call = async (name, args = {}) => {
   return { text: res.content.map(c => c.text).join('\n'), isError: !!res.isError };
 };
 
-test('lists the eleven tools and the build_model prompt, with workflow instructions', async () => {
+test('lists the twelve tools and the build_model prompt, with workflow instructions', async () => {
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(t => t.name).sort(), [
-    'loop_calibrate', 'loop_check_fit', 'loop_compare_scenarios', 'loop_get_format', 'loop_list_models', 'loop_loop_dominance',
+    'loop_calibrate', 'loop_check_approach', 'loop_check_fit', 'loop_compare_scenarios', 'loop_get_format', 'loop_list_models', 'loop_loop_dominance',
     'loop_read_model', 'loop_run_model', 'loop_save_model', 'loop_sensitivity', 'loop_validate_model',
   ]);
   const { prompts } = await client.listPrompts();
@@ -79,6 +79,12 @@ test('a run over the step limit is refused with a way out', async () => {
   const res = await call('loop_run_model', { model: bass, dt: 0.0001, stopTime: 100 });
   assert.equal(res.isError, true);
   assert.match(res.text, /step limit/);
+});
+
+test('Excel or Loop? gives a verdict', async () => {
+  const res = await call('loop_check_approach', { model: bass });
+  assert.equal(res.isError, false, res.text);
+  assert.match(res.text, /^Loop is the better fit\./);
 });
 
 test('loop dominance names the loop in charge and shows shares over time', async () => {

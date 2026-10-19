@@ -7,7 +7,7 @@ import path from 'node:path';
 import {
   normaliseModelInput, resolveInFolder, safeFileName, nonFinitePaths, runConfig, formatGuide,
   validationReport, save, run, calibrate, ToolError, MAX_STEPS,
-  resolveSet, scenariosForFile, compareScenarios, sensitivity, shapeOf, seriesStats, fmtIn, changeText,
+  resolveSet, scenariosForFile, compareScenarios, checkApproach, sensitivity, shapeOf, seriesStats, fmtIn, changeText,
 } from '../../mcp/src/tools.js';
 import { splitImportedScenarios } from '../../src/db/scenarioTransfer.js';
 import { referenceModels } from '../../src/data/referenceModels.js';
@@ -79,6 +79,21 @@ describe('format and runs', () => {
     const r = validationReport(normaliseModelInput({ stocks: [{ id: 's', name: 'S', initialEquation: 'foo' }] }));
     expect(r.errors).toHaveLength(1);
     expect(r.text).toMatch(/^1 error — Loop won't run this model/);
+  });
+});
+
+describe('Excel or Loop?', () => {
+  test('Bass is a Loop model, checked with a run', async () => {
+    const text = await checkApproach({ model: bass });
+    expect(text).toMatch(/^Loop is the better fit\./);
+    expect(text).not.toMatch(/structure only/);
+    expect(text).toMatch(/- Points to Loop: 2 stocks drive each other/);
+  });
+  test('a running total would do in a spreadsheet; a model with errors is judged on structure', async () => {
+    const total = { name: 'Savings', stocks: [{ id: 's', name: 'savings', initialEquation: '0' }], flows: [{ id: 'f', name: 'deposits', equation: '10', destStockId: 's' }] };
+    expect(await checkApproach({ model: total })).toMatch(/^A spreadsheet would do\./);
+    const broken = { ...total, flows: [{ id: 'f', name: 'deposits', equation: 'nope', destStockId: 's' }] };
+    expect(await checkApproach({ model: broken })).toMatch(/Not run \(the model has errors\)/);
   });
 });
 

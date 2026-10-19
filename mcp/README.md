@@ -81,6 +81,7 @@ If your app shows MCP prompts, there is also a **build_model** prompt that asks 
 | `loop_validate_model` | Loop's validator: errors (block running) and warnings |
 | `loop_run_model` | One run (optionally with a different stop time or dt, and with `set` to try other values for constants or starting values): each stock's start, end, peak and trough with when they happen, flows and key variables, goals met or missed, stocks going negative |
 | `loop_loop_dominance` | Which loop is in charge in each phase of the run, loops ranked by influence, and each loop's share of the behaviour over time (also takes `set`) |
+| `loop_check_approach` | Excel or Loop? Whether the model's behaviour comes from feedback or a spreadsheet would do: a verdict, the reasons, and what would make system dynamics worth using |
 | `loop_check_fit` | How far the model typically is from its attached data, in plain words, with RMSE and R² per variable (also takes `set`) |
 | `loop_calibrate` | Searches for values of the named constants that fit the data; reports before/after; `saveAs` saves a fitted copy, otherwise nothing changes |
 | `loop_compare_scenarios` | The model as it is alongside up to 8 scenarios, given inline or saved with the model: per output, end value and change, peak and when, lowest value, shape of the run; and goals met per scenario |

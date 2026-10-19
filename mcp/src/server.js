@@ -10,7 +10,7 @@ import path from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { VERSION, ToolError, MAX_SCENARIOS, MAX_SWEEP_RUNS, formatGuide, listModels, readModel, validate, run, loopDominance, checkFit, calibrate, compareScenarios, sensitivity, save } from './tools.js';
+import { VERSION, ToolError, MAX_SCENARIOS, MAX_SWEEP_RUNS, formatGuide, listModels, readModel, validate, run, loopDominance, checkApproach, checkFit, calibrate, compareScenarios, sensitivity, save } from './tools.js';
 
 function modelsFolder(argv = process.argv.slice(2)) {
   const i = argv.indexOf('--folder');
@@ -27,7 +27,7 @@ const FOLDER = modelsFolder();
 const WORKFLOW = `How to build a Loop model with these tools:
 1. Read the format first: loop_get_format() gives the schema, the equation rules and a complete example model. Use example "with-data" if the person has data to fit.
 2. Draft the model JSON, then loop_validate_model. Fix every error and re-validate until there are none.
-3. loop_run_model. Read the results, goals and "Things to check" critically: does the behaviour match what the person described (growth, decline, overshoot, oscillation)? Fix structure or numbers that don't. loop_loop_dominance says which feedback loop drives the behaviour, and when.
+3. loop_run_model. Read the results, goals and "Things to check" critically: does the behaviour match what the person described (growth, decline, overshoot, oscillation)? Fix structure or numbers that don't. loop_loop_dominance says which feedback loop drives the behaviour, and when. loop_check_approach says whether the model's behaviour really comes from feedback or whether a spreadsheet would do; if it says a spreadsheet would do and the person wanted system dynamics, look at its suggestions.
    For "what if" questions, don't edit the model: use \`set\` on loop_run_model for a quick try, loop_compare_scenarios to compare options side by side (including the model's saved scenarios), and loop_sensitivity to see how results respond across a range of a parameter, and where the behaviour changes.
 4. If there is data, loop_check_fit says how close the model is. Only if the person agrees, loop_calibrate the constants you are genuinely unsure of, and say a good fit shows the values are consistent with the data, not that they are right.
 5. loop_save_model with a clear name. Tell the person the file name and that they open it in Loop with Model Library → + New Model → Import JSON.
@@ -102,6 +102,13 @@ server.registerTool('loop_loop_dominance', {
   inputSchema: { model: modelArg, file: fileArg, set: setArg, ...runArgs },
   annotations: { readOnlyHint: true },
 }, handler(args => loopDominance(args, FOLDER)));
+
+server.registerTool('loop_check_approach', {
+  title: 'Excel or Loop?',
+  description: 'Does this model need system dynamics, or would a spreadsheet do? Reads the feedback structure from the equations (loops through several variables or stocks, delays and nonlinear effects inside them) and runs the model to see whether control passes between loops. Gives a verdict, the reasons, and what would make system dynamics worth using (for example inputs that follow a set path over time instead of responding to the model). The same check as Loop\'s Overview → Excel or Loop?.',
+  inputSchema: { model: modelArg, file: fileArg, ...runArgs },
+  annotations: { readOnlyHint: true },
+}, handler(args => checkApproach(args, FOLDER)));
 
 server.registerTool('loop_check_fit', {
   title: 'Check fit to data',
