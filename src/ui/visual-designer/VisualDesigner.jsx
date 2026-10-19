@@ -2837,13 +2837,24 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
 
   // "Tidy stocks & flows" in the Stocks & flows diagram: sub-model lanes,
   // like the Full diagram's tidy (computeStructureLaneLayout), so the
-  // sub-model boxes don't land on top of each other. Pins and hidden
-  // sub-models are left where they are.
+  // sub-model boxes don't land on top of each other. Hidden sub-models are
+  // left where they are. Unpinning is part of the action: a whole-diagram
+  // tidy unfixes every stock and flow in THIS view, and "Tidy this
+  // sub-model" unfixes that sub-model only — otherwise its hand-placed
+  // members (every drag implicitly pins) are excluded from the layout and
+  // the tidy looks like it did nothing. The Full diagram's pins
+  // (PINS_KEY) are a separate map and are never touched from here.
   function handleStructureTidy({ onlySubModelId } = {}) {
     const measuredSizeByNodeId = new Map(nodes.filter(n => n.measured).map(n => [n.id, n.measured]));
     const existing = structureNodesOrSeed(model);
+    const hadPins = (model.graph?.[STRUCTURE_PINS_KEY] || []).length > 0;
+    const laneMemberIds = onlySubModelId === undefined ? null
+      : allVariablesForLayout(model).filter(v => v.subModelId === onlySubModelId).map(v => v.id);
+    const pinnedIds = new Set(model.graph?.[STRUCTURE_PINS_KEY] || []);
+    if (laneMemberIds === null) pinnedIds.clear();
+    else for (const id of laneMemberIds) pinnedIds.delete(id);
     const positions = computeStructureLaneLayout(model, {
-      pinnedIds: new Set(model.graph?.[STRUCTURE_PINS_KEY] || []),
+      pinnedIds,
       measuredSizeByNodeId,
       // The anchor has to see positions exactly as this view DRAWS them:
       // buildGraphFromModel renders stocks/flows from {...gn,
@@ -2856,7 +2867,21 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       hiddenSubModelIds,
       ...(onlySubModelId !== undefined ? { onlySubModelId } : {}),
     });
-    onChange({ ...model, graph: { ...(model.graph || {}), structureNodes: { ...existing, ...positions } } });
+    // The pin write-back rides in the same change as the positions, so
+    // unpinning and re-arranging undo together. Only written when this
+    // view actually had pins, so an unpinned tidy stays a positions-only
+    // change.
+    const clearedPins = !hadPins ? null
+      : laneMemberIds === null ? []
+      : unpinIds(model, laneMemberIds, STRUCTURE_PINS_KEY);
+    onChange({
+      ...model,
+      graph: {
+        ...(model.graph || {}),
+        structureNodes: { ...existing, ...positions },
+        ...(clearedPins ? { [STRUCTURE_PINS_KEY]: clearedPins } : {}),
+      },
+    });
     setNodes(ns => ns.map(n => (positions[n.id] ? { ...n, position: positions[n.id] } : n)));
   }
 
@@ -2874,6 +2899,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
   // anchored at wherever it already sits (computeSDAwareLayout's own
   // anchoring logic) — every other lane's position is left completely
   // untouched, matching the ticket's "per-submodel re-layout" requirement.
+  // That lane's pins are cleared too, since a tidy that leaves its members
+  // fixed in place would do nothing.
   //
   // The actual computation (classify satellites -> lane layout -> merge ->
   // auto-ghost) lives in runSDAwareLayoutPipeline (layoutPipeline.js,
@@ -2888,7 +2915,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
     // Which lanes to tidy, each in place:
     //  - one sub-model (its context menu / the Layout menu with it
     //    selected): an explicit "tidy this one", so its own hand-placed
-    //    members are re-arranged too (pins kept for later whole-model tidies);
+    //    members are re-arranged too, and its pins are cleared with them
+    //    (unpinning is part of tidying a sub-model — otherwise the next
+    //    tidy skips it again);
     //  - some sub-models hidden from the View menu: every visible lane,
     //    anchored where it sits, so hidden ones (and the space they occupy)
     //    are untouched and nothing lands on top of them when shown again;
@@ -2921,9 +2950,11 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
       };
     }
     // Clearing pins only clears them for what was laid out — a hidden
-    // sub-model keeps its hand-placed members pinned.
+    // sub-model keeps its hand-placed members pinned. "Tidy this sub-model"
+    // is the one exception: its members were already dropped from `pins`
+    // above, so the same lane-scoped clear is what gets written back.
     const laneSet = laneIds && new Set(laneIds);
-    const clearedPins = !clearPins ? null
+    const clearedPins = (!clearPins && onlySubModelId === undefined) ? null
       : !laneSet ? []
       : unpinIds(model, allVariablesForLayout(model).filter(v => laneSet.has(v.subModelId || null)).map(v => v.id));
     onChange({ ...working, graph: { ...working.graph, ...(clearedPins ? { pinnedIds: clearedPins } : {}) } });
@@ -3399,12 +3430,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
             {!readOnly && nodes.length > 1 && (
               <LayoutMenu
                 items={structureView
-                  ? [{ label: 'Tidy stocks & flows', onClick: handleAutoLayoutAmountsFlows, title: 'Re-arrange this Stocks & flows diagram (its own layout — the Full diagram is untouched)' }]
+                  ? [{ label: 'Tidy stocks & flows', onClick: handleAutoLayoutAmountsFlows, title: 'Re-arrange this Stocks & flows diagram (its own layout — the Full diagram is untouched), unpinning everything in it' }]
                   : [
                       ...(selectedType === 'subModel' && selectedId ? [{
                         label: `Tidy “${sectors.find(sm => `subModel:${sm.id}` === selectedId)?.name || 'sub-model'}”`,
                         onClick: () => handleSDAwareLayout({ onlySubModelId: selectedId.slice('subModel:'.length) }),
-                        title: 'Re-arrange just this sub-model, where it sits (including anything in it you placed by hand)',
+                        title: 'Re-arrange just this sub-model, where it sits, including anything in it you placed by hand (and unpin it)',
                       }] : []),
                       { label: hiddenSubModelIds.size > 0 ? 'Tidy unpinned (shown sub-models)' : 'Tidy unpinned', onClick: () => handleSDAwareLayout(), title: 'Re-arrange everything you have not dragged by hand. Hidden sub-models are not moved.' },
                       { label: 'Tidy stocks & flows', onClick: handleAutoLayoutAmountsFlows, title: 'Re-arrange only the stocks and flows' },

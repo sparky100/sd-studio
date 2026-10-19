@@ -99,7 +99,7 @@ On the **Draw** canvas, a **Variables** panel on the left lists every variable, 
 
 None of this changes the model. Each model remembers its View settings, and the **Run** tab's Diagram has its own separate View settings, so changing one never affects the other. Clicking a hidden variable in the Variables panel brings it onto the canvas for you.
 
-Next to it, the **Layout** menu actually moves things (and Undo reverses it): **Tidy unpinned** re-arranges everything you haven't dragged by hand, **Tidy stocks & flows** re-arranges just the backbone, and **Reset all** starts fresh, clearing your pins. In the Stocks & flows diagram, Layout only tidies that diagram's own layout.
+Next to it, the **Layout** menu actually moves things (and Undo reverses it): **Tidy unpinned** re-arranges everything you haven't dragged by hand, **Tidy stocks & flows** re-arranges just the backbone, and **Reset all** starts fresh, clearing your pins. In the Stocks & flows diagram, Layout tidies that diagram's own layout and unpins everything in it; right-clicking a sub-model there and choosing **Tidy this sub-model** re-arranges just that box (and unpins just that sub-model).
 
 A **Design / Stocks & Flows** switcher sits at the top-right of the canvas. **Design** is the full canvas with every variable kind; **Stocks & Flows** narrows it to just the Stocks and Flows (Auxiliaries, Constants, and Table Functions are hidden) and auto-tidies their layout — the same view the Run tab's Diagram view shows. Your view choice is remembered per model.
 

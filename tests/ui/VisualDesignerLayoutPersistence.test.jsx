@@ -134,15 +134,16 @@ describe('Tidy while sub-models are hidden', () => {
 });
 
 describe('Tidy one sub-model', () => {
-  test('re-arranges its hand-placed members too, and leaves other sub-models alone', () => {
+  test('re-arranges its hand-placed members, unpins them, and leaves other sub-models alone', () => {
     const onChange = vi.fn();
-    const m = model({ graph: { ...model().graph, nodes: { ...model().graph.nodes, a1: { x: 900, y: 900 } }, pinnedIds: ['a1'] } });
+    const m = model({ graph: { ...model().graph, nodes: { ...model().graph.nodes, a1: { x: 900, y: 900 } }, pinnedIds: ['a1', 's2'] } });
     const { container } = render(<VisualDesigner model={m} onChange={onChange} />);
     fireEvent.contextMenu(container.querySelector('.react-flow__node[data-id="subModel:sm_a"]'));
     fireEvent.click(screen.getByText('Tidy this sub-model'));
     const patch = onChange.mock.calls[0][0];
     expect(patch.graph.nodes.a1).not.toEqual({ x: 900, y: 900 });
     expect(patch.graph.nodes.s2).toEqual({ x: 0, y: 500 });
-    expect(patch.graph.pinnedIds).toEqual(['a1']);
+    // Unpinning is part of tidying this sub-model — but only this one.
+    expect(patch.graph.pinnedIds).toEqual(['s2']);
   });
 });

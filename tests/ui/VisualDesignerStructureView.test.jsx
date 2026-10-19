@@ -321,4 +321,60 @@ describe('Stocks & flows tidy writes structureNodes and keeps the diagram in pla
     expect(Math.min(patch.graph.structureNodes.a1.x, patch.graph.structureNodes.fa.x)).toBeCloseTo(300, 6);
     expect(Math.min(patch.graph.structureNodes.a1.y, patch.graph.structureNodes.fa.y)).toBeCloseTo(300, 6);
   });
+
+  // User request: "tidy stocks and flows should unpin all in stock and flows
+  // view and tidy". Every drag implicitly pins, so a tidy that honoured the
+  // pins would leave hand-placed members exactly where they are.
+  test('Layout → Tidy stocks & flows unpins every stock and flow in this view, then re-arranges', () => {
+    setMobile(false);
+    const pinnedModel = {
+      ...seededModel,
+      graph: { ...seededModel.graph, structurePinnedIds: ['s1', 'f1'] },
+    };
+    const onChange = vi.fn();
+    render(<VisualDesigner model={pinnedModel} onChange={onChange} />);
+    selectDiagram('Stocks & flows');
+    fireEvent.click(screen.getByRole('button', { name: 'Layout' }));
+    fireEvent.click(screen.getByText('Tidy stocks & flows'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const patch = onChange.mock.calls[0][0];
+    expect(patch.graph.structurePinnedIds).toEqual([]);            // all gone
+    expect(Object.keys(patch.graph.structureNodes).sort()).toEqual(['f1', 's1']);
+    expect(patch.graph.nodes).toEqual(seededModel.graph.nodes);    // Full untouched
+  });
+
+  // User request: "tidy sub model - should clear pins in the sub model and
+  // tidy" — that lane only, so a neighbouring sub-model keeps both its pin
+  // and its spot.
+  test('Tidy this sub-model unpins that lane, re-arranging a member it was holding still', () => {
+    setMobile(false);
+    const laneModel = {
+      id: 'sfPins',
+      stocks: [
+        { id: 'a1', name: 'a1', initialEquation: '1', subModelId: 'A' },
+        { id: 'b1', name: 'b1', initialEquation: '1', subModelId: 'B' },
+      ],
+      flows: [{ id: 'fa', name: 'fa', equation: '1', sourceStockId: null, destStockId: 'a1', subModelId: 'A' }],
+      auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [],
+      subModels: [{ id: 'A', name: 'Lane A', color: '#3498DB' }, { id: 'B', name: 'Lane B', color: '#F59E0B' }],
+      graph: {
+        nodes: {},
+        structureNodes: { a1: { x: 300, y: 300 }, fa: { x: 300, y: 600 }, b1: { x: 900, y: 800 } },
+        structurePinnedIds: ['fa', 'b1'],
+      },
+      experimentDefaults: {},
+    };
+    const onChange = vi.fn();
+    const { container } = render(<VisualDesigner model={laneModel} onChange={onChange} />);
+    selectDiagram('Stocks & flows');
+    fireEvent.contextMenu(container.querySelector('.react-flow__node[data-id="subModel:A"]'));
+    fireEvent.click(screen.getByText('Tidy this sub-model'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const patch = onChange.mock.calls[0][0];
+    // lane A was unpinned, so the flow it had pinned is re-laid too...
+    expect(patch.graph.structureNodes.fa).not.toEqual({ x: 300, y: 600 });
+    // ...lane B keeps its pin, and its member keeps its exact spot.
+    expect(patch.graph.structurePinnedIds).toEqual(['b1']);
+    expect(patch.graph.structureNodes.b1).toEqual({ x: 900, y: 800 });
+  });
 });

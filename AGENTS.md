@@ -54,6 +54,15 @@
   and the sub-model context `Tidy this sub-model` route to
   `handleStructureTidy` (which now takes `{ onlySubModelId }`) — correct
   map, correct anchor, only that lane touched.
+- **Unpinning is part of the tidy** (follow-up request): the Stocks &
+  flows whole-diagram tidy (`Tidy stocks & flows` / pane `Re-layout`)
+  clears every `graph.structurePinnedIds` entry; `Tidy this sub-model`
+  clears that sub-model's entries only (both views — the Full path's
+  `handleSDAwareLayout({ onlySubModelId })` writes the lane-scoped
+  `graph.pinnedIds`). Positions and the new pin array ride in one
+  `onChange`, so undo reverses both. Without this the S&F tidy skipped
+  hand-placed members (every drag implicitly pins), so it looked like it
+  did nothing. `Tidy unpinned` and `Reset all` in Full are unchanged.
 
 ### Not changed
 - Flat `Tidy stocks & flows` **in the Full diagram** (dagre via
@@ -69,7 +78,13 @@
   `tests/ui/VisualDesignerStructureView.test.jsx` (3 new: Layout-menu tidy
   writes `structureNodes` anchored, pane `Re-layout` map routing, sub-model
   context tidy lane-only + anchored).
-- Full UI suite 167 files / 1,986 tests passing; production build succeeds.
+- Unpinning: `tests/ui/VisualDesignerStructureView.test.jsx` (2 new: the
+  whole-diagram S&F tidy clears every `structurePinnedIds` entry, `Tidy this
+  sub-model` clears that lane's only and re-lays a member it had pinned) and
+  `tests/ui/VisualDesignerLayoutPersistence.test.jsx` (Full view: `Tidy this
+  sub-model` re-arranges and unpins that sub-model, leaving another lane's
+  pin alone).
+- Full UI suite 167 files / 1,988 tests passing; production build succeeds.
 
 ---
 
@@ -112,7 +127,7 @@ All eight reference models come out as Loop. Simon's uploaded "UK Electricity Sy
   - The title's background is mixed with the canvas colour so members don't show through the text.
 - **Stocks & flows tidy** (`laneLayout.js` `computeStructureLaneLayout`, `VisualDesigner.jsx` `handleStructureTidy`):
   - It uses the Full diagram's sub-model lanes (`computeSDAwareLayout`) over stocks and flows only. Causal links between stocks and flows still set the lane order.
-  - Pins (`graph.structurePinnedIds`) are left out. With sub-models hidden, each shown lane is tidied in place.
+  - Pins (`graph.structurePinnedIds`) are cleared by the tidy itself — the whole-diagram tidy unpins every stock and flow in this view, `Tidy this sub-model` unpins that lane (see "Tidy relocates the diagram", October 2026). With sub-models hidden, each shown lane is tidied in place.
   - The same layout seeds a never-saved Stocks & flows diagram. The fallback is now passed in as `structureNodes`, so the containers are built from it.
   - **Tidy stocks & flows** in the Full diagram is unchanged (flat dagre on `graph.nodes`).
 
@@ -156,9 +171,9 @@ A model with a saved Stocks & flows layout keeps that layout until **Layout → 
 - `buildMovedNodesGraphPatch` writes every moved node in one `onChange` (node drags and selection drags); ghosts go to `graph.ghosts`.
 - `structureNodesOrSeed`: the first write to a never-saved Stocks & flows layout starts from the tidied layout the view is showing. A stock/flow missing from a partly saved map falls back to its Full position.
 - Stocks & flows pins are `graph.structurePinnedIds` (`pinsKeyFor`); Full keeps `graph.pinnedIds`.
-- With sub-models hidden, Tidy tidies each shown lane in place; hidden ones, and their pins under Reset all, are untouched. The S&F tidy also skips hidden members.
+- With sub-models hidden, Tidy tidies each shown lane in place; hidden ones, and their pins under Reset all, are untouched. The S&F tidy also skips hidden members. (The Stocks & flows tidy is the exception to "pins are kept": it unpins — all of them for a whole-diagram tidy, one lane for `Tidy this sub-model`.)
 - Sub-models move by dragging the header (expanded) or the whole box (collapsed); members, hidden ones included, follow live and are saved on drop (`containerMemberMoves`). This is a pointer handler in `SubModelNode`, not React Flow's node drag, because a draggable node gets `nopan` and would stop panning inside a large box.
-- "Tidy this sub-model" (context menu, and the Layout menu when a sub-model is selected) also re-arranges that sub-model's hand-placed members, anchored where it sits; pins are kept.
+- "Tidy this sub-model" (context menu, and the Layout menu when a sub-model is selected) also re-arranges that sub-model's hand-placed members, anchored where it sits; that sub-model's pins are cleared with it (changed October 2026 — see "Tidy relocates the diagram").
 
 ### Not changed
 - Whole-model Tidy doesn't avoid pinned nodes (ADR-026's known limitation). (The "stacks lanes from the top-left" part was fixed in October 2026 — see "Tidy relocates the diagram".)
