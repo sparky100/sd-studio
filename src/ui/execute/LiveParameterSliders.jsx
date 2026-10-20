@@ -18,11 +18,22 @@ import { IconInfo } from '../shared/Icon.jsx';
 // RunControls' top row — same line as Settings, since a full-width
 // header card of its own was too much real estate). No `expanded` prop
 // (standalone use/tests), it renders open.
-export default function LiveParameterSliders({ model, onRunWithOverrides, expanded }) {
+//
+// `includeIds` (optional, a Set of variable ids) restricts the sliders to
+// a chosen subset. The published simulator uses it: the model owner
+// decides which parameters a client may move, rather than every constant
+// in the model being handed over. When it is given it REPLACES the
+// model's own hidden-parameter list — an explicit published list is the
+// owner's decision, not a filter on top of the model's defaults.
+export default function LiveParameterSliders({ model, onRunWithOverrides, expanded, includeIds = null }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const hiddenParams = new Set(model.experimentDefaults?.hiddenSliderParams || []);
-  const params = listOverridableVariables(model).filter(p => p.kind === 'constant' && !hiddenParams.has(p.id));
+  const params = listOverridableVariables(model).filter(p => {
+    if (p.kind !== 'constant') return false;
+    if (includeIds) return includeIds.has(p.id);
+    return !hiddenParams.has(p.id);
+  });
   const [overrides, setOverrides] = useState(() => Object.fromEntries(params.map(p => [p.id, p.value])));
   const controlled = typeof expanded === 'boolean';
   const open = controlled ? expanded : true;

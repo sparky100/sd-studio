@@ -115,14 +115,19 @@ Effort: **S** ≤ 1 day · **M** ≤ 1 week · **L** = multi-weeks. Phase 0 is a
 
 ### Phase 1 — Publish the deliverable (3–5 weeks)
 
-**Owner:** Simon Parkinson · **Status: partly shipped** (PR #181)
+**Owner:** Simon Parkinson · **Status: shipped** (PR #181, PR #186)
 
-> Shipped: the report, the print-to-PDF path, the standalone diagram export and the model-documentation generator. Not started: the *published* simulator at a public URL (CA-14), the embed mode, the version diff and the public gallery. The published simulator is deferred rather than dropped: it is a product surface rather than an export, and it should be built with the embed mode rather than bolted on.
+> Shipped: the report, the print-to-PDF path, the standalone diagram export and the
+> model-documentation generator (#181). The **published simulator** — a public,
+> interactive view of one model at a stable URL, with ADR-039 — shipped in #186, which
+> closes CA-14, the largest *commercial* gap in this assessment. The remaining Phase 1
+> items — the embed mode beyond the snippet, the version diff and the public gallery —
+> are not started.
 
 | Action | Findings | Effort |
 |---|---|---|
 | **Published simulator.** A stable public URL per published model: live parameter sliders, charts, goal outcomes, a read-only view, and "copy this model". Built on the existing view-only visitor mode, not on the ADR-019 route. | CA-14 | L |
-| **Embed mode + lightweight dashboard.** Share a model in a page, as Insight Maker and Stella do. | CA-14 | M |
+| **Embed mode + lightweight dashboard.** Share a model in a page, as Insight Maker and Stella do. *(Partial: the iframe embed snippet shipped with the published simulator, #186; a hosted dashboard is the next tier.)* | CA-14 | M |
 | **Model documentation pack.** A per-variable listing enriched with evidence backing, assumptions, units and links — exportable as the audit artefact (extends the August cycle's FN-22 into a deliverable). | CA-15, ADV-03 | M |
 | **Version diff.** "What changed between v3 and v7" (closes FN-27). | CA-15 | M |
 | **Publish as template + public gallery.** Sharing a model without its data; fork-from-public; model cards. | CA-16, D8 | M |

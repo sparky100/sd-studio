@@ -1,0 +1,112 @@
+import { supabase } from './supabase.js';
+
+// Published simulators — a public, interactive view of one model at a
+// stable URL.
+//
+// Two very different reads happen here, and keeping them apart is the
+// whole security design:
+//
+//   getPublishedSimulator(id)  — the PUBLIC read. Anyone, including an
+//     anonymous visitor, can load an enabled simulator. It goes through the
+//     get_published_simulator() RPC (migration 011), which is the only
+//     public read path — the table itself has no anon select policy, so
+//     nothing can be enumerated and a disabled simulator cannot be
+//     fetched even with its id.
+//
+//   getSimulatorSettings(id) / saveSimulatorSettings(...) — the OWNER's
+//     read and write of their own simulator's settings, through the table
+//     directly. The RLS policy allows the model's owner and nobody else.
+
+const TABLE = 'sd_published_simulators';
+
+/**
+ * Loads a published simulator's public payload.
+ *
+ * Returns { data, error }. `data` is null when there is no enabled
+ * simulator for that id — which is the answer for both "never published"
+ * and "published then switched off", and is deliberately the same answer,
+ * so the public page cannot tell a stranger that an id exists.
+ */
+export async function getPublishedSimulator(modelId) {
+  const { data, error } = await supabase.rpc('get_published_simulator', { p_model_id: modelId });
+  if (error) return { data: null, error };
+  return { data: data || null, error: null };
+}
+
+/**
+ * The owner's own simulator settings for a model, or null if it has never
+ * been published.
+ */
+export async function getSimulatorSettings(modelId) {
+  const { data, error } = await supabase
+    .from(TABLE)
+    .select('model_id, title, description, exposed_params, exposed_outputs, enabled, created_at, updated_at')
+    .eq('model_id', modelId)
+    .maybeSingle();
+  if (error) return { data: null, error };
+  return { data: data || null, error: null };
+}
+
+/**
+ * Creates or updates the owner's simulator settings for a model.
+ *
+ * The exposed lists are stored as variable IDs. An empty list is a
+ * deliberate choice by the owner ("expose nothing, just show the
+ * behaviour"), not "not configured yet" — the caller decides what an
+ * empty list means, and the default the UI writes is the full set.
+ */
+export async function saveSimulatorSettings(modelId, settings = {}) {
+  const row = {
+    model_id: modelId,
+    title: settings.title || '',
+    description: settings.description || '',
+    exposed_params: settings.exposedParams || [],
+    exposed_outputs: settings.exposedOutputs || [],
+    enabled: settings.enabled !== false,
+  };
+  const { data, error } = await supabase
+    .from(TABLE)
+    .upsert(row, { onConflict: 'model_id' })
+    .select('model_id, title, description, exposed_params, exposed_outputs, enabled, created_at, updated_at')
+    .single();
+  if (error) return { data: null, error };
+  return { data, error: null };
+}
+
+/**
+ * Removes the owner's simulator for a model — the same as switching it
+ * off, but leaves no row behind.
+ */
+export async function deleteSimulatorSettings(modelId) {
+  const { error } = await supabase
+    .from(TABLE)
+    .delete()
+    .eq('model_id', modelId);
+  return { error };
+}
+
+/**
+ * The public URL for a model's simulator.
+ *
+ * Built from the current origin so it works on a preview deployment as
+ * well as production — a link that only resolves on one host is a link
+ * that gets pasted into the wrong place.
+ */
+export function simulatorUrl(modelId, origin) {
+  const base = origin || (typeof window !== 'undefined' ? window.location.origin : '');
+  return `${base}/s/${modelId}`;
+}
+
+/**
+ * The embed snippet for a model's simulator.
+ *
+ * An iframe rather than a script tag: the simulator is a full page with
+ * its own styles, and a script embed would have to inject them into the
+ * host's DOM — which is how a third-party widget ends up breaking the
+ * site it is embedded in. The iframe also means the host page cannot see
+ * anything inside it.
+ */
+export function simulatorEmbedSnippet(modelId, origin, { width = '100%', height = 640 } = {}) {
+  const url = simulatorUrl(modelId, origin);
+  return `<iframe src="${url}" width="${width}" height="${height}" style="border:1px solid #ccc;border-radius:6px" title="Loop model simulator" loading="lazy"></iframe>`;
+}
