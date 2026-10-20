@@ -918,7 +918,7 @@ function saveRightPanelPrefs(modelId, patch) {
 // Shared empty history, so a node with no run data keeps an equal `data`.
 const NO_HISTORY = [];
 
-export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, onCanvasNodeSelect = null, onCanvasPaneClear = null, onNavigateToTab = null, focusHealth = 0, highlightLoopId = null }) {
+export default function VisualDesigner({ model, onChange, validation = null, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, onCanvasNodeSelect = null, onCanvasPaneClear = null, onNavigateToTab = null, focusHealth = 0, highlightLoopId = null }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -3799,6 +3799,8 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
                   onDelete={(id) => { onNodesDelete([{ id }]); deselect(); }}
                   onSwitchToForms={onSwitchToForms}
                   onFocus={setFocusNodeId}
+                  onSelect={selectAndNotify}
+                  validation={validation}
                   onRequestRename={() => setRenameTriggerId(selectedId)}
                   onOpenMenu={(x, y) => setNodeMenu({ x, y, nodeId: selectedId, nodeType: selectedType })}
                   focusField={focusInspectorField} onClearFocusField={() => setFocusInspectorField(null)}

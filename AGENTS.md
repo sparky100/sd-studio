@@ -21,6 +21,118 @@
 
 ---
 
+## Phase 2 of the October 2026 competitive review: make the model comprehensible
+**Date:** October 2026 | **Status:** Slices 1-2 complete (PRs #183, #184)
+
+The plan's Phase 2 (docs/reviews/2026-10/README.md). It was added to the plan
+after the product owner identified a gap the October assessment had **missed**:
+*you cannot understand your own model*. Not "a feature every competitor has" -
+no competitor solves it either - but the question was never asked, because
+the assessment worked by comparing features against competitors.
+
+### Problem
+The two questions a modeller actually asks about their own model are "how does
+this sub-model work?" and "how is this calculated?", and Loop could answer
+neither in a form a human could read. The Inspector showed an equation; the
+canvas showed a diagram; the Run tab showed a time series. **Nothing assembled
+them** - and the engine already computed every fact an answer needs.
+
+### Fix
+**Slice 1 - the explanation engine** (`src/engine/modelExplanation.js`, new,
+pure). Assembly, not new analysis: `getReferencedVariables` for the outbound
+direction, `findVariableReferences` for the inbound one, `detectLoops` for the
+feedback structure, the validator and the evidence graph for the rest.
+
+- `explainVariable(model, id)` - the formula, what it depends on, what depends
+  on it, the causal links touching it, the loops it sits in, the goals that
+  measure it, the evidence behind it, the validator's warnings about it.
+- `explainSubModel(model, id)` - the members, the internal accumulation
+  structure, and the **BOUNDARY**: what it takes in from outside and what it
+  feeds out, by equation *and* by flow.
+- `explainModel(model)` - a compact structural summary.
+- `buildExplanationContext(...)` - the bundle a language model would be given.
+- `buildDerivation(model, id)` - the derivation tree on its own.
+
+The tree is the piece that answers "how is this calculated?":
+
+```
+Fractional net growth rate  (auxiliary, 1/year)
+  Equation: "Baseline Fractional Growth Rate" * "Adequacy of ..."
+    Baseline Fractional Growth Rate  (constant, 1/year)
+    Adequacy of the Ecosystem...  (auxiliary, 1)
+      Equation: 1 - "Ratio of Population to Carrying Capacity"
+        Ratio of Population to Carrying Capacity  (auxiliary, 1)
+          Equation: Population / "Carrying Capacity"
+            Population  (stock, people)
+              Initial condition: "Initial Population"
+                Initial Population  (constant, people)
+              + inflow -> Net Growth  (flow, people/year)
+```
+
+Every leaf annotated with its kind, units and value. No tool in the field shows
+this: Vensim shows you the equation, not the derivation.
+
+**Slice 2 - the Explain panel**
+(`src/ui/visual-designer/panels/ExplainPanel.jsx`, new). A "How this works"
+section at the top of the Draw canvas's Inspector, and a sub-model section in
+the Model tab (a sub-model has no single node to select, so its explanation is
+reached from the list). **The tree is a navigation control** - clicking a name
+selects that element on the canvas, so reading the model and exploring it are
+the same gesture. No AI, no tokens, no hallucination risk.
+
+### Decisions
+1. **The answer is derived, never generated.** Same rule as the AI analysis
+   prompts (ADV-12), applied to structure instead of results - and the reason
+   most of this feature needs no AI at all.
+2. **The cycle guard is not optional.** In SD, Capacity -> Utilisation ->
+   Emissions -> Capacity is a *loop*, and naive recursion never terminates. A
+   node already on the expansion path is marked as a feedback loop.
+3. **Constants and table functions are leaves, and the depth cap is checked
+   after them.** A constant must never be reported as "expansion stopped
+   here" - that reads as "something is under this" when there is not.
+4. **A formula that cannot be parsed is reported with the reason.** The parser
+   rejects an identifier that is not a variable in the model, so a typo is a
+   PARSE ERROR, not a reference that resolves to nothing. An empty tree would
+   read as "this variable has no inputs".
+5. **The explanation engine does not run the validator.** It reports what the
+   validator already found; a caller supplies the result. An explanation panel
+   that re-validated the whole model on every render would make the canvas
+   slow - and on a 300-variable model that measured 33 ms per drag frame.
+6. **The explanation is keyed on the model's STRUCTURE, not its identity.** A
+   canvas drag replaces `model.graph` but keeps the same variable arrays, so
+   the content token keeps the explanation stable while the user drags.
+7. **A goal and a reference mode refer to a variable but do not use it.** A
+   goal measures it; listing a goal under "Used by" would read as though the
+   goal consumed the variable's value.
+
+### Not changed
+- **No conversational surface yet** (slice 3) and no MCP `loop_explain`
+  (slice 4). The bundle they need exists.
+- The Inspector's other job is still EDITING - the section is collapsible, so
+  someone who came to change a number can fold it away in one click.
+- Nothing about the engine's numerics. This is a reading surface.
+
+### Verification
+- `tests/engine/modelExplanation.test.js` (47): the index and duplicate
+  names; the derivation tree, the cycle guard, the depth cap, constants as
+  leaves, the parse-error case; the variable explanation's references, links,
+  loops, goals, evidence, warnings, sub-model and subscripts; the sub-model's
+  members, internal flows, boundary (equation *and* flow), loops and coverage;
+  the model summary; the context bundle.
+- `tests/ui/ExplainPanel.test.jsx` (18): every block of both panels, the
+  tree's navigation, and the content-token behaviour - a canvas drag does NOT
+  recompute the explanation, a structural change DOES.
+- `tests/ui/InspectorPanel.test.jsx` (+3): the Inspector's wiring, which no
+  other test reached - the production build caught a stale import there that
+  the suite had not.
+- Engine project 67 files / 1295 passing (2 skipped - the wall-clock
+  assertions, by design in CI); UI suite green apart from the pre-existing
+  load-related flakes in the heavy VisualDesigner files (verified against the
+  pre-change baseline: 4 of 5 flaky files failed *without* this change, 1 of 5
+  with it); production build succeeds.
+
+---
+
 ## Phase 0 (units) of the October 2026 competitive review: a unit registry
 **Date:** October 2026 | **Status:** Complete (PR #182)
 

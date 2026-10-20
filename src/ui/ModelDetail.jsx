@@ -984,6 +984,12 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
       activeView === 'model' && authoringMode === 'visual' && React.createElement('div', { style: { flex: 1, minHeight: 0 } },
         React.createElement(VisualDesigner, {
           model, onChange: handleModelChange,
+          // The Inspector's "How this works" section reports the
+          // validator's findings about the selected element, and the
+          // explanation engine deliberately does not run the validator
+          // itself — so the result is handed down. ModelDetail already
+          // keeps one, memoised on the model.
+          validation: validationResult,
           historyRestoreToken: historyHook.restoreToken,
           onSwitchToForms: (id) => { setFocusDefineId(id); setAuthoringMode('forms'); },
           focusVariableId, onClearFocusVariable: () => setFocusVariableId(null),

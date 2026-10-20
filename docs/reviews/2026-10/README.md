@@ -101,9 +101,14 @@ Effort: **S** ≤ 1 day · **M** ≤ 1 week · **L** = multi-weeks. Phase 0 is a
 
 ### Phase 2 — Make the model comprehensible (3–4 weeks)
 
-> **Status: not started. Added 2026-10-20**, after the product owner identified a
-> gap this review did not find. See "The blind spot" below the table — it changes
-> what this phase is for.
+> **Status: slices 1 and 2 shipped (PRs #183, #184).** Slice 1 — the explanation
+> engine (`src/engine/modelExplanation.js`, pure) — and slice 2 — the Explain
+> panel, in the Draw canvas's Inspector and in the Model tab's sub-model list.
+> Slice 3 (the conversational "Ask about the model") and slice 4 (MCP
+> `loop_explain`) are not started.
+>
+> Added 2026-10-20, after the product owner identified a gap this review did not
+> find. See "The blind spot" below the table — it changes what this phase is for.
 
 | Action | Findings | Effort |
 |---|---|---|
