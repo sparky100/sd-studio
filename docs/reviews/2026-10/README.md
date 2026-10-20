@@ -89,7 +89,7 @@ Effort: **S** ≤ 1 day · **M** ≤ 1 week · **L** = multi-weeks. Phase 0 is a
 
 ### Phase 1 — Publish the deliverable (3–5 weeks)
 
-> **Status: shipped (PR #181).** The report, the print-to-PDF path, the standalone diagram export and the model-documentation generator are all live. The remaining Phase 1 item — a *published* simulator at a public URL (CA-14) — is deferred to a later phase, because it is a product surface rather than an export, and it should be built with the embed mode rather than bolted on.
+> **Status: shipped (PR #181).** The report, the print-to-PDF path, the standalone diagram export and the model-documentation generator are all live. The remaining Phase 1 items — the *published* simulator at a public URL (CA-14), the embed mode, the version diff and the public gallery — are not started. The published simulator is deferred rather than dropped: it is a product surface rather than an export, and it should be built with the embed mode rather than bolted on.
 
 | Action | Findings | Effort |
 |---|---|---|
@@ -101,11 +101,12 @@ Effort: **S** ≤ 1 day · **M** ≤ 1 week · **L** = multi-weeks. Phase 0 is a
 
 ### Phase 2 — Make the model comprehensible (3–4 weeks)
 
-> **Status: slices 1 and 2 shipped (PRs #183, #184).** Slice 1 — the explanation
-> engine (`src/engine/modelExplanation.js`, pure) — and slice 2 — the Explain
-> panel, in the Draw canvas's Inspector and in the Model tab's sub-model list.
-> Slice 3 (the conversational "Ask about the model") and slice 4 (MCP
-> `loop_explain`) are not started.
+> **Status: slices 1, 2 and 4 shipped (PRs #183, #184).**
+>
+> - **Slice 1** — the explanation engine (`src/engine/modelExplanation.js`, pure): `explainVariable`, `explainSubModel`, `explainModel`, `buildExplanationContext`, `buildDerivation`. The derivation tree and the sub-model boundary are the two things no tool in the field offers.
+> - **Slice 2** — the Explain panel: a "How this works" section in the Draw canvas's Inspector, and a sub-model section in the Model tab. The tree is a navigation control — clicking a name selects that element on the canvas.
+> - **Slice 4** — `loop_explain` on the MCP server, so an agent can ask the same question of a model file.
+> - **Slice 3 — the conversational "Ask about the model" — is not started.** The bundle it needs already exists (`buildExplanationContext`), so it is a reading surface over the engine rather than new analysis.
 >
 > Added 2026-10-20, after the product owner identified a gap this review did not
 > find. See "The blind spot" below the table — it changes what this phase is for.
@@ -144,7 +145,7 @@ model critic in Phase 6 — and most of its value needs **no AI at all**.
 
 | Action | Findings | Effort |
 |---|---|---|
-| **Extend MCP with the missing verbs:** `loop_trace_causes` (now built on the Phase 2 explanation engine), `loop_generate_document`, `loop_export_python`, `loop_search_models`, `loop_assert_model`, `loop_diff_versions`, `loop_publish`. | CA-06, CA-07, CA-12, ADV-01 | M |
+| **Extend MCP with the missing verbs:** `loop_trace_causes` (now built on the Phase 2 explanation engine), `loop_generate_document`, `loop_export_python`, `loop_search_models`, `loop_assert_model`, `loop_diff_versions`, `loop_publish`. *(Partial: `loop_explain` shipped in Phase 2.)* | CA-06, CA-07, CA-12, ADV-01 | M |
 | **Hosted MCP with OAuth**, so an agent can work on models in the cloud rather than only local files. | ADV-01 | L |
 | **HTTP run API** — POST a model, get results — reusing the MCP's `format: "json"` result shapes. | CA-12 | M |
 | **Excel in/out** (`.xlsx`) and a data-source connector (CSV URL / REST). | CA-11 | M-L |
@@ -186,19 +187,26 @@ model critic in Phase 6 — and most of its value needs **no AI at all**.
 
 ## 4. Suggested immediate next step
 
-**Phases 0 and 1 are shipped** (#180, #181, #182). The next work, in order:
+**Phases 0 and 1 are shipped** (#180, #181, #182). **Phase 2 is three-quarters
+done** (#183, #184) — only the conversational "Ask about the model" (slice 3)
+remains, and the bundle it needs already exists.
 
-1. **Phase 2, slice by slice** — the explanation engine, then the derivation tree
-   and boundary detection, then the deterministic Explain panel. That third
-   slice is most of the value: it answers "how is this calculated?" instantly,
-   correctly, offline, on a 500-variable model, with no token cost and no
-   hallucination risk. The conversational surface and `loop_explain` follow.
+The next work, in order:
+
+1. **Phase 2, slice 3** — the conversational surface over
+   `buildExplanationContext`. The retrieval question is the design work:
+   selected-element-first, deterministic name matching, and the AI asks when
+   it cannot tell.
 2. **Phase 5 (engine compilation) in parallel** as a background track — it is
    the only work whose value is realised late and whose absence caps everything
    else.
-3. **Phase 1's remaining item** — the published simulator (CA-14) — remains
-   the largest *commercial* gap, and should run alongside if capacity allows
-   (see D10).
+3. **Phase 1's remaining items** — the published simulator (CA-14) and the
+   embed mode — remain the largest *commercial* gap, and should run alongside
+   if capacity allows (see D10).
+4. **Phase 3 (the platform) and Phase 4 (the analysis)** are untouched.
+   Phase 4's *model assertions* (CA-07) is the item worth pulling forward:
+   the explanation engine is what makes an assertion legible, so the two
+   reinforce each other.
 
 ---
 
