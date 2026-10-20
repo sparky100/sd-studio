@@ -21,12 +21,18 @@
 
 ---
 
-## Phase 3 of the October 2026 competitive review: a unit registry
-**Date:** October 2026 | **Status:** Complete (PR 3 of 3)
+## Phase 0 (units) of the October 2026 competitive review: a unit registry
+**Date:** October 2026 | **Status:** Complete (PR #182)
 
-The last of the three Phase 0/1/3 items from the plan in
-`docs/reviews/2026-10/`. The other two are "Phase 0 of the October 2026
-competitive review: the trust layer" and "Phase 1 ... the deliverable".
+> **Numbering note.** The October 2026 plan (`docs/reviews/2026-10/README.md`)
+> has Phases 0–5. This is **item 1 of Phase 0** ("Units: conversion +
+> dimensional algebra + registry"), shipped as its own pull request because it
+> is a self-contained engine change with its own ADR. The plan's **Phase 3
+> ("Deepen the analysis") is not started** — do not read this entry as that.
+>
+> The other two Phase 0/1 entries are "Phase 0 of the October 2026
+> competitive review: the trust layer" (#180) and "Phase 1 ... the
+> deliverable" (#181).
 
 ### Problem
 ADR-005 (July 2026) scoped units checking to **symbolic equality only** —
@@ -126,7 +132,7 @@ report the factor the same way.
 ---
 
 ## Phase 1 of the October 2026 competitive review: the deliverable
-**Date:** October 2026 | **Status:** Complete (PR 2 of 3)
+**Date:** October 2026 | **Status:** Complete (PR #181)
 
 Phase 0 fixed the places where the product claimed something it did not
 do. This phase fixes the other kind: the product could do the work, but
@@ -215,7 +221,7 @@ could not hand anyone the result. Follows the assessment in
 ---
 
 ## Phase 0 of the October 2026 competitive review: the trust layer
-**Date:** October 2026 | **Status:** Complete (PR 1 of 3)
+**Date:** October 2026 | **Status:** Complete (PR #180)
 
 Follows the competitive assessment in `docs/reviews/2026-10/` (findings
 CA-01…CA-20, advantages ADV-01…ADV-12). This is Phase 0 — the small,

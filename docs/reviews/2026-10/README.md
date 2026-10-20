@@ -68,9 +68,11 @@ Effort: **S** ≤ 1 day · **M** ≤ 1 week · **L** = multi-weeks. Phase 0 is a
 
 ### Phase 0 — Restore the trust layer (1–2 weeks, mostly small)
 
-> **Status: shipped (PR #180).** Reproduce Run, run notes and archiving, run-history
-> paging, cross-model run search, the refreshed capability register, and CI for the app
-> (with the wall-clock assertions moved out of the blocking job).
+> **Status: shipped (PRs #180 and #182).** PR #180: Reproduce Run, run notes and
+> archiving, run-history paging, cross-model run search, the refreshed capability
+> register, and CI for the app (with the wall-clock assertions moved out of the
+> blocking job). PR #182: the unit registry, dimensions and conversion factors
+> (CA-03), with ADR-038.
 
 | Action | Findings | Effort |
 |---|---|---|
