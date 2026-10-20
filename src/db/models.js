@@ -205,13 +205,29 @@ export async function removeCollaborator(id) {
 
 // ── Runs ──────────────────────────────────────────────────────────────────────
 
-export async function getRuns(modelId) {
+// Run history for one model.
+//
+// Pages rather than truncating: the old hard-coded `.limit(50)` silently
+// cut off an active model's history with nothing on screen saying so, so
+// a run from last month simply was not there.
+//
+// `count: 'exact'` comes back on the same response (no extra round trip)
+// and is what lets the UI say "50 of 212" rather than implying the list
+// is complete. It is undefined when the caller does not ask for it (or
+// when the server does not report it), and the UI treats that as
+// "total unknown" rather than zero.
+//
+// `results` and `model_snapshot` are deliberately NOT selected: the
+// results column is the full simulation time-series blob and the snapshot
+// is the whole model, so fetching them per row would make this list
+// query heavy. The row's own run is fetched on demand via getRun().
+export async function getRuns(modelId, { limit = 50, offset = 0 } = {}) {
   return supabase
     .from('sd_runs')
-    .select('id, run_label, run_at, engine_version, base_seed, experiment_config, notes, archived')
+    .select('id, run_label, run_at, engine_version, base_seed, experiment_config, notes, archived', { count: 'exact' })
     .eq('model_id', modelId)
     .order('run_at', { ascending: false })
-    .limit(50);
+    .range(offset, offset + limit - 1);
 }
 
 export async function getRun(runId) {
@@ -247,6 +263,37 @@ export async function updateRun(runId, updates) {
     .eq('id', runId)
     .select()
     .single();
+}
+
+// Cross-model run search — the "where did that run go?" query.
+//
+// A run belongs to a model, but what a person remembers is usually the
+// experiment ("the high-growth case from Tuesday"), not which model it
+// belonged to. Before this, the only way to find a run was to already be
+// inside the right model.
+//
+// The model name is deliberately NOT embedded in the query
+// (`sd_models(name)`): an embedded resource turns the query into a join,
+// and a model the user can no longer see would silently drop its runs
+// out of the result. The caller resolves names from the model lists it
+// already has.
+//
+// The search text is sanitised before it reaches PostgREST's `or()`
+// filter, which uses commas and parentheses as its own syntax — an
+// unescaped comma in the query would silently change the filter's
+// meaning (or make the whole request fail) rather than search for what
+// the user typed.
+export async function searchRuns({ query = '', limit = 50 } = {}) {
+  let q = supabase
+    .from('sd_runs')
+    .select('id, model_id, run_label, run_at, engine_version, base_seed, experiment_config, notes, archived')
+    .order('run_at', { ascending: false })
+    .limit(limit);
+
+  const text = String(query || '').replace(/[,()%*\\]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (text) q = q.or(`run_label.ilike.*${text}*,notes.ilike.*${text}*`);
+
+  return q;
 }
 
 // ── Model versions ────────────────────────────────────────────────────────────

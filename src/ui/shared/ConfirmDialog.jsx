@@ -27,7 +27,10 @@ import { useTheme } from './ThemeContext.jsx';
 // `onClose()`: required — dismiss without confirming (Cancel, Escape,
 //   backdrop click, the header's close button) OR immediately after a
 //   successful confirm.
-export default function ConfirmDialog({ title, children, confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger = false, onConfirm, onClose }) {
+// `width`: optional — overrides the dialog's default width. Used by
+//   dialogs whose body is a table rather than a sentence (the run
+//   reproduction report lists the differing series).
+export default function ConfirmDialog({ title, children, confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger = false, onConfirm, onClose, width }) {
   const { C: d } = useTheme();
   const dialogRef = useRef(null);
   // Same double-click/double-tap guard as ConfirmDeleteDialog's own —
@@ -58,7 +61,7 @@ export default function ConfirmDialog({ title, children, confirmLabel = 'Confirm
     >
       <div
         ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="confirm-dialog-heading"
-        style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.lg, width: 'min(480px, 100%)', maxHeight: '80vh', display: 'flex', flexDirection: 'column', boxShadow: t.shadow.xl }}
+        style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.lg, width: width || 'min(480px, 100%)', maxHeight: '80vh', display: 'flex', flexDirection: 'column', boxShadow: t.shadow.xl }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: `${t.space.md} ${t.space.lg}`, borderBottom: `1px solid ${d.border}`, flexShrink: 0 }}>
           <div id="confirm-dialog-heading" style={{ fontSize: t.fontSize.lg, fontWeight: t.fontWeight.bold, color: d.text }}>{title}</div>

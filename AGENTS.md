@@ -21,6 +21,116 @@
 
 ---
 
+## Phase 0 of the October 2026 competitive review: the trust layer
+**Date:** October 2026 | **Status:** Complete (PR 1 of 3)
+
+Follows the competitive assessment in `docs/reviews/2026-10/` (findings
+CA-01…CA-20, advantages ADV-01…ADV-12). This is Phase 0 — the small,
+high-leverage items that close the places where the product *claims*
+something it does not do. Phase 1 (the deliverable: report, PDF, diagram
+export, model documentation) and Phase 3 (units with conversion) follow.
+
+### Problem
+Four gaps, all in the same category — documentation and affordances that
+had drifted from the code:
+- **"Reproduce Run" was promised and absent.** `docs/readiness-gate-S7.md`
+  and the Sprint S2 notes both describe it; `grep -ri "Reproduce" src`
+  returned nothing. The determinism guarantees were real (ADV-09) but the
+  affordance to use them was not.
+- **`sd_runs.notes` and `sd_runs.archived` were dead columns.** They had
+  been in the schema since `001_sd_studio_tables.sql`, `updateRun` already
+  whitelisted both, and no UI ever wrote them — so every run's note was
+  `''` and archiving was impossible.
+- **The run history was silently truncated at 50 rows.** `getRuns` had a
+  hard-coded `.limit(50)` with nothing on screen saying so; a run from
+  last month simply was not there. There was also no way to find a run
+  across models — you had to already be inside the right one.
+- **The capability register was dated August 2026** and predated the whole
+  August remediation wave (calibration, loop dominance, `.mdl` import,
+  SAVEPER, LHS Monte Carlo, polarity inference, reality checks) as well as
+  the October feature stream. And there was **no CI for the app itself** —
+  only the MCP bundle had a workflow, so a ~3,000-test suite was not run
+  on any push.
+
+### Fix
+- **`src/engine/reproduce.js`** (new, pure): `runConfigFromRecord(record)`
+  rebuilds an engine config from a run's `experiment_config` + `base_seed`
+  — deliberately *sparse*, so `startTime`/`savePer` (which the record does
+  not persist) fall through to the snapshot's own `experimentDefaults`
+  rather than being overwritten with defaults.
+  `compareRunResults(stored, fresh)` compares the two runs **exactly**
+  (the engine is deterministic, so a faithful reproduction is
+  bit-identical and any difference is meaningful), handling scalar and
+  subscripted series, missing elements and NaN-vs-number.
+  `summarizeComparison` gives the one-line plain-language verdict.
+- **`src/ui/execute/ReproduceRunDialog.jsx`** (new): re-runs the stored
+  snapshot through the engine and shows the verdict — "Reproduced
+  exactly", or the largest differences by variable name, with a warning
+  when the engine version has changed since the run was recorded.
+  Mounted only on request, so the worker is never created on the run
+  list's normal render path.
+- **`src/ui/execute/HistoryPanel.jsx`**: a quiet per-row group —
+  **Reproduce**, **Note** (inline editor, commits on blur, searchable
+  from the filter box) and **Archive** (hidden by default, with a "Show
+  archived (N)" toggle to bring them back). The list now pages ("Show
+  more") and reports the true total ("50 of 212").
+- **`src/db/models.js`**: `getRuns(modelId, { limit, offset })` pages
+  instead of truncating and asks for the count on the same response
+  (`count: 'exact'`, no extra round trip). New `searchRuns({ query })`
+  searches every run the user can see, by run name or note; the search
+  text is sanitised before it reaches PostgREST's `or()` filter, whose
+  commas and parentheses are its own syntax.
+- **`src/ui/library/RecentRunsPanel.jsx`** (new) + a **"Recent runs"**
+  library tab: every run across all your models, searchable. The model
+  name is resolved from the lists the Library already has loaded rather
+  than embedded in the query — an embedded resource would silently drop
+  the runs of a model the user can no longer see.
+- **`.github/workflows/app-ci.yml`** (new): the engine suite, the UI suite
+  and the production build on every push and pull request. The existing
+  `mcp-bundle.yml` moved from Node 20 to Node 22, which is what `.nvmrc`
+  pins and what the build requires.
+- **`docs/capability-register.md`**: rewritten from the code, with a
+  "what changed in this refresh" section and a single honest list of what
+  is still not supported.
+
+### The wall-clock bounds
+The engine's two wall-clock assertions were knife-edge: the *same,
+unchanged* code has been measured at **12s, 45s and 73s** on one machine
+depending on load. A wall-clock assertion that fails on a slow machine
+cannot distinguish "a regression" from "this box is busy" — it produces a
+red build that teaches people to ignore the build. The stress bound moved
+from 30s to 120s and the realistic-model bound from 50ms to 250ms (both
+still fail on a reintroduced O(n²) pattern, which would take minutes), and
+CI now **skips them in the blocking job** (`LOOP_SKIP_PERF_ASSERTIONS=1`)
+and measures them in a separate **non-blocking** performance job that
+reports the number. See `docs/performance-envelope.md`.
+
+### Not changed
+- No live co-editing, no publishable simulator, no unit conversion, no
+  external data source, no Python export, no model assertion suite —
+  those are Phases 1–5 in `docs/reviews/2026-10/README.md`.
+- The engine's architecture is untouched. CA-01 (compile the AST to
+  closures, a 10-50x speedup) remains the one rewrite in the plan, and
+  it is what caps the size of an explorable model.
+
+### Verification
+- `tests/engine/reproduce.test.js` (22 new): config reconstruction
+  (including the keys the record must *not* invent), exact-vs-diverged
+  comparison, subscripted per-element comparison, missing elements,
+  NaN handling, incomparable cases, and the plain-language summary.
+- `tests/ui/ReproduceRunDialog.test.jsx` (7 new): the run's own snapshot,
+  settings and seed reach the engine; exact and diverged verdicts; the
+  engine-version warning; the error paths.
+- `tests/ui/HistoryPanel.test.jsx` (+11): notes, archiving, the archived
+  toggle, pagination, the "50 of 212" heading, and the Reproduce button.
+- `tests/ui/RecentRunsPanel.test.jsx` (7 new) and `tests/ui/db.test.js`
+  (+4): the cross-model search and the `or()`-filter sanitisation.
+- Engine suite 981 passing / 2 skipped (the wall-clock assertions, by
+  design in CI); benchmark register 12/12 with the new bounds; UI suite
+  green; production build succeeds.
+
+---
+
 ## Sub-model filter pills: one-line scroll strip on phones
 **Date:** October 2026 | **Status:** ✅ Complete
 

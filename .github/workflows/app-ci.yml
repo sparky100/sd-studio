@@ -1,0 +1,62 @@
+name: Loop app CI
+
+# The app's own test suites and production build were not run on push or
+# pull request — only the MCP bundle had a workflow. For a product whose
+# central claim is numerical correctness and reproducible results, an
+# unenforced test suite is a credibility problem, not just a process one.
+#
+# Node 22 is what .nvmrc pins and what the deployment docs require; the
+# MCP workflow used 20 until this was corrected.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  app:
+    name: Test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # The engine's wall-clock assertions are machine-dependent: the same
+      # code has been measured at 12s, 45s and 73s on one machine depending
+      # on load, so a wall-clock bound cannot distinguish "a regression"
+      # from "this box is busy". They are skipped here and measured in the
+      # performance job below, which reports the number without blocking
+      # the pull request. See tests/engine/benchmarks/
+      # benchmark-register.test.js.
+      LOOP_SKIP_PERF_ASSERTIONS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: 'npm'
+      - run: npm ci
+      - name: Engine tests (includes the BM-1…BM-10 benchmark register)
+        run: npm run test:engine
+      - name: UI tests
+        run: npm run test:ui
+      - name: Production build
+        run: npm run build
+
+  performance:
+    name: Performance report (non-blocking)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Measures the engine's wall-clock on a runner and reports it. This
+    # does not block a pull request: the current architecture's ceiling is
+    # a known, documented gap (CA-01 in
+    # docs/reviews/2026-10/competitive-assessment.md), and a red build
+    # teaches people to ignore the build. Tighten the bound once the
+    # engine compiles equations to closures.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: 'npm'
+      - run: npm ci
+      - name: Engine benchmark register
+        run: npm run bench

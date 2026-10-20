@@ -1,8 +1,15 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, Fragment } from 'react';
 import { getRuns, deleteRun, updateRun } from '../../db/models.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import ConfirmDialog from '../shared/ConfirmDialog.jsx';
+import ReproduceRunDialog from './ReproduceRunDialog.jsx';
+
+// How many runs the list asks for at a time. The old hard-coded limit of
+// 50 silently truncated the history of an active model — a run from last
+// March simply wasn't there, with nothing on screen saying so. The list
+// now pages (see "Show more") and reports the true total.
+const PAGE_SIZE = 50;
 
 function relativeTime(dateStr) {
   const diff = Date.now() - new Date(dateStr).getTime();
@@ -62,26 +69,68 @@ export default function HistoryPanel({ modelId, model, onSelectRun, comparisonId
   const { C: d } = useTheme();
   const [runs, setRuns] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  // The true number of runs for this model, when the server reports it
+  // (Supabase's `count: 'exact'`). null means "not known" — the list
+  // still works, it just can't say "50 of 212".
+  const [totalCount, setTotalCount] = useState(null);
+  // How many runs have been loaded so far — the offset for the next page.
+  const [loadedCount, setLoadedCount] = useState(0);
+  const [showArchived, setShowArchived] = useState(false);
   const [filter, setFilter] = useState('');
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // Which run's note is open for editing, and which run is being
+  // reproduced. Both are "one at a time" states, so a single id each.
+  const [editingNoteId, setEditingNoteId] = useState(null);
+  const [reproducingId, setReproducingId] = useState(null);
 
   useEffect(() => {
     setLoading(true);
-    getRuns(modelId).then(({ data }) => { setRuns(data || []); setLoading(false); });
+    setLoadedCount(0);
+    getRuns(modelId, { limit: PAGE_SIZE, offset: 0 }).then(({ data, count }) => {
+      const rows = data || [];
+      setRuns(rows);
+      setLoadedCount(rows.length);
+      if (typeof count === 'number') setTotalCount(count);
+      setLoading(false);
+    });
   }, [modelId]);
 
+  // "Show more" — appends the next page rather than replacing the list, so
+  // the runs already on screen stay where they were.
+  async function loadMore() {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    const { data, count } = await getRuns(modelId, { limit: PAGE_SIZE, offset: loadedCount });
+    const rows = data || [];
+    setRuns(prev => [...prev, ...rows]);
+    setLoadedCount(prev => prev + rows.length);
+    if (typeof count === 'number') setTotalCount(count);
+    setLoadingMore(false);
+  }
+
+  // Archived runs are hidden by default — archiving is a way to clear the
+  // history of the experiments you are done with, not a way to lose them.
+  const archivedCount = runs.filter(r => r.archived).length;
+  const activeRuns = showArchived ? runs : runs.filter(r => !r.archived);
+
   const filtered = filter
-    ? runs.filter(r => {
+    ? activeRuns.filter(r => {
         const q = filter.toLowerCase();
         return (r.run_label || '').toLowerCase().includes(q)
           || String(r.base_seed || '').includes(q)
-          || (r.experiment_config?.integrationMethod || '').toLowerCase().includes(q);
+          || (r.experiment_config?.integrationMethod || '').toLowerCase().includes(q)
+          || (r.notes || '').toLowerCase().includes(q);
       })
-    : runs;
+    : activeRuns;
   const groups = groupRunsByDay(filtered);
   const viewingRun = viewingRunId ? runs.find(r => r.id === viewingRunId) : null;
   const viewingLabel = viewingRun ? (viewingRun.run_label || 'Untitled run') : null;
+  // Whether there is another page to load. When the server told us the
+  // total, trust it; when it did not, fall back to "the last page came
+  // back full, so there is probably another one".
+  const hasMore = totalCount != null ? loadedCount < totalCount : (runs.length > 0 && runs.length % PAGE_SIZE === 0);
 
   function toggleSelect(id) {
     setSelectedIds(prev => {
@@ -123,12 +172,36 @@ export default function HistoryPanel({ modelId, model, onSelectRun, comparisonId
     onRunPatched?.(id, { run_label: label });
   }
 
+  // A run note — the free-text record of what this run was *for*. The
+  // column has existed in the schema since the table was created
+  // (sd_runs.notes) and nothing ever wrote it, so the field was pure
+  // dead weight: every run's note was the empty string.
+  async function handleNoteSave(id, notes) {
+    await updateRun(id, { notes });
+    setRuns(rs => rs.map(r => r.id === id ? { ...r, notes } : r));
+    setEditingNoteId(null);
+  }
+
+  // Archive — files a run away without deleting it. Archived runs stay in
+  // the database and can be brought back; they are just out of the way.
+  async function handleArchive(id, archived) {
+    await updateRun(id, { archived });
+    setRuns(rs => rs.map(r => r.id === id ? { ...r, archived } : r));
+  }
+
   if (loading) return <div style={{ padding: t.space.lg, color: d.textMuted }}>Loading run history…</div>;
+
+  // The count in the heading is the number of runs actually on screen out
+  // of the model's true total, so a truncated history is visible rather
+  // than silent.
+  const headingCount = totalCount != null && totalCount > runs.length
+    ? `${runs.length} of ${totalCount}`
+    : String(runs.length);
 
   return (
     <div style={{ padding: `${t.space.lg} clamp(16px, 4vw, 48px)` }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: t.space.md, flexWrap: 'wrap', gap: t.space.sm }}>
-        <h3 style={{ margin: 0, fontSize: t.fontSize.lg, color: d.text }}>{`Run History (${runs.length})`}</h3>
+        <h3 style={{ margin: 0, fontSize: t.fontSize.lg, color: d.text }}>{`Run History (${headingCount})`}</h3>
         {selectedIds.size > 0 && (
           <button
             onClick={() => setConfirmingDelete(true)}
@@ -148,17 +221,41 @@ export default function HistoryPanel({ modelId, model, onSelectRun, comparisonId
             : 'Open a run in Summary, then use Compare here to overlay others against it.'}
         </p>
       )}
-      {runs.length > 1 && (
-        <div style={{ display: 'flex', gap: t.space.sm, marginBottom: t.space.md }}>
-          <input
-            type="text" value={filter} placeholder="Filter by label, seed, method…"
-            onChange={e => setFilter(e.target.value)}
-            style={{ flex: 1, padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text }}
-          />
+      {/* The filter box only earns its space with more than one run to
+          filter, but the archive toggle has to be reachable whenever
+          there is something archived — including when every run is
+          archived and the list below is otherwise empty. */}
+      {(runs.length > 1 || archivedCount > 0) && (
+        <div style={{ display: 'flex', gap: t.space.sm, marginBottom: t.space.md, flexWrap: 'wrap', alignItems: 'center' }}>
+          {runs.length > 1 && (
+            <input
+              type="text" value={filter} placeholder="Filter by label, seed, method, note…"
+              onChange={e => setFilter(e.target.value)}
+              style={{ flex: 1, minWidth: '180px', padding: '7px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, color: d.text }}
+            />
+          )}
+          {/* Archived runs are out of the way by default. The toggle only
+              appears when there is something archived to bring back. */}
+          {archivedCount > 0 && (
+            <button
+              onClick={() => setShowArchived(v => !v)}
+              aria-pressed={showArchived}
+              style={{
+                padding: '7px 12px', border: `1px solid ${showArchived ? d.accent : d.border}`, borderRadius: t.radius.md,
+                background: showArchived ? d.accent + '18' : 'none', cursor: 'pointer', fontSize: t.fontSize.xs,
+                color: showArchived ? d.accent : d.textMuted, fontWeight: showArchived ? t.fontWeight.semibold : t.fontWeight.normal,
+                whiteSpace: 'nowrap',
+              }}
+            >{showArchived ? 'Hide archived' : `Show archived (${archivedCount})`}</button>
+          )}
         </div>
       )}
       {runs.length === 0 ? (
         <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>No runs yet. Run the model to see results here.</p>
+      ) : activeRuns.length === 0 ? (
+        <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>
+          {`All ${runs.length} run${runs.length === 1 ? ' is' : 's are'} archived. Use "Show archived" above to bring ${runs.length === 1 ? 'it' : 'them'} back.`}
+        </p>
       ) : (
         <div>
           {filtered.length === 0 && <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>No runs match the filter.</p>}
@@ -177,7 +274,8 @@ export default function HistoryPanel({ modelId, model, onSelectRun, comparisonId
                 const cfg = run.experiment_config || {};
                 const displayLabel = run.run_label || 'Untitled run';
                 return (
-                  <div key={run.id} style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm, alignItems: 'center', padding: '10px 0', borderBottom: `1px solid ${d.border}22` }}>
+                  <Fragment key={run.id}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm, alignItems: 'center', padding: '10px 0', borderBottom: `1px solid ${d.border}22` }}>
                     <input type="checkbox" checked={selectedIds.has(run.id)} onChange={() => toggleSelect(run.id)} />
                     <div style={{ flex: '1 1 180px', minWidth: 0 }}>
                       <input
@@ -239,6 +337,32 @@ export default function HistoryPanel({ modelId, model, onSelectRun, comparisonId
                         style={{ fontSize: '10px', fontStyle: 'italic', color: d.textMuted, flexShrink: 0 }}
                       >Scenario</span>
                     )}
+                    {/* Reproduce / Note / Archive — the three quiet
+                        per-row actions. Deliberately unbordered and
+                        muted so they read as secondary to Compare and
+                        View (which sit either side of them and carry
+                        the real visual weight). Each is a plain
+                        text button with a tooltip, because a bordered
+                        pill per action turned this row into a wall of
+                        five equally-loud buttons on a phone. */}
+                    <div style={{ display: 'flex', gap: t.space.xs, alignItems: 'center', flexShrink: 0 }}>
+                      <button
+                        onClick={() => setReproducingId(run.id)}
+                        title="Re-run this run from its stored model, settings and seed, and check the numbers still match"
+                        style={{ background: 'none', border: 'none', padding: '6px 4px', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.textMuted }}
+                      >Reproduce</button>
+                      <button
+                        onClick={() => setEditingNoteId(editingNoteId === run.id ? null : run.id)}
+                        aria-expanded={editingNoteId === run.id}
+                        title={run.notes ? 'Edit this run\'s note' : 'Add a note to this run'}
+                        style={{ background: 'none', border: 'none', padding: '6px 4px', cursor: 'pointer', fontSize: t.fontSize.xs, color: run.notes ? d.text : d.textMuted }}
+                      >Note</button>
+                      <button
+                        onClick={() => handleArchive(run.id, !run.archived)}
+                        title={run.archived ? 'Bring this run back into the list' : 'File this run away — it stays in the database, out of the way'}
+                        style={{ background: 'none', border: 'none', padding: '6px 4px', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.textMuted }}
+                      >{run.archived ? 'Unarchive' : 'Archive'}</button>
+                    </div>
                     {/* Compare is hidden (not just disabled) on the row
                         already being viewed — comparing a run against
                         itself is meaningless (ResultsShell.toggleComparisonRun
@@ -280,11 +404,77 @@ export default function HistoryPanel({ modelId, model, onSelectRun, comparisonId
                       >View</button>
                     )}
                   </div>
+                  {/* The note editor sits under its own row rather than
+                      inside it, so the row's layout (and therefore every
+                      other row's layout) is unchanged whether or not a
+                      note is open. Commits on blur, the same pattern as
+                      the inline rename above; the explicit Save button
+                      is there for anyone who would rather not trust a
+                      blur. */}
+                  {editingNoteId === run.id && (
+                    <div style={{ padding: '0 0 10px 24px' }}>
+                      <textarea
+                        defaultValue={run.notes || ''}
+                        aria-label={`Note for ${displayLabel}`}
+                        placeholder="What was this run for? e.g. 'high-growth case for the board pack'"
+                        onBlur={e => {
+                          const next = e.target.value;
+                          if (next !== (run.notes || '')) handleNoteSave(run.id, next);
+                        }}
+                        style={{
+                          width: '100%', boxSizing: 'border-box', minHeight: '64px', resize: 'vertical',
+                          padding: '6px 8px', background: d.inputBg, border: `1px solid ${d.inputBorder}`,
+                          borderRadius: t.radius.md, fontSize: t.fontSize.xs, color: d.text, fontFamily: 'inherit',
+                        }}
+                      />
+                      <div style={{ display: 'flex', gap: t.space.sm, marginTop: t.space.xs }}>
+                        <button
+                          onClick={() => handleNoteSave(run.id, run.notes || '')}
+                          style={{ padding: '5px 12px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold }}
+                        >Save note</button>
+                        <button
+                          onClick={() => setEditingNoteId(null)}
+                          style={{ padding: '5px 12px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.md, color: d.text, cursor: 'pointer', fontSize: t.fontSize.xs }}
+                        >Cancel</button>
+                      </div>
+                    </div>
+                  )}
+                  {/* A note that already exists shows inline, so the
+                      reason for a run is visible without opening
+                      anything. */}
+                  {editingNoteId !== run.id && run.notes && (
+                    <div style={{ padding: '0 0 8px 24px', fontSize: t.fontSize.xs, color: d.textMuted, fontStyle: 'italic' }}>
+                      {run.notes}
+                    </div>
+                  )}
+                  </Fragment>
                 );
               })}
             </div>
           ))}
+          {/* The old query capped the history at 50 runs with nothing on
+              screen saying the list was truncated. This loads the next
+              page and says how much is left. */}
+          {hasMore && (
+            <div style={{ padding: '12px 0' }}>
+              <button
+                onClick={loadMore}
+                disabled={loadingMore}
+                style={{
+                  padding: '7px 14px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.md,
+                  color: d.text, cursor: loadingMore ? 'default' : 'pointer', fontSize: t.fontSize.xs,
+                }}
+              >{loadingMore ? 'Loading…' : (totalCount != null ? `Show more (${totalCount - loadedCount} older)` : 'Show more')}</button>
+            </div>
+          )}
         </div>
+      )}
+      {reproducingId && (
+        <ReproduceRunDialog
+          runId={reproducingId}
+          runLabel={(runs.find(r => r.id === reproducingId) || {}).run_label}
+          onClose={() => setReproducingId(null)}
+        />
       )}
       {confirmingDelete && (
         <ConfirmDialog

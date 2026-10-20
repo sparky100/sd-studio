@@ -1,0 +1,149 @@
+# Loop (SD-Studio) — October 2026 Competitive Review: Assessment & Remediation Plan
+
+Reviewed at commit `c94af63` (2026-10-20). This cycle produced one detailed report plus this synthesis. **No code was changed** — this is a plan for remedial action.
+
+| Report | Findings | Scope |
+|---|---|---|
+| [competitive-assessment.md](competitive-assessment.md) | CA-01 … CA-20 · ADV-01 … ADV-12 | Product benchmarked against Vensim, Stella/isee, AnyLogic, Insight Maker, Powersim, Berkeley Madonna, GoldSim, Analytica and the code-first layer (PySD, BPTK-Py, Simulink) |
+
+**Relationship to the August 2026 cycle:** [../2026-08/README.md](../2026-08/README.md) was also a comparative review (its FN series benchmarked against Vensim DSS/PLE, Stella Architect, Powersim, Insight Maker). **Every one of its headline competitive gaps has since shipped** — calibration and optimisation (FN-12), loop-dominance analysis (FN-11), SAVEPER (FN-01), the built-in and distribution library (FN-02), uniflow semantics (FN-04/D7), conservation-safe stocks (FN-05/D8), delay edge-semantics (FN-03/D3), and `.mdl` + arrayed-XMILE import (FN-20). The August verdict — *"a very good builder's tool; not yet an analyst's tool"* — **no longer holds.** This cycle assesses what is left.
+
+---
+
+## 1. Overall assessment
+
+**Verdict: a genuinely competitive system dynamics product that has closed the analyst-tooling gap and now lacks only the trust layer, the deliverable path, external connectivity, and one architectural rewrite — with three advantages the field has no answer to, and a positioning problem that is a choice rather than a defect.**
+
+### Strengths (keep and protect)
+
+- **Three uncontested advantages.** The MCP server (ADV-01) is the only agent-callable surface over an SD engine in existence. The AI elicitation and model-generation surface (ADV-02) is methodology-aware rather than a chat in an IDE. The evidence-and-assumption provenance graph (ADV-03) has no counterpart — Vensim's Reality Check is a structural gate, not a provenance model.
+- **One framing nobody else offers.** "Excel or Loop?" (ADV-04) answers a question practitioners ask before they ever open a tool, deterministically, from the equation graph.
+- **The technical moat is grounded AI.** Loop's analysis prompts embed already-computed deterministic findings (dominance, fit, drift, polarity, goal outcomes) and instruct the model not to re-derive them (ADV-12). Anyone can prompt a model; Loop can prove what its model did and why, on what evidence. **This is the asset to build the company on.**
+- **A real migration wedge.** `.mdl` import (ADV-06) makes Loop one of very few tools that can open a Vensim file.
+- **Discipline the field rarely matches.** One parser, no `eval` in model equations, seeded determinism, immutable run records enforced by database triggers (ADV-09) — stronger than any mainstream competitor's default. 38 ADRs, a benchmarked engine, a documented architecture contract, and a real test suite.
+- **Mobile parity** (ADV-10) that no desktop incumbent offers, and a collaboration conflict story (ADV-11) better than the one competitor with live sharing.
+
+### Weaknesses (the four clusters)
+
+1. **A performance ceiling — the only architectural gap.** The engine AST-walks on every evaluation (~3,000 steps/s on a large model; the synthetic stress benchmark misses its target by 5–6×). It caps the size of model a practitioner can explore and the scale of sweep or Monte Carlo they can run (CA-01). Everything else in this plan gets cheaper once this lands.
+2. **A trust gap — the cheapest credibility available.** Units are checked but never converted and there is no dimensional algebra (CA-03); the report generator exists but nothing in `src/` calls it and there is no PDF, no model documentation, no standalone diagram export (CA-15); "Reproduce Run" is promised in the readiness gate and absent from the code; the capability register is two months stale; `sd_runs.notes`/`archived` are dead columns; the run list is capped at 50 (CA-17). These are the findings a trained modeller finds in an afternoon.
+3. **A deliverable gap — the largest commercial gap.** There is no way to publish a working simulator. Vensim DSS publishes to the web with dashboards, Stella publishes through isee Exchange, Insight Maker embeds in a page, Powersim ships end-user tools, AnyLogic has Cloud (CA-14). Loop removed `/shared/run/:id` (ADR-019) and never replaced it. A consultant who builds a model in Loop has nothing to hand a client.
+4. **A connectivity gap.** No Excel, no external or live data source, no code-level API, no Python export (CA-11, CA-12). The field's baseline — Vensim, Powersim, AnyLogic and Insight Maker all read spreadsheets — makes Loop a closed world.
+
+### Strategic view
+
+Two of the three field leaders are free (Vensim PLE for education, Insight Maker in full). **Price is table stakes, not differentiation.** Feature parity with Vensim is unwinnable and was the implicit strategy of the August cycle's Phase 3 — correct then, now exhausted. The defensible position is:
+
+> **The only system-dynamics tool where an AI agent can build, validate, run, calibrate, interrogate and defend your model — and the only one that ships its own evidence trail and a publishable result.**
+
+The sequence: **fix the trust layer** (cheap, restores credibility), **then open the agent platform and publish a simulator** (converts capability into outcomes), **then compile the engine** (the long pole; start it first, ship it last).
+
+### One warning
+
+38 ADRs, a Phase 5 backlog with no dates, `docs/roadmap-ideas.md`, and now a quarter-scale engine project with no home. **The "not done" list is growing as fast as the feature list**, and the perceived gap between what Loop claims and what Loop does is the largest single obstacle to a trained modeller's trust. Consolidate the backlog into a dated, owned, sequenced plan before adding features. The stale capability register is the visible symptom; the cause is that nobody owns the gap list.
+
+---
+
+## 2. Decision register (open — for the product owner)
+
+These are the decisions this review deliberately does not make. Each has a recommended default, stated so it can be accepted or overridden in one line.
+
+| # | Decision | Recommended default | Affects |
+|---|---|---|---|
+| **D1** | **Market posture** — which of the three defensible positions does Loop hold? | **(b) The AI-native, evidence-linked SD studio for practitioners who need a finished, explainable, shareable model.** (a) "Free Vensim alternative" is unwinnable against a free incumbent and a $1,195 professional tier. (c) "Academic SD research tool" requires `.mdl` round-trip fidelity, a model corpus and peer-reviewed adoption — a decade, not a quarter. | Everything below; CA-14, CA-16, ADV-01 |
+| **D2** | **Public sharing** — reintroduce a public model route (ADR-019 removed the dead one)? | **Yes, as a deliberate first-class feature**, built on the view-only visitor mode and "Make a copy" that already exist. Not a resurrection of `/shared/run/:id`. | CA-14 |
+| **D3** | **Units** — warnings or errors, and is conversion in scope? | **Conversion in scope; flow-vs-stock/time promoted to an error** where both units are declared. Symbolic-only is a permanent discount in the field's eyes. | CA-03 |
+| **D4** | **Engine rewrite** — commit to AST→closure compilation? | **Yes.** It is the only finding requiring a rewrite, it caps the product until done, and every analysis feature is cheaper after it. | CA-01, CA-02 |
+| **D5** | **Hostile-takeover scope** — does Loop read Vensim `.vdf`/binary, and does it write XMILE back? | **Read: no** (binary format, poor ROI). **Write: yes** — close the export asymmetry so a model imported from Vensim can go back. | CA-13 |
+| **D6** | **Co-editing** — presence first, CRDT later? | **Presence + live selection first** (S-M, most of the perceived value); CRDT only if collaboration becomes a growth driver. | CA-10 |
+| **D7** | **Scripting** — macros only, or a full scripting layer? | **Macros only.** The goal is user-extensibility without a code editor, not a programming environment. | CA-09 |
+| **D8** | **Community** — open public gallery and template publishing? | **Yes**, as part of the publish work (CA-14/CA-16 share most of the machinery). | CA-16 |
+| **D9** | **AGM (agent-based) direction** — build hybrid SD/ABM, or integrate with AB Studio? | **Integrate.** Do not rebuild. | §4.3 |
+
+---
+
+## 3. Consolidated remediation plan
+
+Effort: **S** ≤ 1 day · **M** ≤ 1 week · **L** = multi-weeks. Phase 0 is a prerequisite for verifying everything else. Phase 4 should start immediately and ship last.
+
+### Phase 0 — Restore the trust layer (1–2 weeks, mostly small)
+
+| Action | Findings | Effort |
+|---|---|---|
+| **Units: conversion + dimensional algebra + registry.** Conversion factors for a common unit set; exponent algebra over the AST; flow units derived from stock units ÷ time unit; promote the flow-vs-stock mismatch from warning to error where both units are declared. | CA-03 | M-L |
+| **Surface the report and add PDF.** Wire `generateReport()` into the Run/Results UI; add a print-to-PDF action; add a standalone canvas PNG/SVG download; add a per-variable model-documentation generator (closes the August cycle's FN-22). | CA-15, FN-22 | M |
+| **Reproduce Run.** The run record already carries snapshot, seed, engine version and config — re-run it verbatim and open the result. | CA-17 | S |
+| **Run notes + archive + uncap the run list.** `sd_runs.notes` and `sd_runs.archived` are already columns; add the UI, lift or paginate the 50-run cap, add a cross-model run search. | CA-17 | S-M |
+| **Refresh `docs/capability-register.md` from the code.** It is dated August 2026 and predates most of the October cycle. | CA-17 | S |
+| **CI for the app.** A push/PR workflow running `npm run test:engine`, `npm run test:ui`, `npm run build`, and the existing MCP check. | CA-18 | S |
+| **Accessible run notes / archive / PDF** — fold into the above rather than a separate pass. | CA-20 | S |
+
+### Phase 1 — Publish the deliverable (3–5 weeks)
+
+| Action | Findings | Effort |
+|---|---|---|
+| **Published simulator.** A stable public URL per published model: live parameter sliders, charts, goal outcomes, a read-only view, and "copy this model". Built on the existing view-only visitor mode, not on the ADR-019 route. | CA-14 | L |
+| **Embed mode + lightweight dashboard.** Share a model in a page, as Insight Maker and Stella do. | CA-14 | M |
+| **Model documentation pack.** A per-variable listing enriched with evidence backing, assumptions, units and links — exportable as the audit artefact (extends the August cycle's FN-22 into a deliverable). | CA-15, ADV-03 | M |
+| **Version diff.** "What changed between v3 and v7" (closes FN-27). | CA-15 | M |
+| **Publish as template + public gallery.** Sharing a model without its data; fork-from-public; model cards. | CA-16, D8 | M |
+
+### Phase 2 — Open the platform (3–5 weeks, parallelisable with Phase 1)
+
+| Action | Findings | Effort |
+|---|---|---|
+| **Extend MCP with the missing verbs:** `loop_trace_causes`, `loop_generate_document`, `loop_export_python`, `loop_search_models`, `loop_assert_model`, `loop_diff_versions`, `loop_publish`. | CA-06, CA-07, CA-12, ADV-01 | M |
+| **Hosted MCP with OAuth**, so an agent can work on models in the cloud rather than only local files. | ADV-01 | L |
+| **HTTP run API** — POST a model, get results — reusing the MCP's `format: "json"` result shapes. | CA-12 | M |
+| **Excel in/out** (`.xlsx`) and a data-source connector (CSV URL / REST). | CA-11 | M-L |
+| **Python export** (PySD-compatible where possible). | CA-12 | M |
+| **Close the XMILE export asymmetry** — 2-D arrays, per-element overrides, `exceptEquations`. | CA-13 | S-M |
+
+### Phase 3 — Deepen the analysis (2–3 sprints)
+
+| Action | Findings | Effort |
+|---|---|---|
+| **Model assertions and a model test suite.** Extend `goals` with an assertion kind that fails the run; stored expected-behaviour fixtures per model; a green/red report in the Run tab and on MCP. **No competitor has this — it is a moat, not parity.** | CA-07 | M |
+| **Causal tracing depth** — recursive causes/uses tree, exportable causal table, delay marks on links, inferred polarity folded in. | CA-06 | M |
+| **Policy/scenario optimiser** — an objective over goal outcomes, searched across constant ranges using the existing sweep machinery. | CA-04 | M-L |
+| **Loop dominance for subscripted models** — per-element scoring aggregated to dimension groups. | CA-05 | M |
+| **Delay hunting and "cut the loop" analysis** — Sterman's delay-hunting method, and the loop-cutting test the approach analysis still does not perform. | ADV-04, ADV-05 | M-L |
+| **Model-quality linter surface** — the August cycle's FN-18 scorecard, on top of the 23 warnings that now exist. | CA-03, CA-08 | S-M |
+
+### Phase 4 — Engine compilation (one quarter, the long pole)
+
+> Start this immediately; it ships last. Every other phase is cheaper afterwards.
+
+| Action | Findings | Effort |
+|---|---|---|
+| **Compile the AST to closures.** One compilation per model, reused across all runs of that model; preserve the no-`eval` guarantee by construction (Loop generates the source; the model never supplies it). Target 10–50× on the synthetic stress benchmark. | CA-01 | L |
+| **Integration-method breadth** — RK2 and an optional adaptive step controller; surface the delay order reduction as a run property rather than a string warning. | CA-02 | M |
+| **Then re-baseline** the performance envelope, the MCP step caps (currently 200,000 / 2,000,000) and the sweep/Monte-Carlo limits against the new headroom. | CA-01 | S |
+
+### Phase 5 — Authoring & platform (ongoing backlog)
+
+| Action | Findings | Effort |
+|---|---|---|
+| **Molecule / structure library** — aging chain, supply line with WIP, workforce-with-training, price-setting, capacity acquisition. Closes FN-17. | CA-08 | M |
+| **Macros / user-defined functions** (D7). | CA-09 | M-L |
+| **Presence + live selection**, then CRDT if warranted (D6). | CA-10 | S-M / L |
+| **Offline / PWA**, then evaluate an on-prem story (the MCP server already runs fully locally — it is the seed). | CA-19 | M / L |
+| **WCAG 2.1 AA audit**, remediation, and a published accessibility statement (Vensim states Section 508 compliance — a public-sector procurement bar). | CA-20 | M |
+| **Modeler-facing Q&A over MCP** — natural-language interrogation of a model, grounded in the same deterministic findings. | ADV-01, ADV-12 | M |
+| **AI model critic** — a structured critique of a model against the standard SD modelling process and the validation battery, not just a generator. | ADV-02, ADV-12 | M-L |
+
+---
+
+## 4. Suggested immediate next step
+
+**One PR: Phase 0's small items — Reproduce Run, run notes + archive + uncap, capability-register refresh, and the CI workflow.** All S or S-M, all independently verifiable, all verifiable the moment the suites run, and together they close the two places where the product currently *claims* something it does not do ("Reproduce Run" in the readiness gate; a current capability register). Follow it with the report/PDF/document work (Phase 1's small half), which is the cheapest available move from "a model" to "a deliverable".
+
+Start **Phase 4 (engine compilation)** in parallel as a background track — it is the only work whose value is realised late and whose absence caps everything else.
+
+---
+
+## 5. What this review does not cover
+
+Pricing strategy for Loop; unit economics; marketing and positioning execution; the sibling applications (Flow, Lens, Compass) and cross-app strategy; the legal position of the XMILE standard or Vensim's `.mdl` format; execution of the accessibility audit.
+
+Competitive claims are a snapshot dated 2026-10-20 and were not verified by installing any competitor. Pricing in particular comes from a single published comparison whose authors work for a competing vendor — **re-verify before quoting any of it externally.** The AI comparison row ages in months; AnyLogic in particular is moving quickly.

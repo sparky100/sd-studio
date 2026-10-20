@@ -12,6 +12,8 @@ vi.mock('../../src/db/supabase.js', () => ({
       eq: vi.fn().mockReturnThis(),
       order: vi.fn().mockReturnThis(),
       limit: vi.fn().mockReturnThis(),
+      range: vi.fn().mockReturnThis(),
+      or: vi.fn().mockReturnThis(),
       single: vi.fn().mockResolvedValue({ data: null, error: null }),
     })),
     rpc: vi.fn().mockResolvedValue({ error: null }),
@@ -23,6 +25,7 @@ import {
   getPublicModels, getCollaboratedModelIds,
   getCollaborators, inviteCollaborator, getPlatformConfig, setPlatformConfig, logAdminAction,
   updateModel, updateModelField, SD_VERSION_CONFLICT, SD_UPDATE_DENIED, SD_MODEL_UNAVAILABLE, getProfile,
+  searchRuns,
 } from '../../src/db/models.js';
 import { supabase } from '../../src/db/supabase.js';
 
@@ -64,13 +67,75 @@ describe('DB layer', () => {
       select: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
       order: vi.fn().mockReturnThis(),
-      limit: vi.fn().mockResolvedValue({ data: [], error: null }),
+      range: vi.fn().mockResolvedValue({ data: [], error: null }),
     };
     supabase.from.mockReturnValue(mockChain);
     await getRuns('model-id');
     const selectArg = mockChain.select.mock.calls[0][0];
     expect(selectArg).not.toMatch(/\bresults\b/);
     expect(selectArg).not.toMatch(/model_snapshot/);
+  });
+
+  // The old query capped the history at 50 rows with nothing on screen
+  // saying so. It now pages, and asks for the count on the same response
+  // so the UI can say "50 of 212" rather than implying the list is whole.
+  test('getRuns pages with a count, so a truncated history is visible', async () => {
+    const mockChain = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      range: vi.fn().mockResolvedValue({ data: [], error: null }),
+    };
+    supabase.from.mockReturnValue(mockChain);
+    await getRuns('model-id');
+    expect(mockChain.select.mock.calls[0][1]).toEqual({ count: 'exact' });
+    expect(mockChain.range).toHaveBeenCalledWith(0, 49);
+  });
+
+  test('getRuns pages from the requested offset', async () => {
+    const mockChain = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      range: vi.fn().mockResolvedValue({ data: [], error: null }),
+    };
+    supabase.from.mockReturnValue(mockChain);
+    await getRuns('model-id', { limit: 50, offset: 50 });
+    expect(mockChain.range).toHaveBeenCalledWith(50, 99);
+  });
+
+  // PostgREST's `or()` filter uses commas and parentheses as its own
+  // syntax. An unescaped comma in what the user typed would silently
+  // change the filter's meaning — or break the request outright — rather
+  // than search for what they typed.
+  test('searchRuns strips characters that would break the or() filter syntax', async () => {
+    const mockChain = {
+      select: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockReturnThis(),
+      or: vi.fn().mockResolvedValue({ data: [], error: null }),
+    };
+    supabase.from.mockReturnValue(mockChain);
+    await searchRuns({ query: 'high growth (case)' });
+    const orArg = mockChain.or.mock.calls[0][0];
+    // The whole filter is pinned, so any character from the user's text
+    // that would change the filter's meaning shows up as a mismatch.
+    // (The * around the text is the filter's own wildcard, which we add —
+    // a user-supplied * is stripped. The comma separates our two
+    // conditions; it is the filter's own syntax.)
+    expect(orArg).toBe('run_label.ilike.*high growth case*,notes.ilike.*high growth case*');
+  });
+
+  test('searchRuns with no text does not apply an or() filter at all', async () => {
+    const mockChain = {
+      select: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue({ data: [], error: null }),
+      or: vi.fn().mockReturnThis(),
+    };
+    supabase.from.mockReturnValue(mockChain);
+    await searchRuns({});
+    expect(mockChain.or).not.toHaveBeenCalled();
   });
 
   test('getModelVersions queries sd_model_versions filtered by model_id, newest first', async () => {
