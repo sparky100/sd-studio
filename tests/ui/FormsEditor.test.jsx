@@ -5,6 +5,18 @@ import FormsEditor from '../../src/ui/editors/FormsEditor.jsx';
 
 afterEach(cleanup);
 
+// useMediaQuery reads window.matchMedia; jsdom has none by default, so the
+// component sees desktop. This lets a test force the phone layout.
+const originalMatchMedia = window.matchMedia;
+function setMobile(isMobile) {
+  window.matchMedia = query => ({
+    matches: isMobile && query.includes('640px'),
+    media: query,
+    addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
+  });
+}
+afterEach(() => { window.matchMedia = originalMatchMedia; });
+
 // FormsEditor defaults to the 'stocks' tab (no focusVariableId), and the
 // Name field sits in the card's always-visible header row (not gated behind
 // expanding the card) — see FormsEditor.jsx's renderCards. One stock keeps
@@ -484,6 +496,39 @@ describe('FormsEditor adding', () => {
     fireEvent.click(screen.getByRole('button', { name: /^\+ Add Stock$/ }));
     expect(filter.value).toBe('');
     expect(cardNames()[0]).toBe('New Stock');
+  });
+});
+
+// On a phone the pill row is a single-line horizontal scroll (no wrap), so it
+// doesn't eat the space above the list; the long table explanation is dropped
+// on mobile too. jsdom has no layout, so these pin the CSS contract.
+describe('FormsEditor sub-model filter — mobile', () => {
+  test('the strip does not wrap and scrolls horizontally below the breakpoint', () => {
+    setMobile(true);
+    render(<Live initial={withSubModels()} />);
+    const group = screen.getByRole('group', { name: 'Filter by sub-model' });
+    expect(group.style.flexWrap).toBe('nowrap');
+    expect(group.style.overflowX).toBe('auto');
+  });
+
+  test('desktop keeps the wrapping strip', () => {
+    render(<Live initial={withSubModels()} />);
+    const group = screen.getByRole('group', { name: 'Filter by sub-model' });
+    expect(group.style.flexWrap).toBe('wrap');
+    expect(group.style.overflowX).toBe('visible');
+  });
+
+  test('the table explanation is hidden on mobile', () => {
+    setMobile(true);
+    render(<Live initial={withSubModels()} />);
+    expect(screen.queryByText(/A stock is a quantity/)).toBeNull();
+  });
+
+  test('filtering still works on mobile', () => {
+    setMobile(true);
+    render(<Live initial={withSubModels()} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Demand$/ }));
+    expect(cardNames()).toEqual(['customers']);
   });
 });
 

@@ -21,6 +21,52 @@
 
 ---
 
+## Sub-model filter pills: one-line scroll strip on phones
+**Date:** October 2026 | **Status:** ✅ Complete
+
+### Problem
+On a phone in portrait the sub-model filter strip (in the **Edit** tab and
+**Define**'s variable tabs) wrapped onto several lines, so the fixed chrome
+above the list — title, the long "Every Stock, Flow…" explanation, the
+wrapping pill row and the filter/toolbar row — left room for only a couple of
+list items. The pills are the shared `SubModelFilterPills`, so both screens had
+it; Edit was where it hurt most.
+
+### Fix
+- **`src/ui/editors/SubModelFilterPills.jsx`**: below `t.breakpoints.mobile`
+  (640px) the strip is `flexWrap: 'nowrap'`, `overflowX: 'auto'` (a single-line
+  horizontal scroll; each pill `flexShrink: 0`), instead of wrapping. Desktop
+  and tablet keep the wrapping strip exactly as before.
+  - An **edge fade** (CSS `maskImage`) shows only the edge(s) that actually
+    hide content — measured from `scrollWidth`/`scrollLeft` on mount, on
+    resize (`ResizeObserver`) and on scroll — so a pill that is fully in view
+    is never dimmed. No new dependency.
+  - A **selected pill is scrolled into view** (`scrollIntoView` inline:
+    nearest) when the strip goes mobile or the selection changes, so an active
+    filter set on desktop isn't hidden off the edge on a phone.
+  - Filter semantics untouched (`toggleSubModelPill`, `matchesSubModelFilter`,
+    `role="group"`, `aria-pressed` all unchanged).
+- **`src/ui/editors/TableTab.jsx`** and **`src/ui/editors/FormsEditor.jsx`**:
+  the long per-tab explanation paragraph is hidden on mobile only (the count
+  line and the pills stay).
+
+### Not changed
+- Tablet (641–1024px) keeps the wrapping strip — real width is available.
+- No "Filters" disclosure or "fewer + More" overflow menu: the single-line
+  scroll solves the reported height problem without a new interaction.
+
+### Verification
+- `tests/ui/TableTab.test.jsx` (4 new): mobile strip is `nowrap`/`auto` and
+  desktop still wraps; the help paragraph is gone on mobile and present on
+  desktop; a selected pill stays `aria-pressed="true"` and filters the mobile
+  cards. `tests/ui/FormsEditor.test.jsx` (4 new): the same, for Define's
+  variable tabs (plan-stock explanation hidden on mobile, filtering still
+  works). jsdom has no layout, so these pin the CSS contract and DOM presence
+  (the `VisualDesignerMobileExplorer` convention).
+- Full UI suite 169 files / 2,024 passing; production build succeeds.
+
+---
+
 ## Run → AI Insights: AI-proposed experiments you can run in one tap
 **Date:** October 2026 | **Status:** ✅ Complete
 

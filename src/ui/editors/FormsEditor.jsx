@@ -16,6 +16,7 @@ import { BackingSection } from '../visual-designer/InspectorPanel.jsx';
 import t from '../shared/tokens.js';
 import SubModelFilterPills, { matchesSubModelFilter } from './SubModelFilterPills.jsx';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import { IconClipboard, IconFile, IconKindStock, IconKindFlow, IconKindAux, IconKindConstant, IconTrendingUp, IconTrash, IconSearch, IconLink, IconAlertTriangle } from '../shared/Icon.jsx';
 import { getSubscripts, hasSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
@@ -162,6 +163,7 @@ function CardNameField({ item, tabKey, model, onChange }) {
 
 export default function FormsEditor({ model, onChange, focusVariableId, onClearFocusVariable, onFocusVariable, focusTab, onClearFocusTab }) {
   const { C: d } = useTheme();
+  const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState(() => (focusVariableId && tabForVariable(model, focusVariableId)) || 'stocks');
   const [expandedIds, setExpandedIds] = useState(new Set());
@@ -1022,7 +1024,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
               style: { padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.sm },
             }, `+ Add ${activeTabConfig?.addLabel || NODE_LABELS[TAB_KIND[activeTab]]?.singular || 'Item'}`),
           ),
-          (activeTabConfig?.explanation || NODE_LABELS[TAB_KIND[activeTab]]?.explanation) && React.createElement('p', {
+          (activeTabConfig?.explanation || NODE_LABELS[TAB_KIND[activeTab]]?.explanation) && !isMobile && React.createElement('p', {
             style: { margin: `${t.space.xs} 0 0`, fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.5, maxWidth: '640px' },
           }, activeTabConfig?.explanation || NODE_LABELS[TAB_KIND[activeTab]].explanation),
         ),

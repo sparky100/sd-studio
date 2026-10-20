@@ -1017,9 +1017,11 @@ export default function TableTab({ model, onChange, onFocusVariable, onFocusVari
           <div style={{ padding: t.space.md, borderBottom: `1px solid ${d.border}22`, flexShrink: 0 }}>
             <div style={{ fontSize: '18px', fontWeight: 700, color: d.text }}>Edit</div>
             <div style={{ fontSize: '12px', color: d.textMuted, marginTop: '2px' }}>{sorted.length} of {rows.length} variable{rows.length !== 1 ? 's' : ''}</div>
-            <p style={{ margin: `${t.space.xs} 0 0`, fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.5, maxWidth: '640px' }}>
-              Every Stock, Flow, Auxiliary, and Constant, grouped by type. Click a Name or Formula/Initial cell to edit it — Enter commits, Escape cancels, and Tab moves between Formula/Initial cells.
-            </p>
+            {!isMobile && (
+              <p style={{ margin: `${t.space.xs} 0 0`, fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.5, maxWidth: '640px' }}>
+                Every Stock, Flow, Auxiliary, and Constant, grouped by type. Click a Name or Formula/Initial cell to edit it — Enter commits, Escape cancels, and Tab moves between Formula/Initial cells.
+              </p>
+            )}
           </div>
 
           {/* Sub-model filter, the same strip Define's variable tabs show —

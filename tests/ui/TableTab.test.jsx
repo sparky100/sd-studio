@@ -1196,3 +1196,44 @@ describe('sub-model filter (Edit tab)', () => {
     expect(rowFor('rate')).toBeFalsy();
   });
 });
+
+// On a phone the pill row becomes a single-line horizontal scroll instead of
+// wrapping onto several lines (which ate the space above the list). jsdom has
+// no layout, so these pin the CSS contract rather than measured geometry, the
+// same convention as VisualDesignerMobileExplorer.test.jsx.
+describe('sub-model filter (Edit tab) — mobile', () => {
+  test('the strip does not wrap and scrolls horizontally below the breakpoint', () => {
+    setMobile(true);
+    render(<TableTab model={subModelModel()} onChange={() => {}} />);
+    const group = pills();
+    expect(group.style.flexWrap).toBe('nowrap');
+    expect(group.style.overflowX).toBe('auto');
+  });
+
+  test('desktop keeps the wrapping strip', () => {
+    render(<TableTab model={subModelModel()} onChange={() => {}} />);
+    const group = pills();
+    expect(group.style.flexWrap).toBe('wrap');
+    expect(group.style.overflowX).toBe('visible');
+  });
+
+  test('the long help paragraph is hidden on mobile and shown on desktop', () => {
+    setMobile(true);
+    const { unmount } = render(<TableTab model={subModelModel()} onChange={() => {}} />);
+    expect(screen.queryByText(/grouped by type/)).toBeNull();
+    unmount();
+    setMobile(false);
+    render(<TableTab model={subModelModel()} onChange={() => {}} />);
+    expect(screen.getByText(/grouped by type/)).toBeTruthy();
+  });
+
+  test('a selected pill stays present (and pressed) on mobile, and filters the mobile cards', () => {
+    setMobile(true);
+    render(<TableTab model={subModelModel()} onChange={() => {}} />);
+    fireEvent.click(within(pills()).getByText('Inflow side'));
+    expect(within(pills()).getByText('Inflow side').getAttribute('aria-pressed')).toBe('true');
+    // Mobile renders cards, not a table — assert on the card's name text.
+    expect(screen.getByText('reservoir')).toBeTruthy();
+    expect(screen.queryByText('tank')).toBeNull();
+  });
+});
