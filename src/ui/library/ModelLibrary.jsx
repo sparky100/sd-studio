@@ -14,6 +14,7 @@ import TopBarActions from '../shared/TopBarActions.jsx';
 import ValidationPanel from '../shared/ValidationPanel.jsx';
 import WelcomeModal, { welcomeModalSeen } from './WelcomeModal.jsx';
 import AiAppConnectModal from './AiAppConnectModal.jsx';
+import RecentRunsPanel from './RecentRunsPanel.jsx';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
@@ -493,7 +494,16 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
     { id: 'public', label: 'Public Models', count: publicModels.length },
     { id: 'shared', label: 'Shared with me', count: sharedModels.length },
     { id: 'templates', label: 'Templates', count: referenceModels.length },
+    { id: 'runs', label: 'Recent runs', count: null },
   ];
+
+  // Model id → name, for the Recent Runs list. Built from the lists the
+  // Library already has loaded rather than embedded in the run query —
+  // see searchRuns() in src/db/models.js for why.
+  const modelNames = {};
+  for (const m of [...models, ...sharedModels, ...publicModels]) {
+    if (m && m.id) modelNames[m.id] = m.name;
+  }
 
   const filteredModels = filterModels(models, search, activeTag);
   const filteredPublic = filterModels(publicModels, search, activeTag);
@@ -591,10 +601,12 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
           key: tab.id, role: 'tab', 'aria-selected': activeTab === tab.id,
           onClick: () => setActiveTab(tab.id),
           style: { padding: '8px 2px 10px', border: 'none', background: 'none', cursor: 'pointer', fontSize: t.fontSize.sm, fontWeight: activeTab === tab.id ? t.fontWeight.semibold : t.fontWeight.normal, color: activeTab === tab.id ? d.accent : d.textMuted, borderBottom: activeTab === tab.id ? `2px solid ${d.accent}` : '2px solid transparent', marginBottom: '-1px' },
-        }, `${tab.label} (${tab.count})`)),
+        }, tab.count == null ? tab.label : `${tab.label} (${tab.count})`)),
       ),
 
-      activeTab === 'templates'
+      activeTab === 'runs'
+        ? React.createElement(RecentRunsPanel, { modelNames, onOpenModel })
+        : activeTab === 'templates'
         ? React.createElement('div', { style: { display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${isMobile ? '250px' : '300px'}, 1fr))`, gap: 12 } },
             ...referenceModels.map(rm => React.createElement(TemplateCard, { key: rm.id, template: rm, onUse: openTemplateModal, disabled: creating })),
           )

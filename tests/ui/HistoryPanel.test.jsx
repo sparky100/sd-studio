@@ -4,10 +4,11 @@ import HistoryPanel, { groupRunsByDay } from '../../src/ui/execute/HistoryPanel.
 
 vi.mock('../../src/db/models.js', () => ({
   getRuns: vi.fn(),
+  getRun: vi.fn(() => Promise.resolve({ data: null })),
   deleteRun: vi.fn(),
   updateRun: vi.fn(() => Promise.resolve({})),
 }));
-import { getRuns, deleteRun, updateRun } from '../../src/db/models.js';
+import { getRuns, getRun, deleteRun, updateRun } from '../../src/db/models.js';
 
 beforeAll(() => {
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
@@ -361,5 +362,115 @@ describe('HistoryPanel — scenario-source badge', () => {
     await screen.findByDisplayValue('Test run');
     expect(screen.queryByText('Slider')).toBeNull();
     expect(screen.queryByText('Scenario')).toBeNull();
+  });
+});
+
+// ── Phase 0 (CA-17): the run record's own fields ──────────────────────────────
+// sd_runs.notes and sd_runs.archived have existed in the schema since the
+// table was created, and nothing ever wrote them: every run's note was the
+// empty string and archiving was impossible. These are the affordances for
+// them, plus the pagination that stops a long history being silently
+// truncated at 50 rows.
+
+describe('HistoryPanel — run notes', () => {
+  test('the Note button opens an editor for the run', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun()] });
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} />);
+    await screen.findByDisplayValue('Test run');
+    fireEvent.click(screen.getByText('Note'));
+    expect(screen.getByLabelText('Note for Test run')).toBeTruthy();
+  });
+
+  test('typing a note and blurring saves it', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun()] });
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} />);
+    await screen.findByDisplayValue('Test run');
+    fireEvent.click(screen.getByText('Note'));
+    const note = screen.getByLabelText('Note for Test run');
+    fireEvent.change(note, { target: { value: 'high-growth case for the board pack' } });
+    fireEvent.blur(note);
+    await waitFor(() => expect(updateRun).toHaveBeenCalledWith('run1', { notes: 'high-growth case for the board pack' }));
+  });
+
+  test('an existing note is shown on the row without opening anything', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun({ notes: 'baseline for the comparison' })] });
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} />);
+    await screen.findByDisplayValue('Test run');
+    expect(screen.getByText('baseline for the comparison')).toBeTruthy();
+  });
+
+  test('a note is searchable from the filter box', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun({ notes: 'board pack' }), makeRun({ id: 'run2', run_label: 'Other run' })] });
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} />);
+    await screen.findByDisplayValue('Test run');
+    fireEvent.change(screen.getByPlaceholderText(/Filter by label/), { target: { value: 'board pack' } });
+    expect(screen.queryByDisplayValue('Other run')).toBeNull();
+    expect(screen.getByDisplayValue('Test run')).toBeTruthy();
+  });
+});
+
+describe('HistoryPanel — archive', () => {
+  test('archiving a run writes archived: true and hides it from the list', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun()] });
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} />);
+    await screen.findByDisplayValue('Test run');
+    fireEvent.click(screen.getByText('Archive'));
+    await waitFor(() => expect(updateRun).toHaveBeenCalledWith('run1', { archived: true }));
+    expect(screen.queryByDisplayValue('Test run')).toBeNull();
+  });
+
+  test('archived runs are hidden by default and can be shown again', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun({ archived: true })] });
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} />);
+    await screen.findByText(/All 1 run is archived/);
+    fireEvent.click(screen.getByText('Show archived (1)'));
+    expect(await screen.findByDisplayValue('Test run')).toBeTruthy();
+  });
+
+  test('an archived run offers to be brought back', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun({ archived: true })] });
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} />);
+    fireEvent.click(await screen.findByText('Show archived (1)'));
+    fireEvent.click(screen.getByText('Unarchive'));
+    await waitFor(() => expect(updateRun).toHaveBeenCalledWith('run1', { archived: false }));
+  });
+});
+
+describe('HistoryPanel — pagination', () => {
+  test('the heading says how many of the total are loaded', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun()], count: 212 });
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} />);
+    await screen.findByDisplayValue('Test run');
+    expect(screen.getByText('Run History (1 of 212)')).toBeTruthy();
+  });
+
+  test('"Show more" loads the next page and appends it', async () => {
+    getRuns
+      .mockResolvedValueOnce({ data: [makeRun()], count: 2 })
+      .mockResolvedValueOnce({ data: [makeRun({ id: 'run2', run_label: 'Second page' })], count: 2 });
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} />);
+    await screen.findByDisplayValue('Test run');
+    fireEvent.click(screen.getByText(/Show more/));
+    expect(await screen.findByDisplayValue('Second page')).toBeTruthy();
+    // The second page is appended, not swapped in.
+    expect(screen.getByDisplayValue('Test run')).toBeTruthy();
+  });
+
+  test('no "Show more" button when every run is already loaded', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun()], count: 1 });
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} />);
+    await screen.findByDisplayValue('Test run');
+    expect(screen.queryByText(/Show more/)).toBeNull();
+  });
+});
+
+describe('HistoryPanel — Reproduce', () => {
+  test('the Reproduce button opens the reproduction dialog for that run', async () => {
+    getRuns.mockResolvedValue({ data: [makeRun(), makeRun({ id: 'run2', run_label: 'Other run' })] });
+    getRun.mockResolvedValue({ data: null });
+    render(<HistoryPanel modelId="m1" model={modelSnapshot} />);
+    await screen.findByDisplayValue('Test run');
+    fireEvent.click(screen.getAllByText('Reproduce')[1]);
+    expect(await screen.findByText('Reproduce: Other run')).toBeTruthy();
   });
 });
