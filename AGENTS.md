@@ -21,6 +21,95 @@
 
 ---
 
+## Phase 1 of the October 2026 competitive review: the deliverable
+**Date:** October 2026 | **Status:** Complete (PR 2 of 3)
+
+Phase 0 fixed the places where the product claimed something it did not
+do. This phase fixes the other kind: the product could do the work, but
+could not hand anyone the result. Follows the assessment in
+`docs/reviews/2026-10/` (CA-15, CA-14, FN-22).
+
+### Problem
+- **The HTML report generator existed and was unreachable.**
+  `src/reports/reportGenerator.js` has built a competent 7-section report
+  since Sprint S6 — model summary with the diagram, experiment
+  configuration, results with goal status, the narrative, statistical
+  notes, AI recommendations and run provenance. **Nothing in `src/` called
+  it** (`grep -ri "generateReport" src` returned only the definition), and
+  `DEPLOYMENT.md` §10 listed it as a known gap. A tool whose whole value
+  is the model it produces had no way to produce a document.
+- **There was no PDF.** `.docx` was dropped in Sprint S6 over a Vite
+  bundling incompatibility, and the HTML report's "print to PDF" was a
+  manual instruction rather than a path.
+- **The diagram could not be exported on its own.** `canvasExport.js`
+  produced a PNG, but only ever as Figure 1 *inside* the unreachable
+  report. The picture of the model — the thing a consultant actually puts
+  in a deck — had no way out.
+- **The evidence layer was unreadable from outside the app.** ADR-017
+  built a provenance graph (evidence and assumptions, backing links,
+  contested flags, staleness) and the August 2026 review's FN-22 asked for
+  "a per-variable listing enriched with evidence backing". It was still
+  open: the graph was only ever browsable inside Loop.
+
+### Fix
+- **`src/ui/execute/ReportActions.jsx`** (new): a run's three deliverable
+  actions, in the Results tab's Summary view — **Run report (PDF)**,
+  **Model documentation**, and **Documentation (Markdown)**.
+  The report is generated from the run's own snapshot, settings and
+  provenance (run id, label, engine version, seed, PRNG, narrative), so
+  the document is a statement about *that run*, not about the model as it
+  is today.
+- **PDF** (`src/reports/reportDownload.js`, new): the report opens in its
+  own print-ready window with the browser's print dialog already up, so
+  "Save as PDF" is the next click. No PDF library is added — the browser
+  is already a PDF engine, and this way the output is exactly what the
+  user sees. If a popup blocker stops the window, the report is
+  **downloaded** instead and the user is told why.
+- **Standalone diagram export**
+  (`src/ui/visual-designer/panels/DownloadDiagramButton.jsx`, new): a
+  "Diagram" button on the Design canvas toolbar saves the model canvas as
+  a PNG. It captures what is on screen — the visible kinds, the current
+  zoom — deliberately: it is a picture of the diagram as the modeller
+  arranged it.
+- **Model documentation** (`src/reports/modelDocumentation.js`, new, pure):
+  a per-variable listing — name, kind, units, description, equation (or
+  initial condition, or value), a stock's inflows and outflows, its
+  sub-model, and **the evidence and assumptions that back it** — plus the
+  causal links with their polarity, the goals, the sub-models and their
+  members, and a coverage figure ("N of M elements backed"). Rendered
+  both as printable HTML and as Markdown, so it can go in a deck *or* in
+  a commit message.
+  A backing link pointing at a deleted record is ignored rather than
+  rendered as a gap, and the listing order is stable across regenerations
+  — a document that reshuffles itself between runs is a document nobody
+  trusts.
+- **`vitest.config.js`**: `tests/reports/**` is now included in the
+  engine project. The directory was not covered by any project, so a test
+  file placed there would have silently never run.
+
+### Not changed
+- **No published simulator yet** (CA-14). There is still no public URL
+  for a running model — that is a product surface, not an export, and it
+  should be built with the embed mode rather than bolted on.
+- The report's own content is unchanged. It is now reachable, not
+  rewritten.
+- No new dependency. `docx` stays dropped.
+
+### Verification
+- `tests/reports/modelDocumentation.test.js` (18 new): the variable
+  listing, the equation for each kind, a stock's inflows and outflows, the
+  backing links, the coverage figure, a backing link to a deleted record,
+  the Markdown and HTML renderings, and HTML escaping of user content.
+- `tests/ui/ReportActions.test.jsx` (6 new): the report is generated from
+  the run's own snapshot, settings and provenance; the print window opens;
+  a blocked window falls back to a download and says so; the
+  documentation opens and downloads as Markdown.
+- Engine project 65 files / 1223 passing (2 skipped — the wall-clock
+  assertions, by design in CI); UI suite 172 files / 2059 passing;
+  production build succeeds.
+
+---
+
 ## Phase 0 of the October 2026 competitive review: the trust layer
 **Date:** October 2026 | **Status:** Complete (PR 1 of 3)
 

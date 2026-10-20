@@ -14,6 +14,7 @@ import { evaluateGoals } from './GoalsPanel.jsx';
 import { formatMetricNumber, formatDuration } from '../shared/charts/formatValue.js';
 import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
 import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
+import ReportActions from './ReportActions.jsx';
 
 // Per variable first — see ExecutePanel.jsx's identical VIEW_OPTIONS comment.
 const VIEW_OPTIONS = ['Per variable', 'Overlay', 'Table', 'Flow'];
@@ -166,6 +167,17 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
     // and clipping instead of scrolling made whatever didn't fit
     // permanently unreachable.
     <div style={{ padding: `${t.space.lg} clamp(16px, 4vw, 48px)`, display: 'flex', flexDirection: 'column', gap: t.space.lg, height: '100%', minHeight: 0, boxSizing: 'border-box', overflowY: (view === 'Flow' && !isTablet) ? 'hidden' : 'auto' }}>
+
+      {/* The deliverable actions for this run: the run report (print to
+          PDF) and the model documentation. They sit above the sections
+          rather than inside one, because the sections are collapsible and
+          a deliverable that disappears when a section is folded is a
+          deliverable nobody finds. */}
+      {!zenMode && (
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <ReportActions model={model} run={run} />
+        </div>
+      )}
 
       {/* Run metadata */}
       {!zenMode && (

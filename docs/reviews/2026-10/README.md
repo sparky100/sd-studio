@@ -80,6 +80,8 @@ Effort: **S** ≤ 1 day · **M** ≤ 1 week · **L** = multi-weeks. Phase 0 is a
 
 ### Phase 1 — Publish the deliverable (3–5 weeks)
 
+> **Status: shipped (PR #181).** The report, the print-to-PDF path, the standalone diagram export and the model-documentation generator are all live. The remaining Phase 1 item — a *published* simulator at a public URL (CA-14) — is deferred to a later phase, because it is a product surface rather than an export, and it should be built with the embed mode rather than bolted on.
+
 | Action | Findings | Effort |
 |---|---|---|
 | **Published simulator.** A stable public URL per published model: live parameter sliders, charts, goal outcomes, a read-only view, and "copy this model". Built on the existing view-only visitor mode, not on the ADR-019 route. | CA-14 | L |
