@@ -88,6 +88,8 @@ If your app shows MCP prompts, there is also a **build_model** prompt that asks 
 | `loop_sensitivity` | Varies one parameter across a range (default 5 steps), or two as a grid (up to 49 runs): values per step, where the behaviour changes shape, which outputs move most, and goals met |
 | `loop_save_model` | Saves a model file Loop imports, including any `scenarios` (which become saved scenarios); refuses a model with errors unless asked; never overwrites unless asked |
 
+**Structured output.** `loop_run_model`, `loop_loop_dominance`, `loop_check_fit`, `loop_calibrate`, `loop_compare_scenarios` and `loop_sensitivity` take `format: "json"` as well as the default `"text"`. In JSON mode the same findings come back as a JSON text block the assistant can parse, compute with and chain. A model with errors returns `{ "ok": false, "validation": { "errors": [...], "warnings": [...] } }` rather than an error.
+
 ## For maintainers
 
 The server reuses Loop's own code from `../src`: the engine, the validator, the prompt pack, the results digest, loop dominance, the fit summary, calibration and parameter overrides (the same ones the Scenarios panel uses). `build.mjs` bundles it into one file that needs nothing installed.

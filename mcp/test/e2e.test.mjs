@@ -6,11 +6,12 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { referenceModels } from '../../src/data/referenceModels.js';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = path.dirname(fileURLToPath(import.meta.url));
 const server = path.join(here, '..', 'dist', 'loop-mcp.mjs');
 const bass = referenceModels.find(m => m.id === 'ref-bass-diffusion');
 const walkthrough = referenceModels.find(m => m.id === 'ref-fit-to-data-walkthrough');
@@ -192,4 +193,44 @@ test('sensitivity sweeps one parameter, or two as a grid', async () => {
   const two = await call('loop_sensitivity', { model: bass, parameter: 'q', parameter2: 'p', steps: 3, steps2: 3, outputs: ['adopters'] });
   assert.match(two.text, /9 runs/);
   assert.match(two.text, /adopters at the end \(people\) — rows p, columns q:/);
+});
+
+test('format: json returns structured data from every analytic tool', async () => {
+  const json = async (name, args) => {
+    const res = await call(name, { ...args, format: 'json' });
+    assert.equal(res.isError, false, res.text);
+    return JSON.parse(res.text);
+  };
+
+  const runOut = await json('loop_run_model', { model: bass });
+  assert.equal(runOut.ok, true);
+  assert.ok(runOut.series.length > 0);
+  assert.equal(typeof runOut.series[0].end, 'number');
+  assert.ok(Array.isArray(runOut.goals));
+
+  const cmp = await json('loop_compare_scenarios', { model: bass, scenarios: [{ name: 'Viral', set: { q: 0.6 } }], outputs: ['adoptionRate'] });
+  assert.equal(cmp.runs.length, 2);
+  assert.equal(cmp.outputs[0].byScenario[0].name, 'Viral');
+  assert.equal(cmp.summary.scenarios, 1);
+
+  const sens = await json('loop_sensitivity', { model: bass, parameter: 'q', steps: 3, outputs: ['adopters'] });
+  assert.equal(sens.kind, 'one-way');
+  assert.equal(sens.outputs[0].byValue.length, 3);
+
+  const fit = await json('loop_check_fit', { model: walkthrough });
+  assert.equal(fit.hasData, true);
+  assert.equal(fit.overall.verdict, 'far');
+
+  const cal = await json('loop_calibrate', { model: walkthrough, constants: ['advertising_effect', 'word_of_mouth'] });
+  assert.equal(cal.ok, true);
+  assert.equal(cal.constants.length, 2);
+  assert.equal(cal.modelChanged, false);
+
+  const dom = await json('loop_loop_dominance', { model: bass });
+  assert.equal(dom.ok, true);
+  assert.ok(dom.dominance.phases.length > 0);
+
+  const bad = await json('loop_run_model', { model: { name: 'bad', stocks: [{ id: 's', name: 'S', initialEquation: 'foo' }] } });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.validation.errors.length, 1);
 });

@@ -21,6 +21,116 @@
 
 ---
 
+## Run → AI Insights: anomaly drill-down ("why did this stock go negative / goal fail")
+**Date:** October 2026 | **Status:** ✅ Complete
+
+### Problem
+When a run misbehaved — a stock driven below zero, or a goal not met — the
+Narrative tab said nothing about it unless the user spotted the value on a
+chart themselves. There was no way to ask "why did this happen?" without
+knowing to look and then describing it in the Ask box.
+
+### Fix
+- **`src/llm/anomalyAnalysis.js`** (deterministic, no AI): `findAnomalies(model,
+  result)` returns the run's problems as data — negative stocks (with the first
+  time it crossed below zero, its minimum and when, its end value, whether the
+  stock is declared non-negative, and the offending `element` for a subscripted
+  stock) and missed goals (from `evaluateGoals`: when it was first violated,
+  the element, actual vs target). Capped at `MAX_ANOMALIES = 20`.
+  `explainAnomaly(model, result, anomaly)` builds the *context* the AI needs:
+  for a stock, its inflows and outflows with values around the event and the
+  feedback loops it sits on; for a goal, the target variable's behaviour over
+  the run.
+- **`src/llm/prompts.js`**: `buildAnomalyPrompt(model, result, anomaly, context)`
+  — a three-part answer (What happened / Why / How to fix it) with the context,
+  the model's equations, the results digest and the usual grounding embedded.
+- **`src/ui/execute/AIInsightsPanel.jsx`**: an "N things to check in this run"
+  section at the top of the Narrative tab. Each anomaly shows its title and
+  detail with its own **Explain** button (and Regenerate once answered); the
+  answer streams into a text box below it, so it doesn't collide with (or
+  reset) the run-wide narrative.
+
+### Decisions
+1. Detection is deterministic and separate from the LLM — the panel lists real
+   problems even if the AI is unavailable, and the AI is only asked to explain
+   the anomaly the user chooses.
+2. `explainAnomaly` gives the AI numbers and structure (loop membership, flows
+   around the crossing), not a conclusion, matching the existing "AI narrates
+   the engine's findings" split.
+
+### Verification
+- `tests/llm/anomalyAnalysis.test.js` (10): negative stock, subscripted element,
+  clean run, and missed/satisfied/final-value goals; `explainAnomaly` flows,
+  loops and goal context; `buildAnomalyPrompt` contents.
+- `tests/ui/AIInsightsPanel.test.jsx` — a new anomaly describe block (3 tests:
+  the section lists a negative stock and a missed goal each with Explain;
+  Explain sends that anomaly in the prompt; no section when the run is clean).
+- Full UI suite 168 files / 2002 passing; `npm run build` succeeds.
+
+### Also (test/bundle hygiene found while verifying)
+- `tests/ui/AIInsightsPanel.test.jsx` leaked a mock's call history between
+  tests — `vi.restoreAllMocks()` doesn't clear a `vi.fn()`'s `.mock.calls`, so
+  the anomaly test read the *previous* test's prompt from `calls[0]`. The suite
+  now `mockReset`s `callLLM` in `afterEach`.
+- `.gitattributes` pins `PROMPT_PACK.md` to LF. It's generated and
+  `tests/llm/promptPack.test.js` compares the committed file byte-for-byte, so a
+  Windows checkout (`core.autocrlf=true`) materialised CRLF and failed the test;
+  LF is what the generator emits on every platform.
+- `mcp/build.mjs` sets `absWorkingDir`. esbuild labels bundled `node_modules`
+  modules relative to the launch directory, so `pack` run inside `mcp/` and
+  `check` run from the repo root produced bundles differing only in those path
+  comments — `check` now agrees from either directory.
+
+---
+
+## Loop MCP: structured JSON answers (`format: "json"`) for the analytic tools
+**Date:** October 2026 | **Status:** ✅ Complete
+
+### Problem
+The MCP tools answered in prose only. An assistant could read a comparison or a
+sensitivity sweep, but couldn't compute with the numbers, chain one analysis
+into another, or compare values exactly — it had to re-parse sentences, and the
+per-output peak/trough/when, behaviour changes and goal results only existed in
+words.
+
+### Fix
+- The six analytic tools — `loop_run_model`, `loop_compare_scenarios`,
+  `loop_sensitivity`, `loop_check_fit`, `loop_calibrate`,
+  `loop_loop_dominance` — take `format: "json"`. The default stays `"text"`, so
+  every existing answer and test is unchanged; in JSON mode the findings come
+  back as a JSON text block the assistant parses and works with.
+- `mcp/src/tools.js`: shared builders — `runData` (per-variable series with
+  start/peak/trough/end and when, goals, negative stocks, changes),
+  `compareData` (base plus each scenario, vs-base deltas, goals per run),
+  `fitData` (overall verdict plus per-variable RMSE/MAE/MAPE/R²) — and the same
+  shapes for sensitivity (one-way values and behaviour changes, two-way grid)
+  and dominance (phases, ranked loops). A model with errors returns
+  `{ ok: false, validation }`, not a thrown prose error.
+- `mcp/src/server.js`: a shared `format` argument on those tools and a workflow
+  note telling the assistant when to use it.
+
+### Decisions
+1. JSON returns as text content (the SDK's text block), so the transport is
+   unchanged and a client that doesn't understand JSON still gets a string.
+2. Text stays the default: the JSON is for the assistant to compute with, not
+   to show the person.
+3. Subscripted series expand per element and are capped (`MAX_JSON_SERIES =
+   60`), so a large model's answer stays a digest, not every point.
+
+### Also (Windows portability)
+`build.mjs`, `pack.mjs`, `check.mjs` and `test/e2e.test.mjs` used
+`new URL(...).pathname`, which breaks on Windows (leading `/C:`, and `.bin`
+shims that `execFileSync` can't run). Switched to `fileURLToPath` and run the
+mcpb CLI with `node`. Linux CI is unaffected.
+
+### Verification
+- `tests/mcp/loopMcpTools.test.js` — 9 new JSON tests (34 passing);
+  `mcp/test/e2e.test.mjs` — one new end-to-end JSON test over the bundled
+  server (17 passing). `npm run pack` regenerated `public/downloads/`, and
+  `npm run check` passes.
+
+---
+
 ## Diagram replay speed: state ownership, no line animation, culled nodes
 **Date:** October 2026 | **Status:** ✅ Complete
 

@@ -9,6 +9,10 @@ vi.mock('../../src/llm/apiClient.js', () => ({ callLLM: vi.fn() }));
 import AIInsightsPanel from '../../src/ui/execute/AIInsightsPanel.jsx';
 import { callLLM } from '../../src/llm/apiClient.js';
 
+// restoreAllMocks doesn't clear a vi.fn()'s call history, so mock.calls[0]
+// would leak the previous test's prompt into the next one.
+afterEach(() => callLLM.mockReset());
+
 const model = {
   name: 'Test Model',
   stocks: [{ id: 's1', name: 'S', units: '' }],
@@ -75,6 +79,40 @@ describe('AIInsightsPanel — Narrative generation', () => {
     const promptSent = callLLM.mock.calls[0][0];
     expect(promptSent).toContain('Stop time: 50, DT: 0.5, method: rk4');
     expect(promptSent).not.toContain('Stop time: 100, DT: 1, method: euler');
+  });
+});
+
+describe('AIInsightsPanel — anomaly drill-down', () => {
+  const negModel = {
+    name: 'Reservoir',
+    stocks: [{ id: 's1', name: 'Tank', units: 'litres', initialEquation: '10', nonNegative: false }],
+    flows: [], auxiliaries: [], constants: [], causalLinks: [],
+    goals: [{ id: 'g1', label: 'Tank stays above 5', metric: 'always', operator: '>', target: 5, variableId: 's1' }],
+    experimentDefaults: { timeUnit: 'weeks' },
+  };
+  const negResult = { timeSeries: { s1: [10, 6, -2] }, timeAxis: [0, 1, 2], warnings: [], meta: {} };
+
+  test('lists a negative stock and a missed goal, each with Explain', () => {
+    render(<AIInsightsPanel model={negModel} result={negResult} />);
+    expect(screen.getByText('Tank went negative')).toBeTruthy();
+    expect(screen.getByText('Goal missed: Tank stays above 5')).toBeTruthy();
+    expect(screen.getAllByText('Explain')).toHaveLength(2);
+    expect(screen.getByText('2 things to check in this run')).toBeTruthy();
+  });
+
+  test('Explain sends that anomaly in the prompt', async () => {
+    callLLM.mockResolvedValue('The outflow outran the inflow.');
+    render(<AIInsightsPanel model={negModel} result={negResult} />);
+    fireEvent.click(screen.getAllByText('Explain')[0]);
+    await waitFor(() => expect(screen.getByText(/outran the inflow/)).toBeTruthy());
+    const prompt = callLLM.mock.calls[0][0];
+    expect(prompt).toContain('Tank went negative');
+    expect(prompt).toContain('"firstBelowZero": "week 2"');
+  });
+
+  test('no anomaly section when the run is clean', () => {
+    render(<AIInsightsPanel model={model} result={makeResult()} />);
+    expect(screen.queryByText(/things to check in this run/)).toBeNull();
   });
 });
 

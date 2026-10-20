@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
 import { callLLM } from '../../llm/apiClient.js';
-import { buildNarrativePrompt, buildLoopAnalysisPrompt, buildSensitivityPrompt, buildComparisonPrompt, buildResultsQueryPrompt } from '../../llm/prompts.js';
+import { buildNarrativePrompt, buildLoopAnalysisPrompt, buildSensitivityPrompt, buildComparisonPrompt, buildResultsQueryPrompt, buildAnomalyPrompt } from '../../llm/prompts.js';
 import { detectLoops } from '../../engine/loops.js';
 import { computeLoopDominance } from '../../engine/loopDominance.js';
 import { rankParameterSensitivity } from '../../engine/sensitivityRanking.js';
+import { findAnomalies, explainAnomaly } from '../../llm/anomalyAnalysis.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import Markdown from '../shared/Markdown.jsx';
@@ -60,6 +61,9 @@ export default function AIInsightsPanel({ model, result, sensitivityResults = nu
 
   const loops = detectLoops(model);
   const hasLoops = loops.reinforcing.length + loops.balancing.length > 0;
+  // Deterministic, pre-AI: a stock gone negative or a goal the run missed.
+  // Each gets its own "Explain" that sends just that anomaly's context.
+  const anomalies = result ? findAnomalies(model, result) : [];
 
   async function generate(tab, prompt, maxTokens) {
     setLoading(l => ({ ...l, [tab]: true }));
@@ -130,6 +134,30 @@ export default function AIInsightsPanel({ model, result, sensitivityResults = nu
       <div style={{ flex: 1, overflowY: 'auto', padding: t.space.lg }}>
         {activeTab === 'Narrative' && (
           <div>
+            {anomalies.length > 0 && (
+              <div style={{ marginBottom: t.space.lg, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md, background: d.surface }}>
+                <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginBottom: t.space.sm }}>
+                  {anomalies.length === 1 ? '1 thing to check in this run' : `${anomalies.length} things to check in this run`}
+                </p>
+                {anomalies.map(a => {
+                  const key = `Anomaly:${a.id}`;
+                  return (
+                    <div key={a.id} style={{ marginBottom: t.space.sm }}>
+                      <div style={{ display: 'flex', gap: t.space.sm, alignItems: 'baseline', flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: t.fontSize.sm, color: a.kind === 'negative-stock' ? d.warning : d.text }}>{a.title}</span>
+                        <button
+                          onClick={() => generate(key, buildAnomalyPrompt(model, result, a, explainAnomaly(model, result, a)), 450)}
+                          disabled={loading[key]}
+                          style={{ ...btnStyle, marginBottom: 0, padding: '3px 10px', fontSize: t.fontSize.xs }}
+                        >{loading[key] ? 'Explaining…' : texts[key] ? 'Regenerate' : 'Explain'}</button>
+                      </div>
+                      <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: '2px 0 0' }}>{a.detail}</p>
+                      <TextArea text={texts[key]} loading={loading[key]} error={errors[key]} d={d} />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
             <button
               onClick={() => generate('Narrative', buildNarrativePrompt(model, config, result, { loopDominance: safeDominance(model, result) }), 600)}
               disabled={loading.Narrative}

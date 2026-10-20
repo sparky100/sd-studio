@@ -8,6 +8,7 @@ import {
   normaliseModelInput, resolveInFolder, safeFileName, nonFinitePaths, runConfig, formatGuide,
   validationReport, save, run, calibrate, ToolError, MAX_STEPS,
   resolveSet, scenariosForFile, compareScenarios, checkApproach, sensitivity, shapeOf, seriesStats, fmtIn, changeText,
+  checkFit, loopDominance,
 } from '../../mcp/src/tools.js';
 import { splitImportedScenarios } from '../../src/db/scenarioTransfer.js';
 import { referenceModels } from '../../src/data/referenceModels.js';
@@ -232,5 +233,90 @@ describe('scenarios saved with a model', () => {
   test('a scenario that changes nothing, or names an unknown variable, is refused', () => {
     expect(() => scenariosForFile(normaliseModelInput(growth), [{ name: 'Empty', overrides: {} }])).toThrow(/doesn't change anything/);
     expect(() => scenariosForFile(normaliseModelInput(growth), [{ name: 'Bad', overrides: { nope: 1 } }])).toThrow(/isn't a constant or a stock/);
+  });
+});
+
+describe('structured JSON output', () => {
+  const parsed = text => JSON.parse(text);
+
+  test('run returns series, goals, negatives and changes as data', async () => {
+    const out = parsed(await run({ model: growth, format: 'json' }));
+    expect(out.ok).toBe(true);
+    expect(out.model.name).toBe('Growth');
+    expect(out.range).toEqual({ start: 0, end: 50, timeUnit: 'years' });
+    const pop = out.series.find(s => s.name === 'population');
+    expect(pop).toMatchObject({ id: 's_pop', units: 'people', start: 100, shape: expect.any(String) });
+    expect(pop.end).toEqual(expect.any(Number));
+    expect(out.goals[0]).toMatchObject({ label: 'Population above 500', evaluated: true, pass: true });
+    expect(out.negativeStocks).toEqual([]);
+  });
+
+  test('run with set carries the change as data', async () => {
+    const out = parsed(await run({ model: growth, set: { birth_rate: 0.3 }, format: 'json' }));
+    expect(out.changes).toEqual(['birth_rate 0.1 → 0.3']);
+  });
+
+  test('compare scenarios returns the base, each scenario and goals per run', async () => {
+    const out = parsed(await compareScenarios({ model: growth, scenarios: [{ name: 'Low births', set: { birth_rate: 0.02 } }], outputs: ['population'], format: 'json' }));
+    expect(out.ok).toBe(true);
+    expect(out.runs.map(r => r.name)).toEqual(['As is', 'Low births']);
+    expect(out.runs[1].overrides).toEqual({ c_rate: 0.02 });
+    expect(out.summary).toEqual({ totalRuns: 2, scenarios: 1, baseName: 'As is' });
+    const pop = out.outputs.find(o => o.name === 'population');
+    expect(pop.base.end).toBeGreaterThan(pop.byScenario[0].end);
+    expect(pop.byScenario[0].vsBase.text).toMatch(/−/);
+    expect(out.goals[0].byRun.map(g => g.pass)).toEqual([true, false]);
+  });
+
+  test('sensitivity one-way returns values, behaviour changes and the ranking', async () => {
+    const out = parsed(await sensitivity({ model: growth, parameter: 'birth_rate', steps: 3, outputs: ['population'], format: 'json' }));
+    expect(out.kind).toBe('one-way');
+    expect(out.parameter).toMatchObject({ id: 'c_rate', name: 'birth_rate', swept: [0, 0.25, 0.5] });
+    const pop = out.outputs.find(o => o.name === 'population');
+    expect(pop.byValue.map(v => v.value)).toEqual([0, 0.25, 0.5]);
+    expect(pop.behaviourChanges[0]).toMatchObject({ fromShape: 'flat', toShape: 'rises' });
+    expect(out.mostAffected[0].name).toBe('population');
+    expect(out.goals[0].byValue.map(g => g.pass)).toEqual([false, true, true]);
+  });
+
+  test('sensitivity two-way returns a grid and goal counts', async () => {
+    const out = parsed(await sensitivity({ model: growth, parameter: 'birth_rate', range: [0.05, 0.2], steps: 2, parameter2: 'capacity', range2: [400, 1600], steps2: 2, outputs: ['population'], format: 'json' }));
+    expect(out.kind).toBe('two-way');
+    expect(out.parameter2.name).toBe('capacity');
+    expect(out.outputs[0].grid).toHaveLength(2);
+    expect(out.outputs[0].grid[0].byParameter1).toHaveLength(2);
+    expect(out.goalsMet[0].byParameter1).toHaveLength(2);
+  });
+
+  test('check fit returns the overall verdict and per-variable metrics', async () => {
+    const out = parsed(await checkFit({ model: walkthrough, format: 'json' }));
+    expect(out.ok).toBe(true);
+    expect(out.hasData).toBe(true);
+    expect(out.overall.verdict).toBe('far');
+    expect(out.comparisons[0]).toMatchObject({ name: expect.any(String), rmse: expect.any(Number), gap: expect.any(Number) });
+    const none = parsed(await checkFit({ model: bass, format: 'json' }));
+    expect(none).toMatchObject({ ok: true, hasData: false, overall: null, comparisons: [] });
+  });
+
+  test('calibrate returns values and before/after gaps, and only saves when asked', async () => {
+    const out = parsed(await calibrate({ model: walkthrough, constants: ['advertising_effect', 'word_of_mouth'], format: 'json' }));
+    expect(out.ok).toBe(true);
+    expect(out.constants.find(c => c.name === 'advertising_effect')).toMatchObject({ was: 0.015, now: expect.any(Number) });
+    expect(out.gaps[0].afterText).toMatch(/2%/);
+    expect(out.savedAs).toBeNull();
+    expect(out.modelChanged).toBe(false);
+  });
+
+  test('loop dominance returns phases and ranked loops as data', async () => {
+    const out = parsed(await loopDominance({ model: bass, format: 'json' }));
+    expect(out.ok).toBe(true);
+    expect(out.dominance.phases.length).toBeGreaterThan(0);
+    expect(out.dominance.loops[0]).toMatchObject({ id: expect.any(String), name: expect.any(String) });
+  });
+
+  test('a model with errors returns validation data, not prose', async () => {
+    const out = parsed(await run({ model: { name: 'bad', stocks: [{ id: 's', name: 'S', initialEquation: 'foo' }] }, format: 'json' }));
+    expect(out.ok).toBe(false);
+    expect(out.validation.errors).toHaveLength(1);
   });
 });

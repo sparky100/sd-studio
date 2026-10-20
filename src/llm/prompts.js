@@ -77,6 +77,40 @@ ${summariseResults(results, model)}
 ${groundingBlockText(grounding)}`;
 }
 
+// 5A: explain ONE anomaly the app already detected (a stock gone negative, or
+// a goal the run missed) and how to fix it. The anomaly and its deterministic
+// context (the flows around the event, the loops it sits on, the variable's
+// behaviour) come from anomalyAnalysis.js — the AI explains, it doesn't
+// re-detect — and the same grounding block every other analysis prompt uses
+// keeps the explanation consistent with the app's own panels.
+export function buildAnomalyPrompt(model, result, anomaly, context) {
+  const grounding = buildAnalysisGrounding(model, result);
+  return `${SYSTEM_BASE}
+
+This run has a problem the app has already identified. Explain it and how to fix it in about 150 words of markdown, in three short parts with bold lead-ins:
+1. **What happened**: the problem, with the time and the number that defines it.
+2. **Why**: the mechanism behind it. Use the flows around the event, the equations and the loops in the context below to say what made the value cross the line — don't just restate that it crossed.
+3. **How to fix it**: one or two concrete changes (an equation, a parameter, a delay, a stock that should absorb the imbalance) and what each would do.
+
+${WRITING_RULES}
+- Lead with the single most likely cause; if the context does not settle it, name the two most likely and say what would distinguish them.
+
+${modelSummary(model)}
+
+Problem: ${anomaly.title} — ${anomaly.detail}
+
+Context (deterministic, already computed):
+${JSON.stringify(context, null, 2)}
+
+Equations:
+${modelEquations(model)}
+
+What happened in this run:
+${summariseResults(result, model)}
+
+${groundingBlockText(grounding)}`;
+}
+
 export function buildLoopAnalysisPrompt(model, results, extras = {}) {
   const grounding = buildAnalysisGrounding(model, results, extras);
   return `${SYSTEM_BASE}

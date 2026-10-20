@@ -7,9 +7,11 @@ import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const here = new URL('.', import.meta.url).pathname;
-const published = new URL('../public/downloads/', import.meta.url).pathname;
+const here = fileURLToPath(new URL('.', import.meta.url));
+const published = fileURLToPath(new URL('../public/downloads/', import.meta.url));
+const mcpb = fileURLToPath(new URL('./node_modules/@anthropic-ai/mcpb/dist/cli/cli.js', import.meta.url));
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'loop-mcp-check-'));
 const problems = [];
 try {
@@ -22,7 +24,7 @@ try {
 
   if (!read(`${published}loop.mcpb`)) problems.push('public/downloads/loop.mcpb is missing');
   else {
-    execFileSync(`${here}node_modules/.bin/mcpb`, ['unpack', `${published}loop.mcpb`, tmp], { stdio: 'ignore' });
+    execFileSync(process.execPath, [mcpb, 'unpack', `${published}loop.mcpb`, tmp], { stdio: 'ignore' });
     if (!readFileSync(path.join(tmp, 'server', 'loop-mcp.mjs')).equals(fresh)) problems.push('public/downloads/loop.mcpb contains an out-of-date server');
     const inBundle = JSON.parse(readFileSync(path.join(tmp, 'manifest.json'), 'utf8'));
     const current = JSON.parse(readFileSync(`${here}bundle/manifest.json`, 'utf8'));

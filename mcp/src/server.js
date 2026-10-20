@@ -29,6 +29,7 @@ const WORKFLOW = `How to build a Loop model with these tools:
 2. Draft the model JSON, then loop_validate_model. Fix every error and re-validate until there are none.
 3. loop_run_model. Read the results, goals and "Things to check" critically: does the behaviour match what the person described (growth, decline, overshoot, oscillation)? Fix structure or numbers that don't. loop_loop_dominance says which feedback loop drives the behaviour, and when. loop_check_approach says whether the model's behaviour really comes from feedback or whether a spreadsheet would do; if it says a spreadsheet would do and the person wanted system dynamics, look at its suggestions.
    For "what if" questions, don't edit the model: use \`set\` on loop_run_model for a quick try, loop_compare_scenarios to compare options side by side (including the model's saved scenarios), and loop_sensitivity to see how results respond across a range of a parameter, and where the behaviour changes.
+   When you need to compute with the results, chain analyses, or compare values exactly, pass \`format: "json"\` to loop_run_model, loop_compare_scenarios, loop_sensitivity, loop_check_fit, loop_calibrate or loop_loop_dominance: the answer is then the same findings as structured JSON you can parse and work with.
 4. If there is data, loop_check_fit says how close the model is. Only if the person agrees, loop_calibrate the constants you are genuinely unsure of, and say a good fit shows the values are consistent with the data, not that they are right.
 5. loop_save_model with a clear name. Tell the person the file name and that they open it in Loop with Model Library → + New Model → Import JSON.
 Say which numbers you assumed.`;
@@ -46,6 +47,7 @@ const runArgs = {
 };
 const setArg = z.record(z.number()).optional().describe('Try different values without editing the model: constants or stocks\' starting values by name, e.g. { "word_of_mouth": 0.2 }');
 const outputsArg = z.array(z.string()).optional().describe('Stocks, flows or variables to report, by name (default: the stocks)');
+const formatArg = z.enum(['text', 'json']).optional().describe('"text" (default): a readable answer. "json": the same findings as machine-readable structured data (a JSON text block) for computing, comparing and chaining analyses.');
 
 function text(t) { return { content: [{ type: 'text', text: t }] }; }
 
@@ -92,14 +94,14 @@ server.registerTool('loop_validate_model', {
 server.registerTool('loop_run_model', {
   title: 'Run a Loop model',
   description: 'Run a model with Loop\'s simulation engine and summarise the behaviour: each stock\'s start, end, peak and trough with when they happen, flows and key variables, the model\'s goals (met or missed), and things to check such as stocks going negative.',
-  inputSchema: { model: modelArg, file: fileArg, set: setArg, ...runArgs },
+  inputSchema: { model: modelArg, file: fileArg, set: setArg, format: formatArg, ...runArgs },
   annotations: { readOnlyHint: true },
 }, handler(args => run(args, FOLDER)));
 
 server.registerTool('loop_loop_dominance', {
   title: 'Loop dominance',
   description: 'Which feedback loop drives the behaviour, and when: the run split into phases with the loop in charge of each, loops ranked by influence, and each loop\'s share of the behaviour over time. The same analysis as Loop\'s Run → Dominance.',
-  inputSchema: { model: modelArg, file: fileArg, set: setArg, ...runArgs },
+  inputSchema: { model: modelArg, file: fileArg, set: setArg, format: formatArg, ...runArgs },
   annotations: { readOnlyHint: true },
 }, handler(args => loopDominance(args, FOLDER)));
 
@@ -113,7 +115,7 @@ server.registerTool('loop_check_approach', {
 server.registerTool('loop_check_fit', {
   title: 'Check fit to data',
   description: 'Run the model and compare it with the data attached to it (evidence records of type "data", linked to variables through backingLinks): how far off it typically is, in plain words, plus RMSE and R² per variable.',
-  inputSchema: { model: modelArg, file: fileArg, set: setArg, ...runArgs },
+  inputSchema: { model: modelArg, file: fileArg, set: setArg, format: formatArg, ...runArgs },
   annotations: { readOnlyHint: true },
 }, handler(args => checkFit(args, FOLDER)));
 
@@ -126,6 +128,7 @@ server.registerTool('loop_calibrate', {
     constants: z.array(z.string()).describe('Names of the constants to adjust'),
     ranges: z.record(z.array(z.number()).length(2)).optional().describe('Search range per constant, e.g. { "word_of_mouth": [0, 1] }. Default: the constant\'s own min/max, else 10× its value either way.'),
     saveAs: z.string().optional().describe('Save the fitted model under this name'),
+    format: formatArg,
     ...runArgs,
   },
   annotations: { readOnlyHint: false, destructiveHint: false },
@@ -141,6 +144,7 @@ server.registerTool('loop_compare_scenarios', {
     saved: z.union([z.literal('all'), z.array(z.string())]).optional().describe('Saved scenarios to include, by name, or "all"'),
     baseName: z.string().optional().describe('Label for the model as it is (default "As is")'),
     outputs: outputsArg,
+    format: formatArg,
     ...runArgs,
   },
   annotations: { readOnlyHint: true },
@@ -159,6 +163,7 @@ server.registerTool('loop_sensitivity', {
     range2: z.array(z.number()).length(2).optional(),
     steps2: z.number().int().min(2).max(21).optional().describe('Default 5'),
     outputs: outputsArg,
+    format: formatArg,
     ...runArgs,
   },
   annotations: { readOnlyHint: true },

@@ -2,11 +2,18 @@
 // one file, dist/loop-mcp.mjs, that runs with plain `node` — nothing to install.
 import { build } from 'esbuild';
 import { chmodSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
-const outfile = new URL('./dist/loop-mcp.mjs', import.meta.url).pathname;
+const outfile = fileURLToPath(new URL('./dist/loop-mcp.mjs', import.meta.url));
 
 await build({
-  entryPoints: [new URL('./src/server.js', import.meta.url).pathname],
+  // Pin the working dir so the module comments esbuild emits for bundled
+  // node_modules files (node_modules/... vs mcp/node_modules/...) don't
+  // depend on the directory the build was launched from — otherwise
+  // `node mcp/check.mjs` from the repo root would disagree with a `pack`
+  // run from inside mcp/, purely on those path labels.
+  absWorkingDir: fileURLToPath(new URL('.', import.meta.url)),
+  entryPoints: [fileURLToPath(new URL('./src/server.js', import.meta.url))],
   outfile,
   bundle: true,
   platform: 'node',

@@ -17,7 +17,7 @@ import { buildAnalysisGrounding } from '../../src/llm/analysisGrounding.js';
 import { computeLoopDominance } from '../../src/engine/loopDominance.js';
 import { analyseApproach } from '../../src/engine/approachAnalysis.js';
 import { compareEmpiricalData, gatherTargets, subscriptedTargets } from '../../src/engine/compareData.js';
-import { overallFit, variableFitWords, typicalGap, formatGap } from '../../src/engine/fitSummary.js';
+import { overallFit, variableFitWords, typicalGap, formatGap, gapVerdict } from '../../src/engine/fitSummary.js';
 import { calibrateModel } from '../../src/engine/calibrate.js';
 import { applyOverrides, listOverridableVariables } from '../../src/engine/applyOverrides.js';
 import { evaluateGoals } from '../../src/engine/goalsEvaluation.js';
@@ -36,6 +36,26 @@ const MAX_TOTAL_STEPS = 2_000_000;
 export class ToolError extends Error {}
 
 const fmt = formatNumber;
+
+// JSON goes out as a text content block: every MCP client can read one, and
+// an assistant parses it with JSON.parse. This keeps the protocol contract
+// in server.js unchanged (handler() wraps whatever a tool returns in text).
+function asJson(data) {
+  return JSON.stringify(data, null, 2);
+}
+
+// The answer for a model that can't run: in JSON mode the validation lists
+// travel as data (so the assistant can show or fix them), not as prose.
+function notRun(args, model, validation) {
+  if (args.format === 'json') {
+    return asJson({
+      ok: false,
+      model: { name: model.name || 'model' },
+      validation: { errors: validation.errors, warnings: validation.warnings },
+    });
+  }
+  return `Not run — fix these first.\n${validation.text}`;
+}
 
 // ── Models and files ───────────────────────────────────────────────────────
 
@@ -231,7 +251,7 @@ export function resolveSet(model, set) {
 
 function withSet(model, set) {
   const { overrides, changes } = resolveSet(model, set);
-  return { model: changes.length ? applyOverrides(model, overrides).model : model, changes };
+  return { model: changes.length ? applyOverrides(model, overrides).model : model, changes, overrides };
 }
 
 function changedLine(changes) {
@@ -336,6 +356,87 @@ function scaleOf(seriesList) {
   return m;
 }
 
+// ── Structured (JSON) data ────────────────────────────────────────────────
+// Each analytic tool can answer as readable text (default) or as the data
+// behind that text. The data builders are pure and shared by both paths, so
+// the numbers an assistant computes with are the numbers the text reports.
+
+function variableIndex(model) {
+  const byId = new Map();
+  for (const v of [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])]) byId.set(v.id, v);
+  return byId;
+}
+
+const MAX_JSON_SERIES = 60;
+
+// Start, end, peak and lowest with when, plus the run's shape, for every
+// series in a result. A subscripted variable is expanded per element (the
+// same coverage as the results digest). Raw numbers, no display rounding.
+export function seriesEntries(result, model) {
+  const byId = variableIndex(model);
+  const out = [];
+  for (const [id, vals] of Object.entries(result?.timeSeries || {})) {
+    if (!Array.isArray(vals) || vals.length === 0) continue;
+    const v = byId.get(id);
+    const name = v?.name || id;
+    const units = v?.units || null;
+    if (typeof vals[0] === 'object' && vals[0] !== null) {
+      for (const element of Object.keys(vals[0])) {
+        const nums = vals.map(row => (row && typeof row === 'object' ? Number(row[element]) || 0 : 0));
+        const st = seriesStats(nums, result.timeAxis);
+        out.push({ id, name: `${name}[${element}]`, units, element, start: nums[0], ...st, shape: shapeOf(nums) });
+      }
+    } else {
+      const nums = vals.map(Number);
+      const st = seriesStats(nums, result.timeAxis);
+      out.push({ id, name, units, start: nums[0], ...st, shape: shapeOf(nums) });
+    }
+  }
+  return out.slice(0, MAX_JSON_SERIES);
+}
+
+// Stocks that go negative, with when they first do — the data behind the
+// "Things to check" lines.
+export function negativeStocks(model, result) {
+  const out = [];
+  for (const s of model.stocks || []) {
+    const series = result?.timeSeries?.[s.id];
+    if (!Array.isArray(series)) continue;
+    const i = series.findIndex(v => typeof v === 'number' && v < -1e-9);
+    if (i > 0) out.push({ id: s.id, name: s.name, at: result.timeAxis[i] });
+  }
+  return out;
+}
+
+function goalEntries(model, result) {
+  return evaluateGoals(model.goals, result, model).map(g => ({
+    label: goalLabel(g),
+    metric: g.metric, operator: g.operator, target: g.target,
+    pass: g.pass, evaluated: g.evaluated, actual: g.actual ?? null,
+    ...(g.violatedAt != null ? { violatedAt: g.violatedAt } : {}),
+    ...(g.violatedElement != null ? { violatedElement: g.violatedElement } : {}),
+    ...(g.subscripted ? { subscripted: true } : {}),
+  }));
+}
+
+// One run, as data.
+export function runData(model, result, changes = []) {
+  return {
+    ok: true,
+    model: { name: model.name || 'model' },
+    range: {
+      start: result.timeAxis?.[0] ?? null,
+      end: result.timeAxis?.at(-1) ?? null,
+      timeUnit: model.experimentDefaults?.timeUnit || null,
+    },
+    changes,
+    series: seriesEntries(result, model),
+    goals: goalEntries(model, result),
+    negativeStocks: negativeStocks(model, result),
+    warnings: result.warnings || [],
+  };
+}
+
 // Saved scenarios carried in the model file (Export JSON includes them).
 function savedScenarios(model) {
   return (Array.isArray(model.scenarios) ? model.scenarios : []).filter(s => s && s.name && s.overrides && typeof s.overrides === 'object');
@@ -379,19 +480,90 @@ export function table(header, rows) {
   return all.map(r => r.map((cell, c) => (c === 0 ? String(cell ?? '').padEnd(widths[c]) : String(cell ?? '—').padStart(widths[c]))).join('  ')).join('\n');
 }
 
+// The comparison as data: the base run, each scenario against it, the output
+// summaries, and each goal across every run.
+export function compareData(model, runs, outputs) {
+  const unit = model.experimentDefaults?.timeUnit;
+  const base = runs[0];
+  return {
+    ok: true,
+    model: { name: model.name || 'model' },
+    range: {
+      start: base.result.timeAxis[0],
+      end: base.result.timeAxis.at(-1),
+      timeUnit: unit || null,
+    },
+    runs: runs.map(r => ({
+      name: r.name,
+      description: r.description || null,
+      changes: r.changes,
+      overrides: r.overrides || {},
+    })),
+    outputs: outputs.map(o => {
+      const scale = scaleOf(runs.map(r => seriesOf(r.result, o.id)));
+      const baseVals = seriesOf(base.result, o.id);
+      const b = baseVals && seriesStats(baseVals, base.result.timeAxis);
+      return {
+        id: o.id, name: o.name, units: o.units || null, scale,
+        base: b ? {
+          end: b.end, peak: b.peak, peakAt: b.peakAt, low: b.low, lowAt: b.lowAt,
+          shape: shapeOf(baseVals),
+        } : null,
+        byScenario: runs.slice(1).map(r => {
+          const vals = seriesOf(r.result, o.id);
+          if (!vals) {
+            return { name: r.name, end: null, vsBase: { absolute: null, percent: null, text: '—' }, peak: null, peakAt: null, low: null, lowAt: null, shape: null, failed: true };
+          }
+          const st = seriesStats(vals, r.result.timeAxis);
+          const d = b ? st.end - b.end : null;
+          return {
+            name: r.name,
+            end: st.end,
+            vsBase: {
+              absolute: Number.isFinite(d) ? d : null,
+              percent: b && Number.isFinite(b.end) && b.end !== 0 ? (d / Math.abs(b.end)) * 100 : null,
+              text: b ? changeText(b.end, st.end, scale) : '—',
+            },
+            peak: st.peak, peakAt: st.peakAt, low: st.low, lowAt: st.lowAt, shape: shapeOf(vals),
+            failed: false,
+          };
+        }),
+      };
+    }),
+    goals: (model.goals || []).map((g, i) => ({
+      label: goalLabel(g),
+      metric: g.metric, operator: g.operator, target: g.target,
+      byRun: runs.map(r => {
+        const e = goalsMet(r.model, r.result)[i] || {};
+        return {
+          name: r.name,
+          evaluated: !!e.evaluated,
+          pass: e.evaluated ? !!e.pass : null,
+          actual: e.actual ?? null,
+          ...(e.violatedAt != null ? { violatedAt: e.violatedAt } : {}),
+          ...(e.violatedElement != null ? { violatedElement: e.violatedElement } : {}),
+          ...(e.subscripted ? { subscripted: true } : {}),
+        };
+      }),
+    })),
+    summary: { totalRuns: runs.length, scenarios: runs.length - 1, baseName: base.name },
+  };
+}
+
 export async function compareScenarios(args, folder) {
   const model = await modelFrom(args, folder);
-  const { errors, text } = validationReport(model);
-  if (errors.length) return `Not run — fix these first.\n${text}`;
+  const validation = validationReport(model);
+  if (validation.errors.length) return notRun(args, model, validation);
   const list = scenarioList(model, args);
   const config = runConfig(model, args);
   guardTotalSteps(model, config, list.length);
   const outputs = pickOutputs(model, args.outputs);
   const unit = model.experimentDefaults?.timeUnit;
   const runs = list.map(sc => {
-    const { model: m, changes } = withSet(model, sc.set);
-    return { ...sc, changes, model: m, result: runOnce(m, config) };
+    const { model: m, changes, overrides } = withSet(model, sc.set);
+    return { ...sc, changes, overrides, model: m, result: runOnce(m, config) };
   });
+  if (args.format === 'json') return asJson(compareData(model, runs, outputs));
   const base = runs[0];
   const lines = [`Compared ${runs.length} runs of "${model.name || 'model'}" from ${timeLabel(base.result.timeAxis[0], unit)} to ${timeLabel(base.result.timeAxis.at(-1), unit)}. The model is deterministic, so every difference below is real, not chance.`, ''];
   for (const r of runs) lines.push(`- ${r.name}: ${r.changes.length ? r.changes.join(', ') : 'the model as it is'}${r.description ? ` — ${r.description}` : ''}`);
@@ -443,8 +615,8 @@ function spreadOf(stats, scale) {
 
 export async function sensitivity(args, folder) {
   const model = await modelFrom(args, folder);
-  const { errors, text } = validationReport(model);
-  if (errors.length) return `Not run — fix these first.\n${text}`;
+  const validation = validationReport(model);
+  if (validation.errors.length) return notRun(args, model, validation);
   if (!args.parameter) throw new ToolError('Name the `parameter` to vary, e.g. "word_of_mouth".');
   const p1 = findSettable(model, args.parameter);
   const v1 = sweepValues(p1, model, args.range, args.steps ?? 5);
@@ -470,6 +642,78 @@ export async function sensitivity(args, folder) {
   const lines = [`Varied ${rangeText(p1, v1)}${p2 ? `, and ${rangeText(p2, v2)} — ${total} runs` : ''}, from ${timeLabel(base.timeAxis[0], unit)} to ${timeLabel(base.timeAxis.at(-1), unit)}.`];
   const failed = grid.flat().filter(r => r.error);
   if (failed.length) lines.push(`${failed.length} run${failed.length === 1 ? '' : 's'} failed (e.g. ${p1.name} = ${fmt(failed[0].a)}: ${failed[0].error.replace(/^The model didn't run: /, '')}).`);
+
+  if (args.format === 'json') {
+    const header = {
+      ok: true,
+      model: { name: model.name || 'model' },
+      range: { start: base.timeAxis[0], end: base.timeAxis.at(-1), timeUnit: unit || null },
+      parameter: { id: p1.id, name: p1.name, kind: p1.kind, value: p1.value, swept: v1 },
+    };
+    if (!p2) {
+      const row = grid[0];
+      const perOutput = outputs.map(o => {
+        const baseVals = seriesOf(base, o.id);
+        const stats = row.map(r => {
+          const vals = r.result && seriesOf(r.result, o.id);
+          return vals ? { ...seriesStats(vals, r.result.timeAxis), shape: shapeOf(vals) } : null;
+        });
+        const scale = scaleOf(row.map(r => r.result && seriesOf(r.result, o.id)));
+        const byValue = row.map((r, i) => (stats[i]
+          ? { value: r.a, end: stats[i].end, peak: stats[i].peak, peakAt: stats[i].peakAt, low: stats[i].low, lowAt: stats[i].lowAt, shape: stats[i].shape, failed: false }
+          : { value: r.a, end: null, peak: null, peakAt: null, low: null, lowAt: null, shape: null, failed: true }));
+        const behaviourChanges = [];
+        for (let i = 1; i < stats.length; i++) {
+          if (stats[i] && stats[i - 1] && stats[i].shape !== stats[i - 1].shape) {
+            behaviourChanges.push({ fromValue: row[i - 1].a, toValue: row[i].a, fromShape: stats[i - 1].shape, toShape: stats[i].shape });
+          }
+        }
+        const spread = spreadOf(stats, scaleOf([baseVals]));
+        return { id: o.id, name: o.name, units: o.units || null, byValue, behaviourChanges, spread };
+      });
+      return asJson({
+        ...header,
+        kind: 'one-way',
+        outputs: perOutput,
+        mostAffected: perOutput.filter(o => o.spread != null).sort((a, b) => b.spread - a.spread).map(o => ({ name: o.name, spread: o.spread })),
+        goals: (model.goals || []).map((g, gi) => ({
+          label: goalLabel(g),
+          metric: g.metric, operator: g.operator, target: g.target,
+          byValue: row.map(r => {
+            if (!r.result) return { value: r.a, evaluated: false, pass: null };
+            const e = goalsMet(r.m, r.result)[gi] || {};
+            return { value: r.a, evaluated: !!e.evaluated, pass: e.evaluated ? !!e.pass : null };
+          }),
+        })),
+        failedRuns: failed.length,
+      });
+    }
+    return asJson({
+      ...header,
+      kind: 'two-way',
+      parameter2: { id: p2.id, name: p2.name, kind: p2.kind, value: p2.value, swept: v2 },
+      outputs: outputs.slice(0, 3).map(o => ({
+        id: o.id, name: o.name, units: o.units || null,
+        grid: grid.map(row => ({
+          parameter2Value: row[0].b,
+          byParameter1: row.map(r => {
+            const vals = r.result && seriesOf(r.result, o.id);
+            return { value: r.a, end: vals ? vals.at(-1) : null, failed: !vals };
+          }),
+        })),
+      })),
+      outputsNotShown: Math.max(0, outputs.length - 3),
+      goalsMet: grid.map(row => ({
+        parameter2Value: row[0].b,
+        byParameter1: row.map(r => ({
+          value: r.a,
+          met: r.result ? goalsMet(r.m, r.result).filter(e => e.evaluated && e.pass).length : null,
+        })),
+      })),
+      goalCount: (model.goals || []).length,
+      failedRuns: failed.length,
+    });
+  }
 
   if (!p2) {
     const row = grid[0];
@@ -523,22 +767,16 @@ function goalLines(model, result) {
 // doesn't stop when the stock is empty).
 function negativeStockLines(model, result) {
   const unit = model.experimentDefaults?.timeUnit;
-  const out = [];
-  for (const s of model.stocks) {
-    const series = result.timeSeries?.[s.id];
-    if (!Array.isArray(series)) continue;
-    const i = series.findIndex(v => typeof v === 'number' && v < -1e-9);
-    if (i > 0) out.push(`- ${s.name} goes negative at ${timeLabel(result.timeAxis[i], unit)}. If it can't be negative in reality, the outflow needs to stop when it's empty (or set "nonNegative": true).`);
-  }
-  return out;
+  return negativeStocks(model, result).map(s => `- ${s.name} goes negative at ${timeLabel(s.at, unit)}. If it can't be negative in reality, the outflow needs to stop when it's empty (or set "nonNegative": true).`);
 }
 
 export async function run(args, folder) {
   const original = await modelFrom(args, folder);
-  const { errors, text } = validationReport(original);
-  if (errors.length) return `Not run — fix these first.\n${text}`;
+  const validation = validationReport(original);
+  if (validation.errors.length) return notRun(args, original, validation);
   const { model, changes } = withSet(original, args.set);
   const result = runOnce(model, runConfig(model, args));
+  if (args.format === 'json') return asJson(runData(model, result, changes));
   const checks = negativeStockLines(model, result);
   return [
     `Ran "${model.name || 'model'}".`,
@@ -555,11 +793,21 @@ export async function run(args, folder) {
 // Run → Dominance, through the same grounding the in-app AI gets.
 export async function loopDominance(args, folder) {
   const original = await modelFrom(args, folder);
-  const { errors, text } = validationReport(original);
-  if (errors.length) return `Not run — fix these first.\n${text}`;
+  const validation = validationReport(original);
+  if (validation.errors.length) return notRun(args, original, validation);
   const { model, changes } = withSet(original, args.set);
   const result = runOnce(model, runConfig(model, args));
   const dom = buildAnalysisGrounding(model, result, { loopDominance: computeLoopDominance(model, result) }).loopDominance;
+  if (args.format === 'json') {
+    const name = model.name || 'model';
+    if (typeof dom === 'string') {
+      const reason = dom.startsWith('Not available')
+        ? 'Loop dominance can’t be worked out for models with subscripts yet.'
+        : dom;
+      return asJson({ ok: false, model: { name }, changes, reason, dominance: null });
+    }
+    return asJson({ ok: true, model: { name }, changes, dominance: dom });
+  }
   if (typeof dom === 'string') {
     return dom.startsWith('Not available')
       ? 'Loop dominance can’t be worked out for models with subscripts yet. Use loop_run_model to see the behaviour, or test a loop by changing a constant on it and comparing runs.'
@@ -627,12 +875,36 @@ export function fitReport(model, result) {
   ].join('\n');
 }
 
+// The fit as data: the overall verdict and the per-variable metrics.
+export function fitData(model, result, changes = []) {
+  const fit = compareEmpiricalData(model, result);
+  const overall = fit.comparisons.length ? overallFit(fit.comparisons) : null;
+  return {
+    ok: true,
+    model: { name: model.name || 'model' },
+    changes,
+    hasData: gatherTargets(model).length > 0,
+    overall: overall ? { gap: overall.gap, verdict: overall.verdict, sentence: overall.sentence } : null,
+    comparisons: fit.comparisons.map(c => {
+      const gap = typicalGap(c);
+      return {
+        name: c.name, variableId: c.variableId,
+        rmse: c.rmse, mae: c.mae, mape: c.mape, r2: c.r2, count: c.count,
+        gap, verdict: gapVerdict(gap),
+      };
+    }),
+    skipped: subscriptedTargets(model).map(s => s.name),
+  };
+}
+
 export async function checkFit(args, folder) {
   const original = await modelFrom(args, folder);
-  const { errors, text } = validationReport(original);
-  if (errors.length) return `Not run — fix these first.\n${text}`;
+  const validation = validationReport(original);
+  if (validation.errors.length) return notRun(args, original, validation);
   const { model, changes } = withSet(original, args.set);
-  return [...changedLine(changes), fitReport(model, runOnce(model, runConfig(model, args)))].join('\n');
+  const result = runOnce(model, runConfig(model, args));
+  if (args.format === 'json') return asJson(fitData(model, result, changes));
+  return [...changedLine(changes), fitReport(model, result)].join('\n');
 }
 
 // Default search range for a constant with no min/max of its own: 10× its
@@ -647,9 +919,13 @@ function defaultBounds(value) {
 
 export async function calibrate(args, folder) {
   const model = await modelFrom(args, folder);
-  const { errors, text } = validationReport(model);
-  if (errors.length) return `Not run — fix these first.\n${text}`;
-  if (!gatherTargets(model).length) return NO_DATA;
+  const validation = validationReport(model);
+  if (validation.errors.length) return notRun(args, model, validation);
+  if (!gatherTargets(model).length) {
+    return args.format === 'json'
+      ? asJson({ ok: false, model: { name: model.name || 'model' }, reason: 'no-data', message: NO_DATA })
+      : NO_DATA;
+  }
   const wanted = Array.isArray(args.constants) ? args.constants : [];
   if (!wanted.length) throw new ToolError('Name the constants to adjust in `constants`, e.g. ["advertising_effect", "word_of_mouth"]. Only adjust values you are genuinely unsure of.');
   const overridable = listOverridableVariables(model).filter(v => v.kind === 'constant');
@@ -670,19 +946,50 @@ export async function calibrate(args, folder) {
   const outcome = await calibrateModel(model, specs.map(({ id, min, max }) => ({ id, min, max })), config, {
     maxEvaluations: 500, restarts: 3, seed: 42, isCancelled: () => Date.now() > deadline,
   });
-  if (!outcome?.bestParams || !Object.keys(outcome.bestParams).length) return 'The search found no usable values (every run failed). Check the model runs, and that the ranges make sense.';
-  const lines = ['Best values found:', ...specs.map(s => `- ${s.name}: ${fmt(Number(s.was))} → ${fmt(Number(outcome.bestParams[s.id]))} (searched ${fmt(s.min)} to ${fmt(s.max)})`)];
-  if (!outcome.converged) lines.push('The search ran out of runs before settling, so these are the best found, not necessarily the best possible.');
-  lines.push('', 'Typical gap from the data:');
-  for (const c of outcome.comparisons) {
-    const b = before.comparisons.find(x => x.variableId === c.variableId);
-    lines.push(`- ${c.name}: ${b ? formatGap(typicalGap(b)) : '—'} → ${formatGap(typicalGap(c))}`);
+  if (!outcome?.bestParams || !Object.keys(outcome.bestParams).length) {
+    const message = 'The search found no usable values (every run failed). Check the model runs, and that the ranges make sense.';
+    return args.format === 'json'
+      ? asJson({ ok: false, model: { name: model.name || 'model' }, reason: 'no-usable-values', message })
+      : message;
   }
+  const constants = specs.map(s => ({
+    id: s.id, name: s.name,
+    was: Number(s.was), now: Number(outcome.bestParams[s.id]),
+    min: s.min, max: s.max,
+  }));
+  const gaps = outcome.comparisons.map(c => {
+    const b = before.comparisons.find(x => x.variableId === c.variableId);
+    const beforeGap = b ? typicalGap(b) : null;
+    const afterGap = typicalGap(c);
+    return {
+      name: c.name, variableId: c.variableId,
+      before: beforeGap, after: afterGap,
+      beforeText: formatGap(beforeGap), afterText: formatGap(afterGap),
+    };
+  });
+  const { model: fitted } = applyOverrides(model, outcome.bestParams);
+  const savedText = args.saveAs ? await save({ name: args.saveAs, model: fitted }, folder) : null;
+  if (args.format === 'json') {
+    return asJson({
+      ok: true,
+      model: { name: model.name || 'model' },
+      constants,
+      converged: !!outcome.converged,
+      gaps,
+      skipped: outcome.subscriptedTargetsSkipped || [],
+      savedAs: args.saveAs || null,
+      savedMessage: savedText,
+      modelChanged: !!args.saveAs,
+      note: 'A close fit shows these values are consistent with the data, not that they are right — check they are believable before relying on them.',
+    });
+  }
+  const lines = ['Best values found:', ...constants.map(s => `- ${s.name}: ${fmt(s.was)} → ${fmt(s.now)} (searched ${fmt(s.min)} to ${fmt(s.max)})`)];
+  if (!outcome.converged) lines.push('The search ran out of runs before settling, so these are the best found, not necessarily the best possible.');
+  lines.push('', 'Typical gap from the data:', ...gaps.map(g => `- ${g.name}: ${g.beforeText} → ${g.afterText}`));
   if (outcome.subscriptedTargetsSkipped?.length) lines.push(`Not matched (subscripted): ${outcome.subscriptedTargetsSkipped.join(', ')}.`);
   lines.push('', 'A close fit shows these values are consistent with the data, not that they are right — check they are believable before relying on them.');
-  const { model: fitted } = applyOverrides(model, outcome.bestParams);
-  if (args.saveAs) {
-    lines.push('', await save({ name: args.saveAs, model: fitted }, folder));
+  if (savedText) {
+    lines.push('', savedText);
   } else {
     lines.push('', 'The model has not been changed. To keep these values, call loop_calibrate again with saveAs, or set them in the model and save it.');
   }

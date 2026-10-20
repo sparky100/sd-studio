@@ -5,9 +5,10 @@
 // copies are current.
 import { mkdirSync, rmSync, copyFileSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
-const here = new URL('.', import.meta.url).pathname;
-const publish = new URL('../public/downloads/', import.meta.url).pathname;
+const here = fileURLToPath(new URL('.', import.meta.url));
+const publish = fileURLToPath(new URL('../public/downloads/', import.meta.url));
 const stage = `${here}.mcpb-stage`;
 rmSync(stage, { recursive: true, force: true });
 mkdirSync(`${stage}/server`, { recursive: true });
@@ -19,9 +20,11 @@ const pkg = JSON.parse(readFileSync(`${here}package.json`, 'utf8'));
 const manifest = JSON.parse(readFileSync(`${stage}/manifest.json`, 'utf8'));
 if (manifest.version !== pkg.version) throw new Error(`bundle/manifest.json version ${manifest.version} ≠ package.json ${pkg.version}`);
 
-const mcpb = `${here}node_modules/.bin/mcpb`;
-execFileSync(mcpb, ['validate', `${stage}/manifest.json`], { stdio: 'inherit' });
-execFileSync(mcpb, ['pack', stage, `${here}dist/loop.mcpb`], { stdio: 'inherit' });
+// Run the CLI with node itself rather than node_modules/.bin, whose Windows
+// shims can't be executed directly by execFileSync.
+const mcpb = fileURLToPath(new URL('./node_modules/@anthropic-ai/mcpb/dist/cli/cli.js', import.meta.url));
+execFileSync(process.execPath, [mcpb, 'validate', `${stage}/manifest.json`], { stdio: 'inherit' });
+execFileSync(process.execPath, [mcpb, 'pack', stage, `${here}dist/loop.mcpb`], { stdio: 'inherit' });
 rmSync(stage, { recursive: true, force: true });
 
 mkdirSync(publish, { recursive: true });
