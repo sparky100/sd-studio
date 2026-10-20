@@ -24065,6 +24065,175 @@ function formatUnit(u) {
   if (entries.length === 0) return "dimensionless";
   return entries.map(([k, v]) => v === 1 ? k : `${k}^${v}`).join("\xB7");
 }
+var UNIT_REGISTRY = {
+  // ── time (base: second) ──
+  // NOMINAL time bases, not calendar averages. A year is 12 months and 4
+  // quarters, exactly — that is the SD convention and it is what a
+  // modeller means when they say "per year" against "per month". The
+  // factor has to come out as a clean 12, not 11.9999945, because the
+  // number in the warning is the number the modeller will use to fix
+  // their model.
+  //
+  // These differ very slightly from the calendar averages in
+  // src/engine/calendarTime.js (365.2425 days/year, 30.4368 days/month),
+  // which answer a different question: how many days to advance a date
+  // axis. The units check is about nominal time bases; the date axis is
+  // about calendar arithmetic. Both are right for their own job.
+  second: { d: { s: 1 }, s: 1 },
+  minute: { d: { s: 1 }, s: 60 },
+  hour: { d: { s: 1 }, s: 3600 },
+  day: { d: { s: 1 }, s: 86400 },
+  week: { d: { s: 1 }, s: 604800 },
+  month: { d: { s: 1 }, s: 2629800 },
+  // year / 12
+  quarter: { d: { s: 1 }, s: 7889400 },
+  // year / 4
+  year: { d: { s: 1 }, s: 31557600 },
+  // 365.25 days (the Julian year)
+  time: { d: { s: 1 }, s: 1 },
+  // ── length (base: metre) ──
+  m: { d: { m: 1 }, s: 1 },
+  metre: { d: { m: 1 }, s: 1 },
+  meter: { d: { m: 1 }, s: 1 },
+  km: { d: { m: 1 }, s: 1e3 },
+  kilometre: { d: { m: 1 }, s: 1e3 },
+  kilometer: { d: { m: 1 }, s: 1e3 },
+  cm: { d: { m: 1 }, s: 0.01 },
+  mm: { d: { m: 1 }, s: 1e-3 },
+  mile: { d: { m: 1 }, s: 1609.344 },
+  ft: { d: { m: 1 }, s: 0.3048 },
+  foot: { d: { m: 1 }, s: 0.3048 },
+  inch: { d: { m: 1 }, s: 0.0254 },
+  // ── mass (base: kilogram) ──
+  kg: { d: { kg: 1 }, s: 1 },
+  kilogram: { d: { kg: 1 }, s: 1 },
+  g: { d: { kg: 1 }, s: 1e-3 },
+  gram: { d: { kg: 1 }, s: 1e-3 },
+  tonne: { d: { kg: 1 }, s: 1e3 },
+  ton: { d: { kg: 1 }, s: 1e3 },
+  mt: { d: { kg: 1 }, s: 1e3 },
+  lb: { d: { kg: 1 }, s: 0.45359237 },
+  poundmass: { d: { kg: 1 }, s: 0.45359237 },
+  // ── volume (base: cubic metre) and area ──
+  l: { d: { m: 3 }, s: 1e-3 },
+  litre: { d: { m: 3 }, s: 1e-3 },
+  liter: { d: { m: 3 }, s: 1e-3 },
+  ml: { d: { m: 3 }, s: 1e-6 },
+  m3: { d: { m: 3 }, s: 1 },
+  m2: { d: { m: 2 }, s: 1 },
+  km2: { d: { m: 2 }, s: 1e6 },
+  hectare: { d: { m: 2 }, s: 1e4 },
+  // ── energy (base: joule) ──
+  j: { d: { kg: 1, m: 2, s: -2 }, s: 1 },
+  joule: { d: { kg: 1, m: 2, s: -2 }, s: 1 },
+  kwh: { d: { kg: 1, m: 2, s: -2 }, s: 36e5 },
+  mwh: { d: { kg: 1, m: 2, s: -2 }, s: 36e8 },
+  gwh: { d: { kg: 1, m: 2, s: -2 }, s: 36e11 },
+  btu: { d: { kg: 1, m: 2, s: -2 }, s: 1055.05585 },
+  // ── power (base: watt) ──
+  w: { d: { kg: 1, m: 2, s: -3 }, s: 1 },
+  watt: { d: { kg: 1, m: 2, s: -3 }, s: 1 },
+  kw: { d: { kg: 1, m: 2, s: -3 }, s: 1e3 },
+  mw: { d: { kg: 1, m: 2, s: -3 }, s: 1e6 },
+  gw: { d: { kg: 1, m: 2, s: -3 }, s: 1e9 },
+  tw: { d: { kg: 1, m: 2, s: -3 }, s: 1e12 },
+  hp: { d: { kg: 1, m: 2, s: -3 }, s: 745.699872 },
+  // ── currency — each is its own dimension ──
+  dollar: { d: { dollar: 1 }, s: 1 },
+  usd: { d: { dollar: 1 }, s: 1 },
+  euro: { d: { euro: 1 }, s: 1 },
+  pound: { d: { pound: 1 }, s: 1 },
+  gbp: { d: { pound: 1 }, s: 1 },
+  yen: { d: { yen: 1 }, s: 1 },
+  // ── counts: things you tally rather than weigh ──
+  people: { d: { count: 1 }, s: 1 },
+  person: { d: { count: 1 }, s: 1 },
+  item: { d: { count: 1 }, s: 1 },
+  unit: { d: { count: 1 }, s: 1 },
+  order: { d: { count: 1 }, s: 1 },
+  customer: { d: { count: 1 }, s: 1 },
+  household: { d: { count: 1 }, s: 1 },
+  employee: { d: { count: 1 }, s: 1 },
+  worker: { d: { count: 1 }, s: 1 },
+  patient: { d: { count: 1 }, s: 1 },
+  student: { d: { count: 1 }, s: 1 },
+  vehicle: { d: { count: 1 }, s: 1 },
+  car: { d: { count: 1 }, s: 1 },
+  machine: { d: { count: 1 }, s: 1 },
+  device: { d: { count: 1 }, s: 1 },
+  product: { d: { count: 1 }, s: 1 },
+  widget: { d: { count: 1 }, s: 1 },
+  animal: { d: { count: 1 }, s: 1 },
+  tree: { d: { count: 1 }, s: 1 },
+  building: { d: { count: 1 }, s: 1 },
+  house: { d: { count: 1 }, s: 1 },
+  farm: { d: { count: 1 }, s: 1 },
+  school: { d: { count: 1 }, s: 1 },
+  hospital: { d: { count: 1 }, s: 1 },
+  aircraft: { d: { count: 1 }, s: 1 },
+  ship: { d: { count: 1 }, s: 1 },
+  container: { d: { count: 1 }, s: 1 },
+  package: { d: { count: 1 }, s: 1 },
+  email: { d: { count: 1 }, s: 1 },
+  call: { d: { count: 1 }, s: 1 },
+  ticket: { d: { count: 1 }, s: 1 }
+};
+function dimensionOf(unitMap) {
+  if (unitMap === UNKNOWN) return UNKNOWN;
+  const out = {};
+  for (const [sym, exp] of Object.entries(unitMap)) {
+    const entry = UNIT_REGISTRY[sym];
+    if (!entry) return UNKNOWN;
+    for (const [k, v] of Object.entries(entry.d)) out[k] = (out[k] || 0) + v * exp;
+  }
+  for (const k of Object.keys(out)) if (out[k] === 0) delete out[k];
+  return out;
+}
+function scaleOf(unitMap) {
+  if (unitMap === UNKNOWN) return UNKNOWN;
+  let scale = 1;
+  for (const [sym, exp] of Object.entries(unitMap)) {
+    const entry = UNIT_REGISTRY[sym];
+    if (!entry) return UNKNOWN;
+    scale *= Math.pow(entry.s, exp);
+  }
+  return scale;
+}
+function dimensionEqual(a, b) {
+  const keys = /* @__PURE__ */ new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const k of keys) if ((a[k] || 0) !== (b[k] || 0)) return false;
+  return true;
+}
+function compareUnits(a, b) {
+  if (a === UNKNOWN || b === UNKNOWN) return { status: "unknown" };
+  const da = dimensionOf(a);
+  const db = dimensionOf(b);
+  if (da === UNKNOWN || db === UNKNOWN) {
+    return unitsEqual(a, b) ? { status: "equal" } : { status: "unknown" };
+  }
+  if (!dimensionEqual(da, db)) return { status: "incompatible" };
+  const sf = scaleOf(a);
+  const st = scaleOf(b);
+  if (!Number.isFinite(sf) || !Number.isFinite(st) || st === 0) return { status: "unknown" };
+  const factor = sf / st;
+  if (!Number.isFinite(factor) || Math.abs(factor - 1) < 1e-12) return { status: "equal" };
+  return { status: "scale", factor };
+}
+function unitFactorMagnitude(factor) {
+  if (!Number.isFinite(factor)) return NaN;
+  const a = Math.abs(factor);
+  return a >= 1 ? a : 1 / a;
+}
+function formatUnitFactor(factor) {
+  if (!Number.isFinite(factor)) return "?";
+  if (Math.abs(factor - 1) < 1e-12) return "1";
+  if (factor > 0 && factor < 1) {
+    const inverse = 1 / factor;
+    if (Math.abs(inverse - Math.round(inverse)) < 1e-9) return `1/${Math.round(inverse)}`;
+  }
+  const rounded = Math.abs(factor - Math.round(factor)) < 1e-9 ? Math.round(factor) : Number(factor.toPrecision(6));
+  return String(rounded);
+}
 var MATCHING_ARG_FNS = { MAX: [0, 1], MIN: [0, 1], IF_THEN_ELSE: [1, 2], NORMAL: [0, 1], UNIFORM: [0, 1] };
 var PASSTHROUGH_FNS = /* @__PURE__ */ new Set([
   "ABS",
@@ -24636,11 +24805,17 @@ function validateModel(modelJson) {
     }
   }
   {
-    let reportMismatches = function(ast, ownerLabel) {
+    let describeMismatch = function(left, right, op) {
+      const cmp = compareUnits(left, right);
+      if (cmp.status === "scale") {
+        return `equation combines units of the same dimension but different scale '${formatUnit(left)}' and '${formatUnit(right)}' via '${op}' \u2014 they differ by a factor of ${formatUnitFactor(unitFactorMagnitude(cmp.factor))}, so the values are not directly addable.`;
+      }
+      return `equation combines incompatible units '${formatUnit(left)}' and '${formatUnit(right)}' via '${op}'.`;
+    }, reportMismatches = function(ast, ownerLabel) {
       if (!ast) return;
       const { mismatches } = inferUnits(ast, unitScope);
       for (const m of mismatches) {
-        warnings.push(`${ownerLabel}: equation combines incompatible units '${formatUnit(m.left)}' and '${formatUnit(m.right)}' via '${m.op}'.`);
+        warnings.push(`${ownerLabel}: ${describeMismatch(m.left, m.right, m.op)}`);
       }
     };
     const unitScope = {};
@@ -24658,8 +24833,13 @@ function validateModel(modelJson) {
           if (!node) return;
           if (node.type === "Call" && delayFnNames.has(node.name) && node.args[1]?.type === "Var") {
             const argU = unitScope[node.args[1].name];
-            if (argU !== UNKNOWN && argU !== void 0 && !unitsEqual(argU, timeUnitMap)) {
-              warnings.push(`${ownerLabel}: ${node.name}'s time constant '${node.args[1].name}' (${formatUnit(argU)}) should carry the model's time unit (${timeSym}).`);
+            if (argU !== UNKNOWN && argU !== void 0) {
+              const cmp = compareUnits(argU, timeUnitMap);
+              if (cmp.status === "scale") {
+                warnings.push(`${ownerLabel}: ${node.name}'s time constant '${node.args[1].name}' (${formatUnit(argU)}) is in the right dimension but the wrong scale \u2014 the model's time unit is ${timeSym}, a factor of ${formatUnitFactor(unitFactorMagnitude(cmp.factor))} different.`);
+              } else if (cmp.status !== "equal") {
+                warnings.push(`${ownerLabel}: ${node.name}'s time constant '${node.args[1].name}' (${formatUnit(argU)}) should carry the model's time unit (${timeSym}).`);
+              }
             }
           }
           if (node.left) walk(node.left);
@@ -24682,10 +24862,14 @@ function validateModel(modelJson) {
           const expected = { ...stockU };
           for (const [k, v] of Object.entries(perTime)) expected[k] = (expected[k] || 0) + v;
           for (const k of Object.keys(expected)) if (expected[k] === 0) delete expected[k];
-          if (!unitsEqual(flowU, expected)) {
-            warnings.push(`${labelFor("flow")} '${f.name}' (${formatUnit(flowU)}): should be measured in its ${labelFor("stock").toLowerCase()}'s units per time unit \u2014 '${s.name}' (${formatUnit(stockU)}) per ${timeSym} \u2192 ${formatUnit(expected)}.`);
+          const cmp = compareUnits(flowU, expected);
+          if (cmp.status === "equal") continue;
+          if (cmp.status === "scale") {
+            warnings.push(`${labelFor("flow")} '${f.name}' (${formatUnit(flowU)}): is measured in the same dimension as its ${labelFor("stock").toLowerCase()}'s units per time unit but on a different scale \u2014 '${s.name}' (${formatUnit(stockU)}) per ${timeSym} \u2192 ${formatUnit(expected)}, which differs by a factor of ${formatUnitFactor(unitFactorMagnitude(cmp.factor))}.`);
             break;
           }
+          warnings.push(`${labelFor("flow")} '${f.name}' (${formatUnit(flowU)}): should be measured in its ${labelFor("stock").toLowerCase()}'s units per time unit \u2014 '${s.name}' (${formatUnit(stockU)}) per ${timeSym} \u2192 ${formatUnit(expected)}.`);
+          break;
         }
       }
       const delayFnNames = /* @__PURE__ */ new Set(["DELAY1", "DELAY3", "SMOOTH", "SMOOTH3", "DELAY_FIXED", "DELAY_N", "SMOOTH_N"]);
@@ -27372,7 +27556,7 @@ function changeText(a, b, scale) {
   const ps = Math.abs(p) < 10 ? Math.abs(p).toFixed(1).replace(/\.0$/, "") : fmt(Math.round(Math.abs(p)));
   return `${signed(d)} (${p > 0 ? "+" : "\u2212"}${ps}%)`;
 }
-function scaleOf(seriesList) {
+function scaleOf2(seriesList) {
   let m = 0;
   for (const vals of seriesList) for (const v of vals || []) if (Number.isFinite(v) && Math.abs(v) > m) m = Math.abs(v);
   return m;
@@ -27499,7 +27683,7 @@ function compareData(model, runs, outputs) {
       overrides: r.overrides || {}
     })),
     outputs: outputs.map((o) => {
-      const scale = scaleOf(runs.map((r) => seriesOf(r.result, o.id)));
+      const scale = scaleOf2(runs.map((r) => seriesOf(r.result, o.id)));
       const baseVals = seriesOf(base.result, o.id);
       const b = baseVals && seriesStats(baseVals, base.result.timeAxis);
       return {
@@ -27579,7 +27763,7 @@ async function compareScenarios(args, folder) {
   const lines = [`Compared ${runs.length} runs of "${model.name || "model"}" from ${timeLabel(base.result.timeAxis[0], unit)} to ${timeLabel(base.result.timeAxis.at(-1), unit)}. The model is deterministic, so every difference below is real, not chance.`, ""];
   for (const r of runs) lines.push(`- ${r.name}: ${r.changes.length ? r.changes.join(", ") : "the model as it is"}${r.description ? ` \u2014 ${r.description}` : ""}`);
   for (const o of outputs) {
-    const scale = scaleOf(runs.map((r) => seriesOf(r.result, o.id)));
+    const scale = scaleOf2(runs.map((r) => seriesOf(r.result, o.id)));
     const baseVals = seriesOf(base.result, o.id);
     const b = baseVals && seriesStats(baseVals, base.result.timeAxis);
     const rows = runs.map((r) => {
@@ -27660,7 +27844,7 @@ async function sensitivity(args, folder) {
           const vals = r.result && seriesOf(r.result, o.id);
           return vals ? { ...seriesStats(vals, r.result.timeAxis), shape: shapeOf(vals) } : null;
         });
-        const scale = scaleOf(row.map((r) => r.result && seriesOf(r.result, o.id)));
+        const scale = scaleOf2(row.map((r) => r.result && seriesOf(r.result, o.id)));
         const byValue = row.map((r, i) => stats[i] ? { value: r.a, end: stats[i].end, peak: stats[i].peak, peakAt: stats[i].peakAt, low: stats[i].low, lowAt: stats[i].lowAt, shape: stats[i].shape, failed: false } : { value: r.a, end: null, peak: null, peakAt: null, low: null, lowAt: null, shape: null, failed: true });
         const behaviourChanges = [];
         for (let i = 1; i < stats.length; i++) {
@@ -27668,7 +27852,7 @@ async function sensitivity(args, folder) {
             behaviourChanges.push({ fromValue: row[i - 1].a, toValue: row[i].a, fromShape: stats[i - 1].shape, toShape: stats[i].shape });
           }
         }
-        const spread = spreadOf(stats, scaleOf([baseVals]));
+        const spread = spreadOf(stats, scaleOf2([baseVals]));
         return { id: o.id, name: o.name, units: o.units || null, byValue, behaviourChanges, spread };
       });
       return asJson({
@@ -27727,7 +27911,7 @@ async function sensitivity(args, folder) {
         const vals = r.result && seriesOf(r.result, o.id);
         return vals ? { ...seriesStats(vals, r.result.timeAxis), shape: shapeOf(vals) } : null;
       });
-      const scale = scaleOf(row.map((r) => r.result && seriesOf(r.result, o.id)));
+      const scale = scaleOf2(row.map((r) => r.result && seriesOf(r.result, o.id)));
       lines.push("", `${o.name}${o.units ? ` (${o.units})` : ""}:`, table(
         [p1.name, "End", "Peak (when)", "Lowest", "Shape"],
         row.map((r, i) => stats[i] ? [fmt(r.a), fmtIn(stats[i].end, scale), `${fmtIn(stats[i].peak, scale)} (${timeLabel(stats[i].peakAt, unit)})`, fmtIn(stats[i].low, scale), stats[i].shape] : [fmt(r.a), "failed", "", "", ""])
@@ -27735,7 +27919,7 @@ async function sensitivity(args, folder) {
       for (let i = 1; i < stats.length; i++) {
         if (stats[i] && stats[i - 1] && stats[i].shape !== stats[i - 1].shape) lines.push(`Behaviour changes between ${p1.name} = ${fmt(row[i - 1].a)} and ${fmt(row[i].a)}: ${stats[i - 1].shape} \u2192 ${stats[i].shape}.`);
       }
-      const spread = spreadOf(stats, scaleOf([baseVals]));
+      const spread = spreadOf(stats, scaleOf2([baseVals]));
       if (spread != null) ranking.push({ name: o.name, spread });
     }
     if (ranking.length > 1) {
@@ -27747,7 +27931,7 @@ async function sensitivity(args, folder) {
     }
   } else {
     for (const o of outputs.slice(0, 3)) {
-      const scale = scaleOf(grid.flat().map((r) => r.result && seriesOf(r.result, o.id)));
+      const scale = scaleOf2(grid.flat().map((r) => r.result && seriesOf(r.result, o.id)));
       lines.push("", `${o.name} at the end${o.units ? ` (${o.units})` : ""} \u2014 rows ${p2.name}, columns ${p1.name}:`, table([`${p2.name} \\ ${p1.name}`, ...v1.map(fmt)], grid.map((row) => [fmt(row[0].b), ...row.map((r) => {
         const vals = r.result && seriesOf(r.result, o.id);
         return vals ? fmtIn(vals.at(-1), scale) : "failed";
