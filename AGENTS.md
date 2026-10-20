@@ -25,9 +25,9 @@
 **Date:** October 2026 | **Status:** Complete (PR #182)
 
 > **Numbering note.** The October 2026 plan (`docs/reviews/2026-10/README.md`)
-> has Phases 0–5. This is **item 1 of Phase 0** ("Units: conversion +
+> has Phases 0–6. This is **item 1 of Phase 0** ("Units: conversion +
 > dimensional algebra + registry"), shipped as its own pull request because it
-> is a self-contained engine change with its own ADR. The plan's **Phase 3
+> is a self-contained engine change with its own ADR. The plan's **Phase 4
 > ("Deepen the analysis") is not started** — do not read this entry as that.
 >
 > The other two Phase 0/1 entries are "Phase 0 of the October 2026

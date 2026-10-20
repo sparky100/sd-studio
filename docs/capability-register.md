@@ -183,5 +183,12 @@ Deliberate scope decisions and known gaps, collected so nobody has to read the w
 - **Molecule / structure library** (FN-17).
 - **Version diff** (FN-27).
 - **Model documentation and a PDF deliverable** — the HTML report is built but unreachable.
+- **Model comprehension — not supported.** The Inspector shows a variable's
+  equation, units, description and evidence; the right panel shows links,
+  loops and patterns. What is missing is the *assembled* answer: how a
+  variable is calculated, step by step from its inputs; what flows into
+  and out of a sub-model; and a way to ask. It is Phase 2 of
+  `docs/reviews/2026-10/README.md`, and no tool in the field offers it
+  either.
 - **GIS / geography** — out of scope.
 - **Agent-based and hybrid DES/SD modelling** — use AB Studio.
