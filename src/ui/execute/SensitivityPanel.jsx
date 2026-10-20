@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useBatchSimulation } from './useBatchSimulation.js';
 import { applyOverrides, listOverridableVariables } from '../../engine/applyOverrides.js';
 import { buildMonteCarloRuns, computePercentileBands } from '../../engine/monteCarlo.js';
@@ -202,7 +202,7 @@ export function mcRowValid(row) {
 
 const labelStyle = { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs };
 
-export default function SensitivityPanel({ model, onResults }) {
+export default function SensitivityPanel({ model, onResults, initialExperiment = null, onExperimentApplied }) {
   const { C: d } = useTheme();
   const selectStyle = { width: '100%', padding: '7px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, background: d.inputBg, color: d.text, boxSizing: 'border-box' };
   const sensTh = { textAlign: 'left', padding: '5px 12px', borderBottom: `1px solid ${d.border}`, fontWeight: t.fontWeight.semibold, color: d.text };
@@ -247,6 +247,38 @@ export default function SensitivityPanel({ model, onResults }) {
   const [hiddenKeys, setHiddenKeys] = useState(new Set());
   const { run, status, results, progress, error } = useBatchSimulation();
 
+  // 5B: an AI-proposed sensitivity experiment (from the AI Insights
+  // "Experiments to run" list, threaded down by ExecuteShell) seeds the
+  // panel and runs itself once. Keyed on the proposal's identity so
+  // re-applying the SAME proposal doesn't re-fire, and a new one does. The
+  // auto-run is deferred to an effect (below) because handleRun reads the
+  // state this seeding just set.
+  const [pendingAutoRun, setPendingAutoRun] = useState(false);
+  const initialExperimentRef = useRef(null);
+  // Set while a seeded proposal owns the range, so the paramId effect below
+  // (which fills a ±50% default when min/max are empty) doesn't clobber the
+  // seeded min/max in the same commit — both effects run together, and the
+  // paramId effect would otherwise see min === ''.
+  const seededParamRef = useRef(null);
+  useEffect(() => {
+    if (!initialExperiment || initialExperiment === initialExperimentRef.current) return;
+    initialExperimentRef.current = initialExperiment;
+    setMode('single');
+    if (initialExperiment.parameterId) {
+      seededParamRef.current = initialExperiment.parameterId;
+      setParamId(initialExperiment.parameterId);
+      setMin('');
+      setMax('');
+    }
+    if (initialExperiment.outputId) setOutputId(initialExperiment.outputId);
+    if (Number.isFinite(initialExperiment.min)) setMin(String(initialExperiment.min));
+    if (Number.isFinite(initialExperiment.max)) setMax(String(initialExperiment.max));
+    setSteps(5);
+    setPendingAutoRun(true);
+    onExperimentApplied?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialExperiment]);
+
   // Axis toggle for the sweep/Monte Carlo charts — dates only when the
   // model's Start Date + Time unit can actually produce them (rows are built
   // from model.experimentDefaults via buildOverlayChartData, so the same
@@ -280,6 +312,7 @@ export default function SensitivityPanel({ model, onResults }) {
   }, [outputId]);
 
   useEffect(() => {
+    if (seededParamRef.current === paramId) { seededParamRef.current = null; return; }
     if (param && min === '' && max === '') {
       const base = param.value || 1;
       setMin(String(Math.round((base * 0.5) * 1000) / 1000));
@@ -376,6 +409,17 @@ export default function SensitivityPanel({ model, onResults }) {
       })));
     }
   }
+
+  // 5B: fire the seeded experiment once the state above it has committed.
+  // handleRun() reads paramId/min/max from state, so it can't be called in
+  // the same tick the seeding effect set them.
+  useEffect(() => {
+    if (!pendingAutoRun) return;
+    if (mode !== 'single' || !param || min === '' || max === '') return;
+    setPendingAutoRun(false);
+    handleRun();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingAutoRun, mode, paramId, min, max, outputId]);
 
   useEffect(() => {
     if (status !== 'complete' || !results) return;

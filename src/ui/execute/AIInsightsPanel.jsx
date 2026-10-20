@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
 import { callLLM } from '../../llm/apiClient.js';
-import { buildNarrativePrompt, buildLoopAnalysisPrompt, buildSensitivityPrompt, buildComparisonPrompt, buildResultsQueryPrompt, buildAnomalyPrompt } from '../../llm/prompts.js';
+import { buildNarrativePrompt, buildLoopAnalysisPrompt, buildSensitivityPrompt, buildComparisonPrompt, buildResultsQueryPrompt, buildAnomalyPrompt, buildExperimentProposalsPrompt, parseExperimentProposals } from '../../llm/prompts.js';
 import { detectLoops } from '../../engine/loops.js';
 import { computeLoopDominance } from '../../engine/loopDominance.js';
 import { rankParameterSensitivity } from '../../engine/sensitivityRanking.js';
 import { findAnomalies, explainAnomaly } from '../../llm/anomalyAnalysis.js';
+import { resolveExperiments } from '../../llm/experimentProposals.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import Markdown from '../shared/Markdown.jsx';
@@ -37,7 +38,7 @@ function TextArea({ text, loading, error, d }) {
   return <Markdown text={text} d={d} />;
 }
 
-export default function AIInsightsPanel({ model, result, sensitivityResults = null, allRunResults = [] }) {
+export default function AIInsightsPanel({ model, result, sensitivityResults = null, allRunResults = [], onRunExperiment }) {
   const { C: d } = useTheme();
   const [activeTab, setActiveTab] = useState('Narrative');
   const [texts, setTexts] = useState({});
@@ -47,6 +48,9 @@ export default function AIInsightsPanel({ model, result, sensitivityResults = nu
   const [qaHistory, setQaHistory] = useState([]);
   const [compareA, setCompareA] = useState(0);
   const [compareB, setCompareB] = useState(1);
+  // 5B: AI-proposed runnable experiments — { runnable, dropped } from
+  // resolveExperiments, or null before the user asks for suggestions.
+  const [experiments, setExperiments] = useState(null);
 
   // A previously generated insight describes a specific run's numbers — if
   // the user re-runs the simulation (a new `result` flows in), that old
@@ -57,6 +61,7 @@ export default function AIInsightsPanel({ model, result, sensitivityResults = nu
     setTexts({});
     setErrors({});
     setQaHistory([]);
+    setExperiments(null);
   }, [result]);
 
   const loops = detectLoops(model);
@@ -102,6 +107,24 @@ export default function AIInsightsPanel({ model, result, sensitivityResults = nu
   const config = result?.meta || model.experimentDefaults || {};
   const btnStyle = { marginBottom: t.space.md, padding: '6px 14px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.sm, color: d.text };
   const selectStyle = { padding: '7px 8px', minHeight: '34px', maxWidth: '100%', width: 'min(220px, 100%)', border: `1px solid ${d.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.sm, background: d.inputBg, color: d.text };
+
+  // 5B: ask for experiment proposals, then resolve them against THIS model —
+  // the AI returns names and numbers, resolveExperiments maps names to ids
+  // and drops anything naming a variable the model doesn't have, so only
+  // genuinely runnable experiments reach the Run buttons.
+  async function handleSuggestExperiments() {
+    if (!result) return;
+    setLoading(l => ({ ...l, Experiments: true }));
+    setErrors(e => ({ ...e, Experiments: null }));
+    try {
+      const text = await callLLM(buildExperimentProposalsPrompt(model, result), 600);
+      setExperiments(resolveExperiments(model, parseExperimentProposals(text)));
+    } catch (err) {
+      setErrors(e => ({ ...e, Experiments: err.message }));
+    } finally {
+      setLoading(l => ({ ...l, Experiments: false }));
+    }
+  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', fontFamily: t.fontFamily }}>
@@ -164,6 +187,49 @@ export default function AIInsightsPanel({ model, result, sensitivityResults = nu
               style={btnStyle}
             >{loading.Narrative ? 'Generating…' : texts.Narrative ? 'Regenerate' : 'Generate Narrative'}</button>
             <TextArea text={texts.Narrative} loading={loading.Narrative} error={errors.Narrative} d={d} />
+
+            {/* 5B: runnable next steps. The AI proposes; each Run button hands
+                the resolved experiment to ExecuteShell, which switches to the
+                right panel and prefills it. */}
+            {onRunExperiment && (
+              <div style={{ marginTop: t.space.lg, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md, background: d.surface }}>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: t.space.sm, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text }}>Experiments to run next</span>
+                  <button
+                    onClick={handleSuggestExperiments}
+                    disabled={loading.Experiments}
+                    style={{ ...btnStyle, marginBottom: 0, padding: '3px 10px', fontSize: t.fontSize.xs }}
+                  >{loading.Experiments ? 'Thinking…' : experiments ? 'Regenerate' : 'Suggest experiments'}</button>
+                </div>
+                {errors.Experiments && <p style={{ color: d.danger, fontSize: t.fontSize.xs, margin: `${t.space.sm} 0 0` }}>Couldn't get suggestions. Try again.</p>}
+                {experiments && experiments.runnable.length === 0 && experiments.dropped.length === 0 && (
+                  <p style={{ color: d.textMuted, fontSize: t.fontSize.xs, margin: `${t.space.sm} 0 0` }}>No experiments suggested. Try again.</p>
+                )}
+                {experiments && experiments.runnable.map((p, i) => (
+                  <div key={i} style={{ marginTop: t.space.md }}>
+                    <div style={{ display: 'flex', gap: t.space.sm, alignItems: 'baseline', flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: t.fontSize.sm, color: d.text }}>{p.title || (p.kind === 'sensitivity' ? 'Sensitivity sweep' : 'Scenario')}</span>
+                      <span style={{ fontSize: '10px', color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{p.kind === 'sensitivity' ? 'Sensitivity' : 'Scenario'}</span>
+                      <button
+                        onClick={() => onRunExperiment(p)}
+                        style={{ marginLeft: 'auto', padding: '3px 10px', border: `1px solid ${d.accent}`, borderRadius: t.radius.md, background: 'none', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs }}
+                      >Set up & run →</button>
+                    </div>
+                    {p.why && <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: '2px 0 0' }}>{p.why}</p>}
+                    <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: '2px 0 0' }}>
+                      {p.kind === 'sensitivity'
+                        ? `Sweep ${p.parameterName} over ${p.min}–${p.max}, watching ${p.outputName}.`
+                        : `${p.name}: ${p.overrides.map(o => `${o.name} = ${o.value}`).join(', ')}.`}
+                    </p>
+                  </div>
+                ))}
+                {experiments && experiments.dropped.map((dr, i) => (
+                  <p key={i} style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: `${t.space.sm} 0 0`, fontStyle: 'italic' }}>
+                    {`Skipped "${dr.proposal?.title || dr.proposal?.kind || 'experiment'}" — ${dr.reason}.`}
+                  </p>
+                ))}
+              </div>
+            )}
           </div>
         )}
         {activeTab === 'Loops' && (

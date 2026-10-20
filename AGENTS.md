@@ -21,6 +21,78 @@
 
 ---
 
+## Run → AI Insights: AI-proposed experiments you can run in one tap
+**Date:** October 2026 | **Status:** ✅ Complete
+
+### Problem
+The AI Insights Narrative explained a run, and the anomaly drill-down (below)
+explained what went wrong — but both stopped at words. To act on the advice
+("try a higher adoption rate") the modeller had to leave the AI tab, open
+Sensitivity or Scenarios, and re-enter the parameter, range and output by hand.
+The AI knew exactly what experiment it wanted; there was no way to run it.
+
+### Fix
+- **`src/llm/prompts.js`**: `buildExperimentProposalsPrompt(model, results,
+  extras)` asks for a JSON array of *runnable* experiments — a sensitivity
+  sweep (parameter, min, max, output) or a scenario (named overrides) — each
+  with a title and a one-line "why". `parseExperimentProposals(text)` strips
+  code fences and returns `[]` rather than throwing on a non-array.
+- **`src/llm/experimentProposals.js`** (new; deterministic, no AI):
+  `resolveExperiments(model, proposals)` turns names the AI chose into the ids
+  the panels need, returning `{ runnable, dropped: [{ proposal, reason }] }`.
+  Name→id resolution is case-insensitive/trimmed across constants, stocks and
+  any variable; a sensitivity proposal with no range falls back to ±50% of the
+  current value and an inverted range is swapped; a scenario drops overrides
+  that don't resolve. `MAX_PROPOSALS = 3`. It never throws — an unusable
+  proposal is *dropped with a reason*, not lost silently.
+- **`src/ui/execute/AIInsightsPanel.jsx`**: an "Experiments to run next" section
+  with **Suggest experiments** / **Regenerate**; each proposal shows its title,
+  kind, why and a plain-language summary, with **Set up & run →**. Dropped
+  proposals are listed with their skip reason. A new run clears the list.
+- **`src/ui/execute/ExecuteShell.jsx`**: `handleRunExperiment(proposal)` routes
+  a `sensitivity` proposal to the Sensitivity tab and a `scenario` proposal to
+  the Scenarios tab, handing the panel a resolved `initialExperiment` /
+  `initialScenario`.
+- **`src/ui/execute/SensitivityPanel.jsx`** / **`ScenarioPanel.jsx`**: seed
+  their form from that payload and run it — Sensitivity fires the sweep once
+  state has committed (deferred to an effect, since `handleRun` reads the state
+  the seed just set); Scenario opens the New Scenario form prefilled.
+
+### Decisions
+1. The AI proposes in *names*; resolution to ids is deterministic app code, so
+   a hallucinated variable becomes a visible "skipped" line, never a broken run.
+2. Proposals are ranked/limited to 3 (`MAX_PROPOSALS`) — a shortlist to act on,
+   not a plan to read.
+3. Routing reuses the existing panels rather than a new runner, so a proposed
+   experiment lands in exactly the UI the modeller would have used by hand.
+
+### Bug found while testing
+Seeding a sensitivity proposal raced the panel's own "fill ±50% when the range
+is empty" effect: both run in the same commit, and the param effect saw `min`'s
+pre-seed value (`''`), silently overwriting the AI's range with the default.
+A `seededParamRef` now hands ownership of the range to the seed for that one
+commit.
+
+### Verification
+- `tests/llm/experimentProposals.test.js` (14): sensitivity/scenario resolution,
+  ±50% fallback, inverted range, unknown names dropped, case-insensitive, cap,
+  non-array robustness, parser and prompt contents.
+- `tests/ui/AIInsightsPanel.test.jsx` — a "runnable experiment proposals" block
+  (5): resolve + Run button, Run hands the payload to `onRunExperiment`, an
+  unknown variable shows a skip reason, no section without the handler, a new
+  run clears it.
+- `tests/ui/ExecuteShell.test.jsx` — 5B routing (2): a sensitivity proposal
+  switches to Sensitivity prefilled, a scenario to Scenarios.
+- `tests/ui/experimentProposals.panels.test.jsx` (new, 7): the seeded range
+  wins over the ±50% default (the race above), the sweep auto-runs once with a
+  run per step, `onExperimentApplied` fires; Scenario opens prefilled and
+  `onScenarioApplied` fires; neither seeds without a payload.
+- Full UI suite 169 files / 2,016 passing; `tests/llm tests/mcp` 216; build
+  succeeds; `node mcp/check.mjs` reports the bundle is current (the new prompt
+  helpers are tree-shaken out — `mcp/` imports only `buildPromptPackText`).
+
+---
+
 ## Run → AI Insights: anomaly drill-down ("why did this stock go negative / goal fail")
 **Date:** October 2026 | **Status:** ✅ Complete
 

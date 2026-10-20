@@ -146,3 +146,70 @@ describe('AIInsightsPanel — stale insight is cleared on a new run', () => {
     expect(screen.getByText(/Stable narrative/)).toBeTruthy();
   });
 });
+
+// 5B: the AI proposes runnable experiments; the app resolves them against the
+// model and each Run button hands a resolved experiment up to ExecuteShell.
+describe('AIInsightsPanel — runnable experiment proposals', () => {
+  const expModel = {
+    name: 'Bass',
+    stocks: [{ id: 's_cust', name: 'Customers', units: 'people' }],
+    flows: [{ id: 'f_adopt', name: 'Adoption', units: 'people/week' }],
+    auxiliaries: [],
+    constants: [{ id: 'c_p', name: 'p', value: 0.03 }],
+    causalLinks: [], goals: [],
+    experimentDefaults: { stopTime: 100, dt: 1, integrationMethod: 'euler' },
+  };
+  const expResult = { timeSeries: { s_cust: [0, 1, 2] }, timeAxis: [0, 1, 2], warnings: [], meta: { stopTime: 50, dt: 1 } };
+
+  test('suggesting experiments resolves names to ids and shows a Run button', async () => {
+    callLLM.mockResolvedValue(JSON.stringify([
+      { kind: 'sensitivity', title: 'Vary p', why: 'p drives take-off', parameter: 'p', min: 0.01, max: 0.06, output: 'Customers' },
+    ]));
+    render(<AIInsightsPanel model={expModel} result={expResult} onRunExperiment={() => {}} />);
+    fireEvent.click(screen.getByText('Suggest experiments'));
+    await waitFor(() => expect(screen.getByText('Vary p')).toBeTruthy());
+    expect(screen.getByText(/Sweep p over 0.01–0.06/)).toBeTruthy();
+  });
+
+  test('the Run button hands the resolved experiment to onRunExperiment', async () => {
+    const onRunExperiment = vi.fn();
+    callLLM.mockResolvedValue(JSON.stringify([
+      { kind: 'scenario', title: 'Fast adoption', why: 'stronger word of mouth', overrides: [{ variable: 'p', value: 0.06 }], description: 'p doubled' },
+    ]));
+    render(<AIInsightsPanel model={expModel} result={expResult} onRunExperiment={onRunExperiment} />);
+    fireEvent.click(screen.getByText('Suggest experiments'));
+    await waitFor(() => expect(screen.getByText('Fast adoption')).toBeTruthy());
+    fireEvent.click(screen.getByText('Set up & run →'));
+    expect(onRunExperiment).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'scenario', name: 'Fast adoption', overridesById: { c_p: 0.06 },
+    }));
+  });
+
+  test('a proposal naming an unknown variable is skipped with a reason, not run', async () => {
+    callLLM.mockResolvedValue(JSON.stringify([
+      { kind: 'sensitivity', title: 'Vary q', parameter: 'q', min: 1, max: 2, output: 'Customers' },
+    ]));
+    render(<AIInsightsPanel model={expModel} result={expResult} onRunExperiment={() => {}} />);
+    fireEvent.click(screen.getByText('Suggest experiments'));
+    await waitFor(() => expect(screen.getByText(/Skipped "Vary q"/)).toBeTruthy());
+    expect(screen.queryByText('Set up & run →')).toBeNull();
+  });
+
+  test('no experiment section without an onRunExperiment handler', () => {
+    render(<AIInsightsPanel model={expModel} result={expResult} />);
+    expect(screen.queryByText('Suggest experiments')).toBeNull();
+  });
+
+  test('a new run clears previously suggested experiments', async () => {
+    callLLM.mockResolvedValue(JSON.stringify([
+      { kind: 'sensitivity', title: 'Vary p', parameter: 'p', min: 0.01, max: 0.06, output: 'Customers' },
+    ]));
+    const { rerender } = render(<AIInsightsPanel model={expModel} result={expResult} onRunExperiment={() => {}} />);
+    fireEvent.click(screen.getByText('Suggest experiments'));
+    await waitFor(() => expect(screen.getByText('Vary p')).toBeTruthy());
+
+    rerender(<AIInsightsPanel model={expModel} result={{ ...expResult, timeSeries: { s_cust: [5, 6, 7] } }} onRunExperiment={() => {}} />);
+    expect(screen.queryByText('Vary p')).toBeNull();
+    expect(screen.getByText('Suggest experiments')).toBeTruthy();
+  });
+});

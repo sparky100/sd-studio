@@ -2,12 +2,25 @@ import { describe, test, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 
 // Mock every sub-tab panel — this file only tests ExecuteShell's own
-// tab-switching and the content wrapper's overflowY behavior (the "Run
-// tab canvas fill" fix), not any panel's internals.
+// tab-switching, the content wrapper's overflowY behavior, and 5B's
+// experiment routing (the "Run an AI-proposed experiment" flow). Panels
+// echo the props ExecuteShell passes them so the routing is observable.
 vi.mock('../../src/ui/execute/ExecutePanel.jsx', () => ({ default: () => <div>RUN_PANEL</div> }));
-vi.mock('../../src/ui/execute/SensitivityPanel.jsx', () => ({ default: () => <div>SENSITIVITY_PANEL</div> }));
-vi.mock('../../src/ui/execute/ScenarioPanel.jsx', () => ({ default: () => <div>SCENARIOS_PANEL</div> }));
-vi.mock('../../src/ui/execute/AIInsightsPanel.jsx', () => ({ default: () => <div>AI_PANEL</div> }));
+vi.mock('../../src/ui/execute/SensitivityPanel.jsx', () => ({
+  default: ({ initialExperiment }) => <div>SENSITIVITY_PANEL{initialExperiment ? `:${initialExperiment.kind}` : ''}</div>,
+}));
+vi.mock('../../src/ui/execute/ScenarioPanel.jsx', () => ({
+  default: ({ initialScenario }) => <div>SCENARIOS_PANEL{initialScenario ? `:${initialScenario.kind}` : ''}</div>,
+}));
+vi.mock('../../src/ui/execute/AIInsightsPanel.jsx', () => ({
+  default: ({ onRunExperiment }) => (
+    <div>
+      AI_PANEL
+      <button onClick={() => onRunExperiment({ kind: 'sensitivity' })}>RUN_SENS</button>
+      <button onClick={() => onRunExperiment({ kind: 'scenario' })}>RUN_SCEN</button>
+    </div>
+  ),
+}));
 vi.mock('../../src/ui/execute/FitToDataPanel.jsx', () => ({ default: () => <div>FIT_PANEL</div> }));
 vi.mock('../../src/ui/execute/LoopDominancePanel.jsx', () => ({ default: () => <div>LOOPS_PANEL</div> }));
 
@@ -75,5 +88,23 @@ describe('ExecuteShell — zen mode hides the sub-tab row', () => {
     expect(screen.queryByText('Sensitivity')).toBeNull();
     // The active panel itself keeps rendering — zen mode hides chrome, not content.
     expect(screen.getByText('RUN_PANEL')).toBeTruthy();
+  });
+});
+
+// 5B: AI Insights proposes an experiment; its Run button routes to the right
+// sub-tab and hands the panel the resolved payload.
+describe('ExecuteShell — AI-proposed experiment routing (5B)', () => {
+  test('a sensitivity experiment switches to the Sensitivity tab and prefills it', () => {
+    render(<ExecuteShell model={model()} />);
+    fireEvent.click(screen.getByText('AI Insights'));
+    fireEvent.click(screen.getByText('RUN_SENS'));
+    expect(screen.getByText('SENSITIVITY_PANEL:sensitivity')).toBeTruthy();
+  });
+
+  test('a scenario experiment switches to the Scenarios tab and prefills it', () => {
+    render(<ExecuteShell model={model()} />);
+    fireEvent.click(screen.getByText('AI Insights'));
+    fireEvent.click(screen.getByText('RUN_SCEN'));
+    expect(screen.getByText('SCENARIOS_PANEL:scenario')).toBeTruthy();
   });
 });

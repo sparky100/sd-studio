@@ -54,6 +54,17 @@ export default function ExecuteShell({ model, modelId, validationErrors, userId,
   const [tab, setTab] = useState('run');
   const [sensitivityResults, setSensitivityResults] = useState(null);
   const [allRunResults, setAllRunResults] = useState([]);
+  // 5B: an experiment the AI proposed in AI Insights, headed for its panel.
+  // Switching tab and handing the payload down are separate steps because the
+  // child only exists after the tab switch — it consumes the payload and
+  // clears it (so a later manual visit starts clean).
+  const [pendingSensitivity, setPendingSensitivity] = useState(null);
+  const [pendingScenario, setPendingScenario] = useState(null);
+  function handleRunExperiment(p) {
+    if (!p) return;
+    if (p.kind === 'sensitivity') { setPendingSensitivity(p); setTab('sensitivity'); }
+    else if (p.kind === 'scenario') { setPendingScenario(p); setTab('scenarios'); }
+  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
@@ -75,11 +86,11 @@ export default function ExecuteShell({ model, modelId, validationErrors, userId,
           their own scrolling, exactly as before. */}
       <div style={{ flex: 1, overflowY: tab === 'run' ? 'hidden' : 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', minHeight: 0, background: d.bg }}>
         {tab === 'run' && <ExecutePanel model={model} validationErrors={validationErrors} userId={userId} onResult={onResult} simulationResult={simulationResult} onChange={onChange} onFocusVariable={onFocusVariable} zenMode={zenMode} onZenModeChange={onZenModeChange} onBeforeRun={onBeforeRun} runComparison={runComparison} viewOnly={viewOnly} />}
-        {tab === 'sensitivity' && <SensitivityPanel model={model} onResults={setSensitivityResults} />}
-        {tab === 'scenarios' && <ScenarioPanel model={model} modelId={modelId} userId={userId} onResults={setAllRunResults} onOpenRunHistory={onOpenRunHistory} viewOnly={viewOnly} />}
+        {tab === 'sensitivity' && <SensitivityPanel model={model} onResults={setSensitivityResults} initialExperiment={pendingSensitivity} onExperimentApplied={() => setPendingSensitivity(null)} />}
+        {tab === 'scenarios' && <ScenarioPanel model={model} modelId={modelId} userId={userId} onResults={setAllRunResults} onOpenRunHistory={onOpenRunHistory} viewOnly={viewOnly} initialScenario={pendingScenario} onScenarioApplied={() => setPendingScenario(null)} />}
         {tab === 'fit' && <FitToDataPanel model={model} result={simulationResult} onChange={onChange} onResult={onResult} />}
         {tab === 'loops' && <LoopDominancePanel model={model} result={simulationResult} onChange={onChange} />}
-        {tab === 'ai' && <AIInsightsPanel model={model} result={simulationResult} sensitivityResults={sensitivityResults} allRunResults={allRunResults} />}
+        {tab === 'ai' && <AIInsightsPanel model={model} result={simulationResult} sensitivityResults={sensitivityResults} allRunResults={allRunResults} onRunExperiment={handleRunExperiment} />}
       </div>
     </div>
   );

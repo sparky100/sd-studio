@@ -189,6 +189,54 @@ ${summariseResults(results, model)}
 Question: ${question}`;
 }
 
+// 5B: propose a short list of concrete experiments worth running next, as
+// JSON we can turn into prefilled Sensitivity / Scenario panels. The AI
+// chooses WHAT to vary and WHY (from the run and the equations); the app
+// owns whether each proposal is runnable and how to run it
+// (experimentProposals.js:resolveExperiments maps names to ids and drops
+// anything naming a variable the model doesn't have).
+export function buildExperimentProposalsPrompt(model, results, extras = {}) {
+  const grounding = buildAnalysisGrounding(model, results, extras);
+  const overridables = [
+    ...(model.constants || []).map(c => c.name),
+    ...(model.stocks || []).map(s => s.name),
+  ];
+  const outputs = [
+    ...(model.stocks || []).map(s => s.name),
+    ...(model.flows || []).map(f => f.name),
+    ...(model.auxiliaries || []).map(a => a.name),
+  ];
+  return `${SYSTEM_BASE}
+
+Based on this run, propose up to 3 concrete experiments that would most change the modeller's understanding. Each experiment must be one the app can run directly: either a one-parameter SENSITIVITY sweep, or a SCENARIO (named parameter overrides compared against the baseline). Respond ONLY with a JSON array, no preamble, no markdown fences.
+
+Schema: [{"kind": "sensitivity"|"scenario", "title": "≤10 words", "why": "1-2 sentences citing numbers/times from this run", "parameter": "<exact variable name>", "min": <number>, "max": <number>, "output": "<exact variable name>", "overrides": [{"variable": "<exact variable name>", "value": <number>}], "description": "<one sentence for the scenario>"}]
+- For "sensitivity": set "parameter", "min", "max" and "output". Omit "overrides"/"description".
+- For "scenario": set "overrides" (1-4 entries) and "description". Omit "parameter"/"min"/"max"/"output".
+- "parameter"/"overrides[].variable" MUST be one of these override-able variables: ${overridables.join(', ') || '(none)'}.
+- "output" MUST be one of these variables: ${outputs.join(', ') || '(none)'}.
+- Pick ranges/first values that probe the behaviour (e.g. 0.5x-2x of the current value), not cosmetic nudges.
+
+${WRITING_RULES}
+
+${modelSummary(model)}
+What happened in this run:
+${summariseResults(results, model)}
+
+${groundingBlockText(grounding)}`;
+}
+
+export function parseExperimentProposals(text) {
+  if (!text) return [];
+  try {
+    const clean = text.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    const parsed = JSON.parse(clean);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_) {
+    return [];
+  }
+}
+
 export function buildReportRecommendationsPrompt(model, results, extras = {}) {
   const grounding = buildAnalysisGrounding(model, results, extras);
   return `${SYSTEM_BASE}

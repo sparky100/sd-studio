@@ -188,7 +188,7 @@ function ScenarioForm({ model, initialValues, onSubmit, onCancel }) {
   );
 }
 
-export default function ScenarioPanel({ model, modelId, userId, onResults, onOpenRunHistory, viewOnly = false }) {
+export default function ScenarioPanel({ model, modelId, userId, onResults, onOpenRunHistory, viewOnly = false, initialScenario = null, onScenarioApplied }) {
   const { C: d } = useTheme();
   const rowStyle = { display: 'flex', alignItems: 'center', gap: t.space.sm, padding: '8px 0', borderBottom: `1px solid ${d.border}` };
   const btnStyle = { padding: '4px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text };
@@ -227,6 +227,24 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
   }
 
   useEffect(reload, [modelId]);
+
+  // 5B: an AI-proposed scenario experiment seeds the New Scenario form and
+  // opens it (the user still reviews and clicks Save Scenario — the AI
+  // proposes, the modeller decides). Keyed on the proposal's identity so
+  // re-applying the same one doesn't re-open the form.
+  const initialScenarioRef = useRef(null);
+  useEffect(() => {
+    if (!initialScenario || initialScenario === initialScenarioRef.current) return;
+    initialScenarioRef.current = initialScenario;
+    setEditingScenario(null);
+    setShowForm(true);
+    onScenarioApplied?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialScenario]);
+
+  const seedScenario = initialScenario && initialScenario === initialScenarioRef.current
+    ? { name: initialScenario.name, overrides: initialScenario.overridesById, description: initialScenario.description }
+    : null;
 
   async function handleCreate(name, overrides, description) {
     await createScenario(modelId, userId, name, overrides, description);
@@ -377,7 +395,7 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
 
         {overridables.length === 0 && <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>{`No ${NODE_LABELS.constant.plural.toLowerCase()} or ${NODE_LABELS.stock.plural.toLowerCase()} to override. Add a constant to the model first.`}</p>}
 
-        {showForm && <ScenarioForm model={model} onSubmit={handleCreate} onCancel={() => setShowForm(false)} />}
+        {showForm && <ScenarioForm key={seedScenario ? `${seedScenario.name}|${JSON.stringify(seedScenario.overrides)}` : 'new'} model={model} initialValues={seedScenario || undefined} onSubmit={handleCreate} onCancel={() => { setShowForm(false); initialScenarioRef.current = null; }} />}
         {editingScenario && (
           <ScenarioForm
             model={model} initialValues={editingScenario}
