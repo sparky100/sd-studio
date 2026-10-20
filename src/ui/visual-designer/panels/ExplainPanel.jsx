@@ -281,7 +281,13 @@ export function ExplainSubModelSection({ model, subModelId, onSelect, validation
   if (!explanation) return null;
 
   return (
-    <CollapsibleSection title={explanation.name}>
+    // The title carries the sub-model's name, but NOT on its own: the
+    // View menu already has a fold button per sub-model whose accessible
+    // name is "Collapse <name>", and a section titled just "<name>"
+    // produces the SAME accessible name — two different controls
+    // answering to one name, which breaks both voice control and every
+    // test that asks for that button. The suffix keeps them apart.
+    <CollapsibleSection title={`${explanation.name} — how it works`}>
       <ExplainSubModelBody explanation={explanation} onSelect={onSelect} />
     </CollapsibleSection>
   );

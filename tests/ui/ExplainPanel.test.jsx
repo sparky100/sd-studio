@@ -1,6 +1,6 @@
 import { describe, test, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
-import { ExplainVariableBody, ExplainSubModelBody, ExplainSection } from '../../src/ui/visual-designer/panels/ExplainPanel.jsx';
+import { ExplainVariableBody, ExplainSubModelBody, ExplainSection, ExplainSubModelSection } from '../../src/ui/visual-designer/panels/ExplainPanel.jsx';
 import { explainVariable, explainSubModel } from '../../src/engine/modelExplanation.js';
 
 // explainVariable is wrapped so the test can count how many times the
@@ -174,6 +174,17 @@ describe('ExplainSection', () => {
     const m = model();
     render(<ExplainSection model={m} variableId="a_util" onSelect={vi.fn()} />);
     expect(screen.getByText('How this works')).toBeTruthy();
+  });
+
+  // The View menu already has a fold button per sub-model whose accessible
+  // name is "Collapse <name>". A section titled just "<name>" answers to
+  // the same name — two different controls with one name, which breaks
+  // voice control and every test that asks for that button. This was a
+  // real failure, caught by VisualDesignerSubModels.test.jsx.
+  test('no control answers to the bare "Collapse <sub-model name>"', () => {
+    render(<ExplainSubModelSection model={model()} subModelId="sm_supply" onSelect={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Collapse Supply' })).toBeNull();
+    expect(screen.getByRole('button', { name: /Collapse Supply — how it works/ })).toBeTruthy();
   });
 
   test('renders nothing for an unknown variable', () => {
