@@ -7,6 +7,15 @@ selected for implementation. Keeping them here so they aren't lost.
 Nothing here is committed to any future sprint — items may be promoted,
 revised, or discarded as priorities evolve.
 
+> **Owner: Simon Parkinson** (`@sparky100`). Items are promoted into, or
+> discarded by, the October 2026 plan
+> ([reviews/2026-10/README.md](reviews/2026-10/README.md)) — that plan is the
+> place a deferred idea becomes scheduled work. Most of what is here now
+> appears in that plan as a phase row (the model-quality linter, the
+> version diff, the molecule library, the XMILE export completeness, the
+> model documentation), and the two lists should be read together rather
+> than separately.
+
 ---
 
 ## Constants as nodes on the canvas

@@ -1,6 +1,6 @@
 import { describe, test, expect, vi, afterEach } from 'vitest';
 import { useState } from 'react';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import InspectorPanel from '../../src/ui/visual-designer/InspectorPanel.jsx';
 
 afterEach(cleanup);
@@ -21,6 +21,39 @@ const baseModel = {
 };
 
 const onChange = vi.fn();
+
+// The "How this works" section (Phase 2 of the October 2026 review) is
+// only rendered when the Inspector is given an `onSelect` — the canvas
+// supplies it, and it is what makes the derivation tree a navigation
+// control. These tests cover that wiring, which the other InspectorPanel
+// tests above do not reach.
+describe('InspectorPanel — How this works', () => {
+  const model = {
+    ...baseModel,
+    stocks: [{ id: 's1', name: 'Population', units: 'people', initialEquation: '100' }],
+    auxiliaries: [{ id: 'a1', name: 'birth_rate', units: '1/year', equation: 'Population / 2' }],
+  };
+
+  test('shows the section when the Inspector can select on the canvas', () => {
+    render(<InspectorPanel selectedId="a1" selectedType="auxiliary" model={model} onChange={onChange} onSelect={vi.fn()} />);
+    expect(screen.getByText('How this works')).toBeTruthy();
+    expect(screen.getByText('How it is calculated')).toBeTruthy();
+  });
+
+  test('does not show it without an onSelect — the section is the canvas navigation', () => {
+    render(<InspectorPanel selectedId="a1" selectedType="auxiliary" model={model} onChange={onChange} />);
+    expect(screen.queryByText('How this works')).toBeNull();
+  });
+
+  test('clicking a name in the tree selects that element', () => {
+    const onSelect = vi.fn();
+    render(<InspectorPanel selectedId="a1" selectedType="auxiliary" model={model} onChange={onChange} onSelect={onSelect} />);
+    // Scoped to the tree: the name also appears in the equation editor.
+    const tree = within(screen.getByTestId('explain-calculation'));
+    fireEvent.click(tree.getByText('Population'));
+    expect(onSelect).toHaveBeenCalledWith('s1', 'stock');
+  });
+});
 
 describe('InspectorPanel pattern chips', () => {
   test('shows pattern chips for a flow', () => {

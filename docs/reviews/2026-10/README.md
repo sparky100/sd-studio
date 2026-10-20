@@ -2,6 +2,29 @@
 
 Reviewed at commit `c94af63` (2026-10-20). This cycle produced one detailed report plus this synthesis. **No code was changed** — this is a plan for remedial action.
 
+> **Owner: Simon Parkinson** (`@sparky100`, parkinsonsj@gmail.com).
+>
+> The owner holds this plan, the decision register in §2, and the priority
+> order between phases. Every phase below names the same owner, because
+> there is one product and one person deciding what it becomes — delegating
+> a phase's *execution* is fine, but the *call* on what to build and in what
+> order is the owner's, and it is recorded here so that "the plan has no
+> owner" can never be said about it again.
+>
+> What the owner does with this plan, concretely:
+> - **Decides** the open decisions in §2 (D1–D10), and can add more.
+> - **Sets the order** between phases — the order written here is a
+>   recommendation, not a constraint.
+> - **Says when a phase is good enough.** Several phases here are
+>   "make the thing exist" rather than "make the thing perfect", and the
+>   owner decides where that line falls.
+> - **Owns the plan's honesty.** If a phase's scope no longer matches what
+>   the product needs, the phase changes — not the record of what was
+>   decided.
+>
+> The August 2026 review's decisions (D1–D9 there) were resolved with the
+> same owner, and the August plan's open questions were closed the same way.
+
 | Report | Findings | Scope |
 |---|---|---|
 | [competitive-assessment.md](competitive-assessment.md) | CA-01 … CA-20 · ADV-01 … ADV-12 | Product benchmarked against Vensim, Stella/isee, AnyLogic, Insight Maker, Powersim, Berkeley Madonna, GoldSim, Analytica and the code-first layer (PySD, BPTK-Py, Simulink) |
@@ -36,11 +59,15 @@ Two of the three field leaders are free (Vensim PLE for education, Insight Maker
 
 > **The only system-dynamics tool where an AI agent can build, validate, run, calibrate, interrogate and defend your model — and the only one that ships its own evidence trail and a publishable result.**
 
-The sequence: **fix the trust layer** (cheap, restores credibility), **then open the agent platform and publish a simulator** (converts capability into outcomes), **then compile the engine** (the long pole; start it first, ship it last).
+The sequence: **fix the trust layer** (done — restores credibility), **make the model comprehensible** (the product owner's first priority, and the prerequisite for three items already in this plan), **then open the agent platform and publish a simulator** (converts capability into outcomes), **then compile the engine** (the long pole; start it first, ship it last).
 
 ### One warning
 
-38 ADRs, a Phase 5 backlog with no dates, `docs/roadmap-ideas.md`, and now a quarter-scale engine project with no home. **The "not done" list is growing as fast as the feature list**, and the perceived gap between what Loop claims and what Loop does is the largest single obstacle to a trained modeller's trust. Consolidate the backlog into a dated, owned, sequenced plan before adding features. The stale capability register is the visible symptom; the cause is that nobody owns the gap list.
+38 ADRs, a Phase 6 backlog with no dates, `docs/roadmap-ideas.md`, and now a quarter-scale engine project with no home. **The "not done" list is growing as fast as the feature list**, and the perceived gap between what Loop claims and what Loop does is the largest single obstacle to a trained modeller's trust. Consolidate the backlog into a dated, owned, sequenced plan before adding features. The stale capability register is the visible symptom; the cause is that nobody owns the gap list.
+
+**Ownership is now fixed; dates are not.** This plan has an owner (Simon Parkinson — see the note at the top), and every phase names one, so "the plan has no owner" is no longer true of it. What is still missing is **dates**: the phases have effort estimates but no start or end dates, and the backlog in `docs/roadmap-ideas.md` and the August cycle's Phase 5 list is still unordered and undated. The owner's call on the order between phases (D11 below) is what turns the effort estimates into a schedule.
+
+**This plan has already been extended once.** The product owner identified a gap the twenty findings missed — the inability to *understand* a model — and it is now Phase 2. A review that misses something the owner can see has not finished its job, whatever its finding count says.
 
 ---
 
@@ -59,14 +86,22 @@ These are the decisions this review deliberately does not make. Each has a recom
 | **D7** | **Scripting** — macros only, or a full scripting layer? | **Macros only.** The goal is user-extensibility without a code editor, not a programming environment. | CA-09 |
 | **D8** | **Community** — open public gallery and template publishing? | **Yes**, as part of the publish work (CA-14/CA-16 share most of the machinery). | CA-16 |
 | **D9** | **AGM (agent-based) direction** — build hybrid SD/ABM, or integrate with AB Studio? | **Integrate.** Do not rebuild. | §4.3 |
+| **D10** | **Comprehension vs the published simulator** — which comes first? | **Comprehension.** It is the product owner's stated first priority; it is a prerequisite for two items already in this plan (the causal tracing in Phase 4, the AI model critic in Phase 6); and most of its value needs no AI at all. The published simulator (CA-14) remains the largest *commercial* gap and should run in parallel if capacity allows, or immediately after. | Phase 2, CA-14 |
+| **D11** | **The order between the phases** — the plan proposes one; the owner sets it. | **The proposed order stands until the owner changes it:** Phase 2 slice 3 → Phase 5 (engine compilation) in parallel → Phase 1's published simulator and embed mode → Phase 4's model assertions → Phase 3 (platform) → Phase 6 (authoring). The two rules: a phase that makes another phase cheaper goes first, and anything that needs the engine rewrite waits for it. | §4 |
 
 ---
 
 ## 3. Consolidated remediation plan
 
-Effort: **S** ≤ 1 day · **M** ≤ 1 week · **L** = multi-weeks. Phase 0 is a prerequisite for verifying everything else. Phase 4 should start immediately and ship last.
+Effort: **S** ≤ 1 day · **M** ≤ 1 week · **L** = multi-weeks. Phase 0 is a prerequisite for verifying everything else. Phase 5 (engine compilation) should start immediately and ship last.
+
+**Every phase below is owned by Simon Parkinson** (`@sparky100`) — see the note at the top of this document. The owner sets the order between phases and decides when a phase is done; the sequencing written here is a recommendation.
 
 ### Phase 0 — Restore the trust layer (1–2 weeks, mostly small)
+
+**Owner:** Simon Parkinson · **Status: shipped** (PRs #180 and #182)
+
+> PR #180: Reproduce Run, run notes and archiving, run-history paging, cross-model run search, the refreshed capability register, and CI for the app (with the wall-clock assertions moved out of the blocking job). PR #182: the unit registry, dimensions and conversion factors (CA-03), with ADR-038.
 
 | Action | Findings | Effort |
 |---|---|---|
@@ -80,6 +115,10 @@ Effort: **S** ≤ 1 day · **M** ≤ 1 week · **L** = multi-weeks. Phase 0 is a
 
 ### Phase 1 — Publish the deliverable (3–5 weeks)
 
+**Owner:** Simon Parkinson · **Status: partly shipped** (PR #181)
+
+> Shipped: the report, the print-to-PDF path, the standalone diagram export and the model-documentation generator. Not started: the *published* simulator at a public URL (CA-14), the embed mode, the version diff and the public gallery. The published simulator is deferred rather than dropped: it is a product surface rather than an export, and it should be built with the embed mode rather than bolted on.
+
 | Action | Findings | Effort |
 |---|---|---|
 | **Published simulator.** A stable public URL per published model: live parameter sliders, charts, goal outcomes, a read-only view, and "copy this model". Built on the existing view-only visitor mode, not on the ADR-019 route. | CA-14 | L |
@@ -88,29 +127,79 @@ Effort: **S** ≤ 1 day · **M** ≤ 1 week · **L** = multi-weeks. Phase 0 is a
 | **Version diff.** "What changed between v3 and v7" (closes FN-27). | CA-15 | M |
 | **Publish as template + public gallery.** Sharing a model without its data; fork-from-public; model cards. | CA-16, D8 | M |
 
-### Phase 2 — Open the platform (3–5 weeks, parallelisable with Phase 1)
+### Phase 2 — Make the model comprehensible (3–4 weeks)
+
+**Owner:** Simon Parkinson · **Status: all four slices shipped** (PRs #183, #184, #185)
+
+> **Status: all four slices shipped (PRs #183, #184, #185).**
+>
+> - **Slice 1** — the explanation engine (`src/engine/modelExplanation.js`, pure): `explainVariable`, `explainSubModel`, `explainModel`, `buildExplanationContext`, `buildDerivation`. The derivation tree and the sub-model boundary are the two things no tool in the field offers.
+> - **Slice 2** — the Explain panel: a "How this works" section in the Draw canvas's Inspector, and a sub-model section in the Model tab. The tree is a navigation control — clicking a name selects that element on the canvas.
+> - **Slice 3** — the **Ask** tab: a question box about the model, grounded in the same engine. The app resolves *which* element the question is about, deterministically, and the AI narrates the engine's findings. The AI never sees the raw model JSON.
+> - **Slice 4** — `loop_explain` on the MCP server, so an agent can ask the same question of a model file.
+>
+> Added 2026-10-20, after the product owner identified a gap this review did not
+> find. See "The blind spot" below the table — it changes what this phase is for.
 
 | Action | Findings | Effort |
 |---|---|---|
-| **Extend MCP with the missing verbs:** `loop_trace_causes`, `loop_generate_document`, `loop_export_python`, `loop_search_models`, `loop_assert_model`, `loop_diff_versions`, `loop_publish`. | CA-06, CA-07, CA-12, ADV-01 | M |
+| **The explanation engine** — `src/engine/modelExplanation.js` (pure): `explainVariable`, `explainSubModel`, `explainModel`. **Assembly, not new analysis** — the equation, its resolved symbols, inbound and outbound references (`findVariableReferences`), loops (`detectLoops`), goals, evidence and validator warnings are all things the engine already computes and nothing surfaces. | CA-06, **new** | M |
+| **The derivation tree** — a cycle-guarded recursive expansion of an equation, each leaf annotated with its kind, units and value. The "how is this calculated?" answer. The cycle guard is not optional: in SD, `Capacity → Utilisation → Emissions → Capacity` is a *loop*, and naive recursion never terminates. | CA-06, **new** | M |
+| **Sub-model boundary detection** — what flows in from outside, what flows out, and the internal accumulation structure. The "how does this sub-model work?" answer, and the one part of it no tool in the field surfaces at all. | CA-06, **new** | M |
+| **The Explain panel** — a deterministic panel on any variable, sub-model, node or link. No AI, no tokens, no hallucination risk, instant on a 500-variable model. | CA-06, **new** | M |
+| **"Ask about the model"** — the conversational surface, grounded in the explanation engine's bundle. The AI narrates what the app derived; it never infers a mechanism. | CA-06, ADV-12 | M-L |
+| **MCP `loop_explain`** — the same bundle, agent-callable. | CA-06, ADV-01 | S |
+
+#### The blind spot
+
+**This review's twenty findings do not include "you cannot understand your own
+model", and that is a failure of the review, not of the product.** The
+assessment was written by comparing features against competitors — and *no*
+competitor solves this either. Vensim shows you an equation and a causal
+tracing tree; Insight Maker has "storytelling"; AnyLogic has a model tree.
+All of them assume you already speak system dynamics, and none of them
+assembles the answer to "how does this work?" for someone who does not.
+
+The product owner asked for it directly: *"allow a user to understand the
+model — so they can ask questions: how does this sub-model work, how is
+this calculated?"* That is the gap: **a model nobody understands is a model
+nobody trusts, maintains, or hands to a colleague.** It is also what turns
+the evidence layer (ADV-03) from a structure into a benefit — a backing
+link nobody can read in context pays nothing.
+
+The reason it belongs here and not later: it is a **prerequisite for three
+items already in this plan** — the causal-tracing work in Phase 4 and the AI
+model critic in Phase 6 — and most of its value needs **no AI at all**.
+
+### Phase 3 — Open the platform (3–5 weeks, parallelisable with Phase 1)
+
+**Owner:** Simon Parkinson · **Status: not started** (one row partially advanced by Phase 2)
+
+| Action | Findings | Effort |
+|---|---|---|
+| **Extend MCP with the missing verbs:** `loop_trace_causes` (now built on the Phase 2 explanation engine), `loop_generate_document`, `loop_export_python`, `loop_search_models`, `loop_assert_model`, `loop_diff_versions`, `loop_publish`. *(Partial: `loop_explain` shipped in Phase 2.)* | CA-06, CA-07, CA-12, ADV-01 | M |
 | **Hosted MCP with OAuth**, so an agent can work on models in the cloud rather than only local files. | ADV-01 | L |
 | **HTTP run API** — POST a model, get results — reusing the MCP's `format: "json"` result shapes. | CA-12 | M |
 | **Excel in/out** (`.xlsx`) and a data-source connector (CSV URL / REST). | CA-11 | M-L |
 | **Python export** (PySD-compatible where possible). | CA-12 | M |
 | **Close the XMILE export asymmetry** — 2-D arrays, per-element overrides, `exceptEquations`. | CA-13 | S-M |
 
-### Phase 3 — Deepen the analysis (2–3 sprints)
+### Phase 4 — Deepen the analysis (2–3 sprints)
+
+**Owner:** Simon Parkinson · **Status: not started**
 
 | Action | Findings | Effort |
 |---|---|---|
 | **Model assertions and a model test suite.** Extend `goals` with an assertion kind that fails the run; stored expected-behaviour fixtures per model; a green/red report in the Run tab and on MCP. **No competitor has this — it is a moat, not parity.** | CA-07 | M |
-| **Causal tracing depth** — recursive causes/uses tree, exportable causal table, delay marks on links, inferred polarity folded in. | CA-06 | M |
+| **Causal tracing, analysis side** — the exportable causal table, delay marks on links, and inferred polarity folded in. (The recursive causes/uses tree itself is Phase 2's derivation tree, and is not repeated here.) | CA-06 | M |
 | **Policy/scenario optimiser** — an objective over goal outcomes, searched across constant ranges using the existing sweep machinery. | CA-04 | M-L |
 | **Loop dominance for subscripted models** — per-element scoring aggregated to dimension groups. | CA-05 | M |
 | **Delay hunting and "cut the loop" analysis** — Sterman's delay-hunting method, and the loop-cutting test the approach analysis still does not perform. | ADV-04, ADV-05 | M-L |
 | **Model-quality linter surface** — the August cycle's FN-18 scorecard, on top of the 23 warnings that now exist. | CA-03, CA-08 | S-M |
 
-### Phase 4 — Engine compilation (one quarter, the long pole)
+### Phase 5 — Engine compilation (one quarter, the long pole)
+
+**Owner:** Simon Parkinson · **Status: not started**
 
 > Start this immediately; it ships last. Every other phase is cheaper afterwards.
 
@@ -120,7 +209,9 @@ Effort: **S** ≤ 1 day · **M** ≤ 1 week · **L** = multi-weeks. Phase 0 is a
 | **Integration-method breadth** — RK2 and an optional adaptive step controller; surface the delay order reduction as a run property rather than a string warning. | CA-02 | M |
 | **Then re-baseline** the performance envelope, the MCP step caps (currently 200,000 / 2,000,000) and the sweep/Monte-Carlo limits against the new headroom. | CA-01 | S |
 
-### Phase 5 — Authoring & platform (ongoing backlog)
+### Phase 6 — Authoring & platform (ongoing backlog)
+
+**Owner:** Simon Parkinson · **Status: not started**
 
 | Action | Findings | Effort |
 |---|---|---|
@@ -129,16 +220,29 @@ Effort: **S** ≤ 1 day · **M** ≤ 1 week · **L** = multi-weeks. Phase 0 is a
 | **Presence + live selection**, then CRDT if warranted (D6). | CA-10 | S-M / L |
 | **Offline / PWA**, then evaluate an on-prem story (the MCP server already runs fully locally — it is the seed). | CA-19 | M / L |
 | **WCAG 2.1 AA audit**, remediation, and a published accessibility statement (Vensim states Section 508 compliance — a public-sector procurement bar). | CA-20 | M |
-| **Modeler-facing Q&A over MCP** — natural-language interrogation of a model, grounded in the same deterministic findings. | ADV-01, ADV-12 | M |
-| **AI model critic** — a structured critique of a model against the standard SD modelling process and the validation battery, not just a generator. | ADV-02, ADV-12 | M-L |
+| **AI model critic** — a structured critique of a model against the standard SD modelling process and the validation battery, not just a generator. Built on the Phase 2 explanation engine: the deterministic critique already exists (23 warnings, the extreme-conditions battery, leverage tiers, archetypes, the approach analysis) and has no surface. | ADV-02, ADV-12 | M-L |
 
 ---
 
 ## 4. Suggested immediate next step
 
-**One PR: Phase 0's small items — Reproduce Run, run notes + archive + uncap, capability-register refresh, and the CI workflow.** All S or S-M, all independently verifiable, all verifiable the moment the suites run, and together they close the two places where the product currently *claims* something it does not do ("Reproduce Run" in the readiness gate; a current capability register). Follow it with the report/PDF/document work (Phase 1's small half), which is the cheapest available move from "a model" to "a deliverable".
+**Phases 0 and 1 are shipped** (#180, #181, #182). **Phase 2 is three-quarters
+done** (#183, #184) — only the conversational "Ask about the model" (slice 3)
+remains, and the bundle it needs already exists.
 
-Start **Phase 4 (engine compilation)** in parallel as a background track — it is the only work whose value is realised late and whose absence caps everything else.
+The next work, in order:
+
+1. **Phase 2 is done** (all four slices). The next work, in order:
+   - **Phase 5 (engine compilation)** in parallel as a background track — it is
+     the only work whose value is realised late and whose absence caps
+     everything else.
+   - **Phase 1's remaining items** — the published simulator (CA-14) and the
+     embed mode — remain the largest *commercial* gap, and should run
+     alongside if capacity allows (see D10).
+   - **Phase 4's model assertions** (CA-07) is the item worth pulling
+     forward: the explanation engine is what makes an assertion legible, so
+     the two reinforce each other.
+2. **Phase 3 (the platform) and Phase 6 (authoring)** are untouched.
 
 ---
 

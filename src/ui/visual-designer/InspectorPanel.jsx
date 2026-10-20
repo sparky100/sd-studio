@@ -14,6 +14,8 @@ import { IconTrash, IconSearch, IconPencil, IconMoreHorizontal, IconDuplicate, I
 import { useState, useRef, useEffect } from 'react';
 import { PatternChips, PatternSlotForm } from '../shared/EquationPatternPicker.jsx';
 import { getSubscripts, hasSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
+import CollapsibleSection from './panels/CollapsibleSection.jsx';
+import { ExplainSection } from './panels/ExplainPanel.jsx';
 
 // Generic evidence/assumption editing UI, reused for every backable target
 // type (stock/flow/variable/causal_link/reference_mode/feedback_loop) — see
@@ -174,7 +176,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
 // below (see FIELD_REFS) a cloud click wants focused, on the NEXT render
 // after selecting the flow — see the useEffect below and
 // VisualDesigner.jsx's onNodeClick/select for how it's set/cleared.
-export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, onRequestRename, onOpenMenu, focusField, onClearFocusField, isMobile = false }) {
+export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, onSelect, onRequestRename, onOpenMenu, focusField, onClearFocusField, onAskAboutModel, validation = null, isMobile = false }) {
   const { C: d } = useTheme();
   const [selectedPattern, setSelectedPattern] = useState(null);
   const sourceStockRef = useRef(null);
@@ -430,6 +432,16 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
   return (
     <div style={{ padding: t.space.md }}>
       <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, color: d.text, marginBottom: t.space.sm }}>Variable Inspector</div>
+      {/* How it works — Phase 2's deterministic explanation. Placed FIRST,
+          above the editing fields, because the thing a person does when
+          they select a node is usually to work out what it is before
+          changing it. It is collapsible, so someone who came here to edit
+          can fold it away in one click. */}
+      {onSelect && (
+        <div style={{ marginBottom: t.space.md }}>
+          <ExplainSection model={model} variableId={selectedId} onSelect={onSelect} onAskAbout={onAskAboutModel} validation={validation} />
+        </div>
+      )}
       {/* Header: type badge + touch-accessible node actions (mirrors the
           desktop right-click context menu, since long-press/right-click isn't
           reliable across all touch browsers) + optional mobile close button. */}

@@ -46,6 +46,10 @@ export default function RightPanel({
   // what VisualDesigner used to hand InspectorPanel directly.
   selectedId, selectedType, onClose, onDuplicate, onDelete, onSwitchToForms,
   onFocus, onRequestRename, onOpenMenu, focusField, onClearFocusField,
+  // "Ask about this" — the Explain panel's handoff to the Ask tab
+  // (Phase 2, slice 3). Forwarded to both tabs: the variable one from
+  // the Inspector, the sub-model one from the Model tab.
+  onAskAboutModel,
 }) {
   const { C: d } = useTheme();
 
@@ -72,6 +76,7 @@ export default function RightPanel({
             onHoverLoop={onHoverLoop} onSelectLoop={onSelectLoop} selectedLoopId={selectedLoopId}
             nameOf={nameOf} onDeleteLink={onDeleteLink}
             focusHealth={focusHealth}
+            onAskAboutModel={onAskAboutModel}
           />
         ) : (
           <InspectorPanel
@@ -79,6 +84,7 @@ export default function RightPanel({
             onClose={onClose} onDuplicate={onDuplicate} onDelete={onDelete} onSwitchToForms={onSwitchToForms}
             onFocus={onFocus} onRequestRename={onRequestRename} onOpenMenu={onOpenMenu}
             focusField={focusField} onClearFocusField={onClearFocusField}
+            onAskAboutModel={onAskAboutModel}
           />
         )}
       </div>

@@ -2,6 +2,19 @@
 
 **Date:** 2026-10-20 · **Reviewed at commit:** `c94af63` · **Cycle:** October 2026 (follow-up to [the August 2026 review](../2026-08/README.md))
 
+> **Addendum, 2026-10-20.** The product owner identified a gap this assessment
+> missed: **you cannot understand your own model.** Not "the tool is missing a
+> feature every competitor has" — *no* competitor solves it either — but the
+> question itself was never asked, because the assessment worked by comparing
+> features against competitors. The answer a user wants is "how does this
+> sub-model work? how is this calculated?", and every tool in the field
+> assumes you already speak system dynamics.
+>
+> That gap is now **Phase 2 — Make the model comprehensible** in
+> [the plan](README.md), with the reasoning recorded there. The twenty
+> findings below stand as they were written; this note is here so the omission
+> is visible rather than quietly absent.
+
 **Scope:** the product as it exists today — engine, authoring surfaces, analysis tooling, interchange, collaboration, AI, and platform — benchmarked against the tools the stated audience actually chooses between: **Vensim** (Ventana Systems), **Stella** / isee systems, **AnyLogic**, **Insight Maker**, **Powersim Studio**, and secondarily Berkeley Madonna, GoldSim, Analytica, and the code-first layer (PySD, BPTK-Py, Simulink).
 
 **Method:** three read-only audits of the repository (features/docs; engine & analysis; data/collaboration/AI/export), cross-checked against vendor documentation and a published 2026 field comparison. No code was changed by this review.
@@ -313,7 +326,14 @@ That last point is the one to build the company on. Anyone can prompt a model. L
 
 ### 4.4 One warning
 
-The repository now holds **38 ADRs** and a substantial deferred backlog with no dates and no owners — the August Phase 5 list (molecule library, model documentation, version diff, XMILE export completeness, god-component decomposition, the auth-token and prompt-fencing hardening items), plus `docs/roadmap-ideas.md`, plus the item this review adds (CA-01's engine compilation, a quarter of work currently with no home).
+The repository now holds **38 ADRs** and a substantial deferred backlog — the August Phase 5 list (molecule library, model documentation, version diff, XMILE export completeness, god-component decomposition, the auth-token and prompt-fencing hardening items), plus `docs/roadmap-ideas.md`, plus the item this review adds (CA-01's engine compilation, a quarter of work currently with no home).
+
+**Ownership is assigned; dates are not.** The October 2026 plan
+([README.md](README.md)) names **Simon Parkinson** (`@sparky100`) as owner,
+and every phase in it names one, so the plan itself is no longer unowned.
+What remains open is **dates**: the phases carry effort estimates but no
+schedule, and the backlog lists above are still unordered. The owner's call
+on the order between phases (D11) is what turns effort into a schedule.
 
 Before adding features, consolidate that backlog into a **dated, owned, sequenced plan**. The "not done" list has been growing at roughly the same rate as the feature list, and the *perceived* gap between what Loop claims and what Loop does is the single largest thing standing between it and a trained modeller's trust. The capability register being two months stale is the visible symptom; the cause is that no one owns the gap list.
 

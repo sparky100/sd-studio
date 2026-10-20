@@ -5,6 +5,7 @@ import EvidenceCoveragePanel, { hasCoverageItems, unbackedCount } from './Eviden
 import CollapsibleSection from './CollapsibleSection.jsx';
 import LinksSection from './LinksSection.jsx';
 import LoopsSection from './LoopsSection.jsx';
+import { ExplainSubModelSection } from './ExplainPanel.jsx';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 
@@ -34,6 +35,7 @@ export default function ModelTab({
   showCausalLinks, allLoops = [], causalLinks = [], variables = [],
   onHoverLoop, onSelectLoop, selectedLoopId, nameOf, onDeleteLink,
   focusHealth,
+  onAskAboutModel,
 }) {
   const { C: d } = useTheme();
 
@@ -57,11 +59,12 @@ export default function ModelTab({
   useEffect(() => {
     if (!focusHealth) return;
     setHealthOpen(true);
-    healthRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    healthRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   }, [focusHealth]);
 
   const hasCoverage = hasCoverageItems(model);
   const unbacked = hasCoverage ? unbackedCount(model) : 0;
+  const subModels = model.subModels || [];
 
   const emptyStyle = { fontSize: t.fontSize.sm, color: d.textMuted, padding: `${t.space.xs} 0` };
 
@@ -93,6 +96,22 @@ export default function ModelTab({
           ? <EvidenceCoveragePanel model={model} onSelect={onSelect} />
           : <div style={emptyStyle}>Nothing to back yet — add stocks, flows, or causal links first.</div>}
       </CollapsibleSection>
+
+      {/* Sub-models: the other half of "how does this work?". A sub-model
+          has no single node on the canvas to select, so its explanation
+          lives here — the boundary (what it takes in, what it feeds out),
+          the stocks it holds and what moves them, and the loops it sits
+          in. */}
+      {subModels.length > 0 && (
+        <CollapsibleSection title="Sub-models" badge={{ text: String(subModels.length), tone: 'muted' }}>
+          <div style={emptyStyle}>
+            {`${subModels.length} sub-model${subModels.length === 1 ? '' : 's'}. Open one to see its boundary and what it holds.`}
+          </div>
+          {subModels.map(sm => (
+            <ExplainSubModelSection key={sm.id} model={model} subModelId={sm.id} onSelect={onSelect} onAskAbout={onAskAboutModel} validation={validation} />
+          ))}
+        </CollapsibleSection>
+      )}
     </div>
   );
 }

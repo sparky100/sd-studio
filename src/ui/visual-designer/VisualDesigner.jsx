@@ -25,6 +25,7 @@ import VariableExplorer, { elementRangeValue } from './VariableExplorer.jsx';
 import NodePalette, { paletteItems } from './panels/NodePalette.jsx';
 import GuidedAddFlow from './GuidedAddFlow.jsx';
 import CanvasToolbar from './panels/CanvasToolbar.jsx';
+import DownloadDiagramButton from './panels/DownloadDiagramButton.jsx';
 import ViewMenu from './panels/ViewMenu.jsx';
 import LayoutMenu from './panels/LayoutMenu.jsx';
 import SelectionToolbar from './panels/SelectionToolbar.jsx';
@@ -917,7 +918,7 @@ function saveRightPanelPrefs(modelId, patch) {
 // Shared empty history, so a node with no run data keeps an equal `data`.
 const NO_HISTORY = [];
 
-export default function VisualDesigner({ model, onChange, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, onCanvasNodeSelect = null, onCanvasPaneClear = null, onNavigateToTab = null, focusHealth = 0, highlightLoopId = null }) {
+export default function VisualDesigner({ model, onChange, validation = null, onAskAboutModel = null, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, onCanvasNodeSelect = null, onCanvasPaneClear = null, onNavigateToTab = null, focusHealth = 0, highlightLoopId = null }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -3443,6 +3444,12 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
                     ]}
               />
             )}
+            {/* Save the model canvas as a PNG. The capture existed for the
+                HTML report's Figure 1 but there was no way to get the
+                diagram out on its own — which is the thing a consultant
+                actually wants. Design-only: the Run diagram is the replay
+                canvas and shows something different. */}
+            {!readOnly && <DownloadDiagramButton modelName={model?.name} />}
           </CanvasToolbar>
         </div>
 
@@ -3792,6 +3799,9 @@ export default function VisualDesigner({ model, onChange, simulationResult = nul
                   onDelete={(id) => { onNodesDelete([{ id }]); deselect(); }}
                   onSwitchToForms={onSwitchToForms}
                   onFocus={setFocusNodeId}
+                  onSelect={selectAndNotify}
+                  onAskAboutModel={onAskAboutModel}
+                  validation={validation}
                   onRequestRename={() => setRenameTriggerId(selectedId)}
                   onOpenMenu={(x, y) => setNodeMenu({ x, y, nodeId: selectedId, nodeType: selectedType })}
                   focusField={focusInspectorField} onClearFocusField={() => setFocusInspectorField(null)}

@@ -16,6 +16,7 @@ import { digestResults, formatNumber, timeLabel } from '../../src/llm/resultsDig
 import { buildAnalysisGrounding } from '../../src/llm/analysisGrounding.js';
 import { computeLoopDominance } from '../../src/engine/loopDominance.js';
 import { analyseApproach } from '../../src/engine/approachAnalysis.js';
+import { explainVariable, explainSubModel } from '../../src/engine/modelExplanation.js';
 import { compareEmpiricalData, gatherTargets, subscriptedTargets } from '../../src/engine/compareData.js';
 import { overallFit, variableFitWords, typicalGap, formatGap, gapVerdict } from '../../src/engine/fitSummary.js';
 import { calibrateModel } from '../../src/engine/calibrate.js';
@@ -853,6 +854,149 @@ export async function checkApproach(args, folder) {
     ...a.reasons.map(r => `- ${mark[r.favours]}: ${r.text}`),
     ...(a.suggestions.length ? ['', 'To get more from system dynamics:', ...a.suggestions.map(s => `- ${s}`)] : []),
   ].join('\n');
+}
+
+// ── Explain the model ───────────────────────────────────────────────────────
+
+// "How does this work?" — the assembled answer about a model's STRUCTURE,
+// for an assistant that has been handed a model and needs to understand it
+// before it can say anything sensible about it.
+//
+// The facts come from Loop's own engine (src/engine/modelExplanation.js),
+// so the answer cannot disagree with the model. This is the same
+// discipline the app's AI analysis follows: the AI narrates what the
+// engine derived, and never infers a mechanism of its own.
+//
+// `element` names a variable or a sub-model, by name. Names are matched
+// case-insensitively; a name that matches more than one element is
+// reported rather than guessed at.
+
+function findElement(model, name) {
+  const wanted = String(name || '').trim().toLowerCase();
+  if (!wanted) return null;
+  const hits = [];
+  for (const [kind, list] of [
+    ['stock', model.stocks], ['flow', model.flows], ['auxiliary', model.auxiliaries],
+    ['constant', model.constants], ['tableFunction', model.tableFunctions],
+  ]) {
+    for (const v of list || []) {
+      if (String(v.name || '').toLowerCase() === wanted) hits.push({ id: v.id, kind, name: v.name });
+    }
+  }
+  for (const sm of model.subModels || []) {
+    if (String(sm.name || '').toLowerCase() === wanted) hits.push({ id: sm.id, kind: 'subModel', name: sm.name });
+  }
+  if (hits.length === 1) return hits[0];
+  if (hits.length > 1) return { ambiguous: hits };
+  return null;
+}
+
+function explainTreeLines(node, indent = 0, lines = []) {
+  const pad = ' '.repeat(indent);
+  const flags = [];
+  if (node.cycle) flags.push('(feedback loop - already shown above)');
+  if (node.truncated) flags.push('(expansion stopped here)');
+  if (node.parseError) flags.push(`(could not be read: ${node.parseError})`);
+  const units = node.units ? `, ${node.units}` : '';
+  lines.push(`${pad}${node.name} - ${node.kind}${units}${flags.length ? ' ' + flags.join(' ') : ''}`);
+  if (node.source && node.source.label !== 'Value') {
+    lines.push(`${pad}  ${node.source.label}: ${node.source.text}`);
+  } else if (node.source) {
+    lines.push(`${pad}  = ${node.source.text}`);
+  }
+  for (const child of node.children || []) explainTreeLines(child, indent + 2, lines);
+  for (const f of node.inflows || []) { lines.push(`${pad}  + inflow`); explainTreeLines(f, indent + 2, lines); }
+  for (const f of node.outflows || []) { lines.push(`${pad}  - outflow`); explainTreeLines(f, indent + 2, lines); }
+  return lines;
+}
+
+export async function explain(args, folder) {
+  const model = await modelFrom(args, folder);
+  const { errors } = validationReport(model);
+  const target = findElement(model, args.element);
+
+  if (!target) {
+    const names = [
+      ...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []),
+      ...(model.constants || []), ...(model.subModels || []),
+    ].map(v => v.name).filter(Boolean);
+    return `No element called "${args.element}". The model has: ${names.join(', ')}`;
+  }
+  if (target.ambiguous) {
+    return `More than one element is called "${args.element}": ${target.ambiguous.map(h => `${h.name} (${h.kind})`).join(', ')}. Name it more precisely.`;
+  }
+
+  if (target.kind === 'subModel') {
+    const s = explainSubModel(model, target.id);
+    if (!s) return `No sub-model called "${args.element}".`;
+    if (args.format === 'json') {
+      return asJson({ ok: true, kind: 'subModel', name: s.name, ...s });
+    }
+    const lines = [
+      `${s.name} - a sub-model with ${s.memberCount} members.`,
+      '',
+      'What it holds:',
+      ...s.members.map(m => `- ${m.name} (${m.kind})`),
+      '',
+      'What it takes in from outside:',
+      ...(s.boundary.inputs.length
+        ? s.boundary.inputs.map(i => `- ${i.name} (${i.kind}, via ${i.via})`)
+        : ['- nothing - it is self-contained']),
+      '',
+      'What it feeds to the outside:',
+      ...(s.boundary.outputs.length
+        ? s.boundary.outputs.map(o => `- ${o.name} (${o.kind}, via ${o.via})`)
+        : ['- nothing - nothing outside uses it']),
+    ];
+    if (s.stocks.length) {
+      lines.push('', 'How it accumulates:');
+      for (const st of s.stocks) {
+        lines.push(`- ${st.name}: in ${st.inflows.map(f => f.name).join(', ') || '-'}, out ${st.outflows.map(f => f.name).join(', ') || '-'}`);
+      }
+    }
+    if (s.loops.length) {
+      lines.push('', 'Feedback loops it sits in:');
+      for (const l of s.loops) lines.push(`- ${l.type === 'R' ? 'Reinforcing' : 'Balancing'}: ${l.members.join(' -> ')}`);
+    }
+    lines.push('', `Evidence: ${s.evidenceCoverage.backed} of ${s.evidenceCoverage.total} members backed.`);
+    return lines.join('\n');
+  }
+
+  const e = explainVariable(model, target.id);
+  if (!e) return `No element called "${args.element}".`;
+
+  if (args.format === 'json') {
+    return asJson({ ok: true, kind: e.kind, name: e.name, ...e });
+  }
+
+  const lines = [
+    `${e.name} - ${e.kind}${e.units ? `, ${e.units}` : ''}.`,
+    ...(e.description ? [e.description] : []),
+    '',
+    'How it is calculated:',
+    ...explainTreeLines(e.derivation, 2),
+  ];
+  if (e.loops.length) {
+    lines.push('', 'Feedback loops it sits in:');
+    for (const l of e.loops) lines.push(`- ${l.type === 'R' ? 'Reinforcing' : 'Balancing'}: ${l.members.join(' -> ')}`);
+  }
+  const usedBy = e.references.filter(r => r.via !== 'goal' && r.via !== 'referenceMode');
+  if (usedBy.length) {
+    lines.push('', 'Used by:');
+    for (const r of usedBy) lines.push(`- ${r.name} (via ${r.via})`);
+  }
+  if (e.goals.length) {
+    lines.push('', 'Goals:');
+    for (const g of e.goals) lines.push(`- ${g.label || g.variable} - ${g.metric} ${g.operator} ${g.target}`);
+  }
+  if (e.backing.length) {
+    lines.push('', 'Evidence:');
+    for (const b of e.backing) {
+      lines.push(`- ${b.recordType === 'evidence' ? 'Evidence' : 'Assumption'}: ${b.detail}${b.contested ? ' (contested)' : ''}${b.source ? ` - ${b.source}` : ''}`);
+    }
+  }
+  if (errors.length) lines.push('', `Note: the model has ${errors.length} validation error(s), so some of this may not run.`);
+  return lines.join('\n');
 }
 
 // ── Fit to data ────────────────────────────────────────────────────────────

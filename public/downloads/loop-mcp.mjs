@@ -22531,6 +22531,16 @@ function parseEquation(expression, variableNames = /* @__PURE__ */ new Set()) {
     return { ok: false, error: e.message };
   }
 }
+function findIdentifierSpans(expression, name) {
+  if (typeof expression !== "string" || !expression || !name) return [];
+  let tokens;
+  try {
+    tokens = tokenise(expression);
+  } catch {
+    return [];
+  }
+  return tokens.filter((tok) => tok.type === TT.IDENT && tok.value === name).map(({ start, end }) => ({ start, end }));
+}
 function sampleNormalInline(mean, sd, rng) {
   if (sd <= 0) return mean;
   let u1;
@@ -24065,6 +24075,175 @@ function formatUnit(u) {
   if (entries.length === 0) return "dimensionless";
   return entries.map(([k, v]) => v === 1 ? k : `${k}^${v}`).join("\xB7");
 }
+var UNIT_REGISTRY = {
+  // ── time (base: second) ──
+  // NOMINAL time bases, not calendar averages. A year is 12 months and 4
+  // quarters, exactly — that is the SD convention and it is what a
+  // modeller means when they say "per year" against "per month". The
+  // factor has to come out as a clean 12, not 11.9999945, because the
+  // number in the warning is the number the modeller will use to fix
+  // their model.
+  //
+  // These differ very slightly from the calendar averages in
+  // src/engine/calendarTime.js (365.2425 days/year, 30.4368 days/month),
+  // which answer a different question: how many days to advance a date
+  // axis. The units check is about nominal time bases; the date axis is
+  // about calendar arithmetic. Both are right for their own job.
+  second: { d: { s: 1 }, s: 1 },
+  minute: { d: { s: 1 }, s: 60 },
+  hour: { d: { s: 1 }, s: 3600 },
+  day: { d: { s: 1 }, s: 86400 },
+  week: { d: { s: 1 }, s: 604800 },
+  month: { d: { s: 1 }, s: 2629800 },
+  // year / 12
+  quarter: { d: { s: 1 }, s: 7889400 },
+  // year / 4
+  year: { d: { s: 1 }, s: 31557600 },
+  // 365.25 days (the Julian year)
+  time: { d: { s: 1 }, s: 1 },
+  // ── length (base: metre) ──
+  m: { d: { m: 1 }, s: 1 },
+  metre: { d: { m: 1 }, s: 1 },
+  meter: { d: { m: 1 }, s: 1 },
+  km: { d: { m: 1 }, s: 1e3 },
+  kilometre: { d: { m: 1 }, s: 1e3 },
+  kilometer: { d: { m: 1 }, s: 1e3 },
+  cm: { d: { m: 1 }, s: 0.01 },
+  mm: { d: { m: 1 }, s: 1e-3 },
+  mile: { d: { m: 1 }, s: 1609.344 },
+  ft: { d: { m: 1 }, s: 0.3048 },
+  foot: { d: { m: 1 }, s: 0.3048 },
+  inch: { d: { m: 1 }, s: 0.0254 },
+  // ── mass (base: kilogram) ──
+  kg: { d: { kg: 1 }, s: 1 },
+  kilogram: { d: { kg: 1 }, s: 1 },
+  g: { d: { kg: 1 }, s: 1e-3 },
+  gram: { d: { kg: 1 }, s: 1e-3 },
+  tonne: { d: { kg: 1 }, s: 1e3 },
+  ton: { d: { kg: 1 }, s: 1e3 },
+  mt: { d: { kg: 1 }, s: 1e3 },
+  lb: { d: { kg: 1 }, s: 0.45359237 },
+  poundmass: { d: { kg: 1 }, s: 0.45359237 },
+  // ── volume (base: cubic metre) and area ──
+  l: { d: { m: 3 }, s: 1e-3 },
+  litre: { d: { m: 3 }, s: 1e-3 },
+  liter: { d: { m: 3 }, s: 1e-3 },
+  ml: { d: { m: 3 }, s: 1e-6 },
+  m3: { d: { m: 3 }, s: 1 },
+  m2: { d: { m: 2 }, s: 1 },
+  km2: { d: { m: 2 }, s: 1e6 },
+  hectare: { d: { m: 2 }, s: 1e4 },
+  // ── energy (base: joule) ──
+  j: { d: { kg: 1, m: 2, s: -2 }, s: 1 },
+  joule: { d: { kg: 1, m: 2, s: -2 }, s: 1 },
+  kwh: { d: { kg: 1, m: 2, s: -2 }, s: 36e5 },
+  mwh: { d: { kg: 1, m: 2, s: -2 }, s: 36e8 },
+  gwh: { d: { kg: 1, m: 2, s: -2 }, s: 36e11 },
+  btu: { d: { kg: 1, m: 2, s: -2 }, s: 1055.05585 },
+  // ── power (base: watt) ──
+  w: { d: { kg: 1, m: 2, s: -3 }, s: 1 },
+  watt: { d: { kg: 1, m: 2, s: -3 }, s: 1 },
+  kw: { d: { kg: 1, m: 2, s: -3 }, s: 1e3 },
+  mw: { d: { kg: 1, m: 2, s: -3 }, s: 1e6 },
+  gw: { d: { kg: 1, m: 2, s: -3 }, s: 1e9 },
+  tw: { d: { kg: 1, m: 2, s: -3 }, s: 1e12 },
+  hp: { d: { kg: 1, m: 2, s: -3 }, s: 745.699872 },
+  // ── currency — each is its own dimension ──
+  dollar: { d: { dollar: 1 }, s: 1 },
+  usd: { d: { dollar: 1 }, s: 1 },
+  euro: { d: { euro: 1 }, s: 1 },
+  pound: { d: { pound: 1 }, s: 1 },
+  gbp: { d: { pound: 1 }, s: 1 },
+  yen: { d: { yen: 1 }, s: 1 },
+  // ── counts: things you tally rather than weigh ──
+  people: { d: { count: 1 }, s: 1 },
+  person: { d: { count: 1 }, s: 1 },
+  item: { d: { count: 1 }, s: 1 },
+  unit: { d: { count: 1 }, s: 1 },
+  order: { d: { count: 1 }, s: 1 },
+  customer: { d: { count: 1 }, s: 1 },
+  household: { d: { count: 1 }, s: 1 },
+  employee: { d: { count: 1 }, s: 1 },
+  worker: { d: { count: 1 }, s: 1 },
+  patient: { d: { count: 1 }, s: 1 },
+  student: { d: { count: 1 }, s: 1 },
+  vehicle: { d: { count: 1 }, s: 1 },
+  car: { d: { count: 1 }, s: 1 },
+  machine: { d: { count: 1 }, s: 1 },
+  device: { d: { count: 1 }, s: 1 },
+  product: { d: { count: 1 }, s: 1 },
+  widget: { d: { count: 1 }, s: 1 },
+  animal: { d: { count: 1 }, s: 1 },
+  tree: { d: { count: 1 }, s: 1 },
+  building: { d: { count: 1 }, s: 1 },
+  house: { d: { count: 1 }, s: 1 },
+  farm: { d: { count: 1 }, s: 1 },
+  school: { d: { count: 1 }, s: 1 },
+  hospital: { d: { count: 1 }, s: 1 },
+  aircraft: { d: { count: 1 }, s: 1 },
+  ship: { d: { count: 1 }, s: 1 },
+  container: { d: { count: 1 }, s: 1 },
+  package: { d: { count: 1 }, s: 1 },
+  email: { d: { count: 1 }, s: 1 },
+  call: { d: { count: 1 }, s: 1 },
+  ticket: { d: { count: 1 }, s: 1 }
+};
+function dimensionOf(unitMap) {
+  if (unitMap === UNKNOWN) return UNKNOWN;
+  const out = {};
+  for (const [sym, exp] of Object.entries(unitMap)) {
+    const entry = UNIT_REGISTRY[sym];
+    if (!entry) return UNKNOWN;
+    for (const [k, v] of Object.entries(entry.d)) out[k] = (out[k] || 0) + v * exp;
+  }
+  for (const k of Object.keys(out)) if (out[k] === 0) delete out[k];
+  return out;
+}
+function scaleOf(unitMap) {
+  if (unitMap === UNKNOWN) return UNKNOWN;
+  let scale = 1;
+  for (const [sym, exp] of Object.entries(unitMap)) {
+    const entry = UNIT_REGISTRY[sym];
+    if (!entry) return UNKNOWN;
+    scale *= Math.pow(entry.s, exp);
+  }
+  return scale;
+}
+function dimensionEqual(a, b) {
+  const keys = /* @__PURE__ */ new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const k of keys) if ((a[k] || 0) !== (b[k] || 0)) return false;
+  return true;
+}
+function compareUnits(a, b) {
+  if (a === UNKNOWN || b === UNKNOWN) return { status: "unknown" };
+  const da = dimensionOf(a);
+  const db = dimensionOf(b);
+  if (da === UNKNOWN || db === UNKNOWN) {
+    return unitsEqual(a, b) ? { status: "equal" } : { status: "unknown" };
+  }
+  if (!dimensionEqual(da, db)) return { status: "incompatible" };
+  const sf = scaleOf(a);
+  const st = scaleOf(b);
+  if (!Number.isFinite(sf) || !Number.isFinite(st) || st === 0) return { status: "unknown" };
+  const factor = sf / st;
+  if (!Number.isFinite(factor) || Math.abs(factor - 1) < 1e-12) return { status: "equal" };
+  return { status: "scale", factor };
+}
+function unitFactorMagnitude(factor) {
+  if (!Number.isFinite(factor)) return NaN;
+  const a = Math.abs(factor);
+  return a >= 1 ? a : 1 / a;
+}
+function formatUnitFactor(factor) {
+  if (!Number.isFinite(factor)) return "?";
+  if (Math.abs(factor - 1) < 1e-12) return "1";
+  if (factor > 0 && factor < 1) {
+    const inverse = 1 / factor;
+    if (Math.abs(inverse - Math.round(inverse)) < 1e-9) return `1/${Math.round(inverse)}`;
+  }
+  const rounded = Math.abs(factor - Math.round(factor)) < 1e-9 ? Math.round(factor) : Number(factor.toPrecision(6));
+  return String(rounded);
+}
 var MATCHING_ARG_FNS = { MAX: [0, 1], MIN: [0, 1], IF_THEN_ELSE: [1, 2], NORMAL: [0, 1], UNIFORM: [0, 1] };
 var PASSTHROUGH_FNS = /* @__PURE__ */ new Set([
   "ABS",
@@ -24636,11 +24815,17 @@ function validateModel(modelJson) {
     }
   }
   {
-    let reportMismatches = function(ast, ownerLabel) {
+    let describeMismatch = function(left, right, op) {
+      const cmp = compareUnits(left, right);
+      if (cmp.status === "scale") {
+        return `equation combines units of the same dimension but different scale '${formatUnit(left)}' and '${formatUnit(right)}' via '${op}' \u2014 they differ by a factor of ${formatUnitFactor(unitFactorMagnitude(cmp.factor))}, so the values are not directly addable.`;
+      }
+      return `equation combines incompatible units '${formatUnit(left)}' and '${formatUnit(right)}' via '${op}'.`;
+    }, reportMismatches = function(ast, ownerLabel) {
       if (!ast) return;
       const { mismatches } = inferUnits(ast, unitScope);
       for (const m of mismatches) {
-        warnings.push(`${ownerLabel}: equation combines incompatible units '${formatUnit(m.left)}' and '${formatUnit(m.right)}' via '${m.op}'.`);
+        warnings.push(`${ownerLabel}: ${describeMismatch(m.left, m.right, m.op)}`);
       }
     };
     const unitScope = {};
@@ -24658,8 +24843,13 @@ function validateModel(modelJson) {
           if (!node) return;
           if (node.type === "Call" && delayFnNames.has(node.name) && node.args[1]?.type === "Var") {
             const argU = unitScope[node.args[1].name];
-            if (argU !== UNKNOWN && argU !== void 0 && !unitsEqual(argU, timeUnitMap)) {
-              warnings.push(`${ownerLabel}: ${node.name}'s time constant '${node.args[1].name}' (${formatUnit(argU)}) should carry the model's time unit (${timeSym}).`);
+            if (argU !== UNKNOWN && argU !== void 0) {
+              const cmp = compareUnits(argU, timeUnitMap);
+              if (cmp.status === "scale") {
+                warnings.push(`${ownerLabel}: ${node.name}'s time constant '${node.args[1].name}' (${formatUnit(argU)}) is in the right dimension but the wrong scale \u2014 the model's time unit is ${timeSym}, a factor of ${formatUnitFactor(unitFactorMagnitude(cmp.factor))} different.`);
+              } else if (cmp.status !== "equal") {
+                warnings.push(`${ownerLabel}: ${node.name}'s time constant '${node.args[1].name}' (${formatUnit(argU)}) should carry the model's time unit (${timeSym}).`);
+              }
             }
           }
           if (node.left) walk(node.left);
@@ -24682,10 +24872,14 @@ function validateModel(modelJson) {
           const expected = { ...stockU };
           for (const [k, v] of Object.entries(perTime)) expected[k] = (expected[k] || 0) + v;
           for (const k of Object.keys(expected)) if (expected[k] === 0) delete expected[k];
-          if (!unitsEqual(flowU, expected)) {
-            warnings.push(`${labelFor("flow")} '${f.name}' (${formatUnit(flowU)}): should be measured in its ${labelFor("stock").toLowerCase()}'s units per time unit \u2014 '${s.name}' (${formatUnit(stockU)}) per ${timeSym} \u2192 ${formatUnit(expected)}.`);
+          const cmp = compareUnits(flowU, expected);
+          if (cmp.status === "equal") continue;
+          if (cmp.status === "scale") {
+            warnings.push(`${labelFor("flow")} '${f.name}' (${formatUnit(flowU)}): is measured in the same dimension as its ${labelFor("stock").toLowerCase()}'s units per time unit but on a different scale \u2014 '${s.name}' (${formatUnit(stockU)}) per ${timeSym} \u2192 ${formatUnit(expected)}, which differs by a factor of ${formatUnitFactor(unitFactorMagnitude(cmp.factor))}.`);
             break;
           }
+          warnings.push(`${labelFor("flow")} '${f.name}' (${formatUnit(flowU)}): should be measured in its ${labelFor("stock").toLowerCase()}'s units per time unit \u2014 '${s.name}' (${formatUnit(stockU)}) per ${timeSym} \u2192 ${formatUnit(expected)}.`);
+          break;
         }
       }
       const delayFnNames = /* @__PURE__ */ new Set(["DELAY1", "DELAY3", "SMOOTH", "SMOOTH3", "DELAY_FIXED", "DELAY_N", "SMOOTH_N"]);
@@ -24814,7 +25008,7 @@ function validateModel(modelJson) {
   }
   {
     const { reinforcing, balancing } = detectLoops(modelJson);
-    const allLoops = [...reinforcing, ...balancing];
+    const allLoops2 = [...reinforcing, ...balancing];
     const evidenceIdSet = new Set(evidence.map((e) => e.id));
     const assumptionIdSet = new Set(assumptions.map((a) => a.id));
     const targetIdSets = {
@@ -24823,7 +25017,7 @@ function validateModel(modelJson) {
       variable: new Set([...auxiliaries, ...constants].map((v) => v.id)),
       causal_link: new Set(causalLinks.map((l) => l.id)),
       reference_mode: new Set(referenceModes.map((r) => r.id)),
-      feedback_loop: new Set(allLoops.map((l) => l.stableId))
+      feedback_loop: new Set(allLoops2.map((l) => l.stableId))
     };
     for (const bl of backingLinks) {
       const recordIdSet = bl.recordType === "evidence" ? evidenceIdSet : bl.recordType === "assumption" ? assumptionIdSet : null;
@@ -24840,7 +25034,7 @@ function validateModel(modelJson) {
       }
     }
     const loopCountByLinkId = {};
-    for (const loop of allLoops) {
+    for (const loop of allLoops2) {
       for (const linkId of loop.linkIds) {
         loopCountByLinkId[linkId] = (loopCountByLinkId[linkId] || 0) + 1;
       }
@@ -24860,7 +25054,7 @@ function validateModel(modelJson) {
         if (bl.targetType === "feedback_loop") {
           touchedLoopStableIds.add(bl.targetId);
         } else if (bl.targetType === "causal_link") {
-          for (const loop of allLoops) {
+          for (const loop of allLoops2) {
             if (loop.linkIds.includes(bl.targetId)) touchedLoopStableIds.add(loop.stableId);
           }
         }
@@ -24999,12 +25193,12 @@ function classifyModelLevers(model) {
     goals = []
   } = model || {};
   const { reinforcing, balancing } = detectLoops(model || {});
-  const allLoops = [...reinforcing, ...balancing];
+  const allLoops2 = [...reinforcing, ...balancing];
   const numbers = { count: constants.length, examples: constants.slice(0, 5).map((c) => c.name) };
   const delayedLinks = causalLinks.filter((l) => l.delay === "short" || l.delay === "long");
   const delays = { count: delayedLinks.length, total: causalLinks.length };
   const loopCountByLinkId = {};
-  for (const loop of allLoops) for (const linkId of loop.linkIds) {
+  for (const loop of allLoops2) for (const linkId of loop.linkIds) {
     loopCountByLinkId[linkId] = (loopCountByLinkId[linkId] || 0) + 1;
   }
   const backedCausalLinkIds = new Set(backingLinks.filter((a) => a.targetType === "causal_link").map((a) => a.targetId));
@@ -25597,6 +25791,482 @@ function buildAnalysisGrounding(model, result, extras = {}) {
   return { loops, loopDominance: loopDominance2, leverageTiers, fit, validation: validationSummary, goals, sensitivityRanking };
 }
 
+// ../src/engine/variableUsage.js
+var EQUATION_FIELD = { stock: "initialEquation", flow: "equation", auxiliary: "equation" };
+var LIST_KEY = { stock: "stocks", flow: "flows", auxiliary: "auxiliaries", constant: "constants", tableFunction: "tableFunctions" };
+function findVariable(model, id) {
+  for (const kind of Object.keys(LIST_KEY)) {
+    const found = (model[LIST_KEY[kind]] || []).find((v) => v.id === id);
+    if (found) return { kind, ...found };
+  }
+  return null;
+}
+function findVariableReferences(model, variableId) {
+  const target = findVariable(model, variableId);
+  if (!target) return [];
+  const refs = [];
+  for (const kind of ["stock", "flow", "auxiliary"]) {
+    const eqField = EQUATION_FIELD[kind];
+    for (const v of model[LIST_KEY[kind]] || []) {
+      if (v.id === variableId) continue;
+      if (findIdentifierSpans(v[eqField], target.name).length > 0) {
+        refs.push({ kind, id: v.id, name: v.name, via: "equation" });
+      }
+    }
+  }
+  for (const tf of model.tableFunctions || []) {
+    if (tf.inputVariableId === variableId) refs.push({ kind: "tableFunction", id: tf.id, name: tf.name, via: "tableFunctionInput" });
+  }
+  for (const l of model.causalLinks || []) {
+    if (l.fromId === variableId || l.toId === variableId) {
+      const otherId = l.fromId === variableId ? l.toId : l.fromId;
+      const other = findVariable(model, otherId);
+      refs.push({ kind: "causalLink", id: l.id, name: other ? other.name : otherId, via: "causalLink" });
+    }
+  }
+  for (const rm of model.referenceModes || []) {
+    if (rm.variableId === variableId) refs.push({ kind: "referenceMode", id: rm.id, name: rm.description || "(untitled reference mode)", via: "referenceMode" });
+  }
+  for (const g of model.goals || []) {
+    if (g.variableId === variableId) refs.push({ kind: "goal", id: g.id, name: g.label || "(untitled goal)", via: "goal" });
+  }
+  return refs;
+}
+
+// ../src/engine/modelExplanation.js
+var VARIABLE_KINDS = ["stock", "flow", "auxiliary", "constant", "tableFunction"];
+var EQUATION_FIELD2 = {
+  stock: "initialEquation",
+  flow: "equation",
+  auxiliary: "equation"
+};
+var SOURCE_LABEL = {
+  stock: "Initial condition",
+  flow: "Equation",
+  auxiliary: "Equation",
+  constant: "Value",
+  tableFunction: "Curve"
+};
+var DEFAULT_MAX_DEPTH = 4;
+function listFor(model, kind) {
+  switch (kind) {
+    case "stock":
+      return model.stocks || [];
+    case "flow":
+      return model.flows || [];
+    case "auxiliary":
+      return model.auxiliaries || [];
+    case "constant":
+      return model.constants || [];
+    case "tableFunction":
+      return model.tableFunctions || [];
+    default:
+      return [];
+  }
+}
+function findVariable2(model, variableId) {
+  for (const kind of VARIABLE_KINDS) {
+    const found = listFor(model, kind).find((v) => v && v.id === variableId);
+    if (found) return { id: variableId, kind, variable: found };
+  }
+  return null;
+}
+function buildVariableIndex(model) {
+  const byName = /* @__PURE__ */ new Map();
+  const duplicates = /* @__PURE__ */ new Set();
+  for (const kind of VARIABLE_KINDS) {
+    for (const v of listFor(model, kind)) {
+      if (!v || !v.name) continue;
+      if (byName.has(v.name)) {
+        duplicates.add(v.name);
+        continue;
+      }
+      byName.set(v.name, { id: v.id, kind, variable: v });
+    }
+  }
+  return { byName, duplicates };
+}
+function subModelIdOf(v) {
+  return v?.subModelId ?? v?.sectorId ?? null;
+}
+function makeContext(model, options = {}) {
+  const { byName, duplicates } = buildVariableIndex(model);
+  return {
+    model,
+    index: byName,
+    duplicates,
+    names: new Set(byName.keys()),
+    astCache: /* @__PURE__ */ new Map(),
+    refMap: null,
+    loopCache: null,
+    maxDepth: options.maxDepth ?? DEFAULT_MAX_DEPTH,
+    validation: options.validation ?? null
+  };
+}
+function nameOfId(ctx, id) {
+  if (!id) return null;
+  const hit = findVariable2(ctx.model, id);
+  return hit ? hit.variable.name : id;
+}
+function astFor(ctx, entry) {
+  const field = EQUATION_FIELD2[entry.kind];
+  if (!field) return { ast: null, error: null };
+  const expr = entry.variable[field];
+  if (typeof expr !== "string" || !expr.trim()) return { ast: null, error: null };
+  if (ctx.astCache.has(entry.id)) return ctx.astCache.get(entry.id);
+  const parsed = parseEquation(expr, ctx.names);
+  const result = parsed.ok ? { ast: parsed.ast, error: null } : { ast: null, error: parsed.error };
+  ctx.astCache.set(entry.id, result);
+  return result;
+}
+function referencesOf(ctx, entry) {
+  const { ast } = astFor(ctx, entry);
+  if (!ast) return [];
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const name of getReferencedVariables(ast)) {
+    const hit = ctx.index.get(name);
+    if (!hit) {
+      if (name === "TIME" || name === "DATE") continue;
+      out.push({ name, id: null, kind: "unknown", missing: true });
+      continue;
+    }
+    if (seen.has(hit.id)) continue;
+    seen.add(hit.id);
+    out.push({ name, kind: hit.kind, id: hit.id, variable: hit.variable });
+  }
+  return out;
+}
+function referenceMap(ctx) {
+  if (ctx.refMap) return ctx.refMap;
+  const map = /* @__PURE__ */ new Map();
+  for (const kind of VARIABLE_KINDS) {
+    for (const v of listFor(ctx.model, kind)) {
+      map.set(v.id, referencesOf(ctx, { id: v.id, kind, variable: v }));
+    }
+  }
+  ctx.refMap = map;
+  return map;
+}
+function flowsInto(model, stockId) {
+  return (model.flows || []).filter((f) => f && f.destStockId === stockId);
+}
+function flowsOutOf(model, stockId) {
+  return (model.flows || []).filter((f) => f && f.sourceStockId === stockId);
+}
+function allLoops(ctx) {
+  if (!ctx.loopCache) ctx.loopCache = detectLoops(ctx.model);
+  return [...ctx.loopCache.reinforcing || [], ...ctx.loopCache.balancing || []];
+}
+function loopsFor(ctx, variableId) {
+  return allLoops(ctx).filter((l) => (l.nodeIds || []).includes(variableId)).map((l) => ({
+    stableId: l.stableId,
+    id: l.id,
+    type: l.type,
+    label: l.label,
+    nodeIds: l.nodeIds,
+    members: (l.nodeIds || []).map((id) => nameOfId(ctx, id))
+  }));
+}
+function backingFor(model, targetType, targetId) {
+  const evidenceById = new Map((model.evidence || []).map((e) => [e.id, e]));
+  const assumptionById = new Map((model.assumptions || []).map((a) => [a.id, a]));
+  const out = [];
+  for (const bl of model.backingLinks || []) {
+    if (bl.targetType !== targetType || bl.targetId !== targetId) continue;
+    const isEvidence = bl.recordType === "evidence";
+    const record2 = isEvidence ? evidenceById.get(bl.recordId) : assumptionById.get(bl.recordId);
+    if (!record2) continue;
+    out.push({
+      recordType: bl.recordType,
+      id: record2.id,
+      detail: isEvidence ? record2.description || "" : record2.text || "",
+      source: record2.source || "",
+      strength: record2.strength || "",
+      contested: !!record2.contested,
+      dateCaptured: record2.dateCaptured || "",
+      pointCount: (record2.dataPoints || []).length
+    });
+  }
+  return out;
+}
+function warningsFor(ctx, variable) {
+  if (!ctx.validation) return [];
+  const name = variable.name;
+  if (!name) return [];
+  return (ctx.validation.warnings || []).filter((w) => w.includes(`'${name}'`));
+}
+function subscriptInfo(model, v) {
+  const rangeIds = getSubscripts(v);
+  if (rangeIds.length === 0) return null;
+  const rangeById = {};
+  for (const r of model.subscriptRanges || []) rangeById[r.id] = r;
+  return {
+    dimensions: rangeIds.map((id) => ({
+      id,
+      name: rangeById[id]?.name || id,
+      elements: (rangeById[id]?.elements || []).slice()
+    })),
+    elementCount: elementsOfSubscripts(rangeIds, rangeById).length
+  };
+}
+function sourceOf(ctx, entry) {
+  const { kind, variable } = entry;
+  if (kind === "constant") {
+    return { label: SOURCE_LABEL.constant, text: variable.value === void 0 || variable.value === null ? "" : String(variable.value) };
+  }
+  if (kind === "tableFunction") {
+    return { label: SOURCE_LABEL.tableFunction, text: `${(variable.xyData || []).length} point${(variable.xyData || []).length === 1 ? "" : "s"}` };
+  }
+  const field = EQUATION_FIELD2[kind];
+  return { label: SOURCE_LABEL[kind], text: typeof variable[field] === "string" ? variable[field] : "" };
+}
+function blankNode(entry) {
+  return {
+    id: entry.id,
+    kind: entry.kind,
+    name: entry.variable ? entry.variable.name : entry.name,
+    units: entry.variable ? entry.variable.units || "" : "",
+    description: entry.variable ? entry.variable.description || "" : "",
+    source: null,
+    children: [],
+    inflows: [],
+    outflows: [],
+    cycle: false,
+    truncated: false,
+    missing: false,
+    parseError: null,
+    note: ""
+  };
+}
+function expandNode(ctx, entry, path3, depth) {
+  const node = blankNode(entry);
+  if (entry.missing) {
+    node.missing = true;
+    node.note = "Not found in the model \u2014 the validator will flag this.";
+    return node;
+  }
+  if (path3.has(entry.id)) {
+    node.cycle = true;
+    node.note = "Already shown above \u2014 this is a feedback loop.";
+    return node;
+  }
+  const nextPath = new Set(path3);
+  nextPath.add(entry.id);
+  node.source = sourceOf(ctx, entry);
+  if (entry.kind === "constant" || entry.kind === "tableFunction") return node;
+  if (depth >= ctx.maxDepth) {
+    node.truncated = true;
+    node.note = `Expansion stopped at depth ${ctx.maxDepth}.`;
+    return node;
+  }
+  const { error: error2 } = astFor(ctx, entry);
+  if (error2) {
+    node.parseError = error2;
+    node.note = `This formula could not be read: ${error2}`;
+    return node;
+  }
+  for (const ref of referencesOf(ctx, entry)) {
+    if (ref.missing) {
+      const missing = blankNode({ id: null, kind: "unknown", name: ref.name });
+      missing.missing = true;
+      missing.note = "Not found in the model \u2014 the validator will flag this.";
+      node.children.push(missing);
+      continue;
+    }
+    node.children.push(expandNode(ctx, ref, nextPath, depth + 1));
+  }
+  if (entry.kind === "stock") {
+    for (const flow of flowsInto(ctx.model, entry.id)) {
+      node.inflows.push(expandNode(ctx, { id: flow.id, kind: "flow", variable: flow }, nextPath, depth + 1));
+    }
+    for (const flow of flowsOutOf(ctx.model, entry.id)) {
+      node.outflows.push(expandNode(ctx, { id: flow.id, kind: "flow", variable: flow }, nextPath, depth + 1));
+    }
+  }
+  return node;
+}
+function explainVariable(model, variableId, options = {}) {
+  const ctx = makeContext(model, options);
+  const entry = findVariable2(model, variableId);
+  if (!entry) return null;
+  const v = entry.variable;
+  const { id, kind } = entry;
+  const targetType = kind === "stock" ? "stock" : kind === "flow" ? "flow" : "variable";
+  const references = (findVariableReferences(model, id) || []).map((r) => ({
+    kind: r.kind,
+    id: r.id,
+    name: r.name,
+    via: r.via
+  }));
+  const links = (model.causalLinks || []).filter((l) => l && (l.fromId === id || l.toId === id)).map((l) => ({
+    id: l.id,
+    from: nameOfId(ctx, l.fromId),
+    to: nameOfId(ctx, l.toId),
+    direction: l.fromId === id ? "outgoing" : "incoming",
+    polarity: l.polarity || "?",
+    description: l.description || ""
+  }));
+  const goals = (model.goals || []).filter((g) => g && g.variableId === id).map((g) => ({
+    id: g.id,
+    label: g.label || "",
+    metric: g.metric || "",
+    operator: g.operator || "",
+    target: g.target
+  }));
+  const smId = subModelIdOf(v);
+  const sm = (model.subModels || []).find((s) => s && s.id === smId) || null;
+  return {
+    id,
+    kind,
+    name: v.name,
+    units: v.units || "",
+    description: v.description || "",
+    source: sourceOf(ctx, entry),
+    derivation: expandNode(ctx, entry, /* @__PURE__ */ new Set(), 0),
+    // What depends on this variable.
+    references,
+    // The causal links touching it.
+    links,
+    // The feedback loops it sits in.
+    loops: loopsFor(ctx, id),
+    // The goals that measure it.
+    goals,
+    // The evidence and assumptions behind it.
+    backing: backingFor(model, targetType, id),
+    // What the validator says about it.
+    warnings: warningsFor(ctx, v),
+    subModel: sm ? { id: sm.id, name: sm.name, color: sm.color || null } : null,
+    subscripts: subscriptInfo(model, v),
+    // For a stock, the flows that move it (names only — the derivation
+    // above carries the full nodes).
+    flows: kind === "stock" ? {
+      inflows: flowsInto(model, id).map((f) => f.name),
+      outflows: flowsOutOf(model, id).map((f) => f.name)
+    } : null,
+    // Set when the model has two variables with this name — the validator
+    // warns about it (W21), and an explanation that silently picked one
+    // would be confidently wrong.
+    ambiguous: ctx.duplicates.has(v.name) ? [v.name] : []
+  };
+}
+function explainSubModel(model, subModelId, options = {}) {
+  const ctx = makeContext(model, options);
+  const subModel = (model.subModels || []).find((sm) => sm && sm.id === subModelId);
+  if (!subModel) return null;
+  const members = [];
+  for (const kind of ["stock", "flow", "auxiliary", "constant"]) {
+    for (const v of listFor(model, kind)) {
+      if (subModelIdOf(v) !== subModelId) continue;
+      members.push({
+        id: v.id,
+        kind,
+        name: v.name,
+        units: v.units || "",
+        description: v.description || ""
+      });
+    }
+  }
+  const memberIds = new Set(members.map((m) => m.id));
+  const refMap = referenceMap(ctx);
+  const inputs = [];
+  const outputs = [];
+  const seenInput = /* @__PURE__ */ new Set();
+  const seenOutput = /* @__PURE__ */ new Set();
+  for (const member of members) {
+    for (const ref of refMap.get(member.id) || []) {
+      if (ref.missing || ref.id === null) continue;
+      if (memberIds.has(ref.id)) continue;
+      const key = `${ref.id}::equation`;
+      if (seenInput.has(key)) continue;
+      seenInput.add(key);
+      inputs.push({ id: ref.id, name: ref.name, kind: ref.kind, via: "equation", from: member.name });
+    }
+  }
+  for (const [variableId, refs] of refMap.entries()) {
+    if (memberIds.has(variableId)) continue;
+    const outside = findVariable2(ctx.model, variableId);
+    for (const ref of refs) {
+      if (ref.missing || ref.id === null) continue;
+      if (!memberIds.has(ref.id)) continue;
+      const key = `${ref.id}::equation`;
+      if (seenOutput.has(key)) continue;
+      seenOutput.add(key);
+      outputs.push({ id: ref.id, name: ref.name, kind: ref.kind, via: "equation", to: outside ? outside.variable.name : variableId });
+    }
+  }
+  for (const flow of model.flows || []) {
+    if (!flow) continue;
+    const flowInside = memberIds.has(flow.id);
+    const destInside = flow.destStockId && memberIds.has(flow.destStockId);
+    const sourceInside = flow.sourceStockId && memberIds.has(flow.sourceStockId);
+    if (flowInside && flow.destStockId && !destInside) {
+      const key = `${flow.destStockId}::flow`;
+      if (!seenOutput.has(key)) {
+        seenOutput.add(key);
+        outputs.push({ id: flow.destStockId, name: nameOfId(ctx, flow.destStockId), kind: "stock", via: "flow", to: flow.name });
+      }
+    }
+    if (flowInside && flow.sourceStockId && !sourceInside) {
+      const key = `${flow.sourceStockId}::flow`;
+      if (!seenInput.has(key)) {
+        seenInput.add(key);
+        inputs.push({ id: flow.sourceStockId, name: nameOfId(ctx, flow.sourceStockId), kind: "stock", via: "flow", from: flow.name });
+      }
+    }
+    if (!flowInside && destInside) {
+      const key = `${flow.id}::flow`;
+      if (!seenInput.has(key)) {
+        seenInput.add(key);
+        inputs.push({ id: flow.id, name: flow.name, kind: "flow", via: "flow", from: nameOfId(ctx, flow.sourceStockId) });
+      }
+    }
+    if (!flowInside && sourceInside) {
+      const key = `${flow.id}::flow`;
+      if (!seenOutput.has(key)) {
+        seenOutput.add(key);
+        outputs.push({ id: flow.id, name: flow.name, kind: "flow", via: "flow", to: nameOfId(ctx, flow.destStockId) });
+      }
+    }
+  }
+  const internalFlows = (model.flows || []).filter((f) => f && memberIds.has(f.id)).map((f) => ({
+    id: f.id,
+    name: f.name,
+    from: f.sourceStockId ? nameOfId(ctx, f.sourceStockId) : null,
+    to: f.destStockId ? nameOfId(ctx, f.destStockId) : null,
+    fromInside: f.sourceStockId ? memberIds.has(f.sourceStockId) : null,
+    toInside: f.destStockId ? memberIds.has(f.destStockId) : null,
+    description: f.description || ""
+  }));
+  const stocks = members.filter((m) => m.kind === "stock").map((m) => ({
+    id: m.id,
+    name: m.name,
+    units: m.units,
+    inflows: flowsInto(model, m.id).map((f) => ({ id: f.id, name: f.name, inside: memberIds.has(f.id) })),
+    outflows: flowsOutOf(model, m.id).map((f) => ({ id: f.id, name: f.name, inside: memberIds.has(f.id) }))
+  }));
+  const backedTargets = members.filter((m) => backingFor(model, m.kind === "stock" ? "stock" : m.kind === "flow" ? "flow" : "variable", m.id).length > 0).length;
+  return {
+    id: subModel.id,
+    name: subModel.name,
+    color: subModel.color || null,
+    description: subModel.description || "",
+    members,
+    memberCount: members.length,
+    stocks,
+    internalFlows,
+    boundary: { inputs, outputs },
+    loops: allLoops(ctx).filter((l) => (l.nodeIds || []).some((id) => memberIds.has(id))).map((l) => ({
+      stableId: l.stableId,
+      type: l.type,
+      label: l.label,
+      members: (l.nodeIds || []).map((id) => nameOfId(ctx, id))
+    })),
+    goals: (model.goals || []).filter((g) => g && members.some((m) => m.id === g.variableId)).map((g) => ({ id: g.id, label: g.label || "", metric: g.metric || "", operator: g.operator || "", target: g.target })),
+    evidenceCoverage: { backed: backedTargets, total: members.length }
+  };
+}
+
 // ../src/llm/prompts.js
 function isEmptyModel(model) {
   return !["stocks", "flows", "auxiliaries", "constants"].some((k) => (model?.[k] || []).length > 0);
@@ -25942,11 +26612,11 @@ function computeLoopDominance(model, result) {
   const ctx = buildContext(model);
   if (ctx.unsupported) return { unsupported: ctx.unsupported, loops: [], intervals: [] };
   const { reinforcing, balancing } = detectLoops(model);
-  const allLoops = [...reinforcing, ...balancing];
-  if (allLoops.length === 0) return { unsupported: null, loops: [], intervals: [] };
+  const allLoops2 = [...reinforcing, ...balancing];
+  if (allLoops2.length === 0) return { unsupported: null, loops: [], intervals: [] };
   const { timeSeries, timeAxis } = result;
   const nSteps = (timeAxis || []).length;
-  const loopEdges = allLoops.map((loop) => loop.linkIds.map((linkId, idx) => ({
+  const loopEdges = allLoops2.map((loop) => loop.linkIds.map((linkId, idx) => ({
     linkId,
     from: loop.nodeIds[idx],
     to: loop.nodeIds[(idx + 1) % loop.nodeIds.length]
@@ -25978,13 +26648,13 @@ function computeLoopDominance(model, result) {
     });
     intervals.push({
       time: timeAxis[i],
-      shares: allLoops.map((loop, idx) => ({ loopId: loop.id, share: shares[idx] })),
-      dominantLoopId: dominantIdx >= 0 ? allLoops[dominantIdx].id : null
+      shares: allLoops2.map((loop, idx) => ({ loopId: loop.id, share: shares[idx] })),
+      dominantLoopId: dominantIdx >= 0 ? allLoops2[dominantIdx].id : null
     });
   }
   return {
     unsupported: null,
-    loops: allLoops.map((l) => ({
+    loops: allLoops2.map((l) => ({
       id: l.id,
       label: l.label,
       type: l.type,
@@ -27372,7 +28042,7 @@ function changeText(a, b, scale) {
   const ps = Math.abs(p) < 10 ? Math.abs(p).toFixed(1).replace(/\.0$/, "") : fmt(Math.round(Math.abs(p)));
   return `${signed(d)} (${p > 0 ? "+" : "\u2212"}${ps}%)`;
 }
-function scaleOf(seriesList) {
+function scaleOf2(seriesList) {
   let m = 0;
   for (const vals of seriesList) for (const v of vals || []) if (Number.isFinite(v) && Math.abs(v) > m) m = Math.abs(v);
   return m;
@@ -27499,7 +28169,7 @@ function compareData(model, runs, outputs) {
       overrides: r.overrides || {}
     })),
     outputs: outputs.map((o) => {
-      const scale = scaleOf(runs.map((r) => seriesOf(r.result, o.id)));
+      const scale = scaleOf2(runs.map((r) => seriesOf(r.result, o.id)));
       const baseVals = seriesOf(base.result, o.id);
       const b = baseVals && seriesStats(baseVals, base.result.timeAxis);
       return {
@@ -27579,7 +28249,7 @@ async function compareScenarios(args, folder) {
   const lines = [`Compared ${runs.length} runs of "${model.name || "model"}" from ${timeLabel(base.result.timeAxis[0], unit)} to ${timeLabel(base.result.timeAxis.at(-1), unit)}. The model is deterministic, so every difference below is real, not chance.`, ""];
   for (const r of runs) lines.push(`- ${r.name}: ${r.changes.length ? r.changes.join(", ") : "the model as it is"}${r.description ? ` \u2014 ${r.description}` : ""}`);
   for (const o of outputs) {
-    const scale = scaleOf(runs.map((r) => seriesOf(r.result, o.id)));
+    const scale = scaleOf2(runs.map((r) => seriesOf(r.result, o.id)));
     const baseVals = seriesOf(base.result, o.id);
     const b = baseVals && seriesStats(baseVals, base.result.timeAxis);
     const rows = runs.map((r) => {
@@ -27660,7 +28330,7 @@ async function sensitivity(args, folder) {
           const vals = r.result && seriesOf(r.result, o.id);
           return vals ? { ...seriesStats(vals, r.result.timeAxis), shape: shapeOf(vals) } : null;
         });
-        const scale = scaleOf(row.map((r) => r.result && seriesOf(r.result, o.id)));
+        const scale = scaleOf2(row.map((r) => r.result && seriesOf(r.result, o.id)));
         const byValue = row.map((r, i) => stats[i] ? { value: r.a, end: stats[i].end, peak: stats[i].peak, peakAt: stats[i].peakAt, low: stats[i].low, lowAt: stats[i].lowAt, shape: stats[i].shape, failed: false } : { value: r.a, end: null, peak: null, peakAt: null, low: null, lowAt: null, shape: null, failed: true });
         const behaviourChanges = [];
         for (let i = 1; i < stats.length; i++) {
@@ -27668,7 +28338,7 @@ async function sensitivity(args, folder) {
             behaviourChanges.push({ fromValue: row[i - 1].a, toValue: row[i].a, fromShape: stats[i - 1].shape, toShape: stats[i].shape });
           }
         }
-        const spread = spreadOf(stats, scaleOf([baseVals]));
+        const spread = spreadOf(stats, scaleOf2([baseVals]));
         return { id: o.id, name: o.name, units: o.units || null, byValue, behaviourChanges, spread };
       });
       return asJson({
@@ -27727,7 +28397,7 @@ async function sensitivity(args, folder) {
         const vals = r.result && seriesOf(r.result, o.id);
         return vals ? { ...seriesStats(vals, r.result.timeAxis), shape: shapeOf(vals) } : null;
       });
-      const scale = scaleOf(row.map((r) => r.result && seriesOf(r.result, o.id)));
+      const scale = scaleOf2(row.map((r) => r.result && seriesOf(r.result, o.id)));
       lines.push("", `${o.name}${o.units ? ` (${o.units})` : ""}:`, table(
         [p1.name, "End", "Peak (when)", "Lowest", "Shape"],
         row.map((r, i) => stats[i] ? [fmt(r.a), fmtIn(stats[i].end, scale), `${fmtIn(stats[i].peak, scale)} (${timeLabel(stats[i].peakAt, unit)})`, fmtIn(stats[i].low, scale), stats[i].shape] : [fmt(r.a), "failed", "", "", ""])
@@ -27735,7 +28405,7 @@ async function sensitivity(args, folder) {
       for (let i = 1; i < stats.length; i++) {
         if (stats[i] && stats[i - 1] && stats[i].shape !== stats[i - 1].shape) lines.push(`Behaviour changes between ${p1.name} = ${fmt(row[i - 1].a)} and ${fmt(row[i].a)}: ${stats[i - 1].shape} \u2192 ${stats[i].shape}.`);
       }
-      const spread = spreadOf(stats, scaleOf([baseVals]));
+      const spread = spreadOf(stats, scaleOf2([baseVals]));
       if (spread != null) ranking.push({ name: o.name, spread });
     }
     if (ranking.length > 1) {
@@ -27747,7 +28417,7 @@ async function sensitivity(args, folder) {
     }
   } else {
     for (const o of outputs.slice(0, 3)) {
-      const scale = scaleOf(grid.flat().map((r) => r.result && seriesOf(r.result, o.id)));
+      const scale = scaleOf2(grid.flat().map((r) => r.result && seriesOf(r.result, o.id)));
       lines.push("", `${o.name} at the end${o.units ? ` (${o.units})` : ""} \u2014 rows ${p2.name}, columns ${p1.name}:`, table([`${p2.name} \\ ${p1.name}`, ...v1.map(fmt)], grid.map((row) => [fmt(row[0].b), ...row.map((r) => {
         const vals = r.result && seriesOf(r.result, o.id);
         return vals ? fmtIn(vals.at(-1), scale) : "failed";
@@ -27849,6 +28519,134 @@ async function checkApproach(args, folder) {
     ...a.reasons.map((r) => `- ${mark[r.favours]}: ${r.text}`),
     ...a.suggestions.length ? ["", "To get more from system dynamics:", ...a.suggestions.map((s) => `- ${s}`)] : []
   ].join("\n");
+}
+function findElement(model, name) {
+  const wanted = String(name || "").trim().toLowerCase();
+  if (!wanted) return null;
+  const hits = [];
+  for (const [kind, list] of [
+    ["stock", model.stocks],
+    ["flow", model.flows],
+    ["auxiliary", model.auxiliaries],
+    ["constant", model.constants],
+    ["tableFunction", model.tableFunctions]
+  ]) {
+    for (const v of list || []) {
+      if (String(v.name || "").toLowerCase() === wanted) hits.push({ id: v.id, kind, name: v.name });
+    }
+  }
+  for (const sm of model.subModels || []) {
+    if (String(sm.name || "").toLowerCase() === wanted) hits.push({ id: sm.id, kind: "subModel", name: sm.name });
+  }
+  if (hits.length === 1) return hits[0];
+  if (hits.length > 1) return { ambiguous: hits };
+  return null;
+}
+function explainTreeLines(node, indent = 0, lines = []) {
+  const pad = " ".repeat(indent);
+  const flags = [];
+  if (node.cycle) flags.push("(feedback loop - already shown above)");
+  if (node.truncated) flags.push("(expansion stopped here)");
+  if (node.parseError) flags.push(`(could not be read: ${node.parseError})`);
+  const units = node.units ? `, ${node.units}` : "";
+  lines.push(`${pad}${node.name} - ${node.kind}${units}${flags.length ? " " + flags.join(" ") : ""}`);
+  if (node.source && node.source.label !== "Value") {
+    lines.push(`${pad}  ${node.source.label}: ${node.source.text}`);
+  } else if (node.source) {
+    lines.push(`${pad}  = ${node.source.text}`);
+  }
+  for (const child of node.children || []) explainTreeLines(child, indent + 2, lines);
+  for (const f of node.inflows || []) {
+    lines.push(`${pad}  + inflow`);
+    explainTreeLines(f, indent + 2, lines);
+  }
+  for (const f of node.outflows || []) {
+    lines.push(`${pad}  - outflow`);
+    explainTreeLines(f, indent + 2, lines);
+  }
+  return lines;
+}
+async function explain(args, folder) {
+  const model = await modelFrom(args, folder);
+  const { errors } = validationReport(model);
+  const target = findElement(model, args.element);
+  if (!target) {
+    const names = [
+      ...model.stocks || [],
+      ...model.flows || [],
+      ...model.auxiliaries || [],
+      ...model.constants || [],
+      ...model.subModels || []
+    ].map((v) => v.name).filter(Boolean);
+    return `No element called "${args.element}". The model has: ${names.join(", ")}`;
+  }
+  if (target.ambiguous) {
+    return `More than one element is called "${args.element}": ${target.ambiguous.map((h) => `${h.name} (${h.kind})`).join(", ")}. Name it more precisely.`;
+  }
+  if (target.kind === "subModel") {
+    const s = explainSubModel(model, target.id);
+    if (!s) return `No sub-model called "${args.element}".`;
+    if (args.format === "json") {
+      return asJson({ ok: true, kind: "subModel", name: s.name, ...s });
+    }
+    const lines2 = [
+      `${s.name} - a sub-model with ${s.memberCount} members.`,
+      "",
+      "What it holds:",
+      ...s.members.map((m) => `- ${m.name} (${m.kind})`),
+      "",
+      "What it takes in from outside:",
+      ...s.boundary.inputs.length ? s.boundary.inputs.map((i) => `- ${i.name} (${i.kind}, via ${i.via})`) : ["- nothing - it is self-contained"],
+      "",
+      "What it feeds to the outside:",
+      ...s.boundary.outputs.length ? s.boundary.outputs.map((o) => `- ${o.name} (${o.kind}, via ${o.via})`) : ["- nothing - nothing outside uses it"]
+    ];
+    if (s.stocks.length) {
+      lines2.push("", "How it accumulates:");
+      for (const st of s.stocks) {
+        lines2.push(`- ${st.name}: in ${st.inflows.map((f) => f.name).join(", ") || "-"}, out ${st.outflows.map((f) => f.name).join(", ") || "-"}`);
+      }
+    }
+    if (s.loops.length) {
+      lines2.push("", "Feedback loops it sits in:");
+      for (const l of s.loops) lines2.push(`- ${l.type === "R" ? "Reinforcing" : "Balancing"}: ${l.members.join(" -> ")}`);
+    }
+    lines2.push("", `Evidence: ${s.evidenceCoverage.backed} of ${s.evidenceCoverage.total} members backed.`);
+    return lines2.join("\n");
+  }
+  const e = explainVariable(model, target.id);
+  if (!e) return `No element called "${args.element}".`;
+  if (args.format === "json") {
+    return asJson({ ok: true, kind: e.kind, name: e.name, ...e });
+  }
+  const lines = [
+    `${e.name} - ${e.kind}${e.units ? `, ${e.units}` : ""}.`,
+    ...e.description ? [e.description] : [],
+    "",
+    "How it is calculated:",
+    ...explainTreeLines(e.derivation, 2)
+  ];
+  if (e.loops.length) {
+    lines.push("", "Feedback loops it sits in:");
+    for (const l of e.loops) lines.push(`- ${l.type === "R" ? "Reinforcing" : "Balancing"}: ${l.members.join(" -> ")}`);
+  }
+  const usedBy = e.references.filter((r) => r.via !== "goal" && r.via !== "referenceMode");
+  if (usedBy.length) {
+    lines.push("", "Used by:");
+    for (const r of usedBy) lines.push(`- ${r.name} (via ${r.via})`);
+  }
+  if (e.goals.length) {
+    lines.push("", "Goals:");
+    for (const g of e.goals) lines.push(`- ${g.label || g.variable} - ${g.metric} ${g.operator} ${g.target}`);
+  }
+  if (e.backing.length) {
+    lines.push("", "Evidence:");
+    for (const b of e.backing) {
+      lines.push(`- ${b.recordType === "evidence" ? "Evidence" : "Assumption"}: ${b.detail}${b.contested ? " (contested)" : ""}${b.source ? ` - ${b.source}` : ""}`);
+    }
+  }
+  if (errors.length) lines.push("", `Note: the model has ${errors.length} validation error(s), so some of this may not run.`);
+  return lines.join("\n");
 }
 var NO_DATA = 'No data is attached to any variable. To compare the model with real data, add an "evidence" record with type "data" and "dataPoints": [{ "time", "value" }, \u2026], plus a "backingLinks" entry { "recordType": "evidence", "recordId": <evidence id>, "targetType": "stock" | "flow" | "variable", "targetId": <variable id> }.';
 function skippedLine(model) {
@@ -28054,11 +28852,12 @@ var FOLDER = modelsFolder();
 var WORKFLOW = `How to build a Loop model with these tools:
 1. Read the format first: loop_get_format() gives the schema, the equation rules and a complete example model. Use example "with-data" if the person has data to fit.
 2. Draft the model JSON, then loop_validate_model. Fix every error and re-validate until there are none.
-3. loop_run_model. Read the results, goals and "Things to check" critically: does the behaviour match what the person described (growth, decline, overshoot, oscillation)? Fix structure or numbers that don't. loop_loop_dominance says which feedback loop drives the behaviour, and when. loop_check_approach says whether the model's behaviour really comes from feedback or whether a spreadsheet would do; if it says a spreadsheet would do and the person wanted system dynamics, look at its suggestions.
+3. loop_explain tells you how any part of a model works \u2014 for a variable, how it is calculated and what it depends on; for a sub-model, what it holds and what crosses its boundary. Use it to understand a model you have been given before you say anything about it.
+4. loop_run_model. Read the results, goals and "Things to check" critically: does the behaviour match what the person described (growth, decline, overshoot, oscillation)? Fix structure or numbers that don't. loop_loop_dominance says which feedback loop drives the behaviour, and when. loop_check_approach says whether the model's behaviour really comes from feedback or whether a spreadsheet would do; if it says a spreadsheet would do and the person wanted system dynamics, look at its suggestions.
    For "what if" questions, don't edit the model: use \`set\` on loop_run_model for a quick try, loop_compare_scenarios to compare options side by side (including the model's saved scenarios), and loop_sensitivity to see how results respond across a range of a parameter, and where the behaviour changes.
    When you need to compute with the results, chain analyses, or compare values exactly, pass \`format: "json"\` to loop_run_model, loop_compare_scenarios, loop_sensitivity, loop_check_fit, loop_calibrate or loop_loop_dominance: the answer is then the same findings as structured JSON you can parse and work with.
-4. If there is data, loop_check_fit says how close the model is. Only if the person agrees, loop_calibrate the constants you are genuinely unsure of, and say a good fit shows the values are consistent with the data, not that they are right.
-5. loop_save_model with a clear name. Tell the person the file name and that they open it in Loop with Model Library \u2192 + New Model \u2192 Import JSON.
+5. If there is data, loop_check_fit says how close the model is. Only if the person agrees, loop_calibrate the constants you are genuinely unsure of, and say a good fit shows the values are consistent with the data, not that they are right.
+6. loop_save_model with a clear name. Tell the person the file name and that they open it in Loop with Model Library \u2192 + New Model \u2192 Import JSON.
 Say which numbers you assumed.`;
 var server = new McpServer(
   { name: "loop", version: VERSION },
@@ -28130,6 +28929,17 @@ server.registerTool("loop_check_approach", {
   inputSchema: { model: modelArg, file: fileArg, ...runArgs },
   annotations: { readOnlyHint: true }
 }, handler((args) => checkApproach(args, FOLDER)));
+server.registerTool("loop_explain", {
+  title: "Explain the model",
+  description: "How does this part of the model work? For a variable: its formula, what it depends on, what depends on it, the feedback loops it sits in, the goals that measure it, and the evidence behind it \u2014 with the formula expanded step by step into the values it is built from. For a sub-model: its members, the stocks it holds and what moves them, and its boundary \u2014 what it takes in from outside and what it feeds out. Read the model's own structure, not a guess at it.",
+  inputSchema: {
+    model: modelArg,
+    file: fileArg,
+    element: external_exports.string().describe('The variable or sub-model to explain, by name, e.g. "Capacity" or "Supply".'),
+    format: formatArg
+  },
+  annotations: { readOnlyHint: true }
+}, handler((args) => explain(args, FOLDER)));
 server.registerTool("loop_check_fit", {
   title: "Check fit to data",
   description: 'Run the model and compare it with the data attached to it (evidence records of type "data", linked to variables through backingLinks): how far off it typically is, in plain words, plus RMSE and R\xB2 per variable.',

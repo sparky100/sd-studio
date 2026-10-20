@@ -10,7 +10,7 @@ import path from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { VERSION, ToolError, MAX_SCENARIOS, MAX_SWEEP_RUNS, formatGuide, listModels, readModel, validate, run, loopDominance, checkApproach, checkFit, calibrate, compareScenarios, sensitivity, save } from './tools.js';
+import { VERSION, ToolError, MAX_SCENARIOS, MAX_SWEEP_RUNS, formatGuide, listModels, readModel, validate, run, loopDominance, checkApproach, explain, checkFit, calibrate, compareScenarios, sensitivity, save } from './tools.js';
 
 function modelsFolder(argv = process.argv.slice(2)) {
   const i = argv.indexOf('--folder');
@@ -27,11 +27,12 @@ const FOLDER = modelsFolder();
 const WORKFLOW = `How to build a Loop model with these tools:
 1. Read the format first: loop_get_format() gives the schema, the equation rules and a complete example model. Use example "with-data" if the person has data to fit.
 2. Draft the model JSON, then loop_validate_model. Fix every error and re-validate until there are none.
-3. loop_run_model. Read the results, goals and "Things to check" critically: does the behaviour match what the person described (growth, decline, overshoot, oscillation)? Fix structure or numbers that don't. loop_loop_dominance says which feedback loop drives the behaviour, and when. loop_check_approach says whether the model's behaviour really comes from feedback or whether a spreadsheet would do; if it says a spreadsheet would do and the person wanted system dynamics, look at its suggestions.
+3. loop_explain tells you how any part of a model works — for a variable, how it is calculated and what it depends on; for a sub-model, what it holds and what crosses its boundary. Use it to understand a model you have been given before you say anything about it.
+4. loop_run_model. Read the results, goals and "Things to check" critically: does the behaviour match what the person described (growth, decline, overshoot, oscillation)? Fix structure or numbers that don't. loop_loop_dominance says which feedback loop drives the behaviour, and when. loop_check_approach says whether the model's behaviour really comes from feedback or whether a spreadsheet would do; if it says a spreadsheet would do and the person wanted system dynamics, look at its suggestions.
    For "what if" questions, don't edit the model: use \`set\` on loop_run_model for a quick try, loop_compare_scenarios to compare options side by side (including the model's saved scenarios), and loop_sensitivity to see how results respond across a range of a parameter, and where the behaviour changes.
    When you need to compute with the results, chain analyses, or compare values exactly, pass \`format: "json"\` to loop_run_model, loop_compare_scenarios, loop_sensitivity, loop_check_fit, loop_calibrate or loop_loop_dominance: the answer is then the same findings as structured JSON you can parse and work with.
-4. If there is data, loop_check_fit says how close the model is. Only if the person agrees, loop_calibrate the constants you are genuinely unsure of, and say a good fit shows the values are consistent with the data, not that they are right.
-5. loop_save_model with a clear name. Tell the person the file name and that they open it in Loop with Model Library → + New Model → Import JSON.
+5. If there is data, loop_check_fit says how close the model is. Only if the person agrees, loop_calibrate the constants you are genuinely unsure of, and say a good fit shows the values are consistent with the data, not that they are right.
+6. loop_save_model with a clear name. Tell the person the file name and that they open it in Loop with Model Library → + New Model → Import JSON.
 Say which numbers you assumed.`;
 
 const server = new McpServer(
@@ -111,6 +112,17 @@ server.registerTool('loop_check_approach', {
   inputSchema: { model: modelArg, file: fileArg, ...runArgs },
   annotations: { readOnlyHint: true },
 }, handler(args => checkApproach(args, FOLDER)));
+
+server.registerTool('loop_explain', {
+  title: 'Explain the model',
+  description: 'How does this part of the model work? For a variable: its formula, what it depends on, what depends on it, the feedback loops it sits in, the goals that measure it, and the evidence behind it — with the formula expanded step by step into the values it is built from. For a sub-model: its members, the stocks it holds and what moves them, and its boundary — what it takes in from outside and what it feeds out. Read the model\'s own structure, not a guess at it.',
+  inputSchema: {
+    model: modelArg, file: fileArg,
+    element: z.string().describe('The variable or sub-model to explain, by name, e.g. "Capacity" or "Supply".'),
+    format: formatArg,
+  },
+  annotations: { readOnlyHint: true },
+}, handler(args => explain(args, FOLDER)));
 
 server.registerTool('loop_check_fit', {
   title: 'Check fit to data',

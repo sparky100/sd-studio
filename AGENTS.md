@@ -21,8 +21,412 @@
 
 ---
 
+## Phase 2, slice 3 of the October 2026 competitive review: "Ask about this model"
+**Date:** October 2026 | **Status:** Complete (PR #185)
+
+The conversational half of Phase 2. Slices 1, 2 and 4 are in
+"Phase 2 of the October 2026 competitive review: make the model
+comprehensible" (#183, #184); this is the one where you *ask*.
+
+### Problem
+The Run tab's AI Insights answers questions about a **run** ("why did
+customers peak in week 12?"). Nothing answered questions about the
+**model** — "how does this sub-model work?", "how is this calculated?",
+"what feeds emissions?" — which are the questions you ask when you are
+trying to understand a model you have just built, or inherited.
+
+The obvious build (hand the model JSON to a language model and ask) is
+exactly the wrong one: the AI would have to work out which variable the
+question is about, and would sometimes pick the wrong one and answer
+confidently about it. In a system-dynamics model, a plausible-sounding
+explanation of how the model works is the single most dangerous thing the
+product could produce, because it is exactly what a modeller will act on.
+
+### Fix
+**A new "Ask" tab** in Design (`src/ui/ask-designer/AskPanel.jsx`), beside
+Describe and Interview. A question box, a per-model conversation that
+persists in localStorage, and suggested questions built from the model's
+own elements so the tab is useful before anything is typed.
+
+**Three things happen before the model is ever called**, and each exists so
+the AI cannot get it wrong:
+
+1. **The app resolves which element the question is about**, by matching
+   the question against the model's own element names
+   (`resolveExplanationFocus`). Deterministic: earliest mention first, then
+   the longest name, and a name on two different elements is reported as
+   ambiguous rather than guessed at.
+2. **The explanation engine derives the facts** about that element — the
+   derivation tree, the boundary, the loops, the goals, the evidence.
+3. **The AI narrates those facts.** It is handed the engine's findings, not
+   the model JSON, and the prompt tells it to say plainly when the facts do
+   not answer the question.
+
+So the mechanisms are the engine's and the AI only words them. A wrong
+answer about how the model works is not a thing this can produce.
+
+The Explain panel's "Ask about this" button hands a question over with the
+element's name already in it, so the round trip from "I do not understand
+this node" to a plain-language answer is one click.
+
+### Decisions
+1. **The app resolves the question; the AI does not.** Retrieval is
+   deterministic and the AI never sees the raw model to interpret.
+2. **An ambiguous name is reported, not resolved.** Two elements with the
+   same name is what the validator warns about (W21); silently picking one
+   would make the answer confidently wrong.
+3. **The prompt's hardest rule is "say so plainly".** If the facts do not
+   answer the question, the answer says that — and the app's own wording
+   says the same, so the model is not asked to be braver than it should be.
+4. **The AI is optional.** Without a configured provider the tab says so
+   and points at the Inspector's "How this works" section, which needs no
+   AI at all.
+
+### Bugs this slice's tests caught
+- A `reduce` over the retrieval hits compared `h.at < min.at` where `min`
+  was already a number, so `9 < undefined` was always false and the
+  accumulator never updated — every question resolved to the *first*
+  candidate rather than the earliest mention. Silent, and wrong on every
+  multi-element question.
+- `buildQuestionContext` spread the retrieval result over the context's
+  `focus`, replacing the explanation with a name-only object — so the
+  renderer had no derivation to show and the prompt lost the whole point
+  of the feature.
+- `scrollIntoView` is not a function in jsdom, and the call was
+  unguarded. Fixed here, and in ModelTab's health-panel scroll, which had
+  the same latent crash.
+
+### Verification
+- `tests/engine/modelExplanation.test.js` (+16): the retrieval rules —
+  earliest mention, longest name, word boundaries, case-insensitivity, an
+  ambiguous name reported rather than guessed, a general question with no
+  focus — plus the context renderer and the question context.
+- `tests/ui/AskPanel.test.jsx` (10 new): the suggestions, the answer, the
+  prompt carrying the engine's findings rather than the raw model, the
+  focus note, a failed call reported honestly, the conversation persisting,
+  the handoff from the Explain panel, and clearing the conversation.
+- `tests/llm/prompts.test.js` (+3): the prompt carries the engine's
+  findings, tells the AI to answer only from them, and leaves a general
+  question unfocused.
+- Engine project 67 files / 1321 passing (2 skipped — the wall-clock
+  assertions, by design in CI); UI suite 174 files / 2091 passing;
+  production build succeeds.
+
+---
+
+## Phase 2 of the October 2026 competitive review: make the model comprehensible
+**Date:** October 2026 | **Status:** Slices 1-2 complete (PRs #183, #184)
+
+The plan's Phase 2 (docs/reviews/2026-10/README.md). It was added to the plan
+after the product owner identified a gap the October assessment had **missed**:
+*you cannot understand your own model*. Not "a feature every competitor has" -
+no competitor solves it either - but the question was never asked, because
+the assessment worked by comparing features against competitors.
+
+### Problem
+The two questions a modeller actually asks about their own model are "how does
+this sub-model work?" and "how is this calculated?", and Loop could answer
+neither in a form a human could read. The Inspector showed an equation; the
+canvas showed a diagram; the Run tab showed a time series. **Nothing assembled
+them** - and the engine already computed every fact an answer needs.
+
+### Fix
+**Slice 1 - the explanation engine** (`src/engine/modelExplanation.js`, new,
+pure). Assembly, not new analysis: `getReferencedVariables` for the outbound
+direction, `findVariableReferences` for the inbound one, `detectLoops` for the
+feedback structure, the validator and the evidence graph for the rest.
+
+- `explainVariable(model, id)` - the formula, what it depends on, what depends
+  on it, the causal links touching it, the loops it sits in, the goals that
+  measure it, the evidence behind it, the validator's warnings about it.
+- `explainSubModel(model, id)` - the members, the internal accumulation
+  structure, and the **BOUNDARY**: what it takes in from outside and what it
+  feeds out, by equation *and* by flow.
+- `explainModel(model)` - a compact structural summary.
+- `buildExplanationContext(...)` - the bundle a language model would be given.
+- `buildDerivation(model, id)` - the derivation tree on its own.
+
+The tree is the piece that answers "how is this calculated?":
+
+```
+Fractional net growth rate  (auxiliary, 1/year)
+  Equation: "Baseline Fractional Growth Rate" * "Adequacy of ..."
+    Baseline Fractional Growth Rate  (constant, 1/year)
+    Adequacy of the Ecosystem...  (auxiliary, 1)
+      Equation: 1 - "Ratio of Population to Carrying Capacity"
+        Ratio of Population to Carrying Capacity  (auxiliary, 1)
+          Equation: Population / "Carrying Capacity"
+            Population  (stock, people)
+              Initial condition: "Initial Population"
+                Initial Population  (constant, people)
+              + inflow -> Net Growth  (flow, people/year)
+```
+
+Every leaf annotated with its kind, units and value. No tool in the field shows
+this: Vensim shows you the equation, not the derivation.
+
+**Slice 2 - the Explain panel**
+(`src/ui/visual-designer/panels/ExplainPanel.jsx`, new). A "How this works"
+section at the top of the Draw canvas's Inspector, and a sub-model section in
+the Model tab (a sub-model has no single node to select, so its explanation is
+reached from the list). **The tree is a navigation control** - clicking a name
+selects that element on the canvas, so reading the model and exploring it are
+the same gesture. No AI, no tokens, no hallucination risk.
+
+### Decisions
+1. **The answer is derived, never generated.** Same rule as the AI analysis
+   prompts (ADV-12), applied to structure instead of results - and the reason
+   most of this feature needs no AI at all.
+2. **The cycle guard is not optional.** In SD, Capacity -> Utilisation ->
+   Emissions -> Capacity is a *loop*, and naive recursion never terminates. A
+   node already on the expansion path is marked as a feedback loop.
+3. **Constants and table functions are leaves, and the depth cap is checked
+   after them.** A constant must never be reported as "expansion stopped
+   here" - that reads as "something is under this" when there is not.
+4. **A formula that cannot be parsed is reported with the reason.** The parser
+   rejects an identifier that is not a variable in the model, so a typo is a
+   PARSE ERROR, not a reference that resolves to nothing. An empty tree would
+   read as "this variable has no inputs".
+5. **The explanation engine does not run the validator.** It reports what the
+   validator already found; a caller supplies the result. An explanation panel
+   that re-validated the whole model on every render would make the canvas
+   slow - and on a 300-variable model that measured 33 ms per drag frame.
+6. **The explanation is keyed on the model's STRUCTURE, not its identity.** A
+   canvas drag replaces `model.graph` but keeps the same variable arrays, so
+   the content token keeps the explanation stable while the user drags.
+7. **A goal and a reference mode refer to a variable but do not use it.** A
+   goal measures it; listing a goal under "Used by" would read as though the
+   goal consumed the variable's value.
+
+### Not changed
+- **No conversational surface yet** (slice 3) and no MCP `loop_explain`
+  (slice 4). The bundle they need exists.
+- The Inspector's other job is still EDITING - the section is collapsible, so
+  someone who came to change a number can fold it away in one click.
+- Nothing about the engine's numerics. This is a reading surface.
+
+### Verification
+- `tests/engine/modelExplanation.test.js` (47): the index and duplicate
+  names; the derivation tree, the cycle guard, the depth cap, constants as
+  leaves, the parse-error case; the variable explanation's references, links,
+  loops, goals, evidence, warnings, sub-model and subscripts; the sub-model's
+  members, internal flows, boundary (equation *and* flow), loops and coverage;
+  the model summary; the context bundle.
+- `tests/ui/ExplainPanel.test.jsx` (18): every block of both panels, the
+  tree's navigation, and the content-token behaviour - a canvas drag does NOT
+  recompute the explanation, a structural change DOES.
+- `tests/ui/InspectorPanel.test.jsx` (+3): the Inspector's wiring, which no
+  other test reached - the production build caught a stale import there that
+  the suite had not.
+- Engine project 67 files / 1295 passing (2 skipped - the wall-clock
+  assertions, by design in CI); UI suite green apart from the pre-existing
+  load-related flakes in the heavy VisualDesigner files (verified against the
+  pre-change baseline: 4 of 5 flaky files failed *without* this change, 1 of 5
+  with it); production build succeeds.
+
+---
+
+## Phase 0 (units) of the October 2026 competitive review: a unit registry
+**Date:** October 2026 | **Status:** Complete (PR #182)
+
+> **Numbering note.** The October 2026 plan (`docs/reviews/2026-10/README.md`)
+> has Phases 0–6. This is **item 1 of Phase 0** ("Units: conversion +
+> dimensional algebra + registry"), shipped as its own pull request because it
+> is a self-contained engine change with its own ADR. The plan's **Phase 4
+> ("Deepen the analysis") is not started** — do not read this entry as that.
+>
+> The other two Phase 0/1 entries are "Phase 0 of the October 2026
+> competitive review: the trust layer" (#180) and "Phase 1 ... the
+> deliverable" (#181).
+
+### Problem
+ADR-005 (July 2026) scoped units checking to **symbolic equality only** —
+"no unit conversion", "no notion that `month` and `year` are related" —
+because a units *ontology* was "a materially larger feature". That was
+the right call then. The October 2026 competitive assessment found it to
+be one of the four gaps costing Loop credibility with trained modellers
+(CA-03): every established SD tool does units checking, and the 2026 field
+comparison weighted it explicitly ("a reviewer is more likely to reject a
+model on a units error than on an unpolished chart").
+
+The symbolic-only model produced **false positives and false confidence at
+once**:
+- `people/month` and `people/year` compared as *incompatible*. Same
+  dimension; only the scale is wrong. A modeller told their units were
+  "incompatible" learns to ignore the warning — and ignores the next one
+  too, which might be about a real error.
+- `GW` and `MW` compared as incompatible. Same dimension.
+- A dimensional error and a scale error produced the **same message**, so
+  the modeller was never told how far off their numbers were.
+
+### Fix
+**`src/engine/units.js`** gains a curated unit registry (ADR-038): each
+known symbol has a **dimension** (a vector over base dimensions — length,
+mass, time, count) and a **scale** (how many base units one of it is).
+Derived dimensions fall out naturally: `litre` is m³, `W` is kg·m²·s⁻³.
+
+- `dimensionOf(unitMap)`, `scaleOf(unitMap)`, `convertUnits(value, from, to)`.
+- `compareUnits(a, b)` returns `equal` / `scale` (with the factor) /
+  `incompatible` / `unknown`.
+- `formatUnitFactor` and `unitFactorMagnitude` render the factor for a
+  human: "12", not "11.9999945" or "1/12".
+
+**The validator** now distinguishes the two kinds of failure:
+- dimensional — "equation combines incompatible units 'people' and
+  'month' via '+'." (unchanged wording)
+- scale — "equation combines units of the same dimension but different
+  scale 'people·month^-1' and 'people·year^-1' via '+' — they differ by a
+  factor of 12, so the values are not directly addable."
+
+The flow-vs-stock-per-time-unit check and the delay time-constant check
+report the factor the same way.
+
+### Decisions
+1. **Nominal time bases, not calendar averages.** A year is 12 months and
+   4 quarters, exactly (the Julian year, 365.25 days). These differ
+   slightly from `calendarTime.js`'s calendar averages (365.2425
+   days/year, 30.4368 days/month), which answer a different question —
+   how many days to advance a date axis. The units check is about
+   nominal time bases, and the number in the warning has to come out as a
+   clean 12, because it is the number the modeller will use to fix their
+   model.
+2. **Each currency is its own dimension.** Dollars and pounds are not
+   interchangeable without an exchange rate the model does not have, so
+   adding them is a dimensional error, not a scale error.
+3. **An unregistered symbol poisons the whole expression.** If any symbol
+   is not in the registry, the comparison falls back to the old symbolic
+   equality rather than guessing. A partial dimension is worse than none:
+   it would compare "people" and "people/thing" as if the "thing" did not
+   exist. The registry is curated on purpose — one that guessed "any
+   unknown noun is a count" would declare "megatonnes" and "people" the
+   same dimension.
+4. **The engine does not convert a model's units.** Silently rescaling a
+   flow would change the model's meaning, and only the modeller can say
+   whether a factor-of-12 flow was a units mistake or a modelling
+   decision. The engine reports; the modeller decides.
+5. **`unitsEqual` is unchanged.** It stays the symbolic primitive the
+   existing checks are built on. The registry adds a dimension layer
+   above it; it does not redefine it. Every existing units test still
+   passes unchanged.
+
+### Not changed
+- **Still warnings, not errors.** ADR-005's decision stands: promoting a
+  units mismatch to a blocking error risks breaking the reference models
+  and every user model that has always run fine with informally-typed
+  units. If false positives prove rare in practice, that is a separate
+  decision.
+- The registry is not exhaustive. An uncovered symbol gets the older
+  symbolic treatment, so an incomplete registry degrades the check
+  rather than producing wrong answers.
+
+### Verification
+- `tests/engine/unitsRegistry.test.js` (21 new): the registry's
+  entries and its poisoning behaviour, `compareUnits` across all four
+  statuses, `convertUnits` for rates, power, length and mass, and the
+  factor formatting.
+- `tests/engine/validator.test.js` (+4): a flow on the right dimension
+  but the wrong time scale warns with "factor of 12"; a dimensionally
+  incompatible flow still warns as incompatible and *not* as a scale
+  difference; adding two rates on the same dimension but different scales
+  says so with the factor; a delay time constant on the wrong scale says
+  so.
+- Engine project 66 files / 1248 passing (2 skipped — the wall-clock
+  assertions, by design in CI); UI suite 172 files / 2059 passing;
+  production build succeeds.
+
+---
+
+## Phase 1 of the October 2026 competitive review: the deliverable
+**Date:** October 2026 | **Status:** Complete (PR #181)
+
+Phase 0 fixed the places where the product claimed something it did not
+do. This phase fixes the other kind: the product could do the work, but
+could not hand anyone the result. Follows the assessment in
+`docs/reviews/2026-10/` (CA-15, CA-14, FN-22).
+
+### Problem
+- **The HTML report generator existed and was unreachable.**
+  `src/reports/reportGenerator.js` has built a competent 7-section report
+  since Sprint S6 — model summary with the diagram, experiment
+  configuration, results with goal status, the narrative, statistical
+  notes, AI recommendations and run provenance. **Nothing in `src/` called
+  it** (`grep -ri "generateReport" src` returned only the definition), and
+  `DEPLOYMENT.md` §10 listed it as a known gap. A tool whose whole value
+  is the model it produces had no way to produce a document.
+- **There was no PDF.** `.docx` was dropped in Sprint S6 over a Vite
+  bundling incompatibility, and the HTML report's "print to PDF" was a
+  manual instruction rather than a path.
+- **The diagram could not be exported on its own.** `canvasExport.js`
+  produced a PNG, but only ever as Figure 1 *inside* the unreachable
+  report. The picture of the model — the thing a consultant actually puts
+  in a deck — had no way out.
+- **The evidence layer was unreadable from outside the app.** ADR-017
+  built a provenance graph (evidence and assumptions, backing links,
+  contested flags, staleness) and the August 2026 review's FN-22 asked for
+  "a per-variable listing enriched with evidence backing". It was still
+  open: the graph was only ever browsable inside Loop.
+
+### Fix
+- **`src/ui/execute/ReportActions.jsx`** (new): a run's three deliverable
+  actions, in the Results tab's Summary view — **Run report (PDF)**,
+  **Model documentation**, and **Documentation (Markdown)**.
+  The report is generated from the run's own snapshot, settings and
+  provenance (run id, label, engine version, seed, PRNG, narrative), so
+  the document is a statement about *that run*, not about the model as it
+  is today.
+- **PDF** (`src/reports/reportDownload.js`, new): the report opens in its
+  own print-ready window with the browser's print dialog already up, so
+  "Save as PDF" is the next click. No PDF library is added — the browser
+  is already a PDF engine, and this way the output is exactly what the
+  user sees. If a popup blocker stops the window, the report is
+  **downloaded** instead and the user is told why.
+- **Standalone diagram export**
+  (`src/ui/visual-designer/panels/DownloadDiagramButton.jsx`, new): a
+  "Diagram" button on the Design canvas toolbar saves the model canvas as
+  a PNG. It captures what is on screen — the visible kinds, the current
+  zoom — deliberately: it is a picture of the diagram as the modeller
+  arranged it.
+- **Model documentation** (`src/reports/modelDocumentation.js`, new, pure):
+  a per-variable listing — name, kind, units, description, equation (or
+  initial condition, or value), a stock's inflows and outflows, its
+  sub-model, and **the evidence and assumptions that back it** — plus the
+  causal links with their polarity, the goals, the sub-models and their
+  members, and a coverage figure ("N of M elements backed"). Rendered
+  both as printable HTML and as Markdown, so it can go in a deck *or* in
+  a commit message.
+  A backing link pointing at a deleted record is ignored rather than
+  rendered as a gap, and the listing order is stable across regenerations
+  — a document that reshuffles itself between runs is a document nobody
+  trusts.
+- **`vitest.config.js`**: `tests/reports/**` is now included in the
+  engine project. The directory was not covered by any project, so a test
+  file placed there would have silently never run.
+
+### Not changed
+- **No published simulator yet** (CA-14). There is still no public URL
+  for a running model — that is a product surface, not an export, and it
+  should be built with the embed mode rather than bolted on.
+- The report's own content is unchanged. It is now reachable, not
+  rewritten.
+- No new dependency. `docx` stays dropped.
+
+### Verification
+- `tests/reports/modelDocumentation.test.js` (18 new): the variable
+  listing, the equation for each kind, a stock's inflows and outflows, the
+  backing links, the coverage figure, a backing link to a deleted record,
+  the Markdown and HTML renderings, and HTML escaping of user content.
+- `tests/ui/ReportActions.test.jsx` (6 new): the report is generated from
+  the run's own snapshot, settings and provenance; the print window opens;
+  a blocked window falls back to a download and says so; the
+  documentation opens and downloads as Markdown.
+- Engine project 65 files / 1223 passing (2 skipped — the wall-clock
+  assertions, by design in CI); UI suite 172 files / 2059 passing;
+  production build succeeds.
+
+---
+
 ## Phase 0 of the October 2026 competitive review: the trust layer
-**Date:** October 2026 | **Status:** Complete (PR 1 of 3)
+**Date:** October 2026 | **Status:** Complete (PR #180)
 
 Follows the competitive assessment in `docs/reviews/2026-10/` (findings
 CA-01…CA-20, advantages ADV-01…ADV-12). This is Phase 0 — the small,

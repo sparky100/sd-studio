@@ -3,6 +3,7 @@
 import { FUNCTION_CATALOG } from '../engine/equations.js';
 import { buildAnalysisGrounding, groundingBlockText } from './analysisGrounding.js';
 import { digestResults, modelEquations } from './resultsDigest.js';
+import { renderExplanationContext } from '../engine/modelExplanation.js';
 
 const SYSTEM_BASE = `You are an expert System Dynamics modeller. You are helping a practitioner using Loop, a browser-based modelling tool. Be precise, grounded in the data provided, and concise.`;
 
@@ -188,6 +189,47 @@ ${summariseResults(results, model)}
 
 Question: ${question}`;
 }
+
+// ── Asking about the model (Phase 2, slice 3) ───────────────────────────────
+
+// A question about the MODEL'S STRUCTURE — "how does this sub-model work?",
+// "how is this calculated?" — answered from the facts the explanation
+// engine derived.
+//
+// The prompt's job is to keep the AI a narrator rather than an analyst. It
+// is handed facts, not the raw model JSON: it never has to work out which
+// variable a question is about (the app resolved that), and it never has
+// to infer a mechanism (the engine derived them). All it does is say them
+// in plain language.
+//
+// The rule that matters most: if the facts do not answer the question,
+// say so. An assistant that invents a mechanism is worse than one that
+// says "the model doesn't say that" — because a plausible-sounding
+// explanation of how a model works is exactly the thing a modeller will
+// act on.
+export function buildModelAskPrompt(context, question) {
+  return `${SYSTEM_BASE}
+
+You are explaining a system dynamics model to the practitioner who is using it.
+
+**Everything below has been derived from the model itself** — its equations, its structure, its feedback loops, its goals and its evidence. Treat it as the truth about this model.
+
+How to answer:
+- Answer only from the facts given. Do not infer a mechanism, a number, a relationship, a cause or an intent that is not among them.
+- If the facts do not answer the question, say so plainly in a sentence, and name what would be needed to answer it. A wrong answer about how the model works is much worse than "the model does not say that".
+- Be concrete: name the variables, the equations, the flows, the loops, the units.
+- Use any number exactly as given. Do not round it, convert it or recompute it.
+- If the question names something the model does not contain, say that plainly and list the elements the model does have.
+- Write for a practitioner. Plain language, no headings, no bullet-point essay, no restating the question back.
+
+${WRITING_RULES}
+
+${renderExplanationContext(context)}
+
+Question: ${question}`;
+}
+
+// ── Experiment proposals ─────────────────────────────────────────────────────
 
 // 5B: propose a short list of concrete experiments worth running next, as
 // JSON we can turn into prefilled Sensitivity / Scenario panels. The AI

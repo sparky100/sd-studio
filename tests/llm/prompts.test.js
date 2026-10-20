@@ -6,8 +6,10 @@ import {
   parseReportRecommendations,
   buildSensitivityPrompt,
   buildLoopAnalysisPrompt,
+  buildModelAskPrompt,
 } from '../../src/llm/prompts.js';
 import { detectLoops } from '../../src/engine/loops.js';
+import { buildQuestionContext } from '../../src/engine/modelExplanation.js';
 
 const model = {
   name: 'SIR Epidemic',
@@ -265,5 +267,52 @@ describe('analysis prompts — readable, explanatory', () => {
     expect(p).toMatch(/\*\*Why\*\*/);
     expect(p).toMatch(/\*\*So what\*\*/);
     expect(p).not.toMatch(/min=\d/);
+  });
+});
+
+// The "Ask about the model" prompt (Phase 2, slice 3). Its whole job is
+// to keep the AI a narrator: the facts are handed to it, so it never has
+// to work out a mechanism, and the rules tell it to say so rather than
+// guess when the facts run out.
+describe('buildModelAskPrompt', () => {
+  const askModel = {
+    name: 'Pathways',
+    description: 'A decarbonisation pathway model.',
+    stocks: [{ id: 's', name: 'Capacity', units: 'GW', initialEquation: '10' }],
+    flows: [],
+    auxiliaries: [{ id: 'a', name: 'Utilisation', units: '1', equation: 'Capacity / 10' }],
+    constants: [],
+    subModels: [],
+    causalLinks: [],
+    goals: [],
+    evidence: [],
+    assumptions: [],
+    backingLinks: [],
+    experimentDefaults: { stopTime: 10, dt: 0.25 },
+  };
+
+  test('carries the engine\'s findings about the element the question names', () => {
+    const ctx = buildQuestionContext(askModel, 'How is Utilisation calculated?');
+    const p = buildModelAskPrompt(ctx, 'How is Utilisation calculated?');
+    expect(p).toContain('The question is about: Utilisation');
+    expect(p).toContain('How it is calculated:');
+    expect(p).toContain('Capacity');
+    expect(p).toContain('Question: How is Utilisation calculated?');
+  });
+
+  test('tells the AI to answer only from the facts, and to say so when they run out', () => {
+    const ctx = buildQuestionContext(askModel, 'How is Utilisation calculated?');
+    const p = buildModelAskPrompt(ctx, 'How is Utilisation calculated?');
+    expect(p).toMatch(/Answer only from the facts given/);
+    expect(p).toMatch(/say so plainly/);
+    expect(p).toMatch(/derived from the model itself/);
+  });
+
+  test('a general question gets the model structure, with no element focused', () => {
+    const ctx = buildQuestionContext(askModel, 'What is this model trying to do?');
+    const p = buildModelAskPrompt(ctx, 'What is this model trying to do?');
+    expect(p).not.toContain('The question is about:');
+    expect(p).toContain('Model: Pathways');
+    expect(p).toContain('Elements:');
   });
 });
