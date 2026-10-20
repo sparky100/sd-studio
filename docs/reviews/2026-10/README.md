@@ -68,6 +68,10 @@ Effort: **S** ≤ 1 day · **M** ≤ 1 week · **L** = multi-weeks. Phase 0 is a
 
 ### Phase 0 — Restore the trust layer (1–2 weeks, mostly small)
 
+> **Status: shipped (PR #180).** Reproduce Run, run notes and archiving, run-history
+> paging, cross-model run search, the refreshed capability register, and CI for the app
+> (with the wall-clock assertions moved out of the blocking job).
+
 | Action | Findings | Effort |
 |---|---|---|
 | **Units: conversion + dimensional algebra + registry.** Conversion factors for a common unit set; exponent algebra over the AST; flow units derived from stock units ÷ time unit; promote the flow-vs-stock mismatch from warning to error where both units are declared. | CA-03 | M-L |
@@ -102,7 +106,6 @@ Effort: **S** ≤ 1 day · **M** ≤ 1 week · **L** = multi-weeks. Phase 0 is a
 | **Close the XMILE export asymmetry** — 2-D arrays, per-element overrides, `exceptEquations`. | CA-13 | S-M |
 
 ### Phase 3 — Deepen the analysis (2–3 sprints)
-
 | Action | Findings | Effort |
 |---|---|---|
 | **Model assertions and a model test suite.** Extend `goals` with an assertion kind that fails the run; stored expected-behaviour fixtures per model; a green/red report in the Run tab and on MCP. **No competitor has this — it is a moat, not parity.** | CA-07 | M |

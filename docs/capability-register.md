@@ -62,7 +62,7 @@ Status codes: **✓ Supported** · **◐ Partial** (present but materially limit
 | Structural loop detection + R/B classification | ✓ Supported | `src/engine/loops.js`; de-duplicated (ADR-034) |
 | Equation-derived polarity inference | ✓ Supported | ADR-034. Conservative sign inference — `+`, `−` or `unknown`, never a guess. A stale drawn polarity is flagged (W23) |
 | Equation ↔ causal-link drift detection | ✓ Supported | W22: an arrow whose target's equation does not reference its source is flagged |
-| Units-consistency checking | ◐ Partial — symbolic only | ADR-005. Intra-equation `+`/`−` and matching-arg function calls are checked, and a flow's units are checked against its stock's units per time unit. **No unit conversion and no dimensional algebra** — `month` and `year` are unrelated symbols, not an ontology |
+| Units-consistency checking | ✓ Supported — dimensional | ADR-005, ADR-038. A unit registry gives each known symbol a dimension and a scale, so a *scale* mismatch ("people/month" against "people/year", GW against MW) is distinguished from a *dimensional* one ("people" against "GW"), and the warning names the factor by which the values are off. `convertUnits` is available to the app and the MCP server. The engine still does not rescale a model |
 | **Policy / scenario optimisation** | ✗ Not supported | Parameter calibration exists, but nothing searches a policy space for a stated objective. Vensim (OptQuest), AnyLogic, Insight Maker and Analytica all do |
 | Parameter calibration against empirical data | ✓ Supported | ADR-035. Nelder–Mead over selected constants, bounded by their own min/max; objective is the mean of per-target normalised RMSE. Never applied without review |
 | Monte Carlo simulation | ✓ Supported | Up to 300 runs; independent or Latin hypercube sampling; uniform/normal/triangular/lognormal inputs; 5th–95th and 25th–75th percentile bands; seed-reproducible |
@@ -163,7 +163,14 @@ The previous version was dated August 2026 and refreshed through Sprint S22. It 
 
 Deliberate scope decisions and known gaps, collected so nobody has to read the whole register to find them:
 
-- **Unit conversion and dimensional algebra** (ADR-005) — units are compared, never converted.
+- **Unit conversion is available but not applied.** `convertUnits` converts a value
+  between compatible unit expressions, and the units check names the factor
+  when a model's units are on the wrong scale — but the engine never
+  silently rescales a model, because only the modeller can say whether a
+  factor-of-12 flow was a units mistake or a modelling decision.
+- **The unit registry is curated, not exhaustive.** A symbol it does not
+  cover gets the older symbolic treatment, so an incomplete registry
+  degrades the check rather than producing wrong answers.
 - **Engine performance at scale** — the AST-walking interpreter caps the size of an explorable model.
 - **Live simulation streaming** — scrub only (`RUN_ANIMATED` is a stub).
 - **Live co-editing** (ADR-011 Phase B).
