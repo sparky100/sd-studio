@@ -25791,6 +25791,482 @@ function buildAnalysisGrounding(model, result, extras = {}) {
   return { loops, loopDominance: loopDominance2, leverageTiers, fit, validation: validationSummary, goals, sensitivityRanking };
 }
 
+// ../src/engine/variableUsage.js
+var EQUATION_FIELD = { stock: "initialEquation", flow: "equation", auxiliary: "equation" };
+var LIST_KEY = { stock: "stocks", flow: "flows", auxiliary: "auxiliaries", constant: "constants", tableFunction: "tableFunctions" };
+function findVariable(model, id) {
+  for (const kind of Object.keys(LIST_KEY)) {
+    const found = (model[LIST_KEY[kind]] || []).find((v) => v.id === id);
+    if (found) return { kind, ...found };
+  }
+  return null;
+}
+function findVariableReferences(model, variableId) {
+  const target = findVariable(model, variableId);
+  if (!target) return [];
+  const refs = [];
+  for (const kind of ["stock", "flow", "auxiliary"]) {
+    const eqField = EQUATION_FIELD[kind];
+    for (const v of model[LIST_KEY[kind]] || []) {
+      if (v.id === variableId) continue;
+      if (findIdentifierSpans(v[eqField], target.name).length > 0) {
+        refs.push({ kind, id: v.id, name: v.name, via: "equation" });
+      }
+    }
+  }
+  for (const tf of model.tableFunctions || []) {
+    if (tf.inputVariableId === variableId) refs.push({ kind: "tableFunction", id: tf.id, name: tf.name, via: "tableFunctionInput" });
+  }
+  for (const l of model.causalLinks || []) {
+    if (l.fromId === variableId || l.toId === variableId) {
+      const otherId = l.fromId === variableId ? l.toId : l.fromId;
+      const other = findVariable(model, otherId);
+      refs.push({ kind: "causalLink", id: l.id, name: other ? other.name : otherId, via: "causalLink" });
+    }
+  }
+  for (const rm of model.referenceModes || []) {
+    if (rm.variableId === variableId) refs.push({ kind: "referenceMode", id: rm.id, name: rm.description || "(untitled reference mode)", via: "referenceMode" });
+  }
+  for (const g of model.goals || []) {
+    if (g.variableId === variableId) refs.push({ kind: "goal", id: g.id, name: g.label || "(untitled goal)", via: "goal" });
+  }
+  return refs;
+}
+
+// ../src/engine/modelExplanation.js
+var VARIABLE_KINDS = ["stock", "flow", "auxiliary", "constant", "tableFunction"];
+var EQUATION_FIELD2 = {
+  stock: "initialEquation",
+  flow: "equation",
+  auxiliary: "equation"
+};
+var SOURCE_LABEL = {
+  stock: "Initial condition",
+  flow: "Equation",
+  auxiliary: "Equation",
+  constant: "Value",
+  tableFunction: "Curve"
+};
+var DEFAULT_MAX_DEPTH = 4;
+function listFor(model, kind) {
+  switch (kind) {
+    case "stock":
+      return model.stocks || [];
+    case "flow":
+      return model.flows || [];
+    case "auxiliary":
+      return model.auxiliaries || [];
+    case "constant":
+      return model.constants || [];
+    case "tableFunction":
+      return model.tableFunctions || [];
+    default:
+      return [];
+  }
+}
+function findVariable2(model, variableId) {
+  for (const kind of VARIABLE_KINDS) {
+    const found = listFor(model, kind).find((v) => v && v.id === variableId);
+    if (found) return { id: variableId, kind, variable: found };
+  }
+  return null;
+}
+function buildVariableIndex(model) {
+  const byName = /* @__PURE__ */ new Map();
+  const duplicates = /* @__PURE__ */ new Set();
+  for (const kind of VARIABLE_KINDS) {
+    for (const v of listFor(model, kind)) {
+      if (!v || !v.name) continue;
+      if (byName.has(v.name)) {
+        duplicates.add(v.name);
+        continue;
+      }
+      byName.set(v.name, { id: v.id, kind, variable: v });
+    }
+  }
+  return { byName, duplicates };
+}
+function subModelIdOf(v) {
+  return v?.subModelId ?? v?.sectorId ?? null;
+}
+function makeContext(model, options = {}) {
+  const { byName, duplicates } = buildVariableIndex(model);
+  return {
+    model,
+    index: byName,
+    duplicates,
+    names: new Set(byName.keys()),
+    astCache: /* @__PURE__ */ new Map(),
+    refMap: null,
+    loopCache: null,
+    maxDepth: options.maxDepth ?? DEFAULT_MAX_DEPTH,
+    validation: options.validation ?? null
+  };
+}
+function nameOfId(ctx, id) {
+  if (!id) return null;
+  const hit = findVariable2(ctx.model, id);
+  return hit ? hit.variable.name : id;
+}
+function astFor(ctx, entry) {
+  const field = EQUATION_FIELD2[entry.kind];
+  if (!field) return { ast: null, error: null };
+  const expr = entry.variable[field];
+  if (typeof expr !== "string" || !expr.trim()) return { ast: null, error: null };
+  if (ctx.astCache.has(entry.id)) return ctx.astCache.get(entry.id);
+  const parsed = parseEquation(expr, ctx.names);
+  const result = parsed.ok ? { ast: parsed.ast, error: null } : { ast: null, error: parsed.error };
+  ctx.astCache.set(entry.id, result);
+  return result;
+}
+function referencesOf(ctx, entry) {
+  const { ast } = astFor(ctx, entry);
+  if (!ast) return [];
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const name of getReferencedVariables(ast)) {
+    const hit = ctx.index.get(name);
+    if (!hit) {
+      if (name === "TIME" || name === "DATE") continue;
+      out.push({ name, id: null, kind: "unknown", missing: true });
+      continue;
+    }
+    if (seen.has(hit.id)) continue;
+    seen.add(hit.id);
+    out.push({ name, kind: hit.kind, id: hit.id, variable: hit.variable });
+  }
+  return out;
+}
+function referenceMap(ctx) {
+  if (ctx.refMap) return ctx.refMap;
+  const map = /* @__PURE__ */ new Map();
+  for (const kind of VARIABLE_KINDS) {
+    for (const v of listFor(ctx.model, kind)) {
+      map.set(v.id, referencesOf(ctx, { id: v.id, kind, variable: v }));
+    }
+  }
+  ctx.refMap = map;
+  return map;
+}
+function flowsInto(model, stockId) {
+  return (model.flows || []).filter((f) => f && f.destStockId === stockId);
+}
+function flowsOutOf(model, stockId) {
+  return (model.flows || []).filter((f) => f && f.sourceStockId === stockId);
+}
+function allLoops(ctx) {
+  if (!ctx.loopCache) ctx.loopCache = detectLoops(ctx.model);
+  return [...ctx.loopCache.reinforcing || [], ...ctx.loopCache.balancing || []];
+}
+function loopsFor(ctx, variableId) {
+  return allLoops(ctx).filter((l) => (l.nodeIds || []).includes(variableId)).map((l) => ({
+    stableId: l.stableId,
+    id: l.id,
+    type: l.type,
+    label: l.label,
+    nodeIds: l.nodeIds,
+    members: (l.nodeIds || []).map((id) => nameOfId(ctx, id))
+  }));
+}
+function backingFor(model, targetType, targetId) {
+  const evidenceById = new Map((model.evidence || []).map((e) => [e.id, e]));
+  const assumptionById = new Map((model.assumptions || []).map((a) => [a.id, a]));
+  const out = [];
+  for (const bl of model.backingLinks || []) {
+    if (bl.targetType !== targetType || bl.targetId !== targetId) continue;
+    const isEvidence = bl.recordType === "evidence";
+    const record2 = isEvidence ? evidenceById.get(bl.recordId) : assumptionById.get(bl.recordId);
+    if (!record2) continue;
+    out.push({
+      recordType: bl.recordType,
+      id: record2.id,
+      detail: isEvidence ? record2.description || "" : record2.text || "",
+      source: record2.source || "",
+      strength: record2.strength || "",
+      contested: !!record2.contested,
+      dateCaptured: record2.dateCaptured || "",
+      pointCount: (record2.dataPoints || []).length
+    });
+  }
+  return out;
+}
+function warningsFor(ctx, variable) {
+  if (!ctx.validation) return [];
+  const name = variable.name;
+  if (!name) return [];
+  return (ctx.validation.warnings || []).filter((w) => w.includes(`'${name}'`));
+}
+function subscriptInfo(model, v) {
+  const rangeIds = getSubscripts(v);
+  if (rangeIds.length === 0) return null;
+  const rangeById = {};
+  for (const r of model.subscriptRanges || []) rangeById[r.id] = r;
+  return {
+    dimensions: rangeIds.map((id) => ({
+      id,
+      name: rangeById[id]?.name || id,
+      elements: (rangeById[id]?.elements || []).slice()
+    })),
+    elementCount: elementsOfSubscripts(rangeIds, rangeById).length
+  };
+}
+function sourceOf(ctx, entry) {
+  const { kind, variable } = entry;
+  if (kind === "constant") {
+    return { label: SOURCE_LABEL.constant, text: variable.value === void 0 || variable.value === null ? "" : String(variable.value) };
+  }
+  if (kind === "tableFunction") {
+    return { label: SOURCE_LABEL.tableFunction, text: `${(variable.xyData || []).length} point${(variable.xyData || []).length === 1 ? "" : "s"}` };
+  }
+  const field = EQUATION_FIELD2[kind];
+  return { label: SOURCE_LABEL[kind], text: typeof variable[field] === "string" ? variable[field] : "" };
+}
+function blankNode(entry) {
+  return {
+    id: entry.id,
+    kind: entry.kind,
+    name: entry.variable ? entry.variable.name : entry.name,
+    units: entry.variable ? entry.variable.units || "" : "",
+    description: entry.variable ? entry.variable.description || "" : "",
+    source: null,
+    children: [],
+    inflows: [],
+    outflows: [],
+    cycle: false,
+    truncated: false,
+    missing: false,
+    parseError: null,
+    note: ""
+  };
+}
+function expandNode(ctx, entry, path3, depth) {
+  const node = blankNode(entry);
+  if (entry.missing) {
+    node.missing = true;
+    node.note = "Not found in the model \u2014 the validator will flag this.";
+    return node;
+  }
+  if (path3.has(entry.id)) {
+    node.cycle = true;
+    node.note = "Already shown above \u2014 this is a feedback loop.";
+    return node;
+  }
+  const nextPath = new Set(path3);
+  nextPath.add(entry.id);
+  node.source = sourceOf(ctx, entry);
+  if (entry.kind === "constant" || entry.kind === "tableFunction") return node;
+  if (depth >= ctx.maxDepth) {
+    node.truncated = true;
+    node.note = `Expansion stopped at depth ${ctx.maxDepth}.`;
+    return node;
+  }
+  const { error: error2 } = astFor(ctx, entry);
+  if (error2) {
+    node.parseError = error2;
+    node.note = `This formula could not be read: ${error2}`;
+    return node;
+  }
+  for (const ref of referencesOf(ctx, entry)) {
+    if (ref.missing) {
+      const missing = blankNode({ id: null, kind: "unknown", name: ref.name });
+      missing.missing = true;
+      missing.note = "Not found in the model \u2014 the validator will flag this.";
+      node.children.push(missing);
+      continue;
+    }
+    node.children.push(expandNode(ctx, ref, nextPath, depth + 1));
+  }
+  if (entry.kind === "stock") {
+    for (const flow of flowsInto(ctx.model, entry.id)) {
+      node.inflows.push(expandNode(ctx, { id: flow.id, kind: "flow", variable: flow }, nextPath, depth + 1));
+    }
+    for (const flow of flowsOutOf(ctx.model, entry.id)) {
+      node.outflows.push(expandNode(ctx, { id: flow.id, kind: "flow", variable: flow }, nextPath, depth + 1));
+    }
+  }
+  return node;
+}
+function explainVariable(model, variableId, options = {}) {
+  const ctx = makeContext(model, options);
+  const entry = findVariable2(model, variableId);
+  if (!entry) return null;
+  const v = entry.variable;
+  const { id, kind } = entry;
+  const targetType = kind === "stock" ? "stock" : kind === "flow" ? "flow" : "variable";
+  const references = (findVariableReferences(model, id) || []).map((r) => ({
+    kind: r.kind,
+    id: r.id,
+    name: r.name,
+    via: r.via
+  }));
+  const links = (model.causalLinks || []).filter((l) => l && (l.fromId === id || l.toId === id)).map((l) => ({
+    id: l.id,
+    from: nameOfId(ctx, l.fromId),
+    to: nameOfId(ctx, l.toId),
+    direction: l.fromId === id ? "outgoing" : "incoming",
+    polarity: l.polarity || "?",
+    description: l.description || ""
+  }));
+  const goals = (model.goals || []).filter((g) => g && g.variableId === id).map((g) => ({
+    id: g.id,
+    label: g.label || "",
+    metric: g.metric || "",
+    operator: g.operator || "",
+    target: g.target
+  }));
+  const smId = subModelIdOf(v);
+  const sm = (model.subModels || []).find((s) => s && s.id === smId) || null;
+  return {
+    id,
+    kind,
+    name: v.name,
+    units: v.units || "",
+    description: v.description || "",
+    source: sourceOf(ctx, entry),
+    derivation: expandNode(ctx, entry, /* @__PURE__ */ new Set(), 0),
+    // What depends on this variable.
+    references,
+    // The causal links touching it.
+    links,
+    // The feedback loops it sits in.
+    loops: loopsFor(ctx, id),
+    // The goals that measure it.
+    goals,
+    // The evidence and assumptions behind it.
+    backing: backingFor(model, targetType, id),
+    // What the validator says about it.
+    warnings: warningsFor(ctx, v),
+    subModel: sm ? { id: sm.id, name: sm.name, color: sm.color || null } : null,
+    subscripts: subscriptInfo(model, v),
+    // For a stock, the flows that move it (names only — the derivation
+    // above carries the full nodes).
+    flows: kind === "stock" ? {
+      inflows: flowsInto(model, id).map((f) => f.name),
+      outflows: flowsOutOf(model, id).map((f) => f.name)
+    } : null,
+    // Set when the model has two variables with this name — the validator
+    // warns about it (W21), and an explanation that silently picked one
+    // would be confidently wrong.
+    ambiguous: ctx.duplicates.has(v.name) ? [v.name] : []
+  };
+}
+function explainSubModel(model, subModelId, options = {}) {
+  const ctx = makeContext(model, options);
+  const subModel = (model.subModels || []).find((sm) => sm && sm.id === subModelId);
+  if (!subModel) return null;
+  const members = [];
+  for (const kind of ["stock", "flow", "auxiliary", "constant"]) {
+    for (const v of listFor(model, kind)) {
+      if (subModelIdOf(v) !== subModelId) continue;
+      members.push({
+        id: v.id,
+        kind,
+        name: v.name,
+        units: v.units || "",
+        description: v.description || ""
+      });
+    }
+  }
+  const memberIds = new Set(members.map((m) => m.id));
+  const refMap = referenceMap(ctx);
+  const inputs = [];
+  const outputs = [];
+  const seenInput = /* @__PURE__ */ new Set();
+  const seenOutput = /* @__PURE__ */ new Set();
+  for (const member of members) {
+    for (const ref of refMap.get(member.id) || []) {
+      if (ref.missing || ref.id === null) continue;
+      if (memberIds.has(ref.id)) continue;
+      const key = `${ref.id}::equation`;
+      if (seenInput.has(key)) continue;
+      seenInput.add(key);
+      inputs.push({ id: ref.id, name: ref.name, kind: ref.kind, via: "equation", from: member.name });
+    }
+  }
+  for (const [variableId, refs] of refMap.entries()) {
+    if (memberIds.has(variableId)) continue;
+    const outside = findVariable2(ctx.model, variableId);
+    for (const ref of refs) {
+      if (ref.missing || ref.id === null) continue;
+      if (!memberIds.has(ref.id)) continue;
+      const key = `${ref.id}::equation`;
+      if (seenOutput.has(key)) continue;
+      seenOutput.add(key);
+      outputs.push({ id: ref.id, name: ref.name, kind: ref.kind, via: "equation", to: outside ? outside.variable.name : variableId });
+    }
+  }
+  for (const flow of model.flows || []) {
+    if (!flow) continue;
+    const flowInside = memberIds.has(flow.id);
+    const destInside = flow.destStockId && memberIds.has(flow.destStockId);
+    const sourceInside = flow.sourceStockId && memberIds.has(flow.sourceStockId);
+    if (flowInside && flow.destStockId && !destInside) {
+      const key = `${flow.destStockId}::flow`;
+      if (!seenOutput.has(key)) {
+        seenOutput.add(key);
+        outputs.push({ id: flow.destStockId, name: nameOfId(ctx, flow.destStockId), kind: "stock", via: "flow", to: flow.name });
+      }
+    }
+    if (flowInside && flow.sourceStockId && !sourceInside) {
+      const key = `${flow.sourceStockId}::flow`;
+      if (!seenInput.has(key)) {
+        seenInput.add(key);
+        inputs.push({ id: flow.sourceStockId, name: nameOfId(ctx, flow.sourceStockId), kind: "stock", via: "flow", from: flow.name });
+      }
+    }
+    if (!flowInside && destInside) {
+      const key = `${flow.id}::flow`;
+      if (!seenInput.has(key)) {
+        seenInput.add(key);
+        inputs.push({ id: flow.id, name: flow.name, kind: "flow", via: "flow", from: nameOfId(ctx, flow.sourceStockId) });
+      }
+    }
+    if (!flowInside && sourceInside) {
+      const key = `${flow.id}::flow`;
+      if (!seenOutput.has(key)) {
+        seenOutput.add(key);
+        outputs.push({ id: flow.id, name: flow.name, kind: "flow", via: "flow", to: nameOfId(ctx, flow.destStockId) });
+      }
+    }
+  }
+  const internalFlows = (model.flows || []).filter((f) => f && memberIds.has(f.id)).map((f) => ({
+    id: f.id,
+    name: f.name,
+    from: f.sourceStockId ? nameOfId(ctx, f.sourceStockId) : null,
+    to: f.destStockId ? nameOfId(ctx, f.destStockId) : null,
+    fromInside: f.sourceStockId ? memberIds.has(f.sourceStockId) : null,
+    toInside: f.destStockId ? memberIds.has(f.destStockId) : null,
+    description: f.description || ""
+  }));
+  const stocks = members.filter((m) => m.kind === "stock").map((m) => ({
+    id: m.id,
+    name: m.name,
+    units: m.units,
+    inflows: flowsInto(model, m.id).map((f) => ({ id: f.id, name: f.name, inside: memberIds.has(f.id) })),
+    outflows: flowsOutOf(model, m.id).map((f) => ({ id: f.id, name: f.name, inside: memberIds.has(f.id) }))
+  }));
+  const backedTargets = members.filter((m) => backingFor(model, m.kind === "stock" ? "stock" : m.kind === "flow" ? "flow" : "variable", m.id).length > 0).length;
+  return {
+    id: subModel.id,
+    name: subModel.name,
+    color: subModel.color || null,
+    description: subModel.description || "",
+    members,
+    memberCount: members.length,
+    stocks,
+    internalFlows,
+    boundary: { inputs, outputs },
+    loops: allLoops(ctx).filter((l) => (l.nodeIds || []).some((id) => memberIds.has(id))).map((l) => ({
+      stableId: l.stableId,
+      type: l.type,
+      label: l.label,
+      members: (l.nodeIds || []).map((id) => nameOfId(ctx, id))
+    })),
+    goals: (model.goals || []).filter((g) => g && members.some((m) => m.id === g.variableId)).map((g) => ({ id: g.id, label: g.label || "", metric: g.metric || "", operator: g.operator || "", target: g.target })),
+    evidenceCoverage: { backed: backedTargets, total: members.length }
+  };
+}
+
 // ../src/llm/prompts.js
 function isEmptyModel(model) {
   return !["stocks", "flows", "auxiliaries", "constants"].some((k) => (model?.[k] || []).length > 0);
@@ -26516,482 +26992,6 @@ function analyseApproach(model, result = null) {
       timeDrivers: drivers
     },
     behaviour
-  };
-}
-
-// ../src/engine/variableUsage.js
-var EQUATION_FIELD = { stock: "initialEquation", flow: "equation", auxiliary: "equation" };
-var LIST_KEY = { stock: "stocks", flow: "flows", auxiliary: "auxiliaries", constant: "constants", tableFunction: "tableFunctions" };
-function findVariable(model, id) {
-  for (const kind of Object.keys(LIST_KEY)) {
-    const found = (model[LIST_KEY[kind]] || []).find((v) => v.id === id);
-    if (found) return { kind, ...found };
-  }
-  return null;
-}
-function findVariableReferences(model, variableId) {
-  const target = findVariable(model, variableId);
-  if (!target) return [];
-  const refs = [];
-  for (const kind of ["stock", "flow", "auxiliary"]) {
-    const eqField = EQUATION_FIELD[kind];
-    for (const v of model[LIST_KEY[kind]] || []) {
-      if (v.id === variableId) continue;
-      if (findIdentifierSpans(v[eqField], target.name).length > 0) {
-        refs.push({ kind, id: v.id, name: v.name, via: "equation" });
-      }
-    }
-  }
-  for (const tf of model.tableFunctions || []) {
-    if (tf.inputVariableId === variableId) refs.push({ kind: "tableFunction", id: tf.id, name: tf.name, via: "tableFunctionInput" });
-  }
-  for (const l of model.causalLinks || []) {
-    if (l.fromId === variableId || l.toId === variableId) {
-      const otherId = l.fromId === variableId ? l.toId : l.fromId;
-      const other = findVariable(model, otherId);
-      refs.push({ kind: "causalLink", id: l.id, name: other ? other.name : otherId, via: "causalLink" });
-    }
-  }
-  for (const rm of model.referenceModes || []) {
-    if (rm.variableId === variableId) refs.push({ kind: "referenceMode", id: rm.id, name: rm.description || "(untitled reference mode)", via: "referenceMode" });
-  }
-  for (const g of model.goals || []) {
-    if (g.variableId === variableId) refs.push({ kind: "goal", id: g.id, name: g.label || "(untitled goal)", via: "goal" });
-  }
-  return refs;
-}
-
-// ../src/engine/modelExplanation.js
-var VARIABLE_KINDS = ["stock", "flow", "auxiliary", "constant", "tableFunction"];
-var EQUATION_FIELD2 = {
-  stock: "initialEquation",
-  flow: "equation",
-  auxiliary: "equation"
-};
-var SOURCE_LABEL = {
-  stock: "Initial condition",
-  flow: "Equation",
-  auxiliary: "Equation",
-  constant: "Value",
-  tableFunction: "Curve"
-};
-var DEFAULT_MAX_DEPTH = 4;
-function listFor(model, kind) {
-  switch (kind) {
-    case "stock":
-      return model.stocks || [];
-    case "flow":
-      return model.flows || [];
-    case "auxiliary":
-      return model.auxiliaries || [];
-    case "constant":
-      return model.constants || [];
-    case "tableFunction":
-      return model.tableFunctions || [];
-    default:
-      return [];
-  }
-}
-function findVariable2(model, variableId) {
-  for (const kind of VARIABLE_KINDS) {
-    const found = listFor(model, kind).find((v) => v && v.id === variableId);
-    if (found) return { id: variableId, kind, variable: found };
-  }
-  return null;
-}
-function buildVariableIndex(model) {
-  const byName = /* @__PURE__ */ new Map();
-  const duplicates = /* @__PURE__ */ new Set();
-  for (const kind of VARIABLE_KINDS) {
-    for (const v of listFor(model, kind)) {
-      if (!v || !v.name) continue;
-      if (byName.has(v.name)) {
-        duplicates.add(v.name);
-        continue;
-      }
-      byName.set(v.name, { id: v.id, kind, variable: v });
-    }
-  }
-  return { byName, duplicates };
-}
-function subModelIdOf(v) {
-  return v?.subModelId ?? v?.sectorId ?? null;
-}
-function makeContext(model, options = {}) {
-  const { byName, duplicates } = buildVariableIndex(model);
-  return {
-    model,
-    index: byName,
-    duplicates,
-    names: new Set(byName.keys()),
-    astCache: /* @__PURE__ */ new Map(),
-    refMap: null,
-    loopCache: null,
-    maxDepth: options.maxDepth ?? DEFAULT_MAX_DEPTH,
-    validation: options.validation ?? null
-  };
-}
-function nameOfId(ctx, id) {
-  if (!id) return null;
-  const hit = findVariable2(ctx.model, id);
-  return hit ? hit.variable.name : id;
-}
-function astFor(ctx, entry) {
-  const field = EQUATION_FIELD2[entry.kind];
-  if (!field) return { ast: null, error: null };
-  const expr = entry.variable[field];
-  if (typeof expr !== "string" || !expr.trim()) return { ast: null, error: null };
-  if (ctx.astCache.has(entry.id)) return ctx.astCache.get(entry.id);
-  const parsed = parseEquation(expr, ctx.names);
-  const result = parsed.ok ? { ast: parsed.ast, error: null } : { ast: null, error: parsed.error };
-  ctx.astCache.set(entry.id, result);
-  return result;
-}
-function referencesOf(ctx, entry) {
-  const { ast } = astFor(ctx, entry);
-  if (!ast) return [];
-  const out = [];
-  const seen = /* @__PURE__ */ new Set();
-  for (const name of getReferencedVariables(ast)) {
-    const hit = ctx.index.get(name);
-    if (!hit) {
-      if (name === "TIME" || name === "DATE") continue;
-      out.push({ name, id: null, kind: "unknown", missing: true });
-      continue;
-    }
-    if (seen.has(hit.id)) continue;
-    seen.add(hit.id);
-    out.push({ name, kind: hit.kind, id: hit.id, variable: hit.variable });
-  }
-  return out;
-}
-function referenceMap(ctx) {
-  if (ctx.refMap) return ctx.refMap;
-  const map = /* @__PURE__ */ new Map();
-  for (const kind of VARIABLE_KINDS) {
-    for (const v of listFor(ctx.model, kind)) {
-      map.set(v.id, referencesOf(ctx, { id: v.id, kind, variable: v }));
-    }
-  }
-  ctx.refMap = map;
-  return map;
-}
-function flowsInto(model, stockId) {
-  return (model.flows || []).filter((f) => f && f.destStockId === stockId);
-}
-function flowsOutOf(model, stockId) {
-  return (model.flows || []).filter((f) => f && f.sourceStockId === stockId);
-}
-function allLoops(ctx) {
-  if (!ctx.loopCache) ctx.loopCache = detectLoops(ctx.model);
-  return [...ctx.loopCache.reinforcing || [], ...ctx.loopCache.balancing || []];
-}
-function loopsFor(ctx, variableId) {
-  return allLoops(ctx).filter((l) => (l.nodeIds || []).includes(variableId)).map((l) => ({
-    stableId: l.stableId,
-    id: l.id,
-    type: l.type,
-    label: l.label,
-    nodeIds: l.nodeIds,
-    members: (l.nodeIds || []).map((id) => nameOfId(ctx, id))
-  }));
-}
-function backingFor(model, targetType, targetId) {
-  const evidenceById = new Map((model.evidence || []).map((e) => [e.id, e]));
-  const assumptionById = new Map((model.assumptions || []).map((a) => [a.id, a]));
-  const out = [];
-  for (const bl of model.backingLinks || []) {
-    if (bl.targetType !== targetType || bl.targetId !== targetId) continue;
-    const isEvidence = bl.recordType === "evidence";
-    const record2 = isEvidence ? evidenceById.get(bl.recordId) : assumptionById.get(bl.recordId);
-    if (!record2) continue;
-    out.push({
-      recordType: bl.recordType,
-      id: record2.id,
-      detail: isEvidence ? record2.description || "" : record2.text || "",
-      source: record2.source || "",
-      strength: record2.strength || "",
-      contested: !!record2.contested,
-      dateCaptured: record2.dateCaptured || "",
-      pointCount: (record2.dataPoints || []).length
-    });
-  }
-  return out;
-}
-function warningsFor(ctx, variable) {
-  if (!ctx.validation) return [];
-  const name = variable.name;
-  if (!name) return [];
-  return (ctx.validation.warnings || []).filter((w) => w.includes(`'${name}'`));
-}
-function subscriptInfo(model, v) {
-  const rangeIds = getSubscripts(v);
-  if (rangeIds.length === 0) return null;
-  const rangeById = {};
-  for (const r of model.subscriptRanges || []) rangeById[r.id] = r;
-  return {
-    dimensions: rangeIds.map((id) => ({
-      id,
-      name: rangeById[id]?.name || id,
-      elements: (rangeById[id]?.elements || []).slice()
-    })),
-    elementCount: elementsOfSubscripts(rangeIds, rangeById).length
-  };
-}
-function sourceOf(ctx, entry) {
-  const { kind, variable } = entry;
-  if (kind === "constant") {
-    return { label: SOURCE_LABEL.constant, text: variable.value === void 0 || variable.value === null ? "" : String(variable.value) };
-  }
-  if (kind === "tableFunction") {
-    return { label: SOURCE_LABEL.tableFunction, text: `${(variable.xyData || []).length} point${(variable.xyData || []).length === 1 ? "" : "s"}` };
-  }
-  const field = EQUATION_FIELD2[kind];
-  return { label: SOURCE_LABEL[kind], text: typeof variable[field] === "string" ? variable[field] : "" };
-}
-function blankNode(entry) {
-  return {
-    id: entry.id,
-    kind: entry.kind,
-    name: entry.variable ? entry.variable.name : entry.name,
-    units: entry.variable ? entry.variable.units || "" : "",
-    description: entry.variable ? entry.variable.description || "" : "",
-    source: null,
-    children: [],
-    inflows: [],
-    outflows: [],
-    cycle: false,
-    truncated: false,
-    missing: false,
-    parseError: null,
-    note: ""
-  };
-}
-function expandNode(ctx, entry, path3, depth) {
-  const node = blankNode(entry);
-  if (entry.missing) {
-    node.missing = true;
-    node.note = "Not found in the model \u2014 the validator will flag this.";
-    return node;
-  }
-  if (path3.has(entry.id)) {
-    node.cycle = true;
-    node.note = "Already shown above \u2014 this is a feedback loop.";
-    return node;
-  }
-  const nextPath = new Set(path3);
-  nextPath.add(entry.id);
-  node.source = sourceOf(ctx, entry);
-  if (entry.kind === "constant" || entry.kind === "tableFunction") return node;
-  if (depth >= ctx.maxDepth) {
-    node.truncated = true;
-    node.note = `Expansion stopped at depth ${ctx.maxDepth}.`;
-    return node;
-  }
-  const { error: error2 } = astFor(ctx, entry);
-  if (error2) {
-    node.parseError = error2;
-    node.note = `This formula could not be read: ${error2}`;
-    return node;
-  }
-  for (const ref of referencesOf(ctx, entry)) {
-    if (ref.missing) {
-      const missing = blankNode({ id: null, kind: "unknown", name: ref.name });
-      missing.missing = true;
-      missing.note = "Not found in the model \u2014 the validator will flag this.";
-      node.children.push(missing);
-      continue;
-    }
-    node.children.push(expandNode(ctx, ref, nextPath, depth + 1));
-  }
-  if (entry.kind === "stock") {
-    for (const flow of flowsInto(ctx.model, entry.id)) {
-      node.inflows.push(expandNode(ctx, { id: flow.id, kind: "flow", variable: flow }, nextPath, depth + 1));
-    }
-    for (const flow of flowsOutOf(ctx.model, entry.id)) {
-      node.outflows.push(expandNode(ctx, { id: flow.id, kind: "flow", variable: flow }, nextPath, depth + 1));
-    }
-  }
-  return node;
-}
-function explainVariable(model, variableId, options = {}) {
-  const ctx = makeContext(model, options);
-  const entry = findVariable2(model, variableId);
-  if (!entry) return null;
-  const v = entry.variable;
-  const { id, kind } = entry;
-  const targetType = kind === "stock" ? "stock" : kind === "flow" ? "flow" : "variable";
-  const references = (findVariableReferences(model, id) || []).map((r) => ({
-    kind: r.kind,
-    id: r.id,
-    name: r.name,
-    via: r.via
-  }));
-  const links = (model.causalLinks || []).filter((l) => l && (l.fromId === id || l.toId === id)).map((l) => ({
-    id: l.id,
-    from: nameOfId(ctx, l.fromId),
-    to: nameOfId(ctx, l.toId),
-    direction: l.fromId === id ? "outgoing" : "incoming",
-    polarity: l.polarity || "?",
-    description: l.description || ""
-  }));
-  const goals = (model.goals || []).filter((g) => g && g.variableId === id).map((g) => ({
-    id: g.id,
-    label: g.label || "",
-    metric: g.metric || "",
-    operator: g.operator || "",
-    target: g.target
-  }));
-  const smId = subModelIdOf(v);
-  const sm = (model.subModels || []).find((s) => s && s.id === smId) || null;
-  return {
-    id,
-    kind,
-    name: v.name,
-    units: v.units || "",
-    description: v.description || "",
-    source: sourceOf(ctx, entry),
-    derivation: expandNode(ctx, entry, /* @__PURE__ */ new Set(), 0),
-    // What depends on this variable.
-    references,
-    // The causal links touching it.
-    links,
-    // The feedback loops it sits in.
-    loops: loopsFor(ctx, id),
-    // The goals that measure it.
-    goals,
-    // The evidence and assumptions behind it.
-    backing: backingFor(model, targetType, id),
-    // What the validator says about it.
-    warnings: warningsFor(ctx, v),
-    subModel: sm ? { id: sm.id, name: sm.name, color: sm.color || null } : null,
-    subscripts: subscriptInfo(model, v),
-    // For a stock, the flows that move it (names only — the derivation
-    // above carries the full nodes).
-    flows: kind === "stock" ? {
-      inflows: flowsInto(model, id).map((f) => f.name),
-      outflows: flowsOutOf(model, id).map((f) => f.name)
-    } : null,
-    // Set when the model has two variables with this name — the validator
-    // warns about it (W21), and an explanation that silently picked one
-    // would be confidently wrong.
-    ambiguous: ctx.duplicates.has(v.name) ? [v.name] : []
-  };
-}
-function explainSubModel(model, subModelId, options = {}) {
-  const ctx = makeContext(model, options);
-  const subModel = (model.subModels || []).find((sm) => sm && sm.id === subModelId);
-  if (!subModel) return null;
-  const members = [];
-  for (const kind of ["stock", "flow", "auxiliary", "constant"]) {
-    for (const v of listFor(model, kind)) {
-      if (subModelIdOf(v) !== subModelId) continue;
-      members.push({
-        id: v.id,
-        kind,
-        name: v.name,
-        units: v.units || "",
-        description: v.description || ""
-      });
-    }
-  }
-  const memberIds = new Set(members.map((m) => m.id));
-  const refMap = referenceMap(ctx);
-  const inputs = [];
-  const outputs = [];
-  const seenInput = /* @__PURE__ */ new Set();
-  const seenOutput = /* @__PURE__ */ new Set();
-  for (const member of members) {
-    for (const ref of refMap.get(member.id) || []) {
-      if (ref.missing || ref.id === null) continue;
-      if (memberIds.has(ref.id)) continue;
-      const key = `${ref.id}::equation`;
-      if (seenInput.has(key)) continue;
-      seenInput.add(key);
-      inputs.push({ id: ref.id, name: ref.name, kind: ref.kind, via: "equation", from: member.name });
-    }
-  }
-  for (const [variableId, refs] of refMap.entries()) {
-    if (memberIds.has(variableId)) continue;
-    const outside = findVariable2(ctx.model, variableId);
-    for (const ref of refs) {
-      if (ref.missing || ref.id === null) continue;
-      if (!memberIds.has(ref.id)) continue;
-      const key = `${ref.id}::equation`;
-      if (seenOutput.has(key)) continue;
-      seenOutput.add(key);
-      outputs.push({ id: ref.id, name: ref.name, kind: ref.kind, via: "equation", to: outside ? outside.variable.name : variableId });
-    }
-  }
-  for (const flow of model.flows || []) {
-    if (!flow) continue;
-    const flowInside = memberIds.has(flow.id);
-    const destInside = flow.destStockId && memberIds.has(flow.destStockId);
-    const sourceInside = flow.sourceStockId && memberIds.has(flow.sourceStockId);
-    if (flowInside && flow.destStockId && !destInside) {
-      const key = `${flow.destStockId}::flow`;
-      if (!seenOutput.has(key)) {
-        seenOutput.add(key);
-        outputs.push({ id: flow.destStockId, name: nameOfId(ctx, flow.destStockId), kind: "stock", via: "flow", to: flow.name });
-      }
-    }
-    if (flowInside && flow.sourceStockId && !sourceInside) {
-      const key = `${flow.sourceStockId}::flow`;
-      if (!seenInput.has(key)) {
-        seenInput.add(key);
-        inputs.push({ id: flow.sourceStockId, name: nameOfId(ctx, flow.sourceStockId), kind: "stock", via: "flow", from: flow.name });
-      }
-    }
-    if (!flowInside && destInside) {
-      const key = `${flow.id}::flow`;
-      if (!seenInput.has(key)) {
-        seenInput.add(key);
-        inputs.push({ id: flow.id, name: flow.name, kind: "flow", via: "flow", from: nameOfId(ctx, flow.sourceStockId) });
-      }
-    }
-    if (!flowInside && sourceInside) {
-      const key = `${flow.id}::flow`;
-      if (!seenOutput.has(key)) {
-        seenOutput.add(key);
-        outputs.push({ id: flow.id, name: flow.name, kind: "flow", via: "flow", to: nameOfId(ctx, flow.destStockId) });
-      }
-    }
-  }
-  const internalFlows = (model.flows || []).filter((f) => f && memberIds.has(f.id)).map((f) => ({
-    id: f.id,
-    name: f.name,
-    from: f.sourceStockId ? nameOfId(ctx, f.sourceStockId) : null,
-    to: f.destStockId ? nameOfId(ctx, f.destStockId) : null,
-    fromInside: f.sourceStockId ? memberIds.has(f.sourceStockId) : null,
-    toInside: f.destStockId ? memberIds.has(f.destStockId) : null,
-    description: f.description || ""
-  }));
-  const stocks = members.filter((m) => m.kind === "stock").map((m) => ({
-    id: m.id,
-    name: m.name,
-    units: m.units,
-    inflows: flowsInto(model, m.id).map((f) => ({ id: f.id, name: f.name, inside: memberIds.has(f.id) })),
-    outflows: flowsOutOf(model, m.id).map((f) => ({ id: f.id, name: f.name, inside: memberIds.has(f.id) }))
-  }));
-  const backedTargets = members.filter((m) => backingFor(model, m.kind === "stock" ? "stock" : m.kind === "flow" ? "flow" : "variable", m.id).length > 0).length;
-  return {
-    id: subModel.id,
-    name: subModel.name,
-    color: subModel.color || null,
-    description: subModel.description || "",
-    members,
-    memberCount: members.length,
-    stocks,
-    internalFlows,
-    boundary: { inputs, outputs },
-    loops: allLoops(ctx).filter((l) => (l.nodeIds || []).some((id) => memberIds.has(id))).map((l) => ({
-      stableId: l.stableId,
-      type: l.type,
-      label: l.label,
-      members: (l.nodeIds || []).map((id) => nameOfId(ctx, id))
-    })),
-    goals: (model.goals || []).filter((g) => g && members.some((m) => m.id === g.variableId)).map((g) => ({ id: g.id, label: g.label || "", metric: g.metric || "", operator: g.operator || "", target: g.target })),
-    evidenceCoverage: { backed: backedTargets, total: members.length }
   };
 }
 
