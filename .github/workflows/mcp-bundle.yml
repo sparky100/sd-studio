@@ -35,7 +35,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          # Node 22 is what .nvmrc pins and what the app's build requires
+          # (see CLOUDFLARE_DEPLOY.md). This job installs the app's own
+          # dependencies too (the bundled engine imports them), so it
+          # must run on the same version the app is built with.
+          node-version: "22"
           cache: "npm"
           cache-dependency-path: |
             package-lock.json

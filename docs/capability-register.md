@@ -1,41 +1,180 @@
-# SD Studio — Capability Register
+# Loop (SD-Studio) — Capability Register
 
-**Status date:** August 2026
+**Status date:** 20 October 2026 · **Refreshed at commit:** `c94af63`
 
-Register of implemented modelling capabilities. Anything listed as Supported is
-implemented and tested; where a benchmark exists it is benchmarked. Statuses
-were refreshed through Sprint S22.
+Register of implemented modelling capabilities. Anything listed as **Supported** is implemented and covered by tests; where a benchmark exists it is benchmarked. This refresh replaces the August 2026 (Sprint S22) version, which predated the August 2026 remediation wave and the October 2026 feature stream — see the "What changed in this refresh" note at the end for the specific corrections.
 
-| Scenario class | Status | Notes |
-|----------------|--------|-------|
-| Single-stock exponential growth/decay | ✓ Supported — benchmarked | BM-1, BM-2, BM-3 |
-| First- and third-order material delays | ✓ Supported — benchmarked | BM-4, BM-5 |
-| Non-linear table function relationships | ✓ Supported — qualitative | Linear + discrete interpolation implemented; no analytical benchmark |
-| Multi-stock feedback — reinforcing loops | ✓ Supported — benchmarked | BM-7 (Bass), BM-6 (prey growth) |
-| Multi-stock feedback — balancing loops | ✓ Supported — benchmarked | BM-6 (predation) |
-| Scenario / parameter comparison | ✓ Supported | ScenarioPanel — named overrides run against baseline, compared on one chart |
-| Sensitivity analysis (parameter sweep) | ✓ Supported | SensitivityPanel — linear sweep of a constant/stock initial condition; optional second parameter runs a 2D grid rendered as a heatmap (see ADR-020) |
-| Results export (table + CSV) | ✓ Supported | ResultsTable — any completed run, chart-only previously |
-| XMILE model interchange (scalar models) | ✓ Supported | src/engine/xmile.js — import/export; arrays/macros/conveyors/multi-module rejected with a specific error (see ADR-003) |
-| Stochastic SD (noise terms) | ~ Partial | NORMAL/UNIFORM functions implemented. No analytical benchmark in v1.0. |
-| Units-consistency checking | ~ Partial — symbolic only | ADR-005. Equation-internal (+/-, MAX/MIN/IF_THEN_ELSE) checked; no unit conversion; no flow-vs-stock/time consistency yet |
-| Persisted model version history | ✓ Supported | ADR-006. Explicit "Save Version" checkpoints, immutable model_json, restore into working model |
-| Sub-model / sector organization | ✓ Supported — filter/highlight | ADR-007. Color-tag + canvas filter; not draggable containment |
-| Model library search/tags/duplicate | ✓ Supported | Search box, tag chips (reuses existing tags column), duplicate-model action |
-| Canvas auto-layout + annotations | ✓ Supported | ADR-008. dagre-based one-shot "Auto-layout"; sticky-note annotation nodes |
-| Graphical table-function editor | ✓ Supported | ADR-009. SVG drag-the-curve view, augments (not replaces) the row-based table |
-| Run-time canvas animation | ✓ Supported — scrub, not live | ADR-010, ADR-014. A completed run's values scrub onto the canvas — in the Flow view of the Run/Results tabs and on the Draw canvas itself (per-node value badges, tank-fill, sparklines). No live streaming during a run |
-| Collaboration | ✓ Supported — named access, Phase A | ADR-011. Viewer/editor invites by email via RLS; no live co-editing (Phase B, not built) |
-| Arrays / subscripted variables | ✓ Supported — single dimension | ADR-004; BM-10 benchmark. Apply-to-all equations only; no multi-dimension, no per-element overrides |
-| Comparison / logical operators in equations | ✓ Supported | ADR-016. `<`, `>`, `<=`, `>=`, `=`, `<>`, `AND`, `OR`, `NOT` — evaluate to 1/0, compose with IF_THEN_ELSE for threshold/hysteresis behavior (e.g. thermostats) |
-| Ghost / shadow variables | ✓ Supported | ADR-015. Extra canvas placements that share a primary variable's equation and value; primary delete strips its ghosts |
-| AI-led interview elicitation + evidence/assumption tracking | ✓ Supported | ADR-017. One-question-per-turn structural drafting (Interview tab); generic `backingLinks` join connects evidence/assumption records to any element type (stock/flow/variable/causal link/reference mode/feedback loop) |
-| Empirical data + reference-mode sketching, model fit | ✓ Supported | ADR-018 (empirical reference modes). CSV-imported `dataPoints` on evidence records, sketched reference-mode curves, fit metrics (plain-language verdict, with RMSE/MAE/MAPE/R² on request) and parameter calibration together in the Run → Fit to data sub-tab |
-| Leverage-point + system-archetype hints | ✓ Supported — advisory only | ADR-018 (leverage points & archetypes). Five observable tiers (Meadows-inspired) tallied from the live model; topology-only, hedged archetype candidates (Shifting the Burden, Limits to Growth, Tragedy of the Commons, etc.) from loop-pair overlap. Never a diagnosis, never blocking |
-| Equation pattern templates | ✓ Supported — deterministic | ADR-021. Slot-based generic SD equation forms insertable from the EquationEditor toolbar; no LLM |
-| Variable deletion — warn-then-delete cascade | ✓ Supported | ADR-022. Equation references get a consent warning; structural references (causal links, reference modes, goals, table inputs, backing links, ghosts) cascade automatically with a confirming summary |
-| Model export — JSON | ✓ Supported | Access & Sharing "Export JSON"; round-trips through library "Import JSON" |
-| Overview page + results dashboard | ✓ Supported | Overview tab (label/description/notes with Markdown preview); Results tab split into Summary (run selector, metric cards, chart/table/Flow, goals, model-changes) and History |
-| GIS / real-world geography | ✗ Not supported | Out of scope v1.0 |
-| Agent-based extensions | ✗ Not supported | Use AB Studio |
-| Hybrid DES/SD models | ✗ Not supported | Deferred post-maturity |
+Status codes: **✓ Supported** · **◐ Partial** (present but materially limited) · **✗ Not supported**.
+
+---
+
+## 1. Numerical core and simulation
+
+| Capability | Status | Notes |
+|---|---|---|
+| Single-stock exponential growth/decay | ✓ Supported — benchmarked | BM-1, BM-2, BM-3 (RK4 and Euler) |
+| First-, third- and Nth-order material delays | ✓ Supported — benchmarked | BM-4, BM-5. `DELAY1`/`DELAY3`/`SMOOTH`/`SMOOTH3`/`DELAY_N`/`SMOOTH_N`/`DELAY_FIXED`; delays initialise to the input's first value (Vensim/Stella semantics) and support variable delay times |
+| Fixed-step Euler and RK4 integration | ✓ Supported | `src/engine/integrator.js`. RK4 on stocks; delay and stateful state advance by Euler (ADR-002), surfaced as a run warning |
+| Adaptive / second-order integration | ✗ Not supported | Only Euler and RK4. Vensim offers RK2 and adaptive stepping |
+| Non-linear table function relationships | ✓ Supported — qualitative | Linear + discrete interpolation, plus clamp or linear extrapolation modes. No analytical benchmark |
+| Stochastic SD (noise terms) | ✓ Supported | `NORMAL`, `UNIFORM`, `TRIANGULAR`, `EXPONENTIAL`, `POISSON`, `LOGNORMAL`; one draw per (call site, element, step), frozen across RK4 sub-stages; seeded `mulberry32` |
+| Calendar time (actual dates on the axis) | ✓ Supported | `startDate` + a time unit; `DATE` in equations; a Simulation time ↔ Actual dates toggle on every run-view chart (Sprint S23) |
+| SAVEPER (output save interval) | ✓ Supported | Recording cadence decoupled from DT; a positive whole multiple of DT |
+| INITIAL TIME (non-zero start) | ✓ Supported | The run's time axis starts at `startTime` |
+| Stock–flow semantics | ✓ Supported | Uniflow clamping at zero with a run warning (Stella semantics, ADR-032); conservation-safe non-negative stocks (outflows constrained before integration) |
+| Warmup period | ✓ Supported | The first N time units of output are discarded |
+| Run determinism and provenance | ✓ Supported | Immutable `model_snapshot`, `engine_version`, `prng_algorithm`, `base_seed` and `experiment_config` on every run, enforced by a Postgres trigger. No `Math.random()` anywhere in `src/engine/` |
+| **Reproduce Run** | ✓ Supported | Re-runs a stored run from its own snapshot, settings and seed, and checks the new numbers against the original. Reports an exact reproduction, the largest differences, and warns when the engine version has changed (`src/engine/reproduce.js`) |
+| Engine performance at scale | ◐ Limited | The engine walks a cached AST per evaluation: ~27,000 steps/s on a small model, ~3,000 steps/s on a 50-stock/100-flow/200-auxiliary stress model. The synthetic-stress benchmark misses its original 2 s target by 5–6×; a loose 30 s regression guard now stands in its place. See `docs/performance-envelope.md` |
+
+## 2. Model building and authoring
+
+| Capability | Status | Notes |
+|---|---|---|
+| Stocks / flows / auxiliaries / constants / table functions | ✓ Supported | Table, Draw and Define (form) editors over one shared `model_json` |
+| Dual-mode authoring (table + canvas) | ✓ Supported | Draw canvas (React Flow) and a spreadsheet-style Edit tab, editing the same model object |
+| Classic SD notation — pipes, valves, clouds | ✓ Supported | ADR-031: heavy straight pipe-and-valve flows, cloud sources/sinks, causal links visually distinct from pipes, delay marks, optional R/B loop labels |
+| Sub-models | ✓ Supported | Collapsible containers with headline variables (ADR-024), colour tags, canvas filter, per-lane layout. Not nested; no template/instance reuse; no scoped names |
+| Ghost / shadow variables | ✓ Supported | ADR-015, ADR-028. Extra canvas placements sharing a primary's equation and value; auto-ghosted when a variable would need two placements |
+| Equation pattern templates | ✓ Supported — deterministic | ADR-021. 11 slot-based generic SD forms from the EquationEditor toolbar. No LLM |
+| Comparison / logical operators | ✓ Supported | ADR-016. `<`, `>`, `<=`, `>=`, `=`, `<>`, `AND`, `OR`, `NOT` → 1/0, composing with `IF_THEN_ELSE` |
+| Built-in function library | ✓ Supported | 43 functions: delays, stateful functions (`TREND`, `FORECAST`, `NPV`, `SAMPLE_IF_TRUE`), test inputs (`STEP`, `RAMP`, `PULSE`, `PULSE_TRAIN`), safe division (`XIDZ`, `ZIDZ`), maths, lookups, array aggregation (`SUM`, `MEAN`, `VMAX`, `VMIN`) |
+| User-defined macros / functions | ✗ Not supported | The equation language is closed. Insight Maker and Vensim both allow user extensions |
+| Equation language semantics | ✓ Supported | One hand-written recursive-descent parser; no `eval`/`new Function`; quoted identifiers; scientific notation; `TIME`/`DATE` reserved |
+| Graphical table-function curve editor | ✓ Supported | ADR-009. SVG drag-the-curve, augmenting the row table |
+| Canvas auto-layout + annotations | ✓ Supported | ADR-008, ADR-026–ADR-030. dagre-based SD-aware lane layout, satellites, pinning, sticky-note annotations, per-element hide, zoom to 10% with a low-detail mode below 35% |
+| Molecule / multi-variable structure library | ✗ Not supported | Only single-equation templates and complete reference models. Vensim (Molecules) and Stella (Assemblies) both ship reusable structure blocks |
+| Model health linter | ◐ Partial | ~23 validator warnings, an evidence-coverage panel and a causal-link drift check, but no aggregate scorecard surface |
+
+## 3. Arrays, subscripts and disaggregation
+
+| Capability | Status | Notes |
+|---|---|---|
+| Subscripted variables | ✓ Supported | Multi-dimensional (ADR-004, ADR-033); `Var[Element]` indexing; same-dimension bare references; per-element equation overrides (`exceptEquations`); `SUM`/`MEAN`/`VMAX`/`VMIN` aggregation |
+| Arrayed scenario and sweep overrides | ✓ Supported | `id::element` override keys |
+| Marked-dimension aggregation (`SUM(x[dim!])`), dimension mapping, subranges | ✗ Not supported | ADR-033 deferrals |
+| Multi-dimensional XMILE export | ✗ Not supported | 1-D arrayed export is supported; 2-D and per-element overrides are rejected on export (accepted on import) |
+
+## 4. Analysis and validation
+
+| Capability | Status | Notes |
+|---|---|---|
+| Structural loop detection + R/B classification | ✓ Supported | `src/engine/loops.js`; de-duplicated (ADR-034) |
+| Equation-derived polarity inference | ✓ Supported | ADR-034. Conservative sign inference — `+`, `−` or `unknown`, never a guess. A stale drawn polarity is flagged (W23) |
+| Equation ↔ causal-link drift detection | ✓ Supported | W22: an arrow whose target's equation does not reference its source is flagged |
+| Units-consistency checking | ◐ Partial — symbolic only | ADR-005. Intra-equation `+`/`−` and matching-arg function calls are checked, and a flow's units are checked against its stock's units per time unit. **No unit conversion and no dimensional algebra** — `month` and `year` are unrelated symbols, not an ontology |
+| **Policy / scenario optimisation** | ✗ Not supported | Parameter calibration exists, but nothing searches a policy space for a stated objective. Vensim (OptQuest), AnyLogic, Insight Maker and Analytica all do |
+| Parameter calibration against empirical data | ✓ Supported | ADR-035. Nelder–Mead over selected constants, bounded by their own min/max; objective is the mean of per-target normalised RMSE. Never applied without review |
+| Monte Carlo simulation | ✓ Supported | Up to 300 runs; independent or Latin hypercube sampling; uniform/normal/triangular/lognormal inputs; 5th–95th and 25th–75th percentile bands; seed-reproducible |
+| Sensitivity ranking (tornado) | ✓ Supported — Spearman | `src/engine/sensitivityRanking.js`. Spearman rank correlation; PRCC is the natural upgrade and is not implemented |
+| Two-parameter sensitivity grid | ✓ Supported | ADR-020. Opt-in heatmap, up to 6 × 6 runs |
+| Model fit against empirical data | ✓ Supported | RMSE, MAE, MAPE, R², with a plain-language verdict. Subscripted series are named but not scored |
+| Goals and assertions | ◐ Partial | Final / mean / peak / always / never goals with comparators, evaluated per run and per scenario. No *failing* assertion kind and no stored expected-behaviour fixtures — a model cannot yet carry its own test suite |
+| Reality checks / extreme-condition battery | ✓ Supported | `src/engine/extremeConditions.js`. Drives each constant to zero and to an extreme, flagging errors, non-finite values and stock violations |
+| **Loop dominance analysis** | ✓ Supported | ADR-036. Which loop was in charge, and when: phases, per-loop share of the run and at the end, a ranked list, user-named loops. **Not supported for subscripted models** |
+| Runtime causal tracing | ◐ Partial | `src/engine/causalTracing.js`. One-hop drivers and uses (a causes strip). No recursive causes/uses tree and no exportable causal table, as Vensim 10.4 has |
+| Approach analysis ("Excel or Loop?") | ✓ Supported | `src/engine/approachAnalysis.js`. Dependency graph from the equations, iterative Tarjan SCC, a verdict plus reasons and suggestions. Does not test what happens when a loop is cut |
+| Leverage points and system archetypes | ✓ Supported — advisory only | ADR-018. Five Meadows-inspired tiers; hedged archetype candidates. Never a diagnosis, never blocking |
+| Validation rules | ✓ Supported | 12 error codes (E1–E12) and 23 warning codes (W1–W23), plus the later flow-vs-stock and delay-time-unit checks. Errors block a run; warnings never do |
+
+## 5. Data attachment
+
+| Capability | Status | Notes |
+|---|---|---|
+| Empirical data on evidence records | ✓ Supported | Inline `dataPoints` with CSV import/export; time-based only |
+| Reference-mode sketching | ✓ Supported | Point-based SVG curve editor, or a link to an evidence record's points |
+| Data sources beyond CSV | ✗ Not supported | No Excel, database, REST or live data connection. Vensim, Powersim, AnyLogic and Insight Maker all read spreadsheets |
+| Evidence and assumption provenance | ✓ Supported | ADR-017. A generic `backingLinks` join to any target type (stock, flow, variable, causal link, reference mode, feedback loop), with contested flags, staleness (W15) and loop-centrality warnings (W12/W13) |
+| Empirical data on a calendar-date axis | ✗ Not supported | Time-based data only (ADR-018) |
+
+## 6. Interchange and export
+
+| Capability | Status | Notes |
+|---|---|---|
+| XMILE import / export | ✓ Supported — scalar + 1-D arrays | ADR-003, ADR-037, with a real dialect translator (`xmileDialect.js`). Macros, conveyors, multi-module files and 2-D dimensions are rejected with a specific error, never partially imported |
+| **Vensim `.mdl` import** | ✓ Supported — scalar | ADR-037. The native Vensim text format: `INTEG` net decomposition, `WITH LOOKUP` synthesis, control-variable capture. Diagram (sketch) coordinates, subscripted Vensim variables, macros, conveyors and multi-module files are rejected |
+| Model export — JSON | ✓ Supported | Access & Sharing → Export JSON; round-trips through the library's Import JSON, including saved scenarios |
+| Results export | ✓ Supported | CSV (with a Date column in calendar mode, and comparison runs joined by time value), run-analysis JSON and Markdown, chart PNG |
+| Model report | ◐ Built but not surfaced | `src/reports/reportGenerator.js` builds a 7-section HTML report, but **nothing in the UI calls it**. No PDF export, no per-variable model documentation |
+| Export to code (Python) | ✗ Not supported | PySD and BPTK-Py read Vensim and XMILE models into Python; Loop cannot export one |
+| Other vendor formats | ✗ Not supported | No `.vdf` (Vensim binary), `.xlsx`, System Dynamics Modeler `.sm`, Powersim, or Insight Maker project files |
+
+## 7. Results, runs and reproducibility
+
+| Capability | Status | Notes |
+|---|---|---|
+| Run history and results storage | ✓ Supported | Every run stores its own model snapshot and complete results, so history survives later edits to the model |
+| **Run notes and archiving** | ✓ Supported | `sd_runs.notes` and `sd_runs.archived` are writable and surfaced. Both columns existed in the schema from the start but had no UI and were never written |
+| **Cross-model run search** | ✓ Supported | A "Recent runs" library tab searches every run the signed-in user can see, by run name or note |
+| Run history paging | ✓ Supported | The list pages rather than truncating silently, and reports the true total ("50 of 212") |
+| Saved-run comparison overlays | ✓ Supported | Any saved run can be overlaid on the results charts, tables and exports |
+| Live Parameter Sliders | ✓ Supported | Grouped by sub-model; the constant's own min/max bounds are used, not a synthetic ±50% range |
+| Canvas replay (scrub) | ✓ Supported — scrub, not live | ADR-010, ADR-014. A completed run's values scrub onto the canvas with per-node badges, tank-fill and sparklines. **No live streaming during a run** (`RUN_ANIMATED` is a stub) |
+| Results presentation | ◐ Partial | Per-variable / overlay / data / diagram views, metric cards, goals. No dual-axis chart, no combined chart+table split, no event markers on charts, no standalone diagram image download |
+| Model version history | ✓ Supported | ADR-006. Explicit checkpoints, immutable `model_json`, restore into the working model. **No diff between versions** |
+
+## 8. Collaboration, publishing and access
+
+| Capability | Status | Notes |
+|---|---|---|
+| Named collaborators | ✓ Supported | ADR-011. Viewer/editor invites by email, resolved through `auth.jwt()->>'email'` and enforced by RLS |
+| Public models and view-only visitors | ✓ Supported | A visitor who is neither owner nor editor opens read-only and can make a copy |
+| Optimistic concurrency | ✓ Supported | ADR-023. `row_version` compare-and-swap; a conflict dialog checkpoints both sides before offering "Keep mine" / "Take theirs" |
+| Model lock | ✓ Supported | `sd_models.is_locked`, enforced by a database trigger |
+| **Live co-editing** | ✗ Not supported | ADR-011 Phase B. No presence, no CRDT/OT. Insight Maker offers shared editing |
+| **Publish a simulator** | ✗ Not supported | No public URL, embed, or dashboard for a running model. Vensim DSS, Stella (isee Exchange), Insight Maker, Powersim and AnyLogic Cloud all do. The `/shared/run/:id` route was removed in ADR-019 and never replaced |
+| Community / model gallery | ✗ Not supported | Public models exist, but there is no template publishing, forking, rating or gallery |
+
+## 9. AI assistance
+
+| Capability | Status | Notes |
+|---|---|---|
+| Model generation from a description | ✓ Supported | The Describe tab: generate → validate-and-repair → quick test run → per-kind diff → Diagram preview, with the user's evidence, assumptions and loop names preserved |
+| AI-led interview elicitation | ✓ Supported | Three SD-native strategies (reference-mode-first, GMB causal mapping, structural iceberg), one question per turn, convergence detection, resumable sessions |
+| Run narrative and Q&A | ✓ Supported | Grounded in deterministic findings (loops, dominance, fit, validator health, goal outcomes) that the model is told not to re-derive |
+| Anomaly detection and explanation | ✓ Supported | Detection is deterministic, not AI: negative stocks (first crossing, minimum, when) and missed goals. The AI explains the one you choose |
+| Experiment proposals | ✓ Supported | Up to three runnable sensitivity/scenario proposals; names are resolved to ids in app code, and an unusable proposal is dropped with a visible reason rather than lost |
+| Model critique against the SD method | ✗ Not supported | The AI writes models; it does not yet review one as a critical colleague would |
+| Help assistant | ✓ Supported | Streamed, grounded in the user guide |
+
+## 10. Platform and interoperability
+
+| Capability | Status | Notes |
+|---|---|---|
+| **MCP server (agent access)** | ✓ Supported | 12 tools plus a build prompt, with JSON output on the six analytic tools. A local server over plain JSON model files — no account, no data leaves the machine. **No other SD tool exposes an agent-callable surface over its engine** |
+| Programmatic run API | ✗ Not supported | No HTTP endpoint and no library API (the MCP server is the only programmatic surface) |
+| Web hosting | ✓ Supported | Static SPA + Supabase; Vercel, Netlify, Cloudflare Pages and plain static hosting documented |
+| Continuous integration | ✓ Supported | `app-ci.yml` runs the engine suite, the UI suite and the production build on every push and pull request |
+| Offline / PWA / on-premise | ✗ Not supported | No service worker, no offline mode, no desktop or self-hosted build. The MCP server runs fully locally, but the app does not |
+| Accessibility conformance | ✗ Not audited | WCAG 2.1 AA audit still deferred, though `aria-pressed`/`role="group"` patterns, a high-contrast theme and a CVD-checked chart palette are in place. Vensim states Section 508 compliance |
+
+---
+
+## What changed in this refresh
+
+The previous version was dated August 2026 and refreshed through Sprint S22. It was silent on, or wrong about, the following, all of which are now implemented:
+
+- **Corrected as overstated:** arrays/subscripts were recorded as "single dimension, apply-to-all equations only" — multi-dimensional subscripts, per-element equation overrides and array aggregation all shipped (ADR-033).
+- **Corrected as understated:** units checking was recorded as "no flow-vs-stock/time consistency yet" — that check shipped; what is still missing is conversion and dimensional algebra. Stochastic SD was recorded as "NORMAL/UNIFORM only" — four more distributions shipped. The built-in function library grew from 29 to 43 functions.
+- **Added:** SAVEPER, INITIAL TIME, parameter calibration, loop dominance, runtime causal tracing, the reality-check battery, LHS Monte Carlo, tornado ranking, saved-run comparison overlays, equation-derived polarity inference, equation↔link drift detection, Vensim `.mdl` import, 1-D arrayed XMILE, the "Excel or Loop?" approach analysis, the AI experiment proposals and anomaly drill-down, the MCP server, calendar-date axes, and the October 2026 canvas and collaboration work.
+- **Added in this release:** Reproduce Run, run notes, archiving, cross-model run search, run-history paging, and CI for the app.
+
+## What is still not supported, in one place
+
+Deliberate scope decisions and known gaps, collected so nobody has to read the whole register to find them:
+
+- **Unit conversion and dimensional algebra** (ADR-005) — units are compared, never converted.
+- **Engine performance at scale** — the AST-walking interpreter caps the size of an explorable model.
+- **Live simulation streaming** — scrub only (`RUN_ANIMATED` is a stub).
+- **Live co-editing** (ADR-011 Phase B).
+- **Publishing a simulator** — no public URL, embed or dashboard.
+- **External data sources** — no Excel, database, REST or live connection.
+- **Code-first export** — no Python, no HTTP run API.
+- **User macros and functions.**
+- **Policy / scenario optimisation** — calibration exists, search does not.
+- **Model-level assertion suites** — goals evaluate, but nothing fails a run.
+- **Molecule / structure library** (FN-17).
+- **Version diff** (FN-27).
+- **Model documentation and a PDF deliverable** — the HTML report is built but unreachable.
+- **GIS / geography** — out of scope.
+- **Agent-based and hybrid DES/SD modelling** — use AB Studio.
