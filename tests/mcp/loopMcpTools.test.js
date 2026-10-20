@@ -7,7 +7,7 @@ import path from 'node:path';
 import {
   normaliseModelInput, resolveInFolder, safeFileName, nonFinitePaths, runConfig, formatGuide,
   validationReport, save, run, calibrate, ToolError, MAX_STEPS,
-  resolveSet, scenariosForFile, compareScenarios, checkApproach, sensitivity, shapeOf, seriesStats, fmtIn, changeText,
+  resolveSet, scenariosForFile, compareScenarios, checkApproach, explain, sensitivity, shapeOf, seriesStats, fmtIn, changeText,
   checkFit, loopDominance,
 } from '../../mcp/src/tools.js';
 import { splitImportedScenarios } from '../../src/db/scenarioTransfer.js';
@@ -95,6 +95,61 @@ describe('Excel or Loop?', () => {
     expect(await checkApproach({ model: total })).toMatch(/^A spreadsheet would do\./);
     const broken = { ...total, flows: [{ id: 'f', name: 'deposits', equation: 'nope', destStockId: 's' }] };
     expect(await checkApproach({ model: broken })).toMatch(/Not run \(the model has errors\)/);
+  });
+});
+
+describe('explaining the model', () => {
+  const model = {
+    name: 'Small model',
+    stocks: [{ id: 's1', name: 'Capacity', units: 'GW', initialEquation: '10', subModelId: 'sm1' }],
+    flows: [{ id: 'f1', name: 'Build rate', units: 'GW/yr', equation: '"Base rate"', sourceStockId: 's1', destStockId: 's1', subModelId: 'sm1' }],
+    auxiliaries: [{ id: 'a1', name: 'Utilisation', units: '1', equation: 'Capacity / 10' }],
+    constants: [{ id: 'c1', name: 'Base rate', units: 'GW/yr', value: 2 }],
+    subModels: [{ id: 'sm1', name: 'Supply' }],
+    experimentDefaults: { stopTime: 10, dt: 0.25, integrationMethod: 'rk4' },
+  };
+
+  test('explains a variable: the formula, the tree, and what it depends on', async () => {
+    const text = await explain({ model, element: 'Utilisation' });
+    expect(text).toMatch(/^Utilisation - auxiliary, 1\./);
+    expect(text).toContain('How it is calculated:');
+    expect(text).toContain('Capacity');
+  });
+
+  test('the tree expands a formula into the values it is built from', async () => {
+    const text = await explain({ model, element: 'Capacity' });
+    expect(text).toContain('Base rate');
+  });
+
+  test('explains a sub-model: its members and its boundary', async () => {
+    const text = await explain({ model, element: 'Supply' });
+    expect(text).toMatch(/^Supply - a sub-model with 2 members\./);
+    expect(text).toContain('What it takes in from outside:');
+    expect(text).toContain('What it feeds to the outside:');
+  });
+
+  test('an unknown name says so, and lists what there is', async () => {
+    const text = await explain({ model, element: 'Nonesuch' });
+    expect(text).toMatch(/^No element called "Nonesuch"/);
+    expect(text).toContain('Capacity');
+  });
+
+  test('a name matching two elements is reported, not guessed at', async () => {
+    const ambiguous = { ...model, auxiliaries: [...model.auxiliaries, { id: 'a2', name: 'Utilisation', units: '1', equation: '1' }] };
+    const text = await explain({ model: ambiguous, element: 'Utilisation' });
+    expect(text).toMatch(/^More than one element is called "Utilisation"/);
+  });
+
+  test('the name is matched case-insensitively', async () => {
+    expect(await explain({ model, element: 'utilisation' })).toMatch(/^Utilisation/);
+  });
+
+  test('JSON output carries the same findings', async () => {
+    const raw = await explain({ model, element: 'Utilisation', format: 'json' });
+    const parsed = JSON.parse(raw);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.name).toBe('Utilisation');
+    expect(parsed.derivation).toBeTruthy();
   });
 });
 

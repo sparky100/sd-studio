@@ -82,13 +82,14 @@ If your app shows MCP prompts, there is also a **build_model** prompt that asks 
 | `loop_run_model` | One run (optionally with a different stop time or dt, and with `set` to try other values for constants or starting values): each stock's start, end, peak and trough with when they happen, flows and key variables, goals met or missed, stocks going negative |
 | `loop_loop_dominance` | Which loop is in charge in each phase of the run, loops ranked by influence, and each loop's share of the behaviour over time (also takes `set`) |
 | `loop_check_approach` | Excel or Loop? Whether the model's behaviour comes from feedback or a spreadsheet would do: a verdict, the reasons, and what would make system dynamics worth using |
+| `loop_explain` | How a part of the model works: for a variable, its formula expanded step by step into the values it is built from, what it depends on, what depends on it, its loops, goals and evidence; for a sub-model, its members and its boundary — what it takes in and what it feeds out |
 | `loop_check_fit` | How far the model typically is from its attached data, in plain words, with RMSE and R² per variable (also takes `set`) |
 | `loop_calibrate` | Searches for values of the named constants that fit the data; reports before/after; `saveAs` saves a fitted copy, otherwise nothing changes |
 | `loop_compare_scenarios` | The model as it is alongside up to 8 scenarios, given inline or saved with the model: per output, end value and change, peak and when, lowest value, shape of the run; and goals met per scenario |
 | `loop_sensitivity` | Varies one parameter across a range (default 5 steps), or two as a grid (up to 49 runs): values per step, where the behaviour changes shape, which outputs move most, and goals met |
 | `loop_save_model` | Saves a model file Loop imports, including any `scenarios` (which become saved scenarios); refuses a model with errors unless asked; never overwrites unless asked |
 
-**Structured output.** `loop_run_model`, `loop_loop_dominance`, `loop_check_fit`, `loop_calibrate`, `loop_compare_scenarios` and `loop_sensitivity` take `format: "json"` as well as the default `"text"`. In JSON mode the same findings come back as a JSON text block the assistant can parse, compute with and chain. A model with errors returns `{ "ok": false, "validation": { "errors": [...], "warnings": [...] } }` rather than an error.
+**Structured output.** `loop_run_model`, `loop_loop_dominance`, `loop_check_fit`, `loop_calibrate`, `loop_compare_scenarios`, `loop_sensitivity` and `loop_explain` take `format: "json"` as well as the default `"text"`. In JSON mode the same findings come back as a JSON text block the assistant can parse, compute with and chain. A model with errors returns `{ "ok": false, "validation": { "errors": [...], "warnings": [...] } }` rather than an error.
 
 ## For maintainers
 

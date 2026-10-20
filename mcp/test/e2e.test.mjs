@@ -35,10 +35,10 @@ const call = async (name, args = {}) => {
   return { text: res.content.map(c => c.text).join('\n'), isError: !!res.isError };
 };
 
-test('lists the twelve tools and the build_model prompt, with workflow instructions', async () => {
+test('lists the thirteen tools and the build_model prompt, with workflow instructions', async () => {
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(t => t.name).sort(), [
-    'loop_calibrate', 'loop_check_approach', 'loop_check_fit', 'loop_compare_scenarios', 'loop_get_format', 'loop_list_models', 'loop_loop_dominance',
+    'loop_calibrate', 'loop_check_approach', 'loop_check_fit', 'loop_compare_scenarios', 'loop_explain', 'loop_get_format', 'loop_list_models', 'loop_loop_dominance',
     'loop_read_model', 'loop_run_model', 'loop_save_model', 'loop_sensitivity', 'loop_validate_model',
   ]);
   const { prompts } = await client.listPrompts();
@@ -47,6 +47,26 @@ test('lists the twelve tools and the build_model prompt, with workflow instructi
   assert.match(prompt.messages[0].content.text, /a reservoir/);
   assert.match(client.getInstructions(), /loop_validate_model/);
   assert.match(client.getInstructions(), /loop_compare_scenarios/);
+  assert.match(client.getInstructions(), /loop_explain/);
+});
+
+// The explanation tool is the one an assistant reaches for when it has
+// been handed a model and needs to understand it before saying anything
+// about it.
+test('loop_explain says how a variable is calculated', async () => {
+  const res = await call('loop_explain', {
+    model: {
+      name: 'Small',
+      stocks: [{ id: 's1', name: 'Capacity', units: 'GW', initialEquation: '10' }],
+      auxiliaries: [{ id: 'a1', name: 'Utilisation', units: '1', equation: 'Capacity / 10' }],
+      constants: [],
+      flows: [], subModels: [], goals: [], evidence: [], backingLinks: [],
+      experimentDefaults: { stopTime: 10, dt: 0.25, integrationMethod: 'rk4' },
+    },
+    element: 'Utilisation',
+  });
+  assert.match(res.text, /How it is calculated:/);
+  assert.match(res.text, /Capacity/);
 });
 
 test('format: the schema and rules, with an example model', async () => {
