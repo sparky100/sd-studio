@@ -149,7 +149,7 @@ function DerivationNode({ node, onSelect }) {
 // The explanation is computed ONCE here and handed to the presentational
 // body — the body is also used by the Model tab's sub-model section, and
 // recomputing it in both places would parse every equation twice.
-export function ExplainSection({ model, variableId, onSelect, validation }) {
+export function ExplainSection({ model, variableId, onSelect, onAskAbout, validation }) {
   const contentToken = useModelContentToken(model);
   const explanation = useMemo(
     () => (variableId ? explainVariable(model, variableId, { validation }) : null),
@@ -162,12 +162,12 @@ export function ExplainSection({ model, variableId, onSelect, validation }) {
 
   return (
     <CollapsibleSection title="How this works">
-      <ExplainVariableBody explanation={explanation} onSelect={onSelect} />
+      <ExplainVariableBody explanation={explanation} onSelect={onSelect} onAskAbout={onAskAbout} />
     </CollapsibleSection>
   );
 }
 
-export function ExplainVariableBody({ explanation, onSelect }) {
+export function ExplainVariableBody({ explanation, onSelect, onAskAbout }) {
   const { C: d } = useTheme();
 
   if (!explanation) {
@@ -261,6 +261,16 @@ export function ExplainVariableBody({ explanation, onSelect }) {
           {`More than one variable is called "${explanation.ambiguous[0]}" — references to that name are ambiguous.`}
         </div>
       )}
+
+      {onAskAbout && (
+        <button
+          onClick={() => onAskAbout({ elementName: explanation.name, kind: explanation.kind, question: `How is ${explanation.name} calculated?` })}
+          style={{
+            alignSelf: 'flex-start', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.md,
+            padding: '5px 10px', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text,
+          }}
+        >Ask about this</button>
+      )}
     </div>
   );
 }
@@ -270,7 +280,7 @@ export function ExplainVariableBody({ explanation, onSelect }) {
 // The Model tab's sub-model section. A sub-model has no single node on
 // the canvas to select, so its explanation is reached from the list of
 // sub-models rather than from the Inspector.
-export function ExplainSubModelSection({ model, subModelId, onSelect, validation }) {
+export function ExplainSubModelSection({ model, subModelId, onSelect, onAskAbout, validation }) {
   const contentToken = useModelContentToken(model);
   const explanation = useMemo(
     () => (subModelId ? explainSubModel(model, subModelId, { validation }) : null),
@@ -288,12 +298,12 @@ export function ExplainSubModelSection({ model, subModelId, onSelect, validation
     // answering to one name, which breaks both voice control and every
     // test that asks for that button. The suffix keeps them apart.
     <CollapsibleSection title={`${explanation.name} — how it works`}>
-      <ExplainSubModelBody explanation={explanation} onSelect={onSelect} />
+      <ExplainSubModelBody explanation={explanation} onSelect={onSelect} onAskAbout={onAskAbout} />
     </CollapsibleSection>
   );
 }
 
-export function ExplainSubModelBody({ explanation, onSelect }) {
+export function ExplainSubModelBody({ explanation, onSelect, onAskAbout }) {
   const { C: d } = useTheme();
 
   if (!explanation) {
@@ -400,6 +410,16 @@ export function ExplainSubModelBody({ explanation, onSelect }) {
           {`${evidenceCoverage.backed} of ${evidenceCoverage.total} members backed`}
         </Fact>
       </div>
+
+      {onAskAbout && (
+        <button
+          onClick={() => onAskAbout({ elementName: explanation.name, kind: 'subModel', question: `How does the ${explanation.name} sub-model work?` })}
+          style={{
+            alignSelf: 'flex-start', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.md,
+            padding: '5px 10px', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text,
+          }}
+        >Ask about this</button>
+      )}
     </div>
   );
 }

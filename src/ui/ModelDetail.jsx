@@ -11,6 +11,7 @@ import TableTab from './editors/TableTab.jsx';
 import VisualDesigner from './visual-designer/VisualDesigner.jsx';
 import AIDesigner from './ai-designer/AIDesigner.jsx';
 import InterviewDesigner from './interview-designer/InterviewDesigner.jsx';
+import AskPanel from './ask-designer/AskPanel.jsx';
 import ExecuteShell from './execute/ExecuteShell.jsx';
 import ResultsShell from './execute/ResultsShell.jsx';
 import { useRunComparison } from './execute/useRunComparison.js';
@@ -181,6 +182,10 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
   // The Interview's "Fill in equations with Describe" hand-off: a one-shot
   // prompt Describe sends as soon as it mounts. { id, display, prompt }.
   const [describeHandoff, setDescribeHandoff] = useState(null);
+  // A question handed from the Draw canvas's "How this works" section to
+  // the Ask tab: { question, elementName }. The same shape as
+  // describeHandoff — a one-shot prefill, consumed by the panel.
+  const [askHandoff, setAskHandoff] = useState(null);
   // Which variable (any type FormsEditor edits — stock/flow/auxiliary/
   // constant/tableFunction) to switch to and scroll to in Define. One-shot:
   // FormsEditor clears it via onClearFocusVariable once handled.
@@ -926,7 +931,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
     activeView === 'model' && React.createElement('div', {
       style: { display: 'flex', flexWrap: 'wrap', background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, paddingLeft: t.space.lg, flexShrink: 0 },
     },
-      ...['table', 'visual', 'forms', 'ai', 'interview'].map(mode =>
+      ...['table', 'visual', 'forms', 'ai', 'interview', 'ask'].map(mode =>
         React.createElement('button', {
           key: mode, onClick: () => setAuthoringMode(mode),
           style: {
@@ -937,7 +942,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
             borderBottom: authoringMode === mode ? `2px solid ${d.accent}` : '2px solid transparent',
             marginBottom: '-1px',
           },
-        }, mode === 'table' ? 'Edit' : mode === 'forms' ? 'Define' : mode === 'visual' ? 'Draw' : mode === 'ai' ? 'Describe' : 'Interview'),
+        }, mode === 'table' ? 'Edit' : mode === 'forms' ? 'Define' : mode === 'visual' ? 'Draw' : mode === 'ai' ? 'Describe' : mode === 'ask' ? 'Ask' : 'Interview'),
       ),
     ),
 
@@ -990,6 +995,10 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
           // itself — so the result is handed down. ModelDetail already
           // keeps one, memoised on the model.
           validation: validationResult,
+          // "Ask about this" — the Explain panel's handoff to the Ask tab
+          // (Phase 2, slice 3). The Draw canvas does not own the Ask tab,
+          // so the handoff goes up to here and the tab is switched.
+          onAskAboutModel: (handoff) => { setAskHandoff(handoff); setAuthoringMode('ask'); },
           historyRestoreToken: historyHook.restoreToken,
           onSwitchToForms: (id) => { setFocusDefineId(id); setAuthoringMode('forms'); },
           focusVariableId, onClearFocusVariable: () => setFocusVariableId(null),
@@ -1014,6 +1023,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
         }),
       ),
       activeView === 'model' && authoringMode === 'ai'     && React.createElement(AIDesigner, { model, onChange: handleModelChange, userId, pendingPrompt: describeHandoff, onSwitchMode: setAuthoringMode }),
+      activeView === 'model' && authoringMode === 'ask'    && React.createElement(AskPanel, { model, modelId, pendingQuestion: askHandoff, onConsumePending: () => setAskHandoff(null) }),
       activeView === 'model' && authoringMode === 'interview' && React.createElement(InterviewDesigner, { model, onChange: handleModelChange, userId, modelId, onSwitchMode: setAuthoringMode, onHandoffToDescribe: (handoff) => { setDescribeHandoff({ ...handoff, id: Date.now() }); setAuthoringMode('ai'); } }),
       activeView === 'execute' && React.createElement(ExecuteShell, {
         model, modelId, validationErrors, userId, onChange: handleModelChange,

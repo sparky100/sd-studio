@@ -710,6 +710,218 @@ export function explainModel(model, options = {}) {
   };
 }
 
+// ── Finding the element a question is about ──────────────────────────────────
+
+// A word character, for the boundary check below.
+function isWordChar(ch) {
+  return /[a-z0-9_]/i.test(ch);
+}
+
+// Where does `name` appear in `text` as a whole word? -1 if it does not.
+//
+// The boundary matters: without it, a model with "Rate" and "Base rate"
+// would match the question "how does base rate work" on BOTH, and a
+// question about "Capacity" would match a variable called "Capacity
+// factor".
+function indexOfName(text, name) {
+  if (!name) return -1;
+  let from = 0;
+  while (from <= text.length - name.length) {
+    const at = text.indexOf(name, from);
+    if (at < 0) return -1;
+    const before = at > 0 ? text[at - 1] : ' ';
+    const after = at + name.length < text.length ? text[at + name.length] : ' ';
+    if (!isWordChar(before) && !isWordChar(after)) return at;
+    from = at + 1;
+  }
+  return -1;
+}
+
+/**
+ * Works out which element a question is about, DETERMINISTICALLY.
+ *
+ * This is the retrieval problem, and it is the one that decides whether
+ * the conversational surface is trustworthy. An assistant asked "how is
+ * Capacity calculated?" over a 500-variable model cannot be handed the
+ * whole model and left to work it out — and if it is, it will sometimes
+ * pick the wrong variable and answer confidently about it.
+ *
+ * So the app resolves the question against the model's own element names
+ * first, and only asks the AI to *narrate* what that resolution found.
+ *
+ * The rules:
+ *  1. An element named in the question wins, earliest mention first;
+ *     on a tie, the LONGER name wins — so "Supply chain" beats "Supply",
+ *     and "Capacity factor" beats "Capacity" when the question says
+ *     "Capacity factor".
+ *  2. If the question names nothing, there is no focus, and the model
+ *     summary is given instead — the question is a general one.
+ *  3. A name that is on TWO DIFFERENT elements is ambiguous, and is
+ *     reported rather than guessed at. (Two elements sharing a name is
+ *     what the validator warns about, W21.)
+ *
+ * Returns { kind, variableKind, id, name, ambiguous, candidates } where
+ * kind is 'variable' | 'subModel' — the same distinction the context
+ * bundle uses — and variableKind is the specific kind of a variable
+ * ('stock', 'flow', 'auxiliary', 'constant', 'tableFunction').
+ */
+export function resolveExplanationFocus(model, question) {
+  const text = String(question || '').toLowerCase();
+
+  const candidates = [];
+  for (const [variableKind, list] of [
+    ['stock', model.stocks], ['flow', model.flows], ['auxiliary', model.auxiliaries],
+    ['constant', model.constants], ['tableFunction', model.tableFunctions],
+  ]) {
+    for (const v of list || []) {
+      if (v && v.name) candidates.push({ kind: 'variable', variableKind, id: v.id, name: v.name });
+    }
+  }
+  for (const sm of model.subModels || []) {
+    if (sm && sm.name) candidates.push({ kind: 'subModel', variableKind: 'subModel', id: sm.id, name: sm.name });
+  }
+
+  if (!text.trim()) {
+    return { kind: null, variableKind: null, id: null, name: null, ambiguous: false, candidates };
+  }
+
+  // Every element whose name appears in the question, with where.
+  const hits = [];
+  for (const c of candidates) {
+    const at = indexOfName(text, String(c.name).toLowerCase());
+    if (at >= 0) hits.push({ ...c, at, nameLength: String(c.name).length });
+  }
+
+  if (hits.length === 0) {
+    return { kind: null, variableKind: null, id: null, name: null, ambiguous: false, candidates };
+  }
+
+  // Earliest mention first.
+  const earliestAt = hits.reduce((min, h) => (h.at < min ? h.at : min), hits[0].at);
+  const atEarliest = hits.filter(h => h.at === earliestAt);
+
+  // Then the most specific name: "Capacity factor" rather than "Capacity"
+  // when the question says "Capacity factor". Both start at the same
+  // place, so length is what separates them.
+  const longest = atEarliest.reduce((max, h) => (h.nameLength > max.nameLength ? h : max), atEarliest[0]);
+  const sameName = atEarliest.filter(h => h.nameLength === longest.nameLength);
+
+  // Two DIFFERENT elements with the SAME name: genuinely ambiguous, and
+  // guessing is how an explanation ends up confidently wrong.
+  const distinctIds = new Set(sameName.map(h => `${h.kind}:${h.id}`));
+  if (distinctIds.size > 1) {
+    return { kind: null, variableKind: null, id: null, name: null, ambiguous: true, candidates: sameName };
+  }
+
+  return {
+    kind: longest.kind,
+    variableKind: longest.variableKind,
+    id: longest.id,
+    name: longest.name,
+    ambiguous: false,
+    candidates,
+  };
+}
+
+// ── Rendering the context for a language model ───────────────────────────────
+
+// How many element names to list when there is no focus. A 500-variable
+// model would blow the prompt, and a list that long helps nobody.
+const MAX_LISTED_ELEMENTS = 40;
+
+function treeToText(node, indent = 0, lines = []) {
+  const pad = ' '.repeat(indent);
+  const units = node.units ? `, ${node.units}` : '';
+  let line = `${pad}${node.name} (${node.kind}${units})`;
+  if (node.cycle) line += ' — already shown above, this is a feedback loop';
+  else if (node.truncated) line += ' — expansion stopped here';
+  else if (node.parseError) line += ` — could not be read: ${node.parseError}`;
+  lines.push(line);
+  if (node.source) {
+    lines.push(node.source.label === 'Value' ? `${pad}  = ${node.source.text}` : `${pad}  ${node.source.label}: ${node.source.text}`);
+  }
+  for (const child of node.children || []) treeToText(child, indent + 2, lines);
+  for (const f of node.inflows || []) { lines.push(`${pad}  + inflow`); treeToText(f, indent + 2, lines); }
+  for (const f of node.outflows || []) { lines.push(`${pad}  - outflow`); treeToText(f, indent + 2, lines); }
+  return lines;
+}
+
+/**
+ * Renders an explanation context as text, for a prompt.
+ *
+ * The point of going through the explanation engine rather than dumping
+ * the model JSON into the prompt is that the AI is handed FACTS, not raw
+ * structure to interpret. It cannot misread a relationship, because it
+ * is never given one to misread — it is given the relationship the engine
+ * derived.
+ */
+export function renderExplanationContext(context) {
+  if (!context) return '';
+  const { model: summary, focus, focusKind } = context;
+  const lines = [];
+
+  lines.push(`Model: ${summary.name}`);
+  if (summary.description) lines.push(`Purpose: ${summary.description}`);
+  lines.push(`Structure: ${summary.counts.stocks} stocks, ${summary.counts.flows} flows, ${summary.counts.auxiliaries} auxiliaries, ${summary.counts.constants} constants, ${summary.counts.tableFunctions} table functions, ${summary.counts.subModels} sub-models, ${summary.counts.causalLinks} causal links, ${summary.counts.goals} goals.`);
+  if (summary.counts.evidence) lines.push(`Evidence records: ${summary.counts.evidence}. Assumptions: ${summary.counts.assumptions}.`);
+
+  if (summary.subModels.length) {
+    lines.push(`Sub-models: ${summary.subModels.map(sm => `${sm.name} (${sm.memberCount} members)`).join('; ')}`);
+  }
+  if (summary.loops.length) {
+    lines.push(`Feedback loops in the model: ${summary.loops.map(l => `${l.type === 'R' ? 'reinforcing' : 'balancing'} ${l.label} (${l.members.join(' → ')})`).join('; ')}`);
+  }
+  if (summary.goals.length) {
+    lines.push(`Goals: ${summary.goals.map(g => `${g.label || g.variable} — ${g.metric} ${g.operator} ${g.target}`).join('; ')}`);
+  }
+  if (summary.evidence.length) {
+    lines.push(`Evidence: ${summary.evidence.map(e => `${e.description}${e.source ? ` (${e.source})` : ''}`).join('; ')}`);
+  }
+  if (summary.assumptions.length) {
+    lines.push(`Assumptions: ${summary.assumptions.map(a => `${a.text}${a.contested ? ' (contested)' : ''}`).join('; ')}`);
+  }
+
+  const listed = summary.variables.slice(0, MAX_LISTED_ELEMENTS);
+  lines.push(`Elements: ${listed.map(v => `${v.name} (${v.kind}${v.units ? `, ${v.units}` : ''})`).join('; ')}${summary.variables.length > listed.length ? `; … and ${summary.variables.length - listed.length} more` : ''}`);
+
+  if (focusKind === 'variable' && focus) {
+    lines.push('');
+    lines.push(`The question is about: ${focus.name} (${focus.kind}${focus.units ? `, ${focus.units}` : ''})`);
+    if (focus.description) lines.push(`Its description: ${focus.description}`);
+    if (focus.source) {
+      lines.push(focus.source.label === 'Value' ? `Its value: ${focus.source.text}` : `Its ${focus.source.label.toLowerCase()}: ${focus.source.text}`);
+    }
+    if (focus.derivation) {
+      lines.push('How it is calculated:');
+      lines.push(...treeToText(focus.derivation, 2));
+    }
+    const usedBy = (focus.references || []).filter(r => r.via !== 'goal' && r.via !== 'referenceMode');
+    if (usedBy.length) lines.push(`Used by: ${usedBy.map(r => `${r.name} (via ${r.via})`).join('; ')}`);
+    if (focus.goals?.length) lines.push(`Goals on it: ${focus.goals.map(g => `${g.label || g.variable} — ${g.metric} ${g.operator} ${g.target}`).join('; ')}`);
+    if (focus.loops?.length) lines.push(`Feedback loops it sits in: ${focus.loops.map(l => `${l.type === 'R' ? 'reinforcing' : 'balancing'}: ${l.members.join(' → ')}`).join('; ')}`);
+    if (focus.backing?.length) lines.push(`Evidence behind it: ${focus.backing.map(b => `${b.recordType}: ${b.detail}${b.contested ? ' (contested)' : ''}${b.source ? ` — ${b.source}` : ''}`).join('; ')}`);
+    if (focus.warnings?.length) lines.push(`What the validator says about it: ${focus.warnings.join(' | ')}`);
+  }
+
+  if (focusKind === 'subModel' && focus) {
+    lines.push('');
+    lines.push(`The question is about the sub-model: ${focus.name} (${focus.memberCount} members)`);
+    lines.push(`It holds: ${focus.members.map(m => `${m.name} (${m.kind})`).join('; ')}`);
+    for (const s of focus.stocks || []) {
+      lines.push(`  ${s.name}: in ${s.inflows.map(f => f.name).join(', ') || '—'}, out ${s.outflows.map(f => f.name).join(', ') || '—'}`);
+    }
+    const into = focus.boundary?.inputs || [];
+    const out = focus.boundary?.outputs || [];
+    lines.push(`It takes in from outside: ${into.length ? into.map(i => `${i.name} (${i.kind}, via ${i.via})`).join('; ') : 'nothing — it is self-contained'}`);
+    lines.push(`It feeds to the outside: ${out.length ? out.map(o => `${o.name} (${o.kind}, via ${o.via})`).join('; ') : 'nothing — nothing outside uses it'}`);
+    if (focus.loops?.length) lines.push(`Feedback loops it sits in: ${focus.loops.map(l => `${l.type === 'R' ? 'reinforcing' : 'balancing'}: ${l.members.join(' → ')}`).join('; ')}`);
+    if (focus.goals?.length) lines.push(`Goals on its members: ${focus.goals.map(g => `${g.label || g.variable} — ${g.metric} ${g.operator} ${g.target}`).join('; ')}`);
+    lines.push(`Evidence: ${focus.evidenceCoverage.backed} of ${focus.evidenceCoverage.total} members backed.`);
+  }
+
+  return lines.join('\n');
+}
+
 // ── The bundle a language model would be given ──────────────────────────────
 
 /**
@@ -732,4 +944,30 @@ export function buildExplanationContext(model, options = {}) {
     focusKind: options.variableId ? 'variable' : options.subModelId ? 'subModel' : null,
     question: options.question || null,
   };
+}
+
+/**
+ * Builds the context bundle for a QUESTION, resolving which element the
+ * question is about first.
+ *
+ * This is the seam the conversational surface uses: the app decides what
+ * the question is about, and the AI is handed the facts about that
+ * element. An assistant that was handed the whole model and asked to
+ * work it out would sometimes pick the wrong variable and answer
+ * confidently about it.
+ */
+export function buildQuestionContext(model, question, options = {}) {
+  const resolved = resolveExplanationFocus(model, question);
+  const context = buildExplanationContext(model, {
+    ...options,
+    variableId: resolved.kind === 'variable' ? resolved.id : null,
+    subModelId: resolved.kind === 'subModel' ? resolved.id : null,
+    question,
+  });
+  // `focus` stays the EXPLANATION (as it is everywhere else);
+  // `resolved` is the retrieval result that chose it. Spreading `focus:
+  // resolved` over the top would quietly replace the explanation with the
+  // name-only resolution — and the renderer would then have no derivation
+  // to show, which is the whole answer.
+  return { ...context, resolved, ambiguous: resolved.ambiguous };
 }

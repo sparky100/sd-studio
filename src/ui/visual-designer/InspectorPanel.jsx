@@ -176,7 +176,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
 // below (see FIELD_REFS) a cloud click wants focused, on the NEXT render
 // after selecting the flow — see the useEffect below and
 // VisualDesigner.jsx's onNodeClick/select for how it's set/cleared.
-export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, onSelect, onRequestRename, onOpenMenu, focusField, onClearFocusField, validation = null, isMobile = false }) {
+export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, onSelect, onRequestRename, onOpenMenu, focusField, onClearFocusField, onAskAboutModel, validation = null, isMobile = false }) {
   const { C: d } = useTheme();
   const [selectedPattern, setSelectedPattern] = useState(null);
   const sourceStockRef = useRef(null);
@@ -439,7 +439,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
           can fold it away in one click. */}
       {onSelect && (
         <div style={{ marginBottom: t.space.md }}>
-          <ExplainSection model={model} variableId={selectedId} onSelect={onSelect} validation={validation} />
+          <ExplainSection model={model} variableId={selectedId} onSelect={onSelect} onAskAbout={onAskAboutModel} validation={validation} />
         </div>
       )}
       {/* Header: type badge + touch-accessible node actions (mirrors the

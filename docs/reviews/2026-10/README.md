@@ -129,14 +129,14 @@ Effort: **S** ≤ 1 day · **M** ≤ 1 week · **L** = multi-weeks. Phase 0 is a
 
 ### Phase 2 — Make the model comprehensible (3–4 weeks)
 
-**Owner:** Simon Parkinson · **Status: slices 1, 2 and 4 shipped** (PRs #183, #184)
+**Owner:** Simon Parkinson · **Status: all four slices shipped** (PRs #183, #184, #185)
 
-> **Status: slices 1, 2 and 4 shipped (PRs #183, #184).**
+> **Status: all four slices shipped (PRs #183, #184, #185).**
 >
 > - **Slice 1** — the explanation engine (`src/engine/modelExplanation.js`, pure): `explainVariable`, `explainSubModel`, `explainModel`, `buildExplanationContext`, `buildDerivation`. The derivation tree and the sub-model boundary are the two things no tool in the field offers.
 > - **Slice 2** — the Explain panel: a "How this works" section in the Draw canvas's Inspector, and a sub-model section in the Model tab. The tree is a navigation control — clicking a name selects that element on the canvas.
+> - **Slice 3** — the **Ask** tab: a question box about the model, grounded in the same engine. The app resolves *which* element the question is about, deterministically, and the AI narrates the engine's findings. The AI never sees the raw model JSON.
 > - **Slice 4** — `loop_explain` on the MCP server, so an agent can ask the same question of a model file.
-> - **Slice 3 — the conversational "Ask about the model" — is not started.** The bundle it needs already exists (`buildExplanationContext`), so it is a reading surface over the engine rather than new analysis.
 >
 > Added 2026-10-20, after the product owner identified a gap this review did not
 > find. See "The blind spot" below the table — it changes what this phase is for.
@@ -232,20 +232,17 @@ remains, and the bundle it needs already exists.
 
 The next work, in order:
 
-1. **Phase 2, slice 3** — the conversational surface over
-   `buildExplanationContext`. The retrieval question is the design work:
-   selected-element-first, deterministic name matching, and the AI asks when
-   it cannot tell.
-2. **Phase 5 (engine compilation) in parallel** as a background track — it is
-   the only work whose value is realised late and whose absence caps everything
-   else.
-3. **Phase 1's remaining items** — the published simulator (CA-14) and the
-   embed mode — remain the largest *commercial* gap, and should run alongside
-   if capacity allows (see D10).
-4. **Phase 3 (the platform) and Phase 4 (the analysis)** are untouched.
-   Phase 4's *model assertions* (CA-07) is the item worth pulling forward:
-   the explanation engine is what makes an assertion legible, so the two
-   reinforce each other.
+1. **Phase 2 is done** (all four slices). The next work, in order:
+   - **Phase 5 (engine compilation)** in parallel as a background track — it is
+     the only work whose value is realised late and whose absence caps
+     everything else.
+   - **Phase 1's remaining items** — the published simulator (CA-14) and the
+     embed mode — remain the largest *commercial* gap, and should run
+     alongside if capacity allows (see D10).
+   - **Phase 4's model assertions** (CA-07) is the item worth pulling
+     forward: the explanation engine is what makes an assertion legible, so
+     the two reinforce each other.
+2. **Phase 3 (the platform) and Phase 6 (authoring)** are untouched.
 
 ---
 

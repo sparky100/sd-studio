@@ -35,6 +35,7 @@ export default function ModelTab({
   showCausalLinks, allLoops = [], causalLinks = [], variables = [],
   onHoverLoop, onSelectLoop, selectedLoopId, nameOf, onDeleteLink,
   focusHealth,
+  onAskAboutModel,
 }) {
   const { C: d } = useTheme();
 
@@ -58,7 +59,7 @@ export default function ModelTab({
   useEffect(() => {
     if (!focusHealth) return;
     setHealthOpen(true);
-    healthRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    healthRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   }, [focusHealth]);
 
   const hasCoverage = hasCoverageItems(model);
@@ -107,7 +108,7 @@ export default function ModelTab({
             {`${subModels.length} sub-model${subModels.length === 1 ? '' : 's'}. Open one to see its boundary and what it holds.`}
           </div>
           {subModels.map(sm => (
-            <ExplainSubModelSection key={sm.id} model={model} subModelId={sm.id} onSelect={onSelect} validation={validation} />
+            <ExplainSubModelSection key={sm.id} model={model} subModelId={sm.id} onSelect={onSelect} onAskAbout={onAskAboutModel} validation={validation} />
           ))}
         </CollapsibleSection>
       )}

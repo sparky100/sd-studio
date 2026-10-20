@@ -45,6 +45,7 @@ Status codes: **✓ Supported** · **◐ Partial** (present but materially limit
 | Canvas auto-layout + annotations | ✓ Supported | ADR-008, ADR-026–ADR-030. dagre-based SD-aware lane layout, satellites, pinning, sticky-note annotations, per-element hide, zoom to 10% with a low-detail mode below 35% |
 | Molecule / multi-variable structure library | ✗ Not supported | Only single-equation templates and complete reference models. Vensim (Molecules) and Stella (Assemblies) both ship reusable structure blocks |
 | Model health linter | ◐ Partial | ~23 validator warnings, an evidence-coverage panel and a causal-link drift check, but no aggregate scorecard surface |
+| **Model comprehension** | ✓ Supported | A "How this works" section in the Draw canvas's Inspector and a sub-model section in the Model tab, both derived from the model itself; an **Ask** tab takes a question about the model and answers it from those same derived facts. The derivation tree expands a formula into the values it is built from; the sub-model boundary says what it takes in and feeds out. No tool in the field offers either |
 
 ## 3. Arrays, subscripts and disaggregation
 
@@ -183,12 +184,5 @@ Deliberate scope decisions and known gaps, collected so nobody has to read the w
 - **Molecule / structure library** (FN-17).
 - **Version diff** (FN-27).
 - **Model documentation and a PDF deliverable** — the HTML report is built but unreachable.
-- **Model comprehension — not supported.** The Inspector shows a variable's
-  equation, units, description and evidence; the right panel shows links,
-  loops and patterns. What is missing is the *assembled* answer: how a
-  variable is calculated, step by step from its inputs; what flows into
-  and out of a sub-model; and a way to ask. It is Phase 2 of
-  `docs/reviews/2026-10/README.md`, and no tool in the field offers it
-  either.
 - **GIS / geography** — out of scope.
 - **Agent-based and hybrid DES/SD modelling** — use AB Studio.

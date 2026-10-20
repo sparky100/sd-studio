@@ -7,6 +7,9 @@ import {
   explainSubModel,
   explainModel,
   buildExplanationContext,
+  resolveExplanationFocus,
+  renderExplanationContext,
+  buildQuestionContext,
   DEFAULT_MAX_DEPTH,
 } from '../../src/engine/modelExplanation.js';
 import { validateModel } from '../../src/engine/validator.js';
@@ -416,6 +419,135 @@ describe('buildExplanationContext', () => {
   test('works with no focus at all', () => {
     const ctx = buildExplanationContext(fixture());
     expect(ctx.focus).toBeNull();
+    expect(ctx.focusKind).toBeNull();
+  });
+});
+
+// ── The retrieval problem ───────────────────────────────────────────────────
+// Deciding which element a question is about is the part that decides
+// whether a conversational surface about a model is trustworthy. An
+// assistant handed the whole model would sometimes pick the wrong
+// variable and answer confidently about it.
+
+describe('resolveExplanationFocus', () => {
+  test('finds the element a question names', () => {
+    const f = resolveExplanationFocus(fixture(), 'How is Capacity calculated?');
+    expect(f.kind).toBe('variable');
+    expect(f.variableKind).toBe('stock');
+    expect(f.id).toBe('s_cap');
+  });
+
+  test('matches case-insensitively', () => {
+    expect(resolveExplanationFocus(fixture(), 'how does UTILISATION work?').id).toBe('a_util');
+  });
+
+  test('finds a sub-model', () => {
+    const f = resolveExplanationFocus(fixture(), 'How does the Supply sub-model work?');
+    expect(f.kind).toBe('subModel');
+    expect(f.id).toBe('sm_supply');
+  });
+
+  // A name inside a longer name is not a match: "Capacity" must not match
+  // a question about "Capacity factor".
+  test('a name is only matched on a word boundary', () => {
+    const m = fixture();
+    m.auxiliaries.push({ id: 'a_cap2', name: 'Capacity factor', units: '1', equation: '1' });
+    const f = resolveExplanationFocus(m, 'How is Capacity factor used?');
+    expect(f.id).toBe('a_cap2');
+  });
+
+  test('the longer name wins when two start at the same place', () => {
+    const m = fixture();
+    m.auxiliaries.push({ id: 'a_chain', name: 'Supply chain', units: '1', equation: '1' });
+    const f = resolveExplanationFocus(m, 'How does Supply chain work?');
+    expect(f.id).toBe('a_chain');
+  });
+
+  test('the earliest mention wins', () => {
+    const m = fixture();
+    m.auxiliaries.push({ id: 'a_late', name: 'Emissions', units: '1', equation: '1' });
+    const f = resolveExplanationFocus(m, 'How does Emissions relate to Capacity?');
+    expect(f.id).toBe('a_late');
+  });
+
+  test('a question naming nothing has no focus', () => {
+    const f = resolveExplanationFocus(fixture(), 'What is this model trying to do?');
+    expect(f.kind).toBeNull();
+    expect(f.id).toBeNull();
+  });
+
+  // A name on two different elements is ambiguous, and guessing is how an
+  // explanation ends up confidently wrong.
+  test('a name on two elements is reported as ambiguous, not guessed at', () => {
+    const m = fixture();
+    m.auxiliaries.push({ id: 'a_dup', name: 'Capacity', units: '1', equation: '1' });
+    const f = resolveExplanationFocus(m, 'How is Capacity calculated?');
+    expect(f.ambiguous).toBe(true);
+    expect(f.kind).toBeNull();
+    expect(f.candidates).toHaveLength(2);
+  });
+
+  test('the candidate list covers every element', () => {
+    const f = resolveExplanationFocus(fixture(), 'anything');
+    // 3 stocks + 2 flows + 2 auxiliaries + 2 constants + 1 table function
+    // + 1 sub-model
+    expect(f.candidates).toHaveLength(11);
+  });
+});
+
+describe('renderExplanationContext', () => {
+  test('renders the model structure', () => {
+    const ctx = buildExplanationContext(fixture());
+    const text = renderExplanationContext(ctx);
+    expect(text).toContain('Model: Energy pathways');
+    expect(text).toContain('3 stocks');
+    expect(text).toContain('Feedback loops in the model:');
+  });
+
+  test('renders the focused element and how it is calculated', () => {
+    const ctx = buildExplanationContext(fixture(), { variableId: 'a_util' });
+    const text = renderExplanationContext(ctx);
+    expect(text).toContain('The question is about: Utilisation (auxiliary');
+    expect(text).toContain('How it is calculated:');
+    expect(text).toContain('Capacity');
+  });
+
+  test('renders a sub-model and its boundary', () => {
+    const ctx = buildExplanationContext(fixture(), { subModelId: 'sm_supply' });
+    const text = renderExplanationContext(ctx);
+    expect(text).toContain('The question is about the sub-model: Supply');
+    expect(text).toContain('It takes in from outside:');
+    expect(text).toContain('It feeds to the outside:');
+  });
+
+  test('a long model\'s element list is truncated, so the prompt stays a sane size', () => {
+    const m = fixture();
+    for (let i = 0; i < 80; i++) m.auxiliaries.push({ id: `a${i}`, name: `Aux ${i}`, units: '1', equation: '1' });
+    const text = renderExplanationContext(buildExplanationContext(m));
+    // The fixture's 10 elements plus 80 more; 40 are listed.
+    expect(text).toContain('… and 50 more');
+  });
+});
+
+describe('buildQuestionContext', () => {
+  test('resolves the question and focuses the element it names', () => {
+    const ctx = buildQuestionContext(fixture(), 'How is Capacity calculated?');
+    expect(ctx.focusKind).toBe('variable');
+    expect(ctx.focus.name).toBe('Capacity');
+    expect(ctx.ambiguous).toBe(false);
+  });
+
+  test('a general question gets the model summary and no focus', () => {
+    const ctx = buildQuestionContext(fixture(), 'What is this model trying to do?');
+    expect(ctx.focusKind).toBeNull();
+    expect(ctx.model.counts.stocks).toBe(3);
+  });
+
+  test('an ambiguous question is flagged, and no element is focused', () => {
+    const m = fixture();
+    m.auxiliaries.push({ id: 'a_dup', name: 'Capacity', units: '1', equation: '1' });
+    const ctx = buildQuestionContext(m, 'How is Capacity calculated?');
+    expect(ctx.ambiguous).toBe(true);
     expect(ctx.focusKind).toBeNull();
   });
 });

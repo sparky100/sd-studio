@@ -21,6 +21,99 @@
 
 ---
 
+## Phase 2, slice 3 of the October 2026 competitive review: "Ask about this model"
+**Date:** October 2026 | **Status:** Complete (PR #185)
+
+The conversational half of Phase 2. Slices 1, 2 and 4 are in
+"Phase 2 of the October 2026 competitive review: make the model
+comprehensible" (#183, #184); this is the one where you *ask*.
+
+### Problem
+The Run tab's AI Insights answers questions about a **run** ("why did
+customers peak in week 12?"). Nothing answered questions about the
+**model** — "how does this sub-model work?", "how is this calculated?",
+"what feeds emissions?" — which are the questions you ask when you are
+trying to understand a model you have just built, or inherited.
+
+The obvious build (hand the model JSON to a language model and ask) is
+exactly the wrong one: the AI would have to work out which variable the
+question is about, and would sometimes pick the wrong one and answer
+confidently about it. In a system-dynamics model, a plausible-sounding
+explanation of how the model works is the single most dangerous thing the
+product could produce, because it is exactly what a modeller will act on.
+
+### Fix
+**A new "Ask" tab** in Design (`src/ui/ask-designer/AskPanel.jsx`), beside
+Describe and Interview. A question box, a per-model conversation that
+persists in localStorage, and suggested questions built from the model's
+own elements so the tab is useful before anything is typed.
+
+**Three things happen before the model is ever called**, and each exists so
+the AI cannot get it wrong:
+
+1. **The app resolves which element the question is about**, by matching
+   the question against the model's own element names
+   (`resolveExplanationFocus`). Deterministic: earliest mention first, then
+   the longest name, and a name on two different elements is reported as
+   ambiguous rather than guessed at.
+2. **The explanation engine derives the facts** about that element — the
+   derivation tree, the boundary, the loops, the goals, the evidence.
+3. **The AI narrates those facts.** It is handed the engine's findings, not
+   the model JSON, and the prompt tells it to say plainly when the facts do
+   not answer the question.
+
+So the mechanisms are the engine's and the AI only words them. A wrong
+answer about how the model works is not a thing this can produce.
+
+The Explain panel's "Ask about this" button hands a question over with the
+element's name already in it, so the round trip from "I do not understand
+this node" to a plain-language answer is one click.
+
+### Decisions
+1. **The app resolves the question; the AI does not.** Retrieval is
+   deterministic and the AI never sees the raw model to interpret.
+2. **An ambiguous name is reported, not resolved.** Two elements with the
+   same name is what the validator warns about (W21); silently picking one
+   would make the answer confidently wrong.
+3. **The prompt's hardest rule is "say so plainly".** If the facts do not
+   answer the question, the answer says that — and the app's own wording
+   says the same, so the model is not asked to be braver than it should be.
+4. **The AI is optional.** Without a configured provider the tab says so
+   and points at the Inspector's "How this works" section, which needs no
+   AI at all.
+
+### Bugs this slice's tests caught
+- A `reduce` over the retrieval hits compared `h.at < min.at` where `min`
+  was already a number, so `9 < undefined` was always false and the
+  accumulator never updated — every question resolved to the *first*
+  candidate rather than the earliest mention. Silent, and wrong on every
+  multi-element question.
+- `buildQuestionContext` spread the retrieval result over the context's
+  `focus`, replacing the explanation with a name-only object — so the
+  renderer had no derivation to show and the prompt lost the whole point
+  of the feature.
+- `scrollIntoView` is not a function in jsdom, and the call was
+  unguarded. Fixed here, and in ModelTab's health-panel scroll, which had
+  the same latent crash.
+
+### Verification
+- `tests/engine/modelExplanation.test.js` (+16): the retrieval rules —
+  earliest mention, longest name, word boundaries, case-insensitivity, an
+  ambiguous name reported rather than guessed, a general question with no
+  focus — plus the context renderer and the question context.
+- `tests/ui/AskPanel.test.jsx` (10 new): the suggestions, the answer, the
+  prompt carrying the engine's findings rather than the raw model, the
+  focus note, a failed call reported honestly, the conversation persisting,
+  the handoff from the Explain panel, and clearing the conversation.
+- `tests/llm/prompts.test.js` (+3): the prompt carries the engine's
+  findings, tells the AI to answer only from them, and leaves a general
+  question unfocused.
+- Engine project 67 files / 1321 passing (2 skipped — the wall-clock
+  assertions, by design in CI); UI suite 174 files / 2091 passing;
+  production build succeeds.
+
+---
+
 ## Phase 2 of the October 2026 competitive review: make the model comprehensible
 **Date:** October 2026 | **Status:** Slices 1-2 complete (PRs #183, #184)
 
