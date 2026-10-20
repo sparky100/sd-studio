@@ -2,6 +2,19 @@
 
 **Date:** 2026-10-20 · **Reviewed at commit:** `c94af63` · **Cycle:** October 2026 (follow-up to [the August 2026 review](../2026-08/README.md))
 
+> **Addendum, 2026-10-20.** The product owner identified a gap this assessment
+> missed: **you cannot understand your own model.** Not "the tool is missing a
+> feature every competitor has" — *no* competitor solves it either — but the
+> question itself was never asked, because the assessment worked by comparing
+> features against competitors. The answer a user wants is "how does this
+> sub-model work? how is this calculated?", and every tool in the field
+> assumes you already speak system dynamics.
+>
+> That gap is now **Phase 2 — Make the model comprehensible** in
+> [the plan](README.md), with the reasoning recorded there. The twenty
+> findings below stand as they were written; this note is here so the omission
+> is visible rather than quietly absent.
+
 **Scope:** the product as it exists today — engine, authoring surfaces, analysis tooling, interchange, collaboration, AI, and platform — benchmarked against the tools the stated audience actually chooses between: **Vensim** (Ventana Systems), **Stella** / isee systems, **AnyLogic**, **Insight Maker**, **Powersim Studio**, and secondarily Berkeley Madonna, GoldSim, Analytica, and the code-first layer (PySD, BPTK-Py, Simulink).
 
 **Method:** three read-only audits of the repository (features/docs; engine & analysis; data/collaboration/AI/export), cross-checked against vendor documentation and a published 2026 field comparison. No code was changed by this review.

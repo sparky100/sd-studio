@@ -21,8 +21,118 @@
 
 ---
 
+## Phase 0 (units) of the October 2026 competitive review: a unit registry
+**Date:** October 2026 | **Status:** Complete (PR #182)
+
+> **Numbering note.** The October 2026 plan (`docs/reviews/2026-10/README.md`)
+> has Phases 0–6. This is **item 1 of Phase 0** ("Units: conversion +
+> dimensional algebra + registry"), shipped as its own pull request because it
+> is a self-contained engine change with its own ADR. The plan's **Phase 4
+> ("Deepen the analysis") is not started** — do not read this entry as that.
+>
+> The other two Phase 0/1 entries are "Phase 0 of the October 2026
+> competitive review: the trust layer" (#180) and "Phase 1 ... the
+> deliverable" (#181).
+
+### Problem
+ADR-005 (July 2026) scoped units checking to **symbolic equality only** —
+"no unit conversion", "no notion that `month` and `year` are related" —
+because a units *ontology* was "a materially larger feature". That was
+the right call then. The October 2026 competitive assessment found it to
+be one of the four gaps costing Loop credibility with trained modellers
+(CA-03): every established SD tool does units checking, and the 2026 field
+comparison weighted it explicitly ("a reviewer is more likely to reject a
+model on a units error than on an unpolished chart").
+
+The symbolic-only model produced **false positives and false confidence at
+once**:
+- `people/month` and `people/year` compared as *incompatible*. Same
+  dimension; only the scale is wrong. A modeller told their units were
+  "incompatible" learns to ignore the warning — and ignores the next one
+  too, which might be about a real error.
+- `GW` and `MW` compared as incompatible. Same dimension.
+- A dimensional error and a scale error produced the **same message**, so
+  the modeller was never told how far off their numbers were.
+
+### Fix
+**`src/engine/units.js`** gains a curated unit registry (ADR-038): each
+known symbol has a **dimension** (a vector over base dimensions — length,
+mass, time, count) and a **scale** (how many base units one of it is).
+Derived dimensions fall out naturally: `litre` is m³, `W` is kg·m²·s⁻³.
+
+- `dimensionOf(unitMap)`, `scaleOf(unitMap)`, `convertUnits(value, from, to)`.
+- `compareUnits(a, b)` returns `equal` / `scale` (with the factor) /
+  `incompatible` / `unknown`.
+- `formatUnitFactor` and `unitFactorMagnitude` render the factor for a
+  human: "12", not "11.9999945" or "1/12".
+
+**The validator** now distinguishes the two kinds of failure:
+- dimensional — "equation combines incompatible units 'people' and
+  'month' via '+'." (unchanged wording)
+- scale — "equation combines units of the same dimension but different
+  scale 'people·month^-1' and 'people·year^-1' via '+' — they differ by a
+  factor of 12, so the values are not directly addable."
+
+The flow-vs-stock-per-time-unit check and the delay time-constant check
+report the factor the same way.
+
+### Decisions
+1. **Nominal time bases, not calendar averages.** A year is 12 months and
+   4 quarters, exactly (the Julian year, 365.25 days). These differ
+   slightly from `calendarTime.js`'s calendar averages (365.2425
+   days/year, 30.4368 days/month), which answer a different question —
+   how many days to advance a date axis. The units check is about
+   nominal time bases, and the number in the warning has to come out as a
+   clean 12, because it is the number the modeller will use to fix their
+   model.
+2. **Each currency is its own dimension.** Dollars and pounds are not
+   interchangeable without an exchange rate the model does not have, so
+   adding them is a dimensional error, not a scale error.
+3. **An unregistered symbol poisons the whole expression.** If any symbol
+   is not in the registry, the comparison falls back to the old symbolic
+   equality rather than guessing. A partial dimension is worse than none:
+   it would compare "people" and "people/thing" as if the "thing" did not
+   exist. The registry is curated on purpose — one that guessed "any
+   unknown noun is a count" would declare "megatonnes" and "people" the
+   same dimension.
+4. **The engine does not convert a model's units.** Silently rescaling a
+   flow would change the model's meaning, and only the modeller can say
+   whether a factor-of-12 flow was a units mistake or a modelling
+   decision. The engine reports; the modeller decides.
+5. **`unitsEqual` is unchanged.** It stays the symbolic primitive the
+   existing checks are built on. The registry adds a dimension layer
+   above it; it does not redefine it. Every existing units test still
+   passes unchanged.
+
+### Not changed
+- **Still warnings, not errors.** ADR-005's decision stands: promoting a
+  units mismatch to a blocking error risks breaking the reference models
+  and every user model that has always run fine with informally-typed
+  units. If false positives prove rare in practice, that is a separate
+  decision.
+- The registry is not exhaustive. An uncovered symbol gets the older
+  symbolic treatment, so an incomplete registry degrades the check
+  rather than producing wrong answers.
+
+### Verification
+- `tests/engine/unitsRegistry.test.js` (21 new): the registry's
+  entries and its poisoning behaviour, `compareUnits` across all four
+  statuses, `convertUnits` for rates, power, length and mass, and the
+  factor formatting.
+- `tests/engine/validator.test.js` (+4): a flow on the right dimension
+  but the wrong time scale warns with "factor of 12"; a dimensionally
+  incompatible flow still warns as incompatible and *not* as a scale
+  difference; adding two rates on the same dimension but different scales
+  says so with the factor; a delay time constant on the wrong scale says
+  so.
+- Engine project 66 files / 1248 passing (2 skipped — the wall-clock
+  assertions, by design in CI); UI suite 172 files / 2059 passing;
+  production build succeeds.
+
+---
+
 ## Phase 1 of the October 2026 competitive review: the deliverable
-**Date:** October 2026 | **Status:** Complete (PR 2 of 3)
+**Date:** October 2026 | **Status:** Complete (PR #181)
 
 Phase 0 fixed the places where the product claimed something it did not
 do. This phase fixes the other kind: the product could do the work, but
@@ -111,7 +221,7 @@ could not hand anyone the result. Follows the assessment in
 ---
 
 ## Phase 0 of the October 2026 competitive review: the trust layer
-**Date:** October 2026 | **Status:** Complete (PR 1 of 3)
+**Date:** October 2026 | **Status:** Complete (PR #180)
 
 Follows the competitive assessment in `docs/reviews/2026-10/` (findings
 CA-01…CA-20, advantages ADV-01…ADV-12). This is Phase 0 — the small,

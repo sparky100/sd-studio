@@ -2,6 +2,12 @@
 
 **Status:** Accepted
 **Date:** July 2026
+**Amended:** October 2026 by [ADR-038](ADR-038-unit-registry-and-dimensional-algebra.md) — the
+"symbolic equality only, no unit conversion" decision below is amended: a curated unit
+registry adds a dimension layer and conversion factors above the symbolic primitive, so
+that a *scale* mismatch ("people/month" against "people/year") is now distinguished from a
+*dimensional* one ("people" against "GW") and the warning can name the factor. The
+symbolic comparison itself, and the warnings-not-errors decision, are unchanged.
 
 ## Context
 

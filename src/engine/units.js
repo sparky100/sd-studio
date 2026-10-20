@@ -152,6 +152,280 @@ export function formatUnit(u) {
   return entries.map(([k, v]) => (v === 1 ? k : `${k}^${v}`)).join('·');
 }
 
+// ── The unit registry: dimensions and conversion factors ────────────────────
+//
+// ADR-005 scoped conversion out as "a units ontology, not just consistency
+// checking". This is that ontology — a curated table, not a full
+// dimensional-analysis system.
+//
+// Each entry gives a symbol its DIMENSION (a vector over base dimensions)
+// and its SCALE (how many base units one of it is). With those two, two
+// unit expressions can be compared the way a modeller means them:
+//
+//   people/month  and  people/year   -> same dimension, scale differs by 12
+//   GW            and  MW            -> same dimension, scale differs by 1000
+//   people        and  GW            -> different dimensions: an error
+//
+// Before this, `people/month` and `people/year` compared as *incompatible*
+// symbols — a false positive, because they are the same dimension and the
+// only thing wrong is the scale.
+//
+// A symbol that is not in the registry has no known dimension, which
+// poisons the whole expression: the comparison falls back to the old
+// symbolic equality rather than guessing. Curated on purpose — a registry
+// that guessed "any unknown noun is a count" would happily declare
+// "megatonnes" and "people" the same dimension.
+//
+// Base dimensions: m (length), kg (mass), s (time), and a `count`
+// dimension for things you count. Each currency is its OWN dimension:
+// dollars and pounds are not the same dimension, because adding them needs
+// an exchange rate the model does not have.
+const UNIT_REGISTRY = {
+  // ── time (base: second) ──
+  // NOMINAL time bases, not calendar averages. A year is 12 months and 4
+  // quarters, exactly — that is the SD convention and it is what a
+  // modeller means when they say "per year" against "per month". The
+  // factor has to come out as a clean 12, not 11.9999945, because the
+  // number in the warning is the number the modeller will use to fix
+  // their model.
+  //
+  // These differ very slightly from the calendar averages in
+  // src/engine/calendarTime.js (365.2425 days/year, 30.4368 days/month),
+  // which answer a different question: how many days to advance a date
+  // axis. The units check is about nominal time bases; the date axis is
+  // about calendar arithmetic. Both are right for their own job.
+  second: { d: { s: 1 }, s: 1 },
+  minute: { d: { s: 1 }, s: 60 },
+  hour: { d: { s: 1 }, s: 3600 },
+  day: { d: { s: 1 }, s: 86400 },
+  week: { d: { s: 1 }, s: 604800 },
+  month: { d: { s: 1 }, s: 2629800 },    // year / 12
+  quarter: { d: { s: 1 }, s: 7889400 }, // year / 4
+  year: { d: { s: 1 }, s: 31557600 },   // 365.25 days (the Julian year)
+  time: { d: { s: 1 }, s: 1 },
+
+  // ── length (base: metre) ──
+  m: { d: { m: 1 }, s: 1 },
+  metre: { d: { m: 1 }, s: 1 },
+  meter: { d: { m: 1 }, s: 1 },
+  km: { d: { m: 1 }, s: 1000 },
+  kilometre: { d: { m: 1 }, s: 1000 },
+  kilometer: { d: { m: 1 }, s: 1000 },
+  cm: { d: { m: 1 }, s: 0.01 },
+  mm: { d: { m: 1 }, s: 0.001 },
+  mile: { d: { m: 1 }, s: 1609.344 },
+  ft: { d: { m: 1 }, s: 0.3048 },
+  foot: { d: { m: 1 }, s: 0.3048 },
+  inch: { d: { m: 1 }, s: 0.0254 },
+
+  // ── mass (base: kilogram) ──
+  kg: { d: { kg: 1 }, s: 1 },
+  kilogram: { d: { kg: 1 }, s: 1 },
+  g: { d: { kg: 1 }, s: 0.001 },
+  gram: { d: { kg: 1 }, s: 0.001 },
+  tonne: { d: { kg: 1 }, s: 1000 },
+  ton: { d: { kg: 1 }, s: 1000 },
+  mt: { d: { kg: 1 }, s: 1000 },
+  lb: { d: { kg: 1 }, s: 0.45359237 },
+  poundmass: { d: { kg: 1 }, s: 0.45359237 },
+
+  // ── volume (base: cubic metre) and area ──
+  l: { d: { m: 3 }, s: 0.001 },
+  litre: { d: { m: 3 }, s: 0.001 },
+  liter: { d: { m: 3 }, s: 0.001 },
+  ml: { d: { m: 3 }, s: 0.000001 },
+  m3: { d: { m: 3 }, s: 1 },
+  m2: { d: { m: 2 }, s: 1 },
+  km2: { d: { m: 2 }, s: 1000000 },
+  hectare: { d: { m: 2 }, s: 10000 },
+
+  // ── energy (base: joule) ──
+  j: { d: { kg: 1, m: 2, s: -2 }, s: 1 },
+  joule: { d: { kg: 1, m: 2, s: -2 }, s: 1 },
+  kwh: { d: { kg: 1, m: 2, s: -2 }, s: 3600000 },
+  mwh: { d: { kg: 1, m: 2, s: -2 }, s: 3600000000 },
+  gwh: { d: { kg: 1, m: 2, s: -2 }, s: 3600000000000 },
+  btu: { d: { kg: 1, m: 2, s: -2 }, s: 1055.05585 },
+
+  // ── power (base: watt) ──
+  w: { d: { kg: 1, m: 2, s: -3 }, s: 1 },
+  watt: { d: { kg: 1, m: 2, s: -3 }, s: 1 },
+  kw: { d: { kg: 1, m: 2, s: -3 }, s: 1000 },
+  mw: { d: { kg: 1, m: 2, s: -3 }, s: 1000000 },
+  gw: { d: { kg: 1, m: 2, s: -3 }, s: 1000000000 },
+  tw: { d: { kg: 1, m: 2, s: -3 }, s: 1000000000000 },
+  hp: { d: { kg: 1, m: 2, s: -3 }, s: 745.699872 },
+
+  // ── currency — each is its own dimension ──
+  dollar: { d: { dollar: 1 }, s: 1 },
+  usd: { d: { dollar: 1 }, s: 1 },
+  euro: { d: { euro: 1 }, s: 1 },
+  pound: { d: { pound: 1 }, s: 1 },
+  gbp: { d: { pound: 1 }, s: 1 },
+  yen: { d: { yen: 1 }, s: 1 },
+
+  // ── counts: things you tally rather than weigh ──
+  people: { d: { count: 1 }, s: 1 },
+  person: { d: { count: 1 }, s: 1 },
+  item: { d: { count: 1 }, s: 1 },
+  unit: { d: { count: 1 }, s: 1 },
+  order: { d: { count: 1 }, s: 1 },
+  customer: { d: { count: 1 }, s: 1 },
+  household: { d: { count: 1 }, s: 1 },
+  employee: { d: { count: 1 }, s: 1 },
+  worker: { d: { count: 1 }, s: 1 },
+  patient: { d: { count: 1 }, s: 1 },
+  student: { d: { count: 1 }, s: 1 },
+  vehicle: { d: { count: 1 }, s: 1 },
+  car: { d: { count: 1 }, s: 1 },
+  machine: { d: { count: 1 }, s: 1 },
+  device: { d: { count: 1 }, s: 1 },
+  product: { d: { count: 1 }, s: 1 },
+  widget: { d: { count: 1 }, s: 1 },
+  animal: { d: { count: 1 }, s: 1 },
+  tree: { d: { count: 1 }, s: 1 },
+  building: { d: { count: 1 }, s: 1 },
+  house: { d: { count: 1 }, s: 1 },
+  farm: { d: { count: 1 }, s: 1 },
+  school: { d: { count: 1 }, s: 1 },
+  hospital: { d: { count: 1 }, s: 1 },
+  aircraft: { d: { count: 1 }, s: 1 },
+  ship: { d: { count: 1 }, s: 1 },
+  container: { d: { count: 1 }, s: 1 },
+  package: { d: { count: 1 }, s: 1 },
+  email: { d: { count: 1 }, s: 1 },
+  call: { d: { count: 1 }, s: 1 },
+  ticket: { d: { count: 1 }, s: 1 },
+};
+
+// A symbol's registry entry, or null when it is not registered.
+export function unitRegistryEntry(symbol) {
+  return UNIT_REGISTRY[symbol] || null;
+}
+
+/**
+ * The dimension of a unit expression: a vector over base dimensions.
+ *
+ * Returns UNKNOWN when any symbol in the expression is not in the
+ * registry — an unregistered symbol poisons the whole expression rather
+ * than being silently dropped, because a partial dimension is worse than
+ * none: it would compare "people" and "people/thing" as if the "thing"
+ * did not exist.
+ */
+export function dimensionOf(unitMap) {
+  if (unitMap === UNKNOWN) return UNKNOWN;
+  const out = {};
+  for (const [sym, exp] of Object.entries(unitMap)) {
+    const entry = UNIT_REGISTRY[sym];
+    if (!entry) return UNKNOWN;
+    for (const [k, v] of Object.entries(entry.d)) out[k] = (out[k] || 0) + v * exp;
+  }
+  for (const k of Object.keys(out)) if (out[k] === 0) delete out[k];
+  return out;
+}
+
+/**
+ * The scale of a unit expression: how many base units one of it is.
+ *
+ * Returns UNKNOWN when any symbol is not in the registry.
+ */
+export function scaleOf(unitMap) {
+  if (unitMap === UNKNOWN) return UNKNOWN;
+  let scale = 1;
+  for (const [sym, exp] of Object.entries(unitMap)) {
+    const entry = UNIT_REGISTRY[sym];
+    if (!entry) return UNKNOWN;
+    scale *= Math.pow(entry.s, exp);
+  }
+  return scale;
+}
+
+function dimensionEqual(a, b) {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const k of keys) if ((a[k] || 0) !== (b[k] || 0)) return false;
+  return true;
+}
+
+/**
+ * Converts a value between two compatible unit expressions.
+ *
+ * Returns null when the conversion is not possible: the two expressions
+ * are different dimensions, or one of them has an unregistered symbol.
+ */
+export function convertUnits(value, from, to) {
+  const df = dimensionOf(from);
+  const dt = dimensionOf(to);
+  if (df === UNKNOWN || dt === UNKNOWN) return null;
+  if (!dimensionEqual(df, dt)) return null;
+  const sf = scaleOf(from);
+  const st = scaleOf(to);
+  if (!Number.isFinite(sf) || !Number.isFinite(st) || st === 0) return null;
+  return value * (sf / st);
+}
+
+/**
+ * Compares two unit expressions the way a modeller means them.
+ *
+ * status:
+ *   'equal'        — the same dimension and the same scale: interchangeable.
+ *   'scale'        — the same dimension, different scale. `factor` is how
+ *                    many of one there are in one of the other.
+ *   'incompatible' — different dimensions: an error.
+ *   'unknown'      — not enough information to tell (an unregistered
+ *                    symbol, or an unparseable expression).
+ */
+export function compareUnits(a, b) {
+  if (a === UNKNOWN || b === UNKNOWN) return { status: 'unknown' };
+
+  const da = dimensionOf(a);
+  const db = dimensionOf(b);
+  if (da === UNKNOWN || db === UNKNOWN) {
+    // Fall back to the old symbolic comparison: identical symbols are
+    // equal, anything else is simply not comparable.
+    return unitsEqual(a, b) ? { status: 'equal' } : { status: 'unknown' };
+  }
+
+  if (!dimensionEqual(da, db)) return { status: 'incompatible' };
+
+  const sf = scaleOf(a);
+  const st = scaleOf(b);
+  if (!Number.isFinite(sf) || !Number.isFinite(st) || st === 0) return { status: 'unknown' };
+
+  const factor = sf / st;
+  if (!Number.isFinite(factor) || Math.abs(factor - 1) < 1e-12) return { status: 'equal' };
+  return { status: 'scale', factor };
+}
+
+/**
+ * The magnitude of a scale difference, as a plain multiplier of at least 1.
+ *
+ * A ratio of 1/12 means "twelve times smaller", which is what a modeller
+ * needs to hear; the raw ratio (1/12) reads oddly in a sentence about
+ * how far off a value is.
+ */
+export function unitFactorMagnitude(factor) {
+  if (!Number.isFinite(factor)) return NaN;
+  const a = Math.abs(factor);
+  return a >= 1 ? a : 1 / a;
+}
+
+/**
+ * A human-readable factor: "12" rather than "11.999999999999998", and
+ * "1/12" when the factor is a small fraction of one.
+ */
+export function formatUnitFactor(factor) {
+  if (!Number.isFinite(factor)) return '?';
+  if (Math.abs(factor - 1) < 1e-12) return '1';
+  // The 1/n form is checked against the RAW value: rounding first would
+  // turn 1/12 into 0.0833333, whose inverse is no longer recognisably 12.
+  if (factor > 0 && factor < 1) {
+    const inverse = 1 / factor;
+    if (Math.abs(inverse - Math.round(inverse)) < 1e-9) return `1/${Math.round(inverse)}`;
+  }
+  const rounded = Math.abs(factor - Math.round(factor)) < 1e-9 ? Math.round(factor) : Number(factor.toPrecision(6));
+  return String(rounded);
+}
+
 // ── Equation-level inference: a second pass over equations.js's AST ────────
 const MATCHING_ARG_FNS = { MAX: [0, 1], MIN: [0, 1], IF_THEN_ELSE: [1, 2], NORMAL: [0, 1], UNIFORM: [0, 1] };
 const PASSTHROUGH_FNS = new Set(['ABS', 'DELAY1', 'DELAY3', 'SMOOTH', 'DELAY_FIXED', 'SMOOTH3', 'DELAY_N', 'SMOOTH_N', 'ROUND', 'INTEGER', 'INITIAL',

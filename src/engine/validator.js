@@ -5,7 +5,7 @@ import { parseEquation, getReferencedVariables, getDelayTimeConstants, AGGREGATI
 import { inferPolarity, constantValuesByName } from './polarityInference.js';
 import { initialEvaluableAuxNames } from './initialEvaluation.js';
 import { topologicalSort } from './integrator.js';
-import { parseUnitString, formatUnit, inferUnits, unitsEqual, canonicalTimeSymbol, UNKNOWN } from './units.js';
+import { parseUnitString, formatUnit, inferUnits, unitsEqual, canonicalTimeSymbol, compareUnits, formatUnitFactor, unitFactorMagnitude, UNKNOWN } from './units.js';
 import { detectLoops } from './loops.js';
 import { labelFor } from '../shared/nodeLabels.js';
 import { isCalendarModeEnabled } from './calendarTime.js';
@@ -437,7 +437,7 @@ export function validateModel(modelJson) {
     }
   }
 
-  // ── W7: Dimensional consistency (symbolic, not conversion — ADR-005) ─────────
+  // ── W7: Dimensional consistency (symbolic + dimensional — ADR-005/ADR-038) ───
   // A second pass over the AST already produced by parseEquation() above —
   // not a second equation grammar, see units.js. Warnings only; never blocks.
   {
@@ -445,11 +445,23 @@ export function validateModel(modelJson) {
     for (const v of [...stocks, ...flows, ...auxiliaries, ...constants, ...tableFunctions]) {
       unitScope[v.name] = parseUnitString(v.units ?? v.outputUnits);
     }
+    // A mismatch message that says WHICH kind of mismatch it is. Before
+    // the unit registry (ADR-038) there was only one kind — "incompatible
+    // units" — so adding "people/month" to "people/year" read as a
+    // dimensional error when it is a scale error, and the modeller had no
+    // idea how far off the value was.
+    function describeMismatch(left, right, op) {
+      const cmp = compareUnits(left, right);
+      if (cmp.status === 'scale') {
+        return `equation combines units of the same dimension but different scale '${formatUnit(left)}' and '${formatUnit(right)}' via '${op}' — they differ by a factor of ${formatUnitFactor(unitFactorMagnitude(cmp.factor))}, so the values are not directly addable.`;
+      }
+      return `equation combines incompatible units '${formatUnit(left)}' and '${formatUnit(right)}' via '${op}'.`;
+    }
     function reportMismatches(ast, ownerLabel) {
       if (!ast) return;
       const { mismatches } = inferUnits(ast, unitScope);
       for (const m of mismatches) {
-        warnings.push(`${ownerLabel}: equation combines incompatible units '${formatUnit(m.left)}' and '${formatUnit(m.right)}' via '${m.op}'.`);
+        warnings.push(`${ownerLabel}: ${describeMismatch(m.left, m.right, m.op)}`);
       }
     }
     for (const s of stocks) if (parsedStockInitials[s.id]) reportMismatches(parsedStockInitials[s.id], `${labelFor('stock')} '${s.name}'`);
@@ -478,10 +490,20 @@ export function validateModel(modelJson) {
           const expected = { ...stockU };
           for (const [k, v] of Object.entries(perTime)) expected[k] = (expected[k] || 0) + v;
           for (const k of Object.keys(expected)) if (expected[k] === 0) delete expected[k];
-          if (!unitsEqual(flowU, expected)) {
-            warnings.push(`${labelFor('flow')} '${f.name}' (${formatUnit(flowU)}): should be measured in its ${labelFor('stock').toLowerCase()}'s units per time unit — '${s.name}' (${formatUnit(stockU)}) per ${timeSym} → ${formatUnit(expected)}.`);
-            break; // one warning per flow, not one per attached stock
+          const cmp = compareUnits(flowU, expected);
+          if (cmp.status === 'equal') continue;
+          if (cmp.status === 'scale') {
+            // Same dimension, wrong scale: the flow is measured in a
+            // different time basis from the stock it feeds. That is a
+            // real modelling error, but it is a *different* error from
+            // "these units make no sense together", and the difference
+            // is the size of the mistake — so the message says by how
+            // much the numbers are off.
+            warnings.push(`${labelFor('flow')} '${f.name}' (${formatUnit(flowU)}): is measured in the same dimension as its ${labelFor('stock').toLowerCase()}'s units per time unit but on a different scale — '${s.name}' (${formatUnit(stockU)}) per ${timeSym} → ${formatUnit(expected)}, which differs by a factor of ${formatUnitFactor(unitFactorMagnitude(cmp.factor))}.`);
+            break;
           }
+          warnings.push(`${labelFor('flow')} '${f.name}' (${formatUnit(flowU)}): should be measured in its ${labelFor('stock').toLowerCase()}'s units per time unit — '${s.name}' (${formatUnit(stockU)}) per ${timeSym} → ${formatUnit(expected)}.`);
+          break; // one warning per flow, not one per attached stock
         }
       }
 
@@ -497,8 +519,13 @@ export function validateModel(modelJson) {
           if (!node) return;
           if (node.type === 'Call' && delayFnNames.has(node.name) && node.args[1]?.type === 'Var') {
             const argU = unitScope[node.args[1].name];
-            if (argU !== UNKNOWN && argU !== undefined && !unitsEqual(argU, timeUnitMap)) {
-              warnings.push(`${ownerLabel}: ${node.name}'s time constant '${node.args[1].name}' (${formatUnit(argU)}) should carry the model's time unit (${timeSym}).`);
+            if (argU !== UNKNOWN && argU !== undefined) {
+              const cmp = compareUnits(argU, timeUnitMap);
+              if (cmp.status === 'scale') {
+                warnings.push(`${ownerLabel}: ${node.name}'s time constant '${node.args[1].name}' (${formatUnit(argU)}) is in the right dimension but the wrong scale — the model's time unit is ${timeSym}, a factor of ${formatUnitFactor(unitFactorMagnitude(cmp.factor))} different.`);
+              } else if (cmp.status !== 'equal') {
+                warnings.push(`${ownerLabel}: ${node.name}'s time constant '${node.args[1].name}' (${formatUnit(argU)}) should carry the model's time unit (${timeSym}).`);
+              }
             }
           }
           if (node.left) walk(node.left);

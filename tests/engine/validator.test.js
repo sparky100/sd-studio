@@ -653,4 +653,41 @@ describe('units — flow/stock/time invariant (3H)', () => {
     const good = validateModel(timedModel('people/week', { delayConstUnits: 'weeks', flowEquation: 'SMOOTH(k, adjTime)' }));
     expect(good.warnings.some(w => w.includes("time constant 'adjTime'"))).toBe(false);
   });
+
+  // ADR-038: the unit registry turns "these units are incompatible" into
+  // two distinguishable findings — a *dimensional* error, and a *scale*
+  // error, where the second names the factor the modeller needs to fix
+  // their model.
+  test('a flow on the right dimension but the wrong time scale warns with the factor', () => {
+    const { warnings } = validateModel(timedModel('people/year', { timeUnit: 'months' }));
+    const w = warnings.find(x => x.includes("'births'") && x.includes('different scale'));
+    expect(w).toBeTruthy();
+    expect(w).toContain('factor of 12');
+  });
+
+  test('a flow in a dimension that makes no sense with the stock still warns as incompatible', () => {
+    const { warnings } = validateModel(timedModel('GW/week', { timeUnit: 'weeks' }));
+    const w = warnings.find(x => x.includes("'births'") && x.includes('per time unit'));
+    expect(w).toBeTruthy();
+    expect(w).not.toContain('different scale');
+  });
+
+  test('adding two rates on the same dimension but different scales says so, with the factor', () => {
+    const m = minimal();
+    m.auxiliaries.push(
+      { id: 'a1', name: 'A', units: 'people/month', equation: '10' },
+      { id: 'a2', name: 'B', units: 'people/year', equation: '5' },
+      { id: 'a3', name: 'C', units: 'people/month', equation: 'A + B' },
+    );
+    const { warnings } = validateModel(m);
+    const w = warnings.find(x => x.includes('same dimension but different scale'));
+    expect(w).toBeTruthy();
+    expect(w).toContain('factor of 12');
+  });
+
+  test('a delay time constant on the right dimension but the wrong scale says so', () => {
+    const { warnings } = validateModel(timedModel('people/week', { delayConstUnits: 'years', flowEquation: 'SMOOTH(k, adjTime)' }));
+    const w = warnings.find(x => x.includes("time constant 'adjTime'") && x.includes('wrong scale'));
+    expect(w).toBeTruthy();
+  });
 });
