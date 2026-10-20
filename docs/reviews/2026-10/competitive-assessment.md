@@ -326,7 +326,14 @@ That last point is the one to build the company on. Anyone can prompt a model. L
 
 ### 4.4 One warning
 
-The repository now holds **38 ADRs** and a substantial deferred backlog with no dates and no owners — the August Phase 5 list (molecule library, model documentation, version diff, XMILE export completeness, god-component decomposition, the auth-token and prompt-fencing hardening items), plus `docs/roadmap-ideas.md`, plus the item this review adds (CA-01's engine compilation, a quarter of work currently with no home).
+The repository now holds **38 ADRs** and a substantial deferred backlog — the August Phase 5 list (molecule library, model documentation, version diff, XMILE export completeness, god-component decomposition, the auth-token and prompt-fencing hardening items), plus `docs/roadmap-ideas.md`, plus the item this review adds (CA-01's engine compilation, a quarter of work currently with no home).
+
+**Ownership is assigned; dates are not.** The October 2026 plan
+([README.md](README.md)) names **Simon Parkinson** (`@sparky100`) as owner,
+and every phase in it names one, so the plan itself is no longer unowned.
+What remains open is **dates**: the phases carry effort estimates but no
+schedule, and the backlog lists above are still unordered. The owner's call
+on the order between phases (D11) is what turns effort into a schedule.
 
 Before adding features, consolidate that backlog into a **dated, owned, sequenced plan**. The "not done" list has been growing at roughly the same rate as the feature list, and the *perceived* gap between what Loop claims and what Loop does is the single largest thing standing between it and a trained modeller's trust. The capability register being two months stale is the visible symptom; the cause is that no one owns the gap list.
 
