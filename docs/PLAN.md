@@ -20,12 +20,18 @@ points at.
 | Phase | What it is | Status |
 |---|---|---|
 | **0** | The trust layer — the capability register, CI, run provenance | Shipped (#180, #182) |
-| **1** | The deliverable — report, PDF, diagram export, model documentation, **published simulator** | Shipped (#181, #186). **Next: published cases** (below), then the embed mode beyond the snippet, the version diff, the public gallery |
+| **1** | The deliverable — report, PDF, diagram export, model documentation, **published simulator**, **published cases**, **the case comparison** | Shipped (#181, #186, #190, #192). Left: the embed mode beyond the snippet, the version diff, the public gallery |
 | **2** | Make the model comprehensible — the explanation engine, the Explain panel, the Ask tab, `loop_explain` | Shipped, all four slices (#183–#185) |
-| **3** | Open the platform — the remaining MCP verbs, the hosted MCP, the HTTP run API, Excel in/out, Python export | Not started |
-| **4** | Deepen the analysis — **model assertions** (the moat), causal tracing, the policy optimiser, the quality linter | Not started |
-| **5** | Engine compilation — AST to closures. The long pole: a quarter, and the only item needing a rewrite | Not started |
+| **3** | Open the platform — the remaining MCP verbs, the hosted MCP, the HTTP run API, Excel in/out, Python export | Not started (`loop_explain` and `loop_assert_model` have come from other phases) |
+| **4** | Deepen the analysis — **the model test suite shipped** (#193); causal tracing, the policy optimiser, the quality linter | Partly shipped |
+| **5** | Engine performance. **In progress: 5a (per-model caching) and 5b (parallel batch workers)**, in that order. Then the per-sub-step scope build, then the closure compiler | In progress |
 | **6** | Authoring & platform — molecules, macros, co-editing, offline, the WCAG audit, the AI model critic, and the August backlog carried forward | Not started |
+
+**In flight:** Phase 5's 5a and 5b, and nothing else. The engine's results
+must not move, and that is now enforced rather than hoped for —
+`tests/engine/resultsBaseline.test.js` hashes every recorded value of all
+nine reference models and the synthetic stress model, and fails the build if
+any number changes.
 
 **Still no dates.** Every phase has an owner and an effort estimate but no
 schedule. That is the plan's own open gap, and it is the owner's call.
@@ -44,18 +50,23 @@ So: **the effort estimates in the plan are floors for anything that creates
 a new surface, not forecasts.** A public surface's behaviour is settled by
 putting it in front of someone, not by specifying it. The method for
 anything that changes the product's shape is now: **ship a thin version,
-use it, and let the next round decide.** The published cases are the first
-item planned that way — the request for them came out of using the
-simulator.
+use it, and let the next round decide.**
+
+Phase 5 shows the same lesson from the other end. The plan's headline item
+— compiling the AST to closures — targets the tree-walking evaluator, which
+is **~19% of the runtime on a real published model**, not the 10–50× the
+synthetic stress benchmark promises. Profiling found bigger, cheaper wins:
+**~24% of the runtime is per-run work that depends only on the model**, and
+a batch's variants can run **in parallel workers**. The order changed; the
+measurement is in the plan.
 
 ## Next up
 
-**The published cases.** Let the owner publish some of the model's saved
-scenarios as named cases, and let a visitor select one. The scenarios are
-the deliverable and the sliders are the toy: a client wants the cases you
-ran for them, with the reasons, not a parameter space to explore.
+**Phase 5's 5a and 5b**, then 5c and 5d.
 
-Then **the case comparison** — the published cases side by side, each with
-its goal status, against the baseline. That is the isee Exchange / AnyLogic
-Cloud dashboard tier, and where the simulator stops being a page and
-becomes a deliverable.
+Then Phase 4's remaining rows (causal tracing, the policy optimiser,
+subscripted loop dominance, delay hunting, the quality linter), then
+Phase 3 (the platform) and Phase 6 (authoring) — including the three
+small security items carried over from August: CR-27 sends
+`Bearer undefined` when there's no token, CR-26 puts an auth token in a
+URL, and CR-28 leaves user content unfenced in the LLM prompts.

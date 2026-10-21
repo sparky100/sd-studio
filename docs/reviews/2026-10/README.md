@@ -94,9 +94,29 @@ These are the decisions this review deliberately does not make. Each has a recom
 
 ## 3. Consolidated remediation plan
 
-Effort: **S** ≤ 1 day · **M** ≤ 1 week · **L** = multi-weeks. Phase 0 is a prerequisite for verifying everything else. Phase 5 (engine compilation) should start immediately and ship last.
+Effort: **S** ≤ 1 day · **M** ≤ 1 week · **L** = multi-weeks. Phase 0 is a prerequisite for verifying everything else. Phase 5 (engine performance) should start immediately and ship last.
 
 **Every phase below is owned by Simon Parkinson** (`@sparky100`) — see the note at the top of this document. The owner sets the order between phases and decides when a phase is done; the sequencing written here is a recommendation.
+
+### Where the work is
+
+*At 2026-10-21.*
+
+| Phase | Status |
+|---|---|
+| **0 — Restore the trust layer** | **Shipped** (#180, #182) |
+| **1 — Publish the deliverable** | **Shipped** (#181, #186) — report, PDF, diagram export, model documentation, published simulator, published cases, the case comparison. **Published cases (Tier 2) next** |
+| **2 — Make the model comprehensible** | **Shipped**, all four slices (#183, #184, #185) |
+| **3 — Open the platform** | Not started. `loop_explain` and `loop_assert_model` have shipped from other phases |
+| **4 — Deepen the analysis** | **The model test suite shipped** (#193). Five rows left: causal tracing, the policy optimiser, subscripted loop dominance, delay hunting, the quality linter |
+| **5 — Engine performance** | **In progress: 5a (per-model caching) and 5b (parallel batch workers)**, in that order — see the profile in that section. The closure compiler follows |
+| **6 — Authoring & platform** | Not started. Includes the August cycle's carried-forward security items (CR-26, CR-27, CR-28) |
+
+**In flight:** Phase 5's 5a and 5b. The engine's results must not move, and
+that is now enforced rather than hoped for —
+`tests/engine/resultsBaseline.test.js` hashes every recorded value of all nine
+reference models and the synthetic stress model, and fails if any number
+changes.
 
 ### Phase 0 — Restore the trust layer (1–2 weeks, mostly small)
 
@@ -226,15 +246,42 @@ model critic in Phase 6 — and most of its value needs **no AI at all**.
 | **Delay hunting and "cut the loop" analysis** — Sterman's delay-hunting method, and the loop-cutting test the approach analysis still does not perform. | ADV-04, ADV-05 | M-L |
 | **Model-quality linter surface** — the August cycle's FN-18 scorecard, on top of the 23 warnings that now exist. | CA-03, CA-08 | S-M |
 
-### Phase 5 — Engine compilation (one quarter, the long pole)
+### Phase 5 — Engine performance (the long pole)
 
-**Owner:** Simon Parkinson · **Status: not started**
+**Owner:** Simon Parkinson · **Status: in progress — 5a and 5b, in that order**
 
-> Start this immediately; it ships last. Every other phase is cheaper afterwards.
+> **The plan's original row was aimed at the wrong bottleneck, and measuring it
+> changed the order.** Profiling the *published* UK energy model (rather than
+> the synthetic stress benchmark) showed where a real model's time actually
+> goes:
+>
+> | | % of wall | |
+> |---|---|---|
+> | `buildScope` | 18.4% | the per-sub-step scope build |
+> | `evalNode` | 16.4% | **the tree-walking evaluator — the compiler's target** |
+> | `validateModel` | 11.3% | per run; depends only on the *model* |
+> | `detectLoops` + `dfs` | 8.0% | inside the validator — per run, model-only |
+> | `topologicalSort` | 5.1% | per run, model-only |
+>
+> Two consequences. **The compiler's target is ~19% of the runtime, not the
+> 10–50× this plan's synthetic benchmark promises** — that figure is real, but
+> the benchmark was built to be evaluator-dominated, and closing the evaluator
+> entirely on a real model is 1.26×. And **~24% of the runtime is per-run work
+> that depends only on the model**, recomputed identically for every variant of
+> a five-case comparison or a 49-point sweep.
+>
+> The order below follows the measurement, not the original estimate. The
+> **guarantee** is unchanged and now enforced: the engine's results must not
+> move — `tests/engine/resultsBaseline.test.js` hashes every recorded value of
+> all nine reference models and the stress model, and fails if any number
+> changes.
 
 | Action | Findings | Effort |
 |---|---|---|
-| **Compile the AST to closures.** One compilation per model, reused across all runs of that model; preserve the no-`eval` guarantee by construction (Loop generates the source; the model never supplies it). Target 10–50× on the synthetic stress benchmark. | CA-01 | L |
+| **5a. Cache the model-only work per model** — validation, loop detection and the topological sort depend on the model's *structure*, not on the run, so a five-case comparison or a 49-point sweep should not redo them per variant. ~24% of the runtime, and **no numerical risk at all**. | CA-01 | S-M |
+| **5b. Run a batch's variants in parallel workers.** Five variants on five cores is the difference between a 5.4-second wait and a 1.3-second one. A fraction of the compiler's work and risk, and it scales with the core count. | CA-01 | M |
+| **5c. `buildScope` — the per-sub-step scope build** (18.4%). Fold it into the compiled form: closures reading a flat array rather than a rebuilt object. | CA-01 | M |
+| **5d. Compile the AST to closures.** One compilation per model, reused across all its runs. **Closures, not generated source** — the deployed site's CSP is `script-src 'self'` with no `'unsafe-eval'`, and it is enforced (an injected inline script is blocked), so `new Function` and `eval` cannot run in the page or the worker. Worth ~19% of the runtime on a real model, and the 10–50× on the synthetic benchmark. | CA-01 | L |
 | **Integration-method breadth** — RK2 and an optional adaptive step controller; surface the delay order reduction as a run property rather than a string warning. | CA-02 | M |
 | **Then re-baseline** the performance envelope, the MCP step caps (currently 200,000 / 2,000,000) and the sweep/Monte-Carlo limits against the new headroom. | CA-01 | S |
 
@@ -255,29 +302,27 @@ model critic in Phase 6 — and most of its value needs **no AI at all**.
 
 ## 4. Suggested immediate next step
 
-**Phases 0, 1 and 2 are shipped** (#180–#186). What remains, in order:
+**Phases 0, 1 and 2 are shipped** (#180–#197). What remains, in order:
 
-1. **Merge #186 and apply `supabase/migrations/011_published_simulators.sql`.**
-   Until the migration is applied the simulator page reports "not available"
-   for every model — the function it calls does not exist yet.
-2. **Phase 1's published cases** — Tier 1 (publish the model's saved
-   scenarios as named cases a visitor can select) and then Tier 2 (the
-   cases side by side, each with its goal status, against the baseline).
-   This is the next slice *because it came out of using the simulator*, and
-   because the scenarios are the part of a model that is worth handing to
-   a client. It is also the first item planned under **D12**: shipped thin,
-   used, and the next round decides.
-3. **Phase 5 (engine compilation)** as a background track — it is the only
-   work whose value is realised late and whose absence caps everything
-   else. **The published simulator raised its stakes:** the engine now runs
-   in a *visitor's* browser, so its speed is a customer-facing quality
-   issue rather than an internal one. A client waiting on a laptop while a
-   300-variable model grinds through the AST-walking interpreter is a
-   failed demo.
-4. **Phase 4's model assertions** (CA-07) is the item worth pulling
-   forward on the main track: the explanation engine is what makes an
-   assertion legible, so the two reinforce each other, and no competitor
-   has it.
+1. **Phase 5's 5a and 5b** — the two measured items, in that order:
+   per-model caching of the model-only work (~24% of the runtime, no
+   numerical risk), and a batch's variants run in parallel workers (a
+   5.4-second wait becomes a 1.3-second one). **The engine's results must
+   not move**, and that is enforced by
+   `tests/engine/resultsBaseline.test.js` — every recorded value of all
+   nine reference models and the stress model, hashed, failing the build
+   if any number changes.
+2. **Phase 5's 5c and 5d** — the per-sub-step scope build, and then the
+   closure compiler. The compiler is worth ~19% of the runtime on a real
+   model (not the 10–50× the synthetic benchmark promises) and must be
+   *closures*: the site's CSP forbids `eval` and `new Function`.
+3. **Phase 4's remaining five rows** — causal tracing, the policy
+   optimiser, subscripted loop dominance, delay hunting, the quality
+   linter. The model test suite itself has shipped.
+4. **Phase 1's published cases, Tier 2** — the cases side by side, each
+   with its goal status, against the baseline. *(Tier 1 shipped in
+   #190; the comparison shipped in #192 — so this row is done and is
+   listed here only for completeness.)*
 5. **Phase 3 (the platform) and Phase 6 (authoring)** are untouched. The
    August cycle's carried-forward security items (CR-26 auth token in a
    URL, CR-27 a conditional `Bearer` header, CR-28 unfenced prompt
