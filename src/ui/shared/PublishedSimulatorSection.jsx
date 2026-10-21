@@ -7,6 +7,7 @@ import {
   simulatorEmbedSnippet,
 } from '../../db/publishedSimulators.js';
 import { listOverridableVariables, parseOverrideKey } from '../../engine/applyOverrides.js';
+import { MAX_DISTINGUISHABLE_COMPARISONS } from '../execute/resultsSeries.js';
 import { getScenarios } from '../../db/models.js';
 import { validateModel } from '../../engine/validator.js';
 import t from './tokens.js';
@@ -94,6 +95,12 @@ function VariablePicker({ label, hint, items, selected, onChange }) {
 function CasePicker({ label, hint, cases, selected, exposedIds, onChange, onExpose }) {
   const { C: d } = useTheme();
   const selectedSet = new Set(selected);
+  // A published case is drawn as a line on every chart, and the line
+  // styles run out at six — past that, two cases would be drawn with the
+  // SAME dash and opacity, and the reader could not tell them apart. So
+  // the seventh is refused here, where the owner can see why, rather
+  // than silently producing a chart that lies.
+  const atLimit = selected.length >= MAX_DISTINGUISHABLE_COMPARISONS;
 
   function toggle(id) {
     const next = new Set(selectedSet);
@@ -119,12 +126,16 @@ function CasePicker({ label, hint, cases, selected, exposedIds, onChange, onExpo
       <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: 2 }}>{label}</div>
       {hint && <div style={{ fontSize: '11px', color: d.textMuted, marginBottom: 6 }}>{hint}</div>}
       <div style={{ maxHeight: 190, overflowY: 'auto', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '4px 0' }}>
-        {cases.map(c => (
+        {cases.map(c => {
+          const checked = selectedSet.has(c.id);
+          const disabled = !checked && atLimit;
+          return (
           <div key={c.id} style={{ padding: '4px 8px', borderBottom: `1px solid ${d.border}` }}>
-            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 6, cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}>
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 6, cursor: disabled ? 'default' : 'pointer', fontSize: t.fontSize.xs, color: disabled ? d.textMuted : d.text }}>
               <input
                 type="checkbox"
-                checked={selectedSet.has(c.id)}
+                checked={checked}
+                disabled={disabled}
                 onChange={() => toggle(c.id)}
                 style={{ marginTop: 2 }}
               />
@@ -149,8 +160,14 @@ function CasePicker({ label, hint, cases, selected, exposedIds, onChange, onExpo
               </p>
             )}
           </div>
-        ))}
+          );
+        })}
       </div>
+      {atLimit && (
+        <p style={{ margin: '4px 0 0', fontSize: '11px', color: d.warning, lineHeight: 1.4 }}>
+          {`Up to ${MAX_DISTINGUISHABLE_COMPARISONS} cases can be compared at once — past that two cases would be drawn on the chart identically. Untick one to publish another.`}
+        </p>
+      )}
     </div>
   );
 }

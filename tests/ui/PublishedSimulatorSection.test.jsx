@@ -299,6 +299,28 @@ describe('PublishedSimulatorSection — published cases', () => {
     await waitFor(() => expect(saveSimulatorSettings).toHaveBeenCalled());
     expect(saveSimulatorSettings.mock.calls[0][1].exposedParams).toContain('c2');
   });
+
+  // A published case is drawn as a line on every chart, and the line
+  // styles run out at six. Past that, two cases would be drawn with the
+  // SAME dash and opacity — the reader could not tell them apart, and
+  // nothing would say so. So the seventh is refused, where the owner
+  // can see why.
+  test('refuses a seventh case, and says why', async () => {
+    const many = Array.from({ length: 8 }, (_, i) => ({
+      id: `sc${i}`, name: `Case ${i}`, description: '', overrides: { c1: i + 1 },
+    }));
+    getSimulatorSettings.mockResolvedValue({
+      data: { ...published, exposed_scenarios: many.slice(0, 6).map(c => c.id) },
+      error: null,
+    });
+    getScenarios.mockResolvedValue({ data: many, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={model} />);
+    await screen.findByText('Case 0');
+    // The seventh is disabled, and the reason is on the panel.
+    const seventh = screen.getByText('Case 6').closest('label').querySelector('input');
+    expect(seventh.disabled).toBe(true);
+    expect(screen.getByText(/Up to 6 cases can be compared at once/)).toBeTruthy();
+  });
 });
 
 // A model with blocking validation errors cannot run. Publishing one

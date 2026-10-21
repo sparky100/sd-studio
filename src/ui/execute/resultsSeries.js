@@ -191,14 +191,35 @@ export function mergeBaselineData(chartData, baselineChartData) {
 // long-standing single-baseline look (solid, opacity 0.55) — the common
 // case of exactly one comparison run stays visually identical to the
 // pre-4A baseline overlay.
+//
+// There are SIX tiers, not three. The published simulator's case
+// comparison draws one line per published case, and with only three
+// tiers a fourth case was drawn with the third's IDENTICAL dash and
+// opacity — two cases the reader could not tell apart on any chart, with
+// no indication that anything was wrong. Six distinguishable patterns is
+// the practical ceiling before a chart turns to soup, so it is also the
+// ceiling on how many cases a published simulator may compare.
+//
+// (The Run tab's own comparison is still capped at three — MAX_COMPARISON_RUNS
+// in RunComparisonPicker.jsx. That cap is now a legibility choice rather
+// than a technical limit.)
 const COMPARISON_LINE_STYLES = [
   { strokeDasharray: undefined, opacity: 0.55 },
-  { strokeDasharray: '4 3', opacity: 0.45 },
-  { strokeDasharray: '2 2', opacity: 0.4 },
+  { strokeDasharray: '7 3', opacity: 0.5 },
+  { strokeDasharray: '2 2', opacity: 0.45 },
+  { strokeDasharray: '9 3 2 3', opacity: 0.4 },
+  { strokeDasharray: '1 3', opacity: 0.45 },
+  { strokeDasharray: '4 2 1 2', opacity: 0.4 },
 ];
 export function comparisonLineStyle(index) {
   return COMPARISON_LINE_STYLES[Math.min(index, COMPARISON_LINE_STYLES.length - 1)];
 }
+
+// How many comparison runs can be told apart from one another — one per
+// line style tier. Beyond this, two runs would be drawn identically, so
+// a surface that can publish more than this must refuse rather than
+// mislead.
+export const MAX_DISTINGUISHABLE_COMPARISONS = COMPARISON_LINE_STYLES.length;
 
 // Short on-chart identifier for a comparison run's line ("R1", "R2", …) —
 // printed directly at the end of its own line in small-multiple tiles
