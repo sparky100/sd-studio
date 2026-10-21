@@ -490,6 +490,37 @@ view. UI suite 178 files / 2150 passing; engine project 70 files /
 
 ---
 
+## Published simulator on a phone, measured on a real model (PR #195)
+**Date:** October 2026 | **Status:** Complete
+
+The second pass, with the published UK energy model open and *measured*
+rather than guessed at. What the measurements showed: the model
+publishes **1,563 characters of description**, **20 exposed outputs** and
+**4 cases**, and its parameter panel is **34 sliders — 1,672px tall**. At
+375px that is about **35 lines of prose before the first chart**, and a
+parameter panel **five screens deep**.
+
+1. **The description is clamped with a "Read more".** It is the author's
+   own words and a good one is long, but two screens of prose before the
+   visitor reaches a chart is not a page. The clamp is **measured, not
+   guessed**: the ref reports whether the text actually overflows, so
+   "Read more" only appears when there is genuinely more to read.
+2. **On a phone the results come FIRST and the parameters below,
+   collapsed behind a "Show".** Thirty-four sliders above the chart
+   pushed the thing the visitor came for off the bottom of the screen.
+   Collapsed, the chart is the first thing on the page and the
+   parameters are one tap away.
+3. **The path from a scenario to a published case is two tabs apart with
+   nothing joining them**: Run → Scenarios to make one, then Access &
+   Sharing → Published simulator to publish it. Both ends now say so.
+
+Verification: `tests/ui/SimulatorPage.test.jsx` (28) — on a phone the
+parameters start collapsed and the results come first, and the sliders
+open on request. UI suite 178 files / 2151 passing; engine project 70
+files / 1372 passing; production build succeeds.
+
+---
+
 ## Phase 2, slice 3 of the October 2026 competitive review: "Ask about this model"
 **Date:** October 2026 | **Status:** Complete (PR #185)
 
