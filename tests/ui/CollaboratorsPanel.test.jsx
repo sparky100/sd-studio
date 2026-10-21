@@ -9,6 +9,8 @@ vi.mock('../../src/db/models.js', () => ({
   removeCollaborator: vi.fn(() => Promise.resolve({})),
   updateModel: vi.fn(() => Promise.resolve({})),
   updateModelField: vi.fn(() => Promise.resolve({ data: { row_version: 2 }, error: null })),
+  // The published-simulator section reads the model's saved scenarios.
+  getScenarios: vi.fn(() => Promise.resolve({ data: [], error: null })),
 }));
 
 import { updateModelField } from '../../src/db/models.js';

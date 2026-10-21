@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { getPublishedSimulator, simulatorUrl } from '../../db/publishedSimulators.js';
 import { useSimulation } from '../execute/useSimulation.js';
 import { runConfigFor } from '../execute/FitToDataPanel.jsx';
-import { applyOverrides, listOverridableVariables } from '../../engine/applyOverrides.js';
+import { applyOverrides, listOverridableVariables, parseOverrideKey } from '../../engine/applyOverrides.js';
 import { expandSeries, buildChartData } from '../execute/resultsSeries.js';
 import { evaluateGoals } from '../../engine/goalsEvaluation.js';
 import { validateModel } from '../../engine/validator.js';
@@ -79,6 +79,43 @@ export default function SimulatorPage({ modelId }) {
   const exposedParamIds = useMemo(() => new Set(payload?.exposedParams || []), [payload]);
   const exposedOutputIds = useMemo(() => new Set(payload?.exposedOutputs || []), [payload]);
 
+  // The published cases — the owner's saved scenarios, as named cases a
+  // visitor can select. Selecting one loads its values into the sliders
+  // and re-runs the model; the visitor can then keep moving a slider
+  // from there, so a case is a starting point rather than a cage.
+  const cases = useMemo(() => payload?.exposedScenarios || [], [payload]);
+  const [selectedCaseId, setSelectedCaseId] = useState(null);
+  const selectedCase = useMemo(
+    () => cases.find(c => c.id === selectedCaseId) || null,
+    [cases, selectedCaseId],
+  );
+
+  // What the selected case changes, by name. A visitor should be able to
+  // see WHY the results differ from the baseline — including a parameter
+  // the owner did not expose as a slider, which is the one case where
+  // the explanation matters most.
+  const caseChanges = useMemo(() => {
+    if (!selectedCase) return [];
+    const nameById = new Map((modelJson?.constants || []).map(c => [c.id, c.name]));
+    return Object.keys(selectedCase.overrides || {}).map(key => {
+      const { id, element } = parseOverrideKey(key);
+      const name = nameById.get(id) || id;
+      return {
+        key,
+        name: element ? `${name}[${element.split('|').join(', ')}]` : name,
+        value: selectedCase.overrides[key],
+      };
+    });
+  }, [selectedCase, modelJson]);
+
+  function handleSelectCase(caseId) {
+    if (!modelJson || cannotRun) return;
+    const c = cases.find(x => x.id === caseId) || null;
+    setSelectedCaseId(c ? c.id : null);
+    const { model } = applyOverrides(cloneModel(modelJson), c?.overrides || {});
+    setRunRequest({ model, config: runConfigFor(modelJson) });
+  }
+
   // A run request is a state value rather than a direct call, so the
   // effect that performs it depends on ONE thing and cannot loop.
   useEffect(() => {
@@ -100,7 +137,13 @@ export default function SimulatorPage({ modelId }) {
   }, [modelJson, cannotRun]);
   function handleRunWithOverrides(overrides) {
     if (!modelJson || cannotRun) return;
-    const { model } = applyOverrides(cloneModel(modelJson), overrides);
+    // The selected case's overrides are applied first, and the slider
+    // values second: a slider the visitor has moved wins, and a case
+    // that sets a parameter the owner did NOT expose still applies — the
+    // sliders know nothing about it, so without this it would be silently
+    // dropped the moment a visitor touched anything.
+    const merged = { ...(selectedCase?.overrides || {}), ...overrides };
+    const { model } = applyOverrides(cloneModel(modelJson), merged);
     setRunRequest({ model, config: runConfigFor(modelJson) });
   }
 
@@ -174,6 +217,21 @@ export default function SimulatorPage({ modelId }) {
   // saying plainly that it is not ready.
   const showParams = paramCount > 0 && !cannotRun;
 
+  // The case buttons. The selected one is filled and marked, so a
+  // visitor can see which case they are looking at.
+  const caseButtonStyle = (selected) => ({
+    flex: '1 1 180px',
+    minWidth: 0,
+    textAlign: 'left',
+    padding: '8px 10px',
+    background: selected ? d.accent : 'none',
+    color: selected ? d.accentText : d.text,
+    border: `1px solid ${selected ? d.accent : d.border}`,
+    borderRadius: t.radius.md,
+    cursor: 'pointer',
+    fontSize: t.fontSize.sm,
+  });
+
   return (
     <div style={{ minHeight: '100dvh', background: d.bg, color: d.text, fontFamily: t.fontFamily }}>
       {/* Header */}
@@ -198,12 +256,53 @@ export default function SimulatorPage({ modelId }) {
               onRunWithOverrides={handleRunWithOverrides}
               includeIds={exposedParamIds}
               intro="Move a slider — the model re-runs and the results update."
+              resetKey={selectedCaseId}
+              resetTo={selectedCase?.overrides}
             />
           </aside>
         )}
 
         {/* Results */}
         <main style={{ minWidth: 0 }}>
+          {/* The published cases. The owner's saved scenarios, as named
+              cases a visitor can select — the cases the consultant ran,
+              with the reasons, rather than a parameter space to explore. */}
+          {cases.length > 0 && (
+            <div style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.lg }}>
+              <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 2px' }}>Cases</h2>
+              <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: '0 0 8px' }}>
+                Pick a case to see the model&rsquo;s behaviour under it.
+              </p>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm }}>
+                <button
+                  onClick={() => handleSelectCase(null)}
+                  aria-pressed={selectedCaseId === null}
+                  style={caseButtonStyle(selectedCaseId === null)}
+                >
+                  <span style={{ fontWeight: t.fontWeight.semibold }}>Baseline</span>
+                  <span style={{ display: 'block', fontSize: '11px', color: d.textMuted }}>The model as published</span>
+                </button>
+                {cases.map(c => (
+                  <button
+                    key={c.id}
+                    onClick={() => handleSelectCase(c.id)}
+                    aria-pressed={selectedCaseId === c.id}
+                    style={caseButtonStyle(selectedCaseId === c.id)}
+                  >
+                    <span style={{ fontWeight: t.fontWeight.semibold }}>{c.name}</span>
+                    {c.description && (
+                      <span style={{ display: 'block', fontSize: '11px', color: d.textMuted, textAlign: 'left' }}>{c.description}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+              {selectedCase && caseChanges.length > 0 && (
+                <p style={{ margin: '8px 0 0', fontSize: '11px', color: d.textMuted, lineHeight: 1.5 }}>
+                  {`This case sets: ${caseChanges.map(c => `${c.name} = ${c.value}`).join(', ')}.`}
+                </p>
+              )}
+            </div>
+          )}
           {/* A model that cannot run. The engine's own message is
               "Model has validation errors. Call validate() first." plus
               the error list — developer-speak, and nobody visiting a

@@ -122,9 +122,14 @@ describe('ModelDetail — Export JSON', () => {
 
   test('includes the model\'s saved scenarios, and leaves them out when there are none', async () => {
     mockModelJson = baseModelJson();
-    getScenarios.mockImplementationOnce(() => Promise.resolve({ data: [
+    // A persistent implementation, not a one-time one: the Access tab
+    // also renders the published-simulator section, which reads the
+    // scenarios, so a single queued call would be consumed by that
+    // rather than by the export.
+    const withScenario = () => Promise.resolve({ data: [
       { id: 'sc1', model_id: 'm1', user_id: 'u1', name: 'Big start', description: 'Double the population', overrides: { s1: 200 }, created_at: '2026-10-01' },
-    ] }));
+    ] });
+    getScenarios.mockImplementation(withScenario);
     renderAtAccessTab();
     await screen.findByText('Export JSON');
     const capture = captureExportedBlob();
@@ -135,6 +140,8 @@ describe('ModelDetail — Export JSON', () => {
     expect(getScenarios).toHaveBeenCalledWith('m1');
     capture.restore();
 
+    // No scenarios now — the export leaves the property out entirely.
+    getScenarios.mockImplementation(() => Promise.resolve({ data: [] }));
     cleanup();
     renderAtAccessTab();
     await screen.findByText('Export JSON');

@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeAll, afterEach } from 'vitest';
-import { render, screen, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import SimulatorPage from '../../src/ui/published/SimulatorPage.jsx';
 
 const getPublishedSimulator = vi.fn();
@@ -160,6 +160,62 @@ describe('SimulatorPage — the sliders', () => {
     expect(await screen.findByText('Try it')).toBeTruthy();
     expect(screen.queryByText(/Save this preview/)).toBeNull();
     expect(screen.getByText(/Move a slider/)).toBeTruthy();
+  });
+});
+
+// The published cases — the owner's saved scenarios, as named cases a
+// visitor can select.
+describe('SimulatorPage — published cases', () => {
+  const cases = [
+    { id: 'sc1', name: 'High demand', description: 'Demand grows 20%.', overrides: { c1: 4 } },
+  ];
+
+  test('lists the cases a visitor can choose', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    expect(await screen.findByText('High demand')).toBeTruthy();
+    expect(screen.getByText('Demand grows 20%.')).toBeTruthy();
+    expect(screen.getByText('Baseline')).toBeTruthy();
+  });
+
+  test('no cases, no cases panel', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: payload(), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    await screen.findByText('Goals');
+    expect(screen.queryByText('Cases')).toBeNull();
+  });
+
+  test('selecting a case re-runs the model with that case’s values', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    await screen.findByText('High demand');
+    run.mockClear();
+    fireEvent.click(screen.getByText('High demand'));
+    await waitFor(() => expect(run).toHaveBeenCalled());
+    const [model] = run.mock.calls[0];
+    // The case's override is applied to the model that is run.
+    expect(model.constants[0].value).toBe(4);
+  });
+
+  test('the case says what it changes, by name', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    await screen.findByText('High demand');
+    fireEvent.click(screen.getByText('High demand'));
+    expect(await screen.findByText(/This case sets: Build rate = 4/)).toBeTruthy();
+  });
+
+  test('going back to the baseline runs the model as published', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    await screen.findByText('High demand');
+    fireEvent.click(screen.getByText('High demand'));
+    await waitFor(() => expect(run).toHaveBeenCalled());
+    run.mockClear();
+    fireEvent.click(screen.getByText('Baseline'));
+    await waitFor(() => expect(run).toHaveBeenCalled());
+    const [model] = run.mock.calls[0];
+    expect(model.constants[0].value).toBe(2);
   });
 });
 

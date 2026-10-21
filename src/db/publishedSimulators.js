@@ -40,7 +40,7 @@ export async function getPublishedSimulator(modelId) {
 export async function getSimulatorSettings(modelId) {
   const { data, error } = await supabase
     .from(TABLE)
-    .select('model_id, title, description, exposed_params, exposed_outputs, enabled, created_at, updated_at')
+    .select('model_id, title, description, exposed_params, exposed_outputs, exposed_scenarios, enabled, created_at, updated_at')
     .eq('model_id', modelId)
     .maybeSingle();
   if (error) return { data: null, error };
@@ -54,6 +54,10 @@ export async function getSimulatorSettings(modelId) {
  * deliberate choice by the owner ("expose nothing, just show the
  * behaviour"), not "not configured yet" — the caller decides what an
  * empty list means, and the default the UI writes is the full set.
+ *
+ * `exposedScenarios` holds the ids of the model's saved scenarios that
+ * are published as cases — ids, not copies, so editing a scenario in the
+ * app changes the published case with it.
  */
 export async function saveSimulatorSettings(modelId, settings = {}) {
   const row = {
@@ -62,6 +66,7 @@ export async function saveSimulatorSettings(modelId, settings = {}) {
     description: settings.description || '',
     exposed_params: settings.exposedParams || [],
     exposed_outputs: settings.exposedOutputs || [],
+    exposed_scenarios: settings.exposedScenarios || [],
     enabled: settings.enabled !== false,
   };
   const { data, error } = await supabase
