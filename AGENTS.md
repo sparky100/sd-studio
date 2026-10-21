@@ -147,6 +147,54 @@ this fix existed.
 the Supabase project.** Until it is, the simulator page reports "not
 available" for every model — the function it calls does not exist yet.
 
+### A gap found in use, and fixed (PR #187)
+The simulator's **Parameters they can move** and **Outputs to show**
+pickers said *"Nothing to choose from"*, so a model could not be given
+to a client at all — and the first publish wrote an empty simulator.
+
+**The cause was a shape mismatch.** `PublishedSimulatorSection` read
+`model.model_json` for the model's variables, but ModelDetail hands the
+panel the **in-memory model object** — the model JSON spread at the top
+level, with the row's `id`, `name`, `description`, `is_public` and
+`is_locked` merged in. There is no `model.model_json` to read. A
+database row is still accepted (its model lives under `model_json`), but
+the panel now takes the in-memory object, which is what its one caller
+passes.
+
+The test fixture had used the *row* shape, which is why the suite
+passed while the feature was dead.
+
+**The second change came from the report that the parameters to expose
+are already known — they are in Run → Settings.** The model already
+carries the author's curation:
+
+- **Slider Parameters** — the constants the Run tab shows as sliders,
+  minus the ones the author hid in Settings.
+- **Output Variables** — the variables the author marked as worth
+  watching.
+
+So the simulator starts from the model's own settings rather than asking
+the author to choose all over again from every variable in the model:
+the parameters are the constants the Run tab shows (a hidden one is not
+offered), and the outputs are the same list Run → Settings offers, with
+the author's curated Output Variables selected by default (the stocks, if
+they have curated none).
+
+A published simulator with nothing exposed now says so, and says what
+to do about it — tick things and Save, or remove the simulator and
+publish again. That is the state a simulator published by the broken
+build is in, and it should not look like a working one.
+
+Verification: `tests/ui/PublishedSimulatorSection.test.jsx` (15) — the
+constants listed as parameters and the stocks and flows as outputs; a
+parameter hidden in the Run settings not offered; a database row
+accepted as well as the in-memory model; publishing starting from the
+model's own settings; the curated Output Variables as the default; the
+owner narrowing the exposed parameters; switching off without removing;
+removal deleting it; a save failure reported; and the two cases for a
+model with validation errors. Engine project 68 files / 1326 passing;
+UI suite 176 files / 2117 passing; production build succeeds.
+
 ---
 
 ## Phase 2, slice 3 of the October 2026 competitive review: "Ask about this model"
