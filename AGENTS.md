@@ -317,6 +317,61 @@ the existing capability over a public surface, not a new domain concept
 **`supabase/migrations/012_published_cases.sql` must be applied** to the
 Supabase project. Until it is, the published simulator has no cases.
 
+### Tier 2 — the published case comparison (PR #192)
+The tier the plan recorded as "the isee Exchange / AnyLogic Cloud
+dashboard" — where the simulator stops being a page you poke and becomes
+something you can read.
+
+**The two views.** The published page has **Compare the cases** (the
+default, when there are cases) and **Try it** (the interactive model,
+as before). The comparison is the default because the cases are the
+deliverable: a client wants the cases the consultant ran for them.
+
+**What the comparison shows.** Every exposed output charted with the
+baseline and one line per case, and a **goals table** — every goal,
+every case, met or missed, with the actual value. That table is the
+part a client actually reads.
+
+**How it runs.** The baseline and every case go through ONE worker
+batch, using the same `useBatchSimulation` / `runBatch` machinery the
+Run tab's Scenarios panel uses. Every variant shares ONE config — one
+seed, one horizon — because a comparison where the cases differ by more
+than their overrides is not a comparison.
+
+**Decisions**
+1. **A published simulator has a fixed seed** (`PUBLISHED_SEED`). A
+   random seed meant a client's second visit disagreed with their
+   first, which is exactly the sort of thing that loses a model its
+   credibility. The model's own seed still wins.
+2. **The chart-data filter is shared** (`filterChartDataToSeries` in
+   resultsSeries.js) and keeps `date` and the comparison columns. The
+   simulator charts only the exposed outputs, and the old filter dropped
+   everything else — including the comparison columns, so the cases'
+   lines would have had nothing to draw.
+3. **`buildComparisonRuns` moved** out of `ScenarioPanel.jsx` into
+   `src/ui/execute/comparisonRuns.js`: the public page should not pull
+   the whole scenario panel into its bundle to reach one function. The
+   Scenarios panel imports it from there; its behaviour is unchanged.
+
+**A bug fixed on the way.** The interactive view's goal status read
+`g.met`, but `evaluateGoals` returns `pass` — so **every goal on a
+published simulator was shown as missed**, including the ones that were
+met. It now reads `pass`, and distinguishes *missed* from *not
+evaluated* (a goal on a subscripted variable cannot be checked at all,
+which is not the same as having failed).
+
+Verification: `tests/ui/SimulatorPage.test.jsx` (24) — the comparison is
+the default view and the interactive one is a click away; no cases, no
+comparison; the batch runs the baseline and every case in one go, with
+one shared config and the case's override applied; the charts carry the
+baseline and one line per case, with the comparison's own column
+surviving the filter; the goals table shows every goal and every case,
+met and missed; a met goal and a missed goal are shown as such; and the
+case selection still re-runs the model with that case's values. The
+ScenarioPanel's own comparison tests still pass, unchanged. Engine
+project 69 files / 1344 passing; UI suite 177 files / 2140 passing;
+production build succeeds.
+
 ---
 
 ## Phase 2, slice 3 of the October 2026 competitive review: "Ask about this model"
