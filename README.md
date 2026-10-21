@@ -35,3 +35,13 @@ npm run dev
 See [Claude.md](Claude.md) for the full architectural contract.
 
 Key constraint: **three-directory separation** — `src/engine/` (pure JS), `src/ui/` (React only), `src/db/` (Supabase CRUD only).
+
+## Where things are
+
+| Looking for | Go to |
+|---|---|
+| **The plan** — what is being built, in what order, and why | **[docs/PLAN.md](docs/PLAN.md)** |
+| What Loop can actually do | [docs/capability-register.md](docs/capability-register.md) |
+| What shipped, and the decisions behind it | [AGENTS.md](AGENTS.md) |
+| The architectural contract | [Claude.md](Claude.md) |
+| Architectural decisions (ADRs) | [docs/decisions/](docs/decisions/) |
