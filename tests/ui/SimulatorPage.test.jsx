@@ -206,7 +206,7 @@ describe('SimulatorPage — the sliders', () => {
   test('does not promise a “Save this preview” button that does not exist', async () => {
     getPublishedSimulator.mockResolvedValue({ data: payload(), error: null });
     render(<SimulatorPage modelId="m1" />);
-    expect(await screen.findByText('Parameters')).toBeTruthy();
+    expect(await screen.findByText(/^Parameters \(/)).toBeTruthy();
     expect(screen.queryByText(/Save this preview/)).toBeNull();
     expect(screen.getByText(/Move a slider/)).toBeTruthy();
   });
@@ -357,14 +357,37 @@ describe('SimulatorPage — on a phone', () => {
     await screen.findByText('Compare the cases');
     // The comparison runs every case with its own overrides, so a slider
     // moved there changes nothing on screen.
-    expect(screen.queryByText('Parameters')).toBeNull();
+    expect(screen.queryByText(/^Parameters \(/)).toBeNull();
   });
 
   test('the sliders are there in the interactive view', async () => {
     getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
     render(<SimulatorPage modelId="m1" />);
     fireEvent.click(await screen.findByText('Try it'));
-    expect(await screen.findByText('Parameters')).toBeTruthy();
+    expect(await screen.findByText(/^Parameters \(/)).toBeTruthy();
+  });
+
+  // This model's parameter panel is 34 sliders tall — nearly five screens.
+  // On a phone that would push the chart the visitor came for off the
+  // bottom of the screen, so the panel starts collapsed and the results
+  // come first.
+  test('on a phone the parameters start collapsed and the results come first', async () => {
+    setMobile(true);
+    getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
+    const { container } = render(<SimulatorPage modelId="m1" />);
+    fireEvent.click(await screen.findByText('Try it'));
+    const heading = await screen.findByText(/^Parameters \(/);
+    const aside = heading.closest('aside');
+    // Collapsed: no sliders, and a way to open them.
+    expect(aside.querySelectorAll('input[type=range]').length).toBe(0);
+    expect(aside.textContent).toContain('Show');
+    // The results come before the parameters on a phone.
+    const main = container.querySelector('main');
+    expect(main.style.order).toBe('1');
+    expect(aside.style.order).toBe('2');
+    // And they open on request.
+    fireEvent.click(screen.getByText('Show'));
+    expect(aside.querySelectorAll('input[type=range]').length).toBe(1);
   });
 });
 

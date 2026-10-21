@@ -541,7 +541,7 @@ export default function PublishedSimulatorSection({ modelId, model }) {
 
       <CasePicker
         label="Cases to publish"
-        hint="Your saved scenarios, as named cases a visitor can select. The case's name and description are what they read, so write them for the client."
+        hint="Your saved scenarios, as named cases a visitor can select. Save them in the Run tab → Scenarios. The case's name and description are what they read, so write them for the client."
         cases={caseChoices}
         selected={draft.exposedScenarios}
         exposedIds={draft.exposedParams}
