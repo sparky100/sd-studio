@@ -9,3 +9,4 @@ Thumbs.db
 
 # Node CPU profiles from the profiling script
 scripts/.prof
+scripts/.model.json
