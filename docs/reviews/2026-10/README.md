@@ -231,23 +231,30 @@ model critic in Phase 6 — and most of its value needs **no AI at all**.
 
 ## 4. Suggested immediate next step
 
-**Phases 0 and 1 are shipped** (#180, #181, #182). **Phase 2 is three-quarters
-done** (#183, #184) — only the conversational "Ask about the model" (slice 3)
-remains, and the bundle it needs already exists.
+**Phases 0, 1 and 2 are shipped** (#180–#186). What remains, in order:
 
-The next work, in order:
+1. **Merge #186 and apply `supabase/migrations/011_published_simulators.sql`.**
+   Until the migration is applied the simulator page reports "not available"
+   for every model — the function it calls does not exist yet.
+2. **Phase 5 (engine compilation)** as a background track — it is the only
+   work whose value is realised late and whose absence caps everything
+   else. **The published simulator raised its stakes:** the engine now runs
+   in a *visitor's* browser, so its speed is a customer-facing quality
+   issue rather than an internal one. A client waiting on a laptop while a
+   300-variable model grinds through the AST-walking interpreter is a
+   failed demo.
+3. **Phase 4's model assertions** (CA-07) is the item worth pulling
+   forward on the main track: the explanation engine is what makes an
+   assertion legible, so the two reinforce each other, and no competitor
+   has it.
+4. **Phase 3 (the platform) and Phase 6 (authoring)** are untouched. The
+   August cycle's carried-forward security items (CR-26 auth token in a
+   URL, CR-27 a conditional `Bearer` header, CR-28 unfenced prompt
+   content) belong to Phase 6 and are an afternoon.
 
-1. **Phase 2 is done** (all four slices). The next work, in order:
-   - **Phase 5 (engine compilation)** in parallel as a background track — it is
-     the only work whose value is realised late and whose absence caps
-     everything else.
-   - **Phase 1's remaining items** — the published simulator (CA-14) and the
-     embed mode — remain the largest *commercial* gap, and should run
-     alongside if capacity allows (see D10).
-   - **Phase 4's model assertions** (CA-07) is the item worth pulling
-     forward: the explanation engine is what makes an assertion legible, so
-     the two reinforce each other.
-2. **Phase 3 (the platform) and Phase 6 (authoring)** are untouched.
+**Still no dates.** The plan names an owner per phase but no schedule, and
+that remains the plan's own open gap — it needs the owner's call, not
+more analysis.
 
 ---
 
