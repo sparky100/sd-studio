@@ -4,6 +4,7 @@ import SensitivityPanel from './SensitivityPanel.jsx';
 import ScenarioPanel from './ScenarioPanel.jsx';
 import AIInsightsPanel from './AIInsightsPanel.jsx';
 import FitToDataPanel from './FitToDataPanel.jsx';
+import ModelTestsPanel from './ModelTestsPanel.jsx';
 import LoopDominancePanel from './LoopDominancePanel.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -15,6 +16,11 @@ const TABS = [
   // Model Fit and Calibrate used to be two tabs over the same attached
   // data; one tab now runs the whole check → improve → re-check loop.
   { key: 'fit', label: 'Fit to data' },
+  // The model's own test suite: stored expected values, checked against
+  // every run. A goal says what must be true; a test says what the model
+  // did, so a change that moves its behaviour is visible rather than
+  // discovered later. Nothing in the field has this.
+  { key: 'tests', label: 'Tests' },
   // Display label only -- 'Loops' collided with the Draw canvas's own
   // Loops panel (structure detection, always available, no run needed)
   // and, one level deeper, AI Insights' own inner "Loops" tab (LLM
@@ -89,6 +95,7 @@ export default function ExecuteShell({ model, modelId, validationErrors, userId,
         {tab === 'sensitivity' && <SensitivityPanel model={model} onResults={setSensitivityResults} initialExperiment={pendingSensitivity} onExperimentApplied={() => setPendingSensitivity(null)} />}
         {tab === 'scenarios' && <ScenarioPanel model={model} modelId={modelId} userId={userId} onResults={setAllRunResults} onOpenRunHistory={onOpenRunHistory} viewOnly={viewOnly} initialScenario={pendingScenario} onScenarioApplied={() => setPendingScenario(null)} />}
         {tab === 'fit' && <FitToDataPanel model={model} result={simulationResult} onChange={onChange} onResult={onResult} />}
+        {tab === 'tests' && <ModelTestsPanel model={model} onChange={onChange} result={simulationResult} />}
         {tab === 'loops' && <LoopDominancePanel model={model} result={simulationResult} onChange={onChange} />}
         {tab === 'ai' && <AIInsightsPanel model={model} result={simulationResult} sensitivityResults={sensitivityResults} allRunResults={allRunResults} onRunExperiment={handleRunExperiment} />}
       </div>

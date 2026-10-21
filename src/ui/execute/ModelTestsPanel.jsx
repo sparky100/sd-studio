@@ -1,0 +1,267 @@
+import { useMemo, useState } from 'react';
+import {
+  checkModelTests, testSummary, captureTest, testValue, testVariableName,
+  TEST_METRICS, TEST_METRIC_LABEL, TOLERANCE_MODES,
+} from '../../engine/modelTests.js';
+import { evaluateGoals } from '../../engine/goalsEvaluation.js';
+import t from '../shared/tokens.js';
+import { useTheme } from '../shared/ThemeContext.jsx';
+import { IconCheck, IconCircleX } from '../shared/Icon.jsx';
+
+// The model's own test suite — the green/red report.
+//
+// A goal says what must be true. A test says what the model DID, and
+// is checked against every run. This panel is both:
+//
+//   - the report: every test green or red, with the actual value, the
+//     expected one, and the deviation;
+//   - the recorder: run the model, record what it gave, and every later
+//     run is checked against that.
+//
+// The goal assertions (a goal whose metric is 'always' or 'never') are
+// shown alongside, because they are the same kind of verdict from a
+// different source: the author's intent, rather than a recorded fact.
+//
+// Nothing here can change the model's equations. It changes the model's
+// TESTS, which is the point.
+
+function formatNumber(value) {
+  if (value === null || value === undefined) return '';
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '';
+  const abs = Math.abs(value);
+  if (abs >= 10000) return value.toFixed(0);
+  if (abs >= 100) return value.toFixed(1);
+  return value.toFixed(2);
+}
+
+export default function ModelTestsPanel({ model, onChange, result }) {
+  const { C: d } = useTheme();
+  const [pickVariable, setPickVariable] = useState('');
+  const [pickMetric, setPickMetric] = useState('final');
+  const [pickTime, setPickTime] = useState('');
+
+  const tests = model?.tests || [];
+
+  // The verdicts for this run.
+  const outcomes = useMemo(
+    () => checkModelTests(model, result),
+    [model, result],
+  );
+  const summary = useMemo(() => testSummary(outcomes), [outcomes]);
+
+  // The goal assertions — goals whose condition must hold at EVERY
+  // step. The goals panel owns the editor for these; here they are a
+  // verdict like any other.
+  const goalAssertions = useMemo(() => {
+    const goals = (model?.goals || []).filter(g => g.metric === 'always' || g.metric === 'never');
+    if (!result || goals.length === 0) return [];
+    return evaluateGoals(goals, result, model);
+  }, [model, result]);
+
+  // The variables a test can be recorded against: the ones the run
+  // actually recorded a plain number for.
+  const recordable = useMemo(() => {
+    if (!result) return [];
+    const out = [];
+    for (const kind of ['stocks', 'flows', 'auxiliaries']) {
+      for (const v of model?.[kind] || []) {
+        if (testValue(result, v.id, pickMetric, Number(pickTime)) !== null) {
+          out.push({ id: v.id, name: v.name, kind, units: v.units || '' });
+        }
+      }
+    }
+    return out;
+  }, [model, result, pickMetric, pickTime]);
+
+  function updateTest(id, patch) {
+    onChange({ ...model, tests: tests.map(t => (t.id === id ? { ...t, ...patch } : t)) });
+  }
+
+  function deleteTest(id) {
+    onChange({ ...model, tests: tests.filter(t => t.id !== id) });
+  }
+
+  function handleRecord() {
+    if (!pickVariable || !result) return;
+    const test = captureTest(model, result, {
+      id: `t${Date.now().toString(36)}`,
+      variableId: pickVariable,
+      metric: pickMetric,
+      time: pickMetric === 'at' ? Number(pickTime) : undefined,
+      tolerance: 1,
+      toleranceMode: 'percent',
+      capturedAt: new Date().toISOString(),
+    });
+    if (!test) return;
+    onChange({ ...model, tests: [...tests, test] });
+    setPickVariable('');
+  }
+
+  const noRun = !result;
+  const totalVerdicts = summary.total + goalAssertions.length;
+  const allPassed = summary.failed === 0 && goalAssertions.every(g => g.evaluated ? g.pass : true);
+
+  return (
+    <div style={{ maxWidth: '900px', margin: '0 auto 16px', padding: t.space.md, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: t.space.sm, flexWrap: 'wrap', gap: t.space.sm }}>
+        <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted }}>
+          {`Model tests (${tests.length})`}
+        </span>
+        {totalVerdicts > 0 && (
+          <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: allPassed ? d.success : d.danger }}>
+            {allPassed
+              ? `${summary.passed + goalAssertions.filter(g => g.evaluated && g.pass).length} of ${totalVerdicts} passed`
+              : `${summary.failed + goalAssertions.filter(g => g.evaluated && !g.pass).length} failed`}
+          </span>
+        )}
+      </div>
+
+      {noRun ? (
+        <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: 0 }}>
+          Run the model to check its tests.
+        </p>
+      ) : (
+        <>
+          {tests.length === 0 && (
+            <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: '0 0 8px' }}>
+              No tests yet. Record what this run gave, and every later run is checked
+              against it — so a change that moves the model&rsquo;s behaviour is visible
+              rather than discovered later.
+            </p>
+          )}
+
+          {tests.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: t.space.sm, marginBottom: t.space.md }}>
+              {outcomes.map(o => (
+                <div key={o.id} style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, background: d.bg, padding: '6px 10px', borderRadius: t.radius.sm, border: `1px solid ${d.border}`, flexWrap: 'wrap' }}>
+                  {o.evaluated && (
+                    <span style={{ display: 'flex', color: o.passed ? d.success : d.danger, flexShrink: 0 }}>
+                      {o.passed ? <IconCheck size={12} /> : <IconCircleX size={12} />}
+                    </span>
+                  )}
+                  <span style={{ fontSize: t.fontSize.xs, color: o.evaluated ? d.text : d.textMuted, minWidth: '140px', flex: '1 1 140px' }}>
+                    {o.label || testVariableName(model, o.variableId)}
+                  </span>
+                  <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
+                    {`${TEST_METRIC_LABEL[o.metric] || o.metric}`}
+                  </span>
+                  <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
+                    {`expected ${formatNumber(o.expected)}`}
+                  </span>
+                  {o.evaluated ? (
+                    <>
+                      <span style={{ fontSize: t.fontSize.xs, color: o.passed ? d.textMuted : d.danger }}>
+                        {`got ${formatNumber(o.actual)}`}
+                      </span>
+                      {o.deviationPct !== null && !o.passed && (
+                        <span style={{ fontSize: t.fontSize.xs, color: d.danger }}>
+                          {`(${o.deviationPct > 0 ? '+' : ''}${o.deviationPct.toFixed(1)}%)`}
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span style={{ fontSize: t.fontSize.xs, color: d.warning }}>could not be checked</span>
+                  )}
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}>
+                    <input
+                      type="number"
+                      step="any"
+                      value={o.expected ?? ''}
+                      onChange={e => updateTest(o.id, { expected: Number(e.target.value) })}
+                      title="The expected value"
+                      style={{ width: '68px', padding: '3px 5px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }}
+                    />
+                    <input
+                      type="number"
+                      step="any"
+                      value={o.tolerance ?? 0}
+                      onChange={e => updateTest(o.id, { tolerance: Number(e.target.value) })}
+                      title="How far the value may move and still pass"
+                      style={{ width: '56px', padding: '3px 5px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }}
+                    />
+                    <select
+                      value={o.toleranceMode || 'percent'}
+                      onChange={e => updateTest(o.id, { toleranceMode: e.target.value })}
+                      title="Whether the tolerance is a percentage or an absolute amount"
+                      style={{ padding: '3px 4px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }}
+                    >
+                      {TOLERANCE_MODES.map(mode => (
+                        <option key={mode} value={mode}>{mode === 'percent' ? '%' : 'abs'}</option>
+                      ))}
+                    </select>
+                    <button onClick={() => deleteTest(o.id)} title="Remove this test" style={{ background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '12px', padding: 0, lineHeight: 1 }}>×</button>
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Record a new test from this run's value. */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, flexWrap: 'wrap', marginTop: tests.length > 0 ? t.space.sm : 0 }}>
+            <select
+              value={pickVariable}
+              onChange={e => setPickVariable(e.target.value)}
+              aria-label="Variable to record a test for"
+              style={{ padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs, minWidth: '150px' }}
+            >
+              <option value="">Select a variable…</option>
+              {recordable.map(v => (
+                <option key={v.id} value={v.id}>{v.name}{v.units ? ` (${v.units})` : ''}</option>
+              ))}
+            </select>
+            <select
+              value={pickMetric}
+              onChange={e => setPickMetric(e.target.value)}
+              aria-label="What to record"
+              style={{ padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }}
+            >
+              {TEST_METRICS.map(m => (
+                <option key={m} value={m}>{TEST_METRIC_LABEL[m]}</option>
+              ))}
+            </select>
+            {pickMetric === 'at' && (
+              <input
+                type="number"
+                step="any"
+                value={pickTime}
+                onChange={e => setPickTime(e.target.value)}
+                placeholder="time"
+                aria-label="Time to record the value at"
+                style={{ width: '70px', padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }}
+              />
+            )}
+            <button
+              onClick={handleRecord}
+              disabled={!pickVariable || (pickMetric === 'at' && pickTime === '')}
+              style={{ padding: '4px 10px', fontSize: t.fontSize.xs, color: d.accent, background: 'none', border: `1px solid ${d.accent}44`, borderRadius: t.radius.sm, cursor: pickVariable ? 'pointer' : 'default', opacity: pickVariable ? 1 : 0.6 }}
+            >Record this run&rsquo;s value</button>
+          </div>
+        </>
+      )}
+
+      {/* The goal assertions — the same kind of verdict, from the
+          author's intent rather than a recorded fact. */}
+      {goalAssertions.length > 0 && (
+        <div style={{ marginTop: t.space.md, paddingTop: t.space.sm, borderTop: `1px solid ${d.border}` }}>
+          <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, marginBottom: 4 }}>
+            Goal assertions
+          </div>
+          {goalAssertions.map(g => (
+            <div key={g.id} style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, fontSize: t.fontSize.xs, marginBottom: 3 }}>
+              {g.evaluated && (
+                <span style={{ display: 'flex', color: g.pass ? d.success : d.danger, flexShrink: 0 }}>
+                  {g.pass ? <IconCheck size={12} /> : <IconCircleX size={12} />}
+                </span>
+              )}
+              <span style={{ color: d.text }}>{g.label || g.variableId}</span>
+              <span style={{ color: d.textMuted }}>{`${g.metric} ${g.operator} ${g.target}`}</span>
+              {g.evaluated && !g.pass && g.violatedAt != null && (
+                <span style={{ color: d.danger }}>{`at t=${g.violatedAt}`}</span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

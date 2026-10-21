@@ -35,10 +35,10 @@ const call = async (name, args = {}) => {
   return { text: res.content.map(c => c.text).join('\n'), isError: !!res.isError };
 };
 
-test('lists the thirteen tools and the build_model prompt, with workflow instructions', async () => {
+test('lists the fourteen tools and the build_model prompt, with workflow instructions', async () => {
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(t => t.name).sort(), [
-    'loop_calibrate', 'loop_check_approach', 'loop_check_fit', 'loop_compare_scenarios', 'loop_explain', 'loop_get_format', 'loop_list_models', 'loop_loop_dominance',
+    'loop_assert_model', 'loop_calibrate', 'loop_check_approach', 'loop_check_fit', 'loop_compare_scenarios', 'loop_explain', 'loop_get_format', 'loop_list_models', 'loop_loop_dominance',
     'loop_read_model', 'loop_run_model', 'loop_save_model', 'loop_sensitivity', 'loop_validate_model',
   ]);
   const { prompts } = await client.listPrompts();

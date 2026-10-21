@@ -10,7 +10,7 @@ import path from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { VERSION, ToolError, MAX_SCENARIOS, MAX_SWEEP_RUNS, formatGuide, listModels, readModel, validate, run, loopDominance, checkApproach, explain, checkFit, calibrate, compareScenarios, sensitivity, save } from './tools.js';
+import { VERSION, ToolError, MAX_SCENARIOS, MAX_SWEEP_RUNS, formatGuide, listModels, readModel, validate, run, loopDominance, checkApproach, explain, assertModel, checkFit, calibrate, compareScenarios, sensitivity, save } from './tools.js';
 
 function modelsFolder(argv = process.argv.slice(2)) {
   const i = argv.indexOf('--folder');
@@ -30,9 +30,10 @@ const WORKFLOW = `How to build a Loop model with these tools:
 3. loop_explain tells you how any part of a model works — for a variable, how it is calculated and what it depends on; for a sub-model, what it holds and what crosses its boundary. Use it to understand a model you have been given before you say anything about it.
 4. loop_run_model. Read the results, goals and "Things to check" critically: does the behaviour match what the person described (growth, decline, overshoot, oscillation)? Fix structure or numbers that don't. loop_loop_dominance says which feedback loop drives the behaviour, and when. loop_check_approach says whether the model's behaviour really comes from feedback or whether a spreadsheet would do; if it says a spreadsheet would do and the person wanted system dynamics, look at its suggestions.
    For "what if" questions, don't edit the model: use \`set\` on loop_run_model for a quick try, loop_compare_scenarios to compare options side by side (including the model's saved scenarios), and loop_sensitivity to see how results respond across a range of a parameter, and where the behaviour changes.
-   When you need to compute with the results, chain analyses, or compare values exactly, pass \`format: "json"\` to loop_run_model, loop_compare_scenarios, loop_sensitivity, loop_check_fit, loop_calibrate or loop_loop_dominance: the answer is then the same findings as structured JSON you can parse and work with.
+   When you need to compute with the results, chain analyses, or compare values exactly, pass \`format: "json"\` to loop_run_model, loop_compare_scenarios, loop_sensitivity, loop_check_fit, loop_calibrate, loop_assert_model or loop_loop_dominance: the answer is then the same findings as structured JSON you can parse and work with.
 5. If there is data, loop_check_fit says how close the model is. Only if the person agrees, loop_calibrate the constants you are genuinely unsure of, and say a good fit shows the values are consistent with the data, not that they are right.
-6. loop_save_model with a clear name. Tell the person the file name and that they open it in Loop with Model Library → + New Model → Import JSON.
+6. If the model carries its own tests, loop_assert_model checks the run against them: the expected values stored in the model's "tests" array, and the goals that must hold at every step. A red test means the change moved the model's behaviour — say so rather than reporting a clean run.
+7. loop_save_model with a clear name. Tell the person the file name and that they open it in Loop with Model Library → + New Model → Import JSON.
 Say which numbers you assumed.`;
 
 const server = new McpServer(
@@ -123,6 +124,13 @@ server.registerTool('loop_explain', {
   },
   annotations: { readOnlyHint: true },
 }, handler(args => explain(args, FOLDER)));
+
+server.registerTool('loop_assert_model', {
+  title: "Check the model's own tests",
+  description: "Run the model and check it against its own test suite: the expected values stored in the model's \"tests\" array, each compared with what the run actually produced, plus the goal assertions (goals that must hold at every step). Green or red per test, with the deviation. A goal says what must be true; a test says what the model did, so a change that moves its behaviour is visible rather than discovered later.",
+  inputSchema: { model: modelArg, file: fileArg, set: setArg, format: formatArg, ...runArgs },
+  annotations: { readOnlyHint: true },
+}, handler(args => assertModel(args, FOLDER)));
 
 server.registerTool('loop_check_fit', {
   title: 'Check fit to data',
