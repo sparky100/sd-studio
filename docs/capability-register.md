@@ -96,7 +96,9 @@ Status codes: **✓ Supported** · **◐ Partial** (present but materially limit
 | **Vensim `.mdl` import** | ✓ Supported — scalar | ADR-037. The native Vensim text format: `INTEG` net decomposition, `WITH LOOKUP` synthesis, control-variable capture. Diagram (sketch) coordinates, subscripted Vensim variables, macros, conveyors and multi-module files are rejected |
 | Model export — JSON | ✓ Supported | Access & Sharing → Export JSON; round-trips through the library's Import JSON, including saved scenarios |
 | Results export | ✓ Supported | CSV (with a Date column in calendar mode, and comparison runs joined by time value), run-analysis JSON and Markdown, chart PNG |
-| Model report | ◐ Built but not surfaced | `src/reports/reportGenerator.js` builds a 7-section HTML report, but **nothing in the UI calls it**. No PDF export, no per-variable model documentation |
+| Model report | ✓ Supported | `src/reports/reportGenerator.js` builds a 7-section HTML report, and the Run/Results view now opens it in a print-ready window — so "Save as PDF" is one click. If a popup blocker stops the window, the report is downloaded instead |
+| Model documentation | ✓ Supported | A per-variable listing — equation, units, description, a stock's inflows and outflows, and the evidence and assumptions behind each element — as printable HTML or Markdown. The audit artefact for a model someone else built |
+| Standalone diagram export | ✓ Supported | The model canvas as a PNG, from the Design toolbar |
 | Export to code (Python) | ✗ Not supported | PySD and BPTK-Py read Vensim and XMILE models into Python; Loop cannot export one |
 | Other vendor formats | ✗ Not supported | No `.vdf` (Vensim binary), `.xlsx`, System Dynamics Modeler `.sm`, Powersim, or Insight Maker project files |
 
@@ -123,7 +125,7 @@ Status codes: **✓ Supported** · **◐ Partial** (present but materially limit
 | Optimistic concurrency | ✓ Supported | ADR-023. `row_version` compare-and-swap; a conflict dialog checkpoints both sides before offering "Keep mine" / "Take theirs" |
 | Model lock | ✓ Supported | `sd_models.is_locked`, enforced by a database trigger |
 | **Live co-editing** | ✗ Not supported | ADR-011 Phase B. No presence, no CRDT/OT. Insight Maker offers shared editing |
-| **Publish a simulator** | ✗ Not supported | No public URL, embed, or dashboard for a running model. Vensim DSS, Stella (isee Exchange), Insight Maker, Powersim and AnyLogic Cloud all do. The `/shared/run/:id` route was removed in ADR-019 and never replaced |
+| **Published simulator** | ✓ Supported | A public page at a stable URL where anyone — no account needed — can open the model, move the parameters the owner exposed, and watch the results. The model runs in the visitor's browser, so it cannot touch the owner's model and costs nothing per viewer. The owner chooses what is exposed and gets a link and an iframe snippet. ADR-039 |
 | Community / model gallery | ✗ Not supported | Public models exist, but there is no template publishing, forking, rating or gallery |
 
 ## 9. AI assistance
@@ -175,7 +177,9 @@ Deliberate scope decisions and known gaps, collected so nobody has to read the w
 - **Engine performance at scale** — the AST-walking interpreter caps the size of an explorable model.
 - **Live simulation streaming** — scrub only (`RUN_ANIMATED` is a stub).
 - **Live co-editing** (ADR-011 Phase B).
-- **Publishing a simulator** — no public URL, embed or dashboard.
+- **Published-simulator extras** — the simulator is a page and an iframe; there
+  are no per-viewer dashboards, no per-viewer run history, no password or
+  expiry on the link, and no live data behind it (ADR-039).
 - **External data sources** — no Excel, database, REST or live connection.
 - **Code-first export** — no Python, no HTTP run API.
 - **User macros and functions.**

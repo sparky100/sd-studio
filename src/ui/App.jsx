@@ -4,6 +4,7 @@ import { getProfile, getModel } from '../db/models.js';
 import AuthPanel from './auth/AuthPanel.jsx';
 import ModelLibrary from './library/ModelLibrary.jsx';
 import ModelDetail from './ModelDetail.jsx';
+import SimulatorPage from './published/SimulatorPage.jsx';
 import { useTheme } from './shared/ThemeContext.jsx';
 import '@xyflow/react/dist/style.css';
 
@@ -12,6 +13,12 @@ import '@xyflow/react/dist/style.css';
 // internally — matching that shape keeps deep links portable across the
 // sibling apps sharing this Supabase project.
 const PROJECT_PATH_RE = /^\/project\/([^/]+)/;
+// A published simulator: /s/{modelId}. Handled BEFORE the auth check —
+// the whole point of publishing is that a client can open the link
+// without an account. The public read path is a SECURITY DEFINER
+// function (migration 011), not a table policy, so this needs no session
+// and no anon table access.
+const SIMULATOR_PATH_RE = /^\/s\/([^/]+)/;
 // Holds a parsed deep-link model id across the gap between "URL parsed" and
 // "session established" (e.g. the user still has to sign in manually).
 // sessionStorage, not localStorage: this is a one-time handoff for the
@@ -60,6 +67,10 @@ export default function App() {
   // a session, or on confirmation that the model actually loads, before we
   // jump straight to it. Cleared once consumed (or abandoned).
   const [pendingModelId, setPendingModelId] = useState(null);
+  // The model id from a published-simulator link (/s/{id}). Resolved
+  // before anything else, because this page is for people who have no
+  // account.
+  const [simulatorModelId, setSimulatorModelId] = useState(null);
   // Set only when Supabase itself is unreachable/unconfigured (missing env
   // vars) — distinct from an auth failure, which AuthPanel already handles.
   const [configError, setConfigError] = useState(null);
@@ -123,6 +134,13 @@ export default function App() {
   // sessionStorage so it survives until sign-in completes, picked up by the
   // effect below.
   useEffect(() => {
+    // A published simulator wins over everything else: no session, no
+    // deep-link handoff, no library.
+    const simMatch = window.location.pathname.match(SIMULATOR_PATH_RE);
+    if (simMatch) {
+      setSimulatorModelId(simMatch[1]);
+      return;
+    }
     const match = window.location.pathname.match(PROJECT_PATH_RE);
     const id = match ? match[1] : null;
     if (id) {
@@ -186,6 +204,14 @@ export default function App() {
       React.createElement('div', { style: { fontSize: 18, fontWeight: 600, marginBottom: 8 } }, 'Configuration needed'),
       React.createElement('div', { style: { color: C.textMuted, fontSize: 14 } }, configError)
     ));
+  }
+
+  // The published simulator comes before everything else, including the
+  // session check: a client opening the link has no Loop account, and
+  // asking them to make one before they can see the model would defeat
+  // the point of publishing it.
+  if (simulatorModelId) {
+    return React.createElement(SimulatorPage, { modelId: simulatorModelId });
   }
 
   if (loading) {

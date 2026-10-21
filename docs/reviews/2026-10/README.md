@@ -115,14 +115,19 @@ Effort: **S** ≤ 1 day · **M** ≤ 1 week · **L** = multi-weeks. Phase 0 is a
 
 ### Phase 1 — Publish the deliverable (3–5 weeks)
 
-**Owner:** Simon Parkinson · **Status: partly shipped** (PR #181)
+**Owner:** Simon Parkinson · **Status: shipped** (PR #181, PR #186)
 
-> Shipped: the report, the print-to-PDF path, the standalone diagram export and the model-documentation generator. Not started: the *published* simulator at a public URL (CA-14), the embed mode, the version diff and the public gallery. The published simulator is deferred rather than dropped: it is a product surface rather than an export, and it should be built with the embed mode rather than bolted on.
+> Shipped: the report, the print-to-PDF path, the standalone diagram export and the
+> model-documentation generator (#181). The **published simulator** — a public,
+> interactive view of one model at a stable URL, with ADR-039 — shipped in #186, which
+> closes CA-14, the largest *commercial* gap in this assessment. The remaining Phase 1
+> items — the embed mode beyond the snippet, the version diff and the public gallery —
+> are not started.
 
 | Action | Findings | Effort |
 |---|---|---|
 | **Published simulator.** A stable public URL per published model: live parameter sliders, charts, goal outcomes, a read-only view, and "copy this model". Built on the existing view-only visitor mode, not on the ADR-019 route. | CA-14 | L |
-| **Embed mode + lightweight dashboard.** Share a model in a page, as Insight Maker and Stella do. | CA-14 | M |
+| **Embed mode + lightweight dashboard.** Share a model in a page, as Insight Maker and Stella do. *(Partial: the iframe embed snippet shipped with the published simulator, #186; a hosted dashboard is the next tier.)* | CA-14 | M |
 | **Model documentation pack.** A per-variable listing enriched with evidence backing, assumptions, units and links — exportable as the audit artefact (extends the August cycle's FN-22 into a deliverable). | CA-15, ADV-03 | M |
 | **Version diff.** "What changed between v3 and v7" (closes FN-27). | CA-15 | M |
 | **Publish as template + public gallery.** Sharing a model without its data; fork-from-public; model cards. | CA-16, D8 | M |
@@ -226,23 +231,30 @@ model critic in Phase 6 — and most of its value needs **no AI at all**.
 
 ## 4. Suggested immediate next step
 
-**Phases 0 and 1 are shipped** (#180, #181, #182). **Phase 2 is three-quarters
-done** (#183, #184) — only the conversational "Ask about the model" (slice 3)
-remains, and the bundle it needs already exists.
+**Phases 0, 1 and 2 are shipped** (#180–#186). What remains, in order:
 
-The next work, in order:
+1. **Merge #186 and apply `supabase/migrations/011_published_simulators.sql`.**
+   Until the migration is applied the simulator page reports "not available"
+   for every model — the function it calls does not exist yet.
+2. **Phase 5 (engine compilation)** as a background track — it is the only
+   work whose value is realised late and whose absence caps everything
+   else. **The published simulator raised its stakes:** the engine now runs
+   in a *visitor's* browser, so its speed is a customer-facing quality
+   issue rather than an internal one. A client waiting on a laptop while a
+   300-variable model grinds through the AST-walking interpreter is a
+   failed demo.
+3. **Phase 4's model assertions** (CA-07) is the item worth pulling
+   forward on the main track: the explanation engine is what makes an
+   assertion legible, so the two reinforce each other, and no competitor
+   has it.
+4. **Phase 3 (the platform) and Phase 6 (authoring)** are untouched. The
+   August cycle's carried-forward security items (CR-26 auth token in a
+   URL, CR-27 a conditional `Bearer` header, CR-28 unfenced prompt
+   content) belong to Phase 6 and are an afternoon.
 
-1. **Phase 2 is done** (all four slices). The next work, in order:
-   - **Phase 5 (engine compilation)** in parallel as a background track — it is
-     the only work whose value is realised late and whose absence caps
-     everything else.
-   - **Phase 1's remaining items** — the published simulator (CA-14) and the
-     embed mode — remain the largest *commercial* gap, and should run
-     alongside if capacity allows (see D10).
-   - **Phase 4's model assertions** (CA-07) is the item worth pulling
-     forward: the explanation engine is what makes an assertion legible, so
-     the two reinforce each other.
-2. **Phase 3 (the platform) and Phase 6 (authoring)** are untouched.
+**Still no dates.** The plan names an owner per phase but no schedule, and
+that remains the plan's own open gap — it needs the owner's call, not
+more analysis.
 
 ---
 

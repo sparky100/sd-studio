@@ -1,0 +1,275 @@
+import { useState, useEffect, useMemo, useRef } from 'react';
+import { getPublishedSimulator, simulatorUrl } from '../../db/publishedSimulators.js';
+import { useSimulation } from '../execute/useSimulation.js';
+import { runConfigFor } from '../execute/FitToDataPanel.jsx';
+import { applyOverrides, listOverridableVariables } from '../../engine/applyOverrides.js';
+import { expandSeries, buildChartData } from '../execute/resultsSeries.js';
+import { evaluateGoals } from '../../engine/goalsEvaluation.js';
+import { validateModel } from '../../engine/validator.js';
+import ResultsPerVariableGrid from '../execute/ResultsPerVariableGrid.jsx';
+import LiveParameterSliders from '../execute/LiveParameterSliders.jsx';
+import t from '../shared/tokens.js';
+import { useTheme } from '../shared/ThemeContext.jsx';
+
+// The published simulator — a public, interactive view of one model, at a
+// stable URL, for anyone (no account needed).
+//
+// This is the thing a consultant emails to a client. Without it, a model
+// built in Loop can only be handed over as a PDF; with it, the client can
+// open the model, move the parameters that matter, and watch what
+// happens.
+//
+// Three things shape it:
+//
+// 1. **The model runs in the browser.** The engine is client-side (a Web
+//    Worker), so there is no server-side run to call and no per-viewer
+//    cost. The public payload carries the model JSON; that is also why
+//    publishing makes the equations readable by anyone with the link, and
+//    why the owner is told so before they publish.
+// 2. **The owner chooses what is exposed.** The parameters a client may
+//    move and the outputs they see are the owner's decision, stored as
+//    variable ids. A model with thirty constants does not hand all thirty
+//    to a client.
+// 3. **It is read-only.** Nothing here can change the owner's model. The
+//    only route out is "Open in Loop", which is the app's normal
+//    (signed-in) flow, where a client can take a copy if they want one.
+
+function cloneModel(model) {
+  return JSON.parse(JSON.stringify(model));
+}
+
+export default function SimulatorPage({ modelId }) {
+  const { C: d } = useTheme();
+  const [payload, setPayload] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+  const [runRequest, setRunRequest] = useState(null);
+  const sim = useSimulation();
+  const result = sim.result;
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setLoadError(null);
+    getPublishedSimulator(modelId).then(({ data, error }) => {
+      if (cancelled) return;
+      setPayload(data);
+      setLoadError(error || null);
+      setLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [modelId]);
+
+  const modelJson = payload?.model?.model_json || null;
+
+  // A model with blocking validation errors cannot run. The engine would
+  // throw, and the visitor would be shown a raw "Model has validation
+  // errors" message with a list of developer-speak. Checking here gives
+  // them a plain explanation instead, and stops the page pretending to
+  // work. (The publish control refuses to publish such a model in the
+  // first place — this is the belt to that braces.)
+  const validation = useMemo(
+    () => (modelJson ? validateModel(modelJson) : null),
+    [modelJson],
+  );
+  const cannotRun = !!(validation && validation.errors.length > 0);
+
+  // The owner's choices: which parameters a client may move, which
+  // outputs they see.
+  const exposedParamIds = useMemo(() => new Set(payload?.exposedParams || []), [payload]);
+  const exposedOutputIds = useMemo(() => new Set(payload?.exposedOutputs || []), [payload]);
+
+  // A run request is a state value rather than a direct call, so the
+  // effect that performs it depends on ONE thing and cannot loop.
+  useEffect(() => {
+    if (!runRequest) return;
+    sim.run(runRequest.model, runRequest.config);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `sim.run` reads
+    // only a ref and setState, so a stale closure is safe; the dependency
+    // is the request itself.
+  }, [runRequest]);
+
+  // The first run, as soon as the model arrives. A model that cannot run
+  // is never run — the engine would throw, and the visitor would get a
+  // raw error instead of an explanation.
+  const ranInitial = useRef(false);
+  useEffect(() => {
+    if (!modelJson || cannotRun || ranInitial.current) return;
+    ranInitial.current = true;
+    setRunRequest({ model: cloneModel(modelJson), config: runConfigFor(modelJson) });
+  }, [modelJson, cannotRun]);
+  function handleRunWithOverrides(overrides) {
+    if (!modelJson || cannotRun) return;
+    const { model } = applyOverrides(cloneModel(modelJson), overrides);
+    setRunRequest({ model, config: runConfigFor(modelJson) });
+  }
+
+  const seriesList = useMemo(
+    () => (result && modelJson ? expandSeries(result, modelJson) : []),
+    [result, modelJson],
+  );
+  const chartData = useMemo(
+    () => (result && modelJson ? buildChartData(result, seriesList, modelJson.experimentDefaults) : []),
+    [result, seriesList, modelJson],
+  );
+
+  // Only the outputs the owner exposed are charted.
+  const visibleSeries = useMemo(
+    () => (exposedOutputIds.size > 0
+      ? seriesList.filter(s => exposedOutputIds.has(s.id))
+      : seriesList),
+    [seriesList, exposedOutputIds],
+  );
+  const visibleChartData = useMemo(() => {
+    if (exposedOutputIds.size === 0) return chartData;
+    const keys = new Set(visibleSeries.map(s => s.key));
+    return chartData.map(row => {
+      const out = { time: row.time };
+      for (const [k, v] of Object.entries(row)) {
+        if (k === 'time' || keys.has(k)) out[k] = v;
+      }
+      return out;
+    });
+  }, [chartData, visibleSeries, exposedOutputIds]);
+
+  const goals = useMemo(
+    () => (result && modelJson ? evaluateGoals(modelJson.goals || [], result, modelJson) : []),
+    [result, modelJson],
+  );
+
+  const title = payload?.title || payload?.model?.name || 'Model simulator';
+  const description = payload?.description || payload?.model?.description || '';
+
+  if (loading) {
+    return (
+      <div style={{ minHeight: '100dvh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: d.bg, color: d.textMuted, fontFamily: t.fontFamily }}>
+        Loading the model…
+      </div>
+    );
+  }
+
+  if (loadError || !payload) {
+    return (
+      <div style={{ minHeight: '100dvh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: d.bg, color: d.text, fontFamily: t.fontFamily, padding: 24, textAlign: 'center' }}>
+        <div style={{ maxWidth: 460 }}>
+          <h1 style={{ fontSize: 20, fontWeight: 600, margin: '0 0 8px' }}>This simulator is not available</h1>
+          <p style={{ color: d.textMuted, fontSize: 14, margin: 0 }}>
+            {loadError
+              ? 'It could not be loaded. Please try again in a moment.'
+              : 'The link may be wrong, or the author may have switched the simulator off.'}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const paramCount = exposedParamIds.size;
+  // A model that cannot run gets no sliders — they would do nothing, and
+  // inviting a visitor to try something that cannot work is worse than
+  // saying plainly that it is not ready.
+  const showParams = paramCount > 0 && !cannotRun;
+
+  return (
+    <div style={{ minHeight: '100dvh', background: d.bg, color: d.text, fontFamily: t.fontFamily }}>
+      {/* Header */}
+      <header style={{ borderBottom: `1px solid ${d.border}`, background: d.surfaceAlt, padding: `${t.space.lg} clamp(16px, 4vw, 48px)` }}>
+        <div style={{ maxWidth: 1200, margin: '0 auto' }}>
+          <h1 style={{ fontSize: t.fontSize.lg, fontWeight: t.fontWeight.semibold, margin: '0 0 4px' }}>{title}</h1>
+          {description && <p style={{ margin: '0 0 8px', fontSize: t.fontSize.sm, color: d.textMuted, maxWidth: 720 }}>{description}</p>}
+          <p style={{ margin: 0, fontSize: t.fontSize.xs, color: d.textMuted }}>
+            {`Prepared with Loop`}
+            {payload?.model?.name ? ` · Model: ${payload.model.name}` : ''}
+          </p>
+        </div>
+      </header>
+
+      <div style={{ maxWidth: 1200, margin: '0 auto', padding: `${t.space.lg} clamp(16px, 4vw, 48px)`, display: 'grid', gridTemplateColumns: showParams ? 'minmax(240px, 320px) 1fr' : '1fr', gap: t.space.xl, alignItems: 'start' }}>
+        {/* Parameters */}
+        {showParams && (
+          <aside style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md }}>
+            <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 4px' }}>Try it</h2>
+            <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: '0 0 8px' }}>
+              Move a parameter to see what it does to the model.
+            </p>
+            <LiveParameterSliders
+              model={modelJson}
+              onRunWithOverrides={handleRunWithOverrides}
+              includeIds={exposedParamIds}
+            />
+          </aside>
+        )}
+
+        {/* Results */}
+        <main style={{ minWidth: 0 }}>
+          {/* A model that cannot run. The engine's own message is
+              "Model has validation errors. Call validate() first." plus
+              the error list — developer-speak, and nobody visiting a
+              client link should see it. */}
+          {cannotRun ? (
+            <div style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.lg, marginBottom: t.space.lg }}>
+              <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 6px' }}>
+                This model cannot run yet
+              </h2>
+              <p style={{ margin: 0, fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.5 }}>
+                {`The author is still finishing this model, so there is nothing to show yet. Please check back later${
+                  payload?.model?.name ? `, or contact the author of “${payload.model.name}”.` : '.'
+                }`}
+              </p>
+            </div>
+          ) : (
+            <>
+              {sim.error && (
+                <p role="alert" style={{ color: d.danger, fontSize: t.fontSize.sm, margin: '0 0 12px' }}>
+                  {`The model could not be run: ${sim.error}`}
+                </p>
+              )}
+
+              {sim.status === 'running' && (
+                <p style={{ color: d.textMuted, fontSize: t.fontSize.sm, margin: '0 0 12px' }}>Running the model…</p>
+              )}
+
+              {goals.length > 0 && (
+                <div style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.lg }}>
+                  <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 8px' }}>Goals</h2>
+                  {goals.map(g => (
+                    <div key={g.id || g.label} style={{ display: 'flex', alignItems: 'baseline', gap: 8, fontSize: t.fontSize.xs, marginBottom: 4 }}>
+                      <span style={{ fontWeight: g.met ? t.fontWeight.semibold : t.fontWeight.normal, color: g.met ? d.success : d.danger }}>
+                        {g.met ? '✓' : '✗'}
+                      </span>
+                      <span style={{ color: d.text }}>{g.label}</span>
+                      {g.actual != null && <span style={{ color: d.textMuted }}>{`(${g.actual})`}</span>}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {result && visibleSeries.length > 0 ? (
+                <ResultsPerVariableGrid
+                  model={modelJson}
+                  seriesList={visibleSeries}
+                  chartData={visibleChartData}
+                  hiddenKeys={new Set()}
+                />
+              ) : sim.status === 'complete' ? (
+                <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>
+                  This model has no outputs to show.
+                </p>
+              ) : null}
+            </>
+          )}
+
+          {/* The way out: the app's normal, signed-in flow. */}
+          <div style={{ marginTop: t.space.xl, paddingTop: t.space.md, borderTop: `1px solid ${d.border}`, display: 'flex', flexWrap: 'wrap', gap: t.space.md, alignItems: 'center' }}>
+            <a
+              href={`/project/${modelId}`}
+              style={{ fontSize: t.fontSize.sm, color: d.accent, textDecoration: 'none' }}
+            >Open in Loop</a>
+            <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
+              Want your own copy? Open it in Loop and use “Make a copy”.
+            </span>
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}

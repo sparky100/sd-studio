@@ -21,6 +21,134 @@
 
 ---
 
+## Phase 1 of the October 2026 competitive review: the published simulator
+**Date:** October 2026 | **Status:** Complete (PR #186)
+
+The last item of Phase 1, and the largest **commercial** gap in the
+October 2026 assessment (CA-14): a consultant could build a model in Loop
+and had no way to hand it to a client.
+
+### Problem
+The field's answer is a *published simulator* — a hosted, interactive page
+at a stable URL. Vensim DSS publishes a model to the web with data and
+dashboards; Stella Architect publishes through isee Exchange (the strongest
+publishing layer in the field) and ships a free isee Player; Insight Maker
+shares by link and embeds in a page; AnyLogic Cloud runs and shares models
+online.
+
+Loop had the pieces and no path. `is_public` made a model browseable in
+the library by any signed-in user, and the October cycle added a
+view-only visitor mode with "Make a copy" — but that is a catalogue
+entry, not a deliverable. There was no URL a client could open, and
+ADR-019 had (correctly) removed the old `/shared/run/:id` route, which
+had never worked.
+
+### Fix
+**A published simulator**: a public page at `/s/{modelId}` where anyone —
+**no account needed** — opens the model, moves the parameters the owner
+exposed, and watches the results.
+
+- **`supabase/migrations/011_published_simulators.sql`** — the table, the
+  RLS policy, and the public read function.
+- **`src/db/publishedSimulators.js`** — the data layer, and the link and
+  embed-snippet builders.
+- **`src/ui/published/SimulatorPage.jsx`** — the public view.
+- **`src/ui/shared/PublishedSimulatorSection.jsx`** — the owner's controls,
+  in Access & Sharing.
+- **`src/ui/App.jsx`** — the route, handled *before* the session check.
+
+### Decisions
+1. **The public read is a function, not a table policy.** The table has no
+   select policy for `anon` or `authenticated` — only the owner's. The
+   public read is one `SECURITY DEFINER` function,
+   `get_published_simulator(model_id)`, granted to `anon`, returning a
+   **sanitised payload** for **enabled** simulators only. So nothing can
+   be enumerated, a disabled simulator cannot be fetched even with its id,
+   and a visitor cannot tell a stranger that an id exists. The RLS policy
+   keys on the model's `user_id`, not on collaborator roles: publishing to
+   the world is the owner's call, and an editor collaborator does not get
+   to make it.
+2. **The model runs in the visitor's browser.** The engine is already
+   client-side, so there is no server-side run, no per-viewer cost, no run
+   storage, no API to protect — and a visitor's parameter changes cannot
+   touch the owner's model. The consequence, which the owner is told
+   *before* publishing: **publishing makes the model's equations readable
+   by anyone with the link.** That is the point (it is what Vensim's
+   Model Reader and isee's Player do), but it is not something to do by
+   accident.
+3. **The owner chooses what is exposed.** A model with thirty constants
+   does not hand all thirty to a client. The first publish exposes every
+   constant and every stock — a simulator with nothing to play with is not
+   worth publishing — and the owner narrows it from there. The lists are
+   stored as **variable ids**, so a rename does not silently change what
+   the simulator exposes.
+4. **The embed is an iframe, not a script.** The simulator is a full page
+   with its own styles; a script embed would inject them into the host's
+   DOM, which is how a third-party widget breaks the site it is embedded
+   in. The iframe also means the host page cannot see inside it.
+5. **No account is required.** The route is handled before the session
+   check. A client opening the link does not have a Loop account, and
+   asking them to make one before they can see the model would defeat
+   the point of publishing it. The only way out is "Open in Loop" — the
+   normal, signed-in flow, where a visitor can take a copy.
+
+### Not changed
+- **No per-viewer run history, dashboards, accounts, password, expiry or
+  live data.** Those are the next tier (isee Exchange's dashboards, AnyLogic
+  Cloud's). This is the tier that makes the model reachable at all.
+- The simulator is a **separate surface from the editor**. It shows the
+  model, its parameters and its results. It is not a read-only version of
+  the whole app, and it does not become one.
+- The capability register's "Model report" row had gone stale (it still
+  said the report was not surfaced). Fixed alongside this.
+
+### A gap found in review, and fixed in the same PR
+The first cut of the publish control did **not** validate the model. An
+owner could publish a model that cannot run, and the client would open
+the link and be shown the engine's own message — *"Model has validation
+errors. Call validate() first."* plus the error list. Developer-speak,
+on the page whose whole job is to be presentable.
+
+Both sides are now handled:
+- **The owner** — the publish control validates the model. A model with
+  blocking errors cannot be published, the button is disabled, and the
+  errors are listed so they can be fixed rather than guessed at. An
+  already-published model that has since broken is called out plainly.
+- **The visitor** — the page validates the model it loads. If it cannot
+  run it says *"This model cannot run yet"*, points at the author, never
+  runs it (the engine would throw), and offers no sliders. The raw engine
+  error is never shown.
+
+The two are belt and braces: the publish control refuses such a model in
+the first place, and the page copes if one is published anyway — by a
+model that broke after publication, or by an owner who published before
+this fix existed.
+
+### Verification
+- `tests/db/publishedSimulators.test.js` (6 new): the public URL, and the
+  embed snippet — an iframe, not a script, with a size and lazy loading.
+- `tests/ui/SimulatorPage.test.jsx` (10 new): the published title and
+  description, the fallback to the model name, the goals, that the model
+  is run, the way into the app, that a missing or disabled simulator
+  says so without revealing whether an id exists, and the four cases for
+  a model that cannot run.
+- `tests/ui/PublishedSimulatorSection.test.jsx` (9 new): the publish
+  warning comes before the button; publishing exposes every constant and
+  every stock by default; the owner narrows the exposed parameters; the
+  simulator can be switched off without being removed; a save failure is
+  reported rather than swallowed; and the two cases for a model with
+  validation errors.
+- Engine project 68 files / 1326 passing (2 skipped — the wall-clock
+  assertions, by design in CI); UI suite 176 files / 2111 passing;
+  production build succeeds.
+
+### To deploy
+**`supabase/migrations/011_published_simulators.sql` must be applied to
+the Supabase project.** Until it is, the simulator page reports "not
+available" for every model — the function it calls does not exist yet.
+
+---
+
 ## Phase 2, slice 3 of the October 2026 competitive review: "Ask about this model"
 **Date:** October 2026 | **Status:** Complete (PR #185)
 

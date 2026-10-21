@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { getCollaborators, inviteCollaborator, updateCollaboratorRole, removeCollaborator, updateModelField } from '../../db/models.js';
+import PublishedSimulatorSection from './PublishedSimulatorSection.jsx';
 import t from './tokens.js';
 import { useTheme } from './ThemeContext.jsx';
 
@@ -176,9 +177,18 @@ export default function CollaboratorsPanel({ modelId, userId, onClose, inline = 
     )),
   );
 
+  // The published simulator — its own section, because it is a different
+  // act from the other two: the other two hand you a FILE, this one
+  // publishes the model to a URL anyone can open.
+  const simulatorSection = showManagement && React.createElement(React.Fragment, { key: 'simulator' },
+    sectionTitle('Published simulator'),
+    sectionBox(React.createElement(PublishedSimulatorSection, { modelId, model })),
+  );
+
   const content = React.createElement(React.Fragment, null,
     !inline && React.createElement('h2', { id: 'share-title', style: { margin: '0 0 16px', color: d.text } }, 'Share model'),
     shareSection,
+    simulatorSection,
     exportSection,
 
     !inline && React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', marginTop: t.space.lg } },
