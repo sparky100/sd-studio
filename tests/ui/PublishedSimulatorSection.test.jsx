@@ -1,10 +1,11 @@
-import { describe, test, expect, vi, beforeAll, afterEach } from 'vitest';
+import { describe, test, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import PublishedSimulatorSection from '../../src/ui/shared/PublishedSimulatorSection.jsx';
 
 const getSimulatorSettings = vi.fn();
 const saveSimulatorSettings = vi.fn();
 const deleteSimulatorSettings = vi.fn();
+const getScenarios = vi.fn();
 vi.mock('../../src/db/publishedSimulators.js', () => ({
   getSimulatorSettings: (...a) => getSimulatorSettings(...a),
   saveSimulatorSettings: (...a) => saveSimulatorSettings(...a),
@@ -12,15 +13,26 @@ vi.mock('../../src/db/publishedSimulators.js', () => ({
   simulatorUrl: (id) => `https://loop.test/s/${id}`,
   simulatorEmbedSnippet: (id) => `<iframe src="https://loop.test/s/${id}"></iframe>`,
 }));
+// The model's saved scenarios — the candidates for the published cases.
+vi.mock('../../src/db/models.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getScenarios: (...a) => getScenarios(...a),
+}));
 
 beforeAll(() => {
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+});
+// A default for every test: a model with no saved scenarios. The tests
+// that care override it.
+beforeEach(() => {
+  getScenarios.mockResolvedValue({ data: [], error: null });
 });
 afterEach(() => {
   cleanup();
   getSimulatorSettings.mockReset();
   saveSimulatorSettings.mockReset();
   deleteSimulatorSettings.mockReset();
+  getScenarios.mockReset();
 });
 
 // ModelDetail hands this panel the IN-MEMORY MODEL OBJECT: the model JSON
@@ -226,11 +238,73 @@ describe('PublishedSimulatorSection', () => {
   });
 });
 
+// The published cases — the owner's saved scenarios, as named cases a
+// visitor can select.
+describe('PublishedSimulatorSection — published cases', () => {
+  const scenarios = [
+    { id: 'sc1', name: 'High demand', description: 'What if demand grows 20%?', overrides: { c1: 4 } },
+    { id: 'sc2', name: 'Policy shock', description: '', overrides: { c2: 0.5 } },
+  ];
+
+  test('lists the saved scenarios as cases to publish', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: published, error: null });
+    getScenarios.mockResolvedValue({ data: scenarios, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={model} />);
+    expect(await screen.findByText('High demand')).toBeTruthy();
+    expect(screen.getByText('What if demand grows 20%?')).toBeTruthy();
+    expect(screen.getByText('Policy shock')).toBeTruthy();
+  });
+
+  test('says so when the model has no saved scenarios', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: published, error: null });
+    getScenarios.mockResolvedValue({ data: [], error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={model} />);
+    expect(await screen.findByText(/No saved scenarios yet/)).toBeTruthy();
+  });
+
+  test('publishing includes the cases the owner ticked', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: published, error: null });
+    getScenarios.mockResolvedValue({ data: scenarios, error: null });
+    saveSimulatorSettings.mockResolvedValue({ data: published, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={model} />);
+    await screen.findByText('High demand');
+    fireEvent.click(screen.getByText('High demand').closest('label').querySelector('input'));
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(saveSimulatorSettings).toHaveBeenCalled());
+    expect(saveSimulatorSettings.mock.calls[0][1].exposedScenarios).toEqual(['sc1']);
+  });
+
+  // A case that sets a parameter the owner did not expose changes the
+  // results in a way the visitor cannot see or explain. The owner is
+  // told, with a one-click fix.
+  test('flags a case that sets a parameter which is not exposed', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: published, error: null });
+    getScenarios.mockResolvedValue({ data: scenarios, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={model} />);
+    await screen.findByText('High demand');
+    // The published simulator exposes c1 only, so 'Policy shock' — which
+    // sets c2 — is flagged.
+    expect(screen.getByText(/Sets Efficiency/)).toBeTruthy();
+    expect(screen.queryByText(/Sets Base rate/)).toBeNull();
+  });
+
+  test('one click exposes the parameter a case needs', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: published, error: null });
+    getScenarios.mockResolvedValue({ data: scenarios, error: null });
+    saveSimulatorSettings.mockResolvedValue({ data: published, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={model} />);
+    await screen.findByText('High demand');
+    fireEvent.click(screen.getByText('Expose it'));
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(saveSimulatorSettings).toHaveBeenCalled());
+    expect(saveSimulatorSettings.mock.calls[0][1].exposedParams).toContain('c2');
+  });
+});
+
 // A model with blocking validation errors cannot run. Publishing one
 // would put a raw engine error in front of a client — the simulator
 // would load, and then fail.
-describe('PublishedSimulatorSection — a model that cannot run', () => {
-  const brokenModel = {
+describe('PublishedSimulatorSection — a model that cannot run', () => {  const brokenModel = {
     ...model,
     flows: [{ id: 'f1', name: 'Build rate', units: 'GW/yr', equation: 'Nonexistent' }],
   };

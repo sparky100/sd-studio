@@ -29,7 +29,13 @@ import { IconInfo } from '../shared/Icon.jsx';
 // mentions the Run tab's "Save this preview" button, which does not exist
 // everywhere these sliders are used — the published simulator has no such
 // button, because a visitor's run is not a saved run.
-export default function LiveParameterSliders({ model, onRunWithOverrides, expanded, includeIds = null, intro }) {
+//
+// `resetKey` + `resetTo` re-seed the sliders from the model plus a set of
+// values. The published simulator uses it to load a published case into
+// the sliders. The key is what triggers the reset, so it must change when
+// the values do; the values themselves are read from a ref, because a
+// fresh object every render would re-seed on every render.
+export default function LiveParameterSliders({ model, onRunWithOverrides, expanded, includeIds = null, intro, resetKey = null, resetTo = null }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const hiddenParams = new Set(model.experimentDefaults?.hiddenSliderParams || []);
@@ -43,6 +49,24 @@ export default function LiveParameterSliders({ model, onRunWithOverrides, expand
   const [overrides, setOverrides] = useState(() => Object.fromEntries(params.map(p => [p.id, p.value])));
   const controlled = typeof expanded === 'boolean';
   const open = controlled ? expanded : true;
+
+  // The latest values, for the reset below to read. Held in refs rather
+  // than in the effect's dependencies: `params` is a fresh array every
+  // render, and `resetTo` is usually a fresh object too, so depending on
+  // either would re-seed the sliders on every render.
+  const paramsRef = useRef(params);
+  const resetToRef = useRef(resetTo);
+  useEffect(() => { paramsRef.current = params; });
+  useEffect(() => { resetToRef.current = resetTo; });
+
+  // Re-seed the sliders: the model's own values, plus whatever the caller
+  // is setting. The reset-key effect is declared AFTER the ref updates
+  // above so it reads the new values, not the old ones.
+  useEffect(() => {
+    if (resetKey == null) return;
+    const base = Object.fromEntries(paramsRef.current.map(p => [p.id, p.value]));
+    setOverrides({ ...base, ...(resetToRef.current || {}) });
+  }, [resetKey]);
   // A display-only filter over which rows are shown — never touches
   // `overrides` (a hidden-by-filter param keeps whatever override it
   // already has), same convention as SeriesSelectList.jsx's own filter.

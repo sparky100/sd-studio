@@ -6,7 +6,8 @@ import {
   simulatorUrl,
   simulatorEmbedSnippet,
 } from '../../db/publishedSimulators.js';
-import { listOverridableVariables } from '../../engine/applyOverrides.js';
+import { listOverridableVariables, parseOverrideKey } from '../../engine/applyOverrides.js';
+import { getScenarios } from '../../db/models.js';
 import { validateModel } from '../../engine/validator.js';
 import t from './tokens.js';
 import { useTheme } from './ThemeContext.jsx';
@@ -81,6 +82,79 @@ function VariablePicker({ label, hint, items, selected, onChange }) {
   );
 }
 
+// The published cases. A scenario the owner saves in the Scenario tab —
+// "High demand", "Policy shock" — becomes a case a visitor can select on
+// the public page.
+//
+// The honest warning matters here. A scenario sets specific parameters. If
+// one of them is not exposed, the visitor sees the results change in a
+// way they cannot attribute or control — the worst behaviour a published
+// model can have, and the kind that gets a model disbelieved in a
+// meeting. So the owner is told, with the option to fix it in one click.
+function CasePicker({ label, hint, cases, selected, exposedIds, onChange, onExpose }) {
+  const { C: d } = useTheme();
+  const selectedSet = new Set(selected);
+
+  function toggle(id) {
+    const next = new Set(selectedSet);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    onChange([...next]);
+  }
+
+  if (cases.length === 0) {
+    return (
+      <div style={{ marginBottom: t.space.md }}>
+        <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: 2 }}>{label}</div>
+        {hint && <div style={{ fontSize: '11px', color: d.textMuted, marginBottom: 6 }}>{hint}</div>}
+        <div style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
+          No saved scenarios yet. Save one in the Run tab&rsquo;s Scenarios panel and it
+          will be offered here.
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ marginBottom: t.space.md }}>
+      <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: 2 }}>{label}</div>
+      {hint && <div style={{ fontSize: '11px', color: d.textMuted, marginBottom: 6 }}>{hint}</div>}
+      <div style={{ maxHeight: 190, overflowY: 'auto', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '4px 0' }}>
+        {cases.map(c => (
+          <div key={c.id} style={{ padding: '4px 8px', borderBottom: `1px solid ${d.border}` }}>
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 6, cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}>
+              <input
+                type="checkbox"
+                checked={selectedSet.has(c.id)}
+                onChange={() => toggle(c.id)}
+                style={{ marginTop: 2 }}
+              />
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ fontWeight: t.fontWeight.semibold }}>{c.name}</span>
+                {c.description && (
+                  <span style={{ display: 'block', color: d.textMuted, fontSize: '11px', lineHeight: 1.4 }}>{c.description}</span>
+                )}
+              </span>
+            </label>
+            {c.missing.length > 0 && (
+              <p style={{ margin: '2px 0 0 20px', fontSize: '11px', color: d.warning, lineHeight: 1.4 }}>
+                {`Sets ${c.missing.map(m => m.name).join(', ')} — not exposed, so a visitor would see the results change without being able to see why.`}
+                {' '}
+                <button
+                  type="button"
+                  onClick={() => onExpose(c.missing.flatMap(m => m.idsToAdd))}
+                  style={{ background: 'none', border: 'none', padding: 0, color: d.accent, cursor: 'pointer', fontSize: '11px', textDecoration: 'underline' }}
+                >
+                  Expose {c.missing.length === 1 ? 'it' : 'them'}
+                </button>
+              </p>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function PublishedSimulatorSection({ modelId, model }) {
   const { C: d } = useTheme();
   const [settings, setSettings] = useState(null);
@@ -94,8 +168,10 @@ export default function PublishedSimulatorSection({ modelId, model }) {
   // are shown from the first render, before the simulator's own settings
   // have loaded.
   const [draft, setDraft] = useState({
-    title: '', description: '', exposedParams: [], exposedOutputs: [], enabled: true,
+    title: '', description: '', exposedParams: [], exposedOutputs: [], exposedScenarios: [], enabled: true,
   });
+  // The model's saved scenarios — the candidates for the published cases.
+  const [scenarios, setScenarios] = useState([]);
 
   // The model's own variables — the stocks, flows, auxiliaries and
   // constants the pickers list.
@@ -167,6 +243,69 @@ export default function PublishedSimulatorSection({ modelId, model }) {
     return { params, outputs: curated.length > 0 ? curated : allOutputs };
   }, [modelJson]);
 
+  // The model's saved scenarios — the candidates for the published cases.
+  useEffect(() => {
+    let cancelled = false;
+    getScenarios(modelId)
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) { setError(error.message || 'Could not load the saved scenarios.'); return; }
+        setScenarios(data || []);
+      })
+      .catch(() => { if (!cancelled) setScenarios([]); });
+    return () => { cancelled = true; };
+  }, [modelId]);
+
+  // The expanded constant rows, grouped by their base variable. A
+  // subscripted constant is one variable to the modeller and several rows
+  // to the sliders, and a scenario's override key can name either.
+  const constantRowsByBase = useMemo(() => {
+    const map = new Map();
+    if (!modelJson) return map;
+    for (const p of listOverridableVariables(modelJson)) {
+      if (p.kind !== 'constant') continue;
+      if (!map.has(p.baseId)) map.set(p.baseId, []);
+      map.get(p.baseId).push(p.id);
+    }
+    return map;
+  }, [modelJson]);
+
+  const constantNameById = useMemo(() => {
+    const map = new Map();
+    for (const c of modelJson?.constants || []) map.set(c.id, c.name);
+    return map;
+  }, [modelJson]);
+
+  // The cases, each with the parameters it sets that are NOT exposed. A
+  // case that changes something the visitor cannot see is a result they
+  // cannot explain, so the owner is told — with a one-click fix.
+  const caseChoices = useMemo(() => {
+    const exposed = new Set(draft.exposedParams);
+    return scenarios.map(sc => {
+      const missing = [];
+      const seen = new Set();
+      for (const key of Object.keys(sc.overrides || {})) {
+        const { id, element } = parseOverrideKey(key);
+        if (seen.has(id)) continue;
+        // Covered when the exact row is exposed, or — for a uniform
+        // override on a subscripted variable — when every one of its
+        // elements is exposed.
+        const rows = constantRowsByBase.get(id);
+        const covered = element
+          ? exposed.has(key)
+          : exposed.has(id) || (!!rows && rows.length > 0 && rows.every(r => exposed.has(r)));
+        if (covered) continue;
+        seen.add(id);
+        missing.push({
+          id,
+          name: constantNameById.get(id) || id,
+          idsToAdd: rows && rows.length > 0 ? rows : [id],
+        });
+      }
+      return { id: sc.id, name: sc.name, description: sc.description || '', missing };
+    });
+  }, [scenarios, draft.exposedParams, constantRowsByBase, constantNameById]);
+
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -188,6 +327,7 @@ export default function PublishedSimulatorSection({ modelId, model }) {
         description: data ? (data.description || '') : (modelJson?.description || ''),
         exposedParams: savedParams.length > 0 ? savedParams : settingsSelection.params,
         exposedOutputs: savedOutputs.length > 0 ? savedOutputs : settingsSelection.outputs,
+        exposedScenarios: data?.exposed_scenarios || [],
         enabled: data ? data.enabled !== false : true,
       });
       setError(error || null);
@@ -218,6 +358,7 @@ export default function PublishedSimulatorSection({ modelId, model }) {
       description: draft.description,
       exposedParams: draft.exposedParams,
       exposedOutputs: draft.exposedOutputs,
+      exposedScenarios: draft.exposedScenarios,
       enabled: draft.enabled,
     });
     setSaving(false);
@@ -240,6 +381,7 @@ export default function PublishedSimulatorSection({ modelId, model }) {
       description: draft.description,
       exposedParams: draft.exposedParams,
       exposedOutputs: draft.exposedOutputs,
+      exposedScenarios: draft.exposedScenarios,
       enabled: true,
     });
     setSaving(false);
@@ -250,6 +392,7 @@ export default function PublishedSimulatorSection({ modelId, model }) {
       description: data.description || '',
       exposedParams: data.exposed_params || [],
       exposedOutputs: data.exposed_outputs || [],
+      exposedScenarios: data.exposed_scenarios || [],
       enabled: data.enabled !== false,
     });
   }
@@ -268,6 +411,7 @@ export default function PublishedSimulatorSection({ modelId, model }) {
       description: modelJson?.description || '',
       exposedParams: settingsSelection.params,
       exposedOutputs: settingsSelection.outputs,
+      exposedScenarios: [],
       enabled: true,
     });
   }
@@ -393,6 +537,16 @@ export default function PublishedSimulatorSection({ modelId, model }) {
         items={outputChoices}
         selected={draft.exposedOutputs}
         onChange={ids => setDraft({ ...draft, exposedOutputs: ids })}
+      />
+
+      <CasePicker
+        label="Cases to publish"
+        hint="Your saved scenarios, as named cases a visitor can select. The case's name and description are what they read, so write them for the client."
+        cases={caseChoices}
+        selected={draft.exposedScenarios}
+        exposedIds={draft.exposedParams}
+        onChange={ids => setDraft({ ...draft, exposedScenarios: ids })}
+        onExpose={ids => setDraft({ ...draft, exposedParams: [...new Set([...draft.exposedParams, ...ids])] })}
       />
 
       {/* Nothing exposed — either a deliberate read-only simulator, or a
