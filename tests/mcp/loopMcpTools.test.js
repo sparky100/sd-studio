@@ -8,7 +8,7 @@ import {
   normaliseModelInput, resolveInFolder, safeFileName, nonFinitePaths, runConfig, formatGuide,
   validationReport, save, run, calibrate, ToolError, MAX_STEPS,
   resolveSet, scenariosForFile, compareScenarios, checkApproach, explain, sensitivity, shapeOf, seriesStats, fmtIn, changeText,
-  checkFit, loopDominance,
+  checkFit, loopDominance, assertModel,
 } from '../../mcp/src/tools.js';
 import { splitImportedScenarios } from '../../src/db/scenarioTransfer.js';
 import { referenceModels } from '../../src/data/referenceModels.js';
@@ -150,6 +150,70 @@ describe('explaining the model', () => {
     expect(parsed.ok).toBe(true);
     expect(parsed.name).toBe('Utilisation');
     expect(parsed.derivation).toBeTruthy();
+  });
+});
+
+// The model's own test suite: stored expected values, checked against
+// the run. A goal says what must be true; a test says what the model
+// did, so a change that moves its behaviour is visible rather than
+// discovered later.
+describe("the model's own tests", () => {
+  const model = {
+    name: 'Test model',
+    stocks: [{ id: 's1', name: 'Capacity', units: 'GW', initialEquation: '10' }],
+    flows: [],
+    auxiliaries: [],
+    constants: [],
+    experimentDefaults: { stopTime: 10, dt: 0.25, integrationMethod: 'rk4' },
+  };
+
+  test('a model with no tests says so, rather than reporting a clean run', async () => {
+    const text = await assertModel({ model });
+    expect(text).toContain('no tests yet');
+  });
+
+  test('a passing test is reported as passing', async () => {
+    const withTest = {
+      ...model,
+      tests: [{ id: 't1', label: 'Capacity', variableId: 's1', metric: 'final', expected: 10, tolerance: 1, toleranceMode: 'percent' }],
+    };
+    const text = await assertModel({ model: withTest });
+    expect(text).toContain('All 1 assertions passed');
+    expect(text).toContain('✓ Capacity');
+  });
+
+  test('a failing test is reported with the deviation', async () => {
+    const withTest = {
+      ...model,
+      tests: [{ id: 't1', label: 'Capacity', variableId: 's1', metric: 'final', expected: 20, tolerance: 1, toleranceMode: 'percent' }],
+    };
+    const text = await assertModel({ model: withTest });
+    expect(text).toContain('1 of 1 assertions failed');
+    expect(text).toContain('✗ Capacity');
+    expect(text).toMatch(/expected 20.*got 10/);
+  });
+
+  test('a goal assertion is reported with the others', async () => {
+    const withGoal = {
+      ...model,
+      goals: [{ id: 'g1', label: 'Never negative', variableId: 's1', metric: 'never', operator: '<', target: 0 }],
+    };
+    const text = await assertModel({ model: withGoal });
+    expect(text).toContain('Never negative');
+  });
+
+  test('JSON output carries the verdicts as data', async () => {
+    const withTest = {
+      ...model,
+      tests: [{ id: 't1', label: 'Capacity', variableId: 's1', metric: 'final', expected: 20, tolerance: 1, toleranceMode: 'percent' }],
+    };
+    const parsed = JSON.parse(await assertModel({ model: withTest, format: 'json' }));
+    expect(parsed.ok).toBe(true);
+    expect(parsed.failed).toBe(1);
+    expect(parsed.total).toBe(1);
+    expect(parsed.tests[0].passed).toBe(false);
+    expect(parsed.tests[0].actual).toBe(10);
+    expect(parsed.tests[0].expected).toBe(20);
   });
 });
 

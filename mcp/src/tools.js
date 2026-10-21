@@ -22,6 +22,7 @@ import { overallFit, variableFitWords, typicalGap, formatGap, gapVerdict } from 
 import { calibrateModel } from '../../src/engine/calibrate.js';
 import { applyOverrides, listOverridableVariables } from '../../src/engine/applyOverrides.js';
 import { evaluateGoals } from '../../src/engine/goalsEvaluation.js';
+import { checkModelTests, testSummary, toleranceOf, testVariableName } from '../../src/engine/modelTests.js';
 import { referenceModels } from '../../src/data/referenceModels.js';
 
 export const VERSION = '0.3.0';
@@ -63,6 +64,7 @@ function notRun(args, model, validation) {
 const ARRAY_FIELDS = [
   'stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions', 'causalLinks', 'goals',
   'subscriptRanges', 'subModels', 'referenceModes', 'evidence', 'assumptions', 'backingLinks',
+  'tests',
 ];
 
 // Accepts a Loop model object (or a { model_json } envelope), or either as a
@@ -786,6 +788,89 @@ export async function run(args, folder) {
     ...goalLines(model, result),
     ...(checks.length ? ['', 'Things to check:', ...checks] : []),
   ].join('\n');
+}
+
+// ── The model's own test suite ───────────────────────────────────────────────
+
+// A goal says what must be true. A test says what the model DID, and is
+// checked against every run: a regression test for the model itself. If
+// a change moves the number, the test goes red and the modeller knows
+// why. Nothing in the field has this — Vensim's Reality Check is a
+// structural gate, not a record of what the model produced.
+function assertionLines(model, result) {
+  const outcomes = checkModelTests(model, result);
+  const goalAssertions = evaluateGoals(
+    (model.goals || []).filter(g => g.metric === 'always' || g.metric === 'never'),
+    result,
+    model,
+  );
+  const lines = [];
+  for (const o of outcomes) {
+    const label = o.label || testVariableName(model, o.variableId);
+    if (!o.evaluated) {
+      lines.push(`- ? ${label}: not evaluated (the run did not record a single value for it)`);
+      continue;
+    }
+    const tolerance = toleranceOf(o);
+    const deviation = o.deviationPct !== null ? `${o.deviationPct > 0 ? '+' : ''}${o.deviationPct.toFixed(1)}%` : fmt(o.deviation);
+    lines.push(`- ${o.passed ? '✓' : '✗'} ${label}: expected ${fmt(o.expected)}, got ${fmt(o.actual)} (${deviation}, tolerance ${o.toleranceMode === 'absolute' ? fmt(tolerance) : `${o.tolerance}%`})`);
+  }
+  for (const g of goalAssertions) {
+    const label = g.label || g.variableId;
+    if (!g.evaluated) { lines.push(`- ? ${label}: not evaluated`); continue; }
+    const when = g.violatedAt != null ? ` (first broken at ${timeLabel(g.violatedAt, model.experimentDefaults?.timeUnit)})` : '';
+    lines.push(`- ${g.pass ? '✓' : '✗'} ${label}: ${g.metric} ${g.operator} ${g.target}${when}`);
+  }
+  return lines;
+}
+
+export async function assertModel(args, folder) {
+  const original = await modelFrom(args, folder);
+  const validation = validationReport(original);
+  if (validation.errors.length) return notRun(args, original, validation);
+  const { model, changes } = withSet(original, args.set);
+  const result = runOnce(model, runConfig(model, args));
+
+  const outcomes = checkModelTests(model, result);
+  const goalAssertions = evaluateGoals(
+    (model.goals || []).filter(g => g.metric === 'always' || g.metric === 'never'),
+    result,
+    model,
+  );
+  const summary = testSummary(outcomes);
+  const goalFailed = goalAssertions.filter(g => g.evaluated && !g.pass).length;
+  const failed = summary.failed + goalFailed;
+  const total = summary.total + goalAssertions.length;
+
+  if (args.format === 'json') {
+    return asJson({
+      ok: true,
+      model: { name: model.name || 'model' },
+      changes,
+      passed: summary.passed,
+      failed,
+      unevaluated: summary.unevaluated,
+      total,
+      tests: outcomes.map(o => ({
+        id: o.id, label: o.label, variableId: o.variableId, metric: o.metric,
+        passed: o.passed, evaluated: o.evaluated,
+        expected: o.expected, actual: o.actual,
+        deviation: o.deviation, deviationPct: o.deviationPct,
+        tolerance: o.tolerance, toleranceMode: o.toleranceMode,
+      })),
+      goalAssertions: goalAssertions.map(g => ({
+        id: g.id, label: g.label, passed: g.pass, evaluated: g.evaluated,
+        metric: g.metric, operator: g.operator, target: g.target,
+        violatedAt: g.violatedAt ?? null,
+      })),
+    });
+  }
+
+  const lines = assertionLines(model, result);
+  const headline = total === 0
+    ? `Ran "${model.name || 'model'}". This model has no tests yet — add some in Loop's Run → Tests, or a "tests" array in the model JSON.`
+    : `Ran "${model.name || 'model'}". ${failed === 0 ? `All ${total} assertions passed.` : `${failed} of ${total} assertions failed.`}`;
+  return [headline, ...changedLine(changes), ...(lines.length ? ['', 'Assertions:', ...lines] : [])].join('\n');
 }
 
 // ── Loop dominance ─────────────────────────────────────────────────────────

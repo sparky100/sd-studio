@@ -27309,6 +27309,101 @@ function calibrateModel(model, paramSpecs, config2, options = {}) {
   };
 }
 
+// ../src/engine/modelTests.js
+function testValue(result, variableId, metric = "final", time3) {
+  const series = result?.timeSeries?.[variableId];
+  if (!series || series.length === 0) return null;
+  const numbers = series.filter((v) => typeof v === "number" && Number.isFinite(v));
+  if (metric === "mean") {
+    if (numbers.length === 0) return null;
+    return numbers.reduce((a, b) => a + b, 0) / numbers.length;
+  }
+  if (metric === "peak") {
+    if (numbers.length === 0) return null;
+    return numbers.reduce((a, b) => Math.max(a, b), -Infinity);
+  }
+  if (metric === "at") {
+    const axis = result.timeAxis || [];
+    if (axis.length === 0 || typeof time3 !== "number") return null;
+    let best = -1;
+    let bestDelta = Infinity;
+    for (let i = 0; i < axis.length; i++) {
+      const delta = Math.abs(axis[i] - time3);
+      if (delta < bestDelta) {
+        bestDelta = delta;
+        best = i;
+      }
+    }
+    const v = best >= 0 ? series[best] : null;
+    return typeof v === "number" && Number.isFinite(v) ? v : null;
+  }
+  const last = series[series.length - 1];
+  return typeof last === "number" && Number.isFinite(last) ? last : null;
+}
+function toleranceOf(test) {
+  const mode = test?.toleranceMode === "absolute" ? "absolute" : "percent";
+  const raw = Number(test?.tolerance);
+  if (!Number.isFinite(raw)) return 0;
+  if (mode === "absolute") return Math.abs(raw);
+  const expected = Number(test?.expected);
+  if (!Number.isFinite(expected)) return 0;
+  return Math.abs(expected) * Math.abs(raw) / 100;
+}
+function checkModelTests(model, result) {
+  const tests = model?.tests || [];
+  if (!result) return [];
+  return tests.map((test) => {
+    const base = {
+      id: test.id,
+      label: test.label || "",
+      variableId: test.variableId,
+      metric: test.metric || "final",
+      time: test.time,
+      expected: test.expected,
+      tolerance: test.tolerance,
+      toleranceMode: test.toleranceMode === "absolute" ? "absolute" : "percent",
+      actual: null,
+      passed: false,
+      evaluated: false,
+      deviation: null,
+      deviationPct: null
+    };
+    if (!test.variableId) return base;
+    const actual = testValue(result, test.variableId, base.metric, test.time);
+    const expected = Number(test.expected);
+    if (actual === null || !Number.isFinite(expected)) return base;
+    const deviation = actual - expected;
+    const tolerance = toleranceOf(test);
+    return {
+      ...base,
+      actual,
+      evaluated: true,
+      passed: Math.abs(deviation) <= tolerance + 1e-9,
+      deviation,
+      deviationPct: expected !== 0 ? deviation / Math.abs(expected) * 100 : null
+    };
+  });
+}
+function testSummary(outcomes) {
+  const list = outcomes || [];
+  let passed = 0;
+  let failed = 0;
+  let unevaluated = 0;
+  for (const o of list) {
+    if (!o.evaluated) unevaluated++;
+    else if (o.passed) passed++;
+    else failed++;
+  }
+  return { passed, failed, unevaluated, total: list.length };
+}
+function testVariableName(model, variableId) {
+  for (const kind of ["stocks", "flows", "auxiliaries", "constants"]) {
+    const found = (model?.[kind] || []).find((v) => v.id === variableId);
+    if (found) return found.name;
+  }
+  return variableId || "";
+}
+
 // ../src/data/referenceModels.js
 var referenceModels = [
   {
@@ -27791,7 +27886,8 @@ var ARRAY_FIELDS = [
   "referenceModes",
   "evidence",
   "assumptions",
-  "backingLinks"
+  "backingLinks",
+  "tests"
 ];
 function normaliseModelInput(input) {
   let payload = input;
@@ -28462,6 +28558,90 @@ async function run(args, folder) {
     ...checks.length ? ["", "Things to check:", ...checks] : []
   ].join("\n");
 }
+function assertionLines(model, result) {
+  const outcomes = checkModelTests(model, result);
+  const goalAssertions = evaluateGoals(
+    (model.goals || []).filter((g) => g.metric === "always" || g.metric === "never"),
+    result,
+    model
+  );
+  const lines = [];
+  for (const o of outcomes) {
+    const label = o.label || testVariableName(model, o.variableId);
+    if (!o.evaluated) {
+      lines.push(`- ? ${label}: not evaluated (the run did not record a single value for it)`);
+      continue;
+    }
+    const tolerance = toleranceOf(o);
+    const deviation = o.deviationPct !== null ? `${o.deviationPct > 0 ? "+" : ""}${o.deviationPct.toFixed(1)}%` : fmt(o.deviation);
+    lines.push(`- ${o.passed ? "\u2713" : "\u2717"} ${label}: expected ${fmt(o.expected)}, got ${fmt(o.actual)} (${deviation}, tolerance ${o.toleranceMode === "absolute" ? fmt(tolerance) : `${o.tolerance}%`})`);
+  }
+  for (const g of goalAssertions) {
+    const label = g.label || g.variableId;
+    if (!g.evaluated) {
+      lines.push(`- ? ${label}: not evaluated`);
+      continue;
+    }
+    const when = g.violatedAt != null ? ` (first broken at ${timeLabel(g.violatedAt, model.experimentDefaults?.timeUnit)})` : "";
+    lines.push(`- ${g.pass ? "\u2713" : "\u2717"} ${label}: ${g.metric} ${g.operator} ${g.target}${when}`);
+  }
+  return lines;
+}
+async function assertModel(args, folder) {
+  const original = await modelFrom(args, folder);
+  const validation = validationReport(original);
+  if (validation.errors.length) return notRun(args, original, validation);
+  const { model, changes } = withSet(original, args.set);
+  const result = runOnce(model, runConfig(model, args));
+  const outcomes = checkModelTests(model, result);
+  const goalAssertions = evaluateGoals(
+    (model.goals || []).filter((g) => g.metric === "always" || g.metric === "never"),
+    result,
+    model
+  );
+  const summary = testSummary(outcomes);
+  const goalFailed = goalAssertions.filter((g) => g.evaluated && !g.pass).length;
+  const failed = summary.failed + goalFailed;
+  const total = summary.total + goalAssertions.length;
+  if (args.format === "json") {
+    return asJson({
+      ok: true,
+      model: { name: model.name || "model" },
+      changes,
+      passed: summary.passed,
+      failed,
+      unevaluated: summary.unevaluated,
+      total,
+      tests: outcomes.map((o) => ({
+        id: o.id,
+        label: o.label,
+        variableId: o.variableId,
+        metric: o.metric,
+        passed: o.passed,
+        evaluated: o.evaluated,
+        expected: o.expected,
+        actual: o.actual,
+        deviation: o.deviation,
+        deviationPct: o.deviationPct,
+        tolerance: o.tolerance,
+        toleranceMode: o.toleranceMode
+      })),
+      goalAssertions: goalAssertions.map((g) => ({
+        id: g.id,
+        label: g.label,
+        passed: g.pass,
+        evaluated: g.evaluated,
+        metric: g.metric,
+        operator: g.operator,
+        target: g.target,
+        violatedAt: g.violatedAt ?? null
+      }))
+    });
+  }
+  const lines = assertionLines(model, result);
+  const headline = total === 0 ? `Ran "${model.name || "model"}". This model has no tests yet \u2014 add some in Loop's Run \u2192 Tests, or a "tests" array in the model JSON.` : `Ran "${model.name || "model"}". ${failed === 0 ? `All ${total} assertions passed.` : `${failed} of ${total} assertions failed.`}`;
+  return [headline, ...changedLine(changes), ...lines.length ? ["", "Assertions:", ...lines] : []].join("\n");
+}
 async function loopDominance(args, folder) {
   const original = await modelFrom(args, folder);
   const validation = validationReport(original);
@@ -28855,9 +29035,10 @@ var WORKFLOW = `How to build a Loop model with these tools:
 3. loop_explain tells you how any part of a model works \u2014 for a variable, how it is calculated and what it depends on; for a sub-model, what it holds and what crosses its boundary. Use it to understand a model you have been given before you say anything about it.
 4. loop_run_model. Read the results, goals and "Things to check" critically: does the behaviour match what the person described (growth, decline, overshoot, oscillation)? Fix structure or numbers that don't. loop_loop_dominance says which feedback loop drives the behaviour, and when. loop_check_approach says whether the model's behaviour really comes from feedback or whether a spreadsheet would do; if it says a spreadsheet would do and the person wanted system dynamics, look at its suggestions.
    For "what if" questions, don't edit the model: use \`set\` on loop_run_model for a quick try, loop_compare_scenarios to compare options side by side (including the model's saved scenarios), and loop_sensitivity to see how results respond across a range of a parameter, and where the behaviour changes.
-   When you need to compute with the results, chain analyses, or compare values exactly, pass \`format: "json"\` to loop_run_model, loop_compare_scenarios, loop_sensitivity, loop_check_fit, loop_calibrate or loop_loop_dominance: the answer is then the same findings as structured JSON you can parse and work with.
+   When you need to compute with the results, chain analyses, or compare values exactly, pass \`format: "json"\` to loop_run_model, loop_compare_scenarios, loop_sensitivity, loop_check_fit, loop_calibrate, loop_assert_model or loop_loop_dominance: the answer is then the same findings as structured JSON you can parse and work with.
 5. If there is data, loop_check_fit says how close the model is. Only if the person agrees, loop_calibrate the constants you are genuinely unsure of, and say a good fit shows the values are consistent with the data, not that they are right.
-6. loop_save_model with a clear name. Tell the person the file name and that they open it in Loop with Model Library \u2192 + New Model \u2192 Import JSON.
+6. If the model carries its own tests, loop_assert_model checks the run against them: the expected values stored in the model's "tests" array, and the goals that must hold at every step. A red test means the change moved the model's behaviour \u2014 say so rather than reporting a clean run.
+7. loop_save_model with a clear name. Tell the person the file name and that they open it in Loop with Model Library \u2192 + New Model \u2192 Import JSON.
 Say which numbers you assumed.`;
 var server = new McpServer(
   { name: "loop", version: VERSION },
@@ -28940,6 +29121,12 @@ server.registerTool("loop_explain", {
   },
   annotations: { readOnlyHint: true }
 }, handler((args) => explain(args, FOLDER)));
+server.registerTool("loop_assert_model", {
+  title: "Check the model's own tests",
+  description: `Run the model and check it against its own test suite: the expected values stored in the model's "tests" array, each compared with what the run actually produced, plus the goal assertions (goals that must hold at every step). Green or red per test, with the deviation. A goal says what must be true; a test says what the model did, so a change that moves its behaviour is visible rather than discovered later.`,
+  inputSchema: { model: modelArg, file: fileArg, set: setArg, format: formatArg, ...runArgs },
+  annotations: { readOnlyHint: true }
+}, handler((args) => assertModel(args, FOLDER)));
 server.registerTool("loop_check_fit", {
   title: "Check fit to data",
   description: 'Run the model and compare it with the data attached to it (evidence records of type "data", linked to variables through backingLinks): how far off it typically is, in plain words, plus RMSE and R\xB2 per variable.',

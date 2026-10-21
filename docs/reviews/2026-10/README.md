@@ -196,7 +196,7 @@ model critic in Phase 6 — and most of its value needs **no AI at all**.
 
 | Action | Findings | Effort |
 |---|---|---|
-| **Extend MCP with the missing verbs:** `loop_trace_causes` (now built on the Phase 2 explanation engine), `loop_generate_document`, `loop_export_python`, `loop_search_models`, `loop_assert_model`, `loop_diff_versions`, `loop_publish`. *(Partial: `loop_explain` shipped in Phase 2.)* | CA-06, CA-07, CA-12, ADV-01 | M |
+| **Extend MCP with the missing verbs:** `loop_trace_causes` (now built on the Phase 2 explanation engine), `loop_generate_document`, `loop_export_python`, `loop_search_models`, `loop_assert_model`, `loop_diff_versions`, `loop_publish`. *(Partial: `loop_explain` shipped in Phase 2; `loop_assert_model` shipped in Phase 4.)* | CA-06, CA-07, CA-12, ADV-01 | M |
 | **Hosted MCP with OAuth**, so an agent can work on models in the cloud rather than only local files. | ADV-01 | L |
 | **HTTP run API** — POST a model, get results — reusing the MCP's `format: "json"` result shapes. | CA-12 | M |
 | **Excel in/out** (`.xlsx`) and a data-source connector (CSV URL / REST). | CA-11 | M-L |
@@ -205,11 +205,21 @@ model critic in Phase 6 — and most of its value needs **no AI at all**.
 
 ### Phase 4 — Deepen the analysis (2–3 sprints)
 
-**Owner:** Simon Parkinson · **Status: not started**
+**Owner:** Simon Parkinson · **Status: the model test suite shipped; the rest not started**
+
+> The **model test suite** shipped: a model's own stored expected values, checked
+> against every run, with a green/red report in the Run tab (a new **Tests** tab)
+> and on the MCP (`loop_assert_model`). A goal says what must be true; a test says
+> what the model *did*, so a change that moves its behaviour is visible rather
+> than discovered later — the same idea as a unit test, applied to a simulation.
+> **No competitor has this**: Vensim's Reality Check is a structural gate, not a
+> record of what the model produced. The goal assertions (a goal whose metric is
+> 'always' or 'never') are reported alongside, so the author's intent and the
+> recorded facts sit in one place.
 
 | Action | Findings | Effort |
 |---|---|---|
-| **Model assertions and a model test suite.** Extend `goals` with an assertion kind that fails the run; stored expected-behaviour fixtures per model; a green/red report in the Run tab and on MCP. **No competitor has this — it is a moat, not parity.** | CA-07 | M |
+| **Model assertions and a model test suite.** Extend `goals` with an assertion kind that fails the run; stored expected-behaviour fixtures per model; a green/red report in the Run tab and on MCP. **No competitor has this — it is a moat, not parity.** *(Shipped: the stored fixtures, the Run-tab report and `loop_assert_model`. The goal assertion kind already existed — the 'always'/'never' metrics — and is now reported with the tests.)* | CA-07 | M |
 | **Causal tracing, analysis side** — the exportable causal table, delay marks on links, and inferred polarity folded in. (The recursive causes/uses tree itself is Phase 2's derivation tree, and is not repeated here.) | CA-06 | M |
 | **Policy/scenario optimiser** — an objective over goal outcomes, searched across constant ranges using the existing sweep machinery. | CA-04 | M-L |
 | **Loop dominance for subscripted models** — per-element scoring aggregated to dimension groups. | CA-05 | M |
