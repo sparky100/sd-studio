@@ -1,6 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import { buildModel } from '../../../src/engine/index.js';
 import { referenceModels } from '../../../src/data/referenceModels.js';
+import { buildStressModel as stressModel } from '../stressModel.js';
 
 // Helper to build a minimal model
 function model(overrides) {
@@ -241,30 +242,12 @@ test('BM-10: 3-element subscripted stock array === 3 independent scalar stocks (
 // stock, each a simple function of one stock — no aux-to-aux dependencies, so
 // topological sort stays trivial and this purely stresses per-step evaluation
 // volume and output collection, not dependency resolution).
+//
+// The model itself lives in ../stressModel.js, shared with the results
+// baseline (tests/engine/resultsBaseline.test.js) — a baseline of a slightly
+// different stress model would be a baseline of nothing.
 function buildStressModel() {
-  const N_STOCKS = 50;
-  const stocks = [];
-  const flows = [];
-  const auxiliaries = [];
-  for (let i = 0; i < N_STOCKS; i++) {
-    stocks.push({ id: `s${i}`, name: `S${i}`, units: 'units', initialEquation: '100', nonNegative: false });
-  }
-  for (let i = 0; i < 100; i++) {
-    const from = i % N_STOCKS;
-    const to = (i + 1) % N_STOCKS;
-    flows.push({ id: `f${i}`, name: `F${i}`, units: 'units/t', equation: `0.001 * S${from}`, sourceStockId: `s${from}`, destStockId: `s${to}`, biflow: false });
-  }
-  for (let i = 0; i < 200; i++) {
-    const src = i % N_STOCKS;
-    auxiliaries.push({ id: `a${i}`, name: `A${i}`, units: '', equation: `S${src} * 0.5 + ${i}` });
-  }
-  return model({
-    stocks, flows, auxiliaries,
-    experimentDefaults: {
-      stopTime: 4000, dt: 0.1, integrationMethod: 'rk4', warmupPeriod: 0, seed: 42, stochasticTerms: false,
-      outputVariables: [...stocks, ...flows, ...auxiliaries].map(v => v.id),
-    },
-  });
+  return stressModel();
 }
 
 // The S0 target of <2000ms was set before the engine existed. Measured (after
