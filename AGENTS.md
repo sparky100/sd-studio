@@ -102,21 +102,50 @@ exposed, and watches the results.
 - The capability register's "Model report" row had gone stale (it still
   said the report was not surfaced). Fixed alongside this.
 
+### A gap found in review, and fixed in the same PR
+The first cut of the publish control did **not** validate the model. An
+owner could publish a model that cannot run, and the client would open
+the link and be shown the engine's own message — *"Model has validation
+errors. Call validate() first."* plus the error list. Developer-speak,
+on the page whose whole job is to be presentable.
+
+Both sides are now handled:
+- **The owner** — the publish control validates the model. A model with
+  blocking errors cannot be published, the button is disabled, and the
+  errors are listed so they can be fixed rather than guessed at. An
+  already-published model that has since broken is called out plainly.
+- **The visitor** — the page validates the model it loads. If it cannot
+  run it says *"This model cannot run yet"*, points at the author, never
+  runs it (the engine would throw), and offers no sliders. The raw engine
+  error is never shown.
+
+The two are belt and braces: the publish control refuses such a model in
+the first place, and the page copes if one is published anyway — by a
+model that broke after publication, or by an owner who published before
+this fix existed.
+
 ### Verification
 - `tests/db/publishedSimulators.test.js` (6 new): the public URL, and the
   embed snippet — an iframe, not a script, with a size and lazy loading.
-- `tests/ui/SimulatorPage.test.jsx` (6 new): the published title and
+- `tests/ui/SimulatorPage.test.jsx` (10 new): the published title and
   description, the fallback to the model name, the goals, that the model
-  is run, the way into the app, and that a missing or disabled simulator
-  says so without revealing whether an id exists.
-- `tests/ui/PublishedSimulatorSection.test.jsx` (7 new): the publish
+  is run, the way into the app, that a missing or disabled simulator
+  says so without revealing whether an id exists, and the four cases for
+  a model that cannot run.
+- `tests/ui/PublishedSimulatorSection.test.jsx` (9 new): the publish
   warning comes before the button; publishing exposes every constant and
   every stock by default; the owner narrows the exposed parameters; the
-  simulator can be switched off without being removed; and a save failure
-  is reported rather than swallowed.
+  simulator can be switched off without being removed; a save failure is
+  reported rather than swallowed; and the two cases for a model with
+  validation errors.
 - Engine project 68 files / 1326 passing (2 skipped — the wall-clock
-  assertions, by design in CI); UI suite 176 files / 2105 passing;
+  assertions, by design in CI); UI suite 176 files / 2111 passing;
   production build succeeds.
+
+### To deploy
+**`supabase/migrations/011_published_simulators.sql` must be applied to
+the Supabase project.** Until it is, the simulator page reports "not
+available" for every model — the function it calls does not exist yet.
 
 ---
 
