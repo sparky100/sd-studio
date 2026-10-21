@@ -158,3 +158,31 @@ it; it does not redefine it.
 users meet units it does not cover. It is data, not code, and the
 fallback for an uncovered symbol is the pre-existing behaviour, so an
 incomplete registry degrades the feature rather than breaking it.
+
+---
+
+## Amendment (October 2026): counted nouns and case-sensitive prefixes
+
+Found in review, and confirmed by running the code: the first version
+did exactly what the "curated on purpose" rule above was meant to
+prevent, for the nouns it did list.
+
+- **Every counted noun shared one `count` dimension.** So `people`,
+  `car` and `order` compared as *equal*, and a flow of `car/year` into a
+  stock of `people` raised **no warning** — the old symbolic check had
+  flagged it. Each counted noun is now its own dimension (scale 1). The
+  same noun on a different time basis is still reported as a factor
+  (`people/month` vs `people/year` → 12), which is the reason to register
+  the nouns at all.
+- **Symbols were case-folded before lookup.** `MW` and `mW` (a factor of
+  10⁹ apart) compared as equal, and `Mt` — megatonnes, ubiquitous in
+  emissions models — was read as `mt`, one tonne. A short list of
+  case-sensitive spellings is now checked before folding: `mW`
+  (milliwatt), `Mt`/`MT` (megatonne), `Gt`/`GT` (gigatonne), `kt`
+  (kilotonne). Lowercase `mw` still means megawatts, as it is typed
+  casually; every other symbol is folded as before.
+- **Lowercase `mt` is no longer registered.** It is written for metric
+  tons and megatonnes alike, and a guess is wrong by a factor of a
+  million. It now gets the symbolic fallback.
+
+No reference model or test fixture gains or loses a units warning.
