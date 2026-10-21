@@ -42,6 +42,28 @@ const model = {
   ],
 };
 
+// The same model with its flows INSIDE the sub-model, and a boundary in
+// both directions, so the documentation's sub-model section has something
+// to show: an inside flow that reads an outside constant (an input), an
+// outside calculation that reads the inside stock (an output), and the
+// internal accumulation structure itself.
+const withStructure = {
+  ...model,
+  auxiliaries: [
+    { id: 'a1', name: 'Utilisation', units: '%', equation: 'Capacity * 0.8' },
+  ],
+  constants: [
+    { id: 'c1', name: 'Cost', units: '£/MW', value: '50', min: '10', max: '100' },
+    { id: 'c2', name: 'Base rate', units: 'GW/yr', value: '2' },
+  ],
+  flows: [
+    // A name with a space is a quoted identifier — the Vensim convention
+    // the equation parser uses.
+    { id: 'f1', name: 'Build rate', units: 'GW/yr', equation: '"Base rate"', sourceStockId: null, destStockId: 's1', subModelId: 'sm1' },
+    { id: 'f2', name: 'Retirement', units: 'GW/yr', equation: '1', sourceStockId: 's1', destStockId: null, subModelId: 'sm1' },
+  ],
+};
+
 describe('buildModelDocumentation', () => {
   test('lists every variable with its kind, units and equation', () => {
     const doc = buildModelDocumentation(model);
@@ -108,7 +130,49 @@ describe('buildModelDocumentation', () => {
   test('sub-models list their members', () => {
     const doc = buildModelDocumentation(model);
     expect(doc.subModels[0].name).toBe('Supply');
-    expect(doc.subModels[0].members).toEqual(['Capacity']);
+    expect(doc.subModels[0].members.map(m => m.name)).toEqual(['Capacity']);
+  });
+
+  // A sub-model used to be a wall of member names — thirty-six of them
+  // for a real model, which describes nothing. What a reader needs is
+  // what the sub-model takes in, what it feeds out, and how it is put
+  // together internally. That comes from the explanation engine.
+  test('a sub-model says what it takes in and what it feeds out', () => {
+    const doc = buildModelDocumentation(model);
+    const sm = doc.subModels[0];
+    // The Build rate flow lives outside the sub-model but moves its
+    // stock, so it comes in across the boundary.
+    expect(sm.inputs.map(i => i.name)).toEqual(['Build rate']);
+    expect(sm.inputs[0].via).toBe('flow');
+    // The Retirement flow is outside but draws from the sub-model's own
+    // stock, so the sub-model feeds it.
+    expect(sm.outputs.map(o => o.name)).toEqual(['Retirement']);
+    expect(sm.outputs[0].via).toBe('flow');
+    expect(sm.stocks[0].name).toBe('Capacity');
+    expect(sm.evidenceCoverage).toEqual({ backed: 1, total: 1 });
+  });
+
+  test('a sub-model shows how it is put together internally', () => {
+    const doc = buildModelDocumentation(withStructure);
+    const sm = doc.subModels[0];
+    expect(sm.internalFlows.map(f => f.name)).toEqual(['Build rate', 'Retirement']);
+    expect(sm.internalFlows[1].from).toBe('Capacity');
+    expect(sm.internalFlows[1].to).toBeNull();
+    // An inside flow that reads an outside constant: an input, by
+    // equation.
+    expect(sm.inputs.map(i => i.name)).toEqual(['Base rate']);
+    expect(sm.inputs[0].via).toBe('equation');
+    // An outside calculation that reads the inside stock: an output, by
+    // equation. The output is the inside variable; `to` says who reads
+    // it.
+    expect(sm.outputs.map(o => o.name)).toEqual(['Capacity']);
+    expect(sm.outputs[0].via).toBe('equation');
+    expect(sm.outputs[0].to).toBe('Utilisation');
+  });
+
+  test('a sub-model reports its own evidence coverage', () => {
+    const doc = buildModelDocumentation(model);
+    expect(doc.subModels[0].evidenceCoverage).toEqual({ backed: 1, total: 1 });
   });
 
   test('an empty model produces an empty document rather than throwing', () => {
@@ -156,6 +220,17 @@ describe('modelDocumentationMarkdown', () => {
   test('includes the model notes', () => {
     expect(md).toContain('Assumes a 2030 policy switch.');
   });
+
+  // A sub-model used to be a wall of member names. It is now a
+  // description: what it takes in, what it feeds out, and how it is put
+  // together internally.
+  test('describes each sub-model rather than listing its members', () => {
+    const structureMd = modelDocumentationMarkdown(buildModelDocumentation(withStructure));
+    expect(structureMd).toContain('### Supply');
+    expect(structureMd).toContain('**Takes in from outside**');
+    expect(structureMd).toContain('**How it is put together internally:**');
+    expect(structureMd).toContain('**Members:**');
+  });
 });
 
 describe('modelDocumentationHtml', () => {
@@ -176,5 +251,35 @@ describe('modelDocumentationHtml', () => {
     const out = modelDocumentationHtml(nasty);
     expect(out).not.toContain('<script>');
     expect(out).toContain('&lt;script&gt;');
+  });
+
+  // The notes are Markdown — they come from the Overview page, where
+  // they are rendered. In the printed document they were dumped into a
+  // single escaped paragraph, so "## Caveats" appeared as a literal
+  // "## Caveats" and a bullet list as one long line.
+  test('renders the notes as Markdown, not as one escaped paragraph', () => {
+    const withNotes = buildModelDocumentation({
+      ...model,
+      notes: '## Caveats\n\n- Demand is uncertain\n- **Grid** is the constraint',
+    });
+    const out = modelDocumentationHtml(withNotes);
+    expect(out).toContain('<h2>Caveats</h2>');
+    expect(out).toContain('<li>Demand is uncertain</li>');
+    expect(out).toContain('<strong>Grid</strong>');
+    expect(out).not.toContain('## Caveats');
+  });
+
+  test('the notes cannot inject markup either', () => {
+    const withNotes = buildModelDocumentation({ ...model, notes: '<script>alert(1)</script>' });
+    const out = modelDocumentationHtml(withNotes);
+    expect(out).not.toContain('<script>');
+    expect(out).toContain('&lt;script&gt;');
+  });
+
+  test('the sub-model section describes rather than lists', () => {
+    const structureHtml = modelDocumentationHtml(buildModelDocumentation(withStructure));
+    expect(structureHtml).toContain('2. Sub-models');
+    expect(structureHtml).toContain('Takes in from outside');
+    expect(structureHtml).toContain('How it is put together internally');
   });
 });

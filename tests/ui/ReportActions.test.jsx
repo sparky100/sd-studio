@@ -86,23 +86,15 @@ describe('ReportActions', () => {
     expect(await screen.findByText(/blocked the print window/i)).toBeTruthy();
   });
 
-  test('the model documentation opens in a print-ready window', async () => {
+  // The model documentation used to sit beside the run report, and the
+  // two buttons were hard to tell apart: both opened a print window,
+  // both looked like a report, and one was about the model and the other
+  // about the run. The model documentation now lives on the Design
+  // canvas. This page is about the run.
+  test('offers the run report, and not a second document that looks like it', () => {
     render(<ReportActions model={model} run={run} />);
-    fireEvent.click(screen.getByText('Model documentation'));
-    await waitFor(() => expect(openAndPrintHtml).toHaveBeenCalled());
-    const [html, title] = openAndPrintHtml.mock.calls[0];
-    expect(html).toContain('Energy pathways');
-    expect(html).toContain('Capacity');
-    expect(title).toContain('Model Documentation');
-  });
-
-  test('the model documentation is downloadable as Markdown', async () => {
-    render(<ReportActions model={model} run={run} />);
-    fireEvent.click(screen.getByText(/Documentation \(Markdown\)/));
-    await waitFor(() => expect(downloadText).toHaveBeenCalled());
-    const [text, filename] = downloadText.mock.calls[0];
-    expect(filename).toBe('Energy-pathways-documentation.md');
-    expect(text).toContain('# Energy pathways');
-    expect(text).toContain('Capacity');
+    expect(screen.getByText(/Run report/)).toBeTruthy();
+    expect(screen.queryByText('Model documentation')).toBeNull();
+    expect(screen.queryByText(/Documentation \(Markdown\)/)).toBeNull();
   });
 });

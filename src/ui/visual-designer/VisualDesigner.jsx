@@ -26,6 +26,7 @@ import NodePalette, { paletteItems } from './panels/NodePalette.jsx';
 import GuidedAddFlow from './GuidedAddFlow.jsx';
 import CanvasToolbar from './panels/CanvasToolbar.jsx';
 import DownloadDiagramButton from './panels/DownloadDiagramButton.jsx';
+import ModelDocumentationButton from './panels/ModelDocumentationButton.jsx';
 import ViewMenu from './panels/ViewMenu.jsx';
 import LayoutMenu from './panels/LayoutMenu.jsx';
 import SelectionToolbar from './panels/SelectionToolbar.jsx';
@@ -3450,6 +3451,14 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
                 actually wants. Design-only: the Run diagram is the replay
                 canvas and shows something different. */}
             {!readOnly && <DownloadDiagramButton modelName={model?.name} />}
+            {/* The document about the MODEL — every variable, with the
+                evidence and assumptions behind it. It lives here, beside
+                the diagram export, because that is the model's own
+                picture of itself; the Run tab's document is about a run,
+                and two buttons that both open a print window and both
+                look like a report are how a reader ends up holding the
+                wrong one. */}
+            {!readOnly && <ModelDocumentationButton model={model} />}
           </CanvasToolbar>
         </div>
 

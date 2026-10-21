@@ -96,8 +96,8 @@ Status codes: **✓ Supported** · **◐ Partial** (present but materially limit
 | **Vensim `.mdl` import** | ✓ Supported — scalar | ADR-037. The native Vensim text format: `INTEG` net decomposition, `WITH LOOKUP` synthesis, control-variable capture. Diagram (sketch) coordinates, subscripted Vensim variables, macros, conveyors and multi-module files are rejected |
 | Model export — JSON | ✓ Supported | Access & Sharing → Export JSON; round-trips through the library's Import JSON, including saved scenarios |
 | Results export | ✓ Supported | CSV (with a Date column in calendar mode, and comparison runs joined by time value), run-analysis JSON and Markdown, chart PNG |
-| Model report | ✓ Supported | `src/reports/reportGenerator.js` builds a 7-section HTML report, and the Run/Results view now opens it in a print-ready window — so "Save as PDF" is one click. If a popup blocker stops the window, the report is downloaded instead |
-| Model documentation | ✓ Supported | A per-variable listing — equation, units, description, a stock's inflows and outflows, and the evidence and assumptions behind each element — as printable HTML or Markdown. The audit artefact for a model someone else built |
+| Model report | ✓ Supported | `src/reports/reportGenerator.js` builds a 7-section HTML report, and the Run/Results view now opens it in a print-ready window — so "Save as PDF" is one click. If a popup blocker stops the window, the report is downloaded instead. It is the document about a **run**: its settings, its results, its narrative and its provenance, built from that run's own snapshot |
+| Model documentation | ✓ Supported | The document about the **model**: a per-variable listing — equation, units, description, a stock's inflows and outflows, and the evidence and assumptions behind each element — as printable HTML or Markdown. It lives on the **Design** canvas, next to the diagram export, and is built from the live model. Each sub-model is *described* — what it takes in, what it feeds out, and how it is put together internally — using the Phase 2 explanation engine, rather than listed as a wall of member names. The audit artefact for a model someone else built |
 | Standalone diagram export | ✓ Supported | The model canvas as a PNG, from the Design toolbar |
 | Export to code (Python) | ✗ Not supported | PySD and BPTK-Py read Vensim and XMILE models into Python; Loop cannot export one |
 | Other vendor formats | ✗ Not supported | No `.vdf` (Vensim binary), `.xlsx`, System Dynamics Modeler `.sm`, Powersim, or Insight Maker project files |
@@ -187,6 +187,5 @@ Deliberate scope decisions and known gaps, collected so nobody has to read the w
 - **Model-level assertion suites** — goals evaluate, but nothing fails a run.
 - **Molecule / structure library** (FN-17).
 - **Version diff** (FN-27).
-- **Model documentation and a PDF deliverable** — the HTML report is built but unreachable.
 - **GIS / geography** — out of scope.
 - **Agent-based and hybrid DES/SD modelling** — use AB Studio.
