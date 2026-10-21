@@ -123,6 +123,25 @@ describe('compareRunResults', () => {
     expect(cmp.status).toBe('diverged');
   });
 
+  // A stored run comes back from the database as JSON, which has no NaN or
+  // Infinity — they are saved as null. A run that produced a NaN must
+  // still be able to reproduce exactly.
+  test('a stored null against a fresh NaN or Infinity is the same outcome', () => {
+    const cmp = compareRunResults(
+      { timeAxis: [0, 1], timeSeries: { s1: [null, null] } },
+      { timeAxis: [0, 1], timeSeries: { s1: [NaN, Infinity] } },
+    );
+    expect(cmp.status).toBe('identical');
+  });
+
+  test('a stored null against a fresh number is still a difference', () => {
+    const cmp = compareRunResults(
+      { timeAxis: [0], timeSeries: { s1: [null] } },
+      { timeAxis: [0], timeSeries: { s1: [5] } },
+    );
+    expect(cmp.status).toBe('diverged');
+  });
+
   test('no stored results is incomparable, with a reason', () => {
     const cmp = compareRunResults(null, { timeSeries: { s1: [1] } });
     expect(cmp.status).toBe('incomparable');

@@ -103,6 +103,13 @@ function comparePoint(storedValue, freshValue, scale) {
   if (typeof a === 'number' && typeof b === 'number' && Number.isNaN(a) && Number.isNaN(b)) {
     return { equal: true, absDiff: 0, relDiff: 0, stored: a, fresh: b };
   }
+  // A STORED run cannot hold NaN or Infinity: results are saved as JSON,
+  // which has neither, so they come back as null. A stored null against a
+  // fresh non-finite number is therefore the same outcome too — without
+  // this, any run that ever produced a NaN could never reproduce exactly.
+  if (a === null && typeof b === 'number' && !Number.isFinite(b)) {
+    return { equal: true, absDiff: 0, relDiff: 0, stored: a, fresh: b };
+  }
 
   const aNum = typeof a === 'number' && Number.isFinite(a);
   const bNum = typeof b === 'number' && Number.isFinite(b);

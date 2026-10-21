@@ -21,6 +21,108 @@
 
 ---
 
+## Review of the October 2026 changes, and the fixes
+**Date:** October 2026 | **Status:** Complete
+
+A review of everything merged from 18 to 21 October (PRs #172-#197). The
+suite was green throughout; none of what follows was covered by a test.
+Each fix below adds one that fails without it.
+
+### Decisions (product owner)
+1. **The public payload is stripped to what the simulator runs on.**
+   Notes, evidence and tests stay private; no opt-in to publish them.
+2. **Each counted noun is its own unit dimension.**
+3. **Editors see the publish section read-only; "Open in Loop" only for
+   public models.** No security-definer copy route.
+4. **One PR.**
+
+### Fixes
+- **CI ran a quarter of the suite's folders.** `test:engine` was
+  `vitest run tests/engine`, a path filter that skipped `tests/llm`,
+  `tests/db`, `tests/mcp` and `tests/reports`. The scripts now select the
+  vitest projects (`--project engine` / `--project ui`).
+- **The embed could not load anywhere.** `public/_headers` sent
+  `X-Frame-Options: DENY` and `frame-ancestors 'none'` for every path. A
+  `/s/*` rule detaches both and restates the CSP with `frame-ancestors *`.
+  (Cloudflare comma-joins a header set twice, and two CSPs are both
+  enforced, so the detach is required.)
+- **The public payload carried the whole model** — Overview notes,
+  evidence, assumptions, backing links, tests, loop names, layout.
+  Migration **013** builds the public `model_json` from a fixed key list
+  (the variables, subscripts, run settings, goals, sub-model headings);
+  a key added to `model_json` later is private until added. The payload
+  also carries `is_public`.
+- **The publish panel:** `saveSimulatorSettings` did not read back
+  `exposed_scenarios`, so after Publish the draft lost its cases and the
+  next Save unpublished them; a saved empty list was refilled from the Run
+  settings, so a read-only simulator re-exposed every parameter on the
+  next Save; the settings re-loaded (and reset the draft) on every model
+  change; a deleted scenario's id used up one of the six case slots; and
+  an editor got controls RLS refuses and a "not published" state for a
+  live simulator.
+- **The public page:** Baseline did not reset the sliders (a null reset
+  key meant "no reset"), so the case's values ran under "The model as
+  published"; the comparison view — the default when there are cases —
+  ran a model that cannot run and showed the engine's error; "Open in
+  Loop" led a visitor to a private model they could not open; on a phone
+  the goals rendered as the table *and* the cards; seeding the sliders
+  ran every model twice; a case's uniform override on a subscripted
+  constant loaded into no slider and was undone by the element sliders.
+- **The unit registry equated different things.** One shared `count`
+  dimension made `car/year` into a `people` stock compare as equal (the
+  old symbolic check had warned); case-folding made `MW` equal `mW` and
+  read `Mt` (megatonnes) as one tonne. Each counted noun is now its own
+  dimension; `mW`, `Mt`/`MT`, `Gt`/`GT`, `kt` are read case-sensitively;
+  lowercase `mt` is unregistered. ADR-038 amended. No reference model or
+  fixture changes its warnings.
+- **Model tests:** a NaN/Infinity (or a stored null) where a test looks
+  now FAILS — it was "not evaluated", hiding the worst regression; an
+  'at' time outside the run is not evaluated rather than snapped; the
+  Tests tab says when its run is a slider preview or an older model and
+  turns recording off; "N not evaluated" replaces a green "0 of N
+  passed"; `tests` is in `PRESERVED_FIELDS`, so Describe keeps the suite.
+- **Reproduce:** a stored `null` (how JSON keeps NaN) matches a fresh
+  non-finite value, so a run that produced a NaN can reproduce exactly.
+
+### To deploy
+**`supabase/migrations/013_published_payload.sql` must be applied.**
+Until it is, the old function keeps working — and keeps sending the
+whole model. The `_headers` change takes effect on the next deploy.
+
+### Verification
+Engine project 71 files / 1400 passing (2 skipped — the wall-clock
+assertions, by design in CI); UI suite 179 files / 2181 passing;
+production build succeeds; MCP bundle regenerated, 18/18 end-to-end.
+
+---
+
+## Model documentation moves to Design (PR #191)
+**Date:** October 2026 | **Status:** Complete
+
+Found in use. The **Design** canvas now has **Documentation** (print)
+and **.md** beside the diagram export, built from the live model; the
+Run tab keeps the **Run report** alone, built from the run's snapshot —
+the two looked alike and were easy to confuse. A sub-model is
+*described* (what it takes in, what it feeds out, how it is put
+together, via `explainSubModel`) rather than listed. The notes render as
+Markdown through a new escaping renderer, `src/shared/markdown.js`, which
+refuses `javascript:` links.
+
+---
+
+## Published page: the order, and what a case is (PR #197)
+**Date:** October 2026 | **Status:** Complete
+
+Found in use: the page never said that a case IS a set of parameter
+values. The order is now case (full width), then parameters, then
+results, on every screen; the parameters a case sets are marked "set by
+this case" in the slider list; every section is named with one line
+saying what it is. On a phone the parameters start collapsed and are
+capped at 45vh when opened. This supersedes PR #195's "results first,
+parameters below" on a phone.
+
+---
+
 ## Phase 1 of the October 2026 competitive review: the published simulator
 **Date:** October 2026 | **Status:** Complete (PR #186)
 
@@ -506,7 +608,9 @@ parameter panel **five screens deep**.
    guessed**: the ref reports whether the text actually overflows, so
    "Read more" only appears when there is genuinely more to read.
 2. **On a phone the results come FIRST and the parameters below,
-   collapsed behind a "Show".** Thirty-four sliders above the chart
+   collapsed behind a "Show".** *(Superseded by PR #197: the parameters
+   now sit above the results on every screen, still collapsed on a
+   phone.)* Thirty-four sliders above the chart
    pushed the thing the visitor came for off the bottom of the screen.
    Collapsed, the chart is the first thing on the page and the
    parameters are one tap away.
