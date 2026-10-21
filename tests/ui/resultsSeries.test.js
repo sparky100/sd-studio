@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { computeDefaultHiddenKeys, expandSeries, buildChartData, mergeComparisonData, mergeBaselineData, comparisonLineStyle, comparisonRunBadge, describeOverrides, subModelIdFor, groupBySubModel, maskToGroup } from '../../src/ui/execute/resultsSeries.js';
+import { computeDefaultHiddenKeys, expandSeries, buildChartData, mergeComparisonData, mergeBaselineData, comparisonLineStyle, comparisonRunBadge, describeOverrides, subModelIdFor, groupBySubModel, maskToGroup, MAX_DISTINGUISHABLE_COMPARISONS } from '../../src/ui/execute/resultsSeries.js';
 
 const seriesList = [
   { key: 's1', id: 's1' }, { key: 'f1', id: 'f1' }, { key: 'a1', id: 'a1' },
@@ -169,9 +169,19 @@ describe('comparisonLineStyle', () => {
     expect(new Set(serialized).size).toBe(3);
   });
 
+  // Every tier must be distinct: two comparison runs drawn identically
+  // is a chart that lies, and a published simulator with more cases than
+  // tiers produced exactly that.
+  test('every tier is distinct from every other', () => {
+    const styles = [];
+    for (let i = 0; i < MAX_DISTINGUISHABLE_COMPARISONS; i++) styles.push(comparisonLineStyle(i));
+    const serialized = styles.map(s => `${s.strokeDasharray}|${s.opacity}`);
+    expect(new Set(serialized).size).toBe(styles.length);
+  });
+
   test('an index beyond the defined slots reuses the last style instead of throwing', () => {
     expect(() => comparisonLineStyle(10)).not.toThrow();
-    expect(comparisonLineStyle(10)).toEqual(comparisonLineStyle(2));
+    expect(comparisonLineStyle(10)).toEqual(comparisonLineStyle(MAX_DISTINGUISHABLE_COMPARISONS - 1));
   });
 });
 
