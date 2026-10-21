@@ -67,6 +67,37 @@ request is never blocked by a wall-clock measurement, and the number is
 still recorded every run. Tighten the bounds once the engine compiles
 equations to closures and the target moves back down.
 
+## A real published model, measured (October 2026)
+
+The synthetic stress benchmark is a proxy. This is the **UK Energy
+System – Policy Options** model — the one published at
+`loop.simmodlr.app/s/9cf277d5-…` — measured through the public read
+path, so the numbers are the ones a visitor actually waits for.
+
+| | |
+|---|---|
+| Structure | 40 stocks · 63 flows · 196 auxiliaries · 220 constants · 42 table functions · 1,057 causal links · 14 sub-models · 826 KB of model JSON |
+| Run | 384 steps (dt 0.0625, stop 24, RK4), 385 recorded points, 299 series |
+| **One run** | **1,029 ms** |
+| **Five variants — the published case comparison** | **5,353 ms** |
+
+**Why this matters now.** The published simulator runs the model *in the
+visitor's browser*, and the case comparison runs it **N+1 times** — once
+for the baseline and once per case. So this model's comparison is a
+**5.4-second wait on a desktop**, and a phone is typically 2–4× slower:
+**10–20 seconds of "Running 5 cases…"** before a client sees a chart.
+And this is a *good* model at a coarse time step; a model at dt = 0.01
+over 100 years is 10,000 steps — about 27 seconds a run, and over two
+minutes for the comparison.
+
+The engine's cost is the equation evaluator: `src/engine/equations.js`
+walks a cached AST per variable per RK4 sub-step, with no compilation to
+closures. At 384 RK4 steps that is ~1,500 evaluations a second.
+
+**This is CA-01 — engine compilation — measured on a real published
+model rather than a synthetic proxy.** It is the first thing standing
+between a published simulator and a client who has to wait for it.
+
 ## Current Measured Performance
 
 Measured May 2026, Node.js 22, Windows 11.

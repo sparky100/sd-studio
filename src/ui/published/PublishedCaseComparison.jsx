@@ -150,10 +150,14 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
   }
 
   if (batch.status !== 'complete') {
+    // A big model takes seconds per case, and a phone several times that.
+    // Saying WHICH case is running turns a blank wait into a page that
+    // is visibly working.
+    const p = batch.progress;
     return (
       <p style={{ color: d.textMuted, fontSize: t.fontSize.sm, margin: 0 }}>
-        {batch.progress?.total
-          ? `Running ${batch.progress.total} cases…`
+        {p?.total
+          ? `Running ${Math.min((p.done || 0) + 1, p.total)} of ${p.total} cases…`
           : 'Running the cases…'}
       </p>
     );
