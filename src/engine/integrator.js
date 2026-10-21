@@ -21,6 +21,7 @@
 // introduce a real dependency edge.
 
 import { evaluateEquation, getComputeDependencies, parseEquation, getDelayTimeConstants, usesDelayOrInitial, usesStochastic } from './equations.js';
+import { cachedTopologicalSort } from './modelCache.js';
 // distributions.js is a leaf module (imports nothing), so a static import
 // here is cycle-safe — the inlined createPrng copy at the bottom of this
 // file predates that observation and stays for now (CR-24, Phase 5).
@@ -325,7 +326,9 @@ export function runModel(model, config) {
   // reused for every step/RK4 sub-step in evaluateAuxsAndFlows below.
   let computeOrder = [];
   try {
-    computeOrder = topologicalSort(auxiliaries, flows, constants, stocks, tableFunctions);
+    // Cached per model structure (modelCache.js): every variant of a
+    // batch shares one order. Read-only from here on.
+    computeOrder = cachedTopologicalSort(auxiliaries, flows, constants, stocks, tableFunctions);
   } catch (e) {
     throw e; // cycle detected — propagate
   }

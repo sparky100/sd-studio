@@ -109,10 +109,10 @@ Effort: **S** ≤ 1 day · **M** ≤ 1 week · **L** = multi-weeks. Phase 0 is a
 | **2 — Make the model comprehensible** | **Shipped**, all four slices (#183, #184, #185) |
 | **3 — Open the platform** | Not started. `loop_explain` and `loop_assert_model` have shipped from other phases |
 | **4 — Deepen the analysis** | **The model test suite shipped** (#193). Five rows left: causal tracing, the policy optimiser, subscripted loop dominance, delay hunting, the quality linter |
-| **5 — Engine performance** | **In progress: 5a (per-model caching) and 5b (parallel batch workers)**, in that order — see the profile in that section. The closure compiler follows |
-| **6 — Authoring & platform** | Not started. Includes the August cycle's carried-forward security items (CR-26, CR-27, CR-28) |
+| **5 — Engine performance** | **5a shipped** (per-model caching: a 6-variant batch of the UK power fixture 94 → 71 ms). **5b (parallel batch workers) next**; the closure compiler follows |
+| **6 — Authoring & platform** | Not started. The August cycle's carried-forward security items (CR-26, CR-27, CR-28) were pulled forward and **shipped** |
 
-**In flight:** Phase 5's 5a and 5b. The engine's results must not move, and
+**In flight:** Phase 5's 5b (5a has shipped). The engine's results must not move, and
 that is now enforced rather than hoped for —
 `tests/engine/resultsBaseline.test.js` hashes every recorded value of all nine
 reference models and the synthetic stress model, and fails if any number
@@ -248,7 +248,7 @@ model critic in Phase 6 — and most of its value needs **no AI at all**.
 
 ### Phase 5 — Engine performance (the long pole)
 
-**Owner:** Simon Parkinson · **Status: in progress — 5a and 5b, in that order**
+**Owner:** Simon Parkinson · **Status: 5a shipped; 5b next**
 
 > **The plan's original row was aimed at the wrong bottleneck, and measuring it
 > changed the order.** Profiling the *published* UK energy model (rather than
@@ -326,7 +326,9 @@ model critic in Phase 6 — and most of its value needs **no AI at all**.
 5. **Phase 3 (the platform) and Phase 6 (authoring)** are untouched. The
    August cycle's carried-forward security items (CR-26 auth token in a
    URL, CR-27 a conditional `Bearer` header, CR-28 unfenced prompt
-   content) belong to Phase 6 and are an afternoon.
+   content) were pulled forward from Phase 6 and have shipped. CR-26
+   still reads the legacy query-string handoff until Compass sends the
+   tokens in the fragment; then `LEGACY_QUERY_HANDOFF` is switched off.
 
 **Still no dates.** The plan names an owner per phase but no schedule, and
 that remains the plan's own open gap — it needs the owner's call, not

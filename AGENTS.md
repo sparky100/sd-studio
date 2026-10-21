@@ -21,6 +21,59 @@
 
 ---
 
+## Security carry-overs (CR-26/27/28) and Phase 5a: per-model caching
+**Date:** October 2026 | **Status:** Complete
+
+### Security — the August review's three findings, pulled forward
+- **CR-26** — the Compass session handoff reads its tokens from the URL
+  **fragment** (never sent to a server, proxy, CDN or Referer)
+  (`src/ui/sessionHandoff.js`). The legacy query-string form is still
+  read so existing Compass links work; **once Compass sends
+  `#access_token=…&refresh_token=…`, set `LEGACY_QUERY_HANDOFF = false`.**
+  Tokens are now stripped from the address bar *before* `setSession`, so
+  a failed handoff no longer leaves them in the URL and history.
+- **CR-27** — `callLLM` without a session throws "Sign in to use the AI
+  features." instead of sending `Authorization: Bearer undefined`.
+- **CR-28** — the model's own text in the analysis prompts (summary,
+  equations, explanation context) is fenced in `<model_content>` tags,
+  and the system prompt says that content is data, never instructions.
+  A closing tag inside the content is broken up so it cannot escape.
+
+### Phase 5a — cache the model-only work
+A run repeated, for every variant of a batch, work that depends only on
+the model's structure. `src/engine/modelCache.js` caches it under a key
+built from the engine-relevant parts of the model **with constant values
+left out** — so sliders, sweeps, scenarios and calibration (which change
+values) hit the cache, and any structural change misses it.
+
+- **Blocking validation:** `validateModel(model, { errorsOnly: true })`
+  stops before the warnings pass (which includes loop detection). Every
+  error check precedes the first warning, so the errors are identical.
+  `buildModel().run()` and `runBatch` use the cached errors;
+  `buildModel().validate()` still returns errors and warnings, computed
+  on request.
+- **Dependency order:** `cachedTopologicalSort`, used by the integrator
+  and by the validator's cycle check. A cycle still throws every time.
+- Cached results are frozen (shared between callers). LRU of 8 models
+  per worker.
+
+Measured: a 6-variant batch of `tests/fixtures/uk-power.json` 94 → 71 ms
+(−24%, matching the profile's estimate). No numerical change: the
+results baseline (`tests/engine/resultsBaseline.test.js`) passes.
+
+### Verification
+`tests/ui/sessionHandoff.test.js` (7), `tests/llm/apiClient.test.js`
+(+1), `tests/llm/prompts.test.js` (+2), `tests/engine/modelCache.test.js`
+(13: errors-only equals full errors on every reference model and a
+broken one; a value-only variant hits, a structural change misses and an
+introduced error is seen; layout/notes/tests are not in the key; one
+cache entry for a 4-variant batch; the order matches `topologicalSort`;
+a cycle throws every time and is not cached). Engine project 72 files /
+1413 passing (2 skipped by design); UI suite 180 files / 2188 passing;
+production build succeeds; MCP bundle regenerated, 18/18.
+
+---
+
 ## Review of the October 2026 changes, and the fixes
 **Date:** October 2026 | **Status:** Complete
 

@@ -2,35 +2,36 @@
 // buildModel(modelJson, config) is the ONLY entry point for UI code and tests.
 
 import { validateModel } from './validator.js';
-import { parseEquation } from './equations.js';
+import { cachedValidationErrors } from './modelCache.js';
 import { runModel } from './integrator.js';
 
 export function buildModel(modelJson, config = {}) {
-  // 1. Validate
-  const validationResult = validateModel(modelJson);
-
-  // 2. Build AST cache for all equations (parsed once, not per step)
-  const {
-    stocks = [],
-    flows = [],
-    auxiliaries = [],
-    constants = [],
-    tableFunctions = [],
-    experimentDefaults = {},
-  } = modelJson || {};
-
+  const { experimentDefaults = {} } = modelJson || {};
   const mergedConfig = { ...experimentDefaults, ...config };
+
+  // The full validation (errors AND warnings) is computed only if a caller
+  // asks for it. Running needs only the blocking errors, which are cached
+  // per model structure (modelCache.js) — the same errors, without the
+  // warnings pass, and computed once for every variant of a batch.
+  let fullValidation = null;
 
   return {
     validate() {
-      return validationResult;
+      if (!fullValidation) fullValidation = validateModel(modelJson);
+      return fullValidation;
+    },
+
+    // The errors that stop the model running.
+    errors() {
+      return cachedValidationErrors(modelJson);
     },
 
     run() {
-      if (validationResult.errors.length > 0) {
+      const errors = cachedValidationErrors(modelJson);
+      if (errors.length > 0) {
         throw new Error(
           `Model has validation errors. Call validate() first.\n` +
-          validationResult.errors.join('\n')
+          errors.join('\n')
         );
       }
       return runModel(modelJson, mergedConfig);

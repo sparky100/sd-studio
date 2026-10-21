@@ -23466,7 +23466,7 @@ function runModel(model, config2) {
   }
   let computeOrder = [];
   try {
-    computeOrder = topologicalSort(auxiliaries, flows, constants, stocks, tableFunctions);
+    computeOrder = cachedTopologicalSort(auxiliaries, flows, constants, stocks, tableFunctions);
   } catch (e) {
     throw e;
   }
@@ -23938,6 +23938,76 @@ function await_import_distributions() {
     };
   }
   return _distModule;
+}
+
+// ../src/engine/modelCache.js
+var MAX_ENTRIES = 8;
+function lru() {
+  const map = /* @__PURE__ */ new Map();
+  return {
+    get(key) {
+      if (!map.has(key)) return void 0;
+      const value = map.get(key);
+      map.delete(key);
+      map.set(key, value);
+      return value;
+    },
+    set(key, value) {
+      if (map.has(key)) map.delete(key);
+      map.set(key, value);
+      while (map.size > MAX_ENTRIES) map.delete(map.keys().next().value);
+    },
+    clear() {
+      map.clear();
+    },
+    get size() {
+      return map.size;
+    }
+  };
+}
+var errorsCache = lru();
+var orderCache = lru();
+function constantShape(c) {
+  if (!c || typeof c !== "object") return c;
+  const { value, ...rest } = c;
+  return value !== null && typeof value === "object" ? { ...rest, valueElements: Object.keys(value).sort() } : rest;
+}
+function validationKey(model) {
+  const m = model || {};
+  return JSON.stringify([
+    m.stocks || [],
+    m.flows || [],
+    m.auxiliaries || [],
+    (m.constants || []).map(constantShape),
+    m.tableFunctions || [],
+    m.subscriptRanges || [],
+    m.experimentDefaults || {}
+  ]);
+}
+function orderKey(auxiliaries = [], flows = [], constants = [], stocks = [], tableFunctions = []) {
+  return JSON.stringify([
+    auxiliaries.map((a) => [a.id, a.name, a.equation, a.exceptEquations || null]),
+    flows.map((f) => [f.id, f.name, f.equation, f.exceptEquations || null]),
+    constants.map((c) => [c.id, c.name]),
+    stocks.map((s) => [s.id, s.name]),
+    tableFunctions.map((t) => [t.id, t.name, t.inputVariableId ?? null])
+  ]);
+}
+function cachedValidationErrors(model) {
+  const key = validationKey(model);
+  const hit = errorsCache.get(key);
+  if (hit) return hit;
+  const errors = Object.freeze([...validateModel(model, { errorsOnly: true }).errors]);
+  errorsCache.set(key, errors);
+  return errors;
+}
+function cachedTopologicalSort(auxiliaries = [], flows = [], constants = [], stocks = [], tableFunctions = []) {
+  const key = orderKey(auxiliaries, flows, constants, stocks, tableFunctions);
+  const hit = orderCache.get(key);
+  if (hit) return hit;
+  const order = Object.freeze([...topologicalSort(auxiliaries, flows, constants, stocks, tableFunctions)]);
+  orderCache.set(key, order);
+  return order;
 }
 
 // ../src/engine/units.js
@@ -24515,7 +24585,7 @@ function labelFor(kind) {
 }
 
 // ../src/engine/validator.js
-function validateModel(modelJson) {
+function validateModel(modelJson, { errorsOnly = false } = {}) {
   const errors = [];
   const warnings = [];
   if (!modelJson || typeof modelJson !== "object") {
@@ -24620,7 +24690,7 @@ function validateModel(modelJson) {
     }
   }
   try {
-    topologicalSort(auxiliaries, flows, constants, stocks, tableFunctions);
+    cachedTopologicalSort(auxiliaries, flows, constants, stocks, tableFunctions);
   } catch (e) {
     errors.push(e.message.replace("Circular dependency detected among", "Circular dependency among"));
   }
@@ -24813,6 +24883,7 @@ function validateModel(modelJson) {
       }
     }
   }
+  if (errorsOnly) return { errors, warnings: [] };
   for (const r of subscriptRanges) {
     const dupes = r.elements.filter((e, i) => r.elements.indexOf(e) !== i);
     if (dupes.length > 0) warnings.push(`Subscript range '${r.name}': duplicate element name(s) ${[...new Set(dupes)].join(", ")}.`);
@@ -25168,25 +25239,24 @@ function validateModel(modelJson) {
 
 // ../src/engine/index.js
 function buildModel(modelJson, config2 = {}) {
-  const validationResult = validateModel(modelJson);
-  const {
-    stocks = [],
-    flows = [],
-    auxiliaries = [],
-    constants = [],
-    tableFunctions = [],
-    experimentDefaults = {}
-  } = modelJson || {};
+  const { experimentDefaults = {} } = modelJson || {};
   const mergedConfig = { ...experimentDefaults, ...config2 };
+  let fullValidation = null;
   return {
     validate() {
-      return validationResult;
+      if (!fullValidation) fullValidation = validateModel(modelJson);
+      return fullValidation;
+    },
+    // The errors that stop the model running.
+    errors() {
+      return cachedValidationErrors(modelJson);
     },
     run() {
-      if (validationResult.errors.length > 0) {
+      const errors = cachedValidationErrors(modelJson);
+      if (errors.length > 0) {
         throw new Error(
           `Model has validation errors. Call validate() first.
-` + validationResult.errors.join("\n")
+` + errors.join("\n")
         );
       }
       return runModel(modelJson, mergedConfig);
