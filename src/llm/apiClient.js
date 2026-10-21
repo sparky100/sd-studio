@@ -29,9 +29,17 @@ function extractResponseText(payload) {
   return payload?.text || payload?.completion || '';
 }
 
+// The message callLLM throws when there is no session. The proxy refuses
+// an unauthenticated request anyway; saying so before the round trip gives
+// the person something they can act on instead of a 401.
+export const SIGN_IN_REQUIRED = 'Sign in to use the AI features.';
+
 export async function callLLM(prompt, maxTokens = 450) {
   const { data: { session } } = await supabase.auth.getSession();
   const accessToken = session?.access_token;
+  // Without this the header went out as the literal "Bearer undefined"
+  // (review finding CR-27).
+  if (!accessToken) throw new Error(SIGN_IN_REQUIRED);
 
   const resp = await fetch(getProxyUrl(), {
     method: 'POST',

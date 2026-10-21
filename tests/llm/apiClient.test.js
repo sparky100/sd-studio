@@ -8,7 +8,8 @@ vi.mock('../../src/db/supabase.js', () => ({
   },
 }));
 
-import { callLLM, getLlmProxyStatus, streamNarrative, callModelBuilder } from '../../src/llm/apiClient.js';
+import { callLLM, getLlmProxyStatus, streamNarrative, callModelBuilder, SIGN_IN_REQUIRED } from '../../src/llm/apiClient.js';
+import { supabase } from '../../src/db/supabase.js';
 
 function jsonResponse(body, ok = true, status = 200) {
   return { ok, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) };
@@ -165,5 +166,17 @@ describe('callModelBuilder', () => {
   test('rejects when the proxy returns an error', async () => {
     global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 503, text: () => Promise.resolve('not configured') });
     await expect(callModelBuilder('x')).rejects.toThrow(/503/);
+  });
+});
+
+// CR-27: with no session the header went out as "Bearer undefined" and the
+// person got a raw 401. Now nothing is sent, and the message says what to do.
+describe('callLLM without a session', () => {
+  test('sends nothing and says to sign in', async () => {
+    supabase.auth.getSession.mockResolvedValueOnce({ data: { session: null } });
+    const fetchSpy = vi.fn();
+    global.fetch = fetchSpy;
+    await expect(callLLM('hello')).rejects.toThrow(SIGN_IN_REQUIRED);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
