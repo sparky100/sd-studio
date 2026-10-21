@@ -195,6 +195,46 @@ removal deleting it; a save failure reported; and the two cases for a
 model with validation errors. Engine project 68 files / 1326 passing;
 UI suite 176 files / 2117 passing; production build succeeds.
 
+### Three more gaps found in use, and fixed (PR #188)
+**1. The publish panel showed nothing until after publishing.** The
+pickers were inside the "already published" branch, so the first time
+you opened Access & Sharing to publish you got a warning and a button
+and nothing else — you could not see what was going to be exposed
+*before* publishing it. They are now always shown, before the first
+publish and on every reopen, listing every candidate: every constant as
+a parameter (ticked by default: the ones the Run tab shows as sliders —
+the same list as Run → Settings → Slider Parameters; a hidden constant
+is still offered, but not ticked), and every stock, flow and auxiliary
+as an output (ticked by default: the author's curated Output Variables,
+or all of them if they have curated none — an empty list means "hide
+nothing" in the Run tab, and means the same here).
+
+The draft starts from the model's own settings before the first publish,
+and from what was saved afterwards — except when what was saved is
+empty, which is the state a simulator published by the broken build is
+in. Then it starts from the settings too, so the owner is shown what
+*should* be exposed, and the "Nothing is exposed yet" note says plainly
+that the live simulator has nothing and that Save is what applies it.
+Publishing now uses what the panel shows, so the owner can narrow the
+selection before publishing and what they see is what is published.
+
+**2. The sliders promised a button that does not exist.** "Adjust
+parameters to preview — click 'Save this preview' to keep a result."
+The simulator has no such button: a visitor's run is not a saved run.
+The sliders take an optional intro line; the simulator says what
+actually happens.
+
+**3. The dates were missing from the bottom of the charts.** The
+simulator filters the chart data down to the exposed outputs, and the
+filter kept `time` and the exposed series but dropped **`date`** — the
+epoch-ms column `buildChartData` adds when the model has a start date
+and a calendar time unit. Every dated model's axis silently reverted to
+raw simulation time.
+
+Verification: `tests/ui/PublishedSimulatorSection.test.jsx` (17) and
+`tests/ui/SimulatorPage.test.jsx` (17). Engine project 68 files / 1326
+passing; UI suite 176 files / 2122 passing; production build succeeds.
+
 ---
 
 ## Phase 2, slice 3 of the October 2026 competitive review: "Ask about this model"
