@@ -10,7 +10,11 @@
 //
 // Pure module: no DOM, no Supabase. The browser-side download/print
 // triggers live in src/reports/reportDownload.js and the UI wiring in
-// src/ui/execute/ReportActions.jsx.
+// src/ui/execute/ReportActions.jsx and
+// src/ui/visual-designer/panels/ModelDocumentationButton.jsx.
+
+import { explainSubModel } from '../engine/modelExplanation.js';
+import { markdownToHtml } from '../shared/markdown.js';
 
 // The kinds of element a variable can be, in the order a reader wants
 // them: the accumulation backbone first, then what moves it, then what is
@@ -165,16 +169,62 @@ export function buildModelDocumentation(model) {
     target: g.target,
   }));
 
-  const subModels = (m.subModels || []).map(sm => ({
-    name: sm.name,
-    color: sm.color || null,
-    members: [
-      ...stocks.filter(v => v.subModelId === sm.id).map(v => v.name),
-      ...flows.filter(v => v.subModelId === sm.id).map(v => v.name),
-      ...auxiliaries.filter(v => v.subModelId === sm.id).map(v => v.name),
-      ...constants.filter(v => v.subModelId === sm.id).map(v => v.name),
-    ],
-  }));
+  // The sub-models. A sub-model used to be listed as a wall of member
+  // names — thirty-six of them for a real model, which is not a
+  // description of anything. What a reader needs to know is what the
+  // sub-model takes in, what it feeds out, and how it is put together
+  // internally. That is exactly what the Phase 2 explanation engine
+  // already derives (explainSubModel), so it is used rather than
+  // re-derived here.
+  const subModels = (m.subModels || []).map(sm => {
+    const explanation = explainSubModel(m, sm.id);
+    const byId = new Map();
+    for (const group of [stocks, flows, auxiliaries, constants]) {
+      for (const v of group) byId.set(v.id, v);
+    }
+    const members = explanation.members.map(mem => ({
+      id: mem.id,
+      name: mem.name,
+      kind: mem.kind,
+      kindLabel: KIND_LABEL[mem.kind] || mem.kind,
+      units: mem.units || '',
+      description: mem.description || '',
+    }));
+    return {
+      id: sm.id,
+      name: sm.name,
+      color: sm.color || null,
+      description: explanation.description || '',
+      memberCount: explanation.memberCount,
+      members,
+      // What it takes in from outside, and what it feeds out. `via` says
+      // how: an equation dependency, or a flow across the boundary.
+      inputs: explanation.boundary.inputs.map(i => ({
+        id: i.id, name: i.name, kind: i.kind, via: i.via, from: i.from,
+      })),
+      outputs: explanation.boundary.outputs.map(o => ({
+        id: o.id, name: o.name, kind: o.kind, via: o.via, to: o.to,
+      })),
+      // The internal accumulation structure: which flow moves which stock,
+      // and whether that stock is inside this sub-model or out of it.
+      internalFlows: explanation.internalFlows.map(f => ({
+        id: f.id, name: f.name, from: f.from, to: f.to,
+        fromInside: f.fromInside, toInside: f.toInside,
+      })),
+      stocks: explanation.stocks.map(s => ({
+        id: s.id, name: s.name, units: s.units || '',
+        inflows: s.inflows.map(f => ({ name: f.name, inside: f.inside })),
+        outflows: s.outflows.map(f => ({ name: f.name, inside: f.inside })),
+      })),
+      loops: explanation.loops.map(l => ({
+        type: l.type, label: l.label || '', members: l.members,
+      })),
+      goals: explanation.goals.map(g => ({
+        label: g.label || '', metric: g.metric || '', operator: g.operator || '', target: g.target,
+      })),
+      evidenceCoverage: explanation.evidenceCoverage,
+    };
+  });
 
   // Coverage: how much of the model is actually backed. This is the
   // number an auditor asks for first.
@@ -264,9 +314,57 @@ export function modelDocumentationMarkdown(doc) {
     out.push('## Sub-models');
     out.push('');
     for (const sm of doc.subModels) {
-      out.push(`- **${sm.name}** — ${sm.members.length ? sm.members.join(', ') : '(no members)'}`);
+      out.push(`### ${sm.name}`);
+      out.push('');
+      if (sm.description) {
+        out.push(sm.description);
+        out.push('');
+      }
+      out.push(`${sm.memberCount} element${sm.memberCount === 1 ? '' : 's'}.`);
+      out.push('');
+      if (sm.inputs.length) {
+        out.push(`**Takes in from outside** (${sm.inputs.length}):`);
+        out.push('');
+        for (const i of sm.inputs) {
+          out.push(`- ${i.name} — ${i.via === 'flow' ? 'a flow across the boundary' : `read by ${i.from}`}`);
+        }
+        out.push('');
+      }
+      if (sm.outputs.length) {
+        out.push(`**Feeds out** (${sm.outputs.length}):`);
+        out.push('');
+        for (const o of sm.outputs) {
+          out.push(`- ${o.name} — ${o.via === 'flow' ? 'a flow across the boundary' : `read by ${o.to}`}`);
+        }
+        out.push('');
+      }
+      if (sm.internalFlows.length) {
+        out.push('**How it is put together internally:**');
+        out.push('');
+        for (const f of sm.internalFlows) {
+          const from = f.from ? `${f.from}${f.fromInside ? '' : ' (outside)'}` : '—';
+          const to = f.to ? `${f.to}${f.toInside ? '' : ' (outside)'}` : '—';
+          out.push(`- ${f.name}: ${from} → ${to}`);
+        }
+        out.push('');
+      }
+      if (sm.loops.length) {
+        out.push(`**Feedback loops it sits in:** ${sm.loops.map(l => l.label || l.members.join(' → ')).join('; ')}`);
+        out.push('');
+      }
+      if (sm.goals.length) {
+        out.push(`**Goals it is measured against:** ${sm.goals.map(g => `${g.label || '(unnamed)'} ${g.metric} ${g.operator} ${g.target}`).join('; ')}`);
+        out.push('');
+      }
+      out.push(`**Backing evidence:** ${sm.evidenceCoverage.backed} of ${sm.evidenceCoverage.total} members.`);
+      out.push('');
+      out.push('**Members:**');
+      out.push('');
+      for (const mem of sm.members) {
+        out.push(`- ${mem.name} (${mem.kindLabel}${mem.units ? `, ${mem.units}` : ''})${mem.description ? ` — ${mem.description}` : ''}`);
+      }
+      out.push('');
     }
-    out.push('');
   }
 
   out.push('## Variables');
@@ -427,6 +525,11 @@ export function modelDocumentationHtml(doc) {
   .var table.meta { margin: 6px 0; }
   .var table.meta th { width: 130px; }
   .backing { font-size: 12px; color: #444; margin-top: 6px; }
+  .notes { font-size: 13px; line-height: 1.6; }
+  .notes h1, .notes h2, .notes h3 { margin: 12px 0 4px; }
+  .notes p { margin: 4px 0; }
+  .notes ul, .notes ol { margin: 4px 0 4px 20px; padding: 0; }
+  .notes table { width: auto; }
   code { background: #F5F6FA; padding: 1px 5px; border-radius: 3px; font-size: 12px; }
   .cover { text-align: center; padding: 40px 0 24px; }
   @media print { .page { padding: 16px; } h2 { page-break-after: avoid; } }
@@ -451,7 +554,22 @@ export function modelDocumentationHtml(doc) {
   <tr><th>Sub-models</th><td>${doc.counts.subModels}</td><th>Elements backed</th><td>${doc.coverage.backed} of ${doc.coverage.total} (${pct}%)</td></tr>
 </table>
 
-${doc.subModels.length > 0 ? `<h2>2. Sub-models</h2><table><tr><th>Sub-model</th><th>Members</th></tr>${doc.subModels.map(sm => `<tr><td>${esc(sm.name)}</td><td>${sm.members.length ? esc(sm.members.join(', ')) : '<em>no members</em>'}</td></tr>`).join('')}</table>` : ''}
+${doc.subModels.length > 0 ? `<h2>2. Sub-models</h2>${doc.subModels.map(sm => {
+  const boundaryVia = i => (i.via === 'flow' ? 'a flow across the boundary' : `read by ${i.from || i.to}`);
+  return `
+  <div class="var">
+    <h3>${esc(sm.name)}</h3>
+    ${sm.description ? `<p class="desc">${esc(sm.description)}</p>` : ''}
+    <p class="sub">${sm.memberCount} element${sm.memberCount === 1 ? '' : 's'}</p>
+    ${sm.inputs.length ? `<p><strong>Takes in from outside</strong> (${sm.inputs.length}): ${sm.inputs.map(i => `${esc(i.name)} <span class="sub">(${esc(boundaryVia(i))})</span>`).join('; ')}</p>` : ''}
+    ${sm.outputs.length ? `<p><strong>Feeds out</strong> (${sm.outputs.length}): ${sm.outputs.map(o => `${esc(o.name)} <span class="sub">(${esc(boundaryVia(o))})</span>`).join('; ')}</p>` : ''}
+    ${sm.internalFlows.length ? `<p><strong>How it is put together internally</strong></p><table class="meta"><tr><th>Flow</th><th>From</th><th>To</th></tr>${sm.internalFlows.map(f => `<tr><td>${esc(f.name)}</td><td>${esc(f.from || '—')}${f.fromInside ? '' : ' <span class="sub">(outside)</span>'}</td><td>${esc(f.to || '—')}${f.toInside ? '' : ' <span class="sub">(outside)</span>'}</td></tr>`).join('')}</table>` : ''}
+    ${sm.loops.length ? `<p><strong>Feedback loops it sits in:</strong> ${sm.loops.map(l => esc(l.label || l.members.join(' → '))).join('; ')}</p>` : ''}
+    ${sm.goals.length ? `<p><strong>Goals it is measured against:</strong> ${sm.goals.map(g => esc(`${g.label || '(unnamed)'} ${g.metric} ${g.operator} ${g.target}`)).join('; ')}</p>` : ''}
+    <p class="sub">Backing evidence: ${sm.evidenceCoverage.backed} of ${sm.evidenceCoverage.total} members.</p>
+    <table class="meta"><tr><th>Member</th><th>Kind</th><th>Units</th><th>Description</th></tr>${sm.members.map(mem => `<tr><td>${esc(mem.name)}</td><td>${esc(mem.kindLabel)}</td><td>${esc(mem.units)}</td><td>${esc(mem.description)}</td></tr>`).join('')}</table>
+  </div>`;
+}).join('')}` : ''}
 
 <h2>${doc.subModels.length > 0 ? 3 : 2}. Variables</h2>
 ${variableSections.join('')}
@@ -464,7 +582,7 @@ ${doc.evidence.length > 0 ? `<h2>Evidence</h2><table><tr><th>Type</th><th>Descri
 
 ${doc.assumptions.length > 0 ? `<h2>Assumptions</h2><table><tr><th>Assumption</th><th>Status</th><th>Confidence</th></tr>${doc.assumptions.map(a => `<tr><td>${esc(a.text)}</td><td>${a.contested ? 'Contested' : '—'}</td><td>${esc(a.confidence)}</td></tr>`).join('')}</table>` : ''}
 
-${doc.notes ? `<h2>Notes</h2><p>${esc(doc.notes)}</p>` : ''}
+${doc.notes ? `<h2>Notes</h2><div class="notes">${markdownToHtml(doc.notes)}</div>` : ''}
 
 </div>
 </body>

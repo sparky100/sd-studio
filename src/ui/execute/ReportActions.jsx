@@ -1,13 +1,11 @@
 import { useState } from 'react';
 import { generateReport } from '../../reports/reportGenerator.js';
-import { buildModelDocumentation, modelDocumentationMarkdown, modelDocumentationHtml } from '../../reports/modelDocumentation.js';
 import { downloadBlob, openAndPrintHtml, safeFileStem, blobToText } from '../../reports/reportDownload.js';
-import { downloadText } from '../shared/downloadText.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
-import { IconFile, IconDownload } from '../shared/Icon.jsx';
+import { IconFile } from '../shared/Icon.jsx';
 
-// The report and documentation actions for a saved run.
+// The run report — the document about a RUN.
 //
 // The HTML report generator has existed since Sprint S6 and built a
 // competent 7-section document — model summary with the diagram,
@@ -24,10 +22,14 @@ import { IconFile, IconDownload } from '../shared/Icon.jsx';
 // browser is already a PDF engine, and the output is exactly what the
 // user sees.
 //
-// The model documentation is the other half of the deliverable: a
-// per-variable listing enriched with the evidence and assumptions that
-// back each element (the August 2026 review's FN-22). It is what makes
-// the provenance graph readable by someone who did not build the model.
+// The model documentation used to sit here too, and the two buttons were
+// hard to tell apart: both opened a print window, both looked like a
+// report, and one was about the model and the other about the run. The
+// model documentation now lives on the Design canvas, next to the
+// diagram export — it is the model's document, built from the live model.
+// This one is the run's document, built from the run's own snapshot, so
+// it is a statement about that run and not about the model as it is
+// today.
 
 export default function ReportActions({ model, run }) {
   const { C: d } = useTheme();
@@ -73,25 +75,6 @@ export default function ReportActions({ model, run }) {
     }
   }
 
-  function handleDocumentationMarkdown() {
-    const doc = buildModelDocumentation(snapshot);
-    downloadText(
-      modelDocumentationMarkdown(doc),
-      `${safeFileStem(snapshot?.name)}-documentation.md`,
-      'text/markdown',
-    );
-  }
-
-  function handleDocumentationPrint() {
-    const doc = buildModelDocumentation(snapshot);
-    const html = modelDocumentationHtml(doc);
-    const title = `${snapshot?.name || 'Model'} — Model Documentation`;
-    if (!openAndPrintHtml(html, title)) {
-      downloadBlob(new Blob([html], { type: 'text/html' }), `${safeFileStem(snapshot?.name)}-documentation.html`);
-      setMessage('Your browser blocked the print window, so the documentation was downloaded instead — open it and print to PDF.');
-    }
-  }
-
   const buttonStyle = {
     padding: '5px 12px', display: 'flex', alignItems: 'center', gap: '5px',
     border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none',
@@ -104,12 +87,6 @@ export default function ReportActions({ model, run }) {
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm }}>
       <button onClick={handleReport} disabled={status === 'working'} style={{ ...buttonStyle, opacity: status === 'working' ? 0.6 : 1 }} title="Open the run report in a print-ready window, where the browser can save it as a PDF">
         <IconFile size={13} />{status === 'working' ? 'Preparing…' : 'Run report (PDF)'}
-      </button>
-      <button onClick={handleDocumentationPrint} style={buttonStyle} title="Open the model documentation — every variable, with the evidence and assumptions behind it — in a print-ready window">
-        <IconFile size={13} />Model documentation
-      </button>
-      <button onClick={handleDocumentationMarkdown} style={buttonStyle} title="Download the model documentation as Markdown">
-        <IconDownload size={13} />Documentation (Markdown)
       </button>
       {message && (
         <span role="status" style={{ fontSize: t.fontSize.xs, color: status === 'error' ? d.danger : d.textMuted }}>
