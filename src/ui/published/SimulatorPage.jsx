@@ -9,6 +9,7 @@ import { validateModel } from '../../engine/validator.js';
 import ResultsPerVariableGrid from '../execute/ResultsPerVariableGrid.jsx';
 import LiveParameterSliders from '../execute/LiveParameterSliders.jsx';
 import PublishedCaseComparison from './PublishedCaseComparison.jsx';
+import { formatDisplayNumber } from '../shared/charts/formatValue.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
@@ -38,6 +39,29 @@ import { useMediaQuery } from '../shared/useMediaQuery.js';
 
 function cloneModel(model) {
   return JSON.parse(JSON.stringify(model));
+}
+
+// The slider key for the Baseline. The sliders re-seed when their reset
+// key changes, and a null key means "no reset" — so the Baseline needs a
+// key of its own, or picking it after a case left the case's values in
+// the sliders (and in the next run, labelled "the model as published").
+const BASELINE_KEY = '__baseline';
+
+// A case's overrides, keyed the way the slider rows are.
+//
+// A scenario can set a subscripted constant uniformly (key: the constant's
+// id), but the sliders have one row per element (key: id + element). Left
+// as it was, the uniform key loaded into no slider, and in a run the
+// element sliders' own values — applied after it — undid the case.
+export function caseOverridesByRow(overrides, rows) {
+  const out = {};
+  for (const [key, value] of Object.entries(overrides || {})) {
+    if (rows.some(r => r.id === key)) { out[key] = value; continue; }
+    const elementRows = rows.filter(r => r.baseId === key && r.id !== key);
+    if (elementRows.length > 0) for (const r of elementRows) out[r.id] = value;
+    else out[key] = value;
+  }
+  return out;
 }
 
 // A long description, clamped with a "Read more".
@@ -84,6 +108,25 @@ function ClampedDescription({ text, isMobile }) {
           {expanded ? 'Show less' : 'Read more'}
         </button>
       )}
+    </div>
+  );
+}
+
+// A model that cannot run, said plainly. The engine's own message is
+// "Model has validation errors. Call validate() first." plus the error
+// list — developer-speak, and nobody visiting a client link should see it.
+function CannotRunNotice({ modelName }) {
+  const { C: d } = useTheme();
+  return (
+    <div style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.lg, marginBottom: t.space.lg }}>
+      <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 6px' }}>
+        This model cannot run yet
+      </h2>
+      <p style={{ margin: 0, fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.5 }}>
+        {`The author is still finishing this model, so there is nothing to show yet. Please check back later${
+          modelName ? `, or contact the author of “${modelName}”.` : '.'
+        }`}
+      </p>
     </div>
   );
 }
@@ -173,7 +216,11 @@ export default function SimulatorPage({ modelId }) {
   // list marks, because a case IS a set of parameter values.
   const caseChanges = useMemo(() => {
     if (!selectedCase) return [];
-    const nameById = new Map((modelJson?.constants || []).map(c => [c.id, c.name]));
+    // Constants, and stocks — a scenario can set a stock's starting value.
+    const nameById = new Map([
+      ...(modelJson?.constants || []).map(c => [c.id, c.name]),
+      ...(modelJson?.stocks || []).map(st => [st.id, `${st.name} (starting value)`]),
+    ]);
     return Object.keys(selectedCase.overrides || {}).map(key => {
       const { id, element } = parseOverrideKey(key);
       const name = nameById.get(id) || id;
@@ -186,11 +233,20 @@ export default function SimulatorPage({ modelId }) {
     });
   }, [selectedCase, modelJson]);
 
-  // The parameter ids the selected case sets — the ones marked in the
-  // slider list.
+  // The selected case's values keyed by slider row — what the sliders
+  // load, what they mark, and what every run under the case starts from.
+  const overridableRows = useMemo(
+    () => (modelJson ? listOverridableVariables(modelJson) : []),
+    [modelJson],
+  );
+  const caseRowOverrides = useMemo(
+    () => (selectedCase ? caseOverridesByRow(selectedCase.overrides, overridableRows) : null),
+    [selectedCase, overridableRows],
+  );
+  // The slider rows the selected case sets — the ones marked in the list.
   const caseParamIds = useMemo(
-    () => new Set(caseChanges.map(c => c.key)),
-    [caseChanges],
+    () => new Set(Object.keys(caseRowOverrides || {})),
+    [caseRowOverrides],
   );
 
   function handleSelectCase(caseId) {
@@ -228,7 +284,7 @@ export default function SimulatorPage({ modelId }) {
     // that sets a parameter the owner did NOT expose still applies — the
     // sliders know nothing about it, so without this it would be silently
     // dropped the moment a visitor touched anything.
-    const merged = { ...(selectedCase?.overrides || {}), ...overrides };
+    const merged = { ...(caseRowOverrides || {}), ...overrides };
     const { model } = applyOverrides(cloneModel(modelJson), merged);
     setRunRequest({ model, config });
   }
@@ -452,8 +508,8 @@ export default function SimulatorPage({ modelId }) {
                   onRunWithOverrides={handleRunWithOverrides}
                   includeIds={exposedParamIds}
                   intro="Move a slider — the model re-runs and the results below update."
-                  resetKey={selectedCaseId}
-                  resetTo={selectedCase?.overrides}
+                  resetKey={selectedCaseId ?? BASELINE_KEY}
+                  resetTo={caseRowOverrides}
                   highlightIds={caseParamIds}
                 />
               </div>
@@ -500,12 +556,21 @@ export default function SimulatorPage({ modelId }) {
                 charts names the lines.
               </p>
 
-              <PublishedCaseComparison
-                model={modelJson}
-                cases={cases}
-                exposedOutputIds={exposedOutputIds}
-                config={config}
-              />
+              {/* The same guard as the interactive view: a model that
+                  cannot run is never run, so the visitor never sees the
+                  engine's own message. The comparison is the DEFAULT
+                  view when there are cases, so this is the guard most
+                  visitors would meet. */}
+              {cannotRun ? (
+                <CannotRunNotice modelName={payload?.model?.name} />
+              ) : (
+                <PublishedCaseComparison
+                  model={modelJson}
+                  cases={cases}
+                  exposedOutputIds={exposedOutputIds}
+                  config={config}
+                />
+              )}
             </>
           ) : (
             <>
@@ -514,16 +579,7 @@ export default function SimulatorPage({ modelId }) {
               the error list — developer-speak, and nobody visiting a
               client link should see it. */}
           {cannotRun ? (
-            <div style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.lg, marginBottom: t.space.lg }}>
-              <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 6px' }}>
-                This model cannot run yet
-              </h2>
-              <p style={{ margin: 0, fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.5 }}>
-                {`The author is still finishing this model, so there is nothing to show yet. Please check back later${
-                  payload?.model?.name ? `, or contact the author of “${payload.model.name}”.` : '.'
-                }`}
-              </p>
-            </div>
+            <CannotRunNotice modelName={payload?.model?.name} />
           ) : (
             <>
               {sim.error && (
@@ -549,7 +605,9 @@ export default function SimulatorPage({ modelId }) {
                         {!g.evaluated ? '—' : g.pass ? '✓' : '✗'}
                       </span>
                       <span style={{ color: d.text }}>{g.label}</span>
-                      {g.actual != null && <span style={{ color: d.textMuted }}>{`(${g.actual})`}</span>}
+                      {typeof g.actual === 'number' && Number.isFinite(g.actual) && (
+                        <span style={{ color: d.textMuted }}>{`(${formatDisplayNumber(g.actual)})`}</span>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -580,16 +638,23 @@ export default function SimulatorPage({ modelId }) {
             </>
           )}
 
-          {/* The way out: the app's normal, signed-in flow. */}
-          <div style={{ marginTop: t.space.xl, paddingTop: t.space.md, borderTop: `1px solid ${d.border}`, display: 'flex', flexWrap: 'wrap', gap: t.space.md, alignItems: 'center' }}>
-            <a
-              href={`/project/${modelId}`}
-              style={{ fontSize: t.fontSize.sm, color: d.accent, textDecoration: 'none' }}
-            >Open in Loop</a>
-            <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
-              Want your own copy? Open it in Loop and use “Make a copy”.
-            </span>
-          </div>
+          {/* The way out: the app's normal, signed-in flow. Offered only
+              when a visitor could actually open the model there — a
+              published simulator does not make the model itself public,
+              and a private one would open to "Failed to load model".
+              `is_public` is unknown (undefined) until migration 013 is
+              applied; the link is kept then, as before. */}
+          {payload?.model?.is_public !== false && (
+            <div style={{ marginTop: t.space.xl, paddingTop: t.space.md, borderTop: `1px solid ${d.border}`, display: 'flex', flexWrap: 'wrap', gap: t.space.md, alignItems: 'center' }}>
+              <a
+                href={`/project/${modelId}`}
+                style={{ fontSize: t.fontSize.sm, color: d.accent, textDecoration: 'none' }}
+              >Open in Loop</a>
+              <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
+                Want your own copy? Open it in Loop and use “Make a copy”.
+              </span>
+            </div>
+          )}
         </main>
       </div>
     </div>

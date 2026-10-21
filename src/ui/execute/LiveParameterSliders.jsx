@@ -62,10 +62,18 @@ export default function LiveParameterSliders({ model, onRunWithOverrides, expand
   // Re-seed the sliders: the model's own values, plus whatever the caller
   // is setting. The reset-key effect is declared AFTER the ref updates
   // above so it reads the new values, not the old ones.
+  //
+  // The values the sliders were SEEDED with — on mount, or by a reset —
+  // are not a change the visitor made, so they do not trigger a run: the
+  // caller already ran the model for them (the first run, or the run that
+  // selecting a case starts). Running again here ran every model twice.
+  const seededRef = useRef(overrides);
   useEffect(() => {
     if (resetKey == null) return;
     const base = Object.fromEntries(paramsRef.current.map(p => [p.id, p.value]));
-    setOverrides({ ...base, ...(resetToRef.current || {}) });
+    const next = { ...base, ...(resetToRef.current || {}) };
+    seededRef.current = next;
+    setOverrides(next);
   }, [resetKey]);
   // A display-only filter over which rows are shown — never touches
   // `overrides` (a hidden-by-filter param keeps whatever override it
@@ -80,6 +88,7 @@ export default function LiveParameterSliders({ model, onRunWithOverrides, expand
 
   useEffect(() => {
     if (params.length === 0 || !onRunWithOverrides) return;
+    if (overrides === seededRef.current) return;
     clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => onRunWithOverrides(overrides), 300);
     return () => clearTimeout(debounceRef.current);

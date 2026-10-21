@@ -1,6 +1,6 @@
 import { describe, test, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
-import SimulatorPage from '../../src/ui/published/SimulatorPage.jsx';
+import SimulatorPage, { caseOverridesByRow } from '../../src/ui/published/SimulatorPage.jsx';
 
 const getPublishedSimulator = vi.fn();
 vi.mock('../../src/db/publishedSimulators.js', () => ({
@@ -94,7 +94,7 @@ function payload(overrides = {}) {
     description: 'Try the build rate.',
     exposedParams: ['c1'],
     exposedOutputs: ['s1'],
-    model: { id: 'm1', name: 'Energy pathways', description: 'A model', model_json: modelJson },
+    model: { id: 'm1', name: 'Energy pathways', description: 'A model', is_public: true, model_json: modelJson },
     ...overrides,
   };
 }
@@ -446,5 +446,112 @@ describe('SimulatorPage — a model that cannot run', () => {
     render(<SimulatorPage modelId="m1" />);
     const link = await screen.findByText('Open in Loop');
     expect(link.getAttribute('href')).toBe('/project/m1');
+  });
+});
+
+
+// Review fixes (October 2026).
+describe('SimulatorPage — review fixes', () => {
+  const cases = [
+    { id: 'sc1', name: 'High demand', description: 'Demand grows 20%.', overrides: { c1: 4 } },
+  ];
+  const slider = () => document.querySelector('aside input[type=range]');
+
+  // A null reset key meant "no reset", so the Baseline left the case's
+  // values in the sliders — and the next slider move ran them, under the
+  // label "The model as published".
+  test('picking the Baseline after a case puts the sliders back', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    fireEvent.click(await screen.findByText('Try it'));
+    fireEvent.click(screen.getAllByText('High demand')[0]);
+    // The slider's range is ±50% of 2, so the case's 4 shows at its top.
+    await waitFor(() => expect(Number(slider().value)).toBe(3));
+    fireEvent.click(screen.getByText('Baseline'));
+    await waitFor(() => expect(Number(slider().value)).toBe(2));
+  });
+
+  // The comparison is the default view when there are cases, and it ran
+  // a broken model anyway — showing the engine's own error.
+  test('the comparison does not run a model that cannot run', async () => {
+    const brokenModel = { ...modelJson, flows: [{ id: 'f1', name: 'Build', units: 'GW/yr', equation: 'Nonexistent' }] };
+    getPublishedSimulator.mockResolvedValue({
+      data: payload({ exposedScenarios: cases, model: { id: 'm1', name: 'Energy pathways', model_json: brokenModel } }),
+      error: null,
+    });
+    render(<SimulatorPage modelId="m1" />);
+    expect(await screen.findByText('This model cannot run yet')).toBeTruthy();
+    expect(screen.getByText('Compare the cases').getAttribute('aria-pressed')).toBe('true');
+    expect(batchRun).not.toHaveBeenCalled();
+  });
+
+  // Publishing does not make the model public; a private one would open
+  // in the app to "Failed to load model".
+  test('offers no way into the app for a private model', async () => {
+    getPublishedSimulator.mockResolvedValue({
+      data: payload({ model: { id: 'm1', name: 'Energy pathways', is_public: false, model_json: modelJson } }),
+      error: null,
+    });
+    render(<SimulatorPage modelId="m1" />);
+    await screen.findByText('Goals');
+    expect(screen.queryByText('Open in Loop')).toBeNull();
+  });
+
+  test('on a phone the goals are cards, not the table as well', async () => {
+    setMobile(true);
+    getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
+    const { container } = render(<SimulatorPage modelId="m1" />);
+    expect(await screen.findByText('Capacity above 40')).toBeTruthy();
+    expect(container.querySelector('table')).toBeNull();
+    expect(screen.getAllByText('Goals')).toHaveLength(1);
+  });
+
+  // Seeding the sliders (on mount, or by a case) is not a visitor's
+  // change, and used to start a second run of the same model.
+  test('opening the model runs it once, not twice', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: payload(), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    await waitFor(() => expect(run).toHaveBeenCalled());
+    await new Promise(r => setTimeout(r, 400));
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  test('selecting a case runs it once, not twice', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    fireEvent.click(await screen.findByText('Try it'));
+    await waitFor(() => expect(run).toHaveBeenCalled());
+    run.mockClear();
+    fireEvent.click(screen.getAllByText('High demand')[0]);
+    await new Promise(r => setTimeout(r, 400));
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  test('a case that sets a stock\u2019s starting value names it', async () => {
+    getPublishedSimulator.mockResolvedValue({
+      data: payload({ exposedScenarios: [{ id: 'sc2', name: 'Big start', overrides: { s1: 50 } }] }),
+      error: null,
+    });
+    render(<SimulatorPage modelId="m1" />);
+    fireEvent.click(await screen.findByText('Try it'));
+    fireEvent.click(screen.getAllByText('Big start')[0]);
+    expect(await screen.findByText(/This case sets: Capacity \(starting value\) = 50/)).toBeTruthy();
+  });
+});
+
+describe('caseOverridesByRow', () => {
+  const rows = [
+    { id: 'c1', baseId: 'c1' },
+    { id: 'rate\u2063north', baseId: 'rate' },
+    { id: 'rate\u2063south', baseId: 'rate' },
+  ];
+  test('a uniform override on a subscripted constant becomes one per element row', () => {
+    expect(caseOverridesByRow({ rate: 3 }, rows)).toEqual({ 'rate\u2063north': 3, 'rate\u2063south': 3 });
+  });
+  test('a key that is already a row stays as it is', () => {
+    expect(caseOverridesByRow({ c1: 4, 'rate\u2063north': 1 }, rows)).toEqual({ c1: 4, 'rate\u2063north': 1 });
+  });
+  test('a key with no row is kept, so it still applies to the run', () => {
+    expect(caseOverridesByRow({ hidden: 9 }, rows)).toEqual({ hidden: 9 });
   });
 });
