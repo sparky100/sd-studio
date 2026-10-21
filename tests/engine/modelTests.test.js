@@ -4,7 +4,7 @@
 // checked against every run — a regression test for the model itself.
 import { describe, test, expect } from 'vitest';
 import {
-  testValue, toleranceOf, checkModelTests, testSummary, captureTest, testVariableName,
+  testValue, toleranceOf, checkModelTests, testSummary, captureTest, testVariableName, simulationSignature,
 } from '../../src/engine/modelTests.js';
 
 const result = {
@@ -159,5 +159,54 @@ describe('testVariableName', () => {
 
   test('falls back to the id', () => {
     expect(testVariableName(model, 'nope')).toBe('nope');
+  });
+});
+
+// Review fixes (October 2026).
+describe('a test on a run that broke, or a time outside it', () => {
+  const run = (values, axis = [0, 1, 2]) => ({ timeAxis: axis, timeSeries: { x: values } });
+  const one = (test, result) => checkModelTests({ tests: [{ id: 't', variableId: 'x', expected: 2, tolerance: 1, ...test }] }, result)[0];
+
+  test('a final value of NaN FAILS — the model broke — rather than going unchecked', () => {
+    const o = one({ metric: 'final' }, run([1, 2, NaN]));
+    expect(o.evaluated).toBe(true);
+    expect(o.passed).toBe(false);
+    expect(o.reason).toBe('non-finite');
+  });
+
+  test('a stored run’s null (how JSON keeps NaN) fails the same way', () => {
+    expect(one({ metric: 'final' }, run([1, 2, null])).passed).toBe(false);
+  });
+
+  test('a mean or a peak over a series that went NaN fails, rather than skipping the bad steps', () => {
+    expect(one({ metric: 'mean' }, run([2, NaN, 2])).reason).toBe('non-finite');
+    expect(one({ metric: 'peak', expected: 2 }, run([2, Infinity, 2])).passed).toBe(false);
+  });
+
+  test('an ‘at’ time outside the run is not evaluated, not snapped to the last step', () => {
+    const o = one({ metric: 'at', time: 50, expected: 3 }, run([1, 2, 3]));
+    expect(o.evaluated).toBe(false);
+    expect(o.reason).toBe('outside');
+  });
+
+  test('an ‘at’ time inside the run still reads the nearest step', () => {
+    expect(one({ metric: 'at', time: 1.2, expected: 2 }, run([1, 2, 3])).passed).toBe(true);
+  });
+
+  test('a subscripted variable is still not evaluated, with the reason', () => {
+    const o = one({ metric: 'final' }, run([{ a: 1 }, { a: 2 }, { a: 3 }]));
+    expect(o.evaluated).toBe(false);
+    expect(o.reason).toBe('subscripted');
+  });
+});
+
+describe('simulationSignature', () => {
+  const base = { stocks: [{ id: 's' }], flows: [], auxiliaries: [], constants: [{ id: 'c', value: 1 }], experimentDefaults: { stopTime: 10 } };
+  test('ignores what a run does not depend on — tests, layout, notes', () => {
+    expect(simulationSignature({ ...base, tests: [{ id: 't' }], graph: { nodes: {} }, notes: 'x' })).toBe(simulationSignature(base));
+  });
+  test('changes when a value or a run setting changes', () => {
+    expect(simulationSignature({ ...base, constants: [{ id: 'c', value: 2 }] })).not.toBe(simulationSignature(base));
+    expect(simulationSignature({ ...base, experimentDefaults: { stopTime: 20 } })).not.toBe(simulationSignature(base));
   });
 });

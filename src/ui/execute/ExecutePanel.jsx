@@ -152,7 +152,9 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
 
   // Surface the latest completed result to the parent
   useEffect(() => {
-    if (status === 'complete' && result) onResult?.(result);
+    // The context says whether this was a slider preview — a run with
+    // values the model itself does not have (see ModelTestsPanel).
+    if (status === 'complete' && result) onResult?.(result, { sliderRun: isSliderRun.current });
   }, [status]);
 
   // Save a slider-run result as a permanent run record and scenario

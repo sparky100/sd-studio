@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   checkModelTests, testSummary, captureTest, testValue, testVariableName,
-  TEST_METRICS, TEST_METRIC_LABEL, TOLERANCE_MODES,
+  simulationSignature, TEST_METRICS, TEST_METRIC_LABEL, TEST_REASON_LABEL, TOLERANCE_MODES,
 } from '../../engine/modelTests.js';
 import { evaluateGoals } from '../../engine/goalsEvaluation.js';
 import t from '../shared/tokens.js';
@@ -34,7 +34,11 @@ function formatNumber(value) {
   return value.toFixed(2);
 }
 
-export default function ModelTestsPanel({ model, onChange, result }) {
+// `resultContext` (optional) says where `result` came from:
+// { sliderRun, signature } — whether it was a slider preview, and the
+// simulationSignature of the model when it finished. Without it the
+// panel cannot tell, and says nothing.
+export default function ModelTestsPanel({ model, onChange, result, resultContext = null }) {
   const { C: d } = useTheme();
   const [pickVariable, setPickVariable] = useState('');
   const [pickMetric, setPickMetric] = useState('final');
@@ -82,7 +86,7 @@ export default function ModelTestsPanel({ model, onChange, result }) {
   }
 
   function handleRecord() {
-    if (!pickVariable || !result) return;
+    if (!pickVariable || !result || !canRecord) return;
     const test = captureTest(model, result, {
       id: `t${Date.now().toString(36)}`,
       variableId: pickVariable,
@@ -98,8 +102,21 @@ export default function ModelTestsPanel({ model, onChange, result }) {
   }
 
   const noRun = !result;
+  // Which run this is. A slider preview ran the model with values the
+  // model does not have, and a run from before the latest edit ran a
+  // different model. Checking tests against either reports verdicts that
+  // are not about this model — and recording from either would pin a
+  // number the model does not produce.
+  const currentSignature = useMemo(() => simulationSignature(model), [model]);
+  const sliderRun = !!resultContext?.sliderRun;
+  const outOfDate = !!resultContext && resultContext.signature !== currentSignature;
+  const canRecord = !sliderRun && !outOfDate;
   const totalVerdicts = summary.total + goalAssertions.length;
   const allPassed = summary.failed === 0 && goalAssertions.every(g => g.evaluated ? g.pass : true);
+  const passedCount = summary.passed + goalAssertions.filter(g => g.evaluated && g.pass).length;
+  const failedCount = summary.failed + goalAssertions.filter(g => g.evaluated && !g.pass).length;
+  // Nothing could be checked: neither a pass nor a fail, so not green.
+  const nothingChecked = passedCount === 0 && failedCount === 0;
 
   return (
     <div style={{ maxWidth: '900px', margin: '0 auto 16px', padding: t.space.md, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
@@ -107,11 +124,13 @@ export default function ModelTestsPanel({ model, onChange, result }) {
         <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted }}>
           {`Model tests (${tests.length})`}
         </span>
-        {totalVerdicts > 0 && (
-          <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: allPassed ? d.success : d.danger }}>
-            {allPassed
-              ? `${summary.passed + goalAssertions.filter(g => g.evaluated && g.pass).length} of ${totalVerdicts} passed`
-              : `${summary.failed + goalAssertions.filter(g => g.evaluated && !g.pass).length} failed`}
+        {totalVerdicts > 0 && !noRun && (
+          <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: nothingChecked ? d.textMuted : allPassed ? d.success : d.danger }}>
+            {nothingChecked
+              ? `${totalVerdicts} not evaluated`
+              : allPassed
+                ? `${passedCount} of ${totalVerdicts} passed`
+                : `${failedCount} failed`}
           </span>
         )}
       </div>
@@ -122,6 +141,13 @@ export default function ModelTestsPanel({ model, onChange, result }) {
         </p>
       ) : (
         <>
+          {(sliderRun || outOfDate) && (
+            <p role="status" style={{ fontSize: t.fontSize.xs, color: d.warning, margin: '0 0 8px', lineHeight: 1.5 }}>
+              {sliderRun
+                ? 'These results are a slider preview, not the model as it is. The tests below are checked against the preview, and recording is off — run the model to check the tests properly.'
+                : 'The model has changed since this run. The tests below are checked against the old run, and recording is off — run the model again to check them.'}
+            </p>
+          )}
           {tests.length === 0 && (
             <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: '0 0 8px' }}>
               No tests yet. Record what this run gave, and every later run is checked
@@ -148,7 +174,9 @@ export default function ModelTestsPanel({ model, onChange, result }) {
                   <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
                     {`expected ${formatNumber(o.expected)}`}
                   </span>
-                  {o.evaluated ? (
+                  {o.reason === 'non-finite' ? (
+                    <span style={{ fontSize: t.fontSize.xs, color: d.danger }}>{TEST_REASON_LABEL['non-finite']}</span>
+                  ) : o.evaluated ? (
                     <>
                       <span style={{ fontSize: t.fontSize.xs, color: o.passed ? d.textMuted : d.danger }}>
                         {`got ${formatNumber(o.actual)}`}
@@ -160,7 +188,9 @@ export default function ModelTestsPanel({ model, onChange, result }) {
                       )}
                     </>
                   ) : (
-                    <span style={{ fontSize: t.fontSize.xs, color: d.warning }}>could not be checked</span>
+                    <span style={{ fontSize: t.fontSize.xs, color: d.warning }}>
+                      {`could not be checked${o.reason && TEST_REASON_LABEL[o.reason] ? ` — ${TEST_REASON_LABEL[o.reason]}` : ''}`}
+                    </span>
                   )}
                   <span style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}>
                     <input
@@ -232,8 +262,8 @@ export default function ModelTestsPanel({ model, onChange, result }) {
             )}
             <button
               onClick={handleRecord}
-              disabled={!pickVariable || (pickMetric === 'at' && pickTime === '')}
-              style={{ padding: '4px 10px', fontSize: t.fontSize.xs, color: d.accent, background: 'none', border: `1px solid ${d.accent}44`, borderRadius: t.radius.sm, cursor: pickVariable ? 'pointer' : 'default', opacity: pickVariable ? 1 : 0.6 }}
+              disabled={!canRecord || !pickVariable || (pickMetric === 'at' && pickTime === '')}
+              style={{ padding: '4px 10px', fontSize: t.fontSize.xs, color: d.accent, background: 'none', border: `1px solid ${d.accent}44`, borderRadius: t.radius.sm, cursor: canRecord && pickVariable ? 'pointer' : 'default', opacity: canRecord && pickVariable ? 1 : 0.6 }}
             >Record this run&rsquo;s value</button>
           </div>
         </>

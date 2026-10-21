@@ -22,7 +22,7 @@ import { overallFit, variableFitWords, typicalGap, formatGap, gapVerdict } from 
 import { calibrateModel } from '../../src/engine/calibrate.js';
 import { applyOverrides, listOverridableVariables } from '../../src/engine/applyOverrides.js';
 import { evaluateGoals } from '../../src/engine/goalsEvaluation.js';
-import { checkModelTests, testSummary, toleranceOf, testVariableName } from '../../src/engine/modelTests.js';
+import { checkModelTests, testSummary, toleranceOf, testVariableName, TEST_REASON_LABEL } from '../../src/engine/modelTests.js';
 import { referenceModels } from '../../src/data/referenceModels.js';
 
 export const VERSION = '0.3.0';
@@ -808,7 +808,11 @@ function assertionLines(model, result) {
   for (const o of outcomes) {
     const label = o.label || testVariableName(model, o.variableId);
     if (!o.evaluated) {
-      lines.push(`- ? ${label}: not evaluated (the run did not record a single value for it)`);
+      lines.push(`- ? ${label}: not evaluated (${TEST_REASON_LABEL[o.reason] || 'the run did not record a single value for it'})`);
+      continue;
+    }
+    if (o.reason === 'non-finite') {
+      lines.push(`- ✗ ${label}: expected ${fmt(o.expected)}, but ${TEST_REASON_LABEL['non-finite']}`);
       continue;
     }
     const tolerance = toleranceOf(o);
@@ -853,7 +857,7 @@ export async function assertModel(args, folder) {
       total,
       tests: outcomes.map(o => ({
         id: o.id, label: o.label, variableId: o.variableId, metric: o.metric,
-        passed: o.passed, evaluated: o.evaluated,
+        passed: o.passed, evaluated: o.evaluated, reason: o.reason ?? null,
         expected: o.expected, actual: o.actual,
         deviation: o.deviation, deviationPct: o.deviationPct,
         tolerance: o.tolerance, toleranceMode: o.toleranceMode,

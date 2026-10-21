@@ -3,6 +3,7 @@ import { useMediaQuery } from './shared/useMediaQuery.js';
 import { getModel, updateModel, updateModelField, createModelVersion, getScenarios, getMyCollaboratorRole, duplicateModel } from '../db/models.js';
 import { scenariosForExport } from '../db/scenarioTransfer.js';
 import { validateModel } from '../engine/validator.js';
+import { simulationSignature } from '../engine/modelTests.js';
 import { normalizeSubModels } from '../engine/modelNormalize.js';
 import { ensureImportedModelLayout } from './visual-designer/layoutPipeline.js';
 import { modelJsonToXmile } from '../engine/xmile.js';
@@ -264,6 +265,15 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
   // Simulation result — produced by Run/Sensitivity/Scenarios sub-tabs.
   // Consumed by Draw (for editor reference) and Run's Diagram view.
   const [simulationResult, setSimulationResult] = useState(null);
+  // Where simulationResult came from: whether it was a slider preview,
+  // and the signature of the model it ran. The Tests tab uses it to say
+  // when its verdicts are about a preview or an older version of the
+  // model, rather than the model as it is.
+  const [resultContext, setResultContext] = useState(null);
+  function handleSimulationResult(result, ctx) {
+    setSimulationResult(result);
+    setResultContext(result ? { sliderRun: !!ctx?.sliderRun, signature: simulationSignature(model) } : null);
+  }
 
   // The saved-run comparison selection, hoisted here (same reasoning as
   // simulationResult above) so the Run tab's picker and Run History's
@@ -1032,7 +1042,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
       activeView === 'model' && authoringMode === 'interview' && React.createElement(InterviewDesigner, { model, onChange: handleModelChange, userId, modelId, onSwitchMode: setAuthoringMode, onHandoffToDescribe: (handoff) => { setDescribeHandoff({ ...handoff, id: Date.now() }); setAuthoringMode('ai'); } }),
       activeView === 'execute' && React.createElement(ExecuteShell, {
         model, modelId, validationErrors, userId, onChange: handleModelChange,
-        simulationResult, onResult: setSimulationResult,
+        simulationResult, onResult: handleSimulationResult, resultContext,
         onFocusVariable: handleFocusVariable,
         zenMode, onZenModeChange: setZenMode,
         // PR 2E2 (D4): "a run should never execute against unsaved
