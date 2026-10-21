@@ -104,6 +104,40 @@ export function buildChartData(result, seriesList, experimentDefaults) {
   });
 }
 
+// Keeps only the chart data for the series a caller wants to show.
+//
+// Used by the surfaces that chart a SUBSET of a model's variables — the
+// published simulator charts only the outputs its owner exposed. Two
+// things have to survive the filter:
+//
+//   - `date` — the epoch-ms column buildRow adds when the model has a
+//     start date and a calendar time unit. Dropping it with the
+//     unexposed series silently turns every dated model's axis back
+//     into raw simulation time.
+//   - the comparison columns (`cmp_<runId>_<seriesKey>`) for the
+//     visible series — a comparison view charts the baseline plus one
+//     line per case, and losing those columns loses the cases.
+//
+// The comparison column names are built exactly rather than parsed back
+// out of the key: a series key can itself contain underscores, so
+// splitting on the last one would be wrong.
+export function filterChartDataToSeries(chartData, visibleSeries, comparisonRuns = []) {
+  if (!chartData) return [];
+  const keys = new Set((visibleSeries || []).map(s => s.key));
+  const allowed = new Set();
+  for (const run of comparisonRuns || []) {
+    for (const s of visibleSeries || []) allowed.add(`cmp_${run.id}_${s.key}`);
+  }
+  if (keys.size === 0 && allowed.size === 0) return chartData;
+  return chartData.map(row => {
+    const out = { time: row.time };
+    for (const [k, v] of Object.entries(row)) {
+      if (k === 'time' || k === 'date' || keys.has(k) || allowed.has(k)) out[k] = v;
+    }
+    return out;
+  });
+}
+
 // Merges one comparison chart-data array into a base one, aligning by TIME
 // VALUE (not row index) — a comparison run can have a different SAVEPER/
 // startTime/stopTime (3D) than the base run, so index alignment would
