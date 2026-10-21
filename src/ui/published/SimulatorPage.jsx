@@ -11,6 +11,7 @@ import LiveParameterSliders from '../execute/LiveParameterSliders.jsx';
 import PublishedCaseComparison from './PublishedCaseComparison.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { useMediaQuery } from '../shared/useMediaQuery.js';
 
 // The published simulator — a public, interactive view of one model, at a
 // stable URL, for anyone (no account needed).
@@ -47,6 +48,7 @@ const PUBLISHED_SEED = 12345;
 
 export default function SimulatorPage({ modelId }) {
   const { C: d } = useTheme();
+  const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const [payload, setPayload] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
@@ -228,7 +230,12 @@ export default function SimulatorPage({ modelId }) {
   // A model that cannot run gets no sliders — they would do nothing, and
   // inviting a visitor to try something that cannot work is worse than
   // saying plainly that it is not ready.
-  const showParams = paramCount > 0 && !cannotRun;
+  //
+  // And the sliders belong to the INTERACTIVE view only. The comparison
+  // runs every case with its own overrides, so a slider moved there
+  // changes nothing on screen — which is worse than not offering it, and
+  // on a phone it also costs the comparison a third of the width.
+  const showParams = paramCount > 0 && !cannotRun && activeView === 'try';
 
   // The case buttons. The selected one is filled and marked, so a
   // visitor can see which case they are looking at.
@@ -272,7 +279,17 @@ export default function SimulatorPage({ modelId }) {
         </div>
       </header>
 
-      <div style={{ maxWidth: 1200, margin: '0 auto', padding: `${t.space.lg} clamp(16px, 4vw, 48px)`, display: 'grid', gridTemplateColumns: showParams ? 'minmax(240px, 320px) 1fr' : '1fr', gap: t.space.xl, alignItems: 'start' }}>
+      {/* The two columns — the parameters beside the results on a wide
+          screen, STACKED on a phone. A 240px sidebar beside the charts
+          on a 375px screen leaves the charts about 80px wide, which is
+          not a layout, it is a squeeze. */}
+      <div style={{
+        maxWidth: 1200, margin: '0 auto', padding: `${t.space.lg} clamp(16px, 4vw, 48px)`,
+        display: 'grid',
+        gridTemplateColumns: showParams && !isMobile ? 'minmax(240px, 320px) 1fr' : '1fr',
+        gap: isMobile ? t.space.md : t.space.xl,
+        alignItems: 'start',
+      }}>
         {/* Parameters */}
         {showParams && (
           <aside style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md }}>

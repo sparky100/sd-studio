@@ -56,7 +56,23 @@ vi.mock('../../src/ui/execute/useBatchSimulation.js', () => ({
 beforeAll(() => {
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 });
-afterEach(() => { cleanup(); getPublishedSimulator.mockReset(); run.mockReset(); });
+// useMediaQuery reads window.matchMedia; jsdom has none by default, so the
+// component sees desktop. This lets a test force the phone layout.
+const originalMatchMedia = window.matchMedia;
+function setMobile(isMobile) {
+  window.matchMedia = query => ({
+    matches: isMobile && query.includes('640px'),
+    media: query,
+    addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
+  });
+}
+afterEach(() => {
+  cleanup();
+  getPublishedSimulator.mockReset();
+  run.mockReset();
+  batchRun.mockReset();
+  window.matchMedia = originalMatchMedia;
+});
 
 const modelJson = {
   name: 'Energy pathways',
@@ -311,6 +327,44 @@ describe('SimulatorPage — the case comparison', () => {
     expect(missed.textContent).toContain('✗');
     const met = screen.getByText('Capacity above 20').closest('tr');
     expect(met.textContent).toContain('✓');
+  });
+});
+
+// The published page has to work on a phone. Two things were wrong: the
+// parameters panel sat beside the charts in a fixed 240px column, which
+// left the charts about 80px wide on a 375px screen; and the sliders
+// were offered in the comparison view, where moving them changes nothing
+// on screen.
+describe('SimulatorPage — on a phone', () => {
+  const cases = [
+    { id: 'sc1', name: 'High demand', description: 'Demand grows 20%.', overrides: { c1: 4 } },
+  ];
+
+  test('the parameters panel is stacked, not squeezed beside the results', async () => {
+    setMobile(true);
+    getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
+    const { container } = render(<SimulatorPage modelId="m1" />);
+    await screen.findByText('Compare the cases');
+    const grid = container.querySelector('main')?.parentElement;
+    // One column on a phone: the parameters sit above the results, full
+    // width, rather than in a 240px column beside them.
+    expect(grid.style.gridTemplateColumns).toBe('1fr');
+  });
+
+  test('the sliders are not offered in the comparison view', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    await screen.findByText('Compare the cases');
+    // The comparison runs every case with its own overrides, so a slider
+    // moved there changes nothing on screen.
+    expect(screen.queryByText('Parameters')).toBeNull();
+  });
+
+  test('the sliders are there in the interactive view', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    fireEvent.click(await screen.findByText('Try it'));
+    expect(await screen.findByText('Parameters')).toBeTruthy();
   });
 });
 

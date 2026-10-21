@@ -8,6 +8,7 @@ import { evaluateGoals } from '../../engine/goalsEvaluation.js';
 import { runConfigFor } from '../execute/FitToDataPanel.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { useMediaQuery } from '../shared/useMediaQuery.js';
 
 // The published case comparison — the second tier of the published
 // simulator.
@@ -48,6 +49,7 @@ function formatActual(value) {
 
 export default function PublishedCaseComparison({ model, cases, exposedOutputIds, config }) {
   const { C: d } = useTheme();
+  const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const batch = useBatchSimulation();
   const [started, setStarted] = useState(false);
 
@@ -223,6 +225,41 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {/* On a phone the matrix does not fit: a goal label plus a column
+          per case, with the numbers beside it, is a sideways scroll. So
+          on a phone each goal becomes a card, with the cases listed
+          under it. The same verdicts, read top to bottom instead of
+          across. */}
+      {isMobile && goalRows.length > 0 && (
+        <div style={{ marginTop: t.space.lg }}>
+          <h3 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 6px' }}>Goals</h3>
+          {goalRows.map(row => (
+            <div key={row.id} style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: '8px 10px', marginBottom: t.space.sm }}>
+              <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.text }}>{row.label}</div>
+              <div style={{ fontSize: '11px', color: d.textMuted, marginBottom: 4 }}>
+                {`${row.metric} ${row.operator} ${row.target}`}
+              </div>
+              {row.cells.map((cell, i) => {
+                const color = cell.state === 'met' ? d.success : cell.state === 'missed' ? d.danger : d.textMuted;
+                const mark = cell.state === 'met' ? '✓' : cell.state === 'missed' ? '✗' : '—';
+                const detail = cell.state === 'unknown'
+                  ? 'not evaluated'
+                  : cell.state === 'error'
+                    ? 'did not run'
+                    : formatActual(cell.detail);
+                return (
+                  <div key={`${row.id}-${i}`} style={{ display: 'flex', alignItems: 'baseline', gap: 6, fontSize: t.fontSize.xs }}>
+                    <span style={{ fontWeight: t.fontWeight.semibold, color, minWidth: 12 }}>{mark}</span>
+                    <span style={{ color: d.textMuted, flex: 1, minWidth: 0 }}>{variantLabels[i]}</span>
+                    <span style={{ color }}>{detail}</span>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
         </div>
       )}
     </div>
