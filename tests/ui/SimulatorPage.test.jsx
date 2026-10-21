@@ -368,10 +368,10 @@ describe('SimulatorPage — on a phone', () => {
   });
 
   // This model's parameter panel is 34 sliders tall — nearly five screens.
-  // On a phone that would push the chart the visitor came for off the
-  // bottom of the screen, so the panel starts collapsed and the results
-  // come first.
-  test('on a phone the parameters start collapsed and the results come first', async () => {
+  // On a phone the panel starts collapsed, and it is capped at 45vh with
+  // its own scroll when opened, so the charts are never more than half a
+  // screen away.
+  test('on a phone the parameters start collapsed, and the order is case → parameters → results', async () => {
     setMobile(true);
     getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
     const { container } = render(<SimulatorPage modelId="m1" />);
@@ -381,10 +381,16 @@ describe('SimulatorPage — on a phone', () => {
     // Collapsed: no sliders, and a way to open them.
     expect(aside.querySelectorAll('input[type=range]').length).toBe(0);
     expect(aside.textContent).toContain('Show');
-    // The results come before the parameters on a phone.
-    const main = container.querySelector('main');
-    expect(main.style.order).toBe('1');
-    expect(aside.style.order).toBe('2');
+    // The order: the case block is first and full width, the parameters
+    // next, the results last.
+    const grid = aside.parentElement;
+    const blocks = [...grid.children];
+    expect(blocks[0].textContent).toContain('The case');
+    expect(blocks[1]).toBe(aside);
+    expect(blocks[2].tagName).toBe('MAIN');
+    expect(blocks[0].style.gridColumn).toBe('1 / -1');
+    expect(aside.style.gridRow).toBe('2');
+    expect(blocks[2].style.gridRow).toBe('3');
     // And they open on request.
     fireEvent.click(screen.getByText('Show'));
     expect(aside.querySelectorAll('input[type=range]').length).toBe(1);

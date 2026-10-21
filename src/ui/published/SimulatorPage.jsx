@@ -169,7 +169,8 @@ export default function SimulatorPage({ modelId }) {
   // What the selected case changes, by name. A visitor should be able to
   // see WHY the results differ from the baseline — including a parameter
   // the owner did not expose as a slider, which is the one case where
-  // the explanation matters most.
+  // the explanation matters most. These ids are also what the slider
+  // list marks, because a case IS a set of parameter values.
   const caseChanges = useMemo(() => {
     if (!selectedCase) return [];
     const nameById = new Map((modelJson?.constants || []).map(c => [c.id, c.name]));
@@ -178,11 +179,19 @@ export default function SimulatorPage({ modelId }) {
       const name = nameById.get(id) || id;
       return {
         key,
+        id: key,
         name: element ? `${name}[${element.split('|').join(', ')}]` : name,
         value: selectedCase.overrides[key],
       };
     });
   }, [selectedCase, modelJson]);
+
+  // The parameter ids the selected case sets — the ones marked in the
+  // slider list.
+  const caseParamIds = useMemo(
+    () => new Set(caseChanges.map(c => c.key)),
+    [caseChanges],
+  );
 
   function handleSelectCase(caseId) {
     if (!modelJson || cannotRun) return;
@@ -286,6 +295,9 @@ export default function SimulatorPage({ modelId }) {
   // changes nothing on screen — which is worse than not offering it, and
   // on a phone it also costs the comparison a third of the width.
   const showParams = paramCount > 0 && !cannotRun && activeView === 'try';
+  // Two columns (parameters beside the results) only on a wide screen
+  // AND when there are parameters to put there.
+  const twoColumn = showParams && !isMobile;
 
   // The case buttons. The selected one is filled and marked, so a
   // visitor can see which case they are looking at.
@@ -332,25 +344,97 @@ export default function SimulatorPage({ modelId }) {
       {/* The two columns — the parameters beside the results on a wide
           screen, STACKED on a phone. A 240px sidebar beside the charts
           on a 375px screen leaves the charts about 80px wide, which is
-          not a layout, it is a squeeze. */}
+          not a layout, it is a squeeze.
+
+          Three blocks, and the ORDER is the point: the case first (a
+          case is a set of parameter values, so you cannot make sense of
+          the parameters until you know which case you are in), then the
+          parameters, then the results. The case block spans the full
+          width; the parameters sit beside the results on a wide screen
+          and above them on a phone. */}
       <div style={{
         maxWidth: 1200, margin: '0 auto', padding: `${t.space.lg} clamp(16px, 4vw, 48px)`,
         display: 'grid',
-        gridTemplateColumns: showParams && !isMobile ? 'minmax(240px, 320px) 1fr' : '1fr',
+        gridTemplateColumns: twoColumn ? 'minmax(240px, 320px) 1fr' : '1fr',
         gap: isMobile ? t.space.md : t.space.xl,
         alignItems: 'start',
       }}>
-        {/* Parameters */}
+        {/* 1. The case — full width, above everything. */}
+        <div style={{ gridColumn: '1 / -1', gridRow: 1 }}>
+          {activeView === 'compare' ? (
+            <>
+              <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 2px' }}>The cases</h2>
+              <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: '0 0 8px' }}>
+                The author&rsquo;s own scenarios. Each is a different set of parameter
+                values &mdash; the assumptions the case is built on.
+              </p>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm }}>
+                {cases.map(c => (
+                  <div key={c.id} style={{ flex: '1 1 200px', minWidth: 0, background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: '8px 10px' }}>
+                    <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text }}>{c.name}</div>
+                    {c.description && <div style={{ fontSize: '11px', color: d.textMuted, lineHeight: 1.4 }}>{c.description}</div>}
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            cases.length > 0 && (
+              <div style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md }}>
+                <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 2px' }}>The case</h2>
+                <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: '0 0 8px' }}>
+                  A case is a set of parameter values. Pick one and the sliders take
+                  its values &mdash; the ones it changes are marked.
+                </p>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm }}>
+                  <button
+                    onClick={() => handleSelectCase(null)}
+                    aria-pressed={selectedCaseId === null}
+                    style={caseButtonStyle(selectedCaseId === null)}
+                  >
+                    <span style={{ fontWeight: t.fontWeight.semibold }}>Baseline</span>
+                    <span style={{ display: 'block', fontSize: '11px', color: d.textMuted }}>The model as published</span>
+                  </button>
+                  {cases.map(c => (
+                    <button
+                      key={c.id}
+                      onClick={() => handleSelectCase(c.id)}
+                      aria-pressed={selectedCaseId === c.id}
+                      style={caseButtonStyle(selectedCaseId === c.id)}
+                    >
+                      <span style={{ fontWeight: t.fontWeight.semibold }}>{c.name}</span>
+                      {c.description && (
+                        <span style={{ display: 'block', fontSize: '11px', color: d.textMuted, textAlign: 'left' }}>{c.description}</span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+                {selectedCase && caseChanges.length > 0 && (
+                  <p style={{ margin: '8px 0 0', fontSize: '11px', color: d.textMuted, lineHeight: 1.5 }}>
+                    {`This case sets: ${caseChanges.map(c => `${c.name} = ${c.value}`).join(', ')}.`}
+                  </p>
+                )}
+              </div>
+            )
+          )}
+        </div>
+        {/* Parameters — ABOVE the results, on every screen. The controls
+            come before the output they produce: that is the order the
+            desktop layout has always read in (sliders on the left, chart
+            on the right), and it is the order a reader expects. It also
+            matters concretely here: this model has TWENTY charts, so
+            parameters placed below them would be buried under the output
+            they are meant to explain.
+
+            On a phone the panel is collapsed by default and, when
+            opened, is capped at 45vh with its own scroll — so the
+            controls are never more than half a screen from the charts,
+            whatever their number. */}
         {showParams && (
-          <aside style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md, order: isMobile ? 2 : 0 }}>
+          <aside style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md, gridColumn: twoColumn ? 1 : '1 / -1', gridRow: 2 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.xs }}>
               <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: 0 }}>
                 {`Parameters (${paramCount})`}
               </h2>
-              {/* On a phone the sliders are collapsed by default. This
-                  model's panel is 34 sliders tall — nearly five screens —
-                  and on a phone they would push the chart the visitor came
-                  for off the bottom of the screen. */}
               {isMobile && (
                 <button
                   onClick={() => setParamsOpen(o => !o)}
@@ -362,20 +446,23 @@ export default function SimulatorPage({ modelId }) {
               )}
             </div>
             {(!isMobile || paramsOpen) && (
-              <LiveParameterSliders
-                model={modelJson}
-                onRunWithOverrides={handleRunWithOverrides}
-                includeIds={exposedParamIds}
-                intro="Move a slider — the model re-runs and the results update."
-                resetKey={selectedCaseId}
-                resetTo={selectedCase?.overrides}
-              />
+              <div style={isMobile ? { maxHeight: '45vh', overflowY: 'auto' } : undefined}>
+                <LiveParameterSliders
+                  model={modelJson}
+                  onRunWithOverrides={handleRunWithOverrides}
+                  includeIds={exposedParamIds}
+                  intro="Move a slider — the model re-runs and the results below update."
+                  resetKey={selectedCaseId}
+                  resetTo={selectedCase?.overrides}
+                  highlightIds={caseParamIds}
+                />
+              </div>
             )}
           </aside>
         )}
 
         {/* Results */}
-        <main style={{ minWidth: 0, order: isMobile ? 1 : 0 }}>
+        <main style={{ minWidth: 0, gridColumn: twoColumn ? 2 : '1 / -1', gridRow: twoColumn ? 2 : (showParams ? 3 : 2) }}>
           {/* The two views. The cases are the deliverable — a client wants
               the cases the consultant ran for them — so the comparison is
               what a visitor sees first. "Try it" is the interactive
@@ -407,16 +494,11 @@ export default function SimulatorPage({ modelId }) {
 
           {activeView === 'compare' ? (
             <>
-              {/* What each case is. The comparison says how they differ;
-                  this says what they mean. */}
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm, marginBottom: t.space.md }}>
-                {cases.map(c => (
-                  <div key={c.id} style={{ flex: '1 1 200px', minWidth: 0, background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: '8px 10px' }}>
-                    <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text }}>{c.name}</div>
-                    {c.description && <div style={{ fontSize: '11px', color: d.textMuted, lineHeight: 1.4 }}>{c.description}</div>}
-                  </div>
-                ))}
-              </div>
+              <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 2px' }}>How the cases compare</h2>
+              <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: '0 0 8px' }}>
+                One chart per measure, with a line for each case. The key above the
+                charts names the lines.
+              </p>
 
               <PublishedCaseComparison
                 model={modelJson}
@@ -427,45 +509,6 @@ export default function SimulatorPage({ modelId }) {
             </>
           ) : (
             <>
-          {/* The published cases. The owner's saved scenarios, as named
-              cases a visitor can select — the cases the consultant ran,
-              with the reasons, rather than a parameter space to explore. */}
-          {cases.length > 0 && (
-            <div style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.lg }}>
-              <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 2px' }}>Cases</h2>
-              <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: '0 0 8px' }}>
-                Pick a case to see the model&rsquo;s behaviour under it.
-              </p>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm }}>
-                <button
-                  onClick={() => handleSelectCase(null)}
-                  aria-pressed={selectedCaseId === null}
-                  style={caseButtonStyle(selectedCaseId === null)}
-                >
-                  <span style={{ fontWeight: t.fontWeight.semibold }}>Baseline</span>
-                  <span style={{ display: 'block', fontSize: '11px', color: d.textMuted }}>The model as published</span>
-                </button>
-                {cases.map(c => (
-                  <button
-                    key={c.id}
-                    onClick={() => handleSelectCase(c.id)}
-                    aria-pressed={selectedCaseId === c.id}
-                    style={caseButtonStyle(selectedCaseId === c.id)}
-                  >
-                    <span style={{ fontWeight: t.fontWeight.semibold }}>{c.name}</span>
-                    {c.description && (
-                      <span style={{ display: 'block', fontSize: '11px', color: d.textMuted, textAlign: 'left' }}>{c.description}</span>
-                    )}
-                  </button>
-                ))}
-              </div>
-              {selectedCase && caseChanges.length > 0 && (
-                <p style={{ margin: '8px 0 0', fontSize: '11px', color: d.textMuted, lineHeight: 1.5 }}>
-                  {`This case sets: ${caseChanges.map(c => `${c.name} = ${c.value}`).join(', ')}.`}
-                </p>
-              )}
-            </div>
-          )}
           {/* A model that cannot run. The engine's own message is
               "Model has validation errors. Call validate() first." plus
               the error list — developer-speak, and nobody visiting a
@@ -513,12 +556,20 @@ export default function SimulatorPage({ modelId }) {
               )}
 
               {result && visibleSeries.length > 0 ? (
-                <ResultsPerVariableGrid
-                  model={modelJson}
-                  seriesList={visibleSeries}
-                  chartData={visibleChartData}
-                  hiddenKeys={new Set()}
-                />
+                <>
+                  <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 2px' }}>The results</h2>
+                  <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: '0 0 8px' }}>
+                    {selectedCase
+                      ? `The model under “${selectedCase.name}”.`
+                      : 'The model as published.'}
+                  </p>
+                  <ResultsPerVariableGrid
+                    model={modelJson}
+                    seriesList={visibleSeries}
+                    chartData={visibleChartData}
+                    hiddenKeys={new Set()}
+                  />
+                </>
               ) : sim.status === 'complete' ? (
                 <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>
                   This model has no outputs to show.

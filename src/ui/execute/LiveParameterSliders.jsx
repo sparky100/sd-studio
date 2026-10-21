@@ -35,7 +35,7 @@ import { IconInfo } from '../shared/Icon.jsx';
 // the sliders. The key is what triggers the reset, so it must change when
 // the values do; the values themselves are read from a ref, because a
 // fresh object every render would re-seed on every render.
-export default function LiveParameterSliders({ model, onRunWithOverrides, expanded, includeIds = null, intro, resetKey = null, resetTo = null }) {
+export default function LiveParameterSliders({ model, onRunWithOverrides, expanded, includeIds = null, intro, resetKey = null, resetTo = null, highlightIds = null }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const hiddenParams = new Set(model.experimentDefaults?.hiddenSliderParams || []);
@@ -202,6 +202,15 @@ export default function LiveParameterSliders({ model, onRunWithOverrides, expand
               />
               <span style={{ minWidth: isMobile ? '48px' : '60px', textAlign: 'right', fontFamily: t.fontMono, fontSize: t.fontSize.xs }}>{displayVal}</span>
             </div>
+            {highlightIds && highlightIds.has(p.id) && (
+              // This parameter is one the selected case CHANGES. Marking
+              // it is what makes the relationship between a case and the
+              // parameters visible: a case is a set of parameter values,
+              // and these are the ones it sets.
+              <div style={{ fontSize: '10px', color: d.accent, marginTop: '1px' }}>
+                set by this case
+              </div>
+            )}
             {renderDescriptionText(p)}
           </div>
         );
