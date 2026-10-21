@@ -93,7 +93,19 @@ export default function PublishedSimulatorSection({ modelId, model }) {
   // auto-saved on every keystroke.
   const [draft, setDraft] = useState(null);
 
-  const modelJson = model?.model_json || null;
+  // The model's own variables — the stocks, flows, auxiliaries and
+  // constants the pickers list.
+  //
+  // ModelDetail hands this panel the IN-MEMORY MODEL OBJECT: the model
+  // JSON spread at the top level, with the row's id, name, description,
+  // is_public and is_locked merged in (ModelDetail.jsx's load path). So
+  // the variables are at the top level of `model` — there is no
+  // `model.model_json` to read. A database row is accepted too, for the
+  // case where a caller has one: its model lives under `model_json`.
+  const modelJson = useMemo(() => {
+    if (!model) return null;
+    return (model.model_json && typeof model.model_json === 'object') ? model.model_json : model;
+  }, [model]);
 
   useEffect(() => {
     let cancelled = false;
@@ -116,10 +128,31 @@ export default function PublishedSimulatorSection({ modelId, model }) {
     return () => { cancelled = true; };
   }, [modelId]);
 
-  const paramChoices = useMemo(
-    () => (modelJson ? listOverridableVariables(modelJson).filter(p => p.kind === 'constant') : []),
-    [modelJson],
-  );  const outputChoices = useMemo(
+  // The candidates for each picker, and the default selection, come from
+  // the model's OWN settings — the same lists Run → Settings shows.
+  //
+  // The author has already told Loop which parameters matter (the
+  // Slider Parameters list) and which outputs are worth watching (the
+  // Output Variables list). Asking them to choose all over again, from
+  // every variable in the model, would be asking a question they have
+  // already answered. So the simulator starts from their answer and lets
+  // them narrow it.
+  //
+  // Parameters: the constants the Run tab shows as sliders — that is,
+  // every constant except the ones the author hid in Settings.
+  const paramChoices = useMemo(() => {
+    if (!modelJson) return [];
+    const hidden = new Set(modelJson.experimentDefaults?.hiddenSliderParams || []);
+    const unitsById = new Map((modelJson.constants || []).map(c => [c.id, c.units]));
+    return listOverridableVariables(modelJson)
+      .filter(p => p.kind === 'constant' && !hidden.has(p.id))
+      .map(p => ({ ...p, units: unitsById.get(p.baseId || p.id) || '' }));
+  }, [modelJson]);
+
+  // Outputs: the same list Run → Settings offers — every stock, flow and
+  // auxiliary. The default selection is the author's curated Output
+  // Variables, or the stocks if they have not curated any.
+  const outputChoices = useMemo(
     () => (modelJson ? [
       ...(modelJson.stocks || []).map(s => ({ id: s.id, name: s.name, units: s.units })),
       ...(modelJson.flows || []).map(f => ({ id: f.id, name: f.name, units: f.units })),
@@ -127,6 +160,13 @@ export default function PublishedSimulatorSection({ modelId, model }) {
     ] : []),
     [modelJson],
   );
+
+  const defaultOutputs = useMemo(() => {
+    if (!modelJson) return [];
+    const curated = modelJson.experimentDefaults?.outputVariables || [];
+    if (curated.length > 0) return curated;
+    return (modelJson.stocks || []).map(s => s.id);
+  }, [modelJson]);
 
   const url = simulatorUrl(modelId);
   const embed = simulatorEmbedSnippet(modelId);
@@ -164,14 +204,16 @@ export default function PublishedSimulatorSection({ modelId, model }) {
     }
     setSaving(true);
     setError(null);
-    // The first publish exposes every constant and every stock: the
-    // owner narrows it from there. Exposing nothing would publish a
-    // simulator with nothing to play with.
+    // The first publish starts from the model's own settings — the
+    // parameters the Run tab shows as sliders, and the outputs the author
+    // has marked as worth watching. The owner narrows it from there.
+    // Exposing nothing would publish a simulator with nothing to play
+    // with.
     const { data, error } = await saveSimulatorSettings(modelId, {
       title: modelJson?.name || '',
       description: modelJson?.description || '',
       exposedParams: paramChoices.map(p => p.id),
-      exposedOutputs: (modelJson?.stocks || []).map(s => s.id),
+      exposedOutputs: defaultOutputs,
       enabled: true,
     });
     setSaving(false);
@@ -303,7 +345,7 @@ export default function PublishedSimulatorSection({ modelId, model }) {
 
           <VariablePicker
             label="Parameters they can move"
-            hint="The sliders a visitor gets. Leave empty for a read-only simulator."
+            hint="The sliders a visitor gets — the same parameters as Run → Settings → Slider Parameters. Leave empty for a read-only simulator."
             items={paramChoices}
             selected={draft.exposedParams}
             onChange={ids => setDraft({ ...draft, exposedParams: ids })}
@@ -311,11 +353,23 @@ export default function PublishedSimulatorSection({ modelId, model }) {
 
           <VariablePicker
             label="Outputs to show"
-            hint="Charted for the visitor."
+            hint="Charted for the visitor — the same variables as Run → Settings → Output Variables."
             items={outputChoices}
             selected={draft.exposedOutputs}
             onChange={ids => setDraft({ ...draft, exposedOutputs: ids })}
           />
+
+          {/* Nothing exposed. Either a deliberate read-only simulator, or a
+              simulator published before the model had its settings read —
+              either way the owner needs to be told what to do about it. */}
+          {draft.exposedParams.length === 0 && draft.exposedOutputs.length === 0 && (
+            <p style={{ margin: 0, padding: t.space.sm, border: `1px solid ${d.warning}`, borderRadius: t.radius.sm, fontSize: t.fontSize.xs, color: d.text, background: t.alpha(d.warning, 0.08) }}>
+              <strong style={{ color: d.warning }}>Nothing is exposed yet.</strong>{' '}
+              A visitor can open the link but has nothing to move and nothing to see.
+              Tick the parameters and outputs they should get, then Save — or remove
+              the simulator and publish again to start from the model&rsquo;s own settings.
+            </p>
+          )}
 
           <div style={{ display: 'flex', gap: t.space.sm, flexWrap: 'wrap' }}>
             <button onClick={handleSave} disabled={saving} style={buttonStyle}>

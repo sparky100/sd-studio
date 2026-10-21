@@ -23,19 +23,35 @@ afterEach(() => {
   deleteSimulatorSettings.mockReset();
 });
 
+// ModelDetail hands this panel the IN-MEMORY MODEL OBJECT: the model JSON
+// spread at the top level, with the row's id, name, description, is_public
+// and is_locked merged in (ModelDetail.jsx's load path). There is no
+// `model.model_json` to read — reading one finds nothing, and the pickers
+// come up empty.
 const model = {
-  model_json: {
-    name: 'Energy pathways',
-    description: 'A model',
-    stocks: [{ id: 's1', name: 'Capacity', units: 'GW', initialEquation: '10' }],
-    flows: [{ id: 'f1', name: 'Build rate', units: 'GW/yr', equation: '1' }],
-    auxiliaries: [],
-    constants: [
-      { id: 'c1', name: 'Base rate', units: 'GW/yr', value: 2 },
-      { id: 'c2', name: 'Efficiency', units: '1', value: 0.9 },
-    ],
-    experimentDefaults: {},
-  },
+  id: 'm1',
+  name: 'Energy pathways',
+  description: 'A model',
+  is_public: false,
+  stocks: [{ id: 's1', name: 'Capacity', units: 'GW', initialEquation: '10' }],
+  flows: [{ id: 'f1', name: 'Build rate', units: 'GW/yr', equation: '1' }],
+  auxiliaries: [],
+  constants: [
+    { id: 'c1', name: 'Base rate', units: 'GW/yr', value: 2 },
+    { id: 'c2', name: 'Efficiency', units: '1', value: 0.9 },
+  ],
+  experimentDefaults: {},
+};
+
+// A model that has already been published — the pickers only exist once
+// there is a simulator to configure.
+const published = {
+  model_id: 'm1',
+  title: 'Energy pathways',
+  description: 'A model',
+  exposed_params: ['c1'],
+  exposed_outputs: ['s1'],
+  enabled: true,
 };
 
 describe('PublishedSimulatorSection', () => {
@@ -47,13 +63,50 @@ describe('PublishedSimulatorSection', () => {
     expect(screen.getByText(/equations and run it/)).toBeTruthy();
   });
 
-  test('publishing exposes every constant and every stock by default', async () => {
+  // The pickers read the model's variables. If they look in the wrong
+  // place they come up empty — "Nothing to choose from" — and the model
+  // cannot be given to a client at all.
+  test('lists the model’s constants as adjustable parameters', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: published, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={model} />);
+    expect(await screen.findByText('Base rate')).toBeTruthy();
+    expect(screen.getByText('Efficiency')).toBeTruthy();
+    expect(screen.queryByText('Nothing to choose from.')).toBeNull();
+  });
+
+  test('lists the model’s stocks and flows as outputs', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: published, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={model} />);
+    expect(await screen.findByText('Capacity')).toBeTruthy();
+    expect(screen.getByText('Build rate')).toBeTruthy();
+    expect(screen.queryByText('Nothing to choose from.')).toBeNull();
+  });
+
+  // The author has already told Loop which parameters matter, in Run →
+  // Settings → Slider Parameters. The simulator must not ask again.
+  test('a parameter the author hid in the Run settings is not offered', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: published, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={{
+      ...model,
+      experimentDefaults: { hiddenSliderParams: ['c2'] },
+    }} />);
+    expect(await screen.findByText('Base rate')).toBeTruthy();
+    expect(screen.queryByText('Efficiency')).toBeNull();
+  });
+
+  // A caller holding a database row rather than the in-memory model
+  // object still gets the pickers — its model is under `model_json`.
+  test('accepts a database row as well as the in-memory model', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: published, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={{ model_json: model, name: 'Energy pathways' }} />);
+    expect(await screen.findByText('Base rate')).toBeTruthy();
+    expect(screen.queryByText('Nothing to choose from.')).toBeNull();
+  });
+
+  test('publishing starts from the model’s own settings', async () => {
     getSimulatorSettings.mockResolvedValue({ data: null, error: null });
     saveSimulatorSettings.mockResolvedValue({
-      data: {
-        model_id: 'm1', title: 'Energy pathways', description: 'A model',
-        exposed_params: ['c1', 'c2'], exposed_outputs: ['s1'], enabled: true,
-      },
+      data: published,
       error: null,
     });
     render(<PublishedSimulatorSection modelId="m1" model={model} />);
@@ -66,14 +119,25 @@ describe('PublishedSimulatorSection', () => {
     expect(settings.enabled).toBe(true);
   });
 
-  test('an already-published simulator shows the link and the embed snippet', async () => {
-    getSimulatorSettings.mockResolvedValue({
-      data: {
-        model_id: 'm1', title: 'Pathways', description: 'Try it',
-        exposed_params: ['c1'], exposed_outputs: ['s1'], enabled: true,
-      },
+  // The author curated these in Run → Settings → Output Variables. Those
+  // are the outputs worth showing a client.
+  test('the default outputs are the ones the author marked in the Run settings', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: null, error: null });
+    saveSimulatorSettings.mockResolvedValue({
+      data: { ...published, exposed_outputs: ['f1'] },
       error: null,
     });
+    render(<PublishedSimulatorSection modelId="m1" model={{
+      ...model,
+      experimentDefaults: { outputVariables: ['f1'] },
+    }} />);
+    fireEvent.click(await screen.findByText('Publish simulator'));
+    await waitFor(() => expect(saveSimulatorSettings).toHaveBeenCalled());
+    expect(saveSimulatorSettings.mock.calls[0][1].exposedOutputs).toEqual(['f1']);
+  });
+
+  test('an already-published simulator shows the link and the embed snippet', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: published, error: null });
     render(<PublishedSimulatorSection modelId="m1" model={model} />);
     expect(await screen.findByText('Link')).toBeTruthy();
     expect(screen.getByLabelText('Simulator link').value).toBe('https://loop.test/s/m1');
@@ -81,22 +145,14 @@ describe('PublishedSimulatorSection', () => {
   });
 
   test('the owner chooses which parameters a client may move', async () => {
-    getSimulatorSettings.mockResolvedValue({
-      data: {
-        model_id: 'm1', title: 'Pathways', description: '',
-        exposed_params: ['c1'], exposed_outputs: ['s1'], enabled: true,
-      },
-      error: null,
-    });
-    saveSimulatorSettings.mockResolvedValue({ data: {}, error: null });
+    getSimulatorSettings.mockResolvedValue({ data: published, error: null });
+    saveSimulatorSettings.mockResolvedValue({ data: published, error: null });
     render(<PublishedSimulatorSection modelId="m1" model={model} />);
     await screen.findByText('Parameters they can move');
-    // 'c2' (Efficiency) starts unexposed; ticking it adds it.
-    const boxes = screen.getAllByRole('checkbox');
-    const efficiency = boxes.find(b => b.closest('label')?.textContent?.includes('Efficiency'));
-    expect(efficiency).toBeTruthy();
-    expect(efficiency.checked).toBe(false);
-    fireEvent.click(efficiency);
+    // 'Efficiency' (c2) starts unexposed; ticking it adds it.
+    const efficiency = screen.getByText('Efficiency').closest('label');
+    expect(efficiency.querySelector('input').checked).toBe(false);
+    fireEvent.click(efficiency.querySelector('input'));
     fireEvent.click(screen.getByText('Save'));
     await waitFor(() => expect(saveSimulatorSettings).toHaveBeenCalled());
     const [, settings] = saveSimulatorSettings.mock.calls[0];
@@ -104,14 +160,8 @@ describe('PublishedSimulatorSection', () => {
   });
 
   test('the simulator can be switched off without removing it', async () => {
-    getSimulatorSettings.mockResolvedValue({
-      data: {
-        model_id: 'm1', title: 'Pathways', description: '',
-        exposed_params: [], exposed_outputs: [], enabled: true,
-      },
-      error: null,
-    });
-    saveSimulatorSettings.mockResolvedValue({ data: {}, error: null });
+    getSimulatorSettings.mockResolvedValue({ data: published, error: null });
+    saveSimulatorSettings.mockResolvedValue({ data: published, error: null });
     render(<PublishedSimulatorSection modelId="m1" model={model} />);
     const toggle = await screen.findByLabelText('Publish this simulator');
     fireEvent.click(toggle);
@@ -121,27 +171,24 @@ describe('PublishedSimulatorSection', () => {
   });
 
   test('removing the simulator deletes it', async () => {
-    getSimulatorSettings.mockResolvedValue({
-      data: {
-        model_id: 'm1', title: 'Pathways', description: '',
-        exposed_params: [], exposed_outputs: [], enabled: true,
-      },
-      error: null,
-    });
+    getSimulatorSettings.mockResolvedValue({ data: published, error: null });
     deleteSimulatorSettings.mockResolvedValue({ error: null });
     render(<PublishedSimulatorSection modelId="m1" model={model} />);
     fireEvent.click(await screen.findByText('Remove simulator'));
     await waitFor(() => expect(deleteSimulatorSettings).toHaveBeenCalledWith('m1'));
   });
 
-  test('a save failure is reported, not swallowed', async () => {
+  test('a simulator with nothing exposed says so, and says what to do', async () => {
     getSimulatorSettings.mockResolvedValue({
-      data: {
-        model_id: 'm1', title: 'Pathways', description: '',
-        exposed_params: [], exposed_outputs: [], enabled: true,
-      },
+      data: { ...published, exposed_params: [], exposed_outputs: [] },
       error: null,
     });
+    render(<PublishedSimulatorSection modelId="m1" model={model} />);
+    expect(await screen.findByText(/Nothing is exposed yet/)).toBeTruthy();
+  });
+
+  test('a save failure is reported, not swallowed', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: published, error: null });
     saveSimulatorSettings.mockResolvedValue({ data: null, error: { message: 'permission denied' } });
     render(<PublishedSimulatorSection modelId="m1" model={model} />);
     fireEvent.click(await screen.findByText('Save'));
@@ -155,10 +202,8 @@ describe('PublishedSimulatorSection', () => {
 // would load, and then fail.
 describe('PublishedSimulatorSection — a model that cannot run', () => {
   const brokenModel = {
-    model_json: {
-      ...model.model_json,
-      flows: [{ id: 'f1', name: 'Build rate', units: 'GW/yr', equation: 'Nonexistent' }],
-    },
+    ...model,
+    flows: [{ id: 'f1', name: 'Build rate', units: 'GW/yr', equation: 'Nonexistent' }],
   };
 
   test('refuses to publish a model with validation errors, and says why', async () => {
@@ -170,13 +215,7 @@ describe('PublishedSimulatorSection — a model that cannot run', () => {
   });
 
   test('warns when an already-published model has since broken', async () => {
-    getSimulatorSettings.mockResolvedValue({
-      data: {
-        model_id: 'm1', title: 'Pathways', description: '',
-        exposed_params: [], exposed_outputs: [], enabled: true,
-      },
-      error: null,
-    });
+    getSimulatorSettings.mockResolvedValue({ data: published, error: null });
     render(<PublishedSimulatorSection modelId="m1" model={brokenModel} />);
     expect(await screen.findByText(/published simulator will not run/i)).toBeTruthy();
   });

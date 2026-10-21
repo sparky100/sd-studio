@@ -31,6 +31,8 @@ export default function LiveParameterSliders({ model, onRunWithOverrides, expand
   const hiddenParams = new Set(model.experimentDefaults?.hiddenSliderParams || []);
   const params = listOverridableVariables(model).filter(p => {
     if (p.kind !== 'constant') return false;
+    // An explicit include-list — the published simulator — decides what is
+    // shown; otherwise the model's own hidden-parameter list applies.
     if (includeIds) return includeIds.has(p.id);
     return !hiddenParams.has(p.id);
   });
