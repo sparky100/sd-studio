@@ -7,6 +7,7 @@ import {
   simulatorEmbedSnippet,
 } from '../../db/publishedSimulators.js';
 import { listOverridableVariables } from '../../engine/applyOverrides.js';
+import { validateModel } from '../../engine/validator.js';
 import t from './tokens.js';
 import { useTheme } from './ThemeContext.jsx';
 
@@ -118,8 +119,7 @@ export default function PublishedSimulatorSection({ modelId, model }) {
   const paramChoices = useMemo(
     () => (modelJson ? listOverridableVariables(modelJson).filter(p => p.kind === 'constant') : []),
     [modelJson],
-  );
-  const outputChoices = useMemo(
+  );  const outputChoices = useMemo(
     () => (modelJson ? [
       ...(modelJson.stocks || []).map(s => ({ id: s.id, name: s.name, units: s.units })),
       ...(modelJson.flows || []).map(f => ({ id: f.id, name: f.name, units: f.units })),
@@ -130,6 +130,17 @@ export default function PublishedSimulatorSection({ modelId, model }) {
 
   const url = simulatorUrl(modelId);
   const embed = simulatorEmbedSnippet(modelId);
+
+  // A model with blocking validation errors cannot run. Publishing one
+  // would put a raw engine error in front of a client — the simulator
+  // would load, and then fail, with "Model has validation errors" and a
+  // list of developer-speak. So the model is checked here, before
+  // publishing, and the errors are shown to the owner to fix.
+  const validation = useMemo(
+    () => (modelJson ? validateModel(modelJson) : { errors: [], warnings: [] }),
+    [modelJson],
+  );
+  const blockingErrors = validation.errors || [];
 
   async function handleSave() {
     setSaving(true);
@@ -147,6 +158,10 @@ export default function PublishedSimulatorSection({ modelId, model }) {
   }
 
   async function handlePublish() {
+    if (blockingErrors.length > 0) {
+      setError('This model has validation errors, so it cannot run. Fix them before publishing.');
+      return;
+    }
     setSaving(true);
     setError(null);
     // The first publish exposes every constant and every stock: the
@@ -209,6 +224,23 @@ export default function PublishedSimulatorSection({ modelId, model }) {
 
       {error && <p role="alert" style={{ margin: 0, fontSize: t.fontSize.xs, color: d.danger }}>{error}</p>}
 
+      {/* The model cannot run — so it cannot be published. The errors are
+          shown, because the owner needs to fix them, and because a
+          simulator that loads and then fails is the worst outcome. */}
+      {blockingErrors.length > 0 && (
+        <div style={{ margin: 0, padding: t.space.sm, border: `1px solid ${d.danger}`, borderRadius: t.radius.sm, background: t.alpha(d.danger, 0.08) }}>
+          <p style={{ margin: '0 0 4px', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.danger }}>
+            {`This model cannot run yet — ${blockingErrors.length} validation error${blockingErrors.length === 1 ? '' : 's'}.`}
+          </p>
+          <ul style={{ margin: 0, paddingLeft: 16, fontSize: '11px', color: d.text }}>
+            {blockingErrors.slice(0, 5).map((e, i) => <li key={i} style={{ marginBottom: 2 }}>{e}</li>)}
+          </ul>
+          {blockingErrors.length > 5 && (
+            <p style={{ margin: '4px 0 0', fontSize: '11px', color: d.textMuted }}>{`…and ${blockingErrors.length - 5} more.`}</p>
+          )}
+        </div>
+      )}
+
       {!settings ? (
         <>
           <p style={{ margin: 0, padding: t.space.sm, border: `1px solid ${d.warning}`, borderRadius: t.radius.sm, fontSize: t.fontSize.xs, color: d.text, background: t.alpha(d.warning, 0.08) }}>
@@ -218,7 +250,7 @@ export default function PublishedSimulatorSection({ modelId, model }) {
             Publish only what you are willing to share.
           </p>
           <div>
-            <button onClick={handlePublish} disabled={saving} style={buttonStyle}>
+            <button onClick={handlePublish} disabled={saving || blockingErrors.length > 0} style={{ ...buttonStyle, opacity: blockingErrors.length > 0 ? 0.6 : 1 }}>
               {saving ? 'Publishing…' : 'Publish simulator'}
             </button>
           </div>
@@ -236,6 +268,16 @@ export default function PublishedSimulatorSection({ modelId, model }) {
               {draft.enabled ? 'Published — the link below is live' : 'Switched off — the link below does not work'}
             </label>
           </div>
+
+          {/* Published before the model broke. The simulator is live but
+              cannot run, so the owner is told here rather than finding
+              out from a client. */}
+          {settings && blockingErrors.length > 0 && (
+            <p style={{ margin: 0, padding: t.space.sm, border: `1px solid ${d.danger}`, borderRadius: t.radius.sm, fontSize: t.fontSize.xs, color: d.text, background: t.alpha(d.danger, 0.08) }}>
+              <strong style={{ color: d.danger }}>The published simulator will not run.</strong>{' '}
+              {`This model has ${blockingErrors.length} validation error${blockingErrors.length === 1 ? '' : 's'} — the errors are listed above. Fix them, and the link starts working again.`}
+            </p>
+          )}
 
           <div>
             <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: 4 }}>Title</div>

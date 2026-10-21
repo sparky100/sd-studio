@@ -108,3 +108,55 @@ describe('SimulatorPage', () => {
     expect(await screen.findByText('This simulator is not available')).toBeTruthy();
   });
 });
+
+// A model with blocking validation errors cannot run. The engine throws,
+// and the visitor would be shown "Model has validation errors. Call
+// validate() first." plus a list of developer-speak. Nobody opening a
+// client link should see that.
+describe('SimulatorPage — a model that cannot run', () => {
+  const brokenModel = {
+    ...modelJson,
+    flows: [{ id: 'f1', name: 'Build', units: 'GW/yr', equation: 'Nonexistent' }],
+  };
+
+  test('says plainly that the model cannot run, not the engine error', async () => {
+    getPublishedSimulator.mockResolvedValue({
+      data: payload({ model: { id: 'm1', name: 'Energy pathways', description: 'A model', model_json: brokenModel } }),
+      error: null,
+    });
+    render(<SimulatorPage modelId="m1" />);
+    expect(await screen.findByText('This model cannot run yet')).toBeTruthy();
+    expect(screen.queryByText(/validation errors/i)).toBeNull();
+    expect(screen.queryByText(/could not be run/i)).toBeNull();
+  });
+
+  test('does not try to run a model that cannot run', async () => {
+    getPublishedSimulator.mockResolvedValue({
+      data: payload({ model: { id: 'm1', name: 'Energy pathways', description: 'A model', model_json: brokenModel } }),
+      error: null,
+    });
+    render(<SimulatorPage modelId="m1" />);
+    await screen.findByText('This model cannot run yet');
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  test('offers no sliders for a model that cannot run', async () => {
+    getPublishedSimulator.mockResolvedValue({
+      data: payload({ model: { id: 'm1', name: 'Energy pathways', description: 'A model', model_json: brokenModel } }),
+      error: null,
+    });
+    render(<SimulatorPage modelId="m1" />);
+    await screen.findByText('This model cannot run yet');
+    expect(screen.queryByText('Try it')).toBeNull();
+  });
+
+  test('still offers the way into the app', async () => {
+    getPublishedSimulator.mockResolvedValue({
+      data: payload({ model: { id: 'm1', name: 'Energy pathways', description: 'A model', model_json: brokenModel } }),
+      error: null,
+    });
+    render(<SimulatorPage modelId="m1" />);
+    const link = await screen.findByText('Open in Loop');
+    expect(link.getAttribute('href')).toBe('/project/m1');
+  });
+});

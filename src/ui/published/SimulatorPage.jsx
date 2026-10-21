@@ -5,6 +5,7 @@ import { runConfigFor } from '../execute/FitToDataPanel.jsx';
 import { applyOverrides, listOverridableVariables } from '../../engine/applyOverrides.js';
 import { expandSeries, buildChartData } from '../execute/resultsSeries.js';
 import { evaluateGoals } from '../../engine/goalsEvaluation.js';
+import { validateModel } from '../../engine/validator.js';
 import ResultsPerVariableGrid from '../execute/ResultsPerVariableGrid.jsx';
 import LiveParameterSliders from '../execute/LiveParameterSliders.jsx';
 import t from '../shared/tokens.js';
@@ -61,6 +62,18 @@ export default function SimulatorPage({ modelId }) {
 
   const modelJson = payload?.model?.model_json || null;
 
+  // A model with blocking validation errors cannot run. The engine would
+  // throw, and the visitor would be shown a raw "Model has validation
+  // errors" message with a list of developer-speak. Checking here gives
+  // them a plain explanation instead, and stops the page pretending to
+  // work. (The publish control refuses to publish such a model in the
+  // first place — this is the belt to that braces.)
+  const validation = useMemo(
+    () => (modelJson ? validateModel(modelJson) : null),
+    [modelJson],
+  );
+  const cannotRun = !!(validation && validation.errors.length > 0);
+
   // The owner's choices: which parameters a client may move, which
   // outputs they see.
   const exposedParamIds = useMemo(() => new Set(payload?.exposedParams || []), [payload]);
@@ -76,16 +89,17 @@ export default function SimulatorPage({ modelId }) {
     // is the request itself.
   }, [runRequest]);
 
-  // The first run, as soon as the model arrives.
+  // The first run, as soon as the model arrives. A model that cannot run
+  // is never run — the engine would throw, and the visitor would get a
+  // raw error instead of an explanation.
   const ranInitial = useRef(false);
   useEffect(() => {
-    if (!modelJson || ranInitial.current) return;
+    if (!modelJson || cannotRun || ranInitial.current) return;
     ranInitial.current = true;
     setRunRequest({ model: cloneModel(modelJson), config: runConfigFor(modelJson) });
-  }, [modelJson]);
-
+  }, [modelJson, cannotRun]);
   function handleRunWithOverrides(overrides) {
-    if (!modelJson) return;
+    if (!modelJson || cannotRun) return;
     const { model } = applyOverrides(cloneModel(modelJson), overrides);
     setRunRequest({ model, config: runConfigFor(modelJson) });
   }
@@ -150,6 +164,10 @@ export default function SimulatorPage({ modelId }) {
   }
 
   const paramCount = exposedParamIds.size;
+  // A model that cannot run gets no sliders — they would do nothing, and
+  // inviting a visitor to try something that cannot work is worse than
+  // saying plainly that it is not ready.
+  const showParams = paramCount > 0 && !cannotRun;
 
   return (
     <div style={{ minHeight: '100dvh', background: d.bg, color: d.text, fontFamily: t.fontFamily }}>
@@ -165,9 +183,9 @@ export default function SimulatorPage({ modelId }) {
         </div>
       </header>
 
-      <div style={{ maxWidth: 1200, margin: '0 auto', padding: `${t.space.lg} clamp(16px, 4vw, 48px)`, display: 'grid', gridTemplateColumns: paramCount > 0 ? 'minmax(240px, 320px) 1fr' : '1fr', gap: t.space.xl, alignItems: 'start' }}>
+      <div style={{ maxWidth: 1200, margin: '0 auto', padding: `${t.space.lg} clamp(16px, 4vw, 48px)`, display: 'grid', gridTemplateColumns: showParams ? 'minmax(240px, 320px) 1fr' : '1fr', gap: t.space.xl, alignItems: 'start' }}>
         {/* Parameters */}
-        {paramCount > 0 && (
+        {showParams && (
           <aside style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md }}>
             <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 4px' }}>Try it</h2>
             <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: '0 0 8px' }}>
@@ -183,43 +201,62 @@ export default function SimulatorPage({ modelId }) {
 
         {/* Results */}
         <main style={{ minWidth: 0 }}>
-          {sim.error && (
-            <p role="alert" style={{ color: d.danger, fontSize: t.fontSize.sm, margin: '0 0 12px' }}>
-              {`The model could not be run: ${sim.error}`}
-            </p>
-          )}
-
-          {sim.status === 'running' && (
-            <p style={{ color: d.textMuted, fontSize: t.fontSize.sm, margin: '0 0 12px' }}>Running the model…</p>
-          )}
-
-          {goals.length > 0 && (
-            <div style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.lg }}>
-              <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 8px' }}>Goals</h2>
-              {goals.map(g => (
-                <div key={g.id || g.label} style={{ display: 'flex', alignItems: 'baseline', gap: 8, fontSize: t.fontSize.xs, marginBottom: 4 }}>
-                  <span style={{ fontWeight: g.met ? t.fontWeight.semibold : t.fontWeight.normal, color: g.met ? d.success : d.danger }}>
-                    {g.met ? '✓' : '✗'}
-                  </span>
-                  <span style={{ color: d.text }}>{g.label}</span>
-                  {g.actual != null && <span style={{ color: d.textMuted }}>{`(${g.actual})`}</span>}
-                </div>
-              ))}
+          {/* A model that cannot run. The engine's own message is
+              "Model has validation errors. Call validate() first." plus
+              the error list — developer-speak, and nobody visiting a
+              client link should see it. */}
+          {cannotRun ? (
+            <div style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.lg, marginBottom: t.space.lg }}>
+              <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 6px' }}>
+                This model cannot run yet
+              </h2>
+              <p style={{ margin: 0, fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.5 }}>
+                {`The author is still finishing this model, so there is nothing to show yet. Please check back later${
+                  payload?.model?.name ? `, or contact the author of “${payload.model.name}”.` : '.'
+                }`}
+              </p>
             </div>
-          )}
+          ) : (
+            <>
+              {sim.error && (
+                <p role="alert" style={{ color: d.danger, fontSize: t.fontSize.sm, margin: '0 0 12px' }}>
+                  {`The model could not be run: ${sim.error}`}
+                </p>
+              )}
 
-          {result && visibleSeries.length > 0 ? (
-            <ResultsPerVariableGrid
-              model={modelJson}
-              seriesList={visibleSeries}
-              chartData={visibleChartData}
-              hiddenKeys={new Set()}
-            />
-          ) : sim.status === 'complete' ? (
-            <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>
-              This model has no outputs to show.
-            </p>
-          ) : null}
+              {sim.status === 'running' && (
+                <p style={{ color: d.textMuted, fontSize: t.fontSize.sm, margin: '0 0 12px' }}>Running the model…</p>
+              )}
+
+              {goals.length > 0 && (
+                <div style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.lg }}>
+                  <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 8px' }}>Goals</h2>
+                  {goals.map(g => (
+                    <div key={g.id || g.label} style={{ display: 'flex', alignItems: 'baseline', gap: 8, fontSize: t.fontSize.xs, marginBottom: 4 }}>
+                      <span style={{ fontWeight: g.met ? t.fontWeight.semibold : t.fontWeight.normal, color: g.met ? d.success : d.danger }}>
+                        {g.met ? '✓' : '✗'}
+                      </span>
+                      <span style={{ color: d.text }}>{g.label}</span>
+                      {g.actual != null && <span style={{ color: d.textMuted }}>{`(${g.actual})`}</span>}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {result && visibleSeries.length > 0 ? (
+                <ResultsPerVariableGrid
+                  model={modelJson}
+                  seriesList={visibleSeries}
+                  chartData={visibleChartData}
+                  hiddenKeys={new Set()}
+                />
+              ) : sim.status === 'complete' ? (
+                <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>
+                  This model has no outputs to show.
+                </p>
+              ) : null}
+            </>
+          )}
 
           {/* The way out: the app's normal, signed-in flow. */}
           <div style={{ marginTop: t.space.xl, paddingTop: t.space.md, borderTop: `1px solid ${d.border}`, display: 'flex', flexWrap: 'wrap', gap: t.space.md, alignItems: 'center' }}>

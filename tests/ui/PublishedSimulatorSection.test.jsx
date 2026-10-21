@@ -149,3 +149,35 @@ describe('PublishedSimulatorSection', () => {
     expect(screen.getByText('permission denied')).toBeTruthy();
   });
 });
+
+// A model with blocking validation errors cannot run. Publishing one
+// would put a raw engine error in front of a client — the simulator
+// would load, and then fail.
+describe('PublishedSimulatorSection — a model that cannot run', () => {
+  const brokenModel = {
+    model_json: {
+      ...model.model_json,
+      flows: [{ id: 'f1', name: 'Build rate', units: 'GW/yr', equation: 'Nonexistent' }],
+    },
+  };
+
+  test('refuses to publish a model with validation errors, and says why', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: null, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={brokenModel} />);
+    expect(await screen.findByText(/cannot run yet/i)).toBeTruthy();
+    fireEvent.click(screen.getByText('Publish simulator'));
+    expect(saveSimulatorSettings).not.toHaveBeenCalled();
+  });
+
+  test('warns when an already-published model has since broken', async () => {
+    getSimulatorSettings.mockResolvedValue({
+      data: {
+        model_id: 'm1', title: 'Pathways', description: '',
+        exposed_params: [], exposed_outputs: [], enabled: true,
+      },
+      error: null,
+    });
+    render(<PublishedSimulatorSection modelId="m1" model={brokenModel} />);
+    expect(await screen.findByText(/published simulator will not run/i)).toBeTruthy();
+  });
+});
