@@ -3,11 +3,12 @@ import { getPublishedSimulator, simulatorUrl } from '../../db/publishedSimulator
 import { useSimulation } from '../execute/useSimulation.js';
 import { runConfigFor } from '../execute/FitToDataPanel.jsx';
 import { applyOverrides, listOverridableVariables, parseOverrideKey } from '../../engine/applyOverrides.js';
-import { expandSeries, buildChartData } from '../execute/resultsSeries.js';
+import { expandSeries, buildChartData, filterChartDataToSeries } from '../execute/resultsSeries.js';
 import { evaluateGoals } from '../../engine/goalsEvaluation.js';
 import { validateModel } from '../../engine/validator.js';
 import ResultsPerVariableGrid from '../execute/ResultsPerVariableGrid.jsx';
 import LiveParameterSliders from '../execute/LiveParameterSliders.jsx';
+import PublishedCaseComparison from './PublishedCaseComparison.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
@@ -38,12 +39,22 @@ function cloneModel(model) {
   return JSON.parse(JSON.stringify(model));
 }
 
+// A published simulator gives the same numbers every time it is opened.
+// A random seed would make a client's second visit disagree with their
+// first, which is exactly the sort of thing that loses a model its
+// credibility. The model's own seed still wins.
+const PUBLISHED_SEED = 12345;
+
 export default function SimulatorPage({ modelId }) {
   const { C: d } = useTheme();
   const [payload, setPayload] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [runRequest, setRunRequest] = useState(null);
+  // Which view the visitor is in: the cases side by side (the finding),
+  // or the interactive model (the exploration). The cases are the
+  // deliverable, so they are what a client sees first.
+  const [view, setView] = useState('compare');
   const sim = useSimulation();
   const result = sim.result;
 
@@ -90,6 +101,19 @@ export default function SimulatorPage({ modelId }) {
     [cases, selectedCaseId],
   );
 
+  // One config for every run on this page — one seed, one horizon — so
+  // the cases differ only by their overrides.
+  const config = useMemo(() => {
+    if (!modelJson) return null;
+    const ed = modelJson.experimentDefaults || {};
+    return { ...runConfigFor(modelJson), seed: ed.seed ?? PUBLISHED_SEED };
+  }, [modelJson]);
+
+  // With no cases there is nothing to compare, so the interactive view is
+  // the only one on offer.
+  const hasCases = cases.length > 0;
+  const activeView = hasCases ? view : 'try';
+
   // What the selected case changes, by name. A visitor should be able to
   // see WHY the results differ from the baseline — including a parameter
   // the owner did not expose as a slider, which is the one case where
@@ -113,7 +137,7 @@ export default function SimulatorPage({ modelId }) {
     const c = cases.find(x => x.id === caseId) || null;
     setSelectedCaseId(c ? c.id : null);
     const { model } = applyOverrides(cloneModel(modelJson), c?.overrides || {});
-    setRunRequest({ model, config: runConfigFor(modelJson) });
+    setRunRequest({ model, config });
   }
 
   // A run request is a state value rather than a direct call, so the
@@ -126,15 +150,16 @@ export default function SimulatorPage({ modelId }) {
     // is the request itself.
   }, [runRequest]);
 
-  // The first run, as soon as the model arrives. A model that cannot run
-  // is never run — the engine would throw, and the visitor would get a
-  // raw error instead of an explanation.
+  // The first run, as soon as the model arrives — but only for the
+  // interactive view. A model that cannot run is never run: the engine
+  // would throw, and the visitor would get a raw error instead of an
+  // explanation.
   const ranInitial = useRef(false);
   useEffect(() => {
-    if (!modelJson || cannotRun || ranInitial.current) return;
+    if (!modelJson || cannotRun || activeView !== 'try' || ranInitial.current) return;
     ranInitial.current = true;
-    setRunRequest({ model: cloneModel(modelJson), config: runConfigFor(modelJson) });
-  }, [modelJson, cannotRun]);
+    setRunRequest({ model: cloneModel(modelJson), config });
+  }, [modelJson, cannotRun, activeView, config]);
   function handleRunWithOverrides(overrides) {
     if (!modelJson || cannotRun) return;
     // The selected case's overrides are applied first, and the slider
@@ -144,7 +169,7 @@ export default function SimulatorPage({ modelId }) {
     // dropped the moment a visitor touched anything.
     const merged = { ...(selectedCase?.overrides || {}), ...overrides };
     const { model } = applyOverrides(cloneModel(modelJson), merged);
-    setRunRequest({ model, config: runConfigFor(modelJson) });
+    setRunRequest({ model, config });
   }
 
   const seriesList = useMemo(
@@ -163,22 +188,10 @@ export default function SimulatorPage({ modelId }) {
       : seriesList),
     [seriesList, exposedOutputIds],
   );
-  const visibleChartData = useMemo(() => {
-    if (exposedOutputIds.size === 0) return chartData;
-    const keys = new Set(visibleSeries.map(s => s.key));
-    return chartData.map(row => {
-      // `date` is kept: buildRow adds it (epoch-ms) when the model has a
-      // start date and a calendar time unit, and the chart's x-axis reads
-      // it to label the axis with real dates. Dropping it with the
-      // unexposed series silently turned every dated model's axis back
-      // into raw simulation time.
-      const out = { time: row.time };
-      for (const [k, v] of Object.entries(row)) {
-        if (k === 'time' || k === 'date' || keys.has(k)) out[k] = v;
-      }
-      return out;
-    });
-  }, [chartData, visibleSeries, exposedOutputIds]);
+  const visibleChartData = useMemo(
+    () => filterChartDataToSeries(chartData, visibleSeries),
+    [chartData, visibleSeries],
+  );
 
   const goals = useMemo(
     () => (result && modelJson ? evaluateGoals(modelJson.goals || [], result, modelJson) : []),
@@ -232,6 +245,19 @@ export default function SimulatorPage({ modelId }) {
     fontSize: t.fontSize.sm,
   });
 
+  // The view switch. Same segmented-control shape as the chart's
+  // time-axis toggle.
+  const viewButtonStyle = {
+    padding: '5px 12px',
+    border: `1px solid ${d.border}`,
+    background: 'none',
+    cursor: 'pointer',
+    fontSize: t.fontSize.xs,
+    color: d.text,
+    whiteSpace: 'nowrap',
+  };
+  const viewButtonActive = { background: d.accent, color: d.accentText, borderColor: d.accent };
+
   return (
     <div style={{ minHeight: '100dvh', background: d.bg, color: d.text, fontFamily: t.fontFamily }}>
       {/* Header */}
@@ -250,7 +276,7 @@ export default function SimulatorPage({ modelId }) {
         {/* Parameters */}
         {showParams && (
           <aside style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md }}>
-            <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 4px' }}>Try it</h2>
+            <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 4px' }}>Parameters</h2>
             <LiveParameterSliders
               model={modelJson}
               onRunWithOverrides={handleRunWithOverrides}
@@ -264,6 +290,57 @@ export default function SimulatorPage({ modelId }) {
 
         {/* Results */}
         <main style={{ minWidth: 0 }}>
+          {/* The two views. The cases are the deliverable — a client wants
+              the cases the consultant ran for them — so the comparison is
+              what a visitor sees first. "Try it" is the interactive
+              model: the sliders, one run at a time. */}
+          {hasCases && (
+            <div role="group" aria-label="View" style={{ display: 'inline-flex', marginBottom: t.space.md }}>
+              <button
+                type="button"
+                onClick={() => setView('compare')}
+                aria-pressed={activeView === 'compare'}
+                style={{
+                  ...viewButtonStyle,
+                  borderRadius: `${t.radius.md} 0 0 ${t.radius.md}`,
+                  ...(activeView === 'compare' ? viewButtonActive : {}),
+                }}
+              >Compare the cases</button>
+              <button
+                type="button"
+                onClick={() => setView('try')}
+                aria-pressed={activeView === 'try'}
+                style={{
+                  ...viewButtonStyle,
+                  borderRadius: `0 ${t.radius.md} ${t.radius.md} 0`,
+                  ...(activeView === 'try' ? viewButtonActive : {}),
+                }}
+              >Try it</button>
+            </div>
+          )}
+
+          {activeView === 'compare' ? (
+            <>
+              {/* What each case is. The comparison says how they differ;
+                  this says what they mean. */}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm, marginBottom: t.space.md }}>
+                {cases.map(c => (
+                  <div key={c.id} style={{ flex: '1 1 200px', minWidth: 0, background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: '8px 10px' }}>
+                    <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text }}>{c.name}</div>
+                    {c.description && <div style={{ fontSize: '11px', color: d.textMuted, lineHeight: 1.4 }}>{c.description}</div>}
+                  </div>
+                ))}
+              </div>
+
+              <PublishedCaseComparison
+                model={modelJson}
+                cases={cases}
+                exposedOutputIds={exposedOutputIds}
+                config={config}
+              />
+            </>
+          ) : (
+            <>
           {/* The published cases. The owner's saved scenarios, as named
               cases a visitor can select — the cases the consultant ran,
               with the reasons, rather than a parameter space to explore. */}
@@ -335,8 +412,12 @@ export default function SimulatorPage({ modelId }) {
                   <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 8px' }}>Goals</h2>
                   {goals.map(g => (
                     <div key={g.id || g.label} style={{ display: 'flex', alignItems: 'baseline', gap: 8, fontSize: t.fontSize.xs, marginBottom: 4 }}>
-                      <span style={{ fontWeight: g.met ? t.fontWeight.semibold : t.fontWeight.normal, color: g.met ? d.success : d.danger }}>
-                        {g.met ? '✓' : '✗'}
+                      {/* evaluateGoals returns `pass` and `evaluated` —
+                          `evaluated: false` means the goal could not be
+                          checked at all (a subscripted variable, say),
+                          which is not the same as having failed. */}
+                      <span style={{ fontWeight: g.evaluated ? t.fontWeight.semibold : t.fontWeight.normal, color: !g.evaluated ? d.textMuted : g.pass ? d.success : d.danger }}>
+                        {!g.evaluated ? '—' : g.pass ? '✓' : '✗'}
                       </span>
                       <span style={{ color: d.text }}>{g.label}</span>
                       {g.actual != null && <span style={{ color: d.textMuted }}>{`(${g.actual})`}</span>}
@@ -357,6 +438,8 @@ export default function SimulatorPage({ modelId }) {
                   This model has no outputs to show.
                 </p>
               ) : null}
+            </>
+          )}
             </>
           )}
 

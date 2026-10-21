@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useBatchSimulation } from './useBatchSimulation.js';
+import { buildComparisonRuns } from './comparisonRuns.js';
 import { applyOverrides, listOverridableVariables } from '../../engine/applyOverrides.js';
 import { getScenarios, createScenario, updateScenario, deleteScenario, createRun } from '../../db/models.js';
 import { ENGINE_VERSION } from '../../engine/engineVersion.js';
@@ -42,7 +43,11 @@ export function buildScenarioRuns(model, baseConfig, scenarios) {
 }
 
 // A: multi-variable comparison — replaces the old single-`outputId` overlay
-// chart. `results` is useBatchSimulation's own [{label, result, error}],
+// chart. `buildComparisonRuns` lives in comparisonRuns.js: the published
+// simulator's case comparison needs the same entries, and the public page
+// should not pull this whole panel into its bundle to reach one function.
+// It takes the same arguments this panel has always passed it —
+// `results` is useBatchSimulation's own [{label, result, error}],
 // order-preserving 1:1 with buildScenarioRuns' runs array (results[0] is
 // always Baseline). `ranScenarios` is a snapshot of {id, name} for the
 // scenarios actually part of THIS run, captured at handleRunComparison
@@ -64,21 +69,7 @@ export function buildScenarioRuns(model, baseConfig, scenarios) {
 // Baseline — user report: "this should have both runs in the JSON
 // files"). Defaults to `[]` so an omitted/absent runsMeta just degrades to
 // today's id/label/series/chartData-only entries, same as before this fix.
-export function buildComparisonRuns(results, ranScenarios, seriesList, experimentDefaults, runsMeta = []) {
-  if (!results) return [];
-  const out = [];
-  for (let i = 0; i < ranScenarios.length; i++) {
-    const r = results[i + 1];
-    if (!r || !r.result) continue;
-    const meta = runsMeta[i + 1]; // +1: runsMeta[0] is the baseline, same offset as `results`
-    out.push({
-      id: ranScenarios[i].id, label: ranScenarios[i].name, series: seriesList,
-      chartData: buildChartData(r.result, seriesList, experimentDefaults),
-      result: r.result, model: meta?.modelJson, config: meta?.config, seed: meta?.config?.seed, runAt: null,
-    });
-  }
-  return out;
-}
+export { buildComparisonRuns };
 
 const labelStyle = { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs };
 

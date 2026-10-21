@@ -19,6 +19,7 @@ vi.mock('../../src/ui/execute/ResultsPerVariableGrid.jsx', () => ({
 // the simulation hook is stood in for. The point of these tests is the
 // PAGE — what it shows, what it exposes, and what it refuses to show.
 const run = vi.fn();
+const batchRun = vi.fn();
 vi.mock('../../src/ui/execute/useSimulation.js', () => ({
   useSimulation: () => ({
     run,
@@ -35,6 +36,23 @@ vi.mock('../../src/ui/execute/useSimulation.js', () => ({
   }),
 }));
 
+// The batch simulation (the case comparison) is stood in for the same
+// reason — it spawns a Worker too. Its results are the baseline and one
+// entry per case.
+vi.mock('../../src/ui/execute/useBatchSimulation.js', () => ({
+  useBatchSimulation: () => ({
+    run: batchRun,
+    cancel: vi.fn(),
+    status: 'complete',
+    results: [
+      { label: 'Baseline', result: { timeSeries: { s1: [10, 20, 30] }, timeAxis: [0, 1, 2], finalState: { s1: 30 }, meta: {}, warnings: [] } },
+      { label: 'High demand', result: { timeSeries: { s1: [12, 24, 45] }, timeAxis: [0, 1, 2], finalState: { s1: 45 }, meta: {}, warnings: [] } },
+    ],
+    progress: { done: 2, total: 2, label: null },
+    error: null,
+  }),
+}));
+
 beforeAll(() => {
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 });
@@ -46,7 +64,10 @@ const modelJson = {
   flows: [],
   auxiliaries: [],
   constants: [{ id: 'c1', name: 'Build rate', units: 'GW/yr', value: 2 }],
-  goals: [{ id: 'g1', label: 'Capacity above 40', variableId: 's1', metric: 'stock final', operator: '>', target: 40 }],
+  goals: [
+    { id: 'g1', label: 'Capacity above 40', variableId: 's1', metric: 'stock final value', operator: '>', target: 40 },
+    { id: 'g2', label: 'Capacity above 20', variableId: 's1', metric: 'stock final value', operator: '>', target: 20 },
+  ],
   experimentDefaults: { stopTime: 10, dt: 0.25, integrationMethod: 'rk4' },
 };
 
@@ -82,6 +103,18 @@ describe('SimulatorPage', () => {
     render(<SimulatorPage modelId="m1" />);
     expect(await screen.findByText('Goals')).toBeTruthy();
     expect(screen.getByText('Capacity above 40')).toBeTruthy();
+  });
+
+  // evaluateGoals returns `pass`, and `evaluated` — `evaluated: false`
+  // means the goal could not be checked at all, which is not the same as
+  // having failed. Getting this wrong showed every goal as missed.
+  test('a met goal and a missed goal are shown as such', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: payload(), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    const met = await screen.findByText('Capacity above 20');
+    expect(met.closest('div').textContent).toContain('✓');
+    const missed = screen.getByText('Capacity above 40');
+    expect(missed.closest('div').textContent).toContain('✗');
   });
 
   test('runs the model it was given', async () => {
@@ -157,7 +190,7 @@ describe('SimulatorPage — the sliders', () => {
   test('does not promise a “Save this preview” button that does not exist', async () => {
     getPublishedSimulator.mockResolvedValue({ data: payload(), error: null });
     render(<SimulatorPage modelId="m1" />);
-    expect(await screen.findByText('Try it')).toBeTruthy();
+    expect(await screen.findByText('Parameters')).toBeTruthy();
     expect(screen.queryByText(/Save this preview/)).toBeNull();
     expect(screen.getByText(/Move a slider/)).toBeTruthy();
   });
@@ -170,27 +203,43 @@ describe('SimulatorPage — published cases', () => {
     { id: 'sc1', name: 'High demand', description: 'Demand grows 20%.', overrides: { c1: 4 } },
   ];
 
-  test('lists the cases a visitor can choose', async () => {
+  // The comparison is the default view when there are cases, so the
+  // interactive view has to be selected before a case can be chosen.
+  async function openTryIt() {
+    fireEvent.click(await screen.findByText('Try it'));
+  }
+
+  test('the cases are listed, with their descriptions', async () => {
     getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
     render(<SimulatorPage modelId="m1" />);
-    expect(await screen.findByText('High demand')).toBeTruthy();
+    // The name appears twice — once in the case card, once in the
+    // comparison's key — so it is a count, not a single match.
+    expect((await screen.findAllByText('High demand')).length).toBeGreaterThan(0);
     expect(screen.getByText('Demand grows 20%.')).toBeTruthy();
-    expect(screen.getByText('Baseline')).toBeTruthy();
   });
 
-  test('no cases, no cases panel', async () => {
+  test('the comparison is the default view, and the interactive one is a click away', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    const compare = await screen.findByText('Compare the cases');
+    expect(compare.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('Try it').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  test('no cases, no comparison and no cases panel', async () => {
     getPublishedSimulator.mockResolvedValue({ data: payload(), error: null });
     render(<SimulatorPage modelId="m1" />);
     await screen.findByText('Goals');
     expect(screen.queryByText('Cases')).toBeNull();
+    expect(screen.queryByText('Compare the cases')).toBeNull();
   });
 
   test('selecting a case re-runs the model with that case’s values', async () => {
     getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
     render(<SimulatorPage modelId="m1" />);
-    await screen.findByText('High demand');
+    await openTryIt();
     run.mockClear();
-    fireEvent.click(screen.getByText('High demand'));
+    fireEvent.click(screen.getAllByText('High demand')[0]);
     await waitFor(() => expect(run).toHaveBeenCalled());
     const [model] = run.mock.calls[0];
     // The case's override is applied to the model that is run.
@@ -200,22 +249,68 @@ describe('SimulatorPage — published cases', () => {
   test('the case says what it changes, by name', async () => {
     getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
     render(<SimulatorPage modelId="m1" />);
-    await screen.findByText('High demand');
-    fireEvent.click(screen.getByText('High demand'));
+    await openTryIt();
+    fireEvent.click(screen.getAllByText('High demand')[0]);
     expect(await screen.findByText(/This case sets: Build rate = 4/)).toBeTruthy();
   });
 
   test('going back to the baseline runs the model as published', async () => {
     getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
     render(<SimulatorPage modelId="m1" />);
-    await screen.findByText('High demand');
-    fireEvent.click(screen.getByText('High demand'));
+    await openTryIt();
+    fireEvent.click(screen.getAllByText('High demand')[0]);
     await waitFor(() => expect(run).toHaveBeenCalled());
     run.mockClear();
     fireEvent.click(screen.getByText('Baseline'));
     await waitFor(() => expect(run).toHaveBeenCalled());
     const [model] = run.mock.calls[0];
     expect(model.constants[0].value).toBe(2);
+  });
+});
+
+// The comparison — the cases side by side, each with its goal status,
+// against the baseline.
+describe('SimulatorPage — the case comparison', () => {
+  const cases = [
+    { id: 'sc1', name: 'High demand', description: 'Demand grows 20%.', overrides: { c1: 4 } },
+  ];
+
+  test('runs the baseline and every case in one batch', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    await waitFor(() => expect(batchRun).toHaveBeenCalled());
+    const [runs] = batchRun.mock.calls[0];
+    expect(runs.map(r => r.label)).toEqual(['Baseline', 'High demand']);
+    // Every variant shares one config, so the cases differ only by their
+    // overrides — a comparison where the seed differs is not a
+    // comparison.
+    expect(runs[0].config).toBe(runs[1].config);
+    expect(runs[1].modelJson.constants[0].value).toBe(4);
+  });
+
+  test('charts the baseline with one line per case', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    await waitFor(() => expect(gridProps.current).toBeTruthy());
+    expect(gridProps.current.comparisonRuns.map(r => r.label)).toEqual(['High demand']);
+    // The comparison's own column has to survive the filter down to the
+    // exposed outputs, or the case's line is not there to draw.
+    expect(Object.keys(gridProps.current.chartData[0])).toContain('cmp_sc1_s1');
+  });
+
+  test('shows a goals table: every goal, every case, met or missed', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    expect(await screen.findByText('Goals')).toBeTruthy();
+    // The header row names each variant.
+    expect(screen.getAllByText('Baseline').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('High demand').length).toBeGreaterThan(0);
+    // The baseline's final value is 30, so "above 40" is missed and
+    // "above 20" is met.
+    const missed = screen.getByText('Capacity above 40').closest('tr');
+    expect(missed.textContent).toContain('✗');
+    const met = screen.getByText('Capacity above 20').closest('tr');
+    expect(met.textContent).toContain('✓');
   });
 });
 

@@ -1,0 +1,230 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useBatchSimulation } from '../execute/useBatchSimulation.js';
+import { buildComparisonRuns } from '../execute/comparisonRuns.js';
+import { expandSeries, buildChartData, mergeComparisonData, filterChartDataToSeries } from '../execute/resultsSeries.js';
+import ResultsPerVariableGrid from '../execute/ResultsPerVariableGrid.jsx';
+import { applyOverrides } from '../../engine/applyOverrides.js';
+import { evaluateGoals } from '../../engine/goalsEvaluation.js';
+import { runConfigFor } from '../execute/FitToDataPanel.jsx';
+import t from '../shared/tokens.js';
+import { useTheme } from '../shared/ThemeContext.jsx';
+
+// The published case comparison — the second tier of the published
+// simulator.
+//
+// The cases are the deliverable: a client wants the cases the
+// consultant ran for them, side by side, with the results and whether
+// each met its goal. This is the isee Exchange / AnyLogic Cloud tier,
+// and where the simulator stops being a page you poke and becomes
+// something you can read.
+//
+// It runs the baseline and every published case in ONE worker batch
+// (the same machinery the Run tab's Scenarios panel uses), then:
+//
+//   - charts each exposed output with the baseline and one line per
+//     case, so the difference between the cases is the shape of the
+//     chart rather than something the reader has to remember;
+//   - a goals table — every goal, every case, met or missed, with the
+//     actual value — which is the part a client actually reads.
+//
+// Nothing here can change the owner's model: it is the same model JSON
+// the simulator already has, run with the cases' overrides applied.
+
+function cloneModel(model) {
+  return JSON.parse(JSON.stringify(model));
+}
+
+// The number a goal's cell shows. Kept short: it is a table cell, not a
+// data field.
+function formatActual(value) {
+  if (value === null || value === undefined) return '';
+  if (typeof value !== 'number') return String(value);
+  if (!Number.isFinite(value)) return '';
+  const abs = Math.abs(value);
+  if (abs >= 1000) return value.toFixed(0);
+  if (abs >= 10) return value.toFixed(1);
+  return value.toFixed(2);
+}
+
+export default function PublishedCaseComparison({ model, cases, exposedOutputIds, config }) {
+  const { C: d } = useTheme();
+  const batch = useBatchSimulation();
+  const [started, setStarted] = useState(false);
+
+  // The runs: the baseline (the model as published) and one per case.
+  // Every variant shares ONE config — so one seed, one time horizon —
+  // because a comparison where the cases differ by more than their
+  // overrides is not a comparison.
+  const runs = useMemo(() => {
+    if (!model || !config) return [];
+    const list = [{ label: 'Baseline', modelJson: cloneModel(model), config }];
+    for (const c of cases || []) {
+      list.push({
+        label: c.name,
+        modelJson: applyOverrides(cloneModel(model), c.overrides || {}).model,
+        config,
+      });
+    }
+    return list;
+  }, [model, cases, config]);
+
+  // Run the batch once. The public page does not edit, so the results
+  // do not go stale — there is nothing to re-run for.
+  useEffect(() => {
+    if (started || runs.length === 0) return;
+    setStarted(true);
+    batch.run(runs);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the batch is
+    // run once, when the runs are first available; `runs` is a fresh array
+    // every render and would re-run the whole batch.
+  }, [runs, started]);
+
+  const results = batch.results;
+  const baseResult = results?.[0]?.result || null;
+
+  const seriesList = useMemo(
+    () => (baseResult ? expandSeries(baseResult, model) : []),
+    [baseResult, model],
+  );
+  const chartData = useMemo(
+    () => (baseResult ? buildChartData(baseResult, seriesList, model?.experimentDefaults) : []),
+    [baseResult, seriesList, model],
+  );
+  const comparisonRuns = useMemo(
+    () => buildComparisonRuns(results, cases || [], seriesList, model?.experimentDefaults),
+    [results, cases, seriesList, model],
+  );
+  const merged = useMemo(
+    () => mergeComparisonData(chartData, comparisonRuns),
+    [chartData, comparisonRuns],
+  );
+
+  // Only the outputs the owner exposed are charted — the same rule the
+  // interactive view follows.
+  const visibleSeries = useMemo(
+    () => (exposedOutputIds && exposedOutputIds.size > 0
+      ? seriesList.filter(s => exposedOutputIds.has(s.id))
+      : seriesList),
+    [seriesList, exposedOutputIds],
+  );
+  const visibleChartData = useMemo(
+    () => filterChartDataToSeries(merged, visibleSeries, comparisonRuns),
+    [merged, visibleSeries, comparisonRuns],
+  );
+
+  // The goals table. Every goal, every variant, with the actual value
+  // and whether it was met.
+  const goalRows = useMemo(() => {
+    if (!results || !model) return [];
+    const goals = model.goals || [];
+    if (goals.length === 0) return [];
+    const perVariant = results.map(r => (r?.result ? evaluateGoals(goals, r.result, model) : []));
+    return goals.map((g, gi) => ({
+      id: g.id || g.variableId,
+      label: g.label || g.variableId,
+      metric: g.metric || 'final',
+      operator: g.operator || '',
+      target: g.target,
+      cells: perVariant.map(evs => {
+        const ev = evs[gi];
+        if (!ev) return { state: 'error', detail: null };
+        if (!ev.evaluated) return { state: 'unknown', detail: null };
+        return { state: ev.pass ? 'met' : 'missed', detail: ev.actual };
+      }),
+    }));
+  }, [results, model]);
+
+  const variantLabels = useMemo(
+    () => (results || []).map((r, i) => (i === 0 ? 'Baseline' : r.label)),
+    [results],
+  );
+
+  if (batch.status === 'error') {
+    return (
+      <p role="alert" style={{ color: d.danger, fontSize: t.fontSize.sm, margin: 0 }}>
+        {`The cases could not be run: ${batch.error}`}
+      </p>
+    );
+  }
+
+  if (batch.status !== 'complete') {
+    return (
+      <p style={{ color: d.textMuted, fontSize: t.fontSize.sm, margin: 0 }}>
+        {batch.progress?.total
+          ? `Running ${batch.progress.total} cases…`
+          : 'Running the cases…'}
+      </p>
+    );
+  }
+
+  const failed = (results || []).filter(r => !r?.result);
+
+  return (
+    <div>
+      {failed.length > 0 && (
+        <p role="alert" style={{ color: d.danger, fontSize: t.fontSize.xs, margin: '0 0 12px' }}>
+          {`${failed.length} case${failed.length === 1 ? '' : 's'} could not be run: ${failed.map(f => f.label).join(', ')}.`}
+        </p>
+      )}
+
+      {visibleSeries.length > 0 ? (
+        <ResultsPerVariableGrid
+          model={model}
+          seriesList={visibleSeries}
+          chartData={visibleChartData}
+          comparisonRuns={comparisonRuns}
+          hiddenKeys={new Set()}
+        />
+      ) : (
+        <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>
+          This model has no outputs to show.
+        </p>
+      )}
+
+      {goalRows.length > 0 && (
+        <div style={{ marginTop: t.space.lg }}>
+          <h3 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 6px' }}>Goals</h3>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ borderCollapse: 'collapse', fontSize: t.fontSize.xs, width: '100%' }}>
+              <thead>
+                <tr>
+                  <th style={{ textAlign: 'left', padding: '6px 10px', borderBottom: `1px solid ${d.border}`, color: d.textMuted, fontWeight: t.fontWeight.semibold }}>Goal</th>
+                  {variantLabels.map(label => (
+                    <th key={label} style={{ textAlign: 'left', padding: '6px 10px', borderBottom: `1px solid ${d.border}`, color: d.textMuted, fontWeight: t.fontWeight.semibold, whiteSpace: 'nowrap' }}>{label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {goalRows.map(row => (
+                  <tr key={row.id}>
+                    <td style={{ padding: '6px 10px', borderBottom: `1px solid ${d.border}`, color: d.text }}>
+                      {row.label}
+                      <span style={{ color: d.textMuted }}>
+                        {` — ${row.metric} ${row.operator} ${row.target}`}
+                      </span>
+                    </td>
+                    {row.cells.map((cell, i) => {
+                      const color = cell.state === 'met' ? d.success : cell.state === 'missed' ? d.danger : d.textMuted;
+                      const mark = cell.state === 'met' ? '✓' : cell.state === 'missed' ? '✗' : '—';
+                      const detail = cell.state === 'unknown'
+                        ? 'not evaluated'
+                        : cell.state === 'error'
+                          ? 'did not run'
+                          : formatActual(cell.detail);
+                      return (
+                        <td key={`${row.id}-${i}`} style={{ padding: '6px 10px', borderBottom: `1px solid ${d.border}`, color, whiteSpace: 'nowrap' }}>
+                          <span style={{ fontWeight: t.fontWeight.semibold }}>{mark}</span>
+                          {detail ? <span style={{ color: d.textMuted }}>{` ${detail}`}</span> : null}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
