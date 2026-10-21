@@ -7,6 +7,14 @@ vi.mock('../../src/db/publishedSimulators.js', () => ({
   getPublishedSimulator: (...args) => getPublishedSimulator(...args),
 }));
 
+// The per-variable chart grid is replaced with a stub that records the
+// props it was given, so the tests can look at the chart data the page
+// built without depending on how Recharts renders in jsdom.
+const { gridProps } = vi.hoisted(() => ({ gridProps: { current: null } }));
+vi.mock('../../src/ui/execute/ResultsPerVariableGrid.jsx', () => ({
+  default: (props) => { gridProps.current = props; return null; },
+}));
+
 // The engine runs in a Web Worker in the app; jsdom has no Worker, so
 // the simulation hook is stood in for. The point of these tests is the
 // PAGE — what it shows, what it exposes, and what it refuses to show.
@@ -106,6 +114,52 @@ describe('SimulatorPage', () => {
     getPublishedSimulator.mockResolvedValue({ data: null, error: { message: 'boom' } });
     render(<SimulatorPage modelId="m1" />);
     expect(await screen.findByText('This simulator is not available')).toBeTruthy();
+  });
+});
+
+// The x-axis of a dated model must show dates. buildChartData adds a
+// `date` column (epoch-ms) when the model has a start date and a
+// calendar time unit; filtering the chart data down to the exposed
+// series must not throw that column away, or every dated model's axis
+// silently reverts to raw simulation time.
+describe('SimulatorPage — the date axis', () => {
+  const datedModel = {
+    ...modelJson,
+    experimentDefaults: {
+      stopTime: 10, dt: 0.25, integrationMethod: 'rk4',
+      startDate: '2026-01-01', timeUnit: 'days',
+    },
+  };
+
+  test('the chart data keeps its date column', async () => {
+    getPublishedSimulator.mockResolvedValue({
+      data: payload({ model: { id: 'm1', name: 'Energy pathways', description: 'A model', model_json: datedModel } }),
+      error: null,
+    });
+    render(<SimulatorPage modelId="m1" />);
+    await waitFor(() => expect(gridProps.current).toBeTruthy());
+    expect(gridProps.current.chartData[0].date).toBeTruthy();
+    expect(typeof gridProps.current.chartData[0].date).toBe('number');
+  });
+
+  test('a model with no start date has no date column', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: payload(), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    await waitFor(() => expect(gridProps.current).toBeTruthy());
+    expect(gridProps.current.chartData[0].date).toBeUndefined();
+  });
+});
+
+// The sliders' default instruction line mentions the Run tab's "Save this
+// preview" button. The simulator has no such button — a visitor's run is
+// not a saved run — so it says what actually happens instead.
+describe('SimulatorPage — the sliders', () => {
+  test('does not promise a “Save this preview” button that does not exist', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: payload(), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    expect(await screen.findByText('Try it')).toBeTruthy();
+    expect(screen.queryByText(/Save this preview/)).toBeNull();
+    expect(screen.getByText(/Move a slider/)).toBeTruthy();
   });
 });
 

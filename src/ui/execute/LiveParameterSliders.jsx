@@ -25,7 +25,11 @@ import { IconInfo } from '../shared/Icon.jsx';
 // in the model being handed over. When it is given it REPLACES the
 // model's own hidden-parameter list — an explicit published list is the
 // owner's decision, not a filter on top of the model's defaults.
-export default function LiveParameterSliders({ model, onRunWithOverrides, expanded, includeIds = null }) {
+// `intro` (optional) replaces the default instruction line. The default
+// mentions the Run tab's "Save this preview" button, which does not exist
+// everywhere these sliders are used — the published simulator has no such
+// button, because a visitor's run is not a saved run.
+export default function LiveParameterSliders({ model, onRunWithOverrides, expanded, includeIds = null, intro }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const hiddenParams = new Set(model.experimentDefaults?.hiddenSliderParams || []);
@@ -100,7 +104,7 @@ export default function LiveParameterSliders({ model, onRunWithOverrides, expand
   return (
     <div style={{ maxWidth: '900px', margin: `${t.space.xl} auto 0`, borderTop: `1px solid ${d.border}`, paddingTop: t.space.lg }}>
       <p style={{ fontSize: '11px', color: d.textMuted, margin: `0 0 ${t.space.md}`, lineHeight: 1.4 }}>
-        Adjust parameters to preview — click "Save this preview" to keep a result.
+        {intro ?? 'Adjust parameters to preview — click "Save this preview" to keep a result.'}
       </p>
         {/* Filter — shown only once the list is long enough to need one,
             same threshold SeriesSelectList.jsx already uses. */}

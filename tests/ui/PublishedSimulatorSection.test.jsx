@@ -82,16 +82,44 @@ describe('PublishedSimulatorSection', () => {
     expect(screen.queryByText('Nothing to choose from.')).toBeNull();
   });
 
+  // The pickers must be there BEFORE publishing too, so the owner can see
+  // what is about to be exposed rather than discovering it afterwards.
+  test('shows the parameters and outputs before the first publish', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: null, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={model} />);
+    expect(await screen.findByText('Publish simulator')).toBeTruthy();
+    expect(screen.getByText('Parameters they can move')).toBeTruthy();
+    expect(screen.getByText('Outputs to show')).toBeTruthy();
+    expect(screen.getByText('Base rate')).toBeTruthy();
+    expect(screen.getByText('Capacity')).toBeTruthy();
+  });
+
   // The author has already told Loop which parameters matter, in Run →
-  // Settings → Slider Parameters. The simulator must not ask again.
-  test('a parameter the author hid in the Run settings is not offered', async () => {
-    getSimulatorSettings.mockResolvedValue({ data: published, error: null });
+  // Settings → Slider Parameters. A hidden one is still offered — the
+  // owner may want to expose it to a client — but it is not ticked.
+  test('a parameter the author hid in the Run settings is offered but not ticked', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: null, error: null });
     render(<PublishedSimulatorSection modelId="m1" model={{
       ...model,
       experimentDefaults: { hiddenSliderParams: ['c2'] },
     }} />);
-    expect(await screen.findByText('Base rate')).toBeTruthy();
-    expect(screen.queryByText('Efficiency')).toBeNull();
+    await screen.findByText('Base rate');
+    const efficiency = screen.getByText('Efficiency').closest('label');
+    expect(efficiency.querySelector('input').checked).toBe(false);
+    const baseRate = screen.getByText('Base rate').closest('label');
+    expect(baseRate.querySelector('input').checked).toBe(true);
+  });
+
+  // On a reopen, the panel shows the selection again — the saved one, or
+  // the model's settings when nothing has been saved yet.
+  test('on a reopen the selection is shown again', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: published, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={model} />);
+    await screen.findByText('Base rate');
+    const baseRate = screen.getByText('Base rate').closest('label');
+    expect(baseRate.querySelector('input').checked).toBe(true);
+    const efficiency = screen.getByText('Efficiency').closest('label');
+    expect(efficiency.querySelector('input').checked).toBe(false);
   });
 
   // A caller holding a database row rather than the in-memory model
@@ -115,7 +143,9 @@ describe('PublishedSimulatorSection', () => {
     const [modelId, settings] = saveSimulatorSettings.mock.calls[0];
     expect(modelId).toBe('m1');
     expect(settings.exposedParams).toEqual(['c1', 'c2']);
-    expect(settings.exposedOutputs).toEqual(['s1']);
+    // No curated Output Variables — so every output, exactly as the Run
+    // tab shows them (an empty list there means "hide nothing").
+    expect(settings.exposedOutputs).toEqual(['s1', 'f1']);
     expect(settings.enabled).toBe(true);
   });
 
@@ -186,7 +216,6 @@ describe('PublishedSimulatorSection', () => {
     render(<PublishedSimulatorSection modelId="m1" model={model} />);
     expect(await screen.findByText(/Nothing is exposed yet/)).toBeTruthy();
   });
-
   test('a save failure is reported, not swallowed', async () => {
     getSimulatorSettings.mockResolvedValue({ data: published, error: null });
     saveSimulatorSettings.mockResolvedValue({ data: null, error: { message: 'permission denied' } });

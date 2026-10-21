@@ -124,9 +124,14 @@ export default function SimulatorPage({ modelId }) {
     if (exposedOutputIds.size === 0) return chartData;
     const keys = new Set(visibleSeries.map(s => s.key));
     return chartData.map(row => {
+      // `date` is kept: buildRow adds it (epoch-ms) when the model has a
+      // start date and a calendar time unit, and the chart's x-axis reads
+      // it to label the axis with real dates. Dropping it with the
+      // unexposed series silently turned every dated model's axis back
+      // into raw simulation time.
       const out = { time: row.time };
       for (const [k, v] of Object.entries(row)) {
-        if (k === 'time' || keys.has(k)) out[k] = v;
+        if (k === 'time' || k === 'date' || keys.has(k)) out[k] = v;
       }
       return out;
     });
@@ -188,13 +193,11 @@ export default function SimulatorPage({ modelId }) {
         {showParams && (
           <aside style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md }}>
             <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 4px' }}>Try it</h2>
-            <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: '0 0 8px' }}>
-              Move a parameter to see what it does to the model.
-            </p>
             <LiveParameterSliders
               model={modelJson}
               onRunWithOverrides={handleRunWithOverrides}
               includeIds={exposedParamIds}
+              intro="Move a slider — the model re-runs and the results update."
             />
           </aside>
         )}
