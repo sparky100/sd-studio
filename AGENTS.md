@@ -521,6 +521,47 @@ files / 1372 passing; production build succeeds.
 
 ---
 
+## Six comparison line styles (PR #196)
+**Date:** October 2026 | **Status:** Complete
+
+Found in use: the app itself only allows a comparison of three
+scenarios. That limit turned out to be protecting something technical,
+not expressing a product decision — and the published simulator was not
+applying it.
+
+**The defect.** `COMPARISON_LINE_STYLES` had exactly **three** tiers,
+and the Run tab's `MAX_COMPARISON_RUNS = 3` existed to protect them —
+the cap was a consequence of the styles, not a choice about how many
+scenarios are useful. The **published** case comparison had no such cap,
+and the published UK energy model has **four cases**. So the fourth case
+was drawn with the **third's identical dash pattern and opacity**: two
+of the four cases were indistinguishable on every one of the twenty
+charts, and nothing on the page said so. A reader comparing "Onward
+power policy, mandates kept" against "Current power policy, mandates
+dropped" was looking at one line.
+
+**The fix.**
+1. **Six tiers instead of three**, each a distinguishable dash pattern
+   and opacity. Six is the practical ceiling before a chart turns to
+   soup.
+2. **The published simulator refuses a seventh case**, where the owner
+   can see why — rather than silently producing a chart that lies.
+
+The Run tab's own cap of three is **unchanged**: it is now a legibility
+choice rather than a technical limit, and raising it is the owner's
+call.
+
+Verification: `tests/engine/comparisonLineStyles.test.js` (new, 4) —
+every tier distinct from every other, the first tier keeping the
+long-standing single-comparison look, and enough tiers for a published
+comparison. `tests/ui/PublishedSimulatorSection.test.jsx` (23) — a
+seventh case is refused, with the reason shown.
+`tests/ui/resultsSeries.test.js` — the distinctness check widened from
+three tiers to every tier. UI suite 178 files / 2153 passing; engine
+project 70 files / 1376 passing; production build succeeds.
+
+---
+
 ## Phase 2, slice 3 of the October 2026 competitive review: "Ask about this model"
 **Date:** October 2026 | **Status:** Complete (PR #185)
 
