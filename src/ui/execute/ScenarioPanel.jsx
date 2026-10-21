@@ -432,6 +432,12 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
             {selectedCount >= MAX_COMPARISON_RUNS && (
               <div style={{ fontSize: '10px', color: d.textMuted, marginTop: '4px' }}>{`Up to ${MAX_COMPARISON_RUNS} scenarios at a time (plus baseline).`}</div>
             )}
+            {/* The path to publishing a scenario as a case a client can
+                select is two tabs away, and nothing said so. */}
+            <div style={{ fontSize: '10px', color: d.textMuted, marginTop: '6px' }}>
+              These same scenarios can be published as named cases on a public
+              simulator: Access &amp; Sharing → Published simulator → Cases to publish.
+            </div>
           </div>
         )}
 

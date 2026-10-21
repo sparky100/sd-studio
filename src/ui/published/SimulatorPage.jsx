@@ -40,6 +40,54 @@ function cloneModel(model) {
   return JSON.parse(JSON.stringify(model));
 }
 
+// A long description, clamped with a "Read more".
+//
+// A model's description is the author's own words, and a good one is long
+// — the UK energy model publishes 1,500 characters of it. On a phone that
+// is thirty-five lines, two screens of prose before the visitor reaches a
+// single chart. So the description is clamped to a few lines, and the
+// reader can open it.
+//
+// The clamp is measured, not guessed: the ref reports whether the text
+// actually overflows the clamp, so the "Read more" only appears when
+// there is genuinely more to read.
+function ClampedDescription({ text, isMobile }) {
+  const { C: d } = useTheme();
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const ref = useRef(null);
+  const lines = isMobile ? 4 : 8;
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    setOverflows(el.scrollHeight > el.clientHeight + 2);
+  }, [text, lines, expanded]);
+
+  return (
+    <div>
+      <p
+        ref={ref}
+        style={{
+          margin: '0 0 8px', fontSize: t.fontSize.sm, color: d.textMuted, maxWidth: 720,
+          display: '-webkit-box', WebkitLineClamp: expanded ? 'unset' : lines,
+          WebkitBoxOrient: 'vertical', overflow: expanded ? 'visible' : 'hidden',
+        }}
+      >
+        {text}
+      </p>
+      {overflows && (
+        <button
+          onClick={() => setExpanded(e => !e)}
+          style={{ background: 'none', border: 'none', padding: 0, margin: '0 0 8px', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold }}
+        >
+          {expanded ? 'Show less' : 'Read more'}
+        </button>
+      )}
+    </div>
+  );
+}
+
 // A published simulator gives the same numbers every time it is opened.
 // A random seed would make a client's second visit disagree with their
 // first, which is exactly the sort of thing that loses a model its
@@ -57,6 +105,8 @@ export default function SimulatorPage({ modelId }) {
   // or the interactive model (the exploration). The cases are the
   // deliverable, so they are what a client sees first.
   const [view, setView] = useState('compare');
+  // On a phone the parameters start collapsed — see the aside below.
+  const [paramsOpen, setParamsOpen] = useState(!isMobile);
   const sim = useSimulation();
   const result = sim.result;
 
@@ -271,7 +321,7 @@ export default function SimulatorPage({ modelId }) {
       <header style={{ borderBottom: `1px solid ${d.border}`, background: d.surfaceAlt, padding: `${t.space.lg} clamp(16px, 4vw, 48px)` }}>
         <div style={{ maxWidth: 1200, margin: '0 auto' }}>
           <h1 style={{ fontSize: t.fontSize.lg, fontWeight: t.fontWeight.semibold, margin: '0 0 4px' }}>{title}</h1>
-          {description && <p style={{ margin: '0 0 8px', fontSize: t.fontSize.sm, color: d.textMuted, maxWidth: 720 }}>{description}</p>}
+          {description && <ClampedDescription text={description} isMobile={isMobile} />}
           <p style={{ margin: 0, fontSize: t.fontSize.xs, color: d.textMuted }}>
             {`Prepared with Loop`}
             {payload?.model?.name ? ` · Model: ${payload.model.name}` : ''}
@@ -292,21 +342,40 @@ export default function SimulatorPage({ modelId }) {
       }}>
         {/* Parameters */}
         {showParams && (
-          <aside style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md }}>
-            <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 4px' }}>Parameters</h2>
-            <LiveParameterSliders
-              model={modelJson}
-              onRunWithOverrides={handleRunWithOverrides}
-              includeIds={exposedParamIds}
-              intro="Move a slider — the model re-runs and the results update."
-              resetKey={selectedCaseId}
-              resetTo={selectedCase?.overrides}
-            />
+          <aside style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md, order: isMobile ? 2 : 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.xs }}>
+              <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: 0 }}>
+                {`Parameters (${paramCount})`}
+              </h2>
+              {/* On a phone the sliders are collapsed by default. This
+                  model's panel is 34 sliders tall — nearly five screens —
+                  and on a phone they would push the chart the visitor came
+                  for off the bottom of the screen. */}
+              {isMobile && (
+                <button
+                  onClick={() => setParamsOpen(o => !o)}
+                  aria-expanded={paramsOpen}
+                  style={{ background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '4px 10px', color: d.text, cursor: 'pointer', fontSize: t.fontSize.xs }}
+                >
+                  {paramsOpen ? 'Hide' : 'Show'}
+                </button>
+              )}
+            </div>
+            {(!isMobile || paramsOpen) && (
+              <LiveParameterSliders
+                model={modelJson}
+                onRunWithOverrides={handleRunWithOverrides}
+                includeIds={exposedParamIds}
+                intro="Move a slider — the model re-runs and the results update."
+                resetKey={selectedCaseId}
+                resetTo={selectedCase?.overrides}
+              />
+            )}
           </aside>
         )}
 
         {/* Results */}
-        <main style={{ minWidth: 0 }}>
+        <main style={{ minWidth: 0, order: isMobile ? 1 : 0 }}>
           {/* The two views. The cases are the deliverable — a client wants
               the cases the consultant ran for them — so the comparison is
               what a visitor sees first. "Try it" is the interactive
