@@ -44,8 +44,13 @@ const STUB = `<script>
     b.style.maxWidth = W + 'px';
     b.style.overflowX = 'hidden';
   }
+  // The page's padding is clamp(16px, 4vw, 48px), and vw resolves against
+  // the REAL viewport — which is wider than the emulated phone. Without
+  // this the preview would show a phone with a tablet's gutters.
+  var padFix = document.createElement('style');
+  padFix.textContent = '[style*="4vw"]{padding-left:16px !important;padding-right:16px !important;}';
   new MutationObserver(apply).observe(document.documentElement, { childList: true, subtree: true });
-  addEventListener('DOMContentLoaded', apply);
+  addEventListener('DOMContentLoaded', function () { apply(); document.head.appendChild(padFix); });
   addEventListener('load', apply);
 })();
 </script>`;
