@@ -374,6 +374,88 @@ production build succeeds.
 
 ---
 
+## Phase 4 of the October 2026 competitive review: the model's own test suite
+**Date:** October 2026 | **Status:** Complete (PR #193)
+
+Phase 4's moat: **no competitor has this.**
+
+### The problem
+A goal says what must be true ("emissions stay below 5 by 2050"). A
+**test** says what the model *did* ("capacity came out at 100 GW"). The
+second is a regression test for the model itself — record the value once,
+and every later run is checked against it. If a change moves the number,
+the test goes red and the modeller knows why.
+
+Nothing in the field does this. Vensim's Reality Check is a **structural
+gate** on the model (is it well formed, are the equations sound), not a
+record of what the model produced, and no tool checks a model's *output*
+against a stored expectation. It is the same idea as a unit test in
+software, applied to a simulation.
+
+### The fix
+- **`src/engine/modelTests.js`** (new, pure) — `testValue`,
+  `checkModelTests`, `toleranceOf`, `captureTest`, `testSummary`,
+  `testVariableName`.
+- **`src/ui/execute/ModelTestsPanel.jsx`** (new) — the Run tab's new
+  **Tests** tab: the report, the recorder, and the goal assertions.
+- **`src/ui/execute/ExecuteShell.jsx`** — the tab.
+- **`mcp/src/tools.js`, `mcp/src/server.js`** — the new verb
+  `loop_assert_model`, and the assistant's workflow note.
+
+The tests live in `model.tests`, so they travel with the model, version
+with it, and export with it.
+
+### Decisions
+1. **A test that cannot be checked is not a failure.** A subscripted
+   variable has no single "final value" across its elements, and a
+   variable the run did not record has no value at all — both come back
+   as *not evaluated*, which is a gap in the suite rather than a
+   failure of the model. The same rule `evaluateGoals` follows.
+2. **A percentage is the default tolerance**, because a system dynamics
+   model's values span orders of magnitude; an absolute tolerance is
+   available for a hard bound. The mode is explicit rather than
+   inferred, so an expected value of zero can use an absolute tolerance.
+3. **A test is recorded from a run, not typed in.** Run the model,
+   record what it gave, and every later run is checked against it. The
+   engine takes the id and the capture timestamp from the caller, so
+   nothing in it depends on when it ran — and `src/engine/` keeps its
+   no-`Math.random` rule.
+4. **The goal assertions sit alongside the tests.** A goal whose metric
+   is 'always' or 'never' is the same kind of verdict from a different
+   source — the author's intent rather than a recorded fact — so the
+   two are reported in one place.
+
+### Not changed
+- **A saved run does not yet carry the verdict.** A run recorded before
+  a test broke does not itself say so. The plan's "an assertion kind
+  that fails the run" is the remaining half of this row.
+- The other five Phase 4 rows (causal tracing, the policy optimiser,
+  subscripted loop dominance, delay hunting, the quality linter) are
+  not started.
+
+### Verification
+- `tests/engine/modelTests.test.js` (new, 23): each metric read
+  correctly; the value at the nearest recorded time; a variable the run
+  did not record; a subscripted variable; a value inside the tolerance
+  passing and one outside it failing with the deviation; a test that
+  could not be evaluated; the summary counting passed, failed and
+  unevaluated separately; and a recorded test passing against the run
+  it came from.
+- `tests/ui/ModelTestsPanel.test.jsx` (new, 7): a passing test, a
+  failing one with its deviation, the summary, the no-run message,
+  recording this run's value, editing and removing a test, and the goal
+  assertions shown alongside.
+- `tests/mcp/loopMcpTools.test.js` (5): a model with no tests says so
+  rather than reporting a clean run; a passing test; a failing test with
+  the deviation; a goal assertion reported with the others; and the JSON
+  output carrying the verdicts as data.
+- `mcp/test/e2e.test.mjs`: the tool list is now fourteen.
+- Engine project 70 files / 1372 passing (2 skipped — the wall-clock
+  assertions, by design in CI); UI suite 178 files / 2147 passing;
+  production build succeeds; the MCP bundle is regenerated.
+
+---
+
 ## Phase 2, slice 3 of the October 2026 competitive review: "Ask about this model"
 **Date:** October 2026 | **Status:** Complete (PR #185)
 
