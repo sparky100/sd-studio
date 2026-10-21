@@ -237,6 +237,88 @@ passing; UI suite 176 files / 2122 passing; production build succeeds.
 
 ---
 
+## Phase 1 of the October 2026 competitive review: published cases
+**Date:** October 2026 | **Status:** Complete (PR #190)
+
+The first slice of the extension the plan records as Phase 1's "published
+cases", and the request that came out of *using* the simulator.
+
+### The reasoning
+**The sliders are the toy; the scenarios are the deliverable.** A client
+does not want to explore a parameter space — they want the cases the
+consultant ran for them, with the reasons, and the results. The
+scenario's name and description are the prose that goes in a deck.
+
+And Loop already has scenarios: the engine runs them, the ScenarioPanel
+compares them against a baseline, and Export JSON carries them. This is
+the existing capability over a public surface, not a new domain concept
+— and it surfaces a feature that is close to invisible today.
+
+### The fix
+- **`supabase/migrations/012_published_cases.sql`** — the
+  `exposed_scenarios` column, and the public read function widened to
+  carry the cases.
+- **`src/db/publishedSimulators.js`** — the exposed cases in the owner's
+  settings.
+- **`src/ui/shared/PublishedSimulatorSection.jsx`** — the "Cases to
+  publish" picker, with the honest warning.
+- **`src/ui/published/SimulatorPage.jsx`** — the cases a visitor can
+  select.
+- **`src/ui/execute/LiveParameterSliders.jsx`** — a `resetKey`/`resetTo`
+  pair, so a case's values can be loaded into the sliders.
+
+### Decisions
+1. **The exposed list holds scenario ids, not copies.** Editing a
+   scenario in the app changes the published case with it, and a deleted
+   scenario simply stops appearing. A snapshot would drift from the model
+   it belongs to, and the drift would be invisible.
+2. **A case that sets a parameter the owner did not expose is flagged,
+   not silently published.** The visitor would see the results change in
+   a way they cannot attribute or control — the worst behaviour a
+   published model can have. The picker names the parameter and offers to
+   expose it in one click.
+3. **A case is a starting point, not a cage.** Selecting one loads its
+   values into the sliders and re-runs; the visitor can then keep moving
+   a slider. Inviting exploration beats presenting a fixed result.
+4. **The visitor's overrides are applied first, the sliders' second.** A
+   slider the visitor has moved wins, and a case's override on a
+   parameter the owner did *not* expose survives — the sliders know
+   nothing about it, so without this it would be dropped the moment a
+   visitor touched anything.
+
+### Not changed
+- **No visitor accounts, no saved visitor runs, no live data.** The
+  public surface stays account-free.
+- **The case comparison (Tier 2)** — the cases side by side, each with
+  its goal status, against the baseline — is not started. It depends on
+  this payload.
+
+### Verification
+- `tests/ui/PublishedSimulatorSection.test.jsx` (22): the saved scenarios
+  are listed as cases to publish; a model with none says so; publishing
+  includes the ticked cases; a case that sets a parameter which is not
+  exposed is flagged; one click exposes the parameter a case needs.
+- `tests/ui/SimulatorPage.test.jsx` (19): the cases are listed with their
+  descriptions; a model with no cases has no cases panel; selecting a
+  case re-runs the model with that case's values; the case says what it
+  changes, by name; going back to the baseline runs the model as
+  published.
+- `tests/ui/ModelDetail.export.test.jsx` and
+  `tests/ui/CollaboratorsPanel.test.jsx`: their `db/models.js` mocks
+  gained `getScenarios`, and the export test's one-time mock became a
+  persistent one — the Access tab now also reads the scenarios, so a
+  single queued call would have been consumed by that rather than by the
+  export.
+- Engine project 68 files / 1326 passing (2 skipped — the wall-clock
+  assertions, by design in CI); UI suite 176 files / 2132 passing;
+  production build succeeds.
+
+### To deploy
+**`supabase/migrations/012_published_cases.sql` must be applied** to the
+Supabase project. Until it is, the published simulator has no cases.
+
+---
+
 ## Phase 2, slice 3 of the October 2026 competitive review: "Ask about this model"
 **Date:** October 2026 | **Status:** Complete (PR #185)
 
