@@ -219,6 +219,10 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
   // saves (sd_models RLS: owner or invited editor only); this makes the
   // screen say so instead of letting edits fail silently.
   const [viewOnly, setViewOnly] = useState(false);
+  // Whether the signed-in user owns the model (not merely an invited
+  // editor). Publishing a simulator is the owner's call — see
+  // PublishedSimulatorSection.
+  const [isOwner, setIsOwner] = useState(true);
   const [copyState, setCopyState] = useState(null); // null | 'copying' | 'error'
   const [loadError, setLoadError]   = useState(null);
   const [saving, setSaving]         = useState(false);
@@ -303,6 +307,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
       setSavedModel(fullModel);
       setRowVersion(data.row_version ?? null);
       historyHook.pushChange(fullModel);
+      setIsOwner(!data.user_id || data.user_id === userId);
       if (data.user_id && data.user_id !== userId) {
         const role = await getMyCollaboratorRole(modelId).catch(() => null);
         if (cancelled) return;
@@ -1044,7 +1049,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
         viewOnly,
       }),
       activeView === 'history' && React.createElement(ResultsShell, { modelId, model, userId, zenMode, onZenModeChange: setZenMode, runComparison }),
-      activeView === 'access' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(CollaboratorsPanel, { modelId, userId, model, onChange: handleModelChange, onExportXmile: handleExportXmile, onExportJson: handleExportJson, inline: true, rowVersion, onVersionChange: setRowVersion }))),
+      activeView === 'access' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(CollaboratorsPanel, { modelId, userId, model, isOwner, onChange: handleModelChange, onExportXmile: handleExportXmile, onExportJson: handleExportJson, inline: true, rowVersion, onVersionChange: setRowVersion }))),
       activeView === 'versions' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(VersionHistoryPanel, { modelId, userId, model,
         onRestore: restored => handleModelChange(rehydrateRestoredModel(restored, model)),
       }))),

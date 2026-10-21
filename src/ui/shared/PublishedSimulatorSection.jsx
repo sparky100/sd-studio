@@ -1,5 +1,6 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
+  getPublishedSimulator,
   getSimulatorSettings,
   saveSimulatorSettings,
   deleteSimulatorSettings,
@@ -100,7 +101,12 @@ function CasePicker({ label, hint, cases, selected, exposedIds, onChange, onExpo
   // SAME dash and opacity, and the reader could not tell them apart. So
   // the seventh is refused here, where the owner can see why, rather
   // than silently producing a chart that lies.
-  const atLimit = selected.length >= MAX_DISTINGUISHABLE_COMPARISONS;
+  //
+  // Only cases that still exist count: the id of a deleted scenario can
+  // linger in the saved list, has no checkbox to untick, and would
+  // otherwise use up a slot invisibly.
+  const liveSelected = cases.filter(c => selectedSet.has(c.id)).length;
+  const atLimit = liveSelected >= MAX_DISTINGUISHABLE_COMPARISONS;
 
   function toggle(id) {
     const next = new Set(selectedSet);
@@ -172,7 +178,50 @@ function CasePicker({ label, hint, cases, selected, exposedIds, onChange, onExpo
   );
 }
 
-export default function PublishedSimulatorSection({ modelId, model }) {
+// What a collaborator who is not the owner sees. Publishing to the world
+// is the owner's call (the table's RLS policy allows the owner and nobody
+// else), so the controls would only fail for anyone else — and the
+// owner's settings row is not even readable to them, which made the panel
+// claim "not published" for a simulator that was live. The public read
+// is the one thing any signed-in user can see, so that is what says
+// whether it is live.
+function NonOwnerSimulatorStatus({ modelId }) {
+  const { C: d } = useTheme();
+  const [live, setLive] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    getPublishedSimulator(modelId)
+      .then(({ data }) => { if (!cancelled) setLive(!!data); })
+      .catch(() => { if (!cancelled) setLive(false); });
+    return () => { cancelled = true; };
+  }, [modelId]);
+  const url = simulatorUrl(modelId);
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: t.space.sm }}>
+      <p style={{ margin: 0, fontSize: t.fontSize.sm, color: d.textMuted, lineHeight: 1.5 }}>
+        Only the model&rsquo;s owner can publish a simulator or change what it shows.
+      </p>
+      {live === null ? (
+        <p style={{ margin: 0, fontSize: t.fontSize.xs, color: d.textMuted }}>Checking…</p>
+      ) : live ? (
+        <p style={{ margin: 0, fontSize: t.fontSize.xs, color: d.text }}>
+          {'Published — '}
+          <a href={url} target="_blank" rel="noreferrer" style={{ color: d.accent }}>{url}</a>
+          . Changes you make to the model appear on it.
+        </p>
+      ) : (
+        <p style={{ margin: 0, fontSize: t.fontSize.xs, color: d.textMuted }}>Not published.</p>
+      )}
+    </div>
+  );
+}
+
+export default function PublishedSimulatorSection({ modelId, model, isOwner = true }) {
+  if (!isOwner) return <NonOwnerSimulatorStatus modelId={modelId} />;
+  return <OwnerSimulatorSection modelId={modelId} model={model} />;
+}
+
+function OwnerSimulatorSection({ modelId, model }) {
   const { C: d } = useTheme();
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -189,6 +238,10 @@ export default function PublishedSimulatorSection({ modelId, model }) {
   });
   // The model's saved scenarios — the candidates for the published cases.
   const [scenarios, setScenarios] = useState([]);
+  // Whether that list loaded. Stale case ids are only pruned on save once
+  // it has: pruning against a list that failed to load would unpublish
+  // every case.
+  const [scenariosLoaded, setScenariosLoaded] = useState(false);
 
   // The model's own variables — the stocks, flows, auxiliaries and
   // constants the pickers list.
@@ -268,6 +321,7 @@ export default function PublishedSimulatorSection({ modelId, model }) {
         if (cancelled) return;
         if (error) { setError(error.message || 'Could not load the saved scenarios.'); return; }
         setScenarios(data || []);
+        setScenariosLoaded(true);
       })
       .catch(() => { if (!cancelled) setScenarios([]); });
     return () => { cancelled = true; };
@@ -323,35 +377,47 @@ export default function PublishedSimulatorSection({ modelId, model }) {
     });
   }, [scenarios, draft.exposedParams, constantRowsByBase, constantNameById]);
 
+  // The model as it is when the settings load. Read through a ref so the
+  // load runs once per model: depending on the model itself re-fetched
+  // the settings and reset the draft on every model change — including
+  // the Public/Private toggle on this same tab — throwing away whatever
+  // the owner had ticked but not yet saved.
+  const latestRef = useRef({ modelJson, settingsSelection });
+  latestRef.current = { modelJson, settingsSelection };
+
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     getSimulatorSettings(modelId).then(({ data, error }) => {
       if (cancelled) return;
+      const { modelJson: mj, settingsSelection: sel } = latestRef.current;
       setSettings(data);
-      // The draft always starts from something meaningful. Before the
-      // first publish there is no saved selection, so it starts from the
-      // model's own settings — the parameters the Run tab shows and the
-      // outputs the author marked. After a publish it starts from what
-      // was saved, unless that is empty (a simulator published before the
-      // panel could read the model), in which case it starts from the
-      // settings too, so the owner is shown what should be exposed rather
-      // than an empty list.
-      const savedParams = data?.exposed_params || [];
-      const savedOutputs = data?.exposed_outputs || [];
-      setDraft({
-        title: data ? (data.title || '') : (modelJson?.name || ''),
-        description: data ? (data.description || '') : (modelJson?.description || ''),
-        exposedParams: savedParams.length > 0 ? savedParams : settingsSelection.params,
-        exposedOutputs: savedOutputs.length > 0 ? savedOutputs : settingsSelection.outputs,
-        exposedScenarios: data?.exposed_scenarios || [],
-        enabled: data ? data.enabled !== false : true,
+      // Before the first publish there is no saved selection, so the
+      // draft starts from the model's own settings — the parameters the
+      // Run tab shows and the outputs the author marked. After a publish
+      // it starts from what was SAVED, empty lists included: an empty
+      // parameter list is how an owner publishes a read-only simulator,
+      // and refilling it would expose every parameter on the next Save.
+      setDraft(data ? {
+        title: data.title || '',
+        description: data.description || '',
+        exposedParams: data.exposed_params || [],
+        exposedOutputs: data.exposed_outputs || [],
+        exposedScenarios: data.exposed_scenarios || [],
+        enabled: data.enabled !== false,
+      } : {
+        title: mj?.name || '',
+        description: mj?.description || '',
+        exposedParams: sel.params,
+        exposedOutputs: sel.outputs,
+        exposedScenarios: [],
+        enabled: true,
       });
       setError(error || null);
       setLoading(false);
     });
     return () => { cancelled = true; };
-  }, [modelId, modelJson, settingsSelection]);
+  }, [modelId]);
 
   const url = simulatorUrl(modelId);
   const embed = simulatorEmbedSnippet(modelId);
@@ -367,6 +433,15 @@ export default function PublishedSimulatorSection({ modelId, model }) {
   );
   const blockingErrors = validation.errors || [];
 
+  // The case ids to save: the ticked ones that still exist. A deleted
+  // scenario's id is dropped — but only once the scenario list has
+  // loaded, or a failed load would unpublish every case.
+  function casesToSave() {
+    if (!scenariosLoaded) return draft.exposedScenarios;
+    const existing = new Set(scenarios.map(sc => sc.id));
+    return draft.exposedScenarios.filter(id => existing.has(id));
+  }
+
   async function handleSave() {
     setSaving(true);
     setError(null);
@@ -375,7 +450,7 @@ export default function PublishedSimulatorSection({ modelId, model }) {
       description: draft.description,
       exposedParams: draft.exposedParams,
       exposedOutputs: draft.exposedOutputs,
-      exposedScenarios: draft.exposedScenarios,
+      exposedScenarios: casesToSave(),
       enabled: draft.enabled,
     });
     setSaving(false);
@@ -398,7 +473,7 @@ export default function PublishedSimulatorSection({ modelId, model }) {
       description: draft.description,
       exposedParams: draft.exposedParams,
       exposedOutputs: draft.exposedOutputs,
-      exposedScenarios: draft.exposedScenarios,
+      exposedScenarios: casesToSave(),
       enabled: true,
     });
     setSaving(false);
@@ -567,17 +642,25 @@ export default function PublishedSimulatorSection({ modelId, model }) {
         onExpose={ids => setDraft({ ...draft, exposedParams: [...new Set([...draft.exposedParams, ...ids])] })}
       />
 
-      {/* Nothing exposed — either a deliberate read-only simulator, or a
-          simulator published before the panel could read the model. The
-          draft is seeded from the model's settings in both cases, so what
-          is ticked here is what would be exposed; what is LIVE is what
-          was saved. */}
+      {/* Nothing exposed — the state a simulator published by an early
+          build is in (it saved empty lists). The draft shows what was
+          saved, so the owner is offered the model's own settings in one
+          click rather than having the panel refill them silently: an
+          empty parameter list on its own is a legitimate read-only
+          simulator, and must stay empty unless the owner says otherwise. */}
       {settings && settings.exposed_params?.length === 0 && settings.exposed_outputs?.length === 0 && (
         <p style={{ margin: 0, padding: t.space.sm, border: `1px solid ${d.warning}`, borderRadius: t.radius.sm, fontSize: t.fontSize.xs, color: d.text, background: t.alpha(d.warning, 0.08) }}>
           <strong style={{ color: d.warning }}>Nothing is exposed yet.</strong>{' '}
           A visitor can open the link but has nothing to move and nothing to see.
-          The selection above is what your model&rsquo;s settings say — press Save to
-          apply it.
+          Tick what to expose and press Save, or{' '}
+          <button
+            type="button"
+            onClick={() => setDraft({ ...draft, exposedParams: settingsSelection.params, exposedOutputs: settingsSelection.outputs })}
+            style={{ background: 'none', border: 'none', padding: 0, color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs, textDecoration: 'underline' }}
+          >
+            use your Run settings&rsquo; selection
+          </button>
+          .
         </p>
       )}
 

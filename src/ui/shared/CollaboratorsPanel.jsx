@@ -8,7 +8,7 @@ import { useTheme } from './ThemeContext.jsx';
 // (viewer/editor), and model export. Renders as a modal by default (pass
 // onClose); pass inline:true to render as plain content instead — used by
 // ModelDetail's "Access & Sharing" tab.
-export default function CollaboratorsPanel({ modelId, userId, onClose, inline = false, model, onChange, onExportXmile, onExportJson, rowVersion, onVersionChange }) {
+export default function CollaboratorsPanel({ modelId, userId, onClose, inline = false, model, onChange, onExportXmile, onExportJson, rowVersion, onVersionChange, isOwner = true }) {
   const { C: d } = useTheme();
   const [collaborators, setCollaborators] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -182,7 +182,7 @@ export default function CollaboratorsPanel({ modelId, userId, onClose, inline = 
   // publishes the model to a URL anyone can open.
   const simulatorSection = showManagement && React.createElement(React.Fragment, { key: 'simulator' },
     sectionTitle('Published simulator'),
-    sectionBox(React.createElement(PublishedSimulatorSection, { modelId, model })),
+    sectionBox(React.createElement(PublishedSimulatorSection, { modelId, model, isOwner })),
   );
 
   const content = React.createElement(React.Fragment, null,
