@@ -13,7 +13,7 @@
 // unit-tested without pulling in AIDesigner.jsx's import chain down to
 // llm/apiClient.js -> db/supabase.js, which calls createClient() at module
 // load time and throws in a test environment with no VITE_SUPABASE_URL set.
-export const PRESERVED_FIELDS = ['referenceModes', 'evidence', 'assumptions', 'backingLinks', 'loopNames'];
+export const PRESERVED_FIELDS = ['referenceModes', 'evidence', 'assumptions', 'backingLinks', 'loopNames', 'tests'];
 
 export function restorePreservedFields(candidateModel, sourceModel) {
   const restored = { ...candidateModel };

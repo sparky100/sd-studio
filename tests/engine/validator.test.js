@@ -691,3 +691,17 @@ describe('units — flow/stock/time invariant (3H)', () => {
     expect(w).toBeTruthy();
   });
 });
+
+// A shared "count" dimension silenced this warning (October 2026 review):
+// a flow of cars/year into a stock of people compared as "equal".
+describe('units: counted nouns are not interchangeable', () => {
+  test('a flow in cars/year into a stock of people warns', () => {
+    const model = {
+      stocks: [{ id: 's', name: 'Population', units: 'people', initialEquation: '10' }],
+      flows: [{ id: 'f', name: 'Births', units: 'car/year', equation: '1', destStockId: 's' }],
+      auxiliaries: [], constants: [], tableFunctions: [],
+      experimentDefaults: { timeUnit: 'year', stopTime: 10, dt: 1 },
+    };
+    expect(validateModel(model).warnings.some(w => w.includes("'Births'") && w.includes('per time unit'))).toBe(true);
+  });
+});

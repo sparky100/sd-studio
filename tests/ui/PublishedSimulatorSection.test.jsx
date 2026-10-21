@@ -6,7 +6,9 @@ const getSimulatorSettings = vi.fn();
 const saveSimulatorSettings = vi.fn();
 const deleteSimulatorSettings = vi.fn();
 const getScenarios = vi.fn();
+const getPublishedSimulator = vi.fn();
 vi.mock('../../src/db/publishedSimulators.js', () => ({
+  getPublishedSimulator: (...a) => getPublishedSimulator(...a),
   getSimulatorSettings: (...a) => getSimulatorSettings(...a),
   saveSimulatorSettings: (...a) => saveSimulatorSettings(...a),
   deleteSimulatorSettings: (...a) => deleteSimulatorSettings(...a),
@@ -33,6 +35,7 @@ afterEach(() => {
   saveSimulatorSettings.mockReset();
   deleteSimulatorSettings.mockReset();
   getScenarios.mockReset();
+  getPublishedSimulator.mockReset();
 });
 
 // ModelDetail hands this panel the IN-MEMORY MODEL OBJECT: the model JSON
@@ -72,7 +75,10 @@ describe('PublishedSimulatorSection', () => {
     render(<PublishedSimulatorSection modelId="m1" model={model} />);
     expect(await screen.findByText('Publish simulator')).toBeTruthy();
     // The consequence comes before the button, not after it.
-    expect(screen.getByText(/equations and run it/)).toBeTruthy();
+    expect(screen.getByText(/read this model.s equations/)).toBeTruthy();
+    // ...and what is NOT sent, so the owner knows their working material
+    // stays private (migration 013 strips it from the public payload).
+    expect(screen.getByText(/notes, evidence, assumptions and model\s+tests are not sent/)).toBeTruthy();
   });
 
   // The pickers read the model's variables. If they look in the wrong
@@ -343,5 +349,119 @@ describe('PublishedSimulatorSection — a model that cannot run', () => {  const
     getSimulatorSettings.mockResolvedValue({ data: published, error: null });
     render(<PublishedSimulatorSection modelId="m1" model={brokenModel} />);
     expect(await screen.findByText(/published simulator will not run/i)).toBeTruthy();
+  });
+});
+
+
+// The draft follows what was SAVED once a simulator exists — including an
+// empty list, which is how an owner publishes a read-only simulator.
+describe('PublishedSimulatorSection — the saved selection is respected', () => {
+  test('a read-only simulator (no parameters) stays read-only on a reopen', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: { ...published, exposed_params: [] }, error: null });
+    saveSimulatorSettings.mockResolvedValue({ data: published, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={model} />);
+    await screen.findByText('Base rate');
+    expect(screen.getByText('Base rate').closest('label').querySelector('input').checked).toBe(false);
+    expect(screen.getByText('Efficiency').closest('label').querySelector('input').checked).toBe(false);
+    // Changing only the title must not expose every parameter.
+    fireEvent.change(screen.getByPlaceholderText('Energy pathways'), { target: { value: 'New title' } });
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(saveSimulatorSettings).toHaveBeenCalled());
+    expect(saveSimulatorSettings.mock.calls[0][1].exposedParams).toEqual([]);
+  });
+
+  test('a simulator with nothing exposed offers the Run settings in one click', async () => {
+    getSimulatorSettings.mockResolvedValue({
+      data: { ...published, exposed_params: [], exposed_outputs: [] }, error: null,
+    });
+    render(<PublishedSimulatorSection modelId="m1" model={model} />);
+    fireEvent.click(await screen.findByText(/use your Run settings/));
+    expect(screen.getByText('Base rate').closest('label').querySelector('input').checked).toBe(true);
+    expect(screen.getByText('Capacity').closest('label').querySelector('input').checked).toBe(true);
+  });
+
+  // A model change — the Public/Private toggle on this same tab, an
+  // autosave — used to re-fetch the settings and reset the draft.
+  test('an unsaved selection survives a change to the model', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: published, error: null });
+    const { rerender } = render(<PublishedSimulatorSection modelId="m1" model={model} />);
+    await screen.findByText('Efficiency');
+    fireEvent.click(screen.getByText('Efficiency').closest('label').querySelector('input'));
+    rerender(<PublishedSimulatorSection modelId="m1" model={{ ...model, is_public: true }} />);
+    await new Promise(r => setTimeout(r, 0));
+    expect(getSimulatorSettings).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Efficiency').closest('label').querySelector('input').checked).toBe(true);
+  });
+
+  test('the cases survive publishing, so the next Save keeps them', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: null, error: null });
+    getScenarios.mockResolvedValue({ data: [{ id: 'sc1', name: 'High demand', overrides: { c1: 3 } }], error: null });
+    saveSimulatorSettings.mockImplementation(async (_id, st) => ({
+      data: { ...published, exposed_scenarios: st.exposedScenarios }, error: null,
+    }));
+    render(<PublishedSimulatorSection modelId="m1" model={model} />);
+    fireEvent.click((await screen.findByText('High demand')).closest('label').querySelector('input'));
+    fireEvent.click(screen.getByText('Publish simulator'));
+    fireEvent.click(await screen.findByText('Save'));
+    await waitFor(() => expect(saveSimulatorSettings).toHaveBeenCalledTimes(2));
+    expect(saveSimulatorSettings.mock.calls[1][1].exposedScenarios).toEqual(['sc1']);
+  });
+});
+
+describe('PublishedSimulatorSection — a deleted scenario', () => {
+  const cases = Array.from({ length: 6 }, (_, i) => ({ id: `sc${i}`, name: `Case ${i}`, overrides: { c1: i } }));
+
+  test('does not use up one of the six slots', async () => {
+    getSimulatorSettings.mockResolvedValue({
+      data: { ...published, exposed_scenarios: ['gone', 'sc0', 'sc1', 'sc2', 'sc3', 'sc4'] }, error: null,
+    });
+    getScenarios.mockResolvedValue({ data: cases, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={model} />);
+    await screen.findByText('Case 5');
+    expect(screen.getByText('Case 5').closest('label').querySelector('input').disabled).toBe(false);
+  });
+
+  test('is dropped from the saved list — once the scenarios have loaded', async () => {
+    getSimulatorSettings.mockResolvedValue({
+      data: { ...published, exposed_scenarios: ['gone', 'sc0'] }, error: null,
+    });
+    getScenarios.mockResolvedValue({ data: cases, error: null });
+    saveSimulatorSettings.mockResolvedValue({ data: published, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={model} />);
+    await screen.findByText('Case 0');
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(saveSimulatorSettings).toHaveBeenCalled());
+    expect(saveSimulatorSettings.mock.calls[0][1].exposedScenarios).toEqual(['sc0']);
+  });
+
+  test('a failed scenario load does not unpublish the cases', async () => {
+    getSimulatorSettings.mockResolvedValue({
+      data: { ...published, exposed_scenarios: ['sc0'] }, error: null,
+    });
+    getScenarios.mockResolvedValue({ data: null, error: { message: 'offline' } });
+    saveSimulatorSettings.mockResolvedValue({ data: published, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={model} />);
+    fireEvent.click(await screen.findByText('Save'));
+    await waitFor(() => expect(saveSimulatorSettings).toHaveBeenCalled());
+    expect(saveSimulatorSettings.mock.calls[0][1].exposedScenarios).toEqual(['sc0']);
+  });
+});
+
+// Publishing is the owner's call; an editor collaborator's controls would
+// only fail, and the owner's settings row is not readable to them.
+describe('PublishedSimulatorSection — not the owner', () => {
+  test('says only the owner can publish, and shows a live simulator\u2019s link', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: { modelId: 'm1' }, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={model} isOwner={false} />);
+    expect(screen.getByText(/Only the model.s owner can publish/)).toBeTruthy();
+    expect(await screen.findByText('https://loop.test/s/m1')).toBeTruthy();
+    expect(screen.queryByText('Publish simulator')).toBeNull();
+    expect(getSimulatorSettings).not.toHaveBeenCalled();
+  });
+
+  test('says when it is not published', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: null, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={model} isOwner={false} />);
+    expect(await screen.findByText('Not published.')).toBeTruthy();
   });
 });

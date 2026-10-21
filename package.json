@@ -9,8 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:engine": "vitest run tests/engine --environment node",
-    "test:ui": "vitest run tests/ui --environment jsdom",
+    "test:engine": "vitest run --project engine",
+    "test:ui": "vitest run --project ui",
     "bench": "vitest run tests/engine/benchmarks --environment node",
     "prompt-pack": "node scripts/generate-prompt-pack.mjs",
     "layout-baseline": "node scripts/capture-layout-baseline.mjs"

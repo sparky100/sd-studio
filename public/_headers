@@ -4,3 +4,14 @@
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: geolocation=(), camera=(), microphone=()
+
+# The published simulator (/s/{modelId}) is meant to be embedded in other
+# sites — the publish panel hands the owner an <iframe> snippet — so it is
+# the one path that may be framed. Cloudflare joins a header set by two
+# matching rules with a comma, and two CSPs are BOTH enforced, so the
+# general rule's CSP and X-Frame-Options are detached here (`!`) and the
+# CSP is restated with only frame-ancestors changed.
+/s/*
+  ! Content-Security-Policy
+  ! X-Frame-Options
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; worker-src 'self'; frame-ancestors *; base-uri 'self'; form-action 'self'; object-src 'none'

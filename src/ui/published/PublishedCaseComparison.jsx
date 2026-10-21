@@ -187,7 +187,9 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
         </p>
       )}
 
-      {goalRows.length > 0 && (
+      {/* The matrix on a wide screen; on a phone the cards below replace
+          it (both used to render on a phone). */}
+      {!isMobile && goalRows.length > 0 && (
         <div style={{ marginTop: t.space.lg }}>
           <h3 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 6px' }}>Goals</h3>
           <div style={{ overflowX: 'auto' }}>
@@ -195,8 +197,9 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
               <thead>
                 <tr>
                   <th style={{ textAlign: 'left', padding: '6px 10px', borderBottom: `1px solid ${d.border}`, color: d.textMuted, fontWeight: t.fontWeight.semibold }}>Goal</th>
-                  {variantLabels.map(label => (
-                    <th key={label} style={{ textAlign: 'left', padding: '6px 10px', borderBottom: `1px solid ${d.border}`, color: d.textMuted, fontWeight: t.fontWeight.semibold, whiteSpace: 'nowrap' }}>{label}</th>
+                  {/* Keyed by position: two cases can share a name. */}
+                  {variantLabels.map((label, i) => (
+                    <th key={i} style={{ textAlign: 'left', padding: '6px 10px', borderBottom: `1px solid ${d.border}`, color: d.textMuted, fontWeight: t.fontWeight.semibold, whiteSpace: 'nowrap' }}>{label}</th>
                   ))}
                 </tr>
               </thead>

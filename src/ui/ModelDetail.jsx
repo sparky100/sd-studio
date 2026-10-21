@@ -3,6 +3,7 @@ import { useMediaQuery } from './shared/useMediaQuery.js';
 import { getModel, updateModel, updateModelField, createModelVersion, getScenarios, getMyCollaboratorRole, duplicateModel } from '../db/models.js';
 import { scenariosForExport } from '../db/scenarioTransfer.js';
 import { validateModel } from '../engine/validator.js';
+import { simulationSignature } from '../engine/modelTests.js';
 import { normalizeSubModels } from '../engine/modelNormalize.js';
 import { ensureImportedModelLayout } from './visual-designer/layoutPipeline.js';
 import { modelJsonToXmile } from '../engine/xmile.js';
@@ -219,6 +220,10 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
   // saves (sd_models RLS: owner or invited editor only); this makes the
   // screen say so instead of letting edits fail silently.
   const [viewOnly, setViewOnly] = useState(false);
+  // Whether the signed-in user owns the model (not merely an invited
+  // editor). Publishing a simulator is the owner's call — see
+  // PublishedSimulatorSection.
+  const [isOwner, setIsOwner] = useState(true);
   const [copyState, setCopyState] = useState(null); // null | 'copying' | 'error'
   const [loadError, setLoadError]   = useState(null);
   const [saving, setSaving]         = useState(false);
@@ -260,6 +265,15 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
   // Simulation result — produced by Run/Sensitivity/Scenarios sub-tabs.
   // Consumed by Draw (for editor reference) and Run's Diagram view.
   const [simulationResult, setSimulationResult] = useState(null);
+  // Where simulationResult came from: whether it was a slider preview,
+  // and the signature of the model it ran. The Tests tab uses it to say
+  // when its verdicts are about a preview or an older version of the
+  // model, rather than the model as it is.
+  const [resultContext, setResultContext] = useState(null);
+  function handleSimulationResult(result, ctx) {
+    setSimulationResult(result);
+    setResultContext(result ? { sliderRun: !!ctx?.sliderRun, signature: simulationSignature(model) } : null);
+  }
 
   // The saved-run comparison selection, hoisted here (same reasoning as
   // simulationResult above) so the Run tab's picker and Run History's
@@ -303,6 +317,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
       setSavedModel(fullModel);
       setRowVersion(data.row_version ?? null);
       historyHook.pushChange(fullModel);
+      setIsOwner(!data.user_id || data.user_id === userId);
       if (data.user_id && data.user_id !== userId) {
         const role = await getMyCollaboratorRole(modelId).catch(() => null);
         if (cancelled) return;
@@ -1027,7 +1042,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
       activeView === 'model' && authoringMode === 'interview' && React.createElement(InterviewDesigner, { model, onChange: handleModelChange, userId, modelId, onSwitchMode: setAuthoringMode, onHandoffToDescribe: (handoff) => { setDescribeHandoff({ ...handoff, id: Date.now() }); setAuthoringMode('ai'); } }),
       activeView === 'execute' && React.createElement(ExecuteShell, {
         model, modelId, validationErrors, userId, onChange: handleModelChange,
-        simulationResult, onResult: setSimulationResult,
+        simulationResult, onResult: handleSimulationResult, resultContext,
         onFocusVariable: handleFocusVariable,
         zenMode, onZenModeChange: setZenMode,
         // PR 2E2 (D4): "a run should never execute against unsaved
@@ -1044,7 +1059,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
         viewOnly,
       }),
       activeView === 'history' && React.createElement(ResultsShell, { modelId, model, userId, zenMode, onZenModeChange: setZenMode, runComparison }),
-      activeView === 'access' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(CollaboratorsPanel, { modelId, userId, model, onChange: handleModelChange, onExportXmile: handleExportXmile, onExportJson: handleExportJson, inline: true, rowVersion, onVersionChange: setRowVersion }))),
+      activeView === 'access' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(CollaboratorsPanel, { modelId, userId, model, isOwner, onChange: handleModelChange, onExportXmile: handleExportXmile, onExportJson: handleExportJson, inline: true, rowVersion, onVersionChange: setRowVersion }))),
       activeView === 'versions' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(VersionHistoryPanel, { modelId, userId, model,
         onRestore: restored => handleModelChange(rehydrateRestoredModel(restored, model)),
       }))),

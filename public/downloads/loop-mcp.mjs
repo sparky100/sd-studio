@@ -23966,8 +23966,18 @@ var UNIT_SYNONYMS = {
   fraction: "",
   unitless: ""
 };
+var CASE_SENSITIVE_SYMBOLS = {
+  mW: "milliwatt",
+  Mt: "megatonne",
+  MT: "megatonne",
+  Gt: "gigatonne",
+  GT: "gigatonne",
+  kt: "kilotonne"
+};
 function canonicalUnitSymbol(sym) {
-  const k = String(sym).toLowerCase();
+  const raw = String(sym);
+  if (Object.prototype.hasOwnProperty.call(CASE_SENSITIVE_SYMBOLS, raw)) return CASE_SENSITIVE_SYMBOLS[raw];
+  const k = raw.toLowerCase();
   return UNIT_SYNONYMS[k] !== void 0 ? UNIT_SYNONYMS[k] : k;
 }
 function canonicalTimeSymbol(timeUnitStr) {
@@ -24121,7 +24131,13 @@ var UNIT_REGISTRY = {
   gram: { d: { kg: 1 }, s: 1e-3 },
   tonne: { d: { kg: 1 }, s: 1e3 },
   ton: { d: { kg: 1 }, s: 1e3 },
-  mt: { d: { kg: 1 }, s: 1e3 },
+  // "mt" is deliberately NOT registered: written lowercase it is as often
+  // meant as megatonnes as metric tons, and a registry that guesses wrong
+  // is off by a factor of a million. "Mt"/"kt"/"Gt" are read
+  // case-sensitively (see CASE_SENSITIVE_SYMBOLS).
+  kilotonne: { d: { kg: 1 }, s: 1e6 },
+  megatonne: { d: { kg: 1 }, s: 1e9 },
+  gigatonne: { d: { kg: 1 }, s: 1e12 },
   lb: { d: { kg: 1 }, s: 0.45359237 },
   poundmass: { d: { kg: 1 }, s: 0.45359237 },
   // ── volume (base: cubic metre) and area ──
@@ -24142,6 +24158,7 @@ var UNIT_REGISTRY = {
   btu: { d: { kg: 1, m: 2, s: -2 }, s: 1055.05585 },
   // ── power (base: watt) ──
   w: { d: { kg: 1, m: 2, s: -3 }, s: 1 },
+  milliwatt: { d: { kg: 1, m: 2, s: -3 }, s: 1e-3 },
   watt: { d: { kg: 1, m: 2, s: -3 }, s: 1 },
   kw: { d: { kg: 1, m: 2, s: -3 }, s: 1e3 },
   mw: { d: { kg: 1, m: 2, s: -3 }, s: 1e6 },
@@ -24154,40 +24171,42 @@ var UNIT_REGISTRY = {
   euro: { d: { euro: 1 }, s: 1 },
   pound: { d: { pound: 1 }, s: 1 },
   gbp: { d: { pound: 1 }, s: 1 },
-  yen: { d: { yen: 1 }, s: 1 },
-  // ── counts: things you tally rather than weigh ──
-  people: { d: { count: 1 }, s: 1 },
-  person: { d: { count: 1 }, s: 1 },
-  item: { d: { count: 1 }, s: 1 },
-  unit: { d: { count: 1 }, s: 1 },
-  order: { d: { count: 1 }, s: 1 },
-  customer: { d: { count: 1 }, s: 1 },
-  household: { d: { count: 1 }, s: 1 },
-  employee: { d: { count: 1 }, s: 1 },
-  worker: { d: { count: 1 }, s: 1 },
-  patient: { d: { count: 1 }, s: 1 },
-  student: { d: { count: 1 }, s: 1 },
-  vehicle: { d: { count: 1 }, s: 1 },
-  car: { d: { count: 1 }, s: 1 },
-  machine: { d: { count: 1 }, s: 1 },
-  device: { d: { count: 1 }, s: 1 },
-  product: { d: { count: 1 }, s: 1 },
-  widget: { d: { count: 1 }, s: 1 },
-  animal: { d: { count: 1 }, s: 1 },
-  tree: { d: { count: 1 }, s: 1 },
-  building: { d: { count: 1 }, s: 1 },
-  house: { d: { count: 1 }, s: 1 },
-  farm: { d: { count: 1 }, s: 1 },
-  school: { d: { count: 1 }, s: 1 },
-  hospital: { d: { count: 1 }, s: 1 },
-  aircraft: { d: { count: 1 }, s: 1 },
-  ship: { d: { count: 1 }, s: 1 },
-  container: { d: { count: 1 }, s: 1 },
-  package: { d: { count: 1 }, s: 1 },
-  email: { d: { count: 1 }, s: 1 },
-  call: { d: { count: 1 }, s: 1 },
-  ticket: { d: { count: 1 }, s: 1 }
+  yen: { d: { yen: 1 }, s: 1 }
+  // Counted things are added below (COUNTED_NOUNS), each its own dimension.
 };
+var COUNTED_NOUNS = [
+  "people",
+  "item",
+  "unit",
+  "order",
+  "customer",
+  "household",
+  "employee",
+  "worker",
+  "patient",
+  "student",
+  "vehicle",
+  "car",
+  "machine",
+  "device",
+  "product",
+  "widget",
+  "animal",
+  "tree",
+  "building",
+  "house",
+  "farm",
+  "school",
+  "hospital",
+  "aircraft",
+  "ship",
+  "container",
+  "package",
+  "email",
+  "call",
+  "ticket"
+];
+for (const noun of COUNTED_NOUNS) UNIT_REGISTRY[noun] = { d: { [noun]: 1 }, s: 1 };
 function dimensionOf(unitMap) {
   if (unitMap === UNKNOWN) return UNKNOWN;
   const out = {};
@@ -27310,22 +27329,24 @@ function calibrateModel(model, paramSpecs, config2, options = {}) {
 }
 
 // ../src/engine/modelTests.js
-function testValue(result, variableId, metric = "final", time3) {
+function testMeasure(result, variableId, metric = "final", time3) {
   const series = result?.timeSeries?.[variableId];
-  if (!series || series.length === 0) return null;
-  const numbers = series.filter((v) => typeof v === "number" && Number.isFinite(v));
-  if (metric === "mean") {
-    if (numbers.length === 0) return null;
-    return numbers.reduce((a, b) => a + b, 0) / numbers.length;
-  }
-  if (metric === "peak") {
-    if (numbers.length === 0) return null;
-    return numbers.reduce((a, b) => Math.max(a, b), -Infinity);
+  if (!series || series.length === 0) return { value: null, status: "missing" };
+  if (series.some((v) => v !== null && typeof v === "object")) return { value: null, status: "subscripted" };
+  const finite = (v) => typeof v === "number" && Number.isFinite(v);
+  if (metric === "mean" || metric === "peak") {
+    if (!series.every(finite)) return { value: null, status: "non-finite" };
+    const value = metric === "mean" ? series.reduce((a, b) => a + b, 0) / series.length : series.reduce((a, b) => Math.max(a, b), -Infinity);
+    return { value, status: "ok" };
   }
   if (metric === "at") {
     const axis = result.timeAxis || [];
-    if (axis.length === 0 || typeof time3 !== "number") return null;
-    let best = -1;
+    if (axis.length === 0 || typeof time3 !== "number" || !Number.isFinite(time3)) return { value: null, status: "missing" };
+    const half = axis.length > 1 ? Math.abs(axis[1] - axis[0]) / 2 : 0;
+    const lo = Math.min(axis[0], axis[axis.length - 1]);
+    const hi = Math.max(axis[0], axis[axis.length - 1]);
+    if (time3 < lo - half - 1e-9 || time3 > hi + half + 1e-9) return { value: null, status: "outside" };
+    let best = 0;
     let bestDelta = Infinity;
     for (let i = 0; i < axis.length; i++) {
       const delta = Math.abs(axis[i] - time3);
@@ -27334,12 +27355,20 @@ function testValue(result, variableId, metric = "final", time3) {
         best = i;
       }
     }
-    const v = best >= 0 ? series[best] : null;
-    return typeof v === "number" && Number.isFinite(v) ? v : null;
+    const v = series[best];
+    return finite(v) ? { value: v, status: "ok" } : { value: null, status: "non-finite" };
   }
   const last = series[series.length - 1];
-  return typeof last === "number" && Number.isFinite(last) ? last : null;
+  return finite(last) ? { value: last, status: "ok" } : { value: null, status: "non-finite" };
 }
+var TEST_REASON_LABEL = {
+  "non-finite": "the model produced NaN or Infinity",
+  outside: "that time is outside the run",
+  subscripted: "a subscripted variable has no single value",
+  missing: "the run did not record this variable",
+  "no-variable": "no variable chosen",
+  "no-expected": "no expected value"
+};
 function toleranceOf(test) {
   const mode = test?.toleranceMode === "absolute" ? "absolute" : "percent";
   const raw = Number(test?.tolerance);
@@ -27366,12 +27395,16 @@ function checkModelTests(model, result) {
       passed: false,
       evaluated: false,
       deviation: null,
-      deviationPct: null
+      deviationPct: null,
+      reason: null
     };
-    if (!test.variableId) return base;
-    const actual = testValue(result, test.variableId, base.metric, test.time);
+    if (!test.variableId) return { ...base, reason: "no-variable" };
     const expected = Number(test.expected);
-    if (actual === null || !Number.isFinite(expected)) return base;
+    if (!Number.isFinite(expected)) return { ...base, reason: "no-expected" };
+    const measure = testMeasure(result, test.variableId, base.metric, test.time);
+    if (measure.status === "non-finite") return { ...base, evaluated: true, passed: false, reason: "non-finite" };
+    if (measure.status !== "ok") return { ...base, reason: measure.status };
+    const actual = measure.value;
     const deviation = actual - expected;
     const tolerance = toleranceOf(test);
     return {
@@ -28569,7 +28602,11 @@ function assertionLines(model, result) {
   for (const o of outcomes) {
     const label = o.label || testVariableName(model, o.variableId);
     if (!o.evaluated) {
-      lines.push(`- ? ${label}: not evaluated (the run did not record a single value for it)`);
+      lines.push(`- ? ${label}: not evaluated (${TEST_REASON_LABEL[o.reason] || "the run did not record a single value for it"})`);
+      continue;
+    }
+    if (o.reason === "non-finite") {
+      lines.push(`- \u2717 ${label}: expected ${fmt(o.expected)}, but ${TEST_REASON_LABEL["non-finite"]}`);
       continue;
     }
     const tolerance = toleranceOf(o);
@@ -28619,6 +28656,7 @@ async function assertModel(args, folder) {
         metric: o.metric,
         passed: o.passed,
         evaluated: o.evaluated,
+        reason: o.reason ?? null,
         expected: o.expected,
         actual: o.actual,
         deviation: o.deviation,

@@ -34,42 +34,75 @@ export const TEST_METRIC_LABEL = {
 // How a tolerance is read.
 export const TOLERANCE_MODES = ['percent', 'absolute'];
 
-// The value of a variable under a metric.
+// What a variable measured under a metric, and why when there is no
+// usable number.
 //
-// A subscripted variable's series entries are {element: value} objects,
-// and "the final value" has no single meaning across elements — so
-// null is returned, and the test is reported as not evaluated rather
-// than silently failing. That is the same rule evaluateGoals follows.
-export function testValue(result, variableId, metric = 'final', time) {
+//   ok           — `value` is the measure
+//   non-finite   — the run produced NaN or Infinity where the measure
+//                  looks. That is the model breaking, so a test on it
+//                  FAILS; reporting it as "not evaluated" would hide the
+//                  worst regression a test suite can catch.
+//   outside      — an 'at' time outside the run (a horizon that has since
+//                  been shortened, say). Snapping to the nearest step
+//                  would check the wrong time and report it as a verdict.
+//   subscripted  — the entries are {element: value} objects: "the final
+//                  value" has no single meaning across elements (the rule
+//                  evaluateGoals follows too).
+//   missing      — the run did not record the variable.
+export function testMeasure(result, variableId, metric = 'final', time) {
   const series = result?.timeSeries?.[variableId];
-  if (!series || series.length === 0) return null;
-  const numbers = series.filter(v => typeof v === 'number' && Number.isFinite(v));
+  if (!series || series.length === 0) return { value: null, status: 'missing' };
+  if (series.some(v => v !== null && typeof v === 'object')) return { value: null, status: 'subscripted' };
+  // A stored run keeps NaN/Infinity as null (JSON has neither), so null
+  // counts as non-finite too.
+  const finite = v => typeof v === 'number' && Number.isFinite(v);
 
-  if (metric === 'mean') {
-    if (numbers.length === 0) return null;
-    return numbers.reduce((a, b) => a + b, 0) / numbers.length;
-  }
-  if (metric === 'peak') {
-    if (numbers.length === 0) return null;
-    return numbers.reduce((a, b) => Math.max(a, b), -Infinity);
+  if (metric === 'mean' || metric === 'peak') {
+    if (!series.every(finite)) return { value: null, status: 'non-finite' };
+    const value = metric === 'mean'
+      ? series.reduce((a, b) => a + b, 0) / series.length
+      : series.reduce((a, b) => Math.max(a, b), -Infinity);
+    return { value, status: 'ok' };
   }
   if (metric === 'at') {
     const axis = result.timeAxis || [];
-    if (axis.length === 0 || typeof time !== 'number') return null;
-    // The recorded step nearest the given time.
-    let best = -1;
+    if (axis.length === 0 || typeof time !== 'number' || !Number.isFinite(time)) return { value: null, status: 'missing' };
+    // Half a recording interval of slack at each end, so a time that
+    // falls between the last two steps still reads its nearest one.
+    const half = axis.length > 1 ? Math.abs(axis[1] - axis[0]) / 2 : 0;
+    const lo = Math.min(axis[0], axis[axis.length - 1]);
+    const hi = Math.max(axis[0], axis[axis.length - 1]);
+    if (time < lo - half - 1e-9 || time > hi + half + 1e-9) return { value: null, status: 'outside' };
+    let best = 0;
     let bestDelta = Infinity;
     for (let i = 0; i < axis.length; i++) {
       const delta = Math.abs(axis[i] - time);
       if (delta < bestDelta) { bestDelta = delta; best = i; }
     }
-    const v = best >= 0 ? series[best] : null;
-    return typeof v === 'number' && Number.isFinite(v) ? v : null;
+    const v = series[best];
+    return finite(v) ? { value: v, status: 'ok' } : { value: null, status: 'non-finite' };
   }
   // 'final'
   const last = series[series.length - 1];
-  return typeof last === 'number' && Number.isFinite(last) ? last : null;
+  return finite(last) ? { value: last, status: 'ok' } : { value: null, status: 'non-finite' };
 }
+
+// The value of a variable under a metric, or null when there is no
+// usable number (see testMeasure for why).
+export function testValue(result, variableId, metric = 'final', time) {
+  const m = testMeasure(result, variableId, metric, time);
+  return m.status === 'ok' ? m.value : null;
+}
+
+// Why a test has no verdict, or failed without a number, in words.
+export const TEST_REASON_LABEL = {
+  'non-finite': 'the model produced NaN or Infinity',
+  outside: 'that time is outside the run',
+  subscripted: 'a subscripted variable has no single value',
+  missing: 'the run did not record this variable',
+  'no-variable': 'no variable chosen',
+  'no-expected': 'no expected value',
+};
 
 // The tolerance as an absolute number.
 //
@@ -94,8 +127,11 @@ export function toleranceOf(test) {
  * Returns one entry per test, in the model's own order, with the
  * verdict, the actual value, the expected one, and the deviation.
  * A test that could not be evaluated (the variable is gone, it is
- * subscripted, the run did not record it) comes back with
- * `evaluated: false` — which is not the same as having failed.
+ * subscripted, the run did not record it, an 'at' time outside the run)
+ * comes back with `evaluated: false` — which is not the same as having
+ * failed. A run that produced NaN or Infinity where the test looks DOES
+ * fail: that is the model breaking. `reason` says which, in
+ * TEST_REASON_LABEL's terms.
  */
 export function checkModelTests(model, result) {
   const tests = model?.tests || [];
@@ -116,13 +152,18 @@ export function checkModelTests(model, result) {
       evaluated: false,
       deviation: null,
       deviationPct: null,
+      reason: null,
     };
-    if (!test.variableId) return base;
+    if (!test.variableId) return { ...base, reason: 'no-variable' };
 
-    const actual = testValue(result, test.variableId, base.metric, test.time);
     const expected = Number(test.expected);
-    if (actual === null || !Number.isFinite(expected)) return base;
+    if (!Number.isFinite(expected)) return { ...base, reason: 'no-expected' };
+    const measure = testMeasure(result, test.variableId, base.metric, test.time);
+    // The model broke: a verdict, and a failing one.
+    if (measure.status === 'non-finite') return { ...base, evaluated: true, passed: false, reason: 'non-finite' };
+    if (measure.status !== 'ok') return { ...base, reason: measure.status };
 
+    const actual = measure.value;
     const deviation = actual - expected;
     const tolerance = toleranceOf(test);
     return {
@@ -204,4 +245,18 @@ export function captureTest(model, result, {
     toleranceMode: toleranceMode === 'absolute' ? 'absolute' : 'percent',
     ...(capturedAt ? { capturedAt } : {}),
   };
+}
+
+// What a run depends on: the model's variables, subscripts and run
+// settings — not its layout, notes, evidence or tests. Two models with the
+// same signature give the same run, so a run is current for a model when
+// the signatures match. (Recording a test changes the model but not its
+// signature, so it does not make the run look out of date.)
+export function simulationSignature(model) {
+  if (!model) return '';
+  const m = model;
+  return JSON.stringify([
+    m.stocks || [], m.flows || [], m.auxiliaries || [], m.constants || [],
+    m.tableFunctions || [], m.subscriptRanges || [], m.experimentDefaults || {},
+  ]);
 }

@@ -132,3 +132,50 @@ describe('formatUnitFactor', () => {
     expect(formatUnitFactor(0.123456789)).toBe('0.123457');
   });
 });
+
+// Review fixes (October 2026). One shared "count" dimension made people,
+// cars and orders compare as EQUAL, silencing warnings the old symbolic
+// check gave; and case-folding made MW equal to mW and read Mt (megatonnes)
+// as a single tonne.
+describe('counted nouns are each their own dimension', () => {
+  const p = parseUnitString;
+  test('people and cars are different dimensions', () => {
+    expect(compareUnits(p('car/year'), p('people/year')).status).toBe('incompatible');
+    expect(compareUnits(p('orders'), p('customer')).status).toBe('incompatible');
+  });
+  test('the same noun on a different time scale is still a factor, not an error', () => {
+    const cmp = compareUnits(p('people/month'), p('people/year'));
+    expect(cmp.status).toBe('scale');
+    expect(formatUnitFactor(cmp.factor)).toBe('12');
+  });
+  test('person and people are the same thing', () => {
+    expect(compareUnits(p('person'), p('People')).status).toBe('equal');
+  });
+});
+
+describe('SI prefixes are case-sensitive', () => {
+  const p = parseUnitString;
+  test('a megawatt is not a milliwatt', () => {
+    const cmp = compareUnits(p('MW'), p('mW'));
+    expect(cmp.status).toBe('scale');
+    expect(cmp.factor).toBeCloseTo(1e9);
+  });
+  test('lowercase mw still reads as megawatts, as typed casually', () => {
+    expect(compareUnits(p('mw'), p('MW')).status).toBe('equal');
+  });
+  test('Mt is a megatonne — a million tonnes, not one', () => {
+    const cmp = compareUnits(p('Mt'), p('tonne'));
+    expect(cmp.status).toBe('scale');
+    expect(cmp.factor).toBeCloseTo(1e6);
+    expect(compareUnits(p('kt'), p('tonne')).factor).toBeCloseTo(1000);
+    expect(compareUnits(p('Gt'), p('Mt')).factor).toBeCloseTo(1000);
+  });
+  test('an ambiguous lowercase "mt" is not guessed at', () => {
+    expect(unitRegistryEntry('mt')).toBeNull();
+    expect(compareUnits(p('mt'), p('tonne')).status).toBe('unknown');
+  });
+  test('other symbols are still case-folded', () => {
+    expect(compareUnits(p('GW'), p('gw')).status).toBe('equal');
+    expect(compareUnits(p('Year'), p('year')).status).toBe('equal');
+  });
+});

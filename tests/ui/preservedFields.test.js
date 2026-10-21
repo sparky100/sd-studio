@@ -87,3 +87,14 @@ describe('restorePreservedFields', () => {
     });
   });
 });
+
+// The model's own test suite is not something Describe generates: a
+// Describe edit used to drop it, so the regression suite vanished exactly
+// when the model changed most (October 2026 review).
+describe('the model test suite survives a Describe edit', () => {
+  test('tests are restored from the model as it was', () => {
+    const tests = [{ id: 't1', variableId: 's1', metric: 'final', expected: 40, tolerance: 1 }];
+    const restored = restorePreservedFields({ stocks: [{ id: 's1' }] }, { stocks: [{ id: 's1' }], tests });
+    expect(restored.tests).toEqual(tests);
+  });
+});

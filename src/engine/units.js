@@ -30,8 +30,22 @@ const UNIT_SYNONYMS = {
   dmnl: '', dimensionless: '', fraction: '', unitless: '',
 };
 
+// Symbols whose CASE carries meaning, checked before case is folded. SI
+// prefixes are case-sensitive: MW is a megawatt and mW a milliwatt, a
+// factor of a billion apart, and folding both to "mw" made them compare
+// as equal. Likewise "Mt" is a megatonne (emissions models are full of
+// them), not the metric ton "mt" folded into. Only the spellings below
+// are case-sensitive; every other symbol is still case-folded, so
+// People ≡ people as before.
+const CASE_SENSITIVE_SYMBOLS = {
+  mW: 'milliwatt',
+  Mt: 'megatonne', MT: 'megatonne', Gt: 'gigatonne', GT: 'gigatonne', kt: 'kilotonne',
+};
+
 export function canonicalUnitSymbol(sym) {
-  const k = String(sym).toLowerCase();
+  const raw = String(sym);
+  if (Object.prototype.hasOwnProperty.call(CASE_SENSITIVE_SYMBOLS, raw)) return CASE_SENSITIVE_SYMBOLS[raw];
+  const k = raw.toLowerCase();
   return UNIT_SYNONYMS[k] !== undefined ? UNIT_SYNONYMS[k] : k;
 }
 
@@ -176,8 +190,8 @@ export function formatUnit(u) {
 // that guessed "any unknown noun is a count" would happily declare
 // "megatonnes" and "people" the same dimension.
 //
-// Base dimensions: m (length), kg (mass), s (time), and a `count`
-// dimension for things you count. Each currency is its OWN dimension:
+// Base dimensions: m (length), kg (mass), s (time), and one dimension per
+// counted noun (COUNTED_NOUNS below). Each currency is its OWN dimension:
 // dollars and pounds are not the same dimension, because adding them needs
 // an exchange rate the model does not have.
 const UNIT_REGISTRY = {
@@ -225,7 +239,13 @@ const UNIT_REGISTRY = {
   gram: { d: { kg: 1 }, s: 0.001 },
   tonne: { d: { kg: 1 }, s: 1000 },
   ton: { d: { kg: 1 }, s: 1000 },
-  mt: { d: { kg: 1 }, s: 1000 },
+  // "mt" is deliberately NOT registered: written lowercase it is as often
+  // meant as megatonnes as metric tons, and a registry that guesses wrong
+  // is off by a factor of a million. "Mt"/"kt"/"Gt" are read
+  // case-sensitively (see CASE_SENSITIVE_SYMBOLS).
+  kilotonne: { d: { kg: 1 }, s: 1e6 },
+  megatonne: { d: { kg: 1 }, s: 1e9 },
+  gigatonne: { d: { kg: 1 }, s: 1e12 },
   lb: { d: { kg: 1 }, s: 0.45359237 },
   poundmass: { d: { kg: 1 }, s: 0.45359237 },
 
@@ -249,6 +269,7 @@ const UNIT_REGISTRY = {
 
   // ── power (base: watt) ──
   w: { d: { kg: 1, m: 2, s: -3 }, s: 1 },
+  milliwatt: { d: { kg: 1, m: 2, s: -3 }, s: 0.001 },
   watt: { d: { kg: 1, m: 2, s: -3 }, s: 1 },
   kw: { d: { kg: 1, m: 2, s: -3 }, s: 1000 },
   mw: { d: { kg: 1, m: 2, s: -3 }, s: 1000000 },
@@ -264,39 +285,23 @@ const UNIT_REGISTRY = {
   gbp: { d: { pound: 1 }, s: 1 },
   yen: { d: { yen: 1 }, s: 1 },
 
-  // ── counts: things you tally rather than weigh ──
-  people: { d: { count: 1 }, s: 1 },
-  person: { d: { count: 1 }, s: 1 },
-  item: { d: { count: 1 }, s: 1 },
-  unit: { d: { count: 1 }, s: 1 },
-  order: { d: { count: 1 }, s: 1 },
-  customer: { d: { count: 1 }, s: 1 },
-  household: { d: { count: 1 }, s: 1 },
-  employee: { d: { count: 1 }, s: 1 },
-  worker: { d: { count: 1 }, s: 1 },
-  patient: { d: { count: 1 }, s: 1 },
-  student: { d: { count: 1 }, s: 1 },
-  vehicle: { d: { count: 1 }, s: 1 },
-  car: { d: { count: 1 }, s: 1 },
-  machine: { d: { count: 1 }, s: 1 },
-  device: { d: { count: 1 }, s: 1 },
-  product: { d: { count: 1 }, s: 1 },
-  widget: { d: { count: 1 }, s: 1 },
-  animal: { d: { count: 1 }, s: 1 },
-  tree: { d: { count: 1 }, s: 1 },
-  building: { d: { count: 1 }, s: 1 },
-  house: { d: { count: 1 }, s: 1 },
-  farm: { d: { count: 1 }, s: 1 },
-  school: { d: { count: 1 }, s: 1 },
-  hospital: { d: { count: 1 }, s: 1 },
-  aircraft: { d: { count: 1 }, s: 1 },
-  ship: { d: { count: 1 }, s: 1 },
-  container: { d: { count: 1 }, s: 1 },
-  package: { d: { count: 1 }, s: 1 },
-  email: { d: { count: 1 }, s: 1 },
-  call: { d: { count: 1 }, s: 1 },
-  ticket: { d: { count: 1 }, s: 1 },
+  // Counted things are added below (COUNTED_NOUNS), each its own dimension.
 };
+
+// Things you count rather than weigh. Each is its OWN dimension, with a
+// scale of 1: people and cars are not interchangeable, so a flow of
+// cars/year into a stock of people is a dimensional error, exactly as it
+// was under the old symbolic check. (A single shared "count" dimension
+// made them compare as equal and silenced that warning.) Giving each noun
+// a dimension at all, rather than leaving it unregistered, is what lets
+// people/month against people/year be reported as a factor of 12.
+const COUNTED_NOUNS = [
+  'people', 'item', 'unit', 'order', 'customer', 'household', 'employee',
+  'worker', 'patient', 'student', 'vehicle', 'car', 'machine', 'device', 'product',
+  'widget', 'animal', 'tree', 'building', 'house', 'farm', 'school', 'hospital',
+  'aircraft', 'ship', 'container', 'package', 'email', 'call', 'ticket'
+];
+for (const noun of COUNTED_NOUNS) UNIT_REGISTRY[noun] = { d: { [noun]: 1 }, s: 1 };
 
 // A symbol's registry entry, or null when it is not registered.
 export function unitRegistryEntry(symbol) {

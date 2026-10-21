@@ -18,6 +18,7 @@ import { supabase } from './supabase.js';
 //     directly. The RLS policy allows the model's owner and nobody else.
 
 const TABLE = 'sd_published_simulators';
+const SETTINGS_COLUMNS = 'model_id, title, description, exposed_params, exposed_outputs, exposed_scenarios, enabled, created_at, updated_at';
 
 /**
  * Loads a published simulator's public payload.
@@ -40,7 +41,7 @@ export async function getPublishedSimulator(modelId) {
 export async function getSimulatorSettings(modelId) {
   const { data, error } = await supabase
     .from(TABLE)
-    .select('model_id, title, description, exposed_params, exposed_outputs, exposed_scenarios, enabled, created_at, updated_at')
+    .select(SETTINGS_COLUMNS)
     .eq('model_id', modelId)
     .maybeSingle();
   if (error) return { data: null, error };
@@ -72,7 +73,10 @@ export async function saveSimulatorSettings(modelId, settings = {}) {
   const { data, error } = await supabase
     .from(TABLE)
     .upsert(row, { onConflict: 'model_id' })
-    .select('model_id, title, description, exposed_params, exposed_outputs, enabled, created_at, updated_at')
+    // The same columns getSimulatorSettings reads. exposed_scenarios was
+    // missing here, so the panel rebuilt its draft after publishing with
+    // no cases — and the next Save wrote that empty list back.
+    .select(SETTINGS_COLUMNS)
     .single();
   if (error) return { data: null, error };
   return { data, error: null };

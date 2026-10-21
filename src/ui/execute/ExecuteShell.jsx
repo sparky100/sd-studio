@@ -55,7 +55,7 @@ function SubTab({ label, active, onClick, d }) {
 // (scrubbing, sparklines) now renders directly on the Draw canvas instead of
 // a separate tab, so the result needs to be visible there too, not just in
 // this shell. See docs/decisions/ADR-010-canvas-replay.md.
-export default function ExecuteShell({ model, modelId, validationErrors, userId, onChange, simulationResult, onResult, onFocusVariable, zenMode, onZenModeChange, onBeforeRun, runComparison, onOpenRunHistory, viewOnly = false }) {
+export default function ExecuteShell({ model, modelId, validationErrors, userId, onChange, simulationResult, onResult, resultContext = null, onFocusVariable, zenMode, onZenModeChange, onBeforeRun, runComparison, onOpenRunHistory, viewOnly = false }) {
   const { C: d } = useTheme();
   const [tab, setTab] = useState('run');
   const [sensitivityResults, setSensitivityResults] = useState(null);
@@ -95,7 +95,7 @@ export default function ExecuteShell({ model, modelId, validationErrors, userId,
         {tab === 'sensitivity' && <SensitivityPanel model={model} onResults={setSensitivityResults} initialExperiment={pendingSensitivity} onExperimentApplied={() => setPendingSensitivity(null)} />}
         {tab === 'scenarios' && <ScenarioPanel model={model} modelId={modelId} userId={userId} onResults={setAllRunResults} onOpenRunHistory={onOpenRunHistory} viewOnly={viewOnly} initialScenario={pendingScenario} onScenarioApplied={() => setPendingScenario(null)} />}
         {tab === 'fit' && <FitToDataPanel model={model} result={simulationResult} onChange={onChange} onResult={onResult} />}
-        {tab === 'tests' && <ModelTestsPanel model={model} onChange={onChange} result={simulationResult} />}
+        {tab === 'tests' && <ModelTestsPanel model={model} onChange={onChange} result={simulationResult} resultContext={resultContext} />}
         {tab === 'loops' && <LoopDominancePanel model={model} result={simulationResult} onChange={onChange} />}
         {tab === 'ai' && <AIInsightsPanel model={model} result={simulationResult} sensitivityResults={sensitivityResults} allRunResults={allRunResults} onRunExperiment={handleRunExperiment} />}
       </div>

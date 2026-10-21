@@ -1,6 +1,7 @@
 import { describe, test, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import ModelTestsPanel from '../../src/ui/execute/ModelTestsPanel.jsx';
+import { simulationSignature } from '../../src/engine/modelTests.js';
 
 beforeAll(() => {
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
@@ -86,5 +87,46 @@ describe('ModelTestsPanel', () => {
     />);
     expect(screen.getByText('Goal assertions')).toBeTruthy();
     expect(screen.getByText('Capacity never negative')).toBeTruthy();
+  });
+});
+
+// Which run the verdicts are about (October 2026 review). The panel was
+// checking tests against — and recording from — whatever run was on
+// screen, including a slider preview or a run of an older model.
+describe('ModelTestsPanel — which run this is', () => {
+  const current = simulationSignature(model);
+
+  test('a slider preview is said to be one, and recording is off', () => {
+    render(<ModelTestsPanel model={{ ...model, tests: [] }} onChange={() => {}} result={result} resultContext={{ sliderRun: true, signature: current }} />);
+    expect(screen.getByText(/slider preview/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Variable to record a test for'), { target: { value: 's1' } });
+    expect(screen.getByText(/Record this run/).disabled).toBe(true);
+  });
+
+  test('a run of an older version of the model is said to be one, and recording is off', () => {
+    render(<ModelTestsPanel model={{ ...model, tests: [] }} onChange={() => {}} result={result} resultContext={{ sliderRun: false, signature: 'older' }} />);
+    expect(screen.getByText(/model has changed since this run/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Variable to record a test for'), { target: { value: 's1' } });
+    expect(screen.getByText(/Record this run/).disabled).toBe(true);
+  });
+
+  test('a current, real run says nothing and records', () => {
+    render(<ModelTestsPanel model={{ ...model, tests: [] }} onChange={() => {}} result={result} resultContext={{ sliderRun: false, signature: current }} />);
+    expect(screen.queryByRole('status')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Variable to record a test for'), { target: { value: 's1' } });
+    expect(screen.getByText(/Record this run/).disabled).toBe(false);
+  });
+
+  test('a run that went NaN fails the test and says why', () => {
+    const broken = { ...result, timeSeries: { s1: [10, 20, 30, NaN] } };
+    render(<ModelTestsPanel model={model} onChange={() => {}} result={broken} />);
+    expect(screen.getByText('1 failed')).toBeTruthy();
+    expect(screen.getByText(/produced NaN or Infinity/)).toBeTruthy();
+  });
+
+  test('when nothing could be checked, the summary is not a green "0 passed"', () => {
+    render(<ModelTestsPanel model={{ ...model, tests: [{ ...model.tests[0], variableId: 'gone' }] }} onChange={() => {}} result={result} />);
+    expect(screen.getByText('1 not evaluated')).toBeTruthy();
+    expect(screen.queryByText(/0 of 1 passed/)).toBeNull();
   });
 });
