@@ -12,7 +12,7 @@ Reviewed at commit `c94af63` (2026-10-20). This cycle produced one detailed repo
 > owner" can never be said about it again.
 >
 > What the owner does with this plan, concretely:
-> - **Decides** the open decisions in §2 (D1–D10), and can add more.
+> - **Decides** the open decisions in §2 (D1–D12), and can add more.
 > - **Sets the order** between phases — the order written here is a
 >   recommendation, not a constraint.
 > - **Says when a phase is good enough.** Several phases here are
@@ -88,6 +88,7 @@ These are the decisions this review deliberately does not make. Each has a recom
 | **D9** | **AGM (agent-based) direction** — build hybrid SD/ABM, or integrate with AB Studio? | **Integrate.** Do not rebuild. | §4.3 |
 | **D10** | **Comprehension vs the published simulator** — which comes first? | **Comprehension.** It is the product owner's stated first priority; it is a prerequisite for two items already in this plan (the causal tracing in Phase 4, the AI model critic in Phase 6); and most of its value needs no AI at all. The published simulator (CA-14) remains the largest *commercial* gap and should run in parallel if capacity allows, or immediately after. | Phase 2, CA-14 |
 | **D11** | **The order between the phases** — the plan proposes one; the owner sets it. | **The proposed order stands until the owner changes it:** Phase 2 slice 3 → Phase 5 (engine compilation) in parallel → Phase 1's published simulator and embed mode → Phase 4's model assertions → Phase 3 (platform) → Phase 6 (authoring). The two rules: a phase that makes another phase cheaper goes first, and anything that needs the engine rewrite waits for it. | §4 |
+| **D12** | **How the effort estimates in this plan should be read** — are they forecasts or floors? | **Floors, for anything that creates a new surface.** The published simulator was estimated at one row, "L". It took **five PRs** (#186–#188 and the validation fix inside #186), and every significant defect in it was found by *using* it — the test suite was green throughout while the feature was dead in the hand. The estimate was low because the spec was not knowable in advance: a public surface's behaviour is settled by putting it in front of someone, not by specifying it. So the estimates for the remaining big items — **Phase 5 (engine compilation), Phase 3 (platform), Phase 6 (authoring)** — are read as floors, and the plan's own method for anything that changes the product's shape becomes: **ship a thin version, use it, let the next round decide.** The published cases (Phase 1) are the first item planned this way, and the request for them came out of using the simulator. | §3 Phase 1, §4 |
 
 ---
 
@@ -123,10 +124,23 @@ Effort: **S** ≤ 1 day · **M** ≤ 1 week · **L** = multi-weeks. Phase 0 is a
 > closes CA-14, the largest *commercial* gap in this assessment. The remaining Phase 1
 > items — the embed mode beyond the snippet, the version diff and the public gallery —
 > are not started.
+>
+> **The simulator took five PRs, and the plan's one-row estimate was wrong.** #186
+> shipped it; #187 fixed pickers that read the model in the wrong place and so came
+> up empty; #188 fixed a publish panel that showed nothing until after publishing,
+> sliders that promised a button the simulator does not have, and charts that were
+> silently dropping the date column. **The test suite was green through all of it** —
+> every one of those defects was found by using the thing, and the test fixture had
+> been written against a shape the app never passes. See **D12**: the estimates for
+> this phase were a floor, and the same is now assumed for the remaining large items.
+> The **published cases** below are the first piece of work planned that way — the
+> request for them came out of using the simulator.
 
 | Action | Findings | Effort |
 |---|---|---|
 | **Published simulator.** A stable public URL per published model: live parameter sliders, charts, goal outcomes, a read-only view, and "copy this model". Built on the existing view-only visitor mode, not on the ADR-019 route. | CA-14 | L |
+| **Published cases (Tier 1).** Let the owner publish some of the model's **saved scenarios** as named cases, and let a visitor select one. Selecting a case loads its overrides into the sliders and re-runs the model; the visitor can still move a slider from there. **The scenarios are the deliverable and the sliders are the toy** — a client wants the cases you ran for them, with the reasons, not a parameter space to explore. It also surfaces a feature that is currently close to invisible: Loop has scenarios, and the ScenarioPanel is one of the few surfaces nobody knows exists. Built on `sd_scenarios` and `applyOverrides` — no new domain concept. | CA-14, **new** | M |
+| **The case comparison (Tier 2).** The published cases side by side: one chart per case, each with its goal status, against the baseline. This is the isee Exchange / AnyLogic Cloud dashboard tier, and where the simulator stops being a page and becomes a deliverable. Depends on Tier 1's payload. | CA-14, **new** | M-L |
 | **Embed mode + lightweight dashboard.** Share a model in a page, as Insight Maker and Stella do. *(Partial: the iframe embed snippet shipped with the published simulator, #186; a hosted dashboard is the next tier.)* | CA-14 | M |
 | **Model documentation pack.** A per-variable listing enriched with evidence backing, assumptions, units and links — exportable as the audit artefact (extends the August cycle's FN-22 into a deliverable). | CA-15, ADV-03 | M |
 | **Version diff.** "What changed between v3 and v7" (closes FN-27). | CA-15 | M |
@@ -236,18 +250,25 @@ model critic in Phase 6 — and most of its value needs **no AI at all**.
 1. **Merge #186 and apply `supabase/migrations/011_published_simulators.sql`.**
    Until the migration is applied the simulator page reports "not available"
    for every model — the function it calls does not exist yet.
-2. **Phase 5 (engine compilation)** as a background track — it is the only
+2. **Phase 1's published cases** — Tier 1 (publish the model's saved
+   scenarios as named cases a visitor can select) and then Tier 2 (the
+   cases side by side, each with its goal status, against the baseline).
+   This is the next slice *because it came out of using the simulator*, and
+   because the scenarios are the part of a model that is worth handing to
+   a client. It is also the first item planned under **D12**: shipped thin,
+   used, and the next round decides.
+3. **Phase 5 (engine compilation)** as a background track — it is the only
    work whose value is realised late and whose absence caps everything
    else. **The published simulator raised its stakes:** the engine now runs
    in a *visitor's* browser, so its speed is a customer-facing quality
    issue rather than an internal one. A client waiting on a laptop while a
    300-variable model grinds through the AST-walking interpreter is a
    failed demo.
-3. **Phase 4's model assertions** (CA-07) is the item worth pulling
+4. **Phase 4's model assertions** (CA-07) is the item worth pulling
    forward on the main track: the explanation engine is what makes an
    assertion legible, so the two reinforce each other, and no competitor
    has it.
-4. **Phase 3 (the platform) and Phase 6 (authoring)** are untouched. The
+5. **Phase 3 (the platform) and Phase 6 (authoring)** are untouched. The
    August cycle's carried-forward security items (CR-26 auth token in a
    URL, CR-27 a conditional `Bearer` header, CR-28 unfenced prompt
    content) belong to Phase 6 and are an afternoon.

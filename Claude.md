@@ -111,6 +111,7 @@ sd-studio/
 │   └── ui/                            ← Vitest tests for src/ui/ (jsdom environment)
 │
 └── docs/
+    ├── PLAN.md                        ← Where the work is (single entry point)
     ├── sd-methodology.md              ← Forrester-Sterman reference
     ├── performance-envelope.md        ← Engine benchmarks and timing data
     └── decisions/                     ← ADR register (same format as DES Studio)
@@ -358,6 +359,11 @@ Same format as DES Studio ADRs.
 ---
 
 ## 16. Active Sprint Notes
+
+> **The plan is at [docs/PLAN.md](docs/PLAN.md).** The full plan, the
+> assessment behind it and the decision register are in
+> `docs/reviews/2026-10/`. The sprint log below this section is the record
+> of what shipped.
 
 > **Superseded (October 2026):** the canvas toolbar described in the Step 2
 > and Step 4 findings below (Design/S+F switcher, Sub-models dropdown,
