@@ -456,6 +456,40 @@ with it, and export with it.
 
 ---
 
+## Published simulator on a phone (PR #194)
+**Date:** October 2026 | **Status:** Complete
+
+Reported in use: the published page did not present well on a mobile
+device (it was fine on a desktop).
+
+Three things were wrong:
+
+1. **The parameters panel sat beside the results in a fixed 240px
+   column.** On a 375px screen that leaves the charts about 80px wide,
+   which is not a layout, it is a squeeze. The two columns now **stack
+   on a phone**, the parameters panel full width above the results.
+2. **The sliders were offered in the comparison view, where moving them
+   changes nothing on screen** — the comparison runs every case with
+   its own overrides. A control that appears to work and does not is
+   worse than no control, and on a phone it also cost the comparison a
+   third of the width. The sliders now belong to the interactive view
+   only ("Try it"), and the comparison gets the full width.
+3. **The goals table is a goal-by-case matrix, which does not fit a
+   phone**: a goal label plus a column per case, with the numbers
+   beside it, is a sideways scroll. On a phone each goal is now a
+   **card**, with the cases listed under it — the same verdicts, read
+   top to bottom instead of across.
+
+The charts, the case cards and the view switch already reflow.
+
+Verification: `tests/ui/SimulatorPage.test.jsx` (27) — the parameters
+panel is stacked rather than squeezed on a phone, the sliders are not
+offered in the comparison view, and they are there in the interactive
+view. UI suite 178 files / 2150 passing; engine project 70 files /
+1372 passing; production build succeeds.
+
+---
+
 ## Phase 2, slice 3 of the October 2026 competitive review: "Ask about this model"
 **Date:** October 2026 | **Status:** Complete (PR #185)
 
