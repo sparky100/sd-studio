@@ -72,7 +72,10 @@ describe('PublishedSimulatorSection', () => {
     render(<PublishedSimulatorSection modelId="m1" model={model} />);
     expect(await screen.findByText('Publish simulator')).toBeTruthy();
     // The consequence comes before the button, not after it.
-    expect(screen.getByText(/equations and run it/)).toBeTruthy();
+    expect(screen.getByText(/read this model.s equations/)).toBeTruthy();
+    // ...and what is NOT sent, so the owner knows their working material
+    // stays private (migration 013 strips it from the public payload).
+    expect(screen.getByText(/notes, evidence, assumptions and model\s+tests are not sent/)).toBeTruthy();
   });
 
   // The pickers read the model's variables. If they look in the wrong

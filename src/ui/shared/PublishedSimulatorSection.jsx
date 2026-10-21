@@ -485,9 +485,10 @@ export default function PublishedSimulatorSection({ modelId, model }) {
         <>
           <p style={{ margin: 0, padding: t.space.sm, border: `1px solid ${d.warning}`, borderRadius: t.radius.sm, fontSize: t.fontSize.xs, color: d.text, background: t.alpha(d.warning, 0.08) }}>
             <strong style={{ color: d.warning }}>Before you publish.</strong>{' '}
-            Anyone with the link can read this model&rsquo;s equations and run it. The
-            simulator runs in their browser, so the model itself has to be sent to them.
-            Publish only what you are willing to share.
+            Anyone with the link can read this model&rsquo;s equations, values, goals and
+            run settings, and run it. The simulator runs in their browser, so the model
+            itself has to be sent to them. Your notes, evidence, assumptions and model
+            tests are not sent. Publish only what you are willing to share.
           </p>
         </>
       )}
