@@ -145,13 +145,25 @@ function addVariable(model, op, list, kind, required) {
   return { model: { ...model, [list]: [...(model[list] || []), record] }, log: `Added ${kind} "${name}".` };
 }
 
+// What an evidence or assumption record backs: variables by name, or a
+// causal link as "From -> To".
 function targetsFor(model, names) {
   if (names === undefined) return [];
   const list = Array.isArray(names) ? names : [names];
   return list.map(n => {
+    const link = String(n ?? '').match(/^(.+?)\s*->\s*(.+)$/);
+    if (link) return causalLinkTarget(model, link[1].trim(), link[2].trim());
     const hit = requireVariable(model, n, { kinds: ['stock', 'flow', 'auxiliary', 'constant'] });
     return { targetType: TARGET_TYPE[hit.kind], targetId: hit.v.id, name: hit.v.name };
   });
+}
+
+function causalLinkTarget(model, fromName, toName) {
+  const from = requireVariable(model, fromName);
+  const to = requireVariable(model, toName);
+  const l = (model.causalLinks || []).find(c => c.fromId === from.v.id && c.toId === to.v.id);
+  if (!l) throw new EditError(`There is no causal link from "${from.v.name}" to "${to.v.name}". Add it first with add_link.`);
+  return { targetType: 'causal_link', targetId: l.id, name: `${from.v.name} -> ${to.v.name}` };
 }
 
 function backingLinksFor(model, recordType, recordId, targets) {
@@ -283,7 +295,7 @@ const OPS = {
   attach(m, op) {
     const { recordType, record } = findRecord(m, op.record);
     const targets = targetsFor(m, op.to);
-    if (!targets.length) throw new EditError('"attach" needs `to`: the variables the record backs.');
+    if (!targets.length) throw new EditError('"attach" needs `to`: the variables (or "From -> To" causal links) the record backs.');
     const links = backingLinksFor(m, recordType, record.id, targets);
     return { model: { ...m, backingLinks: [...(m.backingLinks || []), ...links] }, log: `Attached ${recordType} "${record.id}" to ${targets.map(t => t.name).join(', ')}.` };
   },

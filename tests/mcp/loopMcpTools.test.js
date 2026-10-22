@@ -2,6 +2,7 @@
 // itself is exercised end to end over MCP stdio by mcp/test/e2e.test.mjs.
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -439,3 +440,24 @@ describe('structured JSON output', () => {
     expect(out.validation.errors).toHaveLength(1);
   });
 });
+
+describe('modelling guide', () => {
+  test('is the loop-modelling skill without its YAML header', async () => {
+    const { loadGuideText, stripFrontmatter } = await import('../../mcp/src/guide.js');
+    const raw = readFileSync(new URL('../../mcp/skills/loop-modelling/SKILL.md', import.meta.url), 'utf8');
+    expect(raw).toMatch(/^---\nname: loop-modelling\n/);
+    const guide = loadGuideText();
+    expect(guide).toMatch(/^# Modelling with Loop/);
+    expect(guide).not.toMatch(/^name: /m);
+    expect(stripFrontmatter('no header')).toBe('no header');
+  });
+
+  test('names only tools the server has', async () => {
+    const { loadGuideText } = await import('../../mcp/src/guide.js');
+    const server = readFileSync(new URL('../../mcp/src/server.js', import.meta.url), 'utf8');
+    const registered = new Set([...server.matchAll(/registerTool\('(loop_\w+)'/g)].map(m => m[1]));
+    const named = new Set([...loadGuideText().matchAll(/\b(loop_[a-z_]+)\b/g)].map(m => m[1]));
+    for (const tool of named) expect(registered, tool).toContain(tool);
+  });
+});
+

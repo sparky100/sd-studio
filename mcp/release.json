@@ -1,3 +1,3 @@
 {
-  "notes": "Open in Loop (loop_open_in_app): opens a model in Loop in your browser, as a new model or as an update to the model it was exported from. Also: model documentation keeps an evidence record's data-point count when its series is not included."
+  "notes": "Loop's modelling method is built in (loop_get_guide): Describe or Interview, and an evidence mode that gathers, records and links evidence and assumptions. New loop_evidence_coverage shows what backs each part of a model, and evidence or assumptions can now back a causal link (\"From -> To\")."
 }

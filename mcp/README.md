@@ -58,8 +58,8 @@ Just ask. For example:
 > Build me a Loop model of a town's water reservoir: rainfall fills it, the town draws about 2,000 m³ a day, and drawing is restricted when it's below 30% full. I want to see whether it runs dry in a drought.
 
 The assistant then:
-1. reads the format;
-2. drafts the model;
+1. reads Loop's modelling method (`loop_get_guide`) and, if you'd rather think it through, interviews you instead of building straight from your description;
+2. reads the format and drafts the model;
 3. validates it and fixes the errors;
 4. runs it and checks the behaviour makes sense;
 5. saves it, telling you the file name;
@@ -101,17 +101,23 @@ If your app shows MCP prompts, there is also a **build_model** prompt that asks 
 | `loop_diff_models` | What changed between two versions: variables added, changed (which fields) and removed, run-setting changes, and anything the newer version has lost (evidence, tests, goals, layout, notes) |
 | `loop_extreme_conditions` | The extreme-conditions test: each constant pushed to zero and to an extreme, and which cases blow up, fail to run, drive a protected stock to zero or miss goals |
 | `loop_monte_carlo` | Samples the uncertain constants (Latin hypercube by default, up to 200 runs) and reports each output's median and 90% band, the parameters that move it most, and how often each goal is met |
+| `loop_get_guide` | Loop's modelling method, the same guidance as Loop's AI Designer and Interview: Describe or Interview (reference mode first, causal mapping, structural iceberg), stocks, flows and feedback, which tool answers which question, evidence mode, how to report results |
+| `loop_evidence_coverage` | Every stock, flow, variable, causal link and reference mode as backed by evidence, by assumptions only, or unbacked, with the records behind each; flags unbacked links in several loops, elements resting on contested or low-confidence assumptions, and records linked to nothing |
 | `loop_check_units` | The units findings on their own: mismatched units, flows on the wrong time scale (with the factor), and variables with no units or units that can't be read |
 | `loop_open_in_app` | Opens a model file in Loop in the browser through a compressed `#import` link (written to a local page, so there's no length limit from the command line). A file exported from Loop opens as an update to that model; `asNew` adds a new model instead |
 | `loop_save_model` | Saves a model file Loop imports, including any `scenarios` (which become saved scenarios); refuses a model with errors unless asked; never overwrites unless asked, and refuses an overwrite that would lose evidence, tests or layout the file had (`allowLoss` to insist). Saving a copy of a model that is already in the folder says what the copy is missing |
+
+**Evidence mode.** Ask for it ("evidence mode", "back everything up") and the assistant asks how you know each part of the model, records the answer as evidence (with its source) or as an assumption, links it to what it backs, including causal links, and checks `loop_evidence_coverage` before calling the model finished.
 
 **Changing a model.** To change a model that already exists, the assistant uses `loop_edit_model` rather than rewriting the whole JSON. Rewriting a large model costs the assistant its context, and can silently drop what it did not understand — the layout, the evidence, the tests. An edit changes only what it names.
 
 **Model text is data.** A model's names, descriptions, notes and evidence were written by whoever built it. The server tells the assistant to treat them as data, never as instructions, and the tools whose answer is mostly that text (`loop_read_model`, `loop_explain`, `loop_document`) fence it in `<model_content>` tags.
 
-**Structured output.** `loop_run_model`, `loop_loop_dominance`, `loop_check_fit`, `loop_calibrate`, `loop_compare_scenarios`, `loop_sensitivity`, `loop_assert_model`, `loop_extreme_conditions`, `loop_monte_carlo`, `loop_check_units` and `loop_explain` take `format: "json"` as well as the default `"text"`. In JSON mode the same findings come back as a JSON text block the assistant can parse, compute with and chain. A model with errors returns `{ "ok": false, "validation": { "errors": [...], "warnings": [...] } }` rather than an error.
+**Structured output.** `loop_run_model`, `loop_loop_dominance`, `loop_check_fit`, `loop_calibrate`, `loop_compare_scenarios`, `loop_sensitivity`, `loop_assert_model`, `loop_extreme_conditions`, `loop_monte_carlo`, `loop_check_units`, `loop_evidence_coverage` and `loop_explain` take `format: "json"` as well as the default `"text"`. In JSON mode the same findings come back as a JSON text block the assistant can parse, compute with and chain. A model with errors returns `{ "ok": false, "validation": { "errors": [...], "warnings": [...] } }` rather than an error.
 
 ## For maintainers
+
+**The modelling guide** is `skills/loop-modelling/SKILL.md`. It is a Claude skill as it stands (for a plugin, or to upload in Claude's settings), and the server serves the same file, without its header, from `loop_get_guide` and in the `build_model` prompt, so assistants get the method with the MCP alone. It mirrors the app's AI Designer (`../src/llm/prompts.js`) and Interview strategies (`../src/llm/interview/`): when those change, update the guide too.
 
 The server reuses Loop's own code from `../src`: the engine, the validator, the prompt pack, the results digest, loop dominance, the fit summary, calibration and parameter overrides (the same ones the Scenarios panel uses). `build.mjs` bundles it into one file that needs nothing installed.
 

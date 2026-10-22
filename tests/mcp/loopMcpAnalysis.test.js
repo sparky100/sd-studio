@@ -1,7 +1,7 @@
 // The MCP's review tools (mcp/src/analysis.js): documentation, version
-// diff, extreme conditions, Monte Carlo and units.
+// diff, extreme conditions, Monte Carlo, units and evidence coverage.
 import { describe, test, expect } from 'vitest';
-import { documentModel, diffModels, extremeConditions, monteCarlo, checkUnits, MAX_MONTE_CARLO_RUNS } from '../../mcp/src/analysis.js';
+import { documentModel, diffModels, extremeConditions, monteCarlo, checkUnits, evidenceCoverage, evidenceCoverageData, MAX_MONTE_CARLO_RUNS } from '../../mcp/src/analysis.js';
 import { ToolError } from '../../mcp/src/tools.js';
 import { referenceModels } from '../../src/data/referenceModels.js';
 
@@ -84,3 +84,58 @@ describe('loop_check_units', () => {
     expect(data.findings.length).toBeGreaterThan(0);
   });
 });
+
+describe('loop_evidence_coverage', () => {
+  const backed = () => ({
+    ...clone(bass),
+    causalLinks: [
+      { id: 'cl_q', fromId: 'q', toId: 'adoptionRate', polarity: '+' },
+      { id: 'cl_adopters', fromId: 'adopters', toId: 'adoptionRate', polarity: '+' },
+    ],
+    referenceModes: [{ id: 'rm1', variableId: 'adopters', description: 'S-shaped adoption' }],
+    evidence: [{ id: 'ev1', type: 'literature', description: 'Bass (1969)', source: 'Management Science', strength: 0.8 }],
+    assumptions: [
+      { id: 'as1', text: 'Market size is fixed', contested: true, confidence: 0.6 },
+      { id: 'as2', text: 'Nobody uses this', contested: false, confidence: 0.9 },
+    ],
+    backingLinks: [
+      { id: 'bl1', recordType: 'evidence', recordId: 'ev1', targetType: 'causal_link', targetId: 'cl_q' },
+      { id: 'bl2', recordType: 'evidence', recordId: 'ev1', targetType: 'variable', targetId: 'q' },
+      { id: 'bl3', recordType: 'assumption', recordId: 'as1', targetType: 'variable', targetId: 'MSize' },
+    ],
+  });
+
+  test('counts every variable, causal link and reference mode as evidenced, assumed or unbacked', () => {
+    const model = backed();
+    const data = evidenceCoverageData(model);
+    const vars = ['stocks', 'flows', 'auxiliaries', 'constants'].reduce((n, k) => n + (model[k] || []).length, 0);
+    expect(data.total).toBe(vars + 2 + 1);
+    expect(data.evidenced).toBe(2);
+    expect(data.assumed).toBe(1);
+    expect(data.unbacked).toBe(data.total - 3);
+    const byName = Object.fromEntries(data.elements.map(e => [e.name, e]));
+    expect(byName['q -> adoptionRate'].status).toBe('evidenced');
+    expect(byName['adopters -> adoptionRate'].status).toBe('unbacked');
+    expect(byName['S-shaped adoption'].kind).toBe('Reference modes');
+    // Contested assumption-only backing is weak.
+    expect(byName.MSize).toMatchObject({ status: 'assumed', weak: true });
+    expect(data.unlinkedRecords).toEqual([{ type: 'assumption', id: 'as2', text: 'Nobody uses this' }]);
+  });
+
+  test('text: a summary line, unbacked elements, weak backing and unlinked records', async () => {
+    const out = await evidenceCoverage({ model: backed() }, F);
+    expect(out).toMatch(/^3 of \d+ backed: 2 by evidence, 1 by assumptions only\./);
+    expect(out).toMatch(/- causal link adopters -> adoptionRate/);
+    expect(out).toMatch(/MSize: "Market size is fixed" \(contested\)/);
+    expect(out).toMatch(/assumption as2: Nobody uses this/);
+    const json = JSON.parse(await evidenceCoverage({ model: backed(), format: 'json' }, F));
+    expect(json).toMatchObject({ ok: true, evidenced: 2, assumed: 1 });
+  });
+
+  test('a model with nothing backed says so', async () => {
+    const out = await evidenceCoverage({ model: bass }, F);
+    expect(out).toMatch(/^0 of \d+ backed/);
+    expect(out).not.toMatch(/Everything is backed/);
+  });
+});
+
