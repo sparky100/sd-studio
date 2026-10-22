@@ -23524,6 +23524,9 @@ function createDelay1State(initialInput, T) {
     output() {
       return level;
     },
+    levels() {
+      return [level];
+    },
     step(dt) {
       level += dt * (currentInput - level) / currentT;
     },
@@ -23553,6 +23556,9 @@ function createDelay3State(initialInput, T) {
     },
     output() {
       return l3;
+    },
+    levels() {
+      return [l1, l2, l3];
     },
     step(dt) {
       const newL1 = l1 + dt * (currentInput - l1) / t3;
@@ -23585,6 +23591,9 @@ function createDelayNState(initialInput, T, order) {
     },
     output() {
       return levels[n - 1];
+    },
+    levels() {
+      return levels.slice();
     },
     step(dt) {
       const next = new Array(n);
@@ -23702,6 +23711,8 @@ function createDelayFixedState(initialInput, T, dt) {
     // the live T against this captured value, and pushes a run warning
     // the first time it drifts, instead of silently ignoring it.
     capturedDelayTime: T,
+    // Steps between an input going in and coming out (loop analysis reads it).
+    lagSteps: bufLen,
     output() {
       return buf[head];
     },
@@ -23864,7 +23875,12 @@ function runModel(model, config2) {
     // enforces; runModel rounds defensively) and implemented as an integer
     // step-index modulo, never a float remainder on t — accumulated float
     // drift would skip or duplicate frames.
-    savePer = null
+    savePer = null,
+    // Loop analysis (ADR-040): also record, at every saved step, what each
+    // scalar DELAY/SMOOTH/INITIAL/TREND/random call returned, its
+    // arguments and (exponential delays) its stage levels — the state a
+    // finished run otherwise doesn't keep. Off for every ordinary run.
+    traceCalls = false
   } = config2;
   if (!Number.isFinite(dt) || dt <= 0) {
     throw new Error(`DT must be a positive, finite number (got ${dt}).`);
@@ -24043,6 +24059,23 @@ function runModel(model, config2) {
     if (!statefulStates[key]) statefulStates[key] = createStatefulState(fnName, args);
     return statefulStates[key].evaluate(args, drawEpoch);
   }
+  const callTrace = traceCalls ? {} : null;
+  const callLatest = traceCalls ? {} : null;
+  let evalCount = 0;
+  function traced(varId, callIndex, fn, out, args, state) {
+    const key = `${varId}#${callIndex}`;
+    callLatest[key] = {
+      varId,
+      callIndex,
+      fn,
+      out,
+      args: args ? args.slice() : null,
+      levels: state?.levels ? state.levels() : null,
+      lagSteps: state?.lagSteps ?? null,
+      stamp: evalCount
+    };
+    return out;
+  }
   const uniflowWarnedIds = /* @__PURE__ */ new Set();
   function warnUniflowClamped(ref) {
     if (uniflowWarnedIds.has(ref.id)) return;
@@ -24193,6 +24226,7 @@ function runModel(model, config2) {
   const timeAxis = [];
   const warnings = [];
   function evaluateAuxsAndFlows(stockVals, t2) {
+    evalCount++;
     const scope = buildScope2(stockVals, t2);
     const arraysSnapshot = { ...constArrayValues };
     for (const s of stocks) if (hasSubscripts(s)) arraysSnapshot[s.name] = stockVals[s.id] || {};
@@ -24209,12 +24243,20 @@ function runModel(model, config2) {
       }
       const refSubs = getSubscripts(ref);
       if (refSubs.length === 0) {
-        const resolvers = needsResolver ? {
+        const resolvers = !needsResolver ? null : callTrace ? {
+          resolveDelay: (fnName, dArgs, callIndex) => {
+            const out = getOrCreateDelay(`${kind}_${id}_${callIndex}`, fnName, dArgs);
+            return traced(id, callIndex, fnName, out, dArgs, delayStates[`${kind}_${id}_${callIndex}`]);
+          },
+          resolveInitial: (getFresh, callIndex) => traced(id, callIndex, "INITIAL", getOrCreateInitial(`${kind}_${id}_init_${callIndex}`, getFresh), null),
+          sampleDraw: (fnName, sArgs, callIndex) => traced(id, callIndex, fnName, getOrCreateDraw(`${kind}_${id}_${callIndex}`, fnName, sArgs), sArgs),
+          resolveStateful: (fnName, sfArgs, callIndex) => traced(id, callIndex, fnName, getOrCreateStateful(`${kind}_${id}_sf_${callIndex}`, fnName, sfArgs), sfArgs)
+        } : {
           resolveDelay: (fnName, dArgs, callIndex) => getOrCreateDelay(`${kind}_${id}_${callIndex}`, fnName, dArgs),
           resolveInitial: (getFresh, callIndex) => getOrCreateInitial(`${kind}_${id}_init_${callIndex}`, getFresh),
           sampleDraw: (fnName, sArgs, callIndex) => getOrCreateDraw(`${kind}_${id}_${callIndex}`, fnName, sArgs),
           resolveStateful: (fnName, sfArgs, callIndex) => getOrCreateStateful(`${kind}_${id}_sf_${callIndex}`, fnName, sfArgs)
-        } : null;
+        };
         const result = evaluateEquation(ast.default, scope, rng, resolvers);
         let value = typeof result === "number" ? result : 0;
         if (!Number.isFinite(value)) {
@@ -24340,6 +24382,24 @@ function runModel(model, config2) {
       }
       timeSeries[id].push(refHasSubs ? { ...arraysSnapshot[ref.name] || {} } : auxScope[ref.name] ?? 0);
     }
+    if (callTrace) {
+      const n = timeAxis.length;
+      for (const [key, c] of Object.entries(callLatest)) {
+        let tr = callTrace[key];
+        if (!tr) {
+          tr = callTrace[key] = { varId: c.varId, callIndex: c.callIndex, fn: c.fn, lagSteps: c.lagSteps, out: [], args: [], levels: [] };
+          for (let k = 0; k < n - 1; k++) {
+            tr.out.push(NaN);
+            tr.args.push(null);
+            tr.levels.push(null);
+          }
+        }
+        const fresh = c.stamp === evalCount;
+        tr.out.push(fresh ? c.out : NaN);
+        tr.args.push(fresh ? c.args : null);
+        tr.levels.push(fresh ? c.levels : null);
+      }
+    }
   }
   const wallClockStart = Date.now();
   const nSteps = Math.round((stopTime - startTime) / dt);
@@ -24410,7 +24470,8 @@ function runModel(model, config2) {
       stepsRecorded: timeAxis.length,
       wallClockMs
     },
-    warnings
+    warnings,
+    ...callTrace ? { callTrace } : {}
   };
 }
 var _distModule = null;
@@ -25836,9 +25897,9 @@ function loopAnalysisLimit({ truncated, total, unscored }) {
 function loopAnalysisLimitWords(limit) {
   if (!limit) return null;
   if (limit.reason === "too-many-loops") {
-    return `This model has more than ${limit.loopsFound.toLocaleString("en-GB")} feedback loops, too many to analyse one by one, so loop dominance isn't shown for it. The loops are still listed in Design.`;
+    return `This model has more than ${limit.loopsFound.toLocaleString("en-GB")} feedback loops, too many to analyse one by one, so the quick loop analysis can't rank them. A full loop analysis can (Run \u2192 Dominance). The loops are still listed in Design.`;
   }
-  return `${limit.unscored.toLocaleString("en-GB")} of this model's ${limit.loopsFound.toLocaleString("en-GB")} feedback loops pass through a delay, INITIAL or random function, which this analysis can't score from a finished run, so loop dominance isn't shown for it.`;
+  return `${limit.unscored.toLocaleString("en-GB")} of this model's ${limit.loopsFound.toLocaleString("en-GB")} feedback loops pass through a delay, INITIAL or random function, which the quick loop analysis can't score from a finished run, so it can't rank them. A full loop analysis can (Run \u2192 Dominance).`;
 }
 var DEFAULT_MAX_SHOWN_LOOPS = 200;
 function computeLoopDominance(model, result, { maxLoops = DEFAULT_MAX_SHOWN_LOOPS } = {}) {
@@ -27921,6 +27982,554 @@ import path from "node:path";
 import os from "node:os";
 import { spawn } from "node:child_process";
 
+// ../src/engine/fullLoopAnalysis.js
+var EXP_DELAYS = /* @__PURE__ */ new Set(["DELAY1", "SMOOTH", "DELAY3", "SMOOTH3", "DELAY_N", "SMOOTH_N"]);
+var STATEFUL_CALLS = /* @__PURE__ */ new Set([
+  ...EXP_DELAYS,
+  "DELAY_FIXED",
+  "INITIAL",
+  "TREND",
+  "FORECAST",
+  "NPV",
+  "SAMPLE_IF_TRUE",
+  "NORMAL",
+  "UNIFORM",
+  "TRIANGULAR",
+  "EXPONENTIAL",
+  "POISSON",
+  "LOGNORMAL"
+]);
+var MAX_ANALYSIS_STEPS = 5e3;
+var MAX_SEARCH_INTERVALS = 400;
+var MAX_DISCOVERED_LOOPS = 2e3;
+var REL_EPS2 = 1e-12;
+function negligible2(delta, ...scale) {
+  let m = 0;
+  for (const v of scale) {
+    const a = Math.abs(v);
+    if (a > m) m = a;
+  }
+  return delta === 0 || Math.abs(delta) <= REL_EPS2 * m;
+}
+var finite2 = (v) => typeof v === "number" && Number.isFinite(v);
+function replaceCalls(node, onCall) {
+  if (!node || typeof node !== "object") return node;
+  if (node.type === "Call" && STATEFUL_CALLS.has(node.name) && node.callIndex != null) {
+    const name = onCall(node);
+    if (name) return { type: "Var", name };
+  }
+  const out = { ...node };
+  if (node.left) out.left = replaceCalls(node.left, onCall);
+  if (node.right) out.right = replaceCalls(node.right, onCall);
+  if (node.operand) out.operand = replaceCalls(node.operand, onCall);
+  if (node.args) out.args = node.args.map((a) => replaceCalls(a, onCall));
+  if (node.condition) out.condition = replaceCalls(node.condition, onCall);
+  return out;
+}
+function attribute(ast, refs, z0, z1, scope0, scope1) {
+  if (!finite2(z0) || !finite2(z1)) return null;
+  let baseline;
+  try {
+    baseline = evaluateEquation(ast, scope0);
+  } catch {
+    return null;
+  }
+  if (!finite2(baseline)) return null;
+  const dZ = z1 - z0;
+  const out = /* @__PURE__ */ new Map();
+  for (const name of refs) {
+    const x0 = scope0[name], x1 = scope1[name];
+    if (!finite2(x0) || !finite2(x1)) {
+      out.set(name, 0);
+      continue;
+    }
+    const dX = x1 - x0;
+    if (negligible2(dX, x0, x1) || negligible2(dZ, z0, z1)) {
+      out.set(name, 0);
+      continue;
+    }
+    scope0[name] = x1;
+    let perturbed;
+    try {
+      perturbed = evaluateEquation(ast, scope0);
+    } catch {
+      scope0[name] = x0;
+      return null;
+    }
+    scope0[name] = x0;
+    if (!finite2(perturbed)) return null;
+    const dZx = perturbed - baseline;
+    out.set(name, dZx === 0 ? 0 : Math.abs(dZx / dZ) * Math.sign(dZx) * Math.sign(dX));
+  }
+  return out;
+}
+function filled(series) {
+  const s = Array.from(series, (v) => finite2(v) ? v : NaN);
+  let last = NaN;
+  for (let i = 0; i < s.length; i++) {
+    if (finite2(s[i])) last = s[i];
+    else s[i] = last;
+  }
+  last = NaN;
+  for (let i = s.length - 1; i >= 0; i--) {
+    if (finite2(s[i])) last = s[i];
+    else s[i] = last;
+  }
+  return s;
+}
+function buildGraph(model, result, ctx) {
+  const { stocks = [], flows = [], auxiliaries = [], constants = [], tableFunctions = [], causalLinks = [] } = model;
+  const trace = result.callTrace || {};
+  const allNames = new Set([...stocks, ...flows, ...auxiliaries, ...constants].map((v) => v.name));
+  for (const tf of tableFunctions) allNames.add(tf.name);
+  allNames.add("TIME");
+  allNames.add("DATE");
+  const constNames = new Set(constants.map((c) => c.name));
+  const constantValues = constantValuesByName(constants);
+  const nodes = [];
+  const nodeIndex = /* @__PURE__ */ new Map();
+  const addNode = (n) => {
+    nodeIndex.set(n.id, nodes.length);
+    nodes.push(n);
+    return nodes.length - 1;
+  };
+  for (const v of [...stocks, ...flows, ...auxiliaries]) addNode({ id: v.id, name: v.name, kind: "var", stock: ctx.stockIds.has(v.id) });
+  const nameToNode = new Map([...stocks, ...flows, ...auxiliaries].map((v) => [v.name, nodeIndex.get(v.id)]));
+  const hiddenSeries = /* @__PURE__ */ new Map();
+  const calls = [];
+  const unscorable = [];
+  const edges = [];
+  const drawn = new Map(causalLinks.map((l) => [`${l.fromId}>${l.toId}`, l]));
+  const flowIds = new Set(flows.map((f) => f.id));
+  const zAst = /* @__PURE__ */ new Map();
+  for (const z of [...flows, ...auxiliaries]) {
+    if (!z.equation || !String(z.equation).trim()) {
+      unscorable.push({ id: z.id, name: z.name, reason: "no-equation" });
+      continue;
+    }
+    const parsed = parseEquation(z.equation, allNames);
+    if (!parsed.ok) {
+      unscorable.push({ id: z.id, name: z.name, reason: "unreadable" });
+      continue;
+    }
+    const zIdx = nodeIndex.get(z.id);
+    const callNodes = [];
+    const onCall = (call) => {
+      const key = `${z.id}#${call.callIndex}`;
+      const tr = trace[key];
+      const stochastic = !EXP_DELAYS.has(call.name) && !["DELAY_FIXED", "INITIAL", "TREND", "FORECAST", "NPV", "SAMPLE_IF_TRUE"].includes(call.name);
+      if (!tr && stochastic) return null;
+      const scopeName = `__call__${key}`;
+      const idx = addNode({ id: `__call__${key}`, name: `${call.name} in ${z.name}`, kind: "call", ownerId: z.id, fn: call.name });
+      nameToNode.set(scopeName, idx);
+      hiddenSeries.set(scopeName, tr ? filled(tr.out) : null);
+      callNodes.push({ idx, call, tr, scopeName });
+      return scopeName;
+    };
+    const ast = replaceCalls(parsed.ast, onCall);
+    const refs = [...getComputeDependencies(ast)].filter((n) => n !== "TIME" && n !== "DATE" && !constNames.has(n) && nameToNode.has(n));
+    zAst.set(z.id, { ast, refs, original: parsed.ast });
+    for (const name of refs) {
+      edges.push({ from: nameToNode.get(name), to: zIdx, kind: "eq", zId: z.id, name });
+    }
+    for (const { idx, call, tr } of callNodes) {
+      const argAsts = call.args.map((a) => replaceCalls(a, onCall));
+      const argRefs = (a) => a ? [...getComputeDependencies(a)].filter((n) => n !== "TIME" && n !== "DATE" && !constNames.has(n) && nameToNode.has(n)) : [];
+      const info = { idx, fn: call.name, tr, ownerId: z.id, argAsts, lag: null };
+      calls[idx] = info;
+      if (call.name === "INITIAL") continue;
+      if (!tr) {
+        for (const n of new Set(call.args.flatMap((a) => argRefs(a)))) edges.push({ from: nameToNode.get(n), to: idx, kind: "blocked", reason: "not-evaluated" });
+        continue;
+      }
+      if (EXP_DELAYS.has(call.name) || call.name === "DELAY_FIXED") {
+        for (const n of argRefs(argAsts[0])) edges.push({ from: nameToNode.get(n), to: idx, kind: call.name === "DELAY_FIXED" ? "pipe" : "smooth", call: info, name: n });
+        const T = tr.args.map((a) => a ? a[1] : NaN).filter(finite2);
+        const varies = T.length > 1 && T.some((v) => !negligible2(v - T[0], v, T[0]));
+        if (varies && call.name !== "DELAY_FIXED") {
+          for (const n of argRefs(argAsts[1])) edges.push({ from: nameToNode.get(n), to: idx, kind: "blocked", reason: "varying-delay-time" });
+        }
+        continue;
+      }
+      for (const n of new Set(argAsts.flatMap((a) => argRefs(a)))) edges.push({ from: nameToNode.get(n), to: idx, kind: "blocked", reason: "stateful" });
+    }
+  }
+  for (const f of flows) {
+    const fi = nodeIndex.get(f.id);
+    if (f.destStockId && ctx.stockIds.has(f.destStockId)) edges.push({ from: fi, to: nodeIndex.get(f.destStockId), kind: "inflow", cls: { kind: "inflow", flowId: f.id, stockId: f.destStockId } });
+    if (f.sourceStockId && ctx.stockIds.has(f.sourceStockId)) edges.push({ from: fi, to: nodeIndex.get(f.sourceStockId), kind: "outflow", cls: { kind: "outflow", flowId: f.id, stockId: f.sourceStockId } });
+  }
+  const seen = /* @__PURE__ */ new Set();
+  const uniq = [];
+  for (const e of edges) {
+    const key = `${e.from}>${e.to}`;
+    if (e.from == null || e.to == null || e.from === e.to || seen.has(key)) continue;
+    seen.add(key);
+    uniq.push(e);
+  }
+  function linkMeta(fromId, toId) {
+    const d = drawn.get(`${fromId}>${toId}`);
+    if (d) return { linkId: d.id, negative: d.polarity === "-" };
+    const z = zAst.get(toId);
+    if (ctx.stockIds.has(toId)) {
+      const f = ctx.flowById.get(fromId);
+      if (f?.destStockId === toId) return { linkId: `__pipe__${fromId}__out`, negative: false };
+      return { linkId: `__pipe__${fromId}__feedback`, negative: true };
+    }
+    const fromName = ctx.byId.get(fromId)?.name;
+    const negative = z && fromName ? inferPolarity(z.original, fromName, constantValues) === "-" : false;
+    const isSourceStock = flowIds.has(toId) && ctx.flowById.get(toId)?.sourceStockId === fromId;
+    return { linkId: isSourceStock ? `__pipe__${toId}__in` : `__eq__${fromId}__${toId}`, negative };
+  }
+  return { nodes, nodeIndex, edges: uniq, calls, hiddenSeries, zAst, unscorable, linkMeta };
+}
+function pipelineLag(tr, saveEvery) {
+  const nominal = Math.max(1, Math.round((tr.lagSteps ?? 1) / saveEvery));
+  const u = tr.args.map((a) => a ? a[0] : NaN);
+  const out = tr.out;
+  let best = nominal, bestErr = Infinity;
+  for (const L of [nominal, nominal - 1, nominal + 1]) {
+    if (L < 0) continue;
+    let err = 0, n = 0;
+    for (let i = L; i < out.length; i++) {
+      if (finite2(out[i]) && finite2(u[i - L])) {
+        err += Math.abs(out[i] - u[i - L]);
+        n++;
+      }
+    }
+    if (n > 0 && err / n < bestErr) {
+      bestErr = err / n;
+      best = L;
+    }
+  }
+  return best;
+}
+function scoreEdges(graph, model, result, ctx, onProgress) {
+  const { timeSeries, timeAxis } = result;
+  const nSteps = timeAxis.length;
+  const nInt = Math.max(0, nSteps - 1);
+  const { edges, calls, hiddenSeries, zAst } = graph;
+  const saveEvery = Math.max(1, Math.round((result.meta?.savePer ?? result.meta?.dt ?? 1) / (result.meta?.dt ?? 1)));
+  for (const c of calls) if (c && c.fn === "DELAY_FIXED" && c.tr) c.lag = pipelineLag(c.tr, saveEvery);
+  const constValues = ctx.constValues;
+  const scopes = new Array(nSteps);
+  for (let i = 0; i < nSteps; i++) {
+    const sc = { TIME: timeAxis[i], ...constValues, __tableFunctions: ctx.tableByName };
+    for (const [id, v] of ctx.byId) {
+      const val = timeSeries[id]?.[i];
+      if (finite2(val)) sc[v.name] = val;
+    }
+    for (const [name, s] of hiddenSeries) if (s && finite2(s[i])) sc[name] = s[i];
+    scopes[i] = sc;
+  }
+  const seriesOfZ = (id) => timeSeries[id];
+  const argAttrCache = /* @__PURE__ */ new Map();
+  function argAttribution(c, i) {
+    if (i < 0 || i >= nInt) return null;
+    const key = `${c.idx}:${i}`;
+    if (argAttrCache.has(key)) return argAttrCache.get(key);
+    const u0 = c.tr.args[i]?.[0], u1 = c.tr.args[i + 1]?.[0];
+    const ast = c.argAsts[0];
+    const refs = [...getComputeDependencies(ast)].filter((n) => n in scopes[i] && n !== "TIME" && n !== "DATE" && !(n in constValues));
+    const m = attribute(ast, refs, u0, u1, scopes[i], scopes[i + 1]);
+    argAttrCache.set(key, m);
+    return m;
+  }
+  function stageScore(c, i) {
+    const a0 = c.tr.args[i], a1 = c.tr.args[i + 1], l0 = c.tr.levels[i], l1 = c.tr.levels[i + 1];
+    if (!a0 || !a1 || !l0 || !l1) return NaN;
+    let p = 1;
+    let u0 = a0[0], u1 = a1[0];
+    for (let k = 0; k < l0.length; k++) {
+      const L0 = l0[k], L1 = l1[k];
+      if (!finite2(u0) || !finite2(u1) || !finite2(L0) || !finite2(L1)) return NaN;
+      const dU = u1 - u0, dL = L1 - L0, dF = dU - dL;
+      if (negligible2(dU, u0, u1) || negligible2(dF, u0, u1, L0, L1)) return 0;
+      p *= Math.abs(dU) / dF;
+      u0 = L0;
+      u1 = L1;
+    }
+    return p;
+  }
+  const out = new Array(nInt);
+  for (let i = 0; i < nInt; i++) {
+    const s0 = scopes[i], s1 = scopes[i + 1];
+    const zCache = /* @__PURE__ */ new Map();
+    const ls = new Float64Array(edges.length);
+    for (let k = 0; k < edges.length; k++) {
+      const e = edges[k];
+      let v;
+      switch (e.kind) {
+        case "blocked":
+          v = NaN;
+          break;
+        case "inflow":
+        case "outflow": {
+          const r = stockLinkScore(ctx, timeSeries, i, e.cls);
+          v = r == null ? NaN : r;
+          break;
+        }
+        case "eq": {
+          if (!zCache.has(e.zId)) {
+            const z = zAst.get(e.zId);
+            const s = seriesOfZ(e.zId);
+            zCache.set(e.zId, attribute(z.ast, z.refs, s?.[i], s?.[i + 1], s0, s1));
+          }
+          const m = zCache.get(e.zId);
+          v = m == null ? NaN : m.get(e.name) ?? 0;
+          break;
+        }
+        case "smooth": {
+          const m = argAttribution(e.call, i);
+          const st = stageScore(e.call, i);
+          v = m == null || Number.isNaN(st) ? NaN : (m.get(e.name) ?? 0) * st;
+          break;
+        }
+        case "pipe": {
+          const c = e.call, L = c.lag;
+          const j = i - L;
+          if (j < 0) {
+            v = 0;
+            break;
+          }
+          const o0 = c.tr.out[i], o1 = c.tr.out[i + 1];
+          const u0 = c.tr.args[j]?.[0], u1 = c.tr.args[j + 1]?.[0];
+          if (!finite2(o0) || !finite2(o1) || !finite2(u0) || !finite2(u1)) {
+            v = NaN;
+            break;
+          }
+          const dO = o1 - o0, dU = u1 - u0;
+          if (negligible2(dO, o0, o1) || negligible2(dU, u0, u1)) {
+            v = 0;
+            break;
+          }
+          const m = argAttribution(c, j);
+          v = m == null ? NaN : (m.get(e.name) ?? 0) * (dO / dU);
+          break;
+        }
+        default:
+          v = 0;
+      }
+      ls[k] = v;
+    }
+    out[i] = ls;
+    if (onProgress && (i % 25 === 0 || i === nInt - 1)) onProgress("scoring", i + 1, nInt);
+  }
+  return out;
+}
+function searchLoops(graph, ls, found) {
+  const { nodes, edges } = graph;
+  const n = nodes.length;
+  const adj = graph.adj || (graph.adj = (() => {
+    const a = Array.from({ length: n }, () => []);
+    edges.forEach((e, k) => a[e.from].push(k));
+    return a;
+  })());
+  const order = adj.map((list) => list.filter((k) => finite2(ls[k]) && ls[k] !== 0).sort((a, b) => Math.abs(ls[b]) - Math.abs(ls[a])));
+  const best = new Float64Array(n);
+  const onPath = new Uint8Array(n);
+  const path3 = [];
+  for (let start = 0; start < n; start++) {
+    if (!nodes[start].stock) continue;
+    best.fill(0);
+    onPath.fill(0);
+    onPath[start] = 1;
+    const visit = (node, score) => {
+      for (const k of order[node]) {
+        const s2 = score * Math.abs(ls[k]);
+        if (!(s2 > 0)) continue;
+        const v = edges[k].to;
+        if (v === start) {
+          const loop = [...path3, k];
+          const key = loop.slice().sort((a, b) => a - b).join(",");
+          const prev = found.get(key);
+          if (!prev) found.set(key, { edges: loop, strength: s2 });
+          else if (s2 > prev.strength) prev.strength = s2;
+          continue;
+        }
+        if (onPath[v] || s2 <= best[v]) continue;
+        best[v] = s2;
+        onPath[v] = 1;
+        path3.push(k);
+        visit(v, s2);
+        onPath[v] = 0;
+        path3.pop();
+      }
+    };
+    visit(start, 1);
+  }
+}
+function computeFullLoopDominance(model, result, { maxLoops = DEFAULT_MAX_SHOWN_LOOPS, onProgress = null } = {}) {
+  const ctx = buildContext(model);
+  if (ctx.unsupported) return { unsupported: ctx.unsupported, method: "full", loops: [], intervals: [] };
+  const graph = buildGraph(model, result, ctx);
+  const { timeAxis } = result;
+  const nInt = Math.max(0, (timeAxis || []).length - 1);
+  const ls = scoreEdges(graph, model, result, ctx, onProgress);
+  const step = Math.max(1, Math.ceil(nInt / MAX_SEARCH_INTERVALS));
+  const found = /* @__PURE__ */ new Map();
+  let searched = 0;
+  for (let i = 0; i < nInt; i += step) {
+    searchLoops(graph, ls[i], found);
+    searched++;
+    if (onProgress && searched % 25 === 0) onProgress("searching", i + 1, nInt);
+  }
+  let loopsFound = [...found.values()].sort((a, b) => b.strength - a.strength);
+  const searchCapped = loopsFound.length > MAX_DISCOVERED_LOOPS;
+  if (searchCapped) loopsFound = loopsFound.slice(0, MAX_DISCOVERED_LOOPS);
+  const nLoops = loopsFound.length;
+  const blockedCalls = graph.calls.filter((c) => c && graph.edges.some((e) => e.kind === "blocked" && e.to === c.idx));
+  const full = {
+    searchedIntervals: searched,
+    intervals: nInt,
+    loopsFound: nLoops,
+    searchCapped,
+    savePer: result.meta?.savePer ?? null,
+    dt: result.meta?.dt ?? null,
+    fullResolution: result.meta?.savePer != null && result.meta?.dt != null ? Math.abs(result.meta.savePer - result.meta.dt) < 1e-12 : null,
+    delaysScored: graph.calls.filter((c) => c && (EXP_DELAYS.has(c.fn) || c.fn === "DELAY_FIXED") && c.tr).length,
+    initialCalls: graph.calls.filter((c) => c && c.fn === "INITIAL").length,
+    unscoredCalls: blockedCalls.map((c) => ({ fn: c.fn, ownerId: c.ownerId, ownerName: ctx.byId.get(c.ownerId)?.name || c.ownerId })),
+    unreadableEquations: graph.unscorable
+  };
+  if (nLoops === 0) {
+    return { unsupported: null, method: "full", full, loops: [], intervals: [], totalLoops: 0, loopsNotShown: 0, enumerationTruncated: false };
+  }
+  const loopScore = Array.from({ length: nLoops }, () => new Float64Array(nInt));
+  for (let i = 0; i < nInt; i++) {
+    for (let l = 0; l < nLoops; l++) {
+      let p = 1;
+      for (const k of loopsFound[l].edges) {
+        const v = ls[i][k];
+        if (Number.isNaN(v)) {
+          p = NaN;
+          break;
+        }
+        p *= v;
+      }
+      loopScore[l][i] = p;
+    }
+  }
+  const rel = Array.from({ length: nLoops }, () => new Float64Array(nInt));
+  const domAt = new Int32Array(nInt).fill(-1);
+  const domCount = new Array(nLoops).fill(0);
+  const sumShare = new Array(nLoops).fill(0);
+  for (let i = 0; i < nInt; i++) {
+    let sumAbs = 0;
+    for (let l = 0; l < nLoops; l++) if (!Number.isNaN(loopScore[l][i])) sumAbs += Math.abs(loopScore[l][i]);
+    let best = 0;
+    for (let l = 0; l < nLoops; l++) {
+      const s = loopScore[l][i];
+      if (Number.isNaN(s)) {
+        rel[l][i] = NaN;
+        continue;
+      }
+      const r = sumAbs > 0 ? s / sumAbs : 0;
+      rel[l][i] = r;
+      sumShare[l] += Math.abs(r);
+      if (Math.abs(r) > best) {
+        best = Math.abs(r);
+        domAt[i] = l;
+      }
+    }
+    if (domAt[i] >= 0) domCount[domAt[i]]++;
+  }
+  const { nodes, edges } = graph;
+  const describe = (l) => {
+    const seq = loopsFound[l].edges;
+    const start = seq.findIndex((k) => nodes[edges[k].from].stock);
+    const rot = start > 0 ? [...seq.slice(start), ...seq.slice(0, start)] : seq;
+    const varIds = [];
+    const via = [];
+    for (const k of rot) {
+      const fromNode = nodes[edges[k].from];
+      if (fromNode.kind === "call") {
+        via.push({ fn: fromNode.fn, ownerId: fromNode.ownerId });
+        continue;
+      }
+      varIds.push(fromNode.id);
+    }
+    const linkIds = [];
+    let negatives = 0;
+    for (let a = 0; a < varIds.length; a++) {
+      const m = graph.linkMeta(varIds[a], varIds[(a + 1) % varIds.length]);
+      linkIds.push(m.linkId);
+      if (m.negative) negatives++;
+    }
+    return { varIds, via, linkIds, type: negatives % 2 ? "B" : "R" };
+  };
+  const shownIdx = [...Array(nLoops).keys()].sort((a, b) => domCount[b] - domCount[a] || sumShare[b] - sumShare[a] || a - b).slice(0, maxLoops);
+  const shown = new Set(shownIdx);
+  let rCount = 0, bCount = 0;
+  const usedStable = /* @__PURE__ */ new Set();
+  const loops = shownIdx.map((l) => {
+    const d = describe(l);
+    const label = d.type === "B" ? `B${++bCount}` : `R${++rCount}`;
+    let stableId = d.linkIds.slice().sort().join("|");
+    if (usedStable.has(stableId)) stableId = `${stableId}|via:${d.via.map((v) => `${v.fn}@${v.ownerId}`).join(",")}#${l}`;
+    usedStable.add(stableId);
+    return {
+      id: label,
+      label,
+      type: d.type,
+      stableId,
+      nodeIds: d.varIds,
+      nodeNames: d.varIds.map((id) => ctx.byId.get(id)?.name || id),
+      linkIds: d.linkIds,
+      // The delays and other stateful calls this loop passes through.
+      via: d.via.map((v) => ({ fn: v.fn, ownerId: v.ownerId, ownerName: ctx.byId.get(v.ownerId)?.name || v.ownerId })),
+      blockedBy: []
+    };
+  });
+  const idOf = new Map(shownIdx.map((l, a) => [l, loops[a].id]));
+  const intervals = [];
+  for (let i = 0; i < nInt; i++) {
+    let hidden = 0;
+    for (let l = 0; l < nLoops; l++) if (!shown.has(l) && !Number.isNaN(rel[l][i])) hidden += Math.abs(rel[l][i]);
+    intervals.push({
+      time: timeAxis[i],
+      timeEnd: timeAxis[i + 1],
+      shares: shownIdx.map((l) => {
+        const r = rel[l][i];
+        const nul = Number.isNaN(r);
+        return { loopId: idOf.get(l), share: nul ? null : Math.abs(r), signedShare: nul ? null : r, score: nul ? null : loopScore[l][i] };
+      }),
+      hiddenShare: hidden,
+      dominantLoopId: domAt[i] >= 0 && shown.has(domAt[i]) ? idOf.get(domAt[i]) : null
+    });
+  }
+  return {
+    unsupported: null,
+    method: "full",
+    full,
+    loops,
+    intervals,
+    totalLoops: nLoops,
+    loopsNotShown: nLoops - shownIdx.length,
+    enumerationTruncated: false
+  };
+}
+function runFullLoopAnalysis(model, config2 = {}, { maxLoops, onProgress = null } = {}) {
+  const errors = cachedValidationErrors(model);
+  if (errors.length) throw new Error(`Model has validation errors.
+${errors.join("\n")}`);
+  const merged = { ...model.experimentDefaults || {}, ...config2 };
+  const dt = merged.dt ?? 0.25;
+  const steps = Math.round(((merged.stopTime ?? 100) - (merged.startTime ?? 0)) / dt);
+  const savePer = steps <= MAX_ANALYSIS_STEPS ? dt : merged.savePer;
+  const t0 = Date.now();
+  if (onProgress) onProgress("running", 0, 1);
+  const result = runModel(model, { ...merged, savePer, traceCalls: true });
+  const runMs = Date.now() - t0;
+  const dominance = computeFullLoopDominance(model, result, { maxLoops, onProgress });
+  return {
+    dominance,
+    result,
+    run: { runMs, totalMs: Date.now() - t0, steps, dt, savePer: result.meta?.savePer ?? savePer },
+    warnings: result.warnings || []
+  };
+}
+
 // ../src/engine/approachAnalysis.js
 var DELAY_CALLS = /* @__PURE__ */ new Set(["DELAY1", "DELAY3", "DELAY_FIXED", "DELAY_N", "SMOOTH", "SMOOTH3", "SMOOTH_N", "TREND", "FORECAST"]);
 var NONLINEAR_CALLS = /* @__PURE__ */ new Set(["MAX", "MIN", "ABS", "IF_THEN_ELSE", "LOOKUP", "SQRT", "EXP", "LN", "LOG", "SIN", "COS", "TAN", "MODULO", "ROUND", "INTEGER", "XIDZ", "ZIDZ", "VMAX", "VMIN"]);
@@ -28443,9 +29052,9 @@ function testMeasure(result, variableId, metric = "final", time3) {
   const series = result?.timeSeries?.[variableId];
   if (!series || series.length === 0) return { value: null, status: "missing" };
   if (series.some((v) => v !== null && typeof v === "object")) return { value: null, status: "subscripted" };
-  const finite2 = (v) => typeof v === "number" && Number.isFinite(v);
+  const finite3 = (v) => typeof v === "number" && Number.isFinite(v);
   if (metric === "mean" || metric === "peak") {
-    if (!series.every(finite2)) return { value: null, status: "non-finite" };
+    if (!series.every(finite3)) return { value: null, status: "non-finite" };
     const value = metric === "mean" ? series.reduce((a, b) => a + b, 0) / series.length : series.reduce((a, b) => Math.max(a, b), -Infinity);
     return { value, status: "ok" };
   }
@@ -28466,10 +29075,10 @@ function testMeasure(result, variableId, metric = "final", time3) {
       }
     }
     const v = series[best];
-    return finite2(v) ? { value: v, status: "ok" } : { value: null, status: "non-finite" };
+    return finite3(v) ? { value: v, status: "ok" } : { value: null, status: "non-finite" };
   }
   const last = series[series.length - 1];
-  return finite2(last) ? { value: last, status: "ok" } : { value: null, status: "non-finite" };
+  return finite3(last) ? { value: last, status: "ok" } : { value: null, status: "non-finite" };
 }
 var TEST_REASON_LABEL = {
   "non-finite": "the model produced NaN or Infinity",
@@ -29560,7 +30169,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.6.3";
+var VERSION = "0.7.0";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -30406,11 +31015,59 @@ async function assertModel(args, folder) {
   const headline = total === 0 ? `Ran "${model.name || "model"}". This model has no tests yet \u2014 add some in Loop's Run \u2192 Tests, or a "tests" array in the model JSON.` : `Ran "${model.name || "model"}". ${failed === 0 ? `All ${total} assertions passed.` : `${failed} of ${total} assertions failed.`}`;
   return [headline, ...changedLine(changes), ...lines.length ? ["", "Assertions:", ...lines] : []].join("\n");
 }
+function fullLoopDominance(args, model, changes) {
+  let out;
+  try {
+    out = runFullLoopAnalysis(model, runConfig(model, args));
+  } catch (e) {
+    throw new ToolError(`The model didn't run: ${e?.message || e}`);
+  }
+  const full = out.dominance.full || {};
+  const name = model.name || "model";
+  if (out.dominance.unsupported) {
+    const reason = "Loop dominance can\u2019t be worked out for models with subscripts yet.";
+    return args.format === "json" ? asJson({ ok: false, model: { name }, changes, analysis: "full", reason, dominance: null }) : reason;
+  }
+  const dom = buildAnalysisGrounding(model, out.result, { loopDominance: out.dominance }).loopDominance;
+  const viaById = new Map(out.dominance.loops.map((l) => [l.id, l.via || []]));
+  const about = {
+    loopsFound: full.loopsFound ?? 0,
+    searchedIntervals: full.searchedIntervals ?? 0,
+    delaysScored: full.delaysScored ?? 0,
+    fullResolution: full.fullResolution,
+    unscoredCalls: full.unscoredCalls || [],
+    seconds: Math.round(out.run.totalMs / 1e3 * 10) / 10
+  };
+  if (args.format === "json") {
+    if (typeof dom === "string") return asJson({ ok: true, model: { name }, changes, analysis: "full", about, reason: dom, dominance: null });
+    const loops = dom.loops.map((l) => ({ ...l, through: (viaById.get(l.id) || []).map((v) => `${v.fn} in ${v.ownerName}`) }));
+    return asJson({ ok: true, model: { name }, changes, analysis: "full", about, dominance: { ...dom, loops } });
+  }
+  const head = [
+    ...changedLine(changes),
+    `Full loop analysis (${about.seconds} s): ${about.loopsFound} loops found by following the strongest links at ${about.searchedIntervals} points in the run.${about.delaysScored ? ` Loops through ${about.delaysScored} delay${about.delaysScored === 1 ? "" : "s"} are scored.` : ""} Shares below are shares of these loops; a loop that never carries any of the behaviour isn't found.`
+  ];
+  if (about.fullResolution === false) head.push("The run was too long to record every step, so it was scored at the saved interval.");
+  if (about.unscoredCalls.length) head.push(`Can't be scored, so loops through them aren't found: ${about.unscoredCalls.map((c) => `${c.fn} in ${c.ownerName}`).join(", ")}.`);
+  if (typeof dom === "string") return [...head, "", dom.startsWith("No feedback loops") ? "No loop carries any of the behaviour in this run." : `Loop dominance: ${dom}`].join("\n");
+  const lines = [...head, "", "Which loop drives the behaviour, and when:", ...dom.phases.map((p) => `- ${p}`)];
+  if (dom.loops.length) {
+    lines.push("", "Loops that matter, most influential first:");
+    for (const l of dom.loops) {
+      const via = viaById.get(l.id) || [];
+      lines.push(`- ${l.name} (${l.id}, ${l.type}): in charge ${Math.round(l.shareOfRunInCharge * 100)}% of the run; share of behaviour at the end ${l.shareAtEnd == null ? "\u2014" : `${Math.round(l.shareAtEnd * 100)}%`}${via.length ? `; through ${via.map((v) => `${v.fn} in ${v.ownerName}`).join(", ")}` : ""}`);
+    }
+  }
+  if (dom.minorLoops?.count > 0) lines.push("", `${dom.minorLoops.count} minor loop${dom.minorLoops.count === 1 ? "" : "s"} not listed (${dom.minorLoops.rule}).`);
+  if (dom.loopCount?.notShown > 0) lines.push("", `${dom.loopCount.notShown} of ${dom.loopCount.total} loops not shown (lowest-ranked; they are still counted in every share above, under "other").`);
+  return lines.join("\n");
+}
 async function loopDominance(args, folder) {
   const original = await modelFrom(args, folder);
   const validation = validationReport(original);
   if (validation.errors.length) return notRun(args, original, validation);
   const { model, changes } = withSet(original, args.set);
+  if (args.analysis === "full") return fullLoopDominance(args, model, changes);
   const result = runOnce(model, runConfig(model, args));
   const dom = buildAnalysisGrounding(model, result, { loopDominance: computeLoopDominance(model, result) }).loopDominance;
   if (args.format === "json") {
@@ -30426,7 +31083,7 @@ async function loopDominance(args, folder) {
       return "Loop dominance can\u2019t be worked out for models with subscripts yet. Use loop_run_model to see the behaviour, or test a loop by changing a constant on it and comparing runs.";
     }
     if (dom.startsWith("Not available: ")) {
-      return `${dom.slice("Not available: ".length)} To see what drives a result, use loop_sensitivity or loop_compare_scenarios on the parameters you care about.`;
+      return `${dom.slice("Not available: ".length)} Call loop_loop_dominance again with analysis: "full" for the full loop analysis, which scores loops through delays and finds the strongest loops instead of listing them all.`;
     }
     return `Loop dominance: ${dom}`;
   }
@@ -31395,8 +32052,8 @@ server.registerTool("loop_run_model", {
 }, handler((args) => run(args, FOLDER)));
 server.registerTool("loop_loop_dominance", {
   title: "Loop dominance",
-  description: "Which feedback loop drives the behaviour, and when: the run split into phases with the loop in charge of each, loops ranked by influence, and each loop's share of the behaviour over time. The same analysis as Loop's Run \u2192 Dominance.",
-  inputSchema: { model: modelArg, file: fileArg, set: setArg, format: formatArg, ...runArgs },
+  description: `Which feedback loop drives the behaviour, and when: the run split into phases with the loop in charge of each, loops ranked by influence, and each loop's share of the behaviour over time. The same analysis as Loop's Run \u2192 Dominance. The quick analysis (default) can't score loops through delays (DELAY, SMOOTH, DELAY_FIXED, INITIAL) and stops on models with too many loops to list; analysis: "full" runs the model again recording its delays, scores them, and finds the strongest loops instead of listing them all. Use "full" when the quick one says it can't take the model, or many loops can't be scored.`,
+  inputSchema: { model: modelArg, file: fileArg, set: setArg, format: formatArg, analysis: external_exports.enum(["quick", "full"]).optional().describe('"quick" (default) or "full" \u2014 see the description'), ...runArgs },
   annotations: { readOnlyHint: true }
 }, handler((args) => loopDominance(args, FOLDER)));
 server.registerTool("loop_check_approach", {

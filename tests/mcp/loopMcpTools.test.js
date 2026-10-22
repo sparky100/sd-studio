@@ -448,6 +448,23 @@ describe('structured JSON output', () => {
     expect(text).toMatch(new RegExp(`${minorLoops.count} minor loops not listed`));
   });
 
+  test('the full analysis scores a loop through a delay that the quick one can\'t', async () => {
+    const m = {
+      name: 'smoothed', stocks: [{ id: 's_x', name: 'x', initialEquation: '10' }],
+      flows: [{ id: 'f_adj', name: 'adjust', equation: '(100 - perceived) / 2', sourceStockId: null, destStockId: 's_x', biflow: true }],
+      auxiliaries: [{ id: 'a_p', name: 'perceived', equation: 'SMOOTH(x, 3)' }],
+      constants: [], causalLinks: [], tableFunctions: [],
+      experimentDefaults: { stopTime: 20, dt: 0.25, integrationMethod: 'euler' },
+    };
+    expect(await loopDominance({ model: m })).toMatch(/analysis: "full"/);
+    const out = parsed(await loopDominance({ model: m, analysis: 'full', format: 'json' }));
+    expect(out).toMatchObject({ ok: true, analysis: 'full', about: { loopsFound: 1, delaysScored: 1, fullResolution: true } });
+    expect(out.dominance.loops[0].through).toEqual(['SMOOTH in perceived']);
+    const text = await loopDominance({ model: m, analysis: 'full' });
+    expect(text).toMatch(/^Full loop analysis/);
+    expect(text).toMatch(/through SMOOTH in perceived/);
+  });
+
   test('a model with errors returns validation data, not prose', async () => {
     const out = parsed(await run({ model: { name: 'bad', stocks: [{ id: 's', name: 'S', initialEquation: 'foo' }] }, format: 'json' }));
     expect(out.ok).toBe(false);

@@ -203,6 +203,11 @@ export function runModel(model, config) {
     // step-index modulo, never a float remainder on t — accumulated float
     // drift would skip or duplicate frames.
     savePer = null,
+    // Loop analysis (ADR-040): also record, at every saved step, what each
+    // scalar DELAY/SMOOTH/INITIAL/TREND/random call returned, its
+    // arguments and (exponential delays) its stage levels — the state a
+    // finished run otherwise doesn't keep. Off for every ordinary run.
+    traceCalls = false,
   } = config;
 
   // Guard against a bad DT/stopTime reaching the step loop below — the
@@ -482,6 +487,25 @@ export function runModel(model, config) {
     return statefulStates[key].evaluate(args, drawEpoch);
   }
 
+  // ── Call trace (ADR-040, traceCalls only) ─────────────────────────────────
+  // The latest value of each scalar call site, stamped with the evaluation
+  // it came from; collectSnapshot copies those stamped by the snapshot's own
+  // evaluation (a call in an IF_THEN_ELSE branch not taken this step gets
+  // NaN, not a stale value from an earlier step or an RK4 sub-stage).
+  const callTrace = traceCalls ? {} : null;
+  const callLatest = traceCalls ? {} : null;
+  let evalCount = 0;
+  function traced(varId, callIndex, fn, out, args, state) {
+    const key = `${varId}#${callIndex}`;
+    callLatest[key] = {
+      varId, callIndex, fn, out, args: args ? args.slice() : null,
+      levels: state?.levels ? state.levels() : null,
+      lagSteps: state?.lagSteps ?? null,
+      stamp: evalCount,
+    };
+    return out;
+  }
+
   // ── Uniflow clamp + conservation-safe nonNegative stocks (3C, ADR-032) ────
   const uniflowWarnedIds = new Set();
   function warnUniflowClamped(ref) {
@@ -709,6 +733,7 @@ export function runModel(model, config) {
   // auxiliaries) — both now just work, regardless of declaration order,
   // because computeOrder reflects the real dependency graph.
   function evaluateAuxsAndFlows(stockVals, t) {
+    evalCount++;
     const scope = buildScope(stockVals, t);
     const arraysSnapshot = { ...constArrayValues };
     for (const s of stocks) if (hasSubscripts(s)) arraysSnapshot[s.name] = stockVals[s.id] || {};
@@ -747,13 +772,21 @@ export function runModel(model, config) {
         // Skip building a resolvers object at all for the common case (no
         // delay/INITIAL call anywhere in this equation) — avoids an
         // allocation + two closures on every id, every RK4 sub-stage.
-        const resolvers = needsResolver ? {
+        const resolvers = !needsResolver ? null : callTrace ? {
+          resolveDelay: (fnName, dArgs, callIndex) => {
+            const out = getOrCreateDelay(`${kind}_${id}_${callIndex}`, fnName, dArgs);
+            return traced(id, callIndex, fnName, out, dArgs, delayStates[`${kind}_${id}_${callIndex}`]);
+          },
+          resolveInitial: (getFresh, callIndex) => traced(id, callIndex, 'INITIAL', getOrCreateInitial(`${kind}_${id}_init_${callIndex}`, getFresh), null),
+          sampleDraw: (fnName, sArgs, callIndex) => traced(id, callIndex, fnName, getOrCreateDraw(`${kind}_${id}_${callIndex}`, fnName, sArgs), sArgs),
+          resolveStateful: (fnName, sfArgs, callIndex) => traced(id, callIndex, fnName, getOrCreateStateful(`${kind}_${id}_sf_${callIndex}`, fnName, sfArgs), sfArgs),
+        } : {
           resolveDelay: (fnName, dArgs, callIndex) =>
             getOrCreateDelay(`${kind}_${id}_${callIndex}`, fnName, dArgs),
           resolveInitial: (getFresh, callIndex) => getOrCreateInitial(`${kind}_${id}_init_${callIndex}`, getFresh),
           sampleDraw: (fnName, sArgs, callIndex) => getOrCreateDraw(`${kind}_${id}_${callIndex}`, fnName, sArgs),
           resolveStateful: (fnName, sfArgs, callIndex) => getOrCreateStateful(`${kind}_${id}_sf_${callIndex}`, fnName, sfArgs),
-        } : null;
+        };
         const result = evaluateEquation(ast.default, scope, rng, resolvers);
         let value = typeof result === 'number' ? result : 0;
         if (!Number.isFinite(value)) {
@@ -886,6 +919,20 @@ export function runModel(model, config) {
       if (kind === 'flow') { timeSeries[id].push(refHasSubs ? { ...(flowVals[ref.id] || {}) } : (flowVals[ref.id] ?? 0)); continue; }
       timeSeries[id].push(refHasSubs ? { ...(arraysSnapshot[ref.name] || {}) } : (auxScope[ref.name] ?? 0));
     }
+    if (callTrace) {
+      const n = timeAxis.length;
+      for (const [key, c] of Object.entries(callLatest)) {
+        let tr = callTrace[key];
+        if (!tr) {
+          tr = callTrace[key] = { varId: c.varId, callIndex: c.callIndex, fn: c.fn, lagSteps: c.lagSteps, out: [], args: [], levels: [] };
+          for (let k = 0; k < n - 1; k++) { tr.out.push(NaN); tr.args.push(null); tr.levels.push(null); }
+        }
+        const fresh = c.stamp === evalCount;
+        tr.out.push(fresh ? c.out : NaN);
+        tr.args.push(fresh ? c.args : null);
+        tr.levels.push(fresh ? c.levels : null);
+      }
+    }
   }
 
   // ── Integration loop ──────────────────────────────────────────────────────────
@@ -1000,6 +1047,7 @@ export function runModel(model, config) {
       wallClockMs,
     },
     warnings,
+    ...(callTrace ? { callTrace } : {}),
   };
 }
 

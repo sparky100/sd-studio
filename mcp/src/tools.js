@@ -17,6 +17,7 @@ import { buildPromptPackText } from '../../src/llm/prompts.js';
 import { digestResults, formatNumber, timeLabel } from '../../src/llm/resultsDigest.js';
 import { buildAnalysisGrounding } from '../../src/llm/analysisGrounding.js';
 import { computeLoopDominance } from '../../src/engine/loopDominance.js';
+import { runFullLoopAnalysis } from '../../src/engine/fullLoopAnalysis.js';
 import { analyseApproach } from '../../src/engine/approachAnalysis.js';
 import { explainVariable, explainSubModel } from '../../src/engine/modelExplanation.js';
 import { compareEmpiricalData, gatherTargets, subscriptedTargets } from '../../src/engine/compareData.js';
@@ -31,7 +32,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.6.3';
+export const VERSION = '0.7.0';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -949,6 +950,57 @@ export async function assertModel(args, folder) {
 
 // ── Loop dominance ─────────────────────────────────────────────────────────
 
+// The full loop analysis (ADR-040): a special run that records the model's
+// delays, then a strongest-path loop search. Same answer shape as the quick
+// analysis, plus what was searched.
+function fullLoopDominance(args, model, changes) {
+  let out;
+  try {
+    out = runFullLoopAnalysis(model, runConfig(model, args));
+  } catch (e) {
+    throw new ToolError(`The model didn't run: ${e?.message || e}`);
+  }
+  const full = out.dominance.full || {};
+  const name = model.name || 'model';
+  if (out.dominance.unsupported) {
+    const reason = 'Loop dominance can’t be worked out for models with subscripts yet.';
+    return args.format === 'json' ? asJson({ ok: false, model: { name }, changes, analysis: 'full', reason, dominance: null }) : reason;
+  }
+  const dom = buildAnalysisGrounding(model, out.result, { loopDominance: out.dominance }).loopDominance;
+  const viaById = new Map(out.dominance.loops.map(l => [l.id, l.via || []]));
+  const about = {
+    loopsFound: full.loopsFound ?? 0,
+    searchedIntervals: full.searchedIntervals ?? 0,
+    delaysScored: full.delaysScored ?? 0,
+    fullResolution: full.fullResolution,
+    unscoredCalls: full.unscoredCalls || [],
+    seconds: Math.round((out.run.totalMs / 1000) * 10) / 10,
+  };
+  if (args.format === 'json') {
+    if (typeof dom === 'string') return asJson({ ok: true, model: { name }, changes, analysis: 'full', about, reason: dom, dominance: null });
+    const loops = dom.loops.map(l => ({ ...l, through: (viaById.get(l.id) || []).map(v => `${v.fn} in ${v.ownerName}`) }));
+    return asJson({ ok: true, model: { name }, changes, analysis: 'full', about, dominance: { ...dom, loops } });
+  }
+  const head = [
+    ...changedLine(changes),
+    `Full loop analysis (${about.seconds} s): ${about.loopsFound} loops found by following the strongest links at ${about.searchedIntervals} points in the run.${about.delaysScored ? ` Loops through ${about.delaysScored} delay${about.delaysScored === 1 ? '' : 's'} are scored.` : ''} Shares below are shares of these loops; a loop that never carries any of the behaviour isn't found.`,
+  ];
+  if (about.fullResolution === false) head.push('The run was too long to record every step, so it was scored at the saved interval.');
+  if (about.unscoredCalls.length) head.push(`Can't be scored, so loops through them aren't found: ${about.unscoredCalls.map(c => `${c.fn} in ${c.ownerName}`).join(', ')}.`);
+  if (typeof dom === 'string') return [...head, '', dom.startsWith('No feedback loops') ? 'No loop carries any of the behaviour in this run.' : `Loop dominance: ${dom}`].join('\n');
+  const lines = [...head, '', 'Which loop drives the behaviour, and when:', ...dom.phases.map(p => `- ${p}`)];
+  if (dom.loops.length) {
+    lines.push('', 'Loops that matter, most influential first:');
+    for (const l of dom.loops) {
+      const via = viaById.get(l.id) || [];
+      lines.push(`- ${l.name} (${l.id}, ${l.type}): in charge ${Math.round(l.shareOfRunInCharge * 100)}% of the run; share of behaviour at the end ${l.shareAtEnd == null ? '—' : `${Math.round(l.shareAtEnd * 100)}%`}${via.length ? `; through ${via.map(v => `${v.fn} in ${v.ownerName}`).join(', ')}` : ''}`);
+    }
+  }
+  if (dom.minorLoops?.count > 0) lines.push('', `${dom.minorLoops.count} minor loop${dom.minorLoops.count === 1 ? '' : 's'} not listed (${dom.minorLoops.rule}).`);
+  if (dom.loopCount?.notShown > 0) lines.push('', `${dom.loopCount.notShown} of ${dom.loopCount.total} loops not shown (lowest-ranked; they are still counted in every share above, under "other").`);
+  return lines.join('\n');
+}
+
 // Which feedback loop drives the behaviour, and when — the same analysis as
 // Run → Dominance, through the same grounding the in-app AI gets.
 export async function loopDominance(args, folder) {
@@ -956,6 +1008,7 @@ export async function loopDominance(args, folder) {
   const validation = validationReport(original);
   if (validation.errors.length) return notRun(args, original, validation);
   const { model, changes } = withSet(original, args.set);
+  if (args.analysis === 'full') return fullLoopDominance(args, model, changes);
   const result = runOnce(model, runConfig(model, args));
   const dom = buildAnalysisGrounding(model, result, { loopDominance: computeLoopDominance(model, result) }).loopDominance;
   if (args.format === 'json') {
@@ -973,7 +1026,7 @@ export async function loopDominance(args, folder) {
       return 'Loop dominance can’t be worked out for models with subscripts yet. Use loop_run_model to see the behaviour, or test a loop by changing a constant on it and comparing runs.';
     }
     if (dom.startsWith('Not available: ')) {
-      return `${dom.slice('Not available: '.length)} To see what drives a result, use loop_sensitivity or loop_compare_scenarios on the parameters you care about.`;
+      return `${dom.slice('Not available: '.length)} Call loop_loop_dominance again with analysis: "full" for the full loop analysis, which scores loops through delays and finds the strongest loops instead of listing them all.`;
     }
     return `Loop dominance: ${dom}`;
   }

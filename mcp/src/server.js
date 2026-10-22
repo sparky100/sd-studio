@@ -156,8 +156,8 @@ server.registerTool('loop_run_model', {
 
 server.registerTool('loop_loop_dominance', {
   title: 'Loop dominance',
-  description: 'Which feedback loop drives the behaviour, and when: the run split into phases with the loop in charge of each, loops ranked by influence, and each loop\'s share of the behaviour over time. The same analysis as Loop\'s Run → Dominance.',
-  inputSchema: { model: modelArg, file: fileArg, set: setArg, format: formatArg, ...runArgs },
+  description: 'Which feedback loop drives the behaviour, and when: the run split into phases with the loop in charge of each, loops ranked by influence, and each loop\'s share of the behaviour over time. The same analysis as Loop\'s Run → Dominance. The quick analysis (default) can\'t score loops through delays (DELAY, SMOOTH, DELAY_FIXED, INITIAL) and stops on models with too many loops to list; analysis: "full" runs the model again recording its delays, scores them, and finds the strongest loops instead of listing them all. Use "full" when the quick one says it can\'t take the model, or many loops can\'t be scored.',
+  inputSchema: { model: modelArg, file: fileArg, set: setArg, format: formatArg, analysis: z.enum(['quick', 'full']).optional().describe('"quick" (default) or "full" — see the description'), ...runArgs },
   annotations: { readOnlyHint: true },
 }, handler(args => loopDominance(args, FOLDER)));
 

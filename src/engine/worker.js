@@ -6,6 +6,7 @@ import { runBatch } from './batchRun.js';
 import { calibrateModel } from './calibrate.js';
 import { computeLoopDominance } from './loopDominance.js';
 import { loopRanking } from './loopDominanceSummary.js';
+import { runFullLoopAnalysis } from './fullLoopAnalysis.js';
 import { validateModel } from './validator.js';
 
 // 4D: a calibration run's cancel is cooperative (checked between
@@ -39,6 +40,26 @@ self.onmessage = async function (event) {
     try {
       const ranking = loopRanking(computeLoopDominance(modelSnapshot, event.data.result));
       self.postMessage({ type: 'LOOP_RANKING_RESULT', ranking });
+    } catch (e) {
+      self.postMessage({ type: 'ERROR', message: e.message, stack: e.stack });
+    }
+  }
+
+  // Full loop analysis (ADR-040): a special run that records the model's
+  // delays, then the strongest-path loop search. Only the dominance comes
+  // back (not the run's recorded call trace).
+  if (type === 'FULL_LOOP_ANALYSIS') {
+    try {
+      let last = 0;
+      const out = runFullLoopAnalysis(modelSnapshot, config, {
+        onProgress: (phase, done, total) => {
+          const now = Date.now();
+          if (now - last < 150 && done < total) return;
+          last = now;
+          self.postMessage({ type: 'FULL_LOOP_ANALYSIS_PROGRESS', phase, done, total });
+        },
+      });
+      self.postMessage({ type: 'FULL_LOOP_ANALYSIS_RESULT', dominance: out.dominance, run: out.run });
     } catch (e) {
       self.postMessage({ type: 'ERROR', message: e.message, stack: e.stack });
     }

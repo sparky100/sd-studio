@@ -1,5 +1,5 @@
 {
-  "version": "0.6.3",
-  "notes": "loop_loop_dominance says plainly when a model has too many feedback loops to analyse, or most of them pass through delays, instead of ranking a partial set.",
-  "serverSha256": "e10639c5f1354c6e082b8293ce3d614db4a8c4f1bac6958faef408f622ed2267"
+  "version": "0.7.0",
+  "notes": "loop_loop_dominance takes analysis: \"full\": a special run that records the model's delays, scores loops through them, and finds the strongest loops on models with too many to list.",
+  "serverSha256": "b0fa280f99d2a367c3a1df51772170a113f84130856515af8c8baa0bdd15d1b1"
 }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { computeLoopDominance, loopAnalysisLimitWords } from '../../engine/loopDominance.js';
+import { useFullLoopAnalysis } from '../shared/useFullLoopAnalysis.js';
 import {
   loopDisplayName, loopTypeWords, rankLoops, stackedShareRows, OTHER_KEY,
   summarizeDominance, unscoredReason, formatTime, splitByImportance, filterLoopEntries, MATTERS_THRESHOLD,
@@ -104,6 +105,56 @@ function LoopNameEditor({ loop, name, hasCustom, onRename, d }) {
   );
 }
 
+// Full loop analysis (ADR-040): the offer, its progress, and what it did.
+const PHASE_WORDS = { running: 'Running the model and recording its delays', scoring: 'Scoring every link', searching: 'Finding the strongest loops' };
+function FullAnalysisBox({ full, needed, showingFull, onShowQuick, onShowFull, hasQuick, d }) {
+  const box = { fontSize: t.fontSize.sm, color: d.text, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md };
+  const button = { fontSize: t.fontSize.xs, border: 'none', background: d.accent, color: d.accentText || '#fff', borderRadius: t.radius.sm, padding: '5px 10px', cursor: 'pointer' };
+  const link = { border: 'none', background: 'none', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs, padding: 0 };
+  if (full.status === 'running') {
+    const p = full.progress;
+    const pct = p && p.total > 1 ? ` (${Math.round((p.done / p.total) * 100)}%)` : '';
+    return (
+      <div data-testid="full-analysis-running" style={box}>
+        <p style={{ margin: 0 }}>{`${PHASE_WORDS[p?.phase] || 'Working'}…${pct}`}</p>
+        <button type="button" onClick={full.cancel} style={{ ...link, marginTop: '6px' }}>Cancel</button>
+      </div>
+    );
+  }
+  if (full.status === 'done' && full.dominance) {
+    const f = full.dominance.full || {};
+    const secs = full.run?.totalMs != null ? ` in ${(full.run.totalMs / 1000).toFixed(1)} s` : '';
+    if (!showingFull) {
+      return (
+        <p data-testid="full-analysis-available" style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: 0 }}>
+          {'A full loop analysis of this run is ready. '}
+          <button type="button" onClick={onShowFull} style={link}>Show it</button>
+        </p>
+      );
+    }
+    return (
+      <div data-testid="full-analysis-done" style={{ fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.5 }}>
+        {`Full loop analysis${secs}: ${f.loopsFound ?? 0} loops found by following the strongest links at ${f.searchedIntervals ?? 0} points in the run. `}
+        {f.delaysScored > 0 && `Loops through ${f.delaysScored} delay${f.delaysScored === 1 ? '' : 's'} are scored. `}
+        {'Shares are shares of these loops; a loop that never carries any of the behaviour isn’t found. '}
+        {f.fullResolution === false && 'The run was too long to record every step, so it was scored at the saved interval. '}
+        {f.unscoredCalls?.length > 0 && `${f.unscoredCalls.length} TREND, FORECAST, NPV, SAMPLE_IF_TRUE or random call${f.unscoredCalls.length === 1 ? '' : 's'} can’t be scored, so loops through them aren’t found. `}
+        {hasQuick && <button type="button" onClick={onShowQuick} style={link}>Show the quick analysis instead</button>}
+      </div>
+    );
+  }
+  return (
+    <div data-testid="full-analysis-offer" style={needed ? box : { fontSize: t.fontSize.xs, color: d.textMuted }}>
+      {needed && <p style={{ margin: '0 0 6px', fontWeight: t.fontWeight.semibold }}>Run a full loop analysis instead</p>}
+      <p style={{ margin: '0 0 6px', lineHeight: 1.5 }}>
+        A full loop analysis runs the model once more, recording its delays, then follows the strongest links at each point in the run to find the loops that matter. It scores loops through delays, and works on models with too many loops to list. It takes about as long as a run, plus the scoring.
+      </p>
+      {full.status === 'error' && <p style={{ margin: '0 0 6px', color: d.danger || d.text }}>{`The analysis stopped: ${full.error}`}</p>}
+      <button type="button" data-testid="full-analysis-start" onClick={full.start} style={button}>Run full loop analysis</button>
+    </div>
+  );
+}
+
 export default function LoopDominancePanel({ model, result, onChange = null }) {
   const { C: d, resolvedThemeId } = useTheme();
   const palette = resolvedThemeId === 'light' ? t.chartColorsLight : t.chartColors;
@@ -111,10 +162,18 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
 
   // Scoring reads only the variables and links, so naming a loop (which
   // changes model.loopNames) doesn't re-score the run.
-  const dom = useMemo(
+  const quickDom = useMemo(
     () => (result ? computeLoopDominance(model, result) : null),
     [result, model?.stocks, model?.flows, model?.auxiliaries, model?.constants, model?.causalLinks, model?.tableFunctions], // eslint-disable-line react-hooks/exhaustive-deps
   );
+  // The full analysis, once run for this result, is what the page shows
+  // (the quick one stays a click away).
+  const full = useFullLoopAnalysis(model, result);
+  const [preferQuick, setPreferQuick] = useState(false);
+  useEffect(() => { setPreferQuick(false); }, [result]);
+  const showingFull = full.status === 'done' && !!full.dominance && !preferQuick;
+  const dom = showingFull ? full.dominance : quickDom;
+  const quickBlocked = !!quickDom && !quickDom.unsupported && !!quickDom.tooComplex;
   const loopNames = model?.loopNames;
   const nameOf = loop => loopDisplayName(loop, loopNames);
 
@@ -204,6 +263,11 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
         ) : (
           <span style={{ color: d.textMuted, flexBasis: '100%', paddingLeft: '18px' }}>{unscoredReason(l)}</span>
         )}
+        {l.via?.length > 0 && (
+          <span style={{ color: d.textMuted, flexBasis: '100%', paddingLeft: '18px' }}>
+            {`Through ${l.via.map(v => `${v.fn} in ${v.ownerName}`).join(', ')}`}
+          </span>
+        )}
         <LoopNameEditor loop={l} name={nameOf(l)} hasCustom={hasCustom} onRename={renameLoop} d={d} />
       </div>
     );
@@ -225,14 +289,22 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
 
         {result && dom?.tooComplex && (
           <div data-testid="dominance-too-complex" style={{ fontSize: t.fontSize.sm, color: d.text, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md }}>
-            <p style={{ margin: '0 0 4px', fontWeight: t.fontWeight.semibold }}>Loop dominance isn’t available for this model</p>
+            <p style={{ margin: '0 0 4px', fontWeight: t.fontWeight.semibold }}>The quick loop analysis can’t take this model</p>
             <p style={{ margin: 0, lineHeight: 1.5 }}>{loopAnalysisLimitWords(dom.tooComplex)}</p>
-            <p style={{ margin: '6px 0 0', lineHeight: 1.5, color: d.textMuted }}>To see what drives a result, try Sensitivity on the parameters you care about, or compare Scenarios.</p>
+          </div>
+        )}
+
+        {result && quickDom && !quickDom.unsupported && (quickBlocked || showingFull || full.status !== 'idle' || (quickDom.loops || []).some(l => l.blockedBy?.length) || quickDom.enumerationTruncated) && (
+          <div style={{ marginBottom: t.space.md }}>
+            <FullAnalysisBox full={full} needed={quickBlocked && !showingFull} showingFull={showingFull} hasQuick={!quickBlocked}
+              onShowQuick={() => setPreferQuick(true)} onShowFull={() => setPreferQuick(false)} d={d} />
           </div>
         )}
 
         {result && dom?.unsupported == null && !dom?.tooComplex && dom.loops.length === 0 && (
-          <p style={{ fontSize: t.fontSize.sm, color: d.textMuted }}>No feedback loops detected in this model.</p>
+          <p style={{ fontSize: t.fontSize.sm, color: d.textMuted }}>
+            {showingFull ? 'The full loop analysis found no loop that carries any of the behaviour in this run.' : 'No feedback loops detected in this model.'}
+          </p>
         )}
 
         {result && dom?.unsupported == null && dom.loops.length > 0 && (
@@ -371,7 +443,7 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
                 </div>
                 {showDiagram && (
                   <div data-testid="dominance-diagram" style={{ height: '440px', marginTop: '4px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, overflow: 'hidden' }}>
-                    <VisualDesigner model={model} readOnly highlightLoopId={selected.stableId} />
+                    <VisualDesigner model={model} readOnly highlightLoopId={selected.stableId} highlightLoopNodeIds={selected.nodeIds} />
                   </div>
                 )}
               </div>
