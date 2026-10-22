@@ -10,6 +10,9 @@ import ResultsPerVariableGrid from '../execute/ResultsPerVariableGrid.jsx';
 import LiveParameterSliders from '../execute/LiveParameterSliders.jsx';
 import PublishedCaseComparison from './PublishedCaseComparison.jsx';
 import { formatDisplayNumber } from '../shared/charts/formatValue.js';
+import Markdown from '../shared/Markdown.jsx';
+import { buildModelDocumentation, modelDocumentationHtml } from '../../reports/modelDocumentation.js';
+import { openAndPrintHtml, downloadBlob, safeFileStem } from '../../reports/reportDownload.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
@@ -107,6 +110,31 @@ function ClampedDescription({ text, isMobile }) {
         >
           {expanded ? 'Show less' : 'Read more'}
         </button>
+      )}
+    </div>
+  );
+}
+
+// The author's Overview notes, when the owner has chosen to share them
+// (migration 014). Collapsed: notes are usually long, and the page's job
+// is the model — a visitor who wants the background opens it.
+function AboutThisModel({ notes }) {
+  const { C: d } = useTheme();
+  const [open, setOpen] = useState(false);
+  return (
+    <div style={{ margin: '0 0 8px', maxWidth: 720 }}>
+      <button
+        type="button"
+        onClick={() => setOpen(o => !o)}
+        aria-expanded={open}
+        style={{ background: 'none', border: 'none', padding: 0, color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold }}
+      >
+        {open ? '▾ About this model' : '▸ About this model — the author’s notes'}
+      </button>
+      {open && (
+        <div style={{ marginTop: 6, padding: t.space.md, background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.sm, lineHeight: 1.55 }}>
+          <Markdown text={notes} d={d} />
+        </div>
       )}
     </div>
   );
@@ -317,6 +345,32 @@ export default function SimulatorPage({ modelId }) {
 
   const title = payload?.title || payload?.model?.name || 'Model simulator';
   const description = payload?.description || payload?.model?.description || '';
+  const notes = String(modelJson?.notes || '').trim();
+  // On unless the owner switched it off (undefined before migration 014,
+  // which is fine: both documents are built from what the page already has).
+  const offerDownloads = payload?.offerDownloads !== false;
+  const [docNote, setDocNote] = useState(null);
+
+  // The model documentation, built in the browser from the payload — so it
+  // holds exactly what the owner published and nothing more. Without the
+  // evidence it leaves the backing sections out rather than reporting
+  // "none recorded" for everything.
+  function handleDocumentation() {
+    setDocNote(null);
+    try {
+      const doc = buildModelDocumentation(
+        { ...modelJson, name: title, description },
+        { includeEvidence: payload?.includesEvidence === true },
+      );
+      const html = modelDocumentationHtml(doc);
+      if (!openAndPrintHtml(html, `${title} — Model Documentation`)) {
+        downloadBlob(new Blob([html], { type: 'text/html' }), `${safeFileStem(title)}-documentation.html`);
+        setDocNote('Your browser blocked the print window, so the documentation was downloaded instead — open it and print to PDF.');
+      }
+    } catch (_) {
+      setDocNote('The documentation could not be built.');
+    }
+  }
 
   if (loading) {
     return (
@@ -390,10 +444,22 @@ export default function SimulatorPage({ modelId }) {
         <div style={{ maxWidth: 1200, margin: '0 auto' }}>
           <h1 style={{ fontSize: t.fontSize.lg, fontWeight: t.fontWeight.semibold, margin: '0 0 4px' }}>{title}</h1>
           {description && <ClampedDescription text={description} isMobile={isMobile} />}
-          <p style={{ margin: 0, fontSize: t.fontSize.xs, color: d.textMuted }}>
-            {`Prepared with Loop`}
-            {payload?.model?.name ? ` · Model: ${payload.model.name}` : ''}
-          </p>
+          {notes && <AboutThisModel notes={notes} />}
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm }}>
+            <p style={{ margin: 0, fontSize: t.fontSize.xs, color: d.textMuted }}>
+              {`Prepared with Loop`}
+              {payload?.model?.name ? ` · Model: ${payload.model.name}` : ''}
+            </p>
+            {offerDownloads && modelJson && (
+              <button
+                type="button"
+                onClick={handleDocumentation}
+                title="Every variable — what it is, its units and its equation — as a document to print or save as PDF"
+                style={{ background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: '4px 10px', color: d.text, cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold }}
+              >Model documentation (PDF)</button>
+            )}
+          </div>
+          {docNote && <p role="status" style={{ margin: '6px 0 0', fontSize: '11px', color: d.textMuted }}>{docNote}</p>}
         </div>
       </header>
 
@@ -569,6 +635,7 @@ export default function SimulatorPage({ modelId }) {
                   cases={cases}
                   exposedOutputIds={exposedOutputIds}
                   config={config}
+                  download={offerDownloads ? { title, description, sourceUrl: simulatorUrl(modelId) } : null}
                 />
               )}
             </>
