@@ -7,6 +7,8 @@
 
 import { FORMAT_FIELD } from '../engine/modelFormat.js';
 
+export const SOURCE_MODEL_FIELD = 'sourceModelId';
+
 const cleanOverrides = overrides => Object.fromEntries(
   Object.entries(overrides && typeof overrides === 'object' && !Array.isArray(overrides) ? overrides : {})
     .filter(([k, v]) => typeof k === 'string' && k && typeof v === 'number' && Number.isFinite(v)),
@@ -29,7 +31,9 @@ export function splitImportedScenarios(parsed) {
   // `loopFormat` (modelFormat.js) is file-level too: the format version the
   // file was written with. It describes the file, not the model, so it is
   // never stored in model_json.
-  const { [FORMAT_FIELD]: _format, ...rest } = parsed;
+  // `sourceModelId` is file-level as well: the model Export JSON wrote the
+  // file from, so "open in Loop" can offer to update it (importLink.js).
+  const { [FORMAT_FIELD]: _format, [SOURCE_MODEL_FIELD]: _source, ...rest } = parsed;
   if (!('scenarios' in rest)) return { modelJson: rest, scenarios: [] };
   const { scenarios, ...modelJson } = rest;
   return { modelJson, scenarios: Array.isArray(scenarios) ? scenariosForExport(scenarios) : [] };

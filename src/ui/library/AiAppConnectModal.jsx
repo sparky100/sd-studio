@@ -69,7 +69,7 @@ export default function AiAppConnectModal({ onClose }) {
 
         <div style={{ padding: t.space.lg, display: 'flex', flexDirection: 'column', gap: t.space.lg, overflowY: 'auto' }}>
           <p style={text}>
-            Your AI assistant can build Loop models for you, then check them with Loop&apos;s own validator, run them with Loop&apos;s simulation engine, see which feedback loops drive the behaviour, compare scenarios, test sensitivity and fit them to your data, fixing problems before you see them. Finished models are saved as files you open here with <b>+ New Model → Import JSON</b>.
+            Your AI assistant can build Loop models for you, then check them with Loop&apos;s own validator, run them with Loop&apos;s simulation engine, see which feedback loops drive the behaviour, compare scenarios, test sensitivity and fit them to your data, fixing problems before you see them. Finished models are saved as files; ask the assistant to open one here, or use <b>+ New Model → Import JSON</b>.
           </p>
           <p style={muted}>
             Runs on your computer, in desktop AI apps (not in a web browser). Models are saved in <b>Documents/Loop models</b>.
@@ -97,7 +97,7 @@ export default function AiAppConnectModal({ onClose }) {
           </section>
 
           <p style={muted}>
-            To work on a model you already have, export it (<b>Access &amp; Sharing → Export JSON</b>) into the models folder and ask about it by name. Prefer to copy and paste instead? The <b>AI Prompt Pack</b> works with any AI chat, without installing anything.
+            To work on a model you already have, export it (<b>Access &amp; Sharing → Export JSON</b>) into the models folder and ask about it by name. When the assistant opens it here again, you can update the original model, and the current one is kept in its version history. Prefer to copy and paste instead? The <b>AI Prompt Pack</b> works with any AI chat, without installing anything.
           </p>
         </div>
       </div>
