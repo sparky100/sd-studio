@@ -3,7 +3,9 @@ import { useBatchSimulation } from '../execute/useBatchSimulation.js';
 import { buildComparisonRuns } from '../execute/comparisonRuns.js';
 import { expandSeries, buildChartData, mergeComparisonData, filterChartDataToSeries } from '../execute/resultsSeries.js';
 import ResultsPerVariableGrid from '../execute/ResultsPerVariableGrid.jsx';
-import { applyOverrides } from '../../engine/applyOverrides.js';
+import { applyOverrides, parseOverrideKey } from '../../engine/applyOverrides.js';
+import { caseComparisonHtml, seriesPointsFromResult } from '../../reports/caseComparisonReport.js';
+import { openAndPrintHtml, downloadBlob, safeFileStem } from '../../reports/reportDownload.js';
 import { evaluateGoals } from '../../engine/goalsEvaluation.js';
 import { runConfigFor } from '../execute/FitToDataPanel.jsx';
 import t from '../shared/tokens.js';
@@ -47,8 +49,22 @@ function formatActual(value) {
   return value.toFixed(2);
 }
 
-export default function PublishedCaseComparison({ model, cases, exposedOutputIds, config }) {
+// What a case sets, by name — "Carbon price = 80, Demand growth[North] = 0.02".
+export function describeCaseChanges(model, overrides) {
+  const nameById = new Map([
+    ...(model?.constants || []).map(c => [c.id, c.name]),
+    ...(model?.stocks || []).map(st => [st.id, `${st.name} (starting value)`]),
+  ]);
+  return Object.entries(overrides || {}).map(([key, value]) => {
+    const { id, element } = parseOverrideKey(key);
+    const name = nameById.get(id) || id;
+    return `${element ? `${name}[${element.split('|').join(', ')}]` : name} = ${value}`;
+  }).join(', ');
+}
+
+export default function PublishedCaseComparison({ model, cases, exposedOutputIds, config, download = null }) {
   const { C: d } = useTheme();
+  const [downloadNote, setDownloadNote] = useState(null);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const batch = useBatchSimulation();
   const [started, setStarted] = useState(false);
@@ -165,8 +181,46 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
 
   const failed = (results || []).filter(r => !r?.result);
 
+  // The comparison as a PDF: the browser's print window, built from the
+  // same runs this view is showing. `download` is null when the owner has
+  // switched downloads off.
+  function handleDownload() {
+    setDownloadNote(null);
+    const timeUnit = model?.experimentDefaults?.timeUnit;
+    const html = caseComparisonHtml({
+      title: download.title,
+      description: download.description,
+      sourceUrl: download.sourceUrl,
+      generatedAt: new Date().toISOString(),
+      variants: variantLabels,
+      cases: (cases || []).map(c => ({ name: c.name, description: c.description || '', changes: describeCaseChanges(model, c.overrides) })),
+      charts: visibleSeries.map(s => ({
+        label: s.label,
+        unit: s.unit || '',
+        lines: (results || []).map(r => (r?.result ? seriesPointsFromResult(r.result, s) : [])),
+      })),
+      goals: goalRows,
+      xLabel: `Time${timeUnit ? ` (${timeUnit})` : ''}`,
+    });
+    const title = `${download.title} — Case comparison`;
+    if (!openAndPrintHtml(html, title)) {
+      downloadBlob(new Blob([html], { type: 'text/html' }), `${safeFileStem(download.title)}-case-comparison.html`);
+      setDownloadNote('Your browser blocked the print window, so the comparison was downloaded instead — open it and print to PDF.');
+    }
+  }
+
   return (
     <div>
+      {download && (
+        <div style={{ marginBottom: t.space.md }}>
+          <button
+            type="button"
+            onClick={handleDownload}
+            style={{ background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: '5px 12px', color: d.text, cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold }}
+          >Download the comparison (PDF)</button>
+          {downloadNote && <p role="status" style={{ margin: '6px 0 0', fontSize: '11px', color: d.textMuted }}>{downloadNote}</p>}
+        </div>
+      )}
       {failed.length > 0 && (
         <p role="alert" style={{ color: d.danger, fontSize: t.fontSize.xs, margin: '0 0 12px' }}>
           {`${failed.length} case${failed.length === 1 ? '' : 's'} could not be run: ${failed.map(f => f.label).join(', ')}.`}

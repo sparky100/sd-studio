@@ -26728,7 +26728,7 @@ function backingDetail(record2, recordType2) {
   if (record2.source) bits.push(`\u2014 ${record2.source}`);
   return bits.filter(Boolean).join(" ");
 }
-function buildModelDocumentation(model) {
+function buildModelDocumentation(model, { includeEvidence = true } = {}) {
   const m = model || {};
   const stocks = m.stocks || [];
   const flows = m.flows || [];
@@ -26871,6 +26871,7 @@ function buildModelDocumentation(model) {
     name: m.name || "Untitled model",
     description: m.description || "",
     notes: m.notes || "",
+    includesEvidence: includeEvidence,
     generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
     counts: {
       stocks: stocks.length,
@@ -26896,7 +26897,8 @@ function buildModelDocumentation(model) {
       source: e.source || "",
       strength: e.strength || "",
       dateCaptured: e.dateCaptured || "",
-      pointCount: (e.dataPoints || []).length
+      // The published payload sends the count without the series.
+      pointCount: (e.dataPoints || []).length || e.dataPointCount || 0
     })),
     assumptions: assumptions.map((a) => ({
       id: a.id,
@@ -26908,6 +26910,7 @@ function buildModelDocumentation(model) {
 }
 function modelDocumentationMarkdown(doc) {
   if (!doc) return "";
+  const ev = doc.includesEvidence !== false;
   const out = [];
   const pct2 = doc.coverage.total > 0 ? Math.round(doc.coverage.backed / doc.coverage.total * 100) : 0;
   out.push(`# ${doc.name}`);
@@ -26928,10 +26931,12 @@ function modelDocumentationMarkdown(doc) {
   out.push(`| Constants | ${doc.counts.constants} |`);
   out.push(`| Causal links | ${doc.counts.causalLinks} |`);
   out.push(`| Goals | ${doc.counts.goals} |`);
-  out.push(`| Evidence records | ${doc.counts.evidence} |`);
-  out.push(`| Assumptions | ${doc.counts.assumptions} |`);
+  if (ev) {
+    out.push(`| Evidence records | ${doc.counts.evidence} |`);
+    out.push(`| Assumptions | ${doc.counts.assumptions} |`);
+  }
   out.push(`| Sub-models | ${doc.counts.subModels} |`);
-  out.push(`| Elements with backing evidence | ${doc.coverage.backed} of ${doc.coverage.total} (${pct2}%) |`);
+  if (ev) out.push(`| Elements with backing evidence | ${doc.coverage.backed} of ${doc.coverage.total} (${pct2}%) |`);
   out.push("");
   if (doc.subModels.length > 0) {
     out.push("## Sub-models");
@@ -26979,8 +26984,10 @@ function modelDocumentationMarkdown(doc) {
         out.push(`**Goals it is measured against:** ${sm.goals.map((g) => `${g.label || "(unnamed)"} ${g.metric} ${g.operator} ${g.target}`).join("; ")}`);
         out.push("");
       }
-      out.push(`**Backing evidence:** ${sm.evidenceCoverage.backed} of ${sm.evidenceCoverage.total} members.`);
-      out.push("");
+      if (ev) {
+        out.push(`**Backing evidence:** ${sm.evidenceCoverage.backed} of ${sm.evidenceCoverage.total} members.`);
+        out.push("");
+      }
       out.push("**Members:**");
       out.push("");
       for (const mem of sm.members) {
@@ -27010,7 +27017,8 @@ function modelDocumentationMarkdown(doc) {
     if (v.inflows.length) out.push(`- **Inflows:** ${v.inflows.join(", ")}`);
     if (v.outflows.length) out.push(`- **Outflows:** ${v.outflows.join(", ")}`);
     if (v.subModel) out.push(`- **Sub-model:** ${v.subModel}`);
-    if (v.backing.length === 0) {
+    if (!ev) {
+    } else if (v.backing.length === 0) {
       out.push("- **Backing:** _none recorded_");
     } else {
       for (const b of v.backing) {
@@ -27023,11 +27031,11 @@ function modelDocumentationMarkdown(doc) {
   if (doc.causalLinks.length > 0) {
     out.push("## Causal links");
     out.push("");
-    out.push("| From | To | Polarity | Backing |");
-    out.push("|---|---|---|---|");
+    out.push(ev ? "| From | To | Polarity | Backing |" : "| From | To | Polarity |");
+    out.push(ev ? "|---|---|---|---|" : "|---|---|---|");
     for (const l of doc.causalLinks) {
       const backing = l.backing.length ? l.backing.map((b) => b.recordType === "evidence" ? "Evidence" : "Assumption").join(", ") : "_none_";
-      out.push(`| ${l.from} | ${l.to} | ${l.polarity} | ${backing} |`);
+      out.push(ev ? `| ${l.from} | ${l.to} | ${l.polarity} | ${backing} |` : `| ${l.from} | ${l.to} | ${l.polarity} |`);
     }
     out.push("");
   }
@@ -29278,7 +29286,7 @@ function isNewerFormat(model, readerVersion = MODEL_FORMAT_VERSION) {
 }
 
 // src/tools.js
-var VERSION = "0.4.0";
+var VERSION = "0.4.1";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

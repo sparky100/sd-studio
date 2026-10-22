@@ -5,6 +5,7 @@ import SimulatorPage, { caseOverridesByRow } from '../../src/ui/published/Simula
 const getPublishedSimulator = vi.fn();
 vi.mock('../../src/db/publishedSimulators.js', () => ({
   getPublishedSimulator: (...args) => getPublishedSimulator(...args),
+  simulatorUrl: id => `https://loop.test/s/${id}`,
 }));
 
 // The per-variable chart grid is replaced with a stub that records the
@@ -553,5 +554,108 @@ describe('caseOverridesByRow', () => {
   });
   test('a key with no row is kept, so it still applies to the run', () => {
     expect(caseOverridesByRow({ hidden: 9 }, rows)).toEqual({ hidden: 9 });
+  });
+});
+
+// Migration 014: the notes, when shared, and the two downloads.
+describe('SimulatorPage — notes and downloads', () => {
+  let opened;
+  const originalOpen = window.open;
+  function stubPrintWindow() {
+    opened = [];
+    window.open = () => {
+      const doc = { html: '', open() {}, write(h) { this.html += h; }, close() {}, title: '' };
+      const win = { document: doc, focus() {}, print() {} };
+      opened.push(win);
+      return win;
+    };
+  }
+  afterEach(() => { window.open = originalOpen; });
+
+  test('shared notes are under “About this model”, collapsed', async () => {
+    getPublishedSimulator.mockResolvedValue({
+      data: payload({ includesNotes: true, model: { ...payload().model, model_json: { ...modelJson, notes: 'Built for the **2027** review.' } } }),
+      error: null,
+    });
+    render(<SimulatorPage modelId="m1" />);
+    const toggle = await screen.findByText(/About this model/);
+    expect(screen.queryByText('2027')).toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByText('2027').tagName).toBe('STRONG');
+  });
+
+  test('no notes, no “About this model”', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: payload(), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    await screen.findByText('Pathways simulator');
+    expect(screen.queryByText(/About this model/)).toBeNull();
+  });
+
+  test('the documentation is built from what was published, without empty evidence sections', async () => {
+    stubPrintWindow();
+    getPublishedSimulator.mockResolvedValue({ data: payload(), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    fireEvent.click(await screen.findByText('Model documentation (PDF)'));
+    expect(opened).toHaveLength(1);
+    const html = opened[0].document.html;
+    expect(html).toContain('Pathways simulator');
+    expect(html).toContain('Capacity');
+    expect(html).not.toContain('Backing');
+    expect(html).not.toContain('elements backed');
+  });
+
+  test('with the evidence shared, the documentation shows what backs each variable', async () => {
+    stubPrintWindow();
+    const mj = {
+      ...modelJson,
+      evidence: [{ id: 'e1', type: 'data', description: 'Grid statistics 2025', dataPointCount: 12 }],
+      backingLinks: [{ id: 'b1', recordType: 'evidence', recordId: 'e1', targetType: 'stock', targetId: 's1' }],
+    };
+    getPublishedSimulator.mockResolvedValue({ data: payload({ includesEvidence: true, model: { ...payload().model, model_json: mj } }), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    fireEvent.click(await screen.findByText('Model documentation (PDF)'));
+    expect(opened[0].document.html).toContain('Grid statistics 2025');
+  });
+
+  test('the owner can switch the downloads off', async () => {
+    getPublishedSimulator.mockResolvedValue({
+      data: payload({ offerDownloads: false, exposedScenarios: [{ id: 'sc1', name: 'High demand', overrides: { c1: 4 } }] }),
+      error: null,
+    });
+    render(<SimulatorPage modelId="m1" />);
+    await screen.findByText('How the cases compare');
+    expect(screen.queryByText('Model documentation (PDF)')).toBeNull();
+    expect(screen.queryByText('Download the comparison (PDF)')).toBeNull();
+  });
+
+  test('the comparison downloads with its cases, goals and charts', async () => {
+    stubPrintWindow();
+    getPublishedSimulator.mockResolvedValue({
+      data: payload({ exposedScenarios: [{ id: 'sc1', name: 'High demand', description: 'Demand grows 20%.', overrides: { c1: 4 } }] }),
+      error: null,
+    });
+    render(<SimulatorPage modelId="m1" />);
+    fireEvent.click(await screen.findByText('Download the comparison (PDF)'));
+    const html = opened[0].document.html;
+    expect(html).toContain('High demand');
+    expect(html).toContain('Build rate = 4');
+    expect(html).toContain('Capacity above 40');
+    expect(html).toContain('<polyline');
+  });
+
+  test('a blocked print window downloads the document instead, and says so', async () => {
+    window.open = () => null;
+    const created = [];
+    const origCreate = URL.createObjectURL;
+    URL.createObjectURL = (b) => { created.push(b); return 'blob:x'; };
+    URL.revokeObjectURL = () => {};
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    getPublishedSimulator.mockResolvedValue({ data: payload(), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    fireEvent.click(await screen.findByText('Model documentation (PDF)'));
+    expect(created).toHaveLength(1);
+    expect(screen.getByText(/blocked the print window/)).toBeTruthy();
+    URL.createObjectURL = origCreate;
+    click.mockRestore();
   });
 });

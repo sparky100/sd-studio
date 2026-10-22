@@ -1,3 +1,3 @@
 {
-  "notes": "Safe editing (loop_edit_model), review tools (documentation, version diff, extreme conditions, Monte Carlo, units), subscript element renames, and an update check."
+  "notes": "Model documentation (loop_document) keeps an evidence record's data-point count when its series is not included."
 }

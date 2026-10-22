@@ -465,3 +465,60 @@ describe('PublishedSimulatorSection — not the owner', () => {
     expect(await screen.findByText('Not published.')).toBeTruthy();
   });
 });
+
+// Migration 014: the owner chooses whether to share the Overview notes and
+// the evidence, and whether visitors may download the documentation.
+describe('PublishedSimulatorSection — also share', () => {
+  const withNotes = { ...model, notes: 'Built for the 2027 review.' };
+
+  test('the notes and the evidence are off and the downloads on, before the first publish', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: null, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={withNotes} />);
+    expect((await screen.findByLabelText(/The Overview notes/)).checked).toBe(false);
+    expect(screen.getByLabelText(/Evidence and assumptions/).checked).toBe(false);
+    expect(screen.getByLabelText(/Offer downloads/).checked).toBe(true);
+  });
+
+  test('ticking the notes says they are shared live, and publishing sends the choice', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: null, error: null });
+    saveSimulatorSettings.mockResolvedValue({ data: { ...published, include_notes: true }, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={withNotes} />);
+    fireEvent.click(await screen.findByLabelText(/The Overview notes/));
+    expect(screen.getByText(/a change to the notes appears on the published page/)).toBeTruthy();
+    // The "Before you publish" list no longer says the notes stay private.
+    expect(screen.getByText(/Your evidence, assumptions and model tests are not sent/)).toBeTruthy();
+    fireEvent.click(screen.getByText('Publish simulator'));
+    await waitFor(() => expect(saveSimulatorSettings).toHaveBeenCalled());
+    const [, settings] = saveSimulatorSettings.mock.calls[0];
+    expect(settings).toMatchObject({ includeNotes: true, includeEvidence: false, offerDownloads: true });
+  });
+
+  test('ticking the evidence warns what becomes readable', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: null, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={model} />);
+    fireEvent.click(await screen.findByLabelText(/Evidence and assumptions/));
+    expect(screen.getByText(/Sources, contested assumptions and confidence levels become readable/)).toBeTruthy();
+  });
+
+  test('a reopen shows what was saved, and Save keeps it', async () => {
+    getSimulatorSettings.mockResolvedValue({
+      data: { ...published, include_notes: true, include_evidence: true, offer_downloads: false },
+      error: null,
+    });
+    saveSimulatorSettings.mockResolvedValue({ data: published, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={withNotes} />);
+    expect((await screen.findByLabelText(/The Overview notes/)).checked).toBe(true);
+    expect(screen.getByLabelText(/Evidence and assumptions/).checked).toBe(true);
+    expect(screen.getByLabelText(/Offer downloads/).checked).toBe(false);
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(saveSimulatorSettings).toHaveBeenCalled());
+    expect(saveSimulatorSettings.mock.calls[0][1]).toMatchObject({ includeNotes: true, includeEvidence: true, offerDownloads: false });
+  });
+
+  test('a model with no notes says that anything written later will appear', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: null, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={model} />);
+    fireEvent.click(await screen.findByLabelText(/The Overview notes/));
+    expect(screen.getByText(/no Overview notes yet/)).toBeTruthy();
+  });
+});

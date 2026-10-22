@@ -283,3 +283,32 @@ describe('modelDocumentationHtml', () => {
     expect(structureHtml).toContain('How it is put together internally');
   });
 });
+
+// The published simulator builds the documentation from what its owner
+// published. Without the evidence, the backing sections are left out —
+// "none recorded" on every variable would say the model has no backing,
+// when the reader has simply not been shown it.
+describe('model documentation without the evidence', () => {
+  const m = {
+    name: 'M',
+    stocks: [{ id: 's1', name: 'Stock', initialEquation: '1' }],
+    flows: [], auxiliaries: [], constants: [],
+  };
+  test('no backing lines, no coverage figure, no evidence counts', () => {
+    const doc = buildModelDocumentation(m, { includeEvidence: false });
+    const html = modelDocumentationHtml(doc);
+    const md = modelDocumentationMarkdown(doc);
+    for (const text of [html, md]) {
+      expect(text).not.toMatch(/Backing/);
+      expect(text).not.toMatch(/Evidence records/);
+    }
+    expect(html).not.toContain('elements backed');
+  });
+  test('the default still shows them', () => {
+    expect(modelDocumentationHtml(buildModelDocumentation(m))).toContain('Backing');
+  });
+  test('an evidence record sent without its series keeps its point count', () => {
+    const doc = buildModelDocumentation({ ...m, evidence: [{ id: 'e1', description: 'x', dataPointCount: 12 }] });
+    expect(doc.evidence[0].pointCount).toBe(12);
+  });
+});

@@ -21,6 +21,92 @@
 
 ---
 
+## Published simulator: shared notes and evidence, and two PDF downloads
+**Date:** October 2026 | **Status:** Complete
+
+### Problem
+Migration 013 sent visitors only what the simulator runs on. The notes
+and the evidence stayed private, with no way for the owner to share
+them, though the Overview notes are often the explanation a client most
+needs. And a visitor could not take anything away: no documentation,
+no copy of the case comparison.
+
+### Decisions (product owner)
+- **The owner may share the notes and the evidence (option 2).** This
+  reverses the earlier "no opt-in". They are separate switches, both off
+  by default, per simulator. Both are read live, like the equations, and
+  the panel says so beside each switch when it is ticked.
+- **The owner can switch the downloads off.** They are on by default,
+  because they are built from what the page already carries.
+- **The case comparison downloads too.**
+
+### Fix
+- **`supabase/migrations/014_published_documentation.sql`** adds the
+  columns `include_notes`, `include_evidence` (both default false) and
+  `offer_downloads` (default true). `get_published_simulator` adds
+  `notes` only when `include_notes` is set. It adds `evidence`,
+  `assumptions`, `backingLinks` and `causalLinks` only when
+  `include_evidence` is set: a backing link can point at a causal link.
+  Evidence goes without its `dataPoints`, which can be a client's own
+  figures; `dataPointCount` is sent instead. `tests`, `loopNames` and
+  `graph` are never sent. The payload says what was shared
+  (`includesNotes`, `includesEvidence`, `offerDownloads`).
+- **Publish panel** (`PublishedSimulatorSection.jsx`): an "Also share"
+  block with the three switches. Each warning appears when its switch is
+  ticked. The "Before you publish" text lists what is still private.
+- **Published page** (`SimulatorPage.jsx`):
+  - **About this model:** the shared notes, collapsed, rendered by the
+    React `Markdown` component, so no HTML is injected.
+  - **Model documentation (PDF):** `buildModelDocumentation` runs in the
+    browser on the payload, titled with the published title. It uses the
+    new `includeEvidence: false` unless the evidence is shared, which
+    leaves out the backing lines, the coverage figure and the evidence
+    counts. Otherwise every variable would say "none recorded" when the
+    reader simply has not been shown the evidence.
+  - **Download the comparison (PDF)**
+    (`PublishedCaseComparison.jsx`): the comparison's own runs, rendered
+    by **`src/reports/caseComparisonReport.js`** (new, pure). The
+    document has the cases and what each sets, the goals matrix, where
+    each case ends, and one chart per exposed output. The charts are
+    inline SVG drawn for paper, not copied from the page's Recharts DOM.
+    Each line has its own colour and dash, so the charts read in black
+    and white. Lines are thinned to 400 points.
+  - Both downloads use `openAndPrintHtml`. If the print window is
+    blocked, the document downloads as HTML instead, with a note saying
+    so.
+- Loop MCP 0.4.1: `loop_document` falls back to `dataPointCount`. The
+  only change to the server is the bump the CI guard requires.
+
+### Not changed
+- The comparison PDF's time axis is simulation time, not calendar dates.
+- Shared notes go no further than the page and the documentation. They
+  are not added to the embed.
+
+### To deploy
+**Apply `014_published_documentation.sql` before deploying the app.**
+The publish panel reads the new columns, so the new app against the old
+schema cannot load the owner's settings. The old app works unchanged
+against the new schema.
+
+### Verification
+- `tests/reports/caseComparisonReport.test.js` (13).
+- `tests/reports/modelDocumentation.test.js` (+3: without evidence; the
+  default unchanged; the point count fallback).
+- `tests/db/publishedSimulators.test.js` (+7: 014's key lists against
+  013, notes and evidence behind their switches, tests and layout never
+  sent, `dataPoints` stripped, the save's columns and defaults).
+- `tests/ui/PublishedSimulatorSection.test.jsx` (+5).
+- `tests/ui/SimulatorPage.test.jsx` (+7: notes collapsed and absent;
+  documentation without and with evidence; downloads switched off; the
+  comparison PDF; the blocked-window fallback).
+- The migration was applied to a local Postgres 16 and the function
+  called with each switch.
+- Engine project 79 files / 1,498 passing (2 skipped by design); UI
+  suite 182 files / 2,209 passing; production build succeeds; MCP
+  end-to-end 22/22.
+
+---
+
 ## Keeping the Loop MCP current: CI on every change, an update check, newer-model warnings
 **Date:** October 2026 | **Status:** Complete
 

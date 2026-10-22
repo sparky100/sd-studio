@@ -185,6 +185,53 @@ function CasePicker({ label, hint, cases, selected, exposedIds, onChange, onExpo
 // claim "not published" for a simulator that was live. The public read
 // is the one thing any signed-in user can see, so that is what says
 // whether it is live.
+// One of the "Also share" switches. The warning shows only once ticked.
+function SharingOption({ label, hint, checked, onChange, warning }) {
+  const { C: d } = useTheme();
+  return (
+    <div style={{ marginBottom: t.space.sm }}>
+      <label style={{ display: 'flex', alignItems: 'flex-start', gap: 6, cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}>
+        <input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} style={{ marginTop: 2 }} />
+        <span>
+          <span style={{ fontWeight: t.fontWeight.semibold }}>{label}</span>
+          <span style={{ display: 'block', color: d.textMuted, fontSize: '11px' }}>{hint}</span>
+        </span>
+      </label>
+      {checked && warning && (
+        <p role="note" style={{ margin: '4px 0 0 22px', padding: '6px 8px', border: `1px solid ${d.warning}`, borderRadius: t.radius.sm, fontSize: '11px', color: d.text, background: t.alpha(d.warning, 0.08) }}>
+          {warning}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// What a visitor gets beyond the model itself — the owner's call, per
+// simulator (migration 014). The notes and the evidence are off until the
+// owner turns them on; the downloads are on, because they are built from
+// what the page already carries and show nothing new.
+const SHARING_DEFAULTS = { includeNotes: false, includeEvidence: false, offerDownloads: true };
+
+function sharingFromRow(row) {
+  return {
+    includeNotes: row?.include_notes === true,
+    includeEvidence: row?.include_evidence === true,
+    offerDownloads: row?.offer_downloads !== false,
+  };
+}
+
+// The "Before you publish" warning's list of what stays private.
+function notSentText(draft) {
+  const kept = [
+    !draft.includeNotes && 'notes',
+    !draft.includeEvidence && 'evidence',
+    !draft.includeEvidence && 'assumptions',
+    'model tests',
+  ].filter(Boolean);
+  const list = kept.length > 1 ? `${kept.slice(0, -1).join(', ')} and ${kept[kept.length - 1]}` : kept[0];
+  return `Your ${list} are not sent.`;
+}
+
 function NonOwnerSimulatorStatus({ modelId }) {
   const { C: d } = useTheme();
   const [live, setLive] = useState(null);
@@ -235,6 +282,7 @@ function OwnerSimulatorSection({ modelId, model }) {
   // have loaded.
   const [draft, setDraft] = useState({
     title: '', description: '', exposedParams: [], exposedOutputs: [], exposedScenarios: [], enabled: true,
+    ...SHARING_DEFAULTS,
   });
   // The model's saved scenarios — the candidates for the published cases.
   const [scenarios, setScenarios] = useState([]);
@@ -256,6 +304,7 @@ function OwnerSimulatorSection({ modelId, model }) {
     if (!model) return null;
     return (model.model_json && typeof model.model_json === 'object') ? model.model_json : model;
   }, [model]);
+  const hasNotes = !!String(modelJson?.notes || '').trim();
 
   // The candidates for each picker, and the selection the model's own
   // settings imply.
@@ -405,6 +454,7 @@ function OwnerSimulatorSection({ modelId, model }) {
         exposedOutputs: data.exposed_outputs || [],
         exposedScenarios: data.exposed_scenarios || [],
         enabled: data.enabled !== false,
+        ...sharingFromRow(data),
       } : {
         title: mj?.name || '',
         description: mj?.description || '',
@@ -412,6 +462,7 @@ function OwnerSimulatorSection({ modelId, model }) {
         exposedOutputs: sel.outputs,
         exposedScenarios: [],
         enabled: true,
+        ...SHARING_DEFAULTS,
       });
       setError(error || null);
       setLoading(false);
@@ -451,6 +502,9 @@ function OwnerSimulatorSection({ modelId, model }) {
       exposedParams: draft.exposedParams,
       exposedOutputs: draft.exposedOutputs,
       exposedScenarios: casesToSave(),
+      includeNotes: draft.includeNotes,
+      includeEvidence: draft.includeEvidence,
+      offerDownloads: draft.offerDownloads,
       enabled: draft.enabled,
     });
     setSaving(false);
@@ -474,6 +528,9 @@ function OwnerSimulatorSection({ modelId, model }) {
       exposedParams: draft.exposedParams,
       exposedOutputs: draft.exposedOutputs,
       exposedScenarios: casesToSave(),
+      includeNotes: draft.includeNotes,
+      includeEvidence: draft.includeEvidence,
+      offerDownloads: draft.offerDownloads,
       enabled: true,
     });
     setSaving(false);
@@ -486,6 +543,7 @@ function OwnerSimulatorSection({ modelId, model }) {
       exposedOutputs: data.exposed_outputs || [],
       exposedScenarios: data.exposed_scenarios || [],
       enabled: data.enabled !== false,
+      ...sharingFromRow(data),
     });
   }
 
@@ -505,6 +563,7 @@ function OwnerSimulatorSection({ modelId, model }) {
       exposedOutputs: settingsSelection.outputs,
       exposedScenarios: [],
       enabled: true,
+      ...SHARING_DEFAULTS,
     });
   }
 
@@ -562,8 +621,8 @@ function OwnerSimulatorSection({ modelId, model }) {
             <strong style={{ color: d.warning }}>Before you publish.</strong>{' '}
             Anyone with the link can read this model&rsquo;s equations, values, goals and
             run settings, and run it. The simulator runs in their browser, so the model
-            itself has to be sent to them. Your notes, evidence, assumptions and model
-            tests are not sent. Publish only what you are willing to share.
+            itself has to be sent to them. {notSentText(draft)} Publish only what you are
+            willing to share.
           </p>
         </>
       )}
@@ -641,6 +700,33 @@ function OwnerSimulatorSection({ modelId, model }) {
         onChange={ids => setDraft({ ...draft, exposedScenarios: ids })}
         onExpose={ids => setDraft({ ...draft, exposedParams: [...new Set([...draft.exposedParams, ...ids])] })}
       />
+
+      {/* Beyond the model itself. The notes and the evidence are read
+          live, like the equations, so the warning says what that means
+          before the box is ticked rather than after. */}
+      <div>
+        <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: 4 }}>Also share</div>
+        <SharingOption
+          label="The Overview notes"
+          hint="Shown on the page under “About this model”, and in the documentation."
+          checked={draft.includeNotes}
+          onChange={v => setDraft({ ...draft, includeNotes: v })}
+          warning={hasNotes ? 'The notes are shared as they are now and as you edit them: a change to the notes appears on the published page the next time it is opened. Check they are written for the client.' : 'This model has no Overview notes yet. Anything you write there later will appear on the published page.'}
+        />
+        <SharingOption
+          label="Evidence and assumptions"
+          hint="Each record and what it backs, in the documentation. Data series attached to evidence are not sent."
+          checked={draft.includeEvidence}
+          onChange={v => setDraft({ ...draft, includeEvidence: v })}
+          warning="Sources, contested assumptions and confidence levels become readable by anyone with the link, and later edits appear there too."
+        />
+        <SharingOption
+          label="Offer downloads"
+          hint="A visitor can download the model documentation and the case comparison as PDFs. They contain only what the page already shows and sends."
+          checked={draft.offerDownloads}
+          onChange={v => setDraft({ ...draft, offerDownloads: v })}
+        />
+      </div>
 
       {/* Nothing exposed — the state a simulator published by an early
           build is in (it saved empty lists). The draft shows what was

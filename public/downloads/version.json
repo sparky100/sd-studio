@@ -1,5 +1,5 @@
 {
-  "version": "0.4.0",
-  "notes": "Safe editing (loop_edit_model), review tools (documentation, version diff, extreme conditions, Monte Carlo, units), subscript element renames, and an update check.",
-  "serverSha256": "1ce45506e88341a73dd9c9de0b8262f763a19421df9ed9261e0e89bd6b1de6bc"
+  "version": "0.4.1",
+  "notes": "Model documentation (loop_document) keeps an evidence record's data-point count when its series is not included.",
+  "serverSha256": "a74f68ab313a9615e5009ce17af5ea113b0f9ba68f0f4b5f2c0befb541603a8b"
 }
