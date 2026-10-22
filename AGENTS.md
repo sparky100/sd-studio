@@ -21,6 +21,46 @@
 
 ---
 
+## Model library opens without downloading every model
+**Date:** October 2026 | **Status:** Complete
+
+### Problem
+Still slow to open after #204. The library's three lists (mine, shared,
+public) each selected `model_json`, so every open downloaded every model it
+could see — about 2.9 MB across 21 models, three of them ~850 KB each — and
+then validated each one on the page just to draw a health badge (100–200 ms
+for a model a third that size). Nothing appeared until all of it was done.
+
+### Fix
+- **Lists without `model_json`** (`db/models.js`, `LIST_COLUMNS`): names,
+  tags, dates and flags only, so the cards draw at once.
+- **Counts and health in the background** (`ui/library/modelSummaries.js`,
+  `useModelSummaries`): each card's model is fetched with the new
+  `getModelJsons(ids)`, three at a time, the tab being looked at first, and
+  validated in the Web Worker (new `MODEL_SUMMARY` message; directly where
+  there is no Worker). A card shows "Checking…" until its summary arrives.
+- **Remembered per version:** the summary (stocks, flows, error and warning
+  counts) is kept in this browser under id + `updated_at` + `row_version`
+  (`sd.librarySummaries`, last 300), so reopening the library downloads
+  nothing for a model that hasn't changed.
+- A row that already carries its model (just created or copied) is
+  summarised from it without a fetch.
+
+### Not changed
+- Opening a model still downloads it in full (it is needed).
+- A first visit on a new browser still downloads each model once, in the
+  background. Storing the summary on the row at save time would remove even
+  that, but needs a migration; not done.
+
+### Verification
+`tests/ui/ModelLibrary.summaries.test.jsx` (3: cards before any download
+then filled in; no download on reopen for an unchanged model, a changed one
+fetched again; batches of three), `tests/ui/db.test.js` (+1, and the list
+query carries no `model_json` — fails if it is put back). Engine 1,554
+passing; UI 2,231 passing; build succeeds; MCP bundle unchanged.
+
+---
+
 ## Loops that matter: the Dominance page, Design and the MCP stay readable with hundreds of loops
 **Date:** October 2026 | **Status:** Complete
 

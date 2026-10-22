@@ -23,12 +23,27 @@ export const SD_VERSION_CONFLICT  = 'SD_VERSION_CONFLICT';
 export const SD_UPDATE_DENIED     = 'SD_UPDATE_DENIED';
 export const SD_MODEL_UNAVAILABLE = 'SD_MODEL_UNAVAILABLE';
 
+// The library's lists carry no model_json: the largest models are close to a
+// megabyte each, and the list only needs names, tags and dates to draw its
+// cards. Each card's counts and health come afterwards, from
+// getModelJsons() in the background (see ui/library/modelSummaries.js).
+const LIST_COLUMNS = 'id, name, description, is_public, is_locked, tags, created_at, updated_at, row_version';
+
 export async function getModels(userId) {
   return supabase
     .from('sd_models')
-    .select('id, name, description, model_json, is_public, is_locked, tags, created_at, updated_at, row_version')
+    .select(LIST_COLUMNS)
     .eq('user_id', userId)
     .order('updated_at', { ascending: false });
+}
+
+// The model JSON of a few models at once, for the library's background
+// summaries. RLS decides what the caller may read, as for the lists.
+export async function getModelJsons(ids) {
+  return supabase
+    .from('sd_models')
+    .select('id, model_json, updated_at')
+    .in('id', ids);
 }
 
 export async function getModel(id) {
@@ -129,7 +144,7 @@ export async function duplicateModel(modelId, userId) {
 export async function getSharedModels(userId) {
   return supabase
     .from('sd_models')
-    .select('id, name, description, model_json, is_public, is_locked, tags, created_at, updated_at, user_id, row_version')
+    .select(`${LIST_COLUMNS}, user_id`)
     .neq('user_id', userId)
     .order('updated_at', { ascending: false });
 }
@@ -142,7 +157,7 @@ export async function getSharedModels(userId) {
 export async function getPublicModels(userId) {
   return supabase
     .from('sd_models')
-    .select('id, name, description, model_json, is_public, is_locked, tags, created_at, updated_at, user_id, row_version')
+    .select(`${LIST_COLUMNS}, user_id`)
     .eq('is_public', true)
     .neq('user_id', userId)
     .order('updated_at', { ascending: false });
