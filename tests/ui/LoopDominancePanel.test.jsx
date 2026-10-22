@@ -8,6 +8,8 @@ vi.mock('../../src/ui/visual-designer/VisualDesigner.jsx', () => ({
 }));
 import { detectLoops } from '../../src/engine/loops.js';
 import LoopDominancePanel, { buildDominanceSegments } from '../../src/ui/execute/LoopDominancePanel.jsx';
+import { buildModel } from '../../src/engine/index.js';
+import covidFixture from '../fixtures/covid-seir-distancing.json';
 
 beforeAll(() => {
   // Recharts' ResponsiveContainer uses ResizeObserver; jsdom doesn't have it.
@@ -132,5 +134,44 @@ describe('LoopDominancePanel', () => {
     const box = screen.getByTestId('dominance-unscored');
     expect(box.textContent).toMatch(/can’t be scored/);
     expect(box.textContent).toMatch(/births uses a delay or smoothing function/);
+  });
+});
+
+describe('LoopDominancePanel — many loops', () => {
+  // The COVID model has 37 loops; only a handful drive it.
+  const covid = covidFixture;
+  let result;
+  beforeAll(() => {
+    const d = covid.experimentDefaults;
+    result = buildModel(covid, { stopTime: d.stopTime, dt: d.dt, integrationMethod: d.integrationMethod, seed: 1, warmupPeriod: 0, stochasticTerms: false, outputVariables: [] }).run();
+  });
+
+  test('lists the loops that matter; the minor ones are behind one collapsed row', () => {
+    render(<LoopDominancePanel model={covid} result={result} />);
+    const shown = screen.getAllByTestId('dominance-loop-row').length;
+    expect(shown).toBeGreaterThan(1);
+    expect(shown).toBeLessThan(37);
+    expect(screen.getByTestId('dominance-loop-count').textContent).toMatch(new RegExp(`${shown} of 37 scored loops matter`));
+    const toggle = screen.getByTestId('dominance-minor-toggle');
+    expect(toggle.textContent).toMatch(new RegExp(`${37 - shown} minor loops`));
+    fireEvent.click(toggle);
+    expect(screen.getAllByTestId('dominance-loop-row').length).toBe(37);
+  });
+
+  test('search, "through a variable" and type narrow the list, with a count', () => {
+    render(<LoopDominancePanel model={covid} result={result} />);
+    fireEvent.change(screen.getByLabelText('Loops through'), { target: { value: 'distancing_level' } });
+    const rows = screen.getAllByTestId('dominance-loop-row');
+    expect(rows.every(r => /distancing_level/.test(r.textContent) || /distancing_level/.test(r.querySelector('[title]')?.getAttribute('title') || ''))).toBe(true);
+    expect(screen.getByTestId('dominance-loop-count').textContent).toMatch(/^Showing \d+ of 37 scored loops$/);
+
+    fireEvent.change(screen.getByLabelText('Loops through'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Loop type'), { target: { value: 'R' } });
+    expect(screen.getAllByTestId('dominance-loop-row').every(r => /Reinforcing/.test(r.textContent))).toBe(true);
+
+    fireEvent.change(screen.getByLabelText('Loop type'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Search loops'), { target: { value: 'no such loop' } });
+    expect(screen.queryAllByTestId('dominance-loop-row')).toHaveLength(0);
+    expect(screen.getByText('No loops match.')).toBeTruthy();
   });
 });

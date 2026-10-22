@@ -104,7 +104,7 @@ describe('detectLoops', () => {
     ],
       [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }]);
     const { reinforcing } = detectLoops(m);
-    expect(reinforcing[0].linkIds.sort()).toEqual(['c1', 'c2']);
+    expect([...reinforcing[0].linkIds].sort()).toEqual(['c1', 'c2']);
   });
 
   test('linkIds include synthetic __pipe__ ids for implicit stock→flow→stock edges', () => {

@@ -56,7 +56,7 @@ function placeLoopType(list, type, nodeById, nodes) {
       // variable — click-to-select is handled separately in
       // VisualDesigner's onNodeClick, same treatment as a cloud node).
       draggable: false, selectable: false, focusable: false,
-      data: { label: `${type}${i + 1}`, type, stableId: loop.stableId },
+      data: { label: loop.label || `${type}${i + 1}`, type, stableId: loop.stableId },
     });
   });
 }

@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
+import { useLoopRankingInfo, shareWords } from '../loopRankingContext.js';
+import { filterLoopEntries } from '../../../engine/loopDominanceSummary.js';
+import LoopRankingNotice from './LoopRankingNotice.jsx';
 
 // A loop counts as "first-order stock" when it's just a stock and ONE flow
 // directly wired to that same stock (its own inflow or outflow) — the
@@ -39,9 +42,34 @@ export default function LoopsSection({ allLoops, model, nameOf, onHoverLoop, onS
   const { C: d } = useTheme();
   const [expandedIds, setExpandedIds] = useState(() => new Set());
   const [groupExpanded, setGroupExpanded] = useState(false);
+  const [minorExpanded, setMinorExpanded] = useState(false);
+  // Same controls as Run → Dominance: text, a variable the loop must pass
+  // through, and type. They narrow every group below.
+  const [query, setQuery] = useState('');
+  const [throughId, setThroughId] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
+  const filtering = !!(query.trim() || throughId || typeFilter);
+  const loopText = loop => [loop.label, ...(loop.nodeIds || []).map(id => (nameOf ? nameOf(id) : id))].join(' ');
+  const visibleLoops = filterLoopEntries(allLoops, { query, variableId: throughId || null, type: typeFilter || null }, loopText);
+  const throughOptions = [...new Set(allLoops.flatMap(l => l.nodeIds))]
+    .map(id => ({ id, name: nameOf ? nameOf(id) : id }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 
-  const firstOrder = allLoops.filter(l => isFirstOrderStockLoop(l, model));
-  const others = allLoops.filter(l => !isFirstOrderStockLoop(l, model));
+  // On the Design canvas, once the latest run has ranked the loops, the list
+  // follows that ranking: the loops that matter first (with their share),
+  // the minor ones behind one row, and any loop the run didn't score (e.g.
+  // added since) after them as before.
+  const info = useLoopRankingInfo();
+  const ranked = info?.status === 'ready' ? info.byStableId : null;
+  const entryOf = loop => ranked?.get(loop.stableId) || null;
+  const byRank = (a, b) => entryOf(a).order - entryOf(b).order;
+  const matters = ranked ? visibleLoops.filter(l => entryOf(l)?.matters).sort(byRank) : [];
+  const minor = ranked ? visibleLoops.filter(l => entryOf(l) && !entryOf(l).matters).sort(byRank) : [];
+  const unranked = ranked ? visibleLoops.filter(l => !entryOf(l)) : visibleLoops;
+  const allMatterCount = ranked ? allLoops.filter(l => entryOf(l)?.matters).length : 0;
+
+  const firstOrder = unranked.filter(l => isFirstOrderStockLoop(l, model));
+  const others = unranked.filter(l => !isFirstOrderStockLoop(l, model));
 
   function toggleExpanded(id) {
     setExpandedIds(prev => {
@@ -55,6 +83,7 @@ export default function LoopsSection({ allLoops, model, nameOf, onHoverLoop, onS
     const path = nameOf ? loop.nodeIds.map(nameOf).join(' → ') : loop.nodeIds.join(' → ');
     const summary = `${loop.label} · ${loop.nodeIds.length} variable${loop.nodeIds.length === 1 ? '' : 's'}`;
     const expanded = expandedIds.has(loop.id);
+    const share = ranked ? shareWords(entryOf(loop)) : null;
     const color = loop.type === 'R' ? d.polarityPositive : d.polarityNegative;
     return (
       <div
@@ -101,6 +130,9 @@ export default function LoopsSection({ allLoops, model, nameOf, onHoverLoop, onS
             style={{ flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color, fontSize: '10px', padding: '2px', lineHeight: 1 }}
           >{expanded ? '▾' : '▸'}</button>
         </div>
+        {share && (
+          <div data-testid="loop-share" style={{ fontSize: '10px', color: d.textMuted }}>{share}</div>
+        )}
         {expanded && (
           <div style={{ marginTop: '2px', fontSize: '10px', color, opacity: 0.85, wordBreak: 'break-word' }}>{path}</div>
         )}
@@ -108,12 +140,63 @@ export default function LoopsSection({ allLoops, model, nameOf, onHoverLoop, onS
     );
   }
 
-  if (others.length === 0 && firstOrder.length === 0) {
+  if (allLoops.length === 0) {
     return <div style={{ fontSize: t.fontSize.sm, color: d.textMuted, padding: `${t.space.xs} 0` }}>No feedback loops detected yet.</div>;
   }
 
+  const groupRow = (label, open, toggle, testId) => (
+    <div
+      data-testid={testId}
+      onClick={toggle}
+      style={{
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer',
+        padding: '3px 8px', borderRadius: t.radius.sm, marginBottom: '2px',
+        border: `1px dashed ${d.border}`, fontSize: t.fontSize.xs, color: d.textMuted,
+      }}
+    >
+      <span>{label}</span>
+      <span style={{ fontSize: '10px' }}>{open ? '▾' : '▸'}</span>
+    </div>
+  );
+
+  const control = { fontSize: t.fontSize.xs, padding: '3px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.bg, color: d.text, minWidth: 0 };
+
   return (
     <div style={{ maxHeight: '30vh', overflowY: 'auto' }}>
+      <LoopRankingNotice />
+      {allLoops.length > 1 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginBottom: '4px' }}>
+          <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search loops" aria-label="Search loops" style={{ ...control, flex: '1 1 100%' }} />
+          <select value={throughId} onChange={e => setThroughId(e.target.value)} aria-label="Loops through" style={{ ...control, flex: '1 1 120px' }}>
+            <option value="">Through any variable</option>
+            {throughOptions.map(v => <option key={v.id} value={v.id}>{`Through ${v.name}`}</option>)}
+          </select>
+          <select value={typeFilter} onChange={e => setTypeFilter(e.target.value)} aria-label="Loop type" style={{ ...control, flex: '0 1 100px' }}>
+            <option value="">Both types</option>
+            <option value="R">Reinforcing</option>
+            <option value="B">Balancing</option>
+          </select>
+        </div>
+      )}
+      <div data-testid="loops-count" style={{ fontSize: '10px', color: d.textMuted, marginBottom: '4px' }}>
+        {filtering
+          ? `Showing ${visibleLoops.length} of ${allLoops.length} loops`
+          : ranked
+            ? `${allMatterCount} of ${allLoops.length} loops matter`
+            : `${allLoops.length} loop${allLoops.length === 1 ? '' : 's'}`}
+      </div>
+      {filtering && visibleLoops.length === 0 && (
+        <div style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>No loops match.</div>
+      )}
+      {matters.map(renderLoopRow)}
+      {minor.length > 0 && groupRow(
+        `${minor.length} minor loop${minor.length === 1 ? '' : 's'}`,
+        minorExpanded, () => setMinorExpanded(o => !o), 'loops-minor-group',
+      )}
+      {minorExpanded && minor.map(renderLoopRow)}
+      {ranked && unranked.length > 0 && (
+        <div style={{ fontSize: '10px', color: d.textMuted, margin: '4px 0 2px' }}>Not scored in that run</div>
+      )}
       {others.map(renderLoopRow)}
       {firstOrder.length > 0 && (
         <>

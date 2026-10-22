@@ -18,6 +18,8 @@ import ConfirmDialog from '../shared/ConfirmDialog.jsx';
 // Model/Variable tab shell — see that file's own header comment for why
 // mobile keeps its own single-panel path for now).
 import InspectorPanel from './InspectorPanel.jsx';
+import { useLoopRanking } from '../shared/useLoopRanking.js';
+import { LoopRankingContext, indexRanking } from './loopRankingContext.js';
 import RightPanel from './panels/RightPanel.jsx';
 import RightPanelRail from './panels/RightPanelRail.jsx';
 import ContextMenu from './ContextMenu.jsx';
@@ -815,7 +817,12 @@ function loadStructureViewPref(modelId, readOnly) {
   if (saved) return saved.structureView;
   return readOnly ? (loadLegacyRunStructureView(modelId) ?? false) : false;
 }
+// Design always opens with loop labels off (product decision, October 2026:
+// on a model with many loops they crowd the canvas); they can be switched on
+// for the session from the View menu. The Run diagram keeps remembering its
+// own setting.
 function loadLoopLabelsPref(modelId, readOnly) {
+  if (!readOnly) return false;
   return loadViewPrefs(modelId, readOnly)?.showLoopLabels ?? loadLegacyLoopLabels();
 }
 
@@ -859,7 +866,7 @@ function saveRightPanelPrefs(modelId, patch) {
 // Shared empty history, so a node with no run data keeps an equal `data`.
 const NO_HISTORY = [];
 
-export default function VisualDesigner({ model, onChange, validation = null, onAskAboutModel = null, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, onCanvasNodeSelect = null, onCanvasPaneClear = null, onNavigateToTab = null, focusHealth = 0, highlightLoopId = null }) {
+export default function VisualDesigner({ model, onChange, validation = null, onAskAboutModel = null, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, onCanvasNodeSelect = null, onCanvasPaneClear = null, onNavigateToTab = null, focusHealth = 0, highlightLoopId = null, loopRun = null, onRunForLoops = null, runningForLoops = false }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -1506,8 +1513,36 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     rfInstance?.fitView({ padding: 0.2, duration: 300 });
   }, [nodes, rfInstance]);
 
-  const loops    = useMemo(() => detectLoops(model), [model]);
-  const allLoops = [...loops.reinforcing, ...loops.balancing];
+  // Loops depend on the equations and links only. A node drag replaces `model`
+  // (new graph) but keeps these arrays, so depend on them, not on `model`:
+  // dragging must not touch loop detection at all.
+  const loops    = useMemo(
+    () => detectLoops(model),
+    [model.stocks, model.flows, model.auxiliaries, model.constants, model.causalLinks, model.tableFunctions], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const allLoops = useMemo(() => [...loops.reinforcing, ...loops.balancing], [loops]);
+
+  // Which loops matter, from the latest run (scored off the main thread).
+  // Only the editable Design canvas ranks; read-only canvases pass no run.
+  const loopRanking = useLoopRanking(readOnly ? null : loopRun?.model, readOnly ? null : loopRun?.result);
+  const loopRankingValue = useMemo(() => {
+    if (readOnly) return null;
+    const { byStableId, chipIds } = indexRanking(loopRanking.ranking);
+    return {
+      status: loopRanking.status,
+      unsupported: loopRanking.ranking?.unsupported || null,
+      stale: !!loopRun && !loopRun.current,
+      byStableId, chipIds,
+      onRun: onRunForLoops, running: !!runningForLoops,
+    };
+  }, [readOnly, loopRanking, loopRun?.current, onRunForLoops, runningForLoops]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Once there is a ranking the canvas carries chips for the few loops that
+  // matter most, never one per loop; without one it is as before.
+  const chipLoops = useMemo(() => {
+    if (!loopRankingValue || loopRankingValue.status !== 'ready') return loops;
+    const keep = l => loopRankingValue.chipIds.has(l.stableId);
+    return { reinforcing: loops.reinforcing.filter(keep), balancing: loops.balancing.filter(keep) };
+  }, [loops, loopRankingValue]);
   const allVariables = useMemo(() => [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])], [model]);
   const nameOf = useCallback(id => allVariables.find(v => v.id === id)?.name || id, [allVariables]);
   const hovLoop  = allLoops.find(l => l.id === hoveredLoopId);
@@ -1608,8 +1643,8 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // common case — loop detection itself (loops, above) still always runs
   // since the Model tab's Loops list needs it regardless of this toggle.
   const loopLabelOverlayNodes = useMemo(
-    () => (effectiveShowLoopLabels ? buildLoopLabelOverlay(loops, fittedNodes) : []),
-    [effectiveShowLoopLabels, loops, fittedNodes],
+    () => (effectiveShowLoopLabels ? buildLoopLabelOverlay(chipLoops, fittedNodes) : []),
+    [effectiveShowLoopLabels, chipLoops, fittedNodes],
   );
 
   // Focus-mode dimming below needs each loop chip's member node ids to
@@ -3212,6 +3247,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
       : `${explorerWidth + 24}px`;
 
   return (
+    <LoopRankingContext.Provider value={loopRankingValue}>
     <div style={{ display: 'flex', height: '100%', minHeight: '500px', background: d.bg }}>
 
       {/* ── Canvas (with floating palette + loops panel) ──────────────────── */}
@@ -3766,5 +3802,6 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
           </div>
         )}
     </div>
+    </LoopRankingContext.Provider>
   );
 }

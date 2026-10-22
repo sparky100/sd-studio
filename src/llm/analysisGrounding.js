@@ -19,7 +19,7 @@ import { classifyModelLevers } from '../engine/leveragePoints.js';
 import { compareEmpiricalData } from '../engine/compareData.js';
 import { validateModel } from '../engine/validator.js';
 import { evaluateGoals } from '../engine/goalsEvaluation.js';
-import { summarizeDominance, loopDisplayName, rankLoops, unscoredReason } from '../engine/loopDominanceSummary.js';
+import { summarizeDominance, loopDisplayName, rankLoops, splitByImportance, unscoredReason, MATTERS_THRESHOLD } from '../engine/loopDominanceSummary.js';
 import { timeLabel } from './resultsDigest.js';
 
 // Long enough that a normal-sized model's full loop/goal/warning lists fit
@@ -57,7 +57,15 @@ const TOP_LOOPS = 5;
 function describeDominance(dom, model) {
   const timeUnit = model.experimentDefaults?.timeUnit;
   const label = l => `${loopDisplayName(l, model.loopNames)} (${l.id})`;
-  const { scored, unscored } = rankLoops(dom);
+  const ranking = rankLoops(dom);
+  const { scored, unscored } = ranking;
+  // The loops listed are the ones that matter (in charge at some point, or
+  // MATTERS_THRESHOLD of the behaviour at some point) — the same rule as the
+  // Dominance page. The rest are counted, never listed one by one. A run
+  // where no loop stands out lists them all.
+  const split = splitByImportance(ranking);
+  const listed = split.matters.length ? split.matters : scored;
+  const minorCount = split.matters.length ? split.minor.length : 0;
   const top = scored.slice(0, TOP_LOOPS).map(e => e.loop.id);
   const n = dom.intervals.length;
   const step = Math.max(1, Math.floor((n - 1) / (SHARE_SAMPLES - 1)));
@@ -67,7 +75,7 @@ function describeDominance(dom, model) {
   const last = dom.intervals.at(-1);
   return {
     phases: summarizeDominance(dom, label, { timeLabel: v => timeLabel(v, timeUnit), moreHint: ' (see sharesOverTime)' }),
-    loops: scored.map(e => ({
+    loops: listed.map(e => ({
       id: e.loop.id, name: loopDisplayName(e.loop, model.loopNames), type: e.loop.type === 'R' ? 'reinforcing' : 'balancing',
       shareOfRunInCharge: e.dominantFraction,
       shareAtEnd: last?.shares.find(s => s.loopId === e.loop.id)?.share ?? null,
@@ -83,6 +91,10 @@ function describeDominance(dom, model) {
       if (scored.length > TOP_LOOPS || other > 0) row.other = other;
       return row;
     }),
+    minorLoops: {
+      count: minorCount,
+      rule: `never in charge and never ${Math.round(MATTERS_THRESHOLD * 100)}% or more of the behaviour; counted under "other" in sharesOverTime`,
+    },
     // Said out loud so an answer never reads as complete when it is not.
     loopCount: { total: dom.totalLoops ?? dom.loops.length, notShown: dom.loopsNotShown || 0, enumerationTruncated: !!dom.enumerationTruncated },
     unscoredLoops: unscored.map(e => ({ id: e.loop.id, name: loopDisplayName(e.loop, model.loopNames), why: unscoredReason(e.loop) })),

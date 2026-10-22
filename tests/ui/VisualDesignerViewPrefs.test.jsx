@@ -121,7 +121,9 @@ describe('Loop-label overlay toggle persists across reopens (per model)', () => 
     expect(viewCheckbox(/Loop labels/).checked).toBe(false);
   });
 
-  test('turning it on is remembered after unmounting and reopening', () => {
+  // Design always opens with them off; the Run diagram (readOnly) keeps
+  // remembering its own setting.
+  test('Design: turning it on lasts for the session, but Design reopens with it off', () => {
     setMobile(false);
     const { unmount } = render(<VisualDesigner model={loopModel} onChange={() => {}} />);
     toggleViewOption(/Loop labels/);
@@ -129,6 +131,17 @@ describe('Loop-label overlay toggle persists across reopens (per model)', () => 
     unmount();
 
     render(<VisualDesigner model={loopModel} onChange={() => {}} />);
+    expect(viewCheckbox(/Loop labels/).checked).toBe(false);
+  });
+
+  test('Run diagram: turning it on is remembered after unmounting and reopening', () => {
+    setMobile(false);
+    const { unmount } = render(<VisualDesigner model={loopModel} onChange={() => {}} readOnly />);
+    toggleViewOption(/Loop labels/);
+    expect(viewCheckbox(/Loop labels/).checked).toBe(true);
+    unmount();
+
+    render(<VisualDesigner model={loopModel} onChange={() => {}} readOnly />);
     expect(viewCheckbox(/Loop labels/).checked).toBe(true);
   });
 
@@ -149,10 +162,13 @@ describe('Loop-label overlay toggle persists across reopens (per model)', () => 
     expect(viewCheckbox(/Loop labels/).checked).toBe(false);
   });
 
-  test('an old global loop-labels setting is still honoured for a model with nothing saved yet', () => {
+  test('an old global loop-labels setting no longer turns them on in Design; the Run diagram still honours it', () => {
     setMobile(false);
     localStorage.setItem('sd.pref.loopLabels', 'true');
-    render(<VisualDesigner model={loopModel} onChange={() => {}} />);
+    const { unmount } = render(<VisualDesigner model={loopModel} onChange={() => {}} />);
+    expect(viewCheckbox(/Loop labels/).checked).toBe(false);
+    unmount();
+    render(<VisualDesigner model={loopModel} onChange={() => {}} readOnly />);
     expect(viewCheckbox(/Loop labels/).checked).toBe(true);
   });
 });
@@ -189,10 +205,11 @@ describe('Causal links and loop labels are coupled (View menu)', () => {
     expect(viewCheckbox(/Loop labels/).checked).toBe(false);
   });
 
-  test('a pre-coupling saved pair (labels on, links off) heals to links on at load', () => {
+  // Design always opens with labels off, so this only arises in the Run diagram.
+  test('a pre-coupling saved pair (labels on, links off) heals to links on at load (Run diagram)', () => {
     setMobile(false);
-    localStorage.setItem('sd.viewPrefs.model-1', JSON.stringify({ showCausalLinks: false, showLoopLabels: true }));
-    render(<VisualDesigner model={loopModel} onChange={() => {}} />);
+    localStorage.setItem('sd.runViewPrefs.model-1', JSON.stringify({ showCausalLinks: false, showLoopLabels: true }));
+    render(<VisualDesigner model={loopModel} onChange={() => {}} readOnly />);
     expect(viewCheckbox(/Loop labels/).checked).toBe(true);
     expect(viewCheckbox(/Causal links/).checked).toBe(true);
   });

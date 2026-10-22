@@ -154,7 +154,7 @@ test('loop dominance names the loop in charge and shows shares over time', async
   const res = await call('loop_loop_dominance', { model: bass });
   assert.equal(res.isError, false, res.text);
   assert.match(res.text, /Which loop drives the behaviour, and when:/);
-  assert.match(res.text, /Loops, most influential first:/);
+  assert.match(res.text, /Loops that matter, most influential first:/);
   assert.match(res.text, /Share of the behaviour each loop explains, over time:/);
 });
 

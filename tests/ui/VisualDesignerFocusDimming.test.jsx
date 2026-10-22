@@ -3,6 +3,7 @@ import { render, cleanup } from '@testing-library/react';
 import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
 import { cloudNodeId } from '../../src/ui/visual-designer/cloudOverlay.js';
 import { loopLabelNodeId } from '../../src/ui/visual-designer/loopLabelOverlay.js';
+import { toggleViewOption } from './viewMenuHelpers.js';
 
 // Regression: Focus mode dims every node/edge except the focused element
 // and its direct neighbors (style.opacity: 0.08 on everything else) --
@@ -67,8 +68,14 @@ describe('VisualDesigner — Focus mode dims clouds on unrelated flows', () => {
 });
 
 describe('VisualDesigner — Focus mode dims loop-label chips for unrelated loops', () => {
-  beforeEach(() => { localStorage.setItem(LOOP_LABELS_KEY, 'true'); });
-  afterEach(() => { localStorage.removeItem(LOOP_LABELS_KEY); });
+  // Design opens with loop labels off; switch them on as a user would.
+  // Labels first, then the focus (a one-shot signal), as a user would.
+  const withLabels = (ui) => {
+    const r = render(<VisualDesigner model={ui.props.model} onChange={() => {}} />);
+    toggleViewOption(/Loop labels/);
+    r.rerender(ui);
+    return r;
+  };
 
   // s1/f1 form a 2-node balancing loop (f1's equation drains its own
   // source stock -- engine/loops.js's "outflow balancing feedback" case,
@@ -94,21 +101,21 @@ describe('VisualDesigner — Focus mode dims loop-label chips for unrelated loop
   }
 
   test('a loop chip whose members are unrelated to the focused node dims', () => {
-    const { container } = render(<VisualDesigner model={model()} onChange={() => {}} focusVariableId="a1" />);
+    const { container } = withLabels(<VisualDesigner model={model()} onChange={() => {}} focusVariableId="a1" />);
     const chip = findLoopChip(container);
     expect(chip).toBeTruthy();
     expect(chip.style.opacity).toBe('0.08');
   });
 
   test('a loop chip whose members include the focused node stays at full opacity', () => {
-    const { container } = render(<VisualDesigner model={model()} onChange={() => {}} focusVariableId="s1" />);
+    const { container } = withLabels(<VisualDesigner model={model()} onChange={() => {}} focusVariableId="s1" />);
     const chip = findLoopChip(container);
     expect(chip).toBeTruthy();
     expect(chip.style.opacity).not.toBe('0.08');
   });
 
   test('without Focus active, the loop chip renders at full opacity as before', () => {
-    const { container } = render(<VisualDesigner model={model()} onChange={() => {}} />);
+    const { container } = withLabels(<VisualDesigner model={model()} onChange={() => {}} />);
     const chip = findLoopChip(container);
     expect(chip).toBeTruthy();
     expect(chip.style.opacity).not.toBe('0.08');

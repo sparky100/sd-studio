@@ -4,7 +4,7 @@
 //  - covid-seir-distancing.json: the COVID-19 SEIR model with distancing and
 //    vaccination (RK4); networkx simple_cycles on its variable graph finds 37
 //    elementary loops.
-import { describe, test, expect } from 'vitest';
+import { describe, test, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { buildModel } from '../../src/engine/index.js';
 import { detectLoops } from '../../src/engine/loops.js';
@@ -295,5 +295,50 @@ describe('computeLoopDominance — sanity cases', () => {
       expect(iv.dominantLoopId).toBeNull();
       expect(iv.shares[0].share).toBe(0);
     }
+  });
+});
+
+describe('detectLoops — cached by structure', () => {
+  const covid = fixture('covid-seir-distancing.json');
+
+  test('moving a node, editing notes or changing a constant\'s value reuses the result', () => {
+    const a = detectLoops(covid);
+    const moved = { ...covid, graph: { nodes: { x: { x: 1, y: 2 } } }, description: 'changed', notes: 'n' };
+    const slid = { ...covid, constants: covid.constants.map(c => (c.name === 'incubation_period' ? { ...c, value: c.value + 1 } : c)) };
+    expect(detectLoops(moved)).toBe(a);
+    expect(detectLoops(slid)).toBe(a);
+  });
+
+  test('changing an equation, a link or the loop cap does not', () => {
+    const a = detectLoops(covid);
+    const eq = { ...covid, flows: covid.flows.map((f, i) => (i === 0 ? { ...f, equation: f.equation + ' + 0' } : f)) };
+    expect(detectLoops(eq)).not.toBe(a);
+    expect(detectLoops({ ...covid, causalLinks: covid.causalLinks.slice(1) })).not.toBe(a);
+    expect(detectLoops(covid, { maxLoops: 5 })).not.toBe(a);
+  });
+
+  test('a change of a constant\'s sign does (polarity inference reads it)', () => {
+    const a = detectLoops(covid);
+    const flipped = { ...covid, constants: covid.constants.map((c, i) => (i === 0 ? { ...c, value: -Math.abs(c.value || 1) } : c)) };
+    expect(detectLoops(flipped)).not.toBe(a);
+  });
+
+  test('the shared result is frozen so one caller cannot change another\'s loops', () => {
+    const r = detectLoops(covid);
+    expect(Object.isFrozen(r)).toBe(true);
+    expect(Object.isFrozen(r.reinforcing[0].linkIds)).toBe(true);
+  });
+});
+
+describe('detectLoops — a node drag costs nothing', () => {
+  test('a model with new graph/notes but the same arrays returns the earlier result without building a key', () => {
+    const covid = fixture('covid-seir-distancing.json');
+    const first = detectLoops(covid);
+    const spy = vi.spyOn(JSON, 'stringify');
+    for (let i = 0; i < 20; i++) {
+      expect(detectLoops({ ...covid, graph: { nodes: { n: { x: i, y: i } } }, description: `d${i}` })).toBe(first);
+    }
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
   });
 });

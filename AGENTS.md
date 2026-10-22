@@ -21,6 +21,59 @@
 
 ---
 
+## Loops that matter: the Dominance page, Design and the MCP stay readable with hundreds of loops
+**Date:** October 2026 | **Status:** Complete
+
+### Problem
+Complete loop enumeration (previous entry) means a large model can have
+hundreds or thousands of loops. The Dominance page listed every one, the
+canvas could draw a chip per loop, and Design had no way to say which loops
+matter, because Loops That Matter needs a run and Design had none.
+
+### Decisions (product owner)
+- **A loop matters when it is in charge at some point, or explains 5% or
+  more of the behaviour at some point** (`MATTERS_THRESHOLD`). The rest are
+  minor: counted in every share and in the chart's "Other", never listed one
+  by one unless asked.
+- **The MCP uses the same rule.**
+- **Design uses the latest run** when it matches the model, labels an older
+  one, and offers a Run when there is none. It never re-runs on its own.
+
+### Fix
+- `loopDominanceSummary.js`: `rankLoops` gains `peakShare` and `matters`;
+  `splitByImportance`, `loopRanking` (plain, serialisable) and
+  `filterLoopEntries` (text, "through a variable", type).
+- **Dominance page:** chart, strip and diagram unchanged. The list shows the
+  loops that matter, then one collapsed "N minor loops" row; search, "loops
+  through" and type filters, and a count. A run where no loop stands out
+  lists them all. Scoring no longer reruns when a loop is renamed.
+- **Design:** `useLoopRanking` scores the run in the worker (new
+  `LOOP_RANKING` message; direct where there is no Worker) and keeps the
+  answer per run and structure. `ModelDetail` keeps the model that produced
+  the run, so an older run is ranked against its own model and labelled
+  "from a run before your last edit". A `LoopRankingContext` feeds the Loops
+  panel (ranked, shares, minor collapsed, the where-from line with
+  Run/Run again), the loop inspector ("How much it matters") and "How this
+  works" (the variable's loops in order, with shares). With a ranking the
+  canvas carries chips for the top 5 loops that matter only. The Loops
+  panel has the Dominance page's controls too (search, "loops through",
+  type, and a count), with or without a run.
+- **Loop labels are off whenever Design opens** (product owner). They can
+  be switched on for the session from the View menu, but Design no longer
+  restores them, and the old app-wide setting no longer turns them on
+  there. The Run diagram keeps remembering its own setting.
+- **MCP / AI grounding:** `loops` lists the loops that matter;
+  `minorLoops.count` and its rule; the text says "N minor loops not listed".
+  MCP 0.6.2.
+
+### Verification
+`tests/engine/loopDominanceSummary.test.js` (+3), `tests/ui/LoopDominancePanel.test.jsx`
+(+2, the COVID model's 37 loops), `tests/ui/DesignLoopRanking.test.jsx` (6),
+`tests/mcp/loopMcpTools.test.js` (+1). Engine 1,554 passing; UI 2,223
+passing; build succeeds; MCP end-to-end 23/23.
+
+---
+
 ## Loop dominance: every loop found, scored as Loops That Matter
 **Date:** October 2026 | **Status:** Complete
 

@@ -1,5 +1,5 @@
 {
-  "version": "0.6.1",
-  "notes": "Loop dominance now finds every feedback loop (including ones that exist only in the equations) and scores them the Loops That Matter way, so the loop said to be in charge is the one actually driving the behaviour.",
-  "serverSha256": "13591fd84869e661587a6f4128e85b53f37c4597720b2f2de5b1a8230e972a99"
+  "version": "0.6.2",
+  "notes": "Loop dominance lists the loops that matter (in charge at some point, or 5% or more of the behaviour at some point) and counts the minor ones, the same rule as the app. Validation no longer searches every loop of a large model.",
+  "serverSha256": "1314b74c7a77f21ec7133c7b5efa850834bb1e21598f8dfa3d9c666307e3d968"
 }
