@@ -27,7 +27,7 @@ import { referenceModels } from '../../src/data/referenceModels.js';
 import { applyEdits, EditError, whatWouldBeLost } from './edit.js';
 import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } from '../../src/engine/modelFormat.js';
 
-export const VERSION = '0.4.0';
+export const VERSION = '0.4.1';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;

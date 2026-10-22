@@ -83,8 +83,14 @@ function backingDetail(record, recordType) {
  * Returns a plain object — no formatting decisions — so the Markdown and
  * HTML renderers below can present the same facts without either of them
  * owning the data.
+ *
+ * `includeEvidence: false` is for a reader who has not been given the
+ * evidence — the published simulator, unless its owner shares it. The
+ * evidence sections, the coverage figure and every "Backing: none
+ * recorded" line are left out: they would say the model has no backing,
+ * when the truth is that the reader has not been shown it.
  */
-export function buildModelDocumentation(model) {
+export function buildModelDocumentation(model, { includeEvidence = true } = {}) {
   const m = model || {};
   const stocks = m.stocks || [];
   const flows = m.flows || [];
@@ -236,6 +242,7 @@ export function buildModelDocumentation(model) {
     name: m.name || 'Untitled model',
     description: m.description || '',
     notes: m.notes || '',
+    includesEvidence: includeEvidence,
     generatedAt: new Date().toISOString(),
     counts: {
       stocks: stocks.length,
@@ -261,7 +268,8 @@ export function buildModelDocumentation(model) {
       source: e.source || '',
       strength: e.strength || '',
       dateCaptured: e.dateCaptured || '',
-      pointCount: (e.dataPoints || []).length,
+      // The published payload sends the count without the series.
+      pointCount: (e.dataPoints || []).length || e.dataPointCount || 0,
     })),
     assumptions: assumptions.map(a => ({
       id: a.id,
@@ -281,6 +289,7 @@ export function buildModelDocumentation(model) {
  */
 export function modelDocumentationMarkdown(doc) {
   if (!doc) return '';
+  const ev = doc.includesEvidence !== false;
   const out = [];
   const pct = doc.coverage.total > 0
     ? Math.round((doc.coverage.backed / doc.coverage.total) * 100)
@@ -304,10 +313,12 @@ export function modelDocumentationMarkdown(doc) {
   out.push(`| Constants | ${doc.counts.constants} |`);
   out.push(`| Causal links | ${doc.counts.causalLinks} |`);
   out.push(`| Goals | ${doc.counts.goals} |`);
-  out.push(`| Evidence records | ${doc.counts.evidence} |`);
-  out.push(`| Assumptions | ${doc.counts.assumptions} |`);
+  if (ev) {
+    out.push(`| Evidence records | ${doc.counts.evidence} |`);
+    out.push(`| Assumptions | ${doc.counts.assumptions} |`);
+  }
   out.push(`| Sub-models | ${doc.counts.subModels} |`);
-  out.push(`| Elements with backing evidence | ${doc.coverage.backed} of ${doc.coverage.total} (${pct}%) |`);
+  if (ev) out.push(`| Elements with backing evidence | ${doc.coverage.backed} of ${doc.coverage.total} (${pct}%) |`);
   out.push('');
 
   if (doc.subModels.length > 0) {
@@ -356,8 +367,10 @@ export function modelDocumentationMarkdown(doc) {
         out.push(`**Goals it is measured against:** ${sm.goals.map(g => `${g.label || '(unnamed)'} ${g.metric} ${g.operator} ${g.target}`).join('; ')}`);
         out.push('');
       }
-      out.push(`**Backing evidence:** ${sm.evidenceCoverage.backed} of ${sm.evidenceCoverage.total} members.`);
-      out.push('');
+      if (ev) {
+        out.push(`**Backing evidence:** ${sm.evidenceCoverage.backed} of ${sm.evidenceCoverage.total} members.`);
+        out.push('');
+      }
       out.push('**Members:**');
       out.push('');
       for (const mem of sm.members) {
@@ -388,7 +401,9 @@ export function modelDocumentationMarkdown(doc) {
     if (v.inflows.length) out.push(`- **Inflows:** ${v.inflows.join(', ')}`);
     if (v.outflows.length) out.push(`- **Outflows:** ${v.outflows.join(', ')}`);
     if (v.subModel) out.push(`- **Sub-model:** ${v.subModel}`);
-    if (v.backing.length === 0) {
+    if (!ev) {
+      // Not shown to this reader — say nothing rather than "none".
+    } else if (v.backing.length === 0) {
       out.push('- **Backing:** _none recorded_');
     } else {
       for (const b of v.backing) {
@@ -402,11 +417,11 @@ export function modelDocumentationMarkdown(doc) {
   if (doc.causalLinks.length > 0) {
     out.push('## Causal links');
     out.push('');
-    out.push('| From | To | Polarity | Backing |');
-    out.push('|---|---|---|---|');
+    out.push(ev ? '| From | To | Polarity | Backing |' : '| From | To | Polarity |');
+    out.push(ev ? '|---|---|---|---|' : '|---|---|---|');
     for (const l of doc.causalLinks) {
       const backing = l.backing.length ? l.backing.map(b => b.recordType === 'evidence' ? 'Evidence' : 'Assumption').join(', ') : '_none_';
-      out.push(`| ${l.from} | ${l.to} | ${l.polarity} | ${backing} |`);
+      out.push(ev ? `| ${l.from} | ${l.to} | ${l.polarity} | ${backing} |` : `| ${l.from} | ${l.to} | ${l.polarity} |`);
     }
     out.push('');
   }
@@ -467,6 +482,7 @@ export function modelDocumentationMarkdown(doc) {
  */
 export function modelDocumentationHtml(doc) {
   if (!doc) return '';
+  const ev = doc.includesEvidence !== false;
   const pct = doc.coverage.total > 0
     ? Math.round((doc.coverage.backed / doc.coverage.total) * 100)
     : 0;
@@ -500,7 +516,7 @@ export function modelDocumentationHtml(doc) {
         <h4>${esc(v.name)}</h4>
         ${v.description ? `<p class="desc">${esc(v.description)}</p>` : ''}
         ${rows.length ? `<table class="meta">${rows.map(([k, val]) => `<tr><th>${esc(k)}</th><td>${val}</td></tr>`).join('')}</table>` : ''}
-        <div class="backing"><strong>Backing:</strong> ${backingCell(v.backing)}</div>
+        ${ev ? `<div class="backing"><strong>Backing:</strong> ${backingCell(v.backing)}</div>` : ''}
       </div>`);
   }
 
@@ -542,7 +558,7 @@ export function modelDocumentationHtml(doc) {
   <h1>${esc(doc.name)}</h1>
   <p style="font-size:18px;color:#555;margin:4px 0;">Model Documentation</p>
   ${doc.description ? `<p>${esc(doc.description)}</p>` : ''}
-  <p class="sub">Generated ${esc(new Date(doc.generatedAt).toLocaleString('en-GB'))} · ${doc.coverage.backed} of ${doc.coverage.total} elements backed (${pct}%)</p>
+  <p class="sub">Generated ${esc(new Date(doc.generatedAt).toLocaleString('en-GB'))}${ev ? ` · ${doc.coverage.backed} of ${doc.coverage.total} elements backed (${pct}%)` : ''}</p>
 </div>
 
 <h2>1. Summary</h2>
@@ -550,8 +566,8 @@ export function modelDocumentationHtml(doc) {
   <tr><th>Stocks</th><td>${doc.counts.stocks}</td><th>Flows</th><td>${doc.counts.flows}</td></tr>
   <tr><th>Auxiliaries</th><td>${doc.counts.auxiliaries}</td><th>Constants</th><td>${doc.counts.constants}</td></tr>
   <tr><th>Causal links</th><td>${doc.counts.causalLinks}</td><th>Goals</th><td>${doc.counts.goals}</td></tr>
-  <tr><th>Evidence records</th><td>${doc.counts.evidence}</td><th>Assumptions</th><td>${doc.counts.assumptions}</td></tr>
-  <tr><th>Sub-models</th><td>${doc.counts.subModels}</td><th>Elements backed</th><td>${doc.coverage.backed} of ${doc.coverage.total} (${pct}%)</td></tr>
+  ${ev ? `<tr><th>Evidence records</th><td>${doc.counts.evidence}</td><th>Assumptions</th><td>${doc.counts.assumptions}</td></tr>
+  <tr><th>Sub-models</th><td>${doc.counts.subModels}</td><th>Elements backed</th><td>${doc.coverage.backed} of ${doc.coverage.total} (${pct}%)</td></tr>` : `<tr><th>Sub-models</th><td>${doc.counts.subModels}</td><th></th><td></td></tr>`}
 </table>
 
 ${doc.subModels.length > 0 ? `<h2>2. Sub-models</h2>${doc.subModels.map(sm => {
@@ -566,7 +582,7 @@ ${doc.subModels.length > 0 ? `<h2>2. Sub-models</h2>${doc.subModels.map(sm => {
     ${sm.internalFlows.length ? `<p><strong>How it is put together internally</strong></p><table class="meta"><tr><th>Flow</th><th>From</th><th>To</th></tr>${sm.internalFlows.map(f => `<tr><td>${esc(f.name)}</td><td>${esc(f.from || '—')}${f.fromInside ? '' : ' <span class="sub">(outside)</span>'}</td><td>${esc(f.to || '—')}${f.toInside ? '' : ' <span class="sub">(outside)</span>'}</td></tr>`).join('')}</table>` : ''}
     ${sm.loops.length ? `<p><strong>Feedback loops it sits in:</strong> ${sm.loops.map(l => esc(l.label || l.members.join(' → '))).join('; ')}</p>` : ''}
     ${sm.goals.length ? `<p><strong>Goals it is measured against:</strong> ${sm.goals.map(g => esc(`${g.label || '(unnamed)'} ${g.metric} ${g.operator} ${g.target}`)).join('; ')}</p>` : ''}
-    <p class="sub">Backing evidence: ${sm.evidenceCoverage.backed} of ${sm.evidenceCoverage.total} members.</p>
+    ${ev ? `<p class="sub">Backing evidence: ${sm.evidenceCoverage.backed} of ${sm.evidenceCoverage.total} members.</p>` : ''}
     <table class="meta"><tr><th>Member</th><th>Kind</th><th>Units</th><th>Description</th></tr>${sm.members.map(mem => `<tr><td>${esc(mem.name)}</td><td>${esc(mem.kindLabel)}</td><td>${esc(mem.units)}</td><td>${esc(mem.description)}</td></tr>`).join('')}</table>
   </div>`;
 }).join('')}` : ''}
@@ -574,7 +590,7 @@ ${doc.subModels.length > 0 ? `<h2>2. Sub-models</h2>${doc.subModels.map(sm => {
 <h2>${doc.subModels.length > 0 ? 3 : 2}. Variables</h2>
 ${variableSections.join('')}
 
-${doc.causalLinks.length > 0 ? `<h2>${doc.subModels.length > 0 ? 4 : 3}. Causal links</h2><table><tr><th>From</th><th>To</th><th>Polarity</th><th>Backing</th></tr>${doc.causalLinks.map(l => `<tr><td>${esc(l.from)}</td><td>${esc(l.to)}</td><td>${esc(l.polarity)}</td><td>${backingCell(l.backing)}</td></tr>`).join('')}</table>` : ''}
+${doc.causalLinks.length > 0 ? `<h2>${doc.subModels.length > 0 ? 4 : 3}. Causal links</h2><table><tr><th>From</th><th>To</th><th>Polarity</th>${ev ? '<th>Backing</th>' : ''}</tr>${doc.causalLinks.map(l => `<tr><td>${esc(l.from)}</td><td>${esc(l.to)}</td><td>${esc(l.polarity)}</td>${ev ? `<td>${backingCell(l.backing)}</td>` : ''}</tr>`).join('')}</table>` : ''}
 
 ${doc.goals.length > 0 ? `<h2>Goals</h2><table><tr><th>Goal</th><th>Variable</th><th>Metric</th><th>Target</th></tr>${doc.goals.map(g => `<tr><td>${esc(g.label)}</td><td>${esc(g.variable)}</td><td>${esc(g.metric)}</td><td>${esc(g.operator)} ${esc(g.target)}</td></tr>`).join('')}</table>` : ''}
 

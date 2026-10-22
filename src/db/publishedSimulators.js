@@ -18,7 +18,7 @@ import { supabase } from './supabase.js';
 //     directly. The RLS policy allows the model's owner and nobody else.
 
 const TABLE = 'sd_published_simulators';
-const SETTINGS_COLUMNS = 'model_id, title, description, exposed_params, exposed_outputs, exposed_scenarios, enabled, created_at, updated_at';
+const SETTINGS_COLUMNS = 'model_id, title, description, exposed_params, exposed_outputs, exposed_scenarios, include_notes, include_evidence, offer_downloads, enabled, created_at, updated_at';
 
 /**
  * Loads a published simulator's public payload.
@@ -59,6 +59,11 @@ export async function getSimulatorSettings(modelId) {
  * `exposedScenarios` holds the ids of the model's saved scenarios that
  * are published as cases — ids, not copies, so editing a scenario in the
  * app changes the published case with it.
+ *
+ * `includeNotes` and `includeEvidence` publish the Overview notes and the
+ * evidence (migration 014) — both off unless the owner turns them on.
+ * `offerDownloads` lets visitors download the documentation and the case
+ * comparison — on unless the owner turns it off.
  */
 export async function saveSimulatorSettings(modelId, settings = {}) {
   const row = {
@@ -68,6 +73,9 @@ export async function saveSimulatorSettings(modelId, settings = {}) {
     exposed_params: settings.exposedParams || [],
     exposed_outputs: settings.exposedOutputs || [],
     exposed_scenarios: settings.exposedScenarios || [],
+    include_notes: settings.includeNotes === true,
+    include_evidence: settings.includeEvidence === true,
+    offer_downloads: settings.offerDownloads !== false,
     enabled: settings.enabled !== false,
   };
   const { data, error } = await supabase
