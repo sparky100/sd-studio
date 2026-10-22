@@ -3,7 +3,8 @@
 // public/downloads/, where the app's "Connect AI app" dialog links to them.
 // Run `npm run pack` (it builds first). check.mjs verifies the published
 // copies are current.
-import { mkdirSync, rmSync, copyFileSync, readFileSync } from 'node:fs';
+import { mkdirSync, rmSync, copyFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { versionInfo } from './versionInfo.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -30,4 +31,8 @@ rmSync(stage, { recursive: true, force: true });
 mkdirSync(publish, { recursive: true });
 copyFileSync(`${here}dist/loop.mcpb`, `${publish}loop.mcpb`);
 copyFileSync(`${here}dist/loop-mcp.mjs`, `${publish}loop-mcp.mjs`);
+// version.json — what an installed server checks to see whether it is out
+// of date (src/updates.js). Carries a hash of the server, so CI can tell a
+// changed server whose version was not bumped (check.mjs).
+writeFileSync(`${publish}version.json`, `${JSON.stringify(versionInfo(here), null, 2)}\n`);
 console.log(`Published to ${publish}`);

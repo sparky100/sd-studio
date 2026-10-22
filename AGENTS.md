@@ -21,6 +21,55 @@
 
 ---
 
+## Keeping the Loop MCP current: CI on every change, an update check, newer-model warnings
+**Date:** October 2026 | **Status:** Complete
+
+### Problem
+- **The staleness check had a blind spot.** `mcp-bundle.yml` ran only when
+  `src/engine`, `src/llm`, `src/shared`, `src/data` or `mcp/` changed, but
+  the server now bundles code from `src/reports` and `src/ui` too — a
+  change there would have left the downloads stale without failing.
+- **Installed copies never learned of updates.** A user keeps the copy
+  they downloaded; nothing told them a newer one existed.
+- **An older server misreported newer models.** A model using a function
+  newer than the server was reported as invalid, not as "update me".
+
+### Fix
+- **CI on every push and pull request** (no folder list). On a pull
+  request it also fetches the base branch's `public/downloads/version.json`
+  and fails if the server changed but its version did not.
+- **`public/downloads/version.json`** (written by `pack.mjs` via
+  `mcp/versionInfo.mjs`): version, a one-line summary from
+  `mcp/release.json`, and the server's SHA-256. `check.mjs` verifies it.
+- **The update check** (`mcp/src/updates.js`): on start the server reads
+  `https://loop.simmodlr.app/downloads/version.json` once — a plain GET,
+  3 s timeout, nothing sent, any failure silent — and adds a one-time note
+  to its next answer, as its own content block so JSON still parses. Off
+  with `--no-update-check`, `LOOP_UPDATE_CHECK=false`, or the extension's
+  new **Check for updates** setting; `LOOP_UPDATE_URL` overrides the URL.
+- **The model format version** (`src/engine/modelFormat.js`):
+  `MODEL_FORMAT_VERSION`, pinned by a test to the function catalog, so
+  adding a function fails the test until the version is bumped. Export
+  JSON and the MCP's saves stamp files with `loopFormat`; import strips it
+  (`splitImportedScenarios`). A server reading a newer file still answers,
+  notes that "unknown" may mean "newer than me" and how to update, and
+  refuses to edit or re-save it.
+- A test keeps `VERSION`, `mcp/package.json` and the manifest in step.
+
+### Verification
+`tests/mcp/loopMcpUpdates.test.js` (10: version comparison; switching
+off; a newer version reported; current/offline/bad response/timeout all
+silent; a plain GET; a newer-format model noted, a current one not; no
+edit or re-save of a newer file; written files stamped; one version),
+`tests/engine/modelFormat.test.js` (2), `tests/db/scenarios.roundtrip.test.js`
+(+1: the stamp stripped on import), `tests/ui/ModelDetail.export.test.jsx`
+(the stamp exported). `mcp/test/e2e.test.mjs` 22/22, including a server
+pointed at a local version.json giving the notice exactly once. The bump
+guard fails as intended against a base version.json with the same version
+and a different hash.
+
+---
+
 ## Changes to an element reach the whole model: overrides, subscript elements, deletes
 **Date:** October 2026 | **Status:** Complete
 

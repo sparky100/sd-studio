@@ -17,7 +17,8 @@
         "${__dirname}/server/loop-mcp.mjs"
       ],
       "env": {
-        "LOOP_MODELS_DIR": "${user_config.models_folder}"
+        "LOOP_MODELS_DIR": "${user_config.models_folder}",
+        "LOOP_UPDATE_CHECK": "${user_config.check_updates}"
       }
     }
   },
@@ -109,6 +110,13 @@
       "title": "Loop models folder",
       "description": "Where models are read from and saved to. Leave empty to use Documents/Loop models.",
       "required": false
+    },
+    "check_updates": {
+      "type": "boolean",
+      "title": "Check for updates",
+      "description": "On start, check loop.simmodlr.app for a newer version of this extension and say so. Nothing about you or your models is sent.",
+      "required": false,
+      "default": true
     }
   },
   "compatibility": {

@@ -25,6 +25,7 @@ import { evaluateGoals } from '../../src/engine/goalsEvaluation.js';
 import { checkModelTests, testSummary, toleranceOf, testVariableName, TEST_REASON_LABEL } from '../../src/engine/modelTests.js';
 import { referenceModels } from '../../src/data/referenceModels.js';
 import { applyEdits, EditError, whatWouldBeLost } from './edit.js';
+import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } from '../../src/engine/modelFormat.js';
 
 export const VERSION = '0.4.0';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -37,6 +38,22 @@ export const MAX_SWEEP_RUNS = 49;
 const MAX_TOTAL_STEPS = 2_000_000;
 
 export class ToolError extends Error {}
+
+// Notes to pass to the assistant alongside a tool's answer (server.js adds
+// them as their own text block, so a JSON answer still parses). Collected
+// while a tool runs; server.js takes them after each call.
+const pendingNotices = [];
+export function takeNotices() { return pendingNotices.splice(0); }
+
+// A model saved by a newer Loop than this server can use something the
+// server does not know — a new function, chiefly — and would otherwise be
+// reported as invalid. Say what is really going on.
+export function noteNewerFormat(model) {
+  if (!isNewerFormat(model)) return model;
+  const note = `This model was saved by a newer version of Loop (file format ${fileFormatVersion(model)}; this server reads up to ${MODEL_FORMAT_VERSION}). Anything reported as unknown or invalid (a function, say) may simply be newer than this server. Tell the person to update it: open Loop → Model Library → Connect AI app and download it again.`;
+  if (!pendingNotices.includes(note)) pendingNotices.push(note);
+  return model;
+}
 
 const fmt = formatNumber;
 
@@ -106,13 +123,13 @@ async function readModelFile(folder, file) {
   let info;
   try { info = await stat(full); } catch { throw new ToolError(`There's no model called "${file}" in ${folder}. Use loop_list_models to see what's there.`); }
   if (info.size > MAX_FILE_BYTES) throw new ToolError(`"${file}" is larger than 5 MB, too big to load here.`);
-  return normaliseModelInput(await readFile(full, 'utf8'));
+  return noteNewerFormat(normaliseModelInput(await readFile(full, 'utf8')));
 }
 
 // A model given inline or by file name — every tool that takes a model
 // accepts either.
 export async function modelFrom(args, folder) {
-  if (args.model != null) return normaliseModelInput(args.model);
+  if (args.model != null) return noteNewerFormat(normaliseModelInput(args.model));
   if (args.file) return readModelFile(folder, args.file);
   throw new ToolError('Pass either `model` (the model JSON) or `file` (a model in your Loop models folder).');
 }
@@ -1283,6 +1300,11 @@ async function findExistingModel(folder, fileName, modelName) {
 
 export async function save(args, folder) {
   const model = normaliseModelInput(args.model);
+  if (isNewerFormat(model)) {
+    return `Not saved — this model comes from a newer version of Loop (file format ${fileFormatVersion(model)}) than this server reads (${MODEL_FORMAT_VERSION}), and saving it here could lose what this server does not understand. Update the server first: Loop → Model Library → Connect AI app.`;
+  }
+  // The format version this file needs (modelFormat.js).
+  model[FORMAT_FIELD] = MODEL_FORMAT_VERSION;
   const name = String(args.name || model.name || '').trim();
   if (!name) throw new ToolError('Give the model a name.');
   model.name = name;
@@ -1341,10 +1363,14 @@ export async function save(args, folder) {
  */
 export async function editModel(args, folder) {
   const model = await modelFrom(args, folder);
+  if (isNewerFormat(model)) {
+    takeNotices();
+    throw new ToolError(`Not changed — this model comes from a newer version of Loop (file format ${fileFormatVersion(model)}) than this server reads (${MODEL_FORMAT_VERSION}), so editing it here could lose what this server does not understand. Update the server first: Loop → Model Library → Connect AI app.`);
+  }
   let result;
   try { result = applyEdits(model, args.operations); }
   catch (e) { if (e instanceof EditError) throw new ToolError(e.message); throw e; }
-  const edited = result.model;
+  const edited = { ...result.model, [FORMAT_FIELD]: MODEL_FORMAT_VERSION };
   const bad = nonFinitePaths(edited);
   if (bad.length) throw new ToolError(`Not changed — these values aren't real numbers (NaN or infinite): ${bad.slice(0, 8).join(', ')}.`);
 

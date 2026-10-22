@@ -40,3 +40,15 @@ describe('scenarios round-trip through an exported file', () => {
     expect(splitImportedScenarios({ scenarios: 'nope' }).scenarios).toEqual([]);
   });
 });
+
+// Export JSON stamps the file's format version (modelFormat.js) so an older
+// Loop MCP server can say "update me". It describes the file, not the
+// model, so import must not store it in model_json.
+describe('the file format stamp', () => {
+  test('is stripped on import, with or without scenarios', () => {
+    expect(splitImportedScenarios({ name: 'm', loopFormat: 1, stocks: [] }).modelJson).toEqual({ name: 'm', stocks: [] });
+    const withScenarios = splitImportedScenarios({ name: 'm', loopFormat: 1, scenarios: [{ name: 'S', overrides: { a: 1 } }] });
+    expect('loopFormat' in withScenarios.modelJson).toBe(false);
+    expect(withScenarios.scenarios).toHaveLength(1);
+  });
+});

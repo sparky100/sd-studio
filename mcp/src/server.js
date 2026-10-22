@@ -11,8 +11,9 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { fenceModelContent } from '../../src/llm/prompts.js';
+import { checkForUpdate, updateCheckEnabled, updateNotice, DEFAULT_UPDATE_URL } from './updates.js';
 import { documentModel, diffModels, extremeConditions, monteCarlo, checkUnits, MAX_MONTE_CARLO_RUNS } from './analysis.js';
-import { VERSION, ToolError, MAX_SCENARIOS, MAX_SWEEP_RUNS, formatGuide, listModels, readModel, validate, run, loopDominance, checkApproach, explain, assertModel, checkFit, calibrate, compareScenarios, sensitivity, save, editModel } from './tools.js';
+import { VERSION, ToolError, MAX_SCENARIOS, MAX_SWEEP_RUNS, formatGuide, listModels, readModel, validate, run, loopDominance, checkApproach, explain, assertModel, checkFit, calibrate, compareScenarios, sensitivity, save, editModel, takeNotices } from './tools.js';
 
 function modelsFolder(argv = process.argv.slice(2)) {
   const i = argv.indexOf('--folder');
@@ -62,6 +63,26 @@ const formatArg = z.enum(['text', 'json']).optional().describe('"text" (default)
 
 function text(t) { return { content: [{ type: 'text', text: t }] }; }
 
+// The update check (updates.js) runs once, in the background, from start-up.
+// Its answer is passed on with the first tool answer after it arrives — as
+// its own text block, so a JSON answer still parses — and only once.
+let updateInfo = null;
+let updateNoticeSent = false;
+if (updateCheckEnabled()) {
+  checkForUpdate({ current: VERSION, url: process.env.LOOP_UPDATE_URL || DEFAULT_UPDATE_URL }).then(u => {
+    updateInfo = u;
+    if (u) process.stderr.write(`Loop MCP ${u.latest} is available (this is ${VERSION}).\n`);
+  });
+}
+
+// Notes to add to an answer: anything the tool flagged (a model from a
+// newer Loop), and the update notice if it has not been given yet.
+function notices() {
+  const out = takeNotices();
+  if (updateInfo && !updateNoticeSent) { out.push(updateNotice(updateInfo, VERSION)); updateNoticeSent = true; }
+  return out.map(n => ({ type: 'text', text: n }));
+}
+
 // For the tools whose answer is mostly the model's own text (the model
 // itself, its documentation, an explanation): the answer is fenced as
 // model content. A JSON answer is left as it is, so it still parses — the
@@ -77,10 +98,12 @@ function fenced(fn) {
 // error the assistant can act on, rather than a protocol error.
 function handler(fn) {
   return async args => {
-    try { return text(await fn(args || {})); }
-    catch (e) {
+    try {
+      const answer = text(await fn(args || {}));
+      return { ...answer, content: [...answer.content, ...notices()] };
+    } catch (e) {
       const msg = e instanceof ToolError ? e.message : `Unexpected error: ${e?.message || e}`;
-      return { ...text(msg), isError: true };
+      return { content: [...text(msg).content, ...notices()], isError: true };
     }
   };
 }

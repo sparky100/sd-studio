@@ -4,6 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +23,9 @@ let client;
 before(async () => {
   folder = await mkdtemp(path.join(os.tmpdir(), 'loop-mcp-'));
   client = new Client({ name: 'e2e', version: '1.0.0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [server, '--folder', folder], stderr: 'ignore' }));
+  // The update check is off here (it would reach the real site); the test
+  // at the end runs one against a local stand-in.
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [server, '--folder', folder, '--no-update-check'], stderr: 'ignore' }));
 });
 
 after(async () => {
@@ -285,4 +288,36 @@ test('format: json returns structured data from every analytic tool', async () =
   const bad = await json('loop_run_model', { model: { name: 'bad', stocks: [{ id: 's', name: 'S', initialEquation: 'foo' }] } });
   assert.equal(bad.ok, false);
   assert.equal(bad.validation.errors.length, 1);
+});
+
+// An installed copy learns there is a newer version from Loop's
+// version.json — once per session, as its own block beside an answer.
+test('an out-of-date server says so, once', async () => {
+  const site = http.createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ version: '99.0.0', notes: 'Everything is better.' }));
+  });
+  await new Promise(r => site.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${site.address().port}/downloads/version.json`;
+  const other = new Client({ name: 'e2e-updates', version: '1.0.0' });
+  await other.connect(new StdioClientTransport({
+    command: process.execPath, args: [server, '--folder', folder], stderr: 'ignore',
+    env: { ...process.env, LOOP_UPDATE_URL: url },
+  }));
+  try {
+    // The check runs in the background from start-up; give it a moment.
+    let first;
+    for (let i = 0; i < 20; i++) {
+      first = await other.callTool({ name: 'loop_validate_model', arguments: { model: bass } });
+      if (first.content.length > 1) break;
+      await new Promise(r => setTimeout(r, 100));
+    }
+    assert.equal(first.content.length, 2);
+    assert.match(first.content[1].text, /99\.0\.0.*Everything is better\..*Connect AI app/);
+    const second = await other.callTool({ name: 'loop_validate_model', arguments: { model: bass } });
+    assert.equal(second.content.length, 1, 'the notice is given only once');
+  } finally {
+    await other.close();
+    site.close();
+  }
 });

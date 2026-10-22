@@ -1,0 +1,5 @@
+{
+  "version": "0.4.0",
+  "notes": "Safe editing (loop_edit_model), review tools (documentation, version diff, extreme conditions, Monte Carlo, units), subscript element renames, and an update check.",
+  "serverSha256": "1ce45506e88341a73dd9c9de0b8262f763a19421df9ed9261e0e89bd6b1de6bc"
+}

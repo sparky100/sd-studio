@@ -1,4 +1,5 @@
 import { describe, test, expect, vi, afterEach } from 'vitest';
+import { MODEL_FORMAT_VERSION } from '../../src/engine/modelFormat.js';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
 
 // ModelDetail pulls in every authoring/execute surface — mock the heavy
@@ -117,6 +118,9 @@ describe('ModelDetail — Export JSON', () => {
     expect(parsed.is_locked).toBeUndefined();
     expect(parsed.name).toBe('Test Model'); // model content itself is still exported
     expect(parsed.stocks).toHaveLength(1);
+    // The file says which format version it needs, so an older Loop MCP
+    // server can ask to be updated (modelFormat.js).
+    expect(parsed.loopFormat).toBe(MODEL_FORMAT_VERSION);
     capture.restore();
   });
 

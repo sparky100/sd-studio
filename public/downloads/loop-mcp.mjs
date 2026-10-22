@@ -26660,6 +26660,48 @@ ${generatedPrompt}
 `;
 }
 
+// src/updates.js
+var DEFAULT_UPDATE_URL = "https://loop.simmodlr.app/downloads/version.json";
+var TIMEOUT_MS = 3e3;
+function isNewerVersion(candidate, current) {
+  const parts = (v) => String(v || "").split("-")[0].split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const a = parts(candidate);
+  const b = parts(current);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const x = a[i] || 0;
+    const y = b[i] || 0;
+    if (x !== y) return x > y;
+  }
+  return false;
+}
+function updateCheckEnabled(env = process.env, argv = process.argv.slice(2)) {
+  if (argv.includes("--no-update-check")) return false;
+  const v = String(env.LOOP_UPDATE_CHECK ?? "").trim().toLowerCase();
+  return !["false", "0", "no", "off"].includes(v);
+}
+async function checkForUpdate({ current, url = DEFAULT_UPDATE_URL, fetchImpl = globalThis.fetch, timeoutMs = TIMEOUT_MS } = {}) {
+  if (typeof fetchImpl !== "function") return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetchImpl(url, { signal: controller.signal, headers: { accept: "application/json" } });
+    if (!res?.ok) return null;
+    const info = await res.json();
+    if (!info || typeof info.version !== "string") return null;
+    return isNewerVersion(info.version, current) ? { latest: info.version, notes: typeof info.notes === "string" ? info.notes : "" } : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function updateNotice(update, current) {
+  return [
+    `A newer version of the Loop MCP server is available: ${update.latest} (this one is ${current}).${update.notes ? ` What's new: ${update.notes}` : ""}`,
+    "Tell the person, once: to update, open Loop \u2192 Model Library \u2192 Connect AI app and download it again (the Claude Desktop extension replaces the old one when installed)."
+  ].join(" ");
+}
+
 // ../src/reports/modelDocumentation.js
 var KIND_LABEL = {
   stock: "Stock",
@@ -29223,6 +29265,18 @@ function whatWouldBeLost(previous, next) {
   return lost;
 }
 
+// ../src/engine/modelFormat.js
+var MODEL_FORMAT_VERSION = 1;
+var FORMAT_FIELD = "loopFormat";
+function fileFormatVersion(model) {
+  const v = Number(model?.[FORMAT_FIELD]);
+  return Number.isInteger(v) && v > 0 ? v : null;
+}
+function isNewerFormat(model, readerVersion = MODEL_FORMAT_VERSION) {
+  const v = fileFormatVersion(model);
+  return v !== null && v > readerVersion;
+}
+
 // src/tools.js
 var VERSION = "0.4.0";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -29233,6 +29287,16 @@ var MAX_SWEEP_RUNS = 49;
 var MAX_TOTAL_STEPS = 2e6;
 var ToolError = class extends Error {
 };
+var pendingNotices = [];
+function takeNotices() {
+  return pendingNotices.splice(0);
+}
+function noteNewerFormat(model) {
+  if (!isNewerFormat(model)) return model;
+  const note = `This model was saved by a newer version of Loop (file format ${fileFormatVersion(model)}; this server reads up to ${MODEL_FORMAT_VERSION}). Anything reported as unknown or invalid (a function, say) may simply be newer than this server. Tell the person to update it: open Loop \u2192 Model Library \u2192 Connect AI app and download it again.`;
+  if (!pendingNotices.includes(note)) pendingNotices.push(note);
+  return model;
+}
 var fmt = formatNumber;
 function asJson(data) {
   return JSON.stringify(data, null, 2);
@@ -29300,10 +29364,10 @@ async function readModelFile(folder, file) {
     throw new ToolError(`There's no model called "${file}" in ${folder}. Use loop_list_models to see what's there.`);
   }
   if (info.size > MAX_FILE_BYTES) throw new ToolError(`"${file}" is larger than 5 MB, too big to load here.`);
-  return normaliseModelInput(await readFile(full, "utf8"));
+  return noteNewerFormat(normaliseModelInput(await readFile(full, "utf8")));
 }
 async function modelFrom(args, folder) {
-  if (args.model != null) return normaliseModelInput(args.model);
+  if (args.model != null) return noteNewerFormat(normaliseModelInput(args.model));
   if (args.file) return readModelFile(folder, args.file);
   throw new ToolError("Pass either `model` (the model JSON) or `file` (a model in your Loop models folder).");
 }
@@ -30391,6 +30455,10 @@ async function findExistingModel(folder, fileName, modelName) {
 }
 async function save(args, folder) {
   const model = normaliseModelInput(args.model);
+  if (isNewerFormat(model)) {
+    return `Not saved \u2014 this model comes from a newer version of Loop (file format ${fileFormatVersion(model)}) than this server reads (${MODEL_FORMAT_VERSION}), and saving it here could lose what this server does not understand. Update the server first: Loop \u2192 Model Library \u2192 Connect AI app.`;
+  }
+  model[FORMAT_FIELD] = MODEL_FORMAT_VERSION;
   const name = String(args.name || model.name || "").trim();
   if (!name) throw new ToolError("Give the model a name.");
   model.name = name;
@@ -30434,6 +30502,10 @@ To open it in Loop: Model Library \u2192 + New Model \u2192 Import JSON \u2192 c
 }
 async function editModel(args, folder) {
   const model = await modelFrom(args, folder);
+  if (isNewerFormat(model)) {
+    takeNotices();
+    throw new ToolError(`Not changed \u2014 this model comes from a newer version of Loop (file format ${fileFormatVersion(model)}) than this server reads (${MODEL_FORMAT_VERSION}), so editing it here could lose what this server does not understand. Update the server first: Loop \u2192 Model Library \u2192 Connect AI app.`);
+  }
   let result;
   try {
     result = applyEdits(model, args.operations);
@@ -30441,7 +30513,7 @@ async function editModel(args, folder) {
     if (e instanceof EditError) throw new ToolError(e.message);
     throw e;
   }
-  const edited = result.model;
+  const edited = { ...result.model, [FORMAT_FIELD]: MODEL_FORMAT_VERSION };
   const bad = nonFinitePaths(edited);
   if (bad.length) throw new ToolError(`Not changed \u2014 these values aren't real numbers (NaN or infinite): ${bad.slice(0, 8).join(", ")}.`);
   const before = new Set(validateModel(model).errors);
@@ -30499,12 +30571,12 @@ async function versionFrom(value, folder, label) {
   if (typeof value === "string" && !value.trim().startsWith("{")) {
     const full = resolveInFolder(folder, value);
     try {
-      return normaliseModelInput(await readFile2(full, "utf8"));
+      return noteNewerFormat(normaliseModelInput(await readFile2(full, "utf8")));
     } catch {
       throw new ToolError(`There's no model called "${value}" in ${folder}.`);
     }
   }
-  return normaliseModelInput(value);
+  return noteNewerFormat(normaliseModelInput(value));
 }
 var RUN_KEYS = ["startTime", "stopTime", "dt", "savePer", "timeUnit", "startDate", "integrationMethod", "seed"];
 function modelChanges(before, after) {
@@ -30756,6 +30828,23 @@ var formatArg = external_exports.enum(["text", "json"]).optional().describe('"te
 function text(t) {
   return { content: [{ type: "text", text: t }] };
 }
+var updateInfo = null;
+var updateNoticeSent = false;
+if (updateCheckEnabled()) {
+  checkForUpdate({ current: VERSION, url: process.env.LOOP_UPDATE_URL || DEFAULT_UPDATE_URL }).then((u) => {
+    updateInfo = u;
+    if (u) process.stderr.write(`Loop MCP ${u.latest} is available (this is ${VERSION}).
+`);
+  });
+}
+function notices() {
+  const out = takeNotices();
+  if (updateInfo && !updateNoticeSent) {
+    out.push(updateNotice(updateInfo, VERSION));
+    updateNoticeSent = true;
+  }
+  return out.map((n) => ({ type: "text", text: n }));
+}
 function fenced(fn) {
   return async (args) => {
     const out = await fn(args);
@@ -30765,10 +30854,11 @@ function fenced(fn) {
 function handler(fn) {
   return async (args) => {
     try {
-      return text(await fn(args || {}));
+      const answer = text(await fn(args || {}));
+      return { ...answer, content: [...answer.content, ...notices()] };
     } catch (e) {
       const msg = e instanceof ToolError ? e.message : `Unexpected error: ${e?.message || e}`;
-      return { ...text(msg), isError: true };
+      return { content: [...text(msg).content, ...notices()], isError: true };
     }
   };
 }

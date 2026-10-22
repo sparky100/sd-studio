@@ -4,25 +4,15 @@ name: Loop MCP downloads
 # code into public/downloads/, which the app serves from its "Connect AI app"
 # dialog. When any bundled source changes, check the published files were
 # rebuilt (cd mcp && npm run pack) and that the server still works.
+#
+# On EVERY push and pull request, not only when certain folders change. The
+# server bundles code from across src/ (the engine, the LLM helpers, reports,
+# and pure helpers under src/ui/), and a folder list drifts out of date as
+# soon as the server imports something new — which is how a stale download
+# would slip through. The job takes about a minute.
 on:
   push:
-    paths:
-      - "mcp/**"
-      - "public/downloads/**"
-      - "src/engine/**"
-      - "src/llm/**"
-      - "src/shared/**"
-      - "src/data/**"
-      - ".github/workflows/mcp-bundle.yml"
   pull_request:
-    paths:
-      - "mcp/**"
-      - "public/downloads/**"
-      - "src/engine/**"
-      - "src/llm/**"
-      - "src/shared/**"
-      - "src/data/**"
-      - ".github/workflows/mcp-bundle.yml"
 
 jobs:
   mcp:
@@ -50,6 +40,16 @@ jobs:
         run: npm ci
         working-directory: .
       - run: npm ci
+      # The base branch's version.json, so the check can tell a changed
+      # server whose version was not bumped (installed copies would never
+      # be told to update). Absent on a push, or before version.json existed.
+      - name: Base branch's version.json (pull requests)
+        if: github.event_name == 'pull_request'
+        working-directory: .
+        run: |
+          git fetch --depth=1 origin "${{ github.base_ref }}"
+          git show "origin/${{ github.base_ref }}:public/downloads/version.json" > "$RUNNER_TEMP/base-version.json" 2>/dev/null || true
+          echo "LOOP_BASE_VERSION_JSON=$RUNNER_TEMP/base-version.json" >> "$GITHUB_ENV"
       - name: Published downloads match a fresh build
         run: npm run check
       - name: Server works end to end (MCP over stdio)

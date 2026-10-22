@@ -5,6 +5,7 @@ import { getSimulatorSettings, saveSimulatorSettings } from '../db/publishedSimu
 import { renameOverrideKeys, renameOverrideKeyList } from '../engine/subscriptElements.js';
 import { scenariosForExport } from '../db/scenarioTransfer.js';
 import { validateModel } from '../engine/validator.js';
+import { MODEL_FORMAT_VERSION, FORMAT_FIELD } from '../engine/modelFormat.js';
 import { simulationSignature } from '../engine/modelTests.js';
 import { normalizeSubModels } from '../engine/modelNormalize.js';
 import { ensureImportedModelLayout } from './visual-designer/layoutPipeline.js';
@@ -720,6 +721,10 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
     try { ({ data: scenarioRows } = await getScenarios(model.id)); } catch { /* export the model alone */ }
     const scenarios = scenariosForExport(scenarioRows);
     if (scenarios.length) exportable.scenarios = scenarios;
+    // The format version the file needs (modelFormat.js), so an older Loop
+    // MCP server reading it says "update me" rather than calling a model
+    // that uses a newer function invalid. Stripped again on import.
+    exportable[FORMAT_FIELD] = MODEL_FORMAT_VERSION;
     const json = JSON.stringify(exportable, null, 2);
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);

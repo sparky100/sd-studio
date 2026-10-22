@@ -23,7 +23,7 @@ import { validateModel } from '../../src/engine/validator.js';
 import { parseUnitString, UNKNOWN } from '../../src/engine/units.js';
 import { formatNumber as fmt, timeLabel } from '../../src/llm/resultsDigest.js';
 import {
-  ToolError, modelFrom, normaliseModelInput, validationReport, notRun, asJson, runConfig,
+  ToolError, modelFrom, normaliseModelInput, noteNewerFormat, validationReport, notRun, asJson, runConfig,
   guardTotalSteps, pickOutputs, seriesOf, goalLabel, table, findSettable, resolveInFolder,
 } from './tools.js';
 import { whatWouldBeLost } from './edit.js';
@@ -43,10 +43,10 @@ async function versionFrom(value, folder, label) {
   if (value == null) throw new ToolError(`Give \`${label}\`: a model file name or a model JSON object.`);
   if (typeof value === 'string' && !value.trim().startsWith('{')) {
     const full = resolveInFolder(folder, value);
-    try { return normaliseModelInput(await readFile(full, 'utf8')); }
+    try { return noteNewerFormat(normaliseModelInput(await readFile(full, 'utf8'))); }
     catch { throw new ToolError(`There's no model called "${value}" in ${folder}.`); }
   }
-  return normaliseModelInput(value);
+  return noteNewerFormat(normaliseModelInput(value));
 }
 
 const RUN_KEYS = ['startTime', 'stopTime', 'dt', 'savePer', 'timeUnit', 'startDate', 'integrationMethod', 'seed'];
