@@ -214,9 +214,13 @@ describe('detectLoops — CR-12 fixes', () => {
     const { reinforcing, balancing } = detectLoops(m);
     // s1 -> f1 (explicit, '-') -> s1 (implicit pipe __out, always positive):
     // one negative link in the cycle -> Balancing.
-    expect(balancing.length).toBe(1);
+    expect(balancing.some(l => l.linkIds.includes('cl1'))).toBe(true);
     expect(reinforcing.length).toBe(0);
-    expect(balancing[0].linkIds).toContain('cl1');
+    // The equations ALSO close s1 -> target_gap -> f1 -> s1, a real loop with
+    // no drawn link behind it (the old finder only read drawn links). Its
+    // polarity is inferred from `10 - target_gap`: negative, so balancing.
+    expect(balancing.length).toBe(2);
+    expect(balancing.some(l => l.linkIds.includes('__eq__a1__f1'))).toBe(true);
   });
 
   test('two distinct elementary cycles sharing the exact same node set are BOTH reported, not collapsed to one (the CR-12 dedup fix)', () => {
@@ -241,17 +245,10 @@ describe('detectLoops — CR-12 fixes', () => {
     expect(edgeSets).toContain(['c2', 'c3'].sort().join('|'));
   });
 
-  // Pins the module header's documented residual limitation (not
-  // Johnson's algorithm — see loops.js) rather than leaving it as
-  // unverified prose: a directed triangle laid out in BOTH rotational
-  // directions over the same 3 nodes has 5 real elementary cycles (two
-  // 3-node triangles + three 2-node sub-cycles), but this DFS-per-start
-  // approach only ever finds 4 of them — the second triangle's cycle is
-  // masked because, by the time any start node's traversal would reach it,
-  // `visited` has already closed off the alternate branch. If a future
-  // change (e.g. adopting Johnson's algorithm) fixes this, this test's
-  // count should rise to 5 — update it deliberately, not by surprise.
-  test('a fully bidirectional 3-node triangle finds 4 of its 5 real elementary cycles (documented enumeration gap, not a regression)', () => {
+  // A directed triangle laid out in BOTH rotational directions has 5
+  // elementary cycles (two 3-node triangles + three 2-node sub-cycles). The
+  // old per-start DFS found only 4; Johnson's algorithm finds all 5.
+  test('a fully bidirectional 3-node triangle finds all 5 of its elementary cycles', () => {
     const m = model([
       { id: 'c1', fromId: 'a', toId: 'b', polarity: '+' },
       { id: 'c2', fromId: 'b', toId: 'c', polarity: '+' },
@@ -262,7 +259,7 @@ describe('detectLoops — CR-12 fixes', () => {
     ], [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'c', name: 'C' }]);
     const { reinforcing, balancing } = detectLoops(m);
     expect(balancing.length).toBe(0);
-    expect(reinforcing.length).toBe(4);
+    expect(reinforcing.length).toBe(5);
   });
 
   // "No backingLinks migration needed" claim (loops.js module header):

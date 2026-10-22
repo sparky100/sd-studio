@@ -270,6 +270,12 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
               {ranking.scored.map(entry => <LoopRow key={entry.loop.id} entry={entry} scored />)}
             </div>
 
+            {(dom.loopsNotShown > 0 || dom.enumerationTruncated) && (
+              <div data-testid="dominance-not-shown" style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
+                {dom.loopsNotShown > 0 && `${dom.loopsNotShown} of ${dom.totalLoops} loops not shown (the lowest ranked). Their share is counted under “Other”. `}
+                {dom.enumerationTruncated && 'This model has more loops than can be listed, so the shares leave out the rest.'}
+              </div>
+            )}
             {ranking.unscored.length > 0 && (
               <div data-testid="dominance-unscored" style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
                 <span style={sectionLabel}>{`Loops that can’t be scored (${ranking.unscored.length})`}</span>

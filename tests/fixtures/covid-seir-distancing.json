@@ -1,0 +1,890 @@
+{
+  "name": "vcb",
+  "flows": [
+    {
+      "id": "infection",
+      "name": "infection",
+      "units": "people/day",
+      "biflow": false,
+      "equation": "force_of_infection * susceptible",
+      "destStockId": "exposed",
+      "sourceStockId": "susceptible"
+    },
+    {
+      "id": "breakthrough_infection",
+      "name": "breakthrough_infection",
+      "units": "people/day",
+      "biflow": false,
+      "equation": "force_of_infection * (1 - vaccine_efficacy) * vaccinated",
+      "destStockId": "exposed",
+      "sourceStockId": "vaccinated"
+    },
+    {
+      "id": "progression",
+      "name": "progression",
+      "units": "people/day",
+      "biflow": false,
+      "equation": "exposed / incubation_period",
+      "destStockId": "infectious",
+      "sourceStockId": "exposed"
+    },
+    {
+      "id": "recovery",
+      "name": "recovery",
+      "units": "people/day",
+      "biflow": false,
+      "equation": "infectious * (1 - infection_fatality_rate) / infectious_period",
+      "destStockId": "recovered",
+      "sourceStockId": "infectious"
+    },
+    {
+      "id": "death",
+      "name": "death",
+      "units": "people/day",
+      "biflow": false,
+      "equation": "infectious * infection_fatality_rate / infectious_period",
+      "destStockId": "deaths",
+      "sourceStockId": "infectious"
+    },
+    {
+      "id": "immunity_loss",
+      "name": "immunity_loss",
+      "units": "people/day",
+      "biflow": false,
+      "equation": "recovered / immunity_duration",
+      "destStockId": "susceptible",
+      "sourceStockId": "recovered"
+    },
+    {
+      "id": "vaccination",
+      "name": "vaccination",
+      "units": "people/day",
+      "biflow": false,
+      "equation": "IF_THEN_ELSE(TIME >= vaccination_start_day, vaccination_rate * susceptible, 0)",
+      "destStockId": "vaccinated",
+      "sourceStockId": "susceptible"
+    },
+    {
+      "id": "vaccine_waning",
+      "name": "vaccine_waning",
+      "units": "people/day",
+      "biflow": false,
+      "equation": "vaccinated / vaccine_protection_duration",
+      "destStockId": "susceptible",
+      "sourceStockId": "vaccinated"
+    },
+    {
+      "id": "distancing_increase",
+      "name": "distancing_increase",
+      "units": "fraction/day",
+      "biflow": false,
+      "equation": "MAX(0, target_distancing - distancing_level) / distancing_adjustment_time",
+      "destStockId": "distancing_level",
+      "sourceStockId": null
+    },
+    {
+      "id": "distancing_decrease",
+      "name": "distancing_decrease",
+      "units": "fraction/day",
+      "biflow": false,
+      "equation": "MAX(0, distancing_level - target_distancing) / distancing_relaxation_time",
+      "destStockId": null,
+      "sourceStockId": "distancing_level"
+    }
+  ],
+  "goals": [],
+  "graph": {
+    "edges": [],
+    "nodes": {
+      "death": {
+        "x": 1581.0844444444444,
+        "y": 148.67555555555555
+      },
+      "deaths": {
+        "x": 1712.9777777777779,
+        "y": 149.67555555555555
+      },
+      "exposed": {
+        "x": 958.671111111111,
+        "y": 147.3377777777778
+      },
+      "recovery": {
+        "x": 664.6590265724082,
+        "y": -254.1802034911595
+      },
+      "infection": {
+        "x": 856,
+        "y": 66
+      },
+      "recovered": {
+        "x": 188,
+        "y": 1
+      },
+      "infectious": {
+        "x": 1346.9288888888889,
+        "y": 147.33777777777777
+      },
+      "prevalence": {
+        "x": 1024.0431857638887,
+        "y": 468
+      },
+      "vaccinated": {
+        "x": 188,
+        "y": 181
+      },
+      "progression": {
+        "x": 1205.6844444444444,
+        "y": 149.84444444444443
+      },
+      "susceptible": {
+        "x": 616,
+        "y": 67
+      },
+      "vaccination": {
+        "x": 0,
+        "y": 144
+      },
+      "immunity_loss": {
+        "x": 428,
+        "y": 0
+      },
+      "vaccine_waning": {
+        "x": 428,
+        "y": 144
+      },
+      "distancing_level": {
+        "x": 188,
+        "y": 316
+      },
+      "total_population": {
+        "x": 936.9340277777778,
+        "y": 160
+      },
+      "vaccine_efficacy": {
+        "x": 800.9340277777778,
+        "y": 160
+      },
+      "infectious_period": {
+        "x": 1332.9166666666667,
+        "y": 160
+      },
+      "living_population": {
+        "x": 1104.559986255787,
+        "y": 612
+      },
+      "target_distancing": {
+        "x": 573.5868055555555,
+        "y": 296
+      },
+      "transmission_rate": {
+        "x": 786.6820746527777,
+        "y": 612
+      },
+      "force_of_infection": {
+        "x": 840.8776041666666,
+        "y": 296
+      },
+      "initial_infectious": {
+        "x": 1072.9340277777778,
+        "y": 160
+      },
+      "distancing_decrease": {
+        "x": 428,
+        "y": 314
+      },
+      "distancing_increase": {
+        "x": 0,
+        "y": 314
+      },
+      "breakthrough_infection": {
+        "x": 856,
+        "y": 262.4034905425176
+      },
+      "infection_fatality_rate": {
+        "x": 1630,
+        "y": 160
+      },
+      "basic_reproduction_number": {
+        "x": 664.9340277777778,
+        "y": 160
+      },
+      "effective_reproduction_number": {
+        "x": 621.2627314814814,
+        "y": 468
+      },
+      "incubation_period": {
+        "x": 0,
+        "y": 1174
+      },
+      "immunity_duration": {
+        "x": 1436,
+        "y": 1281
+      },
+      "max_distancing_effect": {
+        "x": 1222,
+        "y": 417
+      },
+      "prevalence_half_saturation": {
+        "x": 1222,
+        "y": 280
+      },
+      "distancing_adjustment_time": {
+        "x": 1436,
+        "y": 555
+      },
+      "distancing_relaxation_time": {
+        "x": 1864,
+        "y": 0
+      },
+      "vaccination_start_day": {
+        "x": 1036,
+        "y": 796
+      },
+      "vaccination_rate": {
+        "x": 1036,
+        "y": 228
+      },
+      "vaccine_protection_duration": {
+        "x": 1436,
+        "y": 1145
+      }
+    },
+    "ghosts": [
+      {
+        "x": 1374.8940248842594,
+        "y": 842.6666666666666,
+        "id": "autoghost_1792684108161_0",
+        "variableId": "infectious_period"
+      }
+    ],
+    "autoGhostSeen": [
+      "infectious_period::null"
+    ],
+    "pinnedIds": [
+      "recovery",
+      "breakthrough_infection",
+      "exposed",
+      "progression",
+      "infectious",
+      "death",
+      "deaths"
+    ]
+  },
+  "tests": [],
+  "stocks": [
+    {
+      "id": "susceptible",
+      "name": "susceptible",
+      "units": "people",
+      "description": "People who can be infected and have no immunity",
+      "nonNegative": true,
+      "initialEquation": "total_population - initial_infectious"
+    },
+    {
+      "id": "exposed",
+      "name": "exposed",
+      "units": "people",
+      "description": "Infected but not yet infectious (incubating)",
+      "nonNegative": true,
+      "initialEquation": "0"
+    },
+    {
+      "id": "infectious",
+      "name": "infectious",
+      "units": "people",
+      "description": "Currently infectious people",
+      "nonNegative": true,
+      "initialEquation": "initial_infectious"
+    },
+    {
+      "id": "recovered",
+      "name": "recovered",
+      "units": "people",
+      "description": "People with immunity from past infection",
+      "nonNegative": true,
+      "initialEquation": "0"
+    },
+    {
+      "id": "vaccinated",
+      "name": "vaccinated",
+      "units": "people",
+      "description": "People protected by vaccination",
+      "nonNegative": true,
+      "initialEquation": "0"
+    },
+    {
+      "id": "deaths",
+      "name": "deaths",
+      "units": "people",
+      "description": "Cumulative COVID-19 deaths",
+      "nonNegative": true,
+      "initialEquation": "0"
+    },
+    {
+      "id": "distancing_level",
+      "name": "distancing_level",
+      "units": "fraction",
+      "description": "Fraction by which social distancing cuts transmission",
+      "nonNegative": true,
+      "initialEquation": "0"
+    }
+  ],
+  "evidence": [],
+  "constants": [
+    {
+      "id": "total_population",
+      "max": 100000000,
+      "min": 10000,
+      "name": "total_population",
+      "units": "people",
+      "value": 1000000,
+      "description": "Total starting population"
+    },
+    {
+      "id": "initial_infectious",
+      "max": 10000,
+      "min": 1,
+      "name": "initial_infectious",
+      "units": "people",
+      "value": 100,
+      "description": "Infectious people at the start"
+    },
+    {
+      "id": "basic_reproduction_number",
+      "max": 8,
+      "min": 0.5,
+      "name": "basic_reproduction_number",
+      "units": "dimensionless",
+      "value": 3,
+      "description": "R0: new cases per case in a fully susceptible population with no distancing"
+    },
+    {
+      "id": "incubation_period",
+      "max": 14,
+      "min": 2,
+      "name": "incubation_period",
+      "units": "days",
+      "value": 5,
+      "description": "Mean time from infection to becoming infectious"
+    },
+    {
+      "id": "infectious_period",
+      "max": 14,
+      "min": 3,
+      "name": "infectious_period",
+      "units": "days",
+      "value": 7,
+      "description": "Mean time a person stays infectious"
+    },
+    {
+      "id": "infection_fatality_rate",
+      "max": 0.03,
+      "min": 0,
+      "name": "infection_fatality_rate",
+      "units": "fraction",
+      "value": 0.008,
+      "description": "Share of infections that end in death",
+      "displayAsPercent": true
+    },
+    {
+      "id": "immunity_duration",
+      "max": 1500,
+      "min": 90,
+      "name": "immunity_duration",
+      "units": "days",
+      "value": 365,
+      "description": "Mean time before infection-acquired immunity is lost"
+    },
+    {
+      "id": "max_distancing_effect",
+      "max": 0.9,
+      "min": 0,
+      "name": "max_distancing_effect",
+      "units": "fraction",
+      "value": 0.6,
+      "description": "Largest cut in transmission that distancing can achieve",
+      "displayAsPercent": true
+    },
+    {
+      "id": "prevalence_half_saturation",
+      "max": 0.05,
+      "min": 0.0005,
+      "name": "prevalence_half_saturation",
+      "units": "fraction",
+      "value": 0.005,
+      "description": "Prevalence at which people reach half of maximum distancing",
+      "displayAsPercent": true
+    },
+    {
+      "id": "distancing_adjustment_time",
+      "max": 60,
+      "min": 1,
+      "name": "distancing_adjustment_time",
+      "units": "days",
+      "value": 14,
+      "description": "Time for behaviour to tighten towards the target"
+    },
+    {
+      "id": "distancing_relaxation_time",
+      "max": 120,
+      "min": 5,
+      "name": "distancing_relaxation_time",
+      "units": "days",
+      "value": 30,
+      "description": "Time for behaviour to relax towards the target"
+    },
+    {
+      "id": "vaccination_start_day",
+      "max": 540,
+      "min": 0,
+      "name": "vaccination_start_day",
+      "units": "days",
+      "value": 150,
+      "description": "Day the vaccination campaign begins"
+    },
+    {
+      "id": "vaccination_rate",
+      "max": 0.02,
+      "min": 0,
+      "name": "vaccination_rate",
+      "units": "fraction/day",
+      "value": 0.004,
+      "description": "Share of susceptible people vaccinated per day once the campaign starts"
+    },
+    {
+      "id": "vaccine_efficacy",
+      "max": 1,
+      "min": 0,
+      "name": "vaccine_efficacy",
+      "units": "fraction",
+      "value": 0.85,
+      "description": "Reduction in infection risk for vaccinated people",
+      "displayAsPercent": true
+    },
+    {
+      "id": "vaccine_protection_duration",
+      "max": 1500,
+      "min": 60,
+      "name": "vaccine_protection_duration",
+      "units": "days",
+      "value": 270,
+      "description": "Mean time before vaccine protection wanes"
+    }
+  ],
+  "subModels": [],
+  "assumptions": [
+    {
+      "id": "a_ifr",
+      "text": "Infection fatality rate of 0.8% is a round, population-average guess; real values vary strongly with age structure and treatment",
+      "contested": true,
+      "confidence": 0.4
+    },
+    {
+      "id": "a_behaviour",
+      "text": "Distancing responds to current prevalence only, with a lag, and saturates at a 60% cut in transmission",
+      "contested": true,
+      "confidence": 0.3
+    },
+    {
+      "id": "a_mixing",
+      "text": "The population mixes homogeneously with no age, region or contact-network structure",
+      "contested": false,
+      "confidence": 0.5
+    },
+    {
+      "id": "a_vaccine",
+      "text": "Vaccination is aimed at susceptible people only, giving leaky protection that wanes exponentially",
+      "contested": false,
+      "confidence": 0.4
+    }
+  ],
+  "auxiliaries": [
+    {
+      "id": "living_population",
+      "name": "living_population",
+      "units": "people",
+      "equation": "total_population - deaths",
+      "description": "Population excluding deaths"
+    },
+    {
+      "id": "prevalence",
+      "name": "prevalence",
+      "units": "fraction",
+      "equation": "infectious / living_population",
+      "description": "Share of the living population currently infectious"
+    },
+    {
+      "id": "transmission_rate",
+      "name": "transmission_rate",
+      "units": "1/day",
+      "equation": "(basic_reproduction_number / infectious_period) * (1 - distancing_level)",
+      "description": "Effective contact-and-transmission rate after distancing"
+    },
+    {
+      "id": "force_of_infection",
+      "name": "force_of_infection",
+      "units": "1/day",
+      "equation": "transmission_rate * prevalence",
+      "description": "Rate at which each unprotected person is infected"
+    },
+    {
+      "id": "target_distancing",
+      "name": "target_distancing",
+      "units": "fraction",
+      "equation": "max_distancing_effect * prevalence / (prevalence + prevalence_half_saturation)",
+      "description": "Distancing the public wants given current prevalence"
+    },
+    {
+      "id": "effective_reproduction_number",
+      "name": "effective_reproduction_number",
+      "units": "dimensionless",
+      "equation": "basic_reproduction_number * (1 - distancing_level) * (susceptible + (1 - vaccine_efficacy) * vaccinated) / living_population",
+      "description": "Average number of people each case infects now"
+    }
+  ],
+  "causalLinks": [
+    {
+      "id": "cl_1792684108135_0",
+      "toId": "susceptible",
+      "fromId": "total_population",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108135_1",
+      "toId": "susceptible",
+      "fromId": "initial_infectious",
+      "polarity": "-"
+    },
+    {
+      "id": "cl_1792684108135_2",
+      "toId": "infectious",
+      "fromId": "initial_infectious",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_3",
+      "toId": "infection",
+      "fromId": "force_of_infection",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_4",
+      "toId": "infection",
+      "fromId": "susceptible",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_5",
+      "toId": "breakthrough_infection",
+      "fromId": "force_of_infection",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_6",
+      "toId": "breakthrough_infection",
+      "fromId": "vaccine_efficacy",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_7",
+      "toId": "breakthrough_infection",
+      "fromId": "vaccinated",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_8",
+      "toId": "progression",
+      "fromId": "exposed",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_9",
+      "toId": "progression",
+      "fromId": "incubation_period",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_10",
+      "toId": "recovery",
+      "fromId": "infectious",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_11",
+      "toId": "recovery",
+      "fromId": "infection_fatality_rate",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_12",
+      "toId": "recovery",
+      "fromId": "infectious_period",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_13",
+      "toId": "death",
+      "fromId": "infectious",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_14",
+      "toId": "death",
+      "fromId": "infection_fatality_rate",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_15",
+      "toId": "death",
+      "fromId": "infectious_period",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_16",
+      "toId": "immunity_loss",
+      "fromId": "recovered",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_17",
+      "toId": "immunity_loss",
+      "fromId": "immunity_duration",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_18",
+      "toId": "vaccination",
+      "fromId": "vaccination_start_day",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_19",
+      "toId": "vaccination",
+      "fromId": "vaccination_rate",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_20",
+      "toId": "vaccination",
+      "fromId": "susceptible",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_21",
+      "toId": "vaccine_waning",
+      "fromId": "vaccinated",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_22",
+      "toId": "vaccine_waning",
+      "fromId": "vaccine_protection_duration",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_23",
+      "toId": "distancing_increase",
+      "fromId": "target_distancing",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_24",
+      "toId": "distancing_increase",
+      "fromId": "distancing_level",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_25",
+      "toId": "distancing_increase",
+      "fromId": "distancing_adjustment_time",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_26",
+      "toId": "distancing_decrease",
+      "fromId": "distancing_level",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_27",
+      "toId": "distancing_decrease",
+      "fromId": "target_distancing",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_28",
+      "toId": "distancing_decrease",
+      "fromId": "distancing_relaxation_time",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_29",
+      "toId": "living_population",
+      "fromId": "total_population",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_30",
+      "toId": "living_population",
+      "fromId": "deaths",
+      "polarity": "-"
+    },
+    {
+      "id": "cl_1792684108136_31",
+      "toId": "prevalence",
+      "fromId": "infectious",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_32",
+      "toId": "prevalence",
+      "fromId": "living_population",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_33",
+      "toId": "transmission_rate",
+      "fromId": "basic_reproduction_number",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_34",
+      "toId": "transmission_rate",
+      "fromId": "infectious_period",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_35",
+      "toId": "transmission_rate",
+      "fromId": "distancing_level",
+      "polarity": "-"
+    },
+    {
+      "id": "cl_1792684108136_36",
+      "toId": "force_of_infection",
+      "fromId": "transmission_rate",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_37",
+      "toId": "force_of_infection",
+      "fromId": "prevalence",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_38",
+      "toId": "target_distancing",
+      "fromId": "max_distancing_effect",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_39",
+      "toId": "target_distancing",
+      "fromId": "prevalence",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_40",
+      "toId": "target_distancing",
+      "fromId": "prevalence_half_saturation",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_41",
+      "toId": "effective_reproduction_number",
+      "fromId": "basic_reproduction_number",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_42",
+      "toId": "effective_reproduction_number",
+      "fromId": "distancing_level",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_43",
+      "toId": "effective_reproduction_number",
+      "fromId": "susceptible",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_44",
+      "toId": "effective_reproduction_number",
+      "fromId": "vaccine_efficacy",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_45",
+      "toId": "effective_reproduction_number",
+      "fromId": "vaccinated",
+      "polarity": "+"
+    },
+    {
+      "id": "cl_1792684108136_46",
+      "toId": "effective_reproduction_number",
+      "fromId": "living_population",
+      "polarity": "+"
+    }
+  ],
+  "description": "COVID-19 SEIR model with delayed behavioural distancing, vaccination and waning immunity",
+  "backingLinks": [
+    {
+      "id": "b1",
+      "recordId": "a_ifr",
+      "targetId": "infection_fatality_rate",
+      "recordType": "assumption",
+      "targetType": "variable"
+    },
+    {
+      "id": "b2",
+      "recordId": "a_behaviour",
+      "targetId": "max_distancing_effect",
+      "recordType": "assumption",
+      "targetType": "variable"
+    },
+    {
+      "id": "b3",
+      "recordId": "a_behaviour",
+      "targetId": "prevalence_half_saturation",
+      "recordType": "assumption",
+      "targetType": "variable"
+    },
+    {
+      "id": "b4",
+      "recordId": "a_mixing",
+      "targetId": "infection",
+      "recordType": "assumption",
+      "targetType": "flow"
+    },
+    {
+      "id": "b5",
+      "recordId": "a_vaccine",
+      "targetId": "vaccination",
+      "recordType": "assumption",
+      "targetType": "flow"
+    }
+  ],
+  "referenceModes": [],
+  "tableFunctions": [],
+  "subscriptRanges": [],
+  "experimentDefaults": {
+    "dt": 0.25,
+    "stopTime": 540,
+    "timeUnit": "days",
+    "startTime": 0,
+    "outputVariables": [
+      "susceptible",
+      "exposed",
+      "infectious",
+      "recovered",
+      "vaccinated",
+      "deaths",
+      "distancing_level",
+      "effective_reproduction_number"
+    ],
+    "integrationMethod": "rk4",
+    "hiddenSliderParams": []
+  },
+  "loopFormat": 1,
+  "sourceModelId": "ad3b2ebc-ef42-4c5a-a1e4-70f831aa7140"
+}

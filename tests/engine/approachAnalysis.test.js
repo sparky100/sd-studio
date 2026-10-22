@@ -94,7 +94,9 @@ describe('analyseApproach — with a run', () => {
   });
 
   test('control passing between loops scores for Loop', () => {
-    const m = ref('Workforce Supply Chain');
+    // Bass: the reinforcing word-of-mouth loop hands over to the balancing
+    // saturation loop.
+    const m = ref('Bass Diffusion');
     const a = analyseApproach(m, buildModel(m, {}).run());
     expect(a.behaviour.dominancePhases).toBeGreaterThanOrEqual(2);
     expect(a.reasons.some(r => /control passes between loops/.test(r.text))).toBe(true);

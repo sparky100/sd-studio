@@ -34,16 +34,24 @@ describe('detectLoops on reference models (pinned counts)', () => {
   // loops.js, polarityInference.js, or equationCausalLinks.js moved;
   // update the pinned number deliberately (re-run and re-verify by hand),
   // never just to make a failing test pass.
+  // Re-pinned when enumeration moved to Johnson's algorithm over the
+  // equation-derived graph. Checked against the previous finder: on every
+  // model the set of distinct node cycles is identical, except Population
+  // Collapse, which gains one real loop the old DFS missed (via
+  // resource_consumption). The lower counts elsewhere are NOT lost loops:
+  // the old finder reported the same node cycle twice when a plumbing edge
+  // and a synced causal link ran in parallel between the same pair
+  // (Bass 3 -> 2 distinct cycles, etc.). Scoring that double-counts a loop.
   const EXPECTED = {
-    'SIR Epidemic': { reinforcing: 4, balancing: 4 },
-    'Bass Diffusion': { reinforcing: 1, balancing: 2 },
-    'Fit to Data Walkthrough: Meal-Kit Adoption': { reinforcing: 1, balancing: 2 }, // same structure as Bass
-    'Predator-Prey (Lotka-Volterra)': { reinforcing: 2, balancing: 5 },
-    'Inventory Oscillation (Beer Game)': { reinforcing: 3, balancing: 4 },
-    'Workforce Supply Chain': { reinforcing: 2, balancing: 3 },
-    'Thermostat': { reinforcing: 1, balancing: 2 },
+    'SIR Epidemic': { reinforcing: 3, balancing: 3 },
+    'Bass Diffusion': { reinforcing: 1, balancing: 1 },
+    'Fit to Data Walkthrough: Meal-Kit Adoption': { reinforcing: 1, balancing: 1 }, // same structure as Bass
+    'Predator-Prey (Lotka-Volterra)': { reinforcing: 2, balancing: 3 },
+    'Inventory Oscillation (Beer Game)': { reinforcing: 2, balancing: 3 },
+    'Workforce Supply Chain': { reinforcing: 1, balancing: 2 },
+    'Thermostat': { reinforcing: 1, balancing: 1 },
     'Order Fulfillment Delays': { reinforcing: 1, balancing: 0 },
-    'Population Collapse': { reinforcing: 1, balancing: 1 },
+    'Population Collapse': { reinforcing: 2, balancing: 1 },
   };
 
   for (const [name, expected] of Object.entries(EXPECTED)) {
