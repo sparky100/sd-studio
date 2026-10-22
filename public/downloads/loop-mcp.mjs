@@ -25705,15 +25705,17 @@ function loopDisplayName(loop, loopNames) {
 function loopTypeWords(loop) {
   return loop.type === "R" ? "reinforcing" : "balancing";
 }
-function rankLoops(dom) {
+var MATTERS_THRESHOLD = 0.05;
+function rankLoops(dom, { threshold = MATTERS_THRESHOLD } = {}) {
   const n = dom?.intervals?.length || 0;
-  const stats2 = new Map((dom?.loops || []).map((l) => [l.id, { loop: l, sum: 0, scored: 0, dominant: 0 }]));
+  const stats2 = new Map((dom?.loops || []).map((l) => [l.id, { loop: l, sum: 0, scored: 0, dominant: 0, peak: 0 }]));
   for (const iv of dom?.intervals || []) {
     for (const { loopId, share } of iv.shares) {
       const st = stats2.get(loopId);
       if (st && share != null) {
         st.sum += share;
         st.scored++;
+        if (share > st.peak) st.peak = share;
       }
     }
     if (iv.dominantLoopId && stats2.has(iv.dominantLoopId)) stats2.get(iv.dominantLoopId).dominant++;
@@ -25721,12 +25723,22 @@ function rankLoops(dom) {
   const scored = [];
   const unscored = [];
   for (const st of stats2.values()) {
-    const entry = { loop: st.loop, meanShare: n ? st.sum / n : 0, dominantFraction: n ? st.dominant / n : 0 };
+    const entry = {
+      loop: st.loop,
+      meanShare: n ? st.sum / n : 0,
+      dominantFraction: n ? st.dominant / n : 0,
+      peakShare: st.peak
+    };
+    entry.matters = entry.dominantFraction > 0 || entry.peakShare >= threshold;
     if (st.scored === 0) unscored.push(entry);
     else scored.push(entry);
   }
   scored.sort((a, b) => b.dominantFraction - a.dominantFraction || b.meanShare - a.meanShare);
   return { scored, unscored };
+}
+function splitByImportance(ranking) {
+  const scored = ranking?.scored || [];
+  return { matters: scored.filter((e) => e.matters), minor: scored.filter((e) => !e.matters) };
 }
 function dominancePeriods(intervals, minFraction = 0.05) {
   const n = intervals?.length || 0;
@@ -25964,7 +25976,11 @@ var TOP_LOOPS = 5;
 function describeDominance(dom, model) {
   const timeUnit = model.experimentDefaults?.timeUnit;
   const label = (l) => `${loopDisplayName(l, model.loopNames)} (${l.id})`;
-  const { scored, unscored } = rankLoops(dom);
+  const ranking = rankLoops(dom);
+  const { scored, unscored } = ranking;
+  const split = splitByImportance(ranking);
+  const listed = split.matters.length ? split.matters : scored;
+  const minorCount = split.matters.length ? split.minor.length : 0;
   const top = scored.slice(0, TOP_LOOPS).map((e) => e.loop.id);
   const n = dom.intervals.length;
   const step = Math.max(1, Math.floor((n - 1) / (SHARE_SAMPLES - 1)));
@@ -25974,7 +25990,7 @@ function describeDominance(dom, model) {
   const last = dom.intervals.at(-1);
   return {
     phases: summarizeDominance(dom, label, { timeLabel: (v) => timeLabel(v, timeUnit), moreHint: " (see sharesOverTime)" }),
-    loops: scored.map((e) => ({
+    loops: listed.map((e) => ({
       id: e.loop.id,
       name: loopDisplayName(e.loop, model.loopNames),
       type: e.loop.type === "R" ? "reinforcing" : "balancing",
@@ -25993,6 +26009,10 @@ function describeDominance(dom, model) {
       if (scored.length > TOP_LOOPS || other > 0) row.other = other;
       return row;
     }),
+    minorLoops: {
+      count: minorCount,
+      rule: `never in charge and never ${Math.round(MATTERS_THRESHOLD * 100)}% or more of the behaviour; counted under "other" in sharesOverTime`
+    },
     // Said out loud so an answer never reads as complete when it is not.
     loopCount: { total: dom.totalLoops ?? dom.loops.length, notShown: dom.loopsNotShown || 0, enumerationTruncated: !!dom.enumerationTruncated },
     unscoredLoops: unscored.map((e) => ({ id: e.loop.id, name: loopDisplayName(e.loop, model.loopNames), why: unscoredReason(e.loop) }))
@@ -30386,7 +30406,7 @@ async function loopDominance(args, folder) {
   }
   const lines = [...changedLine(changes), "Which loop drives the behaviour, and when:", ...dom.phases.map((p) => `- ${p}`)];
   if (dom.loops.length) {
-    lines.push("", "Loops, most influential first:");
+    lines.push("", "Loops that matter, most influential first:");
     for (const l of dom.loops) {
       lines.push(`- ${l.name} (${l.id}, ${l.type}): in charge ${Math.round(l.shareOfRunInCharge * 100)}% of the run; share of behaviour at the end ${l.shareAtEnd == null ? "\u2014" : `${Math.round(l.shareAtEnd * 100)}%`}`);
     }
@@ -30394,6 +30414,9 @@ async function loopDominance(args, folder) {
   if (dom.sharesOverTime?.length) {
     const ids = Object.keys(dom.sharesOverTime[0]).filter((k) => k !== "time");
     lines.push("", "Share of the behaviour each loop explains, over time:", table(["", ...ids], dom.sharesOverTime.map((row) => [row.time, ...ids.map((id) => row[id] == null ? "\u2014" : `${Math.round(row[id] * 100)}%`)])));
+  }
+  if (dom.minorLoops?.count > 0) {
+    lines.push("", `${dom.minorLoops.count} minor loop${dom.minorLoops.count === 1 ? "" : "s"} not listed (${dom.minorLoops.rule}).`);
   }
   if (dom.loopCount?.notShown > 0) {
     lines.push("", `${dom.loopCount.notShown} of ${dom.loopCount.total} loops not shown (lowest-ranked; they are still counted in every share above, under "other").`);

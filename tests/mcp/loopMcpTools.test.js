@@ -434,6 +434,20 @@ describe('structured JSON output', () => {
     expect(out.dominance.loops[0]).toMatchObject({ id: expect.any(String), name: expect.any(String) });
   });
 
+  test('loop dominance lists the loops that matter and counts the minor ones (same rule as the app)', async () => {
+    const covid = JSON.parse(readFileSync(new URL('../fixtures/covid-seir-distancing.json', import.meta.url), 'utf8'));
+    const out = parsed(await loopDominance({ model: covid, format: 'json' }));
+    const { loops, minorLoops, loopCount } = out.dominance;
+    expect(loopCount.total).toBe(37);
+    expect(loops.length).toBeGreaterThan(1);
+    expect(loops.length + minorLoops.count).toBe(37);
+    expect(minorLoops.count).toBeGreaterThan(0);
+    expect(minorLoops.rule).toMatch(/5%/);
+    const text = await loopDominance({ model: covid });
+    expect(text).toMatch(/Loops that matter, most influential first:/);
+    expect(text).toMatch(new RegExp(`${minorLoops.count} minor loops not listed`));
+  });
+
   test('a model with errors returns validation data, not prose', async () => {
     const out = parsed(await run({ model: { name: 'bad', stocks: [{ id: 's', name: 'S', initialEquation: 'foo' }] }, format: 'json' }));
     expect(out.ok).toBe(false);

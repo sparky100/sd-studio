@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import {
-  loopDisplayName, rankLoops, stackedShareRows, OTHER_KEY, dominancePeriods, summarizeDominance, unscoredReason,
+  loopDisplayName, rankLoops, splitByImportance, loopRanking, filterLoopEntries, MATTERS_THRESHOLD, stackedShareRows, OTHER_KEY, dominancePeriods, summarizeDominance, unscoredReason,
 } from '../../src/engine/loopDominanceSummary.js';
 import { computeLoopDominance } from '../../src/engine/loopDominance.js';
 
@@ -94,5 +94,45 @@ describe('unscoredReason / blockedBy', () => {
       expect(loop.nodeNames).toEqual(expect.arrayContaining(['Stock', 'Outflow']));
       expect(loop.blockedBy).toEqual([{ id: 'f', name: 'Outflow', reason: 'delay' }]);
     }
+  });
+});
+
+describe('loops that matter', () => {
+  // three loops over four intervals: A in charge throughout, B reaches 6%
+  // once, C never above 2%.
+  const dom = {
+    loops: [
+      { id: 'A', stableId: 'a', type: 'R', label: 'R1', nodeIds: ['x', 'y'], nodeNames: ['Stock X', 'Flow Y'] },
+      { id: 'B', stableId: 'b', type: 'B', label: 'B1', nodeIds: ['x', 'z'], nodeNames: ['Stock X', 'Aux Z'] },
+      { id: 'C', stableId: 'c', type: 'B', label: 'B2', nodeIds: ['w', 'v'], nodeNames: ['Stock W', 'Flow V'] },
+    ],
+    intervals: [0, 1, 2, 3].map(i => {
+      const b = [0.03, 0.06, 0.01, 0.0][i];
+      const c = [0.02, 0.02, 0.01, 0.01][i];
+      return { time: i, shares: [{ loopId: 'A', share: 1 - b - c }, { loopId: 'B', share: b }, { loopId: 'C', share: c }], dominantLoopId: 'A' };
+    }),
+    totalLoops: 3,
+  };
+
+  test('a loop matters when ever in charge or ever at 5% or more; the rest are minor', () => {
+    const { matters, minor } = splitByImportance(rankLoops(dom));
+    expect(matters.map(e => e.loop.id)).toEqual(['A', 'B']);
+    expect(minor.map(e => e.loop.id)).toEqual(['C']);
+    expect(MATTERS_THRESHOLD).toBe(0.05);
+  });
+
+  test('loopRanking is plain data in the same order, with the same rule', () => {
+    const r = loopRanking(dom);
+    expect(r.loops.map(l => [l.id, l.matters])).toEqual([['A', true], ['B', true], ['C', false]]);
+    expect(r.loops[1].peakShare).toBeCloseTo(0.06, 12);
+    expect(JSON.parse(JSON.stringify(r))).toEqual(r);
+  });
+
+  test('filterLoopEntries narrows by text, by a variable the loop passes through, and by type', () => {
+    const { scored } = rankLoops(dom);
+    expect(filterLoopEntries(scored, { query: 'aux z' }).map(e => e.loop.id)).toEqual(['B']);
+    expect(filterLoopEntries(scored, { variableId: 'x' }).map(e => e.loop.id)).toEqual(['A', 'B']);
+    expect(filterLoopEntries(scored, { type: 'B' }).map(e => e.loop.id)).toEqual(['B', 'C']);
+    expect(filterLoopEntries(loopRanking(dom).loops, { type: 'R' }).map(l => l.id)).toEqual(['A']);
   });
 });

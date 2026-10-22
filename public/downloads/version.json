@@ -1,5 +1,5 @@
 {
   "version": "0.6.2",
-  "notes": "Validation no longer searches every loop of a large model, so checking one is much faster. No change to what the tools report.",
-  "serverSha256": "3e0111a5ff0e4516e7d5efdfeb1a0f9ed293ba58a8889e0397dc7465a616298a"
+  "notes": "Loop dominance lists the loops that matter (in charge at some point, or 5% or more of the behaviour at some point) and counts the minor ones, the same rule as the app. Validation no longer searches every loop of a large model.",
+  "serverSha256": "1314b74c7a77f21ec7133c7b5efa850834bb1e21598f8dfa3d9c666307e3d968"
 }

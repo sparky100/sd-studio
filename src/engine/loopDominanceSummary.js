@@ -21,28 +21,85 @@ export function loopTypeWords(loop) {
   return loop.type === 'R' ? 'reinforcing' : 'balancing';
 }
 
+// A loop "matters" when it is in charge at some point in the run, or when it
+// explains at least this share of the behaviour at some point. Everything
+// else is a minor loop: still counted in every share (and in the chart's
+// "Other" band), but not listed one by one — a model with hundreds of loops
+// would otherwise bury the handful that drive it.
+export const MATTERS_THRESHOLD = 0.05;
+
 // Per loop: its mean share across the run (an unscorable interval counts as
-// 0) and how many intervals it was the dominant loop. Loops that can't be
-// scored at any interval are reported separately (`unscored`) rather than
-// ranked last with a misleading 0%.
-export function rankLoops(dom) {
+// 0), its peak share, how many intervals it was the dominant loop, and
+// whether it matters (above). Loops that can't be scored at any interval are
+// reported separately (`unscored`) rather than ranked last with a
+// misleading 0%.
+export function rankLoops(dom, { threshold = MATTERS_THRESHOLD } = {}) {
   const n = dom?.intervals?.length || 0;
-  const stats = new Map((dom?.loops || []).map(l => [l.id, { loop: l, sum: 0, scored: 0, dominant: 0 }]));
+  const stats = new Map((dom?.loops || []).map(l => [l.id, { loop: l, sum: 0, scored: 0, dominant: 0, peak: 0 }]));
   for (const iv of dom?.intervals || []) {
     for (const { loopId, share } of iv.shares) {
       const st = stats.get(loopId);
-      if (st && share != null) { st.sum += share; st.scored++; }
+      if (st && share != null) { st.sum += share; st.scored++; if (share > st.peak) st.peak = share; }
     }
     if (iv.dominantLoopId && stats.has(iv.dominantLoopId)) stats.get(iv.dominantLoopId).dominant++;
   }
   const scored = [];
   const unscored = [];
   for (const st of stats.values()) {
-    const entry = { loop: st.loop, meanShare: n ? st.sum / n : 0, dominantFraction: n ? st.dominant / n : 0 };
+    const entry = {
+      loop: st.loop,
+      meanShare: n ? st.sum / n : 0,
+      dominantFraction: n ? st.dominant / n : 0,
+      peakShare: st.peak,
+    };
+    entry.matters = entry.dominantFraction > 0 || entry.peakShare >= threshold;
     if (st.scored === 0) unscored.push(entry); else scored.push(entry);
   }
   scored.sort((a, b) => b.dominantFraction - a.dominantFraction || b.meanShare - a.meanShare);
   return { scored, unscored };
+}
+
+// The ranked loops split into the ones that matter and the minor ones,
+// each keeping the ranking's order.
+export function splitByImportance(ranking) {
+  const scored = ranking?.scored || [];
+  return { matters: scored.filter(e => e.matters), minor: scored.filter(e => !e.matters) };
+}
+
+// The ranking as plain data — what the Design canvas, its panels and the
+// worker pass around. Built from rankLoops, so it is exactly the Dominance
+// page's order and the same "matters" rule.
+export function loopRanking(dom, opts = {}) {
+  if (!dom || dom.unsupported) return { unsupported: dom?.unsupported || null, loops: [], unscored: [], totalLoops: 0, loopsNotShown: 0, enumerationTruncated: false };
+  const { scored, unscored } = rankLoops(dom, opts);
+  const plain = e => ({
+    id: e.loop.id, stableId: e.loop.stableId, type: e.loop.type, label: e.loop.label,
+    nodeIds: e.loop.nodeIds, nodeNames: e.loop.nodeNames,
+    dominantFraction: e.dominantFraction, meanShare: e.meanShare, peakShare: e.peakShare, matters: e.matters,
+  });
+  return {
+    unsupported: null,
+    loops: scored.map(plain),
+    unscored: unscored.map(e => ({ ...plain(e), blockedBy: e.loop.blockedBy || [] })),
+    totalLoops: dom.totalLoops ?? (dom.loops || []).length,
+    loopsNotShown: dom.loopsNotShown || 0,
+    enumerationTruncated: !!dom.enumerationTruncated,
+  };
+}
+
+// Narrow a list of ranked entries (rankLoops' { loop } or loopRanking's flat
+// rows) by text, by a variable the loop must pass through, and by type.
+// `nameOf(loop)` gives the display name the text is also matched against.
+export function filterLoopEntries(entries, { query = '', variableId = null, type = null } = {}, nameOf = null) {
+  const q = query.trim().toLowerCase();
+  return (entries || []).filter(e => {
+    const loop = e.loop || e;
+    if (type && loop.type !== type) return false;
+    if (variableId && !(loop.nodeIds || []).includes(variableId)) return false;
+    if (!q) return true;
+    const text = [nameOf ? nameOf(loop) : '', loop.id, ...(loop.nodeNames || [])].join(' ').toLowerCase();
+    return text.includes(q);
+  });
 }
 
 // Chart rows for a stacked share chart: one key per top loop plus `__other`

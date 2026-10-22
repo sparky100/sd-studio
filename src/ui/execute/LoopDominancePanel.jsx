@@ -3,7 +3,7 @@ import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 import { computeLoopDominance } from '../../engine/loopDominance.js';
 import {
   loopDisplayName, loopTypeWords, rankLoops, stackedShareRows, OTHER_KEY,
-  summarizeDominance, unscoredReason, formatTime,
+  summarizeDominance, unscoredReason, formatTime, splitByImportance, filterLoopEntries, MATTERS_THRESHOLD,
 } from '../../engine/loopDominanceSummary.js';
 import VisualDesigner from '../visual-designer/VisualDesigner.jsx';
 import t from '../shared/tokens.js';
@@ -109,7 +109,12 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
   const palette = resolvedThemeId === 'light' ? t.chartColorsLight : t.chartColors;
   const otherColor = d.textMuted;
 
-  const dom = useMemo(() => (result ? computeLoopDominance(model, result) : null), [model, result]);
+  // Scoring reads only the variables and links, so naming a loop (which
+  // changes model.loopNames) doesn't re-score the run.
+  const dom = useMemo(
+    () => (result ? computeLoopDominance(model, result) : null),
+    [result, model?.stocks, model?.flows, model?.auxiliaries, model?.constants, model?.causalLinks, model?.tableFunctions], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const loopNames = model?.loopNames;
   const nameOf = loop => loopDisplayName(loop, loopNames);
 
@@ -132,6 +137,28 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
 
   const [selectedId, setSelectedId] = useState(null);
   const [showDiagram, setShowDiagram] = useState(true);
+
+  // The list shows the loops that matter (in charge at some point, or at
+  // MATTERS_THRESHOLD or more at some point); the minor ones sit behind one
+  // collapsed row. Search, a variable and a type narrow both.
+  const [query, setQuery] = useState('');
+  const [throughId, setThroughId] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
+  const [showMinor, setShowMinor] = useState(false);
+  const filters = { query, variableId: throughId || null, type: typeFilter || null };
+  const filtering = !!(query.trim() || throughId || typeFilter);
+  const split = useMemo(() => splitByImportance(ranking), [ranking]);
+  // A run where no loop stands out (nothing moved) has nothing to rank by:
+  // list every loop rather than hiding them all as minor.
+  const matters = split.matters.length ? split.matters : ranking.scored;
+  const minor = split.matters.length ? split.minor : [];
+  const shownMatters = filterLoopEntries(matters, filters, nameOf);
+  const shownMinor = filterLoopEntries(minor, filters, nameOf);
+  const throughOptions = useMemo(() => {
+    const ids = new Set(ranking.scored.flatMap(e => e.loop.nodeIds));
+    const vars = [...(model?.stocks || []), ...(model?.flows || []), ...(model?.auxiliaries || []), ...(model?.constants || [])];
+    return vars.filter(v => ids.has(v.id)).map(v => ({ id: v.id, name: v.name })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [ranking, model]);
   // Default the diagram to the loop that leads the run.
   useEffect(() => {
     if (!selectedId || !loopById[selectedId]) setSelectedId(ranking.scored[0]?.loop.id || ranking.unscored[0]?.loop.id || null);
@@ -265,9 +292,49 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
               </div>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-              <span style={sectionLabel}>Loops, most influential first — click one to see it on the diagram</span>
-              {ranking.scored.map(entry => <LoopRow key={entry.loop.id} entry={entry} scored />)}
+            <div data-testid="dominance-loop-list" style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+              <span style={sectionLabel}>Loops that matter, most influential first — click one to see it on the diagram</span>
+              {ranking.scored.length > 1 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm, margin: '4px 0' }}>
+                  <input
+                    type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search loops"
+                    aria-label="Search loops"
+                    style={{ flex: '1 1 160px', minWidth: 0, fontSize: t.fontSize.xs, padding: '4px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.bg, color: d.text }}
+                  />
+                  <select value={throughId} onChange={e => setThroughId(e.target.value)} aria-label="Loops through"
+                    style={{ flex: '0 1 200px', minWidth: 0, fontSize: t.fontSize.xs, padding: '4px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.bg, color: d.text }}>
+                    <option value="">Through any variable</option>
+                    {throughOptions.map(v => <option key={v.id} value={v.id}>{`Through ${v.name}`}</option>)}
+                  </select>
+                  <select value={typeFilter} onChange={e => setTypeFilter(e.target.value)} aria-label="Loop type"
+                    style={{ flex: '0 1 140px', fontSize: t.fontSize.xs, padding: '4px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.bg, color: d.text }}>
+                    <option value="">Both types</option>
+                    <option value="R">Reinforcing</option>
+                    <option value="B">Balancing</option>
+                  </select>
+                </div>
+              )}
+              <span data-testid="dominance-loop-count" style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
+                {filtering
+                  ? `Showing ${shownMatters.length + (showMinor ? shownMinor.length : 0)} of ${ranking.scored.length} scored loops`
+                  : split.matters.length
+                    ? `${matters.length} of ${ranking.scored.length} scored loops matter (in charge at some point, or ${Math.round(MATTERS_THRESHOLD * 100)}% or more of the behaviour at some point)`
+                    : `No loop stands out in this run; all ${ranking.scored.length} are listed`}
+              </span>
+              {shownMatters.map(entry => <LoopRow key={entry.loop.id} entry={entry} scored />)}
+              {filtering && shownMatters.length === 0 && shownMinor.length === 0 && (
+                <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>No loops match.</span>
+              )}
+              {shownMinor.length > 0 && (
+                <button
+                  type="button" data-testid="dominance-minor-toggle" aria-expanded={showMinor}
+                  onClick={() => setShowMinor(v => !v)}
+                  style={{ textAlign: 'left', border: `1px dashed ${d.border}`, background: 'none', color: d.textMuted, borderRadius: t.radius.sm, padding: '4px 8px', fontSize: t.fontSize.xs, cursor: 'pointer', marginTop: '2px' }}
+                >
+                  {`${showMinor ? '▾' : '▸'} ${shownMinor.length} minor loop${shownMinor.length === 1 ? '' : 's'} — never in charge and never ${Math.round(MATTERS_THRESHOLD * 100)}% of the behaviour; still counted under “Other”`}
+                </button>
+              )}
+              {showMinor && shownMinor.map(entry => <LoopRow key={entry.loop.id} entry={entry} scored />)}
             </div>
 
             {(dom.loopsNotShown > 0 || dom.enumerationTruncated) && (

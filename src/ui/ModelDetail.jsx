@@ -19,6 +19,8 @@ import AskPanel from './ask-designer/AskPanel.jsx';
 import ExecuteShell from './execute/ExecuteShell.jsx';
 import ResultsShell from './execute/ResultsShell.jsx';
 import { useRunComparison } from './execute/useRunComparison.js';
+import { useSimulation } from './execute/useSimulation.js';
+import { runConfigFor } from './execute/FitToDataPanel.jsx';
 import VersionHistoryPanel from './shared/VersionHistoryPanel.jsx';
 import CollaboratorsPanel from './shared/CollaboratorsPanel.jsx';
 import SaveConflictDialog from './shared/SaveConflictDialog.jsx';
@@ -275,7 +277,10 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
   const [resultContext, setResultContext] = useState(null);
   function handleSimulationResult(result, ctx) {
     setSimulationResult(result);
-    setResultContext(result ? { sliderRun: !!ctx?.sliderRun, signature: simulationSignature(model) } : null);
+    // `model` is kept too: Design ranks the run's loops against the model
+    // that produced it, so a run from before an edit is still read correctly
+    // (and labelled as older).
+    setResultContext(result ? { sliderRun: !!ctx?.sliderRun, signature: simulationSignature(model), model } : null);
   }
 
   // The saved-run comparison selection, hoisted here (same reasoning as
@@ -766,6 +771,19 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
   // toggles, any state change unrelated to the model) rather than only
   // when the model itself changes was the dominant cost on any
   // reasonably-sized model.
+  // The current model's signature, for "is the last run of this model as it
+  // is now?". Only what a run depends on, so a node drag doesn't recompute it.
+  const currentSignature = useMemo(
+    () => (model ? simulationSignature(model) : ''),
+    [model?.stocks, model?.flows, model?.auxiliaries, model?.constants, model?.tableFunctions, model?.subscriptRanges, model?.experimentDefaults], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  // Design's "Run the model to rank its loops": a background run with the
+  // model's own settings, handed in as the latest result like any other run.
+  const loopsSim = useSimulation();
+  useEffect(() => {
+    if (loopsSim.status === 'complete' && loopsSim.result) handleSimulationResult(loopsSim.result);
+  }, [loopsSim.status]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const validationResult = useMemo(
     () => model ? validateModel(model) : { errors: [], warnings: [] },
     [model]
@@ -1057,6 +1075,18 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
           // itself — so the result is handed down. ModelDetail already
           // keeps one, memoised on the model.
           validation: validationResult,
+          // The latest run, for ranking the loops on the Design canvas (which
+          // loops matter). `current` says whether it is a run of the model as
+          // it is now; `model` is the model that produced it.
+          loopRun: simulationResult ? {
+            result: simulationResult,
+            model: resultContext?.model || model,
+            current: resultContext?.signature === currentSignature,
+          } : null,
+          onRunForLoops: validationErrors.length === 0
+            ? () => loopsSim.run(JSON.parse(JSON.stringify(model)), runConfigFor(model))
+            : null,
+          runningForLoops: loopsSim.status === 'running',
           // "Ask about this" — the Explain panel's handoff to the Ask tab
           // (Phase 2, slice 3). The Draw canvas does not own the Ask tab,
           // so the handoff goes up to here and the tab is switched.

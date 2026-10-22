@@ -975,7 +975,7 @@ export async function loopDominance(args, folder) {
   }
   const lines = [...changedLine(changes), 'Which loop drives the behaviour, and when:', ...dom.phases.map(p => `- ${p}`)];
   if (dom.loops.length) {
-    lines.push('', 'Loops, most influential first:');
+    lines.push('', 'Loops that matter, most influential first:');
     for (const l of dom.loops) {
       lines.push(`- ${l.name} (${l.id}, ${l.type}): in charge ${Math.round(l.shareOfRunInCharge * 100)}% of the run; share of behaviour at the end ${l.shareAtEnd == null ? '—' : `${Math.round(l.shareAtEnd * 100)}%`}`);
     }
@@ -983,6 +983,9 @@ export async function loopDominance(args, folder) {
   if (dom.sharesOverTime?.length) {
     const ids = Object.keys(dom.sharesOverTime[0]).filter(k => k !== 'time');
     lines.push('', 'Share of the behaviour each loop explains, over time:', table(['', ...ids], dom.sharesOverTime.map(row => [row.time, ...ids.map(id => (row[id] == null ? '—' : `${Math.round(row[id] * 100)}%`))])));
+  }
+  if (dom.minorLoops?.count > 0) {
+    lines.push('', `${dom.minorLoops.count} minor loop${dom.minorLoops.count === 1 ? '' : 's'} not listed (${dom.minorLoops.rule}).`);
   }
   if (dom.loopCount?.notShown > 0) {
     lines.push('', `${dom.loopCount.notShown} of ${dom.loopCount.total} loops not shown (lowest-ranked; they are still counted in every share above, under "other").`);

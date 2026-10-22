@@ -4,6 +4,8 @@
 import { buildModel } from './index.js';
 import { runBatch } from './batchRun.js';
 import { calibrateModel } from './calibrate.js';
+import { computeLoopDominance } from './loopDominance.js';
+import { loopRanking } from './loopDominanceSummary.js';
 
 // 4D: a calibration run's cancel is cooperative (checked between
 // evaluations), not a hard `worker.terminate()` — a long calibration run
@@ -24,6 +26,18 @@ self.onmessage = async function (event) {
       const engine = buildModel(modelSnapshot, config);
       const result = engine.run();
       self.postMessage({ type: 'RESULT', result });
+    } catch (e) {
+      self.postMessage({ type: 'ERROR', message: e.message, stack: e.stack });
+    }
+  }
+
+  // Which loops matter in a finished run, for the Design canvas — scored
+  // here so a large model's loop scoring never blocks the canvas. Only the
+  // ranking (plain, small) comes back, not the per-interval shares.
+  if (type === 'LOOP_RANKING') {
+    try {
+      const ranking = loopRanking(computeLoopDominance(modelSnapshot, event.data.result));
+      self.postMessage({ type: 'LOOP_RANKING_RESULT', ranking });
     } catch (e) {
       self.postMessage({ type: 'ERROR', message: e.message, stack: e.stack });
     }

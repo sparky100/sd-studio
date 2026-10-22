@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
+import { useLoopRankingInfo, shareWords } from '../loopRankingContext.js';
+import LoopRankingNotice from './LoopRankingNotice.jsx';
 
 // A loop counts as "first-order stock" when it's just a stock and ONE flow
 // directly wired to that same stock (its own inflow or outflow) — the
@@ -39,9 +41,22 @@ export default function LoopsSection({ allLoops, model, nameOf, onHoverLoop, onS
   const { C: d } = useTheme();
   const [expandedIds, setExpandedIds] = useState(() => new Set());
   const [groupExpanded, setGroupExpanded] = useState(false);
+  const [minorExpanded, setMinorExpanded] = useState(false);
 
-  const firstOrder = allLoops.filter(l => isFirstOrderStockLoop(l, model));
-  const others = allLoops.filter(l => !isFirstOrderStockLoop(l, model));
+  // On the Design canvas, once the latest run has ranked the loops, the list
+  // follows that ranking: the loops that matter first (with their share),
+  // the minor ones behind one row, and any loop the run didn't score (e.g.
+  // added since) after them as before.
+  const info = useLoopRankingInfo();
+  const ranked = info?.status === 'ready' ? info.byStableId : null;
+  const entryOf = loop => ranked?.get(loop.stableId) || null;
+  const byRank = (a, b) => entryOf(a).order - entryOf(b).order;
+  const matters = ranked ? allLoops.filter(l => entryOf(l)?.matters).sort(byRank) : [];
+  const minor = ranked ? allLoops.filter(l => entryOf(l) && !entryOf(l).matters).sort(byRank) : [];
+  const unranked = ranked ? allLoops.filter(l => !entryOf(l)) : allLoops;
+
+  const firstOrder = unranked.filter(l => isFirstOrderStockLoop(l, model));
+  const others = unranked.filter(l => !isFirstOrderStockLoop(l, model));
 
   function toggleExpanded(id) {
     setExpandedIds(prev => {
@@ -55,6 +70,7 @@ export default function LoopsSection({ allLoops, model, nameOf, onHoverLoop, onS
     const path = nameOf ? loop.nodeIds.map(nameOf).join(' → ') : loop.nodeIds.join(' → ');
     const summary = `${loop.label} · ${loop.nodeIds.length} variable${loop.nodeIds.length === 1 ? '' : 's'}`;
     const expanded = expandedIds.has(loop.id);
+    const share = ranked ? shareWords(entryOf(loop)) : null;
     const color = loop.type === 'R' ? d.polarityPositive : d.polarityNegative;
     return (
       <div
@@ -101,6 +117,9 @@ export default function LoopsSection({ allLoops, model, nameOf, onHoverLoop, onS
             style={{ flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color, fontSize: '10px', padding: '2px', lineHeight: 1 }}
           >{expanded ? '▾' : '▸'}</button>
         </div>
+        {share && (
+          <div data-testid="loop-share" style={{ fontSize: '10px', color: d.textMuted }}>{share}</div>
+        )}
         {expanded && (
           <div style={{ marginTop: '2px', fontSize: '10px', color, opacity: 0.85, wordBreak: 'break-word' }}>{path}</div>
         )}
@@ -108,12 +127,37 @@ export default function LoopsSection({ allLoops, model, nameOf, onHoverLoop, onS
     );
   }
 
-  if (others.length === 0 && firstOrder.length === 0) {
+  if (allLoops.length === 0) {
     return <div style={{ fontSize: t.fontSize.sm, color: d.textMuted, padding: `${t.space.xs} 0` }}>No feedback loops detected yet.</div>;
   }
 
+  const groupRow = (label, open, toggle, testId) => (
+    <div
+      data-testid={testId}
+      onClick={toggle}
+      style={{
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer',
+        padding: '3px 8px', borderRadius: t.radius.sm, marginBottom: '2px',
+        border: `1px dashed ${d.border}`, fontSize: t.fontSize.xs, color: d.textMuted,
+      }}
+    >
+      <span>{label}</span>
+      <span style={{ fontSize: '10px' }}>{open ? '▾' : '▸'}</span>
+    </div>
+  );
+
   return (
     <div style={{ maxHeight: '30vh', overflowY: 'auto' }}>
+      <LoopRankingNotice />
+      {matters.map(renderLoopRow)}
+      {minor.length > 0 && groupRow(
+        `${minor.length} minor loop${minor.length === 1 ? '' : 's'}`,
+        minorExpanded, () => setMinorExpanded(o => !o), 'loops-minor-group',
+      )}
+      {minorExpanded && minor.map(renderLoopRow)}
+      {ranked && unranked.length > 0 && (
+        <div style={{ fontSize: '10px', color: d.textMuted, margin: '4px 0 2px' }}>Not scored in that run</div>
+      )}
       {others.map(renderLoopRow)}
       {firstOrder.length > 0 && (
         <>

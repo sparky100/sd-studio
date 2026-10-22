@@ -16,6 +16,7 @@ import { PatternChips, PatternSlotForm } from '../shared/EquationPatternPicker.j
 import { getSubscripts, hasSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
 import CollapsibleSection from './panels/CollapsibleSection.jsx';
 import { ExplainSection } from './panels/ExplainPanel.jsx';
+import { LoopShareLine } from './panels/LoopRankingNotice.jsx';
 
 // Generic evidence/assumption editing UI, reused for every backable target
 // type (stock/flow/variable/causal_link/reference_mode/feedback_loop) — see
@@ -347,6 +348,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
         </div>
 
         {Field({ label: 'Members' }, <div style={{ fontSize: t.fontSize.sm, color: d.text }}>{loop.nodeIds.map(nameOf).join(' → ')}</div>)}
+        {Field({ label: 'How much it matters' }, <LoopShareLine stableId={loop.stableId} withNotice />)}
 
         <BackingSection model={model} onChange={onChange} d={d} inStyle={inStyle} Field={Field} targetType="feedback_loop" targetId={selectedId} onSwitchToForms={onSwitchToForms} />
       </div>
