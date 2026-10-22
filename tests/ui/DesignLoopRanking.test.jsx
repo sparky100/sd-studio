@@ -9,6 +9,7 @@ import { detectLoops } from '../../src/engine/loops.js';
 import { computeLoopDominance } from '../../src/engine/loopDominance.js';
 import { loopRanking } from '../../src/engine/loopDominanceSummary.js';
 import covid from '../fixtures/covid-seir-distancing.json';
+import { toggleViewOption, viewCheckbox, closeViewMenu } from './viewMenuHelpers.js';
 
 // Which loops matter, on the Design canvas: from the latest run, the loops
 // panel ranks them (minor ones collapsed), the canvas carries chips for the
@@ -73,13 +74,22 @@ describe('Design loops panel with a ranked run', () => {
 });
 
 describe('Design canvas loop chips', () => {
+  test('Design opens with loop labels off, even when they were on last time', () => {
+    localStorage.setItem('sd.pref.loopLabels', 'true');
+    localStorage.setItem(`sd.viewPrefs.${covid.id || ''}`, JSON.stringify({ showLoopLabels: true, showCausalLinks: true }));
+    const { container } = render(<VisualDesigner model={covid} onChange={() => {}} />);
+    expect(viewCheckbox(/Loop labels/).checked).toBe(false);
+    closeViewMenu();
+    expect(chips(container)).toHaveLength(0);
+  });
+
   const chips = container => container.querySelectorAll(`.react-flow__node[data-id^="${loopLabelNodeId('')}"]`);
 
   test(`with a ranked run, only the top ${CANVAS_CHIP_LOOPS} loops that matter get a chip, not all 37`, async () => {
-    localStorage.setItem('sd.pref.loopLabels', 'true');
     const { container } = render(
       <VisualDesigner model={covid} onChange={() => {}} loopRun={{ result, model: covid, current: true }} onRunForLoops={() => {}} />,
     );
+    toggleViewOption(/Loop labels/);
     await waitFor(() => expect(chips(container).length).toBeGreaterThan(0));
     expect(chips(container).length).toBeLessThanOrEqual(CANVAS_CHIP_LOOPS);
     const top = new Set(ranking.loops.filter(l => l.matters).slice(0, CANVAS_CHIP_LOOPS).map(l => l.stableId));
@@ -87,8 +97,35 @@ describe('Design canvas loop chips', () => {
   });
 
   test('without a run the chips are as before (one per loop)', async () => {
-    localStorage.setItem('sd.pref.loopLabels', 'true');
     const { container } = render(<VisualDesigner model={covid} onChange={() => {}} />);
+    toggleViewOption(/Loop labels/);
     await waitFor(() => expect(chips(container).length).toBeGreaterThan(CANVAS_CHIP_LOOPS));
+  });
+});
+
+describe('Design loops panel — same controls as Run → Dominance', () => {
+  test('search, "through a variable" and type narrow the list, with a count', () => {
+    render(withRanking(ready(), <LoopsSection allLoops={allLoops} model={covid} nameOf={nameOf} />));
+    const matterCount = ranking.loops.filter(l => l.matters).length;
+    expect(screen.getByTestId('loops-count').textContent).toBe(`${matterCount} of 37 loops matter`);
+
+    fireEvent.change(screen.getByLabelText('Loops through'), { target: { value: 'target_distancing' } });
+    const through = allLoops.filter(l => l.nodeIds.includes('target_distancing')).length;
+    expect(screen.getByTestId('loops-count').textContent).toBe(`Showing ${through} of 37 loops`);
+
+    fireEvent.change(screen.getByLabelText('Loops through'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Loop type'), { target: { value: 'R' } });
+    expect(screen.getByTestId('loops-count').textContent).toBe(`Showing ${loops.reinforcing.length} of 37 loops`);
+
+    fireEvent.change(screen.getByLabelText('Loop type'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Search loops'), { target: { value: 'no such loop' } });
+    expect(screen.getByText('No loops match.')).toBeTruthy();
+  });
+
+  test('without a run the controls still work, and the count is just the number of loops', () => {
+    render(<LoopsSection allLoops={allLoops} model={covid} nameOf={nameOf} />);
+    expect(screen.getByTestId('loops-count').textContent).toBe('37 loops');
+    fireEvent.change(screen.getByLabelText('Search loops'), { target: { value: 'distancing_increase' } });
+    expect(screen.getByTestId('loops-count').textContent).toMatch(/^Showing [1-9]\d* of 37 loops$/);
   });
 });

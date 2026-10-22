@@ -55,7 +55,13 @@ matter, because Loops That Matter needs a run and Design had none.
   panel (ranked, shares, minor collapsed, the where-from line with
   Run/Run again), the loop inspector ("How much it matters") and "How this
   works" (the variable's loops in order, with shares). With a ranking the
-  canvas carries chips for the top 5 loops that matter only.
+  canvas carries chips for the top 5 loops that matter only. The Loops
+  panel has the Dominance page's controls too (search, "loops through",
+  type, and a count), with or without a run.
+- **Loop labels are off whenever Design opens** (product owner). They can
+  be switched on for the session from the View menu, but Design no longer
+  restores them, and the old app-wide setting no longer turns them on
+  there. The Run diagram keeps remembering its own setting.
 - **MCP / AI grounding:** `loops` lists the loops that matter;
   `minorLoops.count` and its rule; the text says "N minor loops not listed".
   MCP 0.6.2.

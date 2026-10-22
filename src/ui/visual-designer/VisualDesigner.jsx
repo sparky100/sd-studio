@@ -817,7 +817,12 @@ function loadStructureViewPref(modelId, readOnly) {
   if (saved) return saved.structureView;
   return readOnly ? (loadLegacyRunStructureView(modelId) ?? false) : false;
 }
+// Design always opens with loop labels off (product decision, October 2026:
+// on a model with many loops they crowd the canvas); they can be switched on
+// for the session from the View menu. The Run diagram keeps remembering its
+// own setting.
 function loadLoopLabelsPref(modelId, readOnly) {
+  if (!readOnly) return false;
   return loadViewPrefs(modelId, readOnly)?.showLoopLabels ?? loadLegacyLoopLabels();
 }
 
