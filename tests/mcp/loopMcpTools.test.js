@@ -2,13 +2,14 @@
 // itself is exercised end to end over MCP stdio by mcp/test/e2e.test.mjs.
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
   normaliseModelInput, resolveInFolder, safeFileName, nonFinitePaths, runConfig, formatGuide,
   validationReport, save, run, calibrate, ToolError, MAX_STEPS,
   resolveSet, scenariosForFile, compareScenarios, checkApproach, explain, sensitivity, shapeOf, seriesStats, fmtIn, changeText,
-  checkFit, loopDominance, assertModel,
+  checkFit, loopDominance, assertModel, chartData, MAX_CHART_POINTS,
 } from '../../mcp/src/tools.js';
 import { splitImportedScenarios } from '../../src/db/scenarioTransfer.js';
 import { referenceModels } from '../../src/data/referenceModels.js';
@@ -439,3 +440,56 @@ describe('structured JSON output', () => {
     expect(out.validation.errors).toHaveLength(1);
   });
 });
+
+describe('modelling guide', () => {
+  test('is the loop-modelling skill without its YAML header', async () => {
+    const { loadGuideText, stripFrontmatter } = await import('../../mcp/src/guide.js');
+    const raw = readFileSync(new URL('../../mcp/skills/loop-modelling/SKILL.md', import.meta.url), 'utf8');
+    expect(raw).toMatch(/^---\nname: loop-modelling\n/);
+    const guide = loadGuideText();
+    expect(guide).toMatch(/^# Modelling with Loop/);
+    expect(guide).not.toMatch(/^name: /m);
+    expect(stripFrontmatter('no header')).toBe('no header');
+  });
+
+  test('names only tools the server has', async () => {
+    const { loadGuideText } = await import('../../mcp/src/guide.js');
+    const server = readFileSync(new URL('../../mcp/src/server.js', import.meta.url), 'utf8');
+    const registered = new Set([...server.matchAll(/registerTool\('(loop_\w+)'/g)].map(m => m[1]));
+    const named = new Set([...loadGuideText().matchAll(/\b(loop_[a-z_]+)\b/g)].map(m => m[1]));
+    for (const tool of named) expect(registered, tool).toContain(tool);
+  });
+});
+
+describe('values over time for charts', () => {
+  const bassModel = () => JSON.parse(JSON.stringify(referenceModels.find(m => m.id === 'ref-bass-diffusion')));
+
+  test('chartData samples the outputs at evenly spaced times, first and last included', () => {
+    const model = bassModel();
+    const result = { timeAxis: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], timeSeries: { adopters: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10.123456] } };
+    const c = chartData(model, result, ['adopters'], 3);
+    expect(c.time).toEqual([0, 5, 10]);
+    expect(c.series).toEqual([{ name: 'adopters', units: model.stocks.find(s => s.id === 'adopters').units || null, values: [0, 5, 10.12] }]);
+    expect(chartData(model, result, ['adopters'], 100).time).toHaveLength(11);
+    expect(MAX_CHART_POINTS).toBeGreaterThanOrEqual(100);
+  });
+
+  test('loop_run_model with points: a CSV block in text, timeSeries in JSON; without, neither', async () => {
+    const model = bassModel();
+    const text = await run({ model, points: 5 }, '/nonexistent');
+    expect(text).toMatch(/```csv\ntime,adopters,non_adopters\n/);
+    expect(await run({ model }, '/nonexistent')).not.toMatch(/```csv/);
+    const json = JSON.parse(await run({ model, points: 5, outputs: ['adopters'], format: 'json' }, '/nonexistent'));
+    expect(json.timeSeries.time).toHaveLength(5);
+    expect(json.timeSeries.series.map(s => s.name)).toEqual(['adopters']);
+    expect(json.timeSeries.series[0].values.at(-1)).toBeGreaterThan(json.timeSeries.series[0].values[0]);
+  });
+
+  test('loop_compare_scenarios with points: one series per output and scenario', async () => {
+    const model = bassModel();
+    const json = JSON.parse(await compareScenarios({ model, outputs: ['adopters'], scenarios: [{ name: 'Fast', set: { q: 0.6 } }], points: 4, format: 'json' }, '/nonexistent'));
+    expect(json.timeSeries.series.map(s => s.name)).toEqual(['adopters (As is)', 'adopters (Fast)']);
+    expect(json.timeSeries.time).toHaveLength(4);
+  });
+});
+

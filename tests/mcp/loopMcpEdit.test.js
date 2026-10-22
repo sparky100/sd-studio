@@ -12,6 +12,7 @@ import { validateModel } from '../../src/engine/validator.js';
 
 const walk = referenceModels.find(m => m.id === 'ref-fit-to-data-walkthrough');
 const clone = m => JSON.parse(JSON.stringify(m));
+const findId = name => ['stocks', 'flows', 'auxiliaries', 'constants'].flatMap(k => walk[k] || []).find(v => v.name === name).id;
 const withExtras = () => ({
   ...clone(walk),
   graph: { nodes: { customers: { x: 10, y: 20 }, adoption: { x: 30, y: 40 } } },
@@ -20,6 +21,20 @@ const withExtras = () => ({
 });
 
 describe('applyEdits', () => {
+  test('evidence and assumptions can back a causal link, named "From -> To"', () => {
+    const before = { ...withExtras(), causalLinks: [{ id: 'cl_wom', fromId: findId('word_of_mouth'), toId: findId('adoption'), polarity: '+' }] };
+    const { model } = applyEdits(before, [
+      { op: 'add_evidence', description: 'Referral survey', source: 'Customer survey 2025', attachTo: ['word_of_mouth -> adoption'] },
+      { op: 'add_assumption', text: 'Referrals scale with customers', attachTo: 'word_of_mouth' },
+    ]);
+    const ev = model.evidence.find(e => e.description === 'Referral survey');
+    expect(model.backingLinks).toContainEqual(expect.objectContaining({ recordType: 'evidence', recordId: ev.id, targetType: 'causal_link', targetId: 'cl_wom' }));
+    const as = model.assumptions.find(a => a.text === 'Referrals scale with customers');
+    const { model: attached } = applyEdits(model, [{ op: 'attach', record: as.id, to: ['word_of_mouth->adoption'] }]);
+    expect(attached.backingLinks).toContainEqual(expect.objectContaining({ recordType: 'assumption', recordId: as.id, targetType: 'causal_link', targetId: 'cl_wom' }));
+    expect(() => applyEdits(before, [{ op: 'add_evidence', description: 'x', attachTo: 'adoption -> word_of_mouth' }])).toThrow(/no causal link from/);
+  });
+
   test('update, rename, add and attach — and everything else is kept', () => {
     const before = withExtras();
     const { model, log } = applyEdits(before, [

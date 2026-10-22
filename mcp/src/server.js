@@ -12,8 +12,9 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { fenceModelContent } from '../../src/llm/prompts.js';
 import { checkForUpdate, updateCheckEnabled, updateNotice, DEFAULT_UPDATE_URL } from './updates.js';
-import { documentModel, diffModels, extremeConditions, monteCarlo, checkUnits, MAX_MONTE_CARLO_RUNS } from './analysis.js';
-import { VERSION, ToolError, MAX_SCENARIOS, MAX_SWEEP_RUNS, formatGuide, listModels, readModel, validate, run, loopDominance, checkApproach, explain, assertModel, checkFit, calibrate, compareScenarios, sensitivity, save, editModel, openInApp, takeNotices } from './tools.js';
+import { documentModel, diffModels, extremeConditions, monteCarlo, checkUnits, evidenceCoverage, MAX_MONTE_CARLO_RUNS } from './analysis.js';
+import { loadGuideText } from './guide.js';
+import { VERSION, MAX_CHART_POINTS, ToolError, MAX_SCENARIOS, MAX_SWEEP_RUNS, formatGuide, listModels, readModel, validate, run, loopDominance, checkApproach, explain, assertModel, checkFit, calibrate, compareScenarios, sensitivity, save, editModel, openInApp, takeNotices } from './tools.js';
 
 function modelsFolder(argv = process.argv.slice(2)) {
   const i = argv.indexOf('--folder');
@@ -28,6 +29,7 @@ function modelsFolder(argv = process.argv.slice(2)) {
 const FOLDER = modelsFolder();
 
 const WORKFLOW = `How to build a Loop model with these tools:
+0. Before building or changing a model, read loop_get_guide: Loop's modelling method — the two ways to build (Describe, or one of the three Interview strategies), how to structure stocks, flows and feedback, which tool answers which question, and evidence mode (gather, record and link evidence and assumptions for every element, then check coverage with loop_evidence_coverage) for when the person asks for it. Follow it.
 1. Read the format first: loop_get_format() gives the schema, the equation rules and a complete example model. Use example "with-data" if the person has data to fit.
 2. Draft the model JSON, then loop_validate_model. Fix every error and re-validate until there are none. To change an EXISTING model, use loop_edit_model rather than rewriting and re-saving the whole JSON: it changes only what you name and keeps the layout, evidence and tests.
 3. loop_explain tells you how any part of a model works — for a variable, how it is calculated and what it depends on; for a sub-model, what it holds and what crosses its boundary. Use it to understand a model you have been given before you say anything about it.
@@ -35,7 +37,7 @@ const WORKFLOW = `How to build a Loop model with these tools:
    For "what if" questions, don't edit the model: use \`set\` on loop_run_model for a quick try, loop_compare_scenarios to compare options side by side (including the model's saved scenarios), and loop_sensitivity to see how results respond across a range of a parameter, and where the behaviour changes.
    When you need to compute with the results, chain analyses, or compare values exactly, pass \`format: "json"\` to loop_run_model, loop_compare_scenarios, loop_sensitivity, loop_check_fit, loop_calibrate, loop_assert_model or loop_loop_dominance: the answer is then the same findings as structured JSON you can parse and work with.
 5. If there is data, loop_check_fit says how close the model is. Only if the person agrees, loop_calibrate the constants you are genuinely unsure of, and say a good fit shows the values are consistent with the data, not that they are right.
-   To review a model: loop_extreme_conditions (does it behave at the edges?), loop_monte_carlo (how much do the results depend on the uncertain numbers?), loop_check_units, and loop_document for the write-up. loop_diff_models shows what changed between two versions — use it to check your own edits.
+   To review a model: loop_extreme_conditions (does it behave at the edges?), loop_monte_carlo (how much do the results depend on the uncertain numbers?), loop_check_units, loop_evidence_coverage (what backs each element, and what nothing backs), and loop_document for the write-up. loop_diff_models shows what changed between two versions — use it to check your own edits.
 6. If the model carries its own tests, loop_assert_model checks the run against them: the expected values stored in the model's "tests" array, and the goals that must hold at every step. A red test means the change moved the model's behaviour — say so rather than reporting a clean run.
 7. loop_save_model with a clear name, and tell the person the file name.
 8. When the person wants it in Loop, loop_open_in_app opens it in their browser. For a file exported from Loop, Loop then offers to update the original model (keeping the current one in its version history); otherwise it is added as a new model. Ask before opening it.
@@ -60,6 +62,7 @@ const runArgs = {
 };
 const setArg = z.record(z.number()).optional().describe('Try different values without editing the model: constants or stocks\' starting values by name, e.g. { "word_of_mouth": 0.2 }');
 const outputsArg = z.array(z.string()).optional().describe('Stocks, flows or variables to report, by name (default: the stocks)');
+const pointsArg = z.number().int().min(2).max(MAX_CHART_POINTS).optional().describe('Also return the values over time at this many evenly spaced times (e.g. 50), for a chart. Omit for the summary only.');
 const formatArg = z.enum(['text', 'json']).optional().describe('"text" (default): a readable answer. "json": the same findings as machine-readable structured data (a JSON text block) for computing, comparing and chaining analyses.');
 
 function text(t) { return { content: [{ type: 'text', text: t }] }; }
@@ -109,6 +112,13 @@ function handler(fn) {
   };
 }
 
+server.registerTool('loop_get_guide', {
+  title: 'How to model with Loop',
+  description: 'Loop\'s modelling method, the same guidance as Loop\'s in-app AI Designer and Interview: choosing Describe or Interview (reference mode first, causal mapping, structural iceberg), structuring stocks, flows and feedback loops, which tool to use for which question, evidence mode (gather, record and link evidence and assumptions, then check coverage), and how to report results. Read it before building or changing a model.',
+  inputSchema: {},
+  annotations: { readOnlyHint: true },
+}, handler(() => loadGuideText()));
+
 server.registerTool('loop_get_format', {
   title: 'Loop model format',
   description: 'The Loop model JSON format: schema, equation grammar and rules (the same ones Loop\'s own AI uses), how to attach data, and a complete example model.',
@@ -139,8 +149,8 @@ server.registerTool('loop_validate_model', {
 
 server.registerTool('loop_run_model', {
   title: 'Run a Loop model',
-  description: 'Run a model with Loop\'s simulation engine and summarise the behaviour: each stock\'s start, end, peak and trough with when they happen, flows and key variables, the model\'s goals (met or missed), and things to check such as stocks going negative.',
-  inputSchema: { model: modelArg, file: fileArg, set: setArg, format: formatArg, ...runArgs },
+  description: 'Run a model with Loop\'s simulation engine and summarise the behaviour: each stock\'s start, end, peak and trough with when they happen, flows and key variables, the model\'s goals (met or missed), and things to check such as stocks going negative. With `points`, also the values over time of the chosen `outputs` (default: the stocks), for drawing a behaviour-over-time chart: a CSV block in text, `timeSeries` in JSON.',
+  inputSchema: { model: modelArg, file: fileArg, set: setArg, format: formatArg, ...runArgs, outputs: outputsArg, points: pointsArg },
   annotations: { readOnlyHint: true },
 }, handler(args => run(args, FOLDER)));
 
@@ -200,7 +210,7 @@ server.registerTool('loop_calibrate', {
 
 server.registerTool('loop_compare_scenarios', {
   title: 'Compare scenarios',
-  description: `Run the model as it is alongside up to ${MAX_SCENARIOS} scenarios (different values for constants or stocks' starting values) with the same settings, and compare them side by side: each output's end value and change against the model as it is, its peak and when, its lowest value and the shape of the run, and which goals each scenario meets. Scenarios can be given here, or taken from the scenarios saved with the model (Export JSON includes them). Runs are deterministic, so differences are exact.`,
+  description: `Run the model as it is alongside up to ${MAX_SCENARIOS} scenarios (different values for constants or stocks' starting values) with the same settings, and compare them side by side: each output's end value and change against the model as it is, its peak and when, its lowest value and the shape of the run, and which goals each scenario meets. Scenarios can be given here, or taken from the scenarios saved with the model (Export JSON includes them). Runs are deterministic, so differences are exact. With \`points\`, also every scenario's values over time, for one chart comparing them.`,
   inputSchema: {
     model: modelArg,
     file: fileArg,
@@ -208,6 +218,7 @@ server.registerTool('loop_compare_scenarios', {
     saved: z.union([z.literal('all'), z.array(z.string())]).optional().describe('Saved scenarios to include, by name, or "all"'),
     baseName: z.string().optional().describe('Label for the model as it is (default "As is")'),
     outputs: outputsArg,
+    points: pointsArg,
     format: formatArg,
     ...runArgs,
   },
@@ -304,6 +315,13 @@ server.registerTool('loop_monte_carlo', {
   annotations: { readOnlyHint: true },
 }, handler(args => monteCarlo(args, FOLDER)));
 
+server.registerTool('loop_evidence_coverage', {
+  title: 'Evidence coverage',
+  description: 'What backs each part of the model: every stock, flow, auxiliary, constant, causal link and reference mode, as backed by evidence, by assumptions only, or unbacked — with the records behind each. Flags unbacked causal links that sit in several feedback loops, elements resting only on contested or low-confidence assumptions, and evidence or assumptions not linked to anything. Use it as the check before calling an evidence-backed model finished.',
+  inputSchema: { model: modelArg, file: fileArg, format: formatArg },
+  annotations: { readOnlyHint: true },
+}, handler(fenced(args => evidenceCoverage(args, FOLDER))));
+
 server.registerTool('loop_check_units', {
   title: 'Check units',
   description: 'The units findings on their own: equations that add or compare different units, flows not measured in their stock\'s units per time unit (with the factor when only the scale differs, e.g. per month vs per year), delays whose time constant has the wrong units, and the variables with no units or units that cannot be read.',
@@ -329,6 +347,7 @@ server.registerTool('loop_edit_model', {
 - add_evidence { description, type?, source?, strength?, dataPoints? [{time, value}], attachTo? [names] }
 - add_assumption { text, contested?, confidence?, attachTo? [names] }
 - attach { record (evidence or assumption id), to [names] }
+  (attachTo / to take variable names, or a causal link as "From -> To", e.g. "price -> demand")
 - rename_element { range, from, to } — a subscript element, renamed everywhere: values, per-element equations, Var[Element] references
 - set_run { startTime?, stopTime?, dt?, savePer?, timeUnit?, startDate?, integrationMethod?, seed? }
 With \`file\`, the file is edited in place and the previous version kept as "<file>.bak". With \`saveAs\`, the result is saved as a new model and the original untouched. With an inline \`model\`, the edited model is returned. Edits that would add validation errors are refused unless allowErrors.`,
@@ -349,7 +368,7 @@ server.registerPrompt('build_model', {
 }, ({ system }) => ({
   messages: [{
     role: 'user',
-    content: { type: 'text', text: `Build a Loop system dynamics model of this system:\n\n${system}\n\n${WORKFLOW}\nAsk me about anything essential you can't reasonably assume, and list the assumptions you made.` },
+    content: { type: 'text', text: `Build a Loop system dynamics model of this system:\n\n${system}\n\nFollow Loop's modelling method below.\n\n${loadGuideText()}` },
   }],
 }));
 

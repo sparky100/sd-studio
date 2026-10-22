@@ -6,6 +6,7 @@
 //   extremeConditions    — the extreme-conditions test battery
 //   monteCarlo           — uncertainty bands from sampled parameters
 //   checkUnits           — the units findings on their own
+//   evidenceCoverage     — what backs each element, and what nothing backs
 //
 // Each one is the app's own code (src/reports, src/engine, src/ui's pure
 // helpers); this file only gathers inputs and words the answer. Plain
@@ -21,6 +22,7 @@ import { listOverridableVariables } from '../../src/engine/applyOverrides.js';
 import { evaluateGoals } from '../../src/engine/goalsEvaluation.js';
 import { validateModel } from '../../src/engine/validator.js';
 import { parseUnitString, UNKNOWN } from '../../src/engine/units.js';
+import { detectLoops } from '../../src/engine/loops.js';
 import { formatNumber as fmt, timeLabel } from '../../src/llm/resultsDigest.js';
 import {
   ToolError, modelFrom, normaliseModelInput, noteNewerFormat, validationReport, notRun, asJson, runConfig,
@@ -273,3 +275,113 @@ export async function checkUnits(args, folder) {
   lines.push('', 'Units are checked by dimension and scale for registered units (people/month vs people/year is a factor of 12); unregistered units are compared by exact symbol.');
   return lines.join('\n');
 }
+
+// ── Evidence coverage ──────────────────────────────────────────────────────
+
+const SINGULAR = { Stocks: 'stock', Flows: 'flow', Auxiliaries: 'auxiliary', Constants: 'constant', 'Causal links': 'causal link', 'Reference modes': 'reference mode' };
+
+// An assumption is weak backing when it is contested or held with less than
+// this confidence (0–1).
+const WEAK_CONFIDENCE = 0.5;
+
+const COVERAGE_KINDS = [
+  ['stocks', 'stock', 'Stocks'],
+  ['flows', 'flow', 'Flows'],
+  ['auxiliaries', 'variable', 'Auxiliaries'],
+  ['constants', 'variable', 'Constants'],
+];
+
+// Every element that evidence or an assumption can back — the variables,
+// the causal links and the reference modes — with the records that back it
+// (model.backingLinks, ADR-017): "evidenced" if any is evidence, "assumed"
+// if only assumptions, "unbacked" if none. Assumption-only backing that is
+// contested or low-confidence is "weak". Plain function over the model, so
+// tests/mcp checks it directly.
+export function evidenceCoverageData(model) {
+  const evidence = new Map((model.evidence || []).map(r => [r.id, r]));
+  const assumptions = new Map((model.assumptions || []).map(r => [r.id, r]));
+  const links = model.backingLinks || [];
+  const nameOf = new Map(COVERAGE_KINDS.flatMap(([list]) => (model[list] || []).map(v => [v.id, v.name])));
+  const usedRecords = new Set();
+
+  const { reinforcing = [], balancing = [] } = detectLoops(model);
+  const loopsPerLink = {};
+  for (const loop of [...reinforcing, ...balancing]) for (const id of loop.linkIds || []) loopsPerLink[id] = (loopsPerLink[id] || 0) + 1;
+
+  const entry = (kind, label, targetType, target, extra = {}) => {
+    const backing = links.filter(b => b.targetType === targetType && b.targetId === target.id);
+    const records = [];
+    for (const b of backing) {
+      const rec = b.recordType === 'evidence' ? evidence.get(b.recordId) : assumptions.get(b.recordId);
+      if (!rec) continue;
+      usedRecords.add(`${b.recordType}|${rec.id}`);
+      records.push(b.recordType === 'evidence'
+        ? { type: 'evidence', id: rec.id, kind: rec.type || '', text: rec.description || '', source: rec.source || '', strength: rec.strength ?? null }
+        : { type: 'assumption', id: rec.id, text: rec.text || '', contested: !!rec.contested, confidence: rec.confidence ?? null });
+    }
+    const evidenced = records.some(r => r.type === 'evidence');
+    const status = evidenced ? 'evidenced' : records.length ? 'assumed' : 'unbacked';
+    const weak = status === 'assumed' && records.every(r => r.contested || (r.confidence != null && r.confidence < WEAK_CONFIDENCE));
+    return { kind, name: label, id: target.id, status, weak, records, ...extra };
+  };
+
+  const elements = [];
+  for (const [list, targetType, kind] of COVERAGE_KINDS) {
+    for (const v of model[list] || []) elements.push(entry(kind, v.name, targetType, v));
+  }
+  for (const l of model.causalLinks || []) {
+    const label = `${nameOf.get(l.fromId) ?? l.fromId} -> ${nameOf.get(l.toId) ?? l.toId}`;
+    elements.push(entry('Causal links', label, 'causal_link', l, { loops: loopsPerLink[l.id] || 0 }));
+  }
+  for (const r of model.referenceModes || []) {
+    elements.push(entry('Reference modes', r.description || r.id, 'reference_mode', r));
+  }
+
+  const count = status => elements.filter(e => e.status === status).length;
+  const unlinked = [
+    ...[...evidence.values()].filter(r => !usedRecords.has(`evidence|${r.id}`)).map(r => ({ type: 'evidence', id: r.id, text: r.description || '' })),
+    ...[...assumptions.values()].filter(r => !usedRecords.has(`assumption|${r.id}`)).map(r => ({ type: 'assumption', id: r.id, text: r.text || '' })),
+  ];
+  return {
+    ok: true,
+    total: elements.length,
+    evidenced: count('evidenced'),
+    assumed: count('assumed'),
+    unbacked: count('unbacked'),
+    weak: elements.filter(e => e.weak).length,
+    elements,
+    unlinkedRecords: unlinked,
+  };
+}
+
+export async function evidenceCoverage(args, folder) {
+  const model = await modelFrom(args, folder);
+  const data = evidenceCoverageData(model);
+  if (args.format === 'json') return asJson(data);
+  if (data.total === 0) return 'The model has nothing to back yet: no stocks, flows, variables, causal links or reference modes.';
+  const backed = data.evidenced + data.assumed;
+  const lines = [`${backed} of ${data.total} backed: ${data.evidenced} by evidence, ${data.assumed} by assumptions only. ${data.unbacked} unbacked.`];
+  const byKind = [...new Set(data.elements.map(e => e.kind))].map(kind => {
+    const es = data.elements.filter(e => e.kind === kind);
+    const n = st => es.filter(e => e.status === st).length;
+    return [kind, es.length, n('evidenced'), n('assumed'), n('unbacked')];
+  });
+  lines.push('', table(['', 'Total', 'Evidence', 'Assumed', 'Unbacked'], byKind));
+  const unbacked = data.elements.filter(e => e.status === 'unbacked');
+  if (unbacked.length) {
+    lines.push('', 'Unbacked:');
+    for (const e of unbacked) lines.push(`- ${SINGULAR[e.kind]} ${e.name}${e.loops >= 2 ? ` (in ${e.loops} feedback loops: back this one first)` : ''}`);
+  }
+  const weak = data.elements.filter(e => e.weak);
+  if (weak.length) {
+    lines.push('', `Resting only on contested or low-confidence (< ${WEAK_CONFIDENCE}) assumptions — worth testing with loop_sensitivity or loop_monte_carlo, and worth finding evidence for:`);
+    for (const e of weak) lines.push(`- ${e.name}: ${e.records.map(r => `"${r.text}"${r.contested ? ' (contested)' : ''}${r.confidence != null ? ` (confidence ${r.confidence})` : ''}`).join('; ')}`);
+  }
+  if (data.unlinkedRecords.length) {
+    lines.push('', 'Records not linked to anything (attach them with loop_edit_model "attach", or remove them):');
+    for (const r of data.unlinkedRecords) lines.push(`- ${r.type} ${r.id}: ${r.text}`);
+  }
+  if (!unbacked.length && !weak.length) lines.push('', 'Everything is backed.');
+  return lines.join('\n');
+}
+

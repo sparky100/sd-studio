@@ -38,17 +38,19 @@ const call = async (name, args = {}) => {
   return { text: res.content.map(c => c.text).join('\n'), isError: !!res.isError };
 };
 
-test('lists the twenty-one tools and the build_model prompt, with workflow instructions', async () => {
+test('lists the twenty-three tools and the build_model prompt, with workflow instructions', async () => {
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(t => t.name).sort(), [
     'loop_assert_model', 'loop_calibrate', 'loop_check_approach', 'loop_check_fit', 'loop_check_units', 'loop_compare_scenarios', 'loop_diff_models', 'loop_document',
-    'loop_edit_model', 'loop_explain', 'loop_extreme_conditions', 'loop_get_format', 'loop_list_models', 'loop_loop_dominance', 'loop_monte_carlo',
+    'loop_edit_model', 'loop_evidence_coverage', 'loop_explain', 'loop_extreme_conditions', 'loop_get_format', 'loop_get_guide', 'loop_list_models', 'loop_loop_dominance', 'loop_monte_carlo',
     'loop_open_in_app', 'loop_read_model', 'loop_run_model', 'loop_save_model', 'loop_sensitivity', 'loop_validate_model',
   ].sort());
   const { prompts } = await client.listPrompts();
   assert.deepEqual(prompts.map(p => p.name), ['build_model']);
   const prompt = await client.getPrompt({ name: 'build_model', arguments: { system: 'a reservoir' } });
   assert.match(prompt.messages[0].content.text, /a reservoir/);
+  assert.match(prompt.messages[0].content.text, /Evidence mode/, 'the build_model prompt carries the modelling guide');
+  assert.match(client.getInstructions(), /loop_get_guide/);
   assert.match(client.getInstructions(), /loop_validate_model/);
   assert.match(client.getInstructions(), /loop_compare_scenarios/);
   assert.match(client.getInstructions(), /loop_explain/);
@@ -82,6 +84,11 @@ test('the review tools answer', async () => {
   assert.match((await call('loop_extreme_conditions', { model: bass })).text, /cases need a look/);
   assert.match((await call('loop_monte_carlo', { model: bass, parameters: ['q'], runs: 20 })).text, /90% of runs between/);
   assert.match((await call('loop_check_units', { model: bass })).text, /No units mismatches/);
+  assert.match((await call('loop_evidence_coverage', { model: bass })).text, /0 of \d+ backed/);
+  assert.match((await call('loop_run_model', { model: bass, points: 5 })).text, /```csv\ntime,/);
+  const guide = (await call('loop_get_guide')).text;
+  assert.match(guide, /^# Modelling with Loop/);
+  assert.match(guide, /Interview mode/);
   assert.match((await call('loop_diff_models', { before: bass, after: { ...bass, name: 'B2' } })).text, /No differences/);
 });
 
