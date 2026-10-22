@@ -23,6 +23,15 @@ import { findIdentifierSpans, renameIdentifierInEquation } from './equations.js'
 const EQUATION_FIELD = { stock: 'initialEquation', flow: 'equation', auxiliary: 'equation' };
 const LIST_KEY = { stock: 'stocks', flow: 'flows', auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions' };
 
+// Every equation text a variable owns: its main equation (a stock's initial
+// equation) and each per-element override in `exceptEquations` (a
+// subscripted variable can give one element its own equation). Renames and
+// delete checks must see all of them — an override that still names the
+// old variable breaks the model exactly as the main equation would.
+function equationTexts(v, eqField) {
+  return [v[eqField], ...Object.values(v.exceptEquations || {})];
+}
+
 function findVariable(model, id) {
   for (const kind of Object.keys(LIST_KEY)) {
     const found = (model[LIST_KEY[kind]] || []).find(v => v.id === id);
@@ -46,7 +55,7 @@ export function findVariableReferences(model, variableId) {
     const eqField = EQUATION_FIELD[kind];
     for (const v of model[LIST_KEY[kind]] || []) {
       if (v.id === variableId) continue;
-      if (findIdentifierSpans(v[eqField], target.name).length > 0) {
+      if (equationTexts(v, eqField).some(text => findIdentifierSpans(text, target.name).length > 0)) {
         refs.push({ kind, id: v.id, name: v.name, via: 'equation' });
       }
     }
@@ -127,6 +136,7 @@ export function cascadeSummary(model, ids) {
     flows: disconnectedFlowIds.size,
     backingLinks: (model.backingLinks || []).filter(bl => doomedTargets.has(bl.targetId)).length,
     ghosts: (model.graph?.ghosts || []).filter(g => idSet.has(g.variableId)).length,
+    tests: (model.tests || []).filter(t => idSet.has(t.variableId)).length,
   };
 }
 
@@ -225,7 +235,15 @@ export function renameVariableEverywhere(model, variableId, newName) {
     const eqField = EQUATION_FIELD[kind];
     updated = {
       ...updated,
-      [LIST_KEY[kind]]: (updated[LIST_KEY[kind]] || []).map(v => ({ ...v, [eqField]: renameIdentifierInEquation(v[eqField], oldName, newName) })),
+      [LIST_KEY[kind]]: (updated[LIST_KEY[kind]] || []).map(v => ({
+        ...v,
+        [eqField]: renameIdentifierInEquation(v[eqField], oldName, newName),
+        // The per-element overrides too. Only rewritten when present, so a
+        // variable without overrides keeps no `exceptEquations` key.
+        ...(v.exceptEquations
+          ? { exceptEquations: Object.fromEntries(Object.entries(v.exceptEquations).map(([el, text]) => [el, renameIdentifierInEquation(text, oldName, newName)])) }
+          : {}),
+      })),
     };
   }
 

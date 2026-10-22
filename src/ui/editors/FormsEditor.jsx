@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import SubscriptElementsEditor from './SubscriptElementsEditor.jsx';
 import EquationEditor from '../shared/EquationEditor.jsx';
 import TableCurveEditor from './TableCurveEditor.jsx';
 
@@ -161,7 +162,7 @@ function CardNameField({ item, tabKey, model, onChange }) {
   );
 }
 
-export default function FormsEditor({ model, onChange, focusVariableId, onClearFocusVariable, onFocusVariable, focusTab, onClearFocusTab }) {
+export default function FormsEditor({ model, onChange, focusVariableId, onClearFocusVariable, onFocusVariable, focusTab, onClearFocusTab, onSubscriptElementRenamed }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const [search, setSearch] = useState('');
@@ -172,7 +173,6 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
   const [csvMsg, setCsvMsg] = useState(null);
   const csvRef = useRef(null);
   const [tfView, setTfView] = useState('table');
-  const [elementsText, setElementsText] = useState('');
   const cardRefs = useRef({});
   const [pendingDelete, setPendingDelete] = useState(null); // { ids, items, summary } | null
   // Sub-model filter on the variable tabs (SubModelFilterPills): [] = all,
@@ -183,14 +183,6 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
   // model's own order is unchanged.
   const [recentIds, setRecentIds] = useState([]);
   const scrollRef = useRef(null);
-
-  // Sync elementsText when viewing a subscript range (must come after `items` declaration — see line ~140)
-  useEffect(() => {
-    if (activeTab === 'subscripts') {
-      const first = (model[LIST_KEY[activeTab]] || [])[0];
-      setElementsText((first?.elements || []).join(', '));
-    }
-  }, [activeTab, model]);
 
   // Jump to any variable's card — switch to its tab, expand it, scroll it
   // into view. Fed either by the focusVariableId prop below (a parent
@@ -762,15 +754,13 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
         const usedBy = [...(model.stocks||[]), ...(model.flows||[]), ...(model.auxiliaries||[]), ...(model.constants||[])]
           .filter(v => getSubscripts(v).includes(item.id));
         return React.createElement('div', null,
-          Field({ label: 'Elements (comma-separated)' },
-            React.createElement('input', {
-              type: 'text', value: elementsText,
-              onChange: e => setElementsText(e.target.value),
-              onBlur: () => handleUpdate(key, item.id, { elements: elementsText.split(',').map(s => s.trim()).filter(Boolean) }),
-              style: inStyle,
-            }),
+          // Each element its own field, so a rename is carried through the
+          // model (values, per-element equations, Var[Element] references)
+          // rather than read as "remove one, add another" — see
+          // SubscriptElementsEditor.
+          Field({ label: 'Elements' },
+            React.createElement(SubscriptElementsEditor, { range: item, model, onChange, onElementRenamed: onSubscriptElementRenamed, inStyle }),
           ),
-          (item.elements || []).length === 0 && React.createElement('p', { style: { color: d.warning, fontSize: t.fontSize.xs } }, 'A subscript range needs at least one element.'),
           usedBy.length > 0 && React.createElement('div', { style: { marginTop: t.space.md } },
             React.createElement('span', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium, color: d.textMuted } }, `Used by ${usedBy.length} variable(s): `),
             usedBy.map(v => React.createElement('span', { key: v.id, style: { fontSize: t.fontSize.xs, color: d.text, marginRight: '8px' } }, v.name)),

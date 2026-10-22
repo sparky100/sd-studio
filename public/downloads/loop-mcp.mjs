@@ -22567,6 +22567,29 @@ function findIdentifierSpans(expression, name) {
   }
   return tokens.filter((tok) => tok.type === TT.IDENT && tok.value === name).map(({ start, end }) => ({ start, end }));
 }
+function findSubscriptIndexSpans(expression) {
+  if (typeof expression !== "string" || !expression) return [];
+  let tokens;
+  try {
+    tokens = tokenise(expression);
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (let i = 0; i < tokens.length - 1; i++) {
+    if (tokens[i].type !== TT.IDENT || tokens[i + 1].type !== TT.LBRACKET) continue;
+    const varName = tokens[i].value;
+    let position = 0;
+    let j = i + 2;
+    while (j < tokens.length && tokens[j].type !== TT.RBRACKET && tokens[j].type !== TT.EOF) {
+      if (tokens[j].type === TT.IDENT) out.push({ varName, position, value: tokens[j].value, start: tokens[j].start, end: tokens[j].end });
+      else if (tokens[j].type === TT.COMMA) position++;
+      j++;
+    }
+    i = j;
+  }
+  return out;
+}
 function renameIdentifierInEquation(expression, oldName, newName) {
   const spans = findIdentifierSpans(expression, oldName);
   if (spans.length === 0) return expression;
@@ -25892,6 +25915,9 @@ function buildAnalysisGrounding(model, result, extras = {}) {
 // ../src/engine/variableUsage.js
 var EQUATION_FIELD = { stock: "initialEquation", flow: "equation", auxiliary: "equation" };
 var LIST_KEY = { stock: "stocks", flow: "flows", auxiliary: "auxiliaries", constant: "constants", tableFunction: "tableFunctions" };
+function equationTexts(v, eqField) {
+  return [v[eqField], ...Object.values(v.exceptEquations || {})];
+}
 function findVariable(model, id) {
   for (const kind of Object.keys(LIST_KEY)) {
     const found = (model[LIST_KEY[kind]] || []).find((v) => v.id === id);
@@ -25907,7 +25933,7 @@ function findVariableReferences(model, variableId) {
     const eqField = EQUATION_FIELD[kind];
     for (const v of model[LIST_KEY[kind]] || []) {
       if (v.id === variableId) continue;
-      if (findIdentifierSpans(v[eqField], target.name).length > 0) {
+      if (equationTexts(v, eqField).some((text2) => findIdentifierSpans(text2, target.name).length > 0)) {
         refs.push({ kind, id: v.id, name: v.name, via: "equation" });
       }
     }
@@ -25952,7 +25978,8 @@ function cascadeSummary(model, ids) {
     tableFunctions: (model.tableFunctions || []).filter((tf) => idSet.has(tf.inputVariableId)).length,
     flows: disconnectedFlowIds.size,
     backingLinks: (model.backingLinks || []).filter((bl) => doomedTargets.has(bl.targetId)).length,
-    ghosts: (model.graph?.ghosts || []).filter((g) => idSet.has(g.variableId)).length
+    ghosts: (model.graph?.ghosts || []).filter((g) => idSet.has(g.variableId)).length,
+    tests: (model.tests || []).filter((t) => idSet.has(t.variableId)).length
   };
 }
 function planVariableDelete(model, ids) {
@@ -25994,7 +26021,13 @@ function renameVariableEverywhere(model, variableId, newName) {
     const eqField = EQUATION_FIELD[kind];
     updated = {
       ...updated,
-      [LIST_KEY[kind]]: (updated[LIST_KEY[kind]] || []).map((v) => ({ ...v, [eqField]: renameIdentifierInEquation(v[eqField], oldName, newName) }))
+      [LIST_KEY[kind]]: (updated[LIST_KEY[kind]] || []).map((v) => ({
+        ...v,
+        [eqField]: renameIdentifierInEquation(v[eqField], oldName, newName),
+        // The per-element overrides too. Only rewritten when present, so a
+        // variable without overrides keeps no `exceptEquations` key.
+        ...v.exceptEquations ? { exceptEquations: Object.fromEntries(Object.entries(v.exceptEquations).map(([el, text2]) => [el, renameIdentifierInEquation(text2, oldName, newName)])) } : {}
+      }))
     };
   }
   return updated;
@@ -28683,6 +28716,13 @@ function cascadeDeleteGhostsForVariable(model, variableId) {
 }
 
 // ../src/ui/visual-designer/resolveNodesDelete.js
+function withoutVariable(experimentDefaults, id) {
+  const ed = { ...experimentDefaults };
+  for (const key of ["outputVariables", "hiddenSliderParams"]) {
+    if (Array.isArray(ed[key])) ed[key] = ed[key].filter((v) => v !== id);
+  }
+  return ed;
+}
 function resolveNodesDelete(model, ids) {
   let u = { ...model };
   for (const id of ids) {
@@ -28719,6 +28759,17 @@ function resolveNodesDelete(model, ids) {
       causalLinks: (u.causalLinks || []).filter((l) => l.fromId !== id && l.toId !== id),
       referenceModes: (u.referenceModes || []).filter((rm) => rm.variableId !== id),
       goals: (u.goals || []).filter((g) => g.variableId !== id),
+      // The model's own tests on it: a test of a variable that no longer
+      // exists can never be evaluated, and would sit in the Tests tab as
+      // "not evaluated" checking nothing.
+      ...u.tests ? { tests: u.tests.filter((t) => t.variableId !== id) } : {},
+      // The Run settings' lists of it (Output Variables, hidden sliders) —
+      // ignored by a run, but left behind they are stale entries in the
+      // settings and in the published simulator's defaults.
+      ...u.experimentDefaults ? { experimentDefaults: withoutVariable(u.experimentDefaults, id) } : {},
+      // A sub-model whose headline it was keeps the sub-model, without a
+      // headline, rather than pointing at nothing.
+      ...u.subModels ? { subModels: u.subModels.map((sm) => sm.headlineVariableId === id ? { ...sm, headlineVariableId: null } : sm) } : {},
       backingLinks: (u.backingLinks || []).filter((bl) => !doomedTargets.has(bl.targetId)),
       graph: {
         ...u.graph || {},
@@ -28735,6 +28786,127 @@ function resolveNodesDelete(model, ids) {
     };
   }
   return u;
+}
+
+// ../src/engine/subscriptElements.js
+var VARIABLE_LISTS = ["stocks", "flows", "auxiliaries", "constants"];
+var EQUATION_LISTS = [["stocks", "initialEquation"], ["flows", "equation"], ["auxiliaries", "equation"]];
+var COMPOSITE_SEP = "|";
+var SubscriptElementError = class extends Error {
+};
+function elementNameProblem(range, name, { except } = {}) {
+  const n = String(name ?? "");
+  if (!n.trim()) return "An element needs a name.";
+  if (n !== n.trim()) return "An element name cannot start or end with a space.";
+  if (/[|",[\]]/.test(n) || n.includes(OVERRIDE_ELEMENT_SEP)) return 'An element name cannot contain | " , [ ] or ::.';
+  if ((range?.elements || []).some((e) => e === n && e !== except)) return `"${n}" is already an element of ${range.name || "this range"}.`;
+  return null;
+}
+function renameInKey(key, subscripts, rangeId, oldEl, newEl) {
+  const parts = String(key).split(COMPOSITE_SEP);
+  if (parts.length !== subscripts.length) return key;
+  let changed = false;
+  const next = parts.map((p, i) => {
+    if (subscripts[i] === rangeId && p === oldEl) {
+      changed = true;
+      return newEl;
+    }
+    return p;
+  });
+  return changed ? next.join(COMPOSITE_SEP) : key;
+}
+function keyHasElement(key, subscripts, rangeId, el) {
+  const parts = String(key).split(COMPOSITE_SEP);
+  return parts.length === subscripts.length && parts.some((p, i) => subscripts[i] === rangeId && p === el);
+}
+function renameKeys(obj, subscripts, rangeId, oldEl, newEl) {
+  if (!obj || typeof obj !== "object") return obj;
+  return Object.fromEntries(Object.entries(obj).map(([k, v]) => [renameInKey(k, subscripts, rangeId, oldEl, newEl), v]));
+}
+function subscriptsByName(model) {
+  const map = /* @__PURE__ */ new Map();
+  for (const list of [...VARIABLE_LISTS, "tableFunctions"]) {
+    for (const v of model[list] || []) map.set(v.name, getSubscripts(v));
+  }
+  return map;
+}
+function renameIndicesInEquation(text2, byName, rangeId, oldEl, newEl) {
+  const spans = findSubscriptIndexSpans(text2).filter((sp) => sp.value === oldEl && byName.get(sp.varName)?.[sp.position] === rangeId);
+  if (!spans.length) return text2;
+  const replacement = BARE_IDENT_RE.test(newEl) ? newEl : `"${newEl}"`;
+  let out = text2;
+  for (let i = spans.length - 1; i >= 0; i--) out = out.slice(0, spans[i].start) + replacement + out.slice(spans[i].end);
+  return out;
+}
+function countIndices(text2, byName, rangeId, el) {
+  return findSubscriptIndexSpans(text2).filter((sp) => sp.value === el && byName.get(sp.varName)?.[sp.position] === rangeId).length;
+}
+function renameSubscriptElement(model, rangeId, oldEl, newEl) {
+  const range = (model.subscriptRanges || []).find((r) => r.id === rangeId);
+  if (!range) throw new SubscriptElementError(`There is no subscript range with id "${rangeId}".`);
+  if (!(range.elements || []).includes(oldEl)) throw new SubscriptElementError(`"${oldEl}" is not an element of ${range.name}.`);
+  if (newEl === oldEl) return { model, changes: { values: 0, overrides: 0, references: 0, overrideKeys: 0 } };
+  const problem = elementNameProblem(range, newEl, { except: oldEl });
+  if (problem) throw new SubscriptElementError(problem);
+  const changes = { values: 0, overrides: 0, references: 0, overrideKeys: 0 };
+  const byName = subscriptsByName(model);
+  let next = {
+    ...model,
+    subscriptRanges: model.subscriptRanges.map((r) => r.id === rangeId ? { ...r, elements: r.elements.map((e) => e === oldEl ? newEl : e) } : r)
+  };
+  for (const list of VARIABLE_LISTS) {
+    next = {
+      ...next,
+      [list]: (next[list] || []).map((v) => {
+        const subs = getSubscripts(v);
+        let out = v;
+        if (subs.includes(rangeId)) {
+          if (list === "constants" && v.value && typeof v.value === "object") {
+            changes.values += Object.keys(v.value).filter((k) => keyHasElement(k, subs, rangeId, oldEl)).length;
+            out = { ...out, value: renameKeys(v.value, subs, rangeId, oldEl, newEl) };
+          }
+          if (v.exceptEquations) {
+            changes.overrides += Object.keys(v.exceptEquations).filter((k) => keyHasElement(k, subs, rangeId, oldEl)).length;
+            out = { ...out, exceptEquations: renameKeys(out.exceptEquations, subs, rangeId, oldEl, newEl) };
+          }
+        }
+        return out;
+      })
+    };
+  }
+  for (const [list, field] of EQUATION_LISTS) {
+    next = {
+      ...next,
+      [list]: next[list].map((v) => {
+        const main = renameIndicesInEquation(v[field], byName, rangeId, oldEl, newEl);
+        changes.references += countIndices(v[field], byName, rangeId, oldEl);
+        if (!v.exceptEquations) return main === v[field] ? v : { ...v, [field]: main };
+        const ex = Object.fromEntries(Object.entries(v.exceptEquations).map(([k, text2]) => {
+          changes.references += countIndices(text2, byName, rangeId, oldEl);
+          return [k, renameIndicesInEquation(text2, byName, rangeId, oldEl, newEl)];
+        }));
+        return { ...v, [field]: main, exceptEquations: ex };
+      })
+    };
+  }
+  const hidden = next.experimentDefaults?.hiddenSliderParams;
+  if (Array.isArray(hidden)) {
+    const renamed = renameOverrideKeys(Object.fromEntries(hidden.map((k) => [k, true])), next, rangeId, oldEl, newEl);
+    changes.overrideKeys += hidden.filter((k) => !(k in renamed)).length;
+    next = { ...next, experimentDefaults: { ...next.experimentDefaults, hiddenSliderParams: Object.keys(renamed) } };
+  }
+  return { model: next, changes };
+}
+function renameOverrideKeys(overrides, model, rangeId, oldEl, newEl) {
+  const subsById = /* @__PURE__ */ new Map();
+  for (const list of VARIABLE_LISTS) for (const v of model[list] || []) subsById.set(v.id, getSubscripts(v));
+  return Object.fromEntries(Object.entries(overrides || {}).map(([key, value]) => {
+    const { id, element } = parseOverrideKey(key);
+    if (!element) return [key, value];
+    const subs = subsById.get(id);
+    if (!subs?.includes(rangeId)) return [key, value];
+    return [`${id}${OVERRIDE_ELEMENT_SEP}${renameInKey(element, subs, rangeId, oldEl, newEl)}`, value];
+  }));
 }
 
 // src/edit.js
@@ -28975,6 +29147,17 @@ var OPS = {
     if (!targets.length) throw new EditError('"attach" needs `to`: the variables the record backs.');
     const links = backingLinksFor(m, recordType2, record2.id, targets);
     return { model: { ...m, backingLinks: [...m.backingLinks || [], ...links] }, log: `Attached ${recordType2} "${record2.id}" to ${targets.map((t) => t.name).join(", ")}.` };
+  },
+  rename_element(m, op) {
+    const range = (m.subscriptRanges || []).find((r) => r.id === op.range || r.name === op.range);
+    if (!range) throw new EditError(`There is no subscript range called "${op.range}". Ranges: ${(m.subscriptRanges || []).map((r) => r.name).join(", ") || "none"}.`);
+    try {
+      const { model, changes } = renameSubscriptElement(m, range.id, op.from, op.to);
+      return { model, log: `Renamed element ${op.from} of ${range.name} to ${op.to}, with ${changes.values} value(s), ${changes.overrides} per-element equation(s) and ${changes.references} reference(s). Saved scenarios in Loop are not in the file; renaming the element in Loop updates them.` };
+    } catch (e) {
+      if (e instanceof SubscriptElementError) throw new EditError(e.message);
+      throw e;
+    }
   },
   set_run(m, op) {
     const patch = {};
@@ -30773,7 +30956,7 @@ server.registerTool("loop_check_units", {
   annotations: { readOnlyHint: true }
 }, handler((args) => checkUnits(args, FOLDER)));
 var editOp = external_exports.object({
-  op: external_exports.enum(["add_stock", "add_flow", "add_auxiliary", "add_constant", "update", "rename", "delete", "add_link", "remove_link", "add_evidence", "add_assumption", "attach", "set_run"])
+  op: external_exports.enum(["add_stock", "add_flow", "add_auxiliary", "add_constant", "update", "rename", "delete", "add_link", "remove_link", "add_evidence", "add_assumption", "attach", "rename_element", "set_run"])
 }).passthrough();
 server.registerTool("loop_edit_model", {
   title: "Edit a Loop model",
@@ -30789,6 +30972,7 @@ server.registerTool("loop_edit_model", {
 - add_evidence { description, type?, source?, strength?, dataPoints? [{time, value}], attachTo? [names] }
 - add_assumption { text, contested?, confidence?, attachTo? [names] }
 - attach { record (evidence or assumption id), to [names] }
+- rename_element { range, from, to } \u2014 a subscript element, renamed everywhere: values, per-element equations, Var[Element] references
 - set_run { startTime?, stopTime?, dt?, savePer?, timeUnit?, startDate?, integrationMethod?, seed? }
 With \`file\`, the file is edited in place and the previous version kept as "<file>.bak". With \`saveAs\`, the result is saved as a new model and the original untouched. With an inline \`model\`, the edited model is returned. Edits that would add validation errors are refused unless allowErrors.`,
   inputSchema: {

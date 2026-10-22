@@ -21,6 +21,70 @@
 
 ---
 
+## Changes to an element reach the whole model: overrides, subscript elements, deletes
+**Date:** October 2026 | **Status:** Complete
+
+Prompted by a renaming problem in another app: a review of whether a
+change to one element is carried through everything that refers to it.
+Variable renames go through one function (`renameVariableEverywhere`)
+from every entry point, and links, goals, tests, scenarios and the
+published simulator refer by id — that part held. Three gaps did not.
+
+### Fixes
+1. **Renames and delete checks missed per-element override equations.**
+   `variableUsage.js` read only each variable's main equation, never its
+   `exceptEquations`. Renaming `east_boost` left an override still naming
+   it (the model stopped running), and deleting it gave no warning.
+   `equationTexts()` now feeds both the rename and
+   `findVariableReferences` (so `planVariableDelete` and the confirm
+   dialog see override uses too). The MCP's `loop_edit_model` inherits it.
+2. **Renaming a subscript element was not carried through.** The Define
+   tab's comma-separated box could not tell a rename from "remove one,
+   add another": a constant's value for the old name was orphaned and the
+   new name **silently defaulted to 0**; `Var[Old]` and override keys
+   broke; saved scenarios' and the published simulator's per-element keys
+   were silently skipped.
+   - `src/engine/subscriptElements.js` (new, pure):
+     `renameSubscriptElement` renames the element in value maps, override
+     keys, `Var[Element]` references (by position, against each
+     variable's own subscript order, so a same-named element of another
+     range is untouched) and the Run tab's hidden-slider keys;
+     `renameOverrideKeys`/`renameOverrideKeyList` for keys outside the
+     model; `planSubscriptElementRemoval`/`removeSubscriptElement`.
+     `findSubscriptIndexSpans` in `equations.js` locates indices.
+   - `src/ui/editors/SubscriptElementsEditor.jsx` (new): each element its
+     own field. A rename says what it carried; removing a used element
+     says what uses it first; adding (comma-separated) never renames.
+   - `ModelDetail` carries a rename to the saved scenarios and the
+     published simulator's exposed parameters, and the editor reports any
+     it could not update.
+   - **Fixed on the way:** the old box was one text field shared by every
+     range card and filled from the FIRST range, so a second range's card
+     showed — and on blur saved — the first range's elements.
+   - MCP: `loop_edit_model` gains `rename_element`.
+3. **Deletes left stale ids.** `resolveNodesDelete` now also removes the
+   variable's model tests, its Output Variables and hidden-slider
+   entries, and clears a sub-model headline that pointed at it; the
+   confirm dialog counts the tests.
+
+### Not changed
+- Goal and test labels that contain a variable's name keep the old name
+  after a rename (cosmetic; not requested).
+- A subscript element rename updates saved scenarios in the database, but
+  undoing the rename in the editor does not undo that.
+
+### Verification
+`tests/engine/variableUsage.test.js` (+3: overrides renamed in flows,
+auxiliaries and stocks; no stray key; override-only use found and
+delete warns), `tests/engine/subscriptElements.test.js` (9),
+`tests/ui/SubscriptElementsEditor.test.jsx` (7, including each range
+showing its own elements), `tests/ui/resolveNodesDelete.test.js` (2),
+`tests/mcp/loopMcpEdit.test.js` (+1). Engine project 76 files / 1462
+passing (2 skipped by design); UI suite 182 files / 2197 passing;
+production build succeeds; MCP bundle regenerated, end-to-end 21/21.
+
+---
+
 ## Loop MCP 0.4: safe editing, review tools, model text as data
 **Date:** October 2026 | **Status:** Complete
 

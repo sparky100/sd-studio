@@ -17,6 +17,7 @@
 
 import { renameVariableEverywhere, isNameTaken, planVariableDelete } from '../../src/engine/variableUsage.js';
 import { resolveNodesDelete } from '../../src/ui/visual-designer/resolveNodesDelete.js';
+import { renameSubscriptElement, SubscriptElementError } from '../../src/engine/subscriptElements.js';
 
 export class EditError extends Error {}
 
@@ -285,6 +286,18 @@ const OPS = {
     if (!targets.length) throw new EditError('"attach" needs `to`: the variables the record backs.');
     const links = backingLinksFor(m, recordType, record.id, targets);
     return { model: { ...m, backingLinks: [...(m.backingLinks || []), ...links] }, log: `Attached ${recordType} "${record.id}" to ${targets.map(t => t.name).join(', ')}.` };
+  },
+
+  rename_element(m, op) {
+    const range = (m.subscriptRanges || []).find(r => r.id === op.range || r.name === op.range);
+    if (!range) throw new EditError(`There is no subscript range called "${op.range}". Ranges: ${(m.subscriptRanges || []).map(r => r.name).join(', ') || 'none'}.`);
+    try {
+      const { model, changes } = renameSubscriptElement(m, range.id, op.from, op.to);
+      return { model, log: `Renamed element ${op.from} of ${range.name} to ${op.to}, with ${changes.values} value(s), ${changes.overrides} per-element equation(s) and ${changes.references} reference(s). Saved scenarios in Loop are not in the file; renaming the element in Loop updates them.` };
+    } catch (e) {
+      if (e instanceof SubscriptElementError) throw new EditError(e.message);
+      throw e;
+    }
   },
 
   set_run(m, op) {

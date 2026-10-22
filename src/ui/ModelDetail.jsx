@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useMediaQuery } from './shared/useMediaQuery.js';
-import { getModel, updateModel, updateModelField, createModelVersion, getScenarios, getMyCollaboratorRole, duplicateModel } from '../db/models.js';
+import { getModel, updateModel, updateModelField, createModelVersion, getScenarios, updateScenario, getMyCollaboratorRole, duplicateModel } from '../db/models.js';
+import { getSimulatorSettings, saveSimulatorSettings } from '../db/publishedSimulators.js';
+import { renameOverrideKeys, renameOverrideKeyList } from '../engine/subscriptElements.js';
 import { scenariosForExport } from '../db/scenarioTransfer.js';
 import { validateModel } from '../engine/validator.js';
 import { simulationSignature } from '../engine/modelTests.js';
@@ -386,6 +388,42 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
     if (error || !data) { setCopyState('error'); return; }
     setCopyState(null);
     if (onOpenModel) onOpenModel(data.id); else onBackToLibrary();
+  }
+
+  // A subscript element was renamed in Define. The model itself has already
+  // been updated (renameSubscriptElement); this carries the rename to what
+  // lives OUTSIDE the model JSON and stores per-element keys
+  // ("<id>::<element>"): the saved scenarios, and the published simulator's
+  // exposed parameters. Returns the parts that could not be updated, so the
+  // editor can say so rather than leave them silently stale.
+  async function handleSubscriptElementRenamed(rangeId, oldEl, newEl) {
+    if (viewOnly || model?.is_locked) return { failed: [] };
+    const failed = [];
+    try {
+      const { data: rows } = await getScenarios(modelId);
+      for (const sc of rows || []) {
+        const renamed = renameOverrideKeys(sc.overrides, model, rangeId, oldEl, newEl);
+        if (JSON.stringify(renamed) === JSON.stringify(sc.overrides)) continue;
+        const { error } = await updateScenario(sc.id, { overrides: renamed });
+        if (error) failed.push(`saved scenario "${sc.name}"`);
+      }
+    } catch { failed.push('saved scenarios'); }
+    if (isOwner) {
+      try {
+        const { data: sim } = await getSimulatorSettings(modelId);
+        if (sim) {
+          const params = renameOverrideKeyList(sim.exposed_params, model, rangeId, oldEl, newEl);
+          if (JSON.stringify(params) !== JSON.stringify(sim.exposed_params)) {
+            const { error } = await saveSimulatorSettings(modelId, {
+              title: sim.title, description: sim.description, exposedParams: params,
+              exposedOutputs: sim.exposed_outputs, exposedScenarios: sim.exposed_scenarios, enabled: sim.enabled,
+            });
+            if (error) failed.push('the published simulator');
+          }
+        }
+      } catch { failed.push('the published simulator'); }
+    }
+    return { failed };
   }
 
   function handleModelChange(updated) {
@@ -1000,6 +1038,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
         focusVariableId: focusDefineId, onClearFocusVariable: () => setFocusDefineId(null),
         onFocusVariable: handleFocusVariable,
         focusTab: focusFormsTab, onClearFocusTab: () => setFocusFormsTab(null),
+        onSubscriptElementRenamed: handleSubscriptElementRenamed,
       }),
       activeView === 'model' && authoringMode === 'visual' && React.createElement('div', { style: { flex: 1, minHeight: 0 } },
         React.createElement(VisualDesigner, {

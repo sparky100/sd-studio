@@ -278,7 +278,7 @@ server.registerTool('loop_check_units', {
 }, handler(args => checkUnits(args, FOLDER)));
 
 const editOp = z.object({
-  op: z.enum(['add_stock', 'add_flow', 'add_auxiliary', 'add_constant', 'update', 'rename', 'delete', 'add_link', 'remove_link', 'add_evidence', 'add_assumption', 'attach', 'set_run']),
+  op: z.enum(['add_stock', 'add_flow', 'add_auxiliary', 'add_constant', 'update', 'rename', 'delete', 'add_link', 'remove_link', 'add_evidence', 'add_assumption', 'attach', 'rename_element', 'set_run']),
 }).passthrough();
 
 server.registerTool('loop_edit_model', {
@@ -295,6 +295,7 @@ server.registerTool('loop_edit_model', {
 - add_evidence { description, type?, source?, strength?, dataPoints? [{time, value}], attachTo? [names] }
 - add_assumption { text, contested?, confidence?, attachTo? [names] }
 - attach { record (evidence or assumption id), to [names] }
+- rename_element { range, from, to } — a subscript element, renamed everywhere: values, per-element equations, Var[Element] references
 - set_run { startTime?, stopTime?, dt?, savePer?, timeUnit?, startDate?, integrationMethod?, seed? }
 With \`file\`, the file is edited in place and the previous version kept as "<file>.bak". With \`saveAs\`, the result is saved as a new model and the original untouched. With an inline \`model\`, the edited model is returned. Edits that would add validation errors are refused unless allowErrors.`,
   inputSchema: {

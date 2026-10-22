@@ -6,6 +6,14 @@ import { isGhostNodeId, ghostEntryIdFromNodeId, removeGhostEntry, cascadeDeleteG
 
 // `ids` are the ids being deleted (React Flow's onNodesDelete passes node
 // objects; the component maps them to ids before calling this).
+function withoutVariable(experimentDefaults, id) {
+  const ed = { ...experimentDefaults };
+  for (const key of ['outputVariables', 'hiddenSliderParams']) {
+    if (Array.isArray(ed[key])) ed[key] = ed[key].filter(v => v !== id);
+  }
+  return ed;
+}
+
 export function resolveNodesDelete(model, ids) {
   let u = { ...model };
   for (const id of ids) {
@@ -49,6 +57,17 @@ export function resolveNodesDelete(model, ids) {
       causalLinks:    (u.causalLinks   || []).filter(l  => l.fromId !== id && l.toId !== id),
       referenceModes: (u.referenceModes || []).filter(rm => rm.variableId !== id),
       goals:          (u.goals         || []).filter(g  => g.variableId !== id),
+      // The model's own tests on it: a test of a variable that no longer
+      // exists can never be evaluated, and would sit in the Tests tab as
+      // "not evaluated" checking nothing.
+      ...(u.tests ? { tests: u.tests.filter(t => t.variableId !== id) } : {}),
+      // The Run settings' lists of it (Output Variables, hidden sliders) —
+      // ignored by a run, but left behind they are stale entries in the
+      // settings and in the published simulator's defaults.
+      ...(u.experimentDefaults ? { experimentDefaults: withoutVariable(u.experimentDefaults, id) } : {}),
+      // A sub-model whose headline it was keeps the sub-model, without a
+      // headline, rather than pointing at nothing.
+      ...(u.subModels ? { subModels: u.subModels.map(sm => (sm.headlineVariableId === id ? { ...sm, headlineVariableId: null } : sm)) } : {}),
       backingLinks:   (u.backingLinks  || []).filter(bl => !doomedTargets.has(bl.targetId)),
       graph: {
         ...(u.graph || {}),

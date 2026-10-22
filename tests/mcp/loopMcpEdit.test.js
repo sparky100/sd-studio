@@ -151,3 +151,19 @@ describe('editModel and save, on files', () => {
     expect(out).toMatch(/compared with the existing "walk\.json", this copy is missing .*evidence records/);
   });
 });
+
+describe('rename_element', () => {
+  test('renames a subscript element everywhere in the model', () => {
+    const m = {
+      subscriptRanges: [{ id: 'r', name: 'Region', elements: ['East', 'West'] }],
+      stocks: [], flows: [], tableFunctions: [],
+      auxiliaries: [{ id: 'a', name: 'West rate', equation: 'rate[West]' }],
+      constants: [{ id: 'rate', name: 'rate', subscripts: ['r'], value: { East: 1, West: 2 } }],
+    };
+    const { model, log } = applyEdits(m, [{ op: 'rename_element', range: 'Region', from: 'West', to: 'North' }]);
+    expect(model.constants[0].value).toEqual({ East: 1, North: 2 });
+    expect(model.auxiliaries[0].equation).toBe('rate[North]');
+    expect(log[0]).toMatch(/Renamed element West of Region to North/);
+    expect(() => applyEdits(m, [{ op: 'rename_element', range: 'Region', from: 'West', to: 'East' }])).toThrow(/already an element/);
+  });
+});

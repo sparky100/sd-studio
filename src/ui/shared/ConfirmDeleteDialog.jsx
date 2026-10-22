@@ -20,6 +20,7 @@ const CASCADE_LABELS = [
   ['flows', 'flow connection'],
   ['backingLinks', 'evidence/assumption link'],
   ['ghosts', 'ghost node'],
+  ['tests', 'model test'],
 ];
 
 function summarizeCascade(summary) {
