@@ -9,6 +9,10 @@ import { initialEvaluableAuxNames } from './initialEvaluation.js';
 import { cachedTopologicalSort } from './modelCache.js';
 import { parseUnitString, formatUnit, inferUnits, unitsEqual, canonicalTimeSymbol, compareUnits, formatUnitFactor, unitFactorMagnitude, UNKNOWN } from './units.js';
 import { detectLoops } from './loops.js';
+
+// Loops searched for in validation when nothing refers to a specific loop
+// (see W12 below). Plenty to tell "in 2 or more loops" from "in fewer".
+const VALIDATION_LOOP_CAP = 500;
 import { labelFor } from '../shared/nodeLabels.js';
 import { isCalendarModeEnabled } from './calendarTime.js';
 import { getSubscripts, hasSubscripts, subscriptsEqual, subscriptsEqualOrdered, elementsOfSubscripts } from './subscriptUtils.js';
@@ -738,7 +742,19 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
   // membership comes from detectLoops (src/engine/loops.js), computed once
   // here and reused by both the centrality and contested-assumption checks.
   {
-    const { reinforcing, balancing } = detectLoops(modelJson);
+    // Loop finding is the expensive part of validation, and the library runs
+    // validation for every model card. W12 only needs "is this link in 2 or
+    // more loops?", so it gets a small cap; the full enumeration is run only
+    // when something refers to a specific loop (a backing link on a feedback
+    // loop, or a contested assumption that could span loops), because a
+    // capped list could miss the loop being referred to. With no causal links
+    // and no backing links there is nothing to check, so no search at all.
+    const refersToLoops = backingLinks.some(b => b.targetType === 'feedback_loop')
+      || (assumptions.some(a => a.contested) && backingLinks.some(b => b.targetType === 'causal_link'));
+    const detected = (causalLinks.length === 0 && backingLinks.length === 0)
+      ? { reinforcing: [], balancing: [], truncated: false }
+      : detectLoops(modelJson, refersToLoops ? {} : { maxLoops: VALIDATION_LOOP_CAP });
+    const { reinforcing, balancing } = detected;
     const allLoops = [...reinforcing, ...balancing];
 
     // W10: every backing link's record and target must resolve to something real.
@@ -780,7 +796,7 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
     for (const link of causalLinks) {
       const loopCount = loopCountByLinkId[link.id] || 0;
       if (loopCount >= 2 && !backedCausalLinkIds.has(link.id)) {
-        warnings.push(`Causal link '${link.id}' (${link.fromId} → ${link.toId}): participates in ${loopCount} feedback loops but has no evidence or assumption backing it.`);
+        warnings.push(`Causal link '${link.id}' (${link.fromId} → ${link.toId}): participates in ${detected.truncated ? 'at least ' : ''}${loopCount} feedback loops but has no evidence or assumption backing it.`);
       }
     }
 

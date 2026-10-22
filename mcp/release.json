@@ -1,3 +1,3 @@
 {
-  "notes": "Loop dominance now finds every feedback loop (including ones that exist only in the equations) and scores them the Loops That Matter way, so the loop said to be in charge is the one actually driving the behaviour."
+  "notes": "Validation no longer searches every loop of a large model, so checking one is much faster. No change to what the tools report."
 }

@@ -14,10 +14,16 @@ vi.mock('../../src/db/models.js', () => ({
   updateModelField: vi.fn(() => Promise.resolve({ data: { row_version: 2 }, error: null })),
 }));
 
+vi.mock('../../src/engine/validator.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, validateModel: vi.fn(actual.validateModel) };
+});
+
 vi.mock('../../src/llm/prompts.js', () => ({
   buildPromptPackText: vi.fn(() => ''),
 }));
 
+import { validateModel } from '../../src/engine/validator.js';
 import { getModels, getPublicModels, getSharedModels, getCollaboratedModelIds, deleteModel } from '../../src/db/models.js';
 
 function model(overrides) {
@@ -29,13 +35,32 @@ function model(overrides) {
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
+const MY_MODEL_JSON = {};
+function getModelJson() { return MY_MODEL_JSON; }
+
 function setup() {
-  getModels.mockResolvedValue({ data: [model({ id: 'm1', name: 'Inventory' })] });
+  getModels.mockResolvedValue({ data: [model({ id: 'm1', name: 'Inventory', model_json: MY_MODEL_JSON })] });
   getPublicModels.mockResolvedValue({ data: [model({ id: 'p1', name: 'SIR Public', is_public: true })] });
   getSharedModels.mockResolvedValue({ data: [model({ id: 's1', name: 'Shared With Me' })] });
   getCollaboratedModelIds.mockResolvedValue({ data: ['m1'] });
   render(<ModelLibrary userId="u1" userEmail="a@b.c" isAdmin={false} onOpenModel={vi.fn()} onSignOut={vi.fn()} />);
 }
+
+describe('ModelLibrary card validation', () => {
+  // Validation runs the loop search; cards used to repeat it on every render
+  // of the library (each keystroke in the search box).
+  test('a model card is validated once, not again when the search box changes', async () => {
+    setup();
+    await screen.findByText('Inventory');
+    const before = validateModel.mock.calls.filter(([mj]) => mj && mj === getModelJson()).length;
+    const search = screen.getByPlaceholderText(/search/i);
+    fireEvent.change(search, { target: { value: 'inv' } });
+    fireEvent.change(search, { target: { value: 'inven' } });
+    await screen.findByText('Inventory');
+    const after = validateModel.mock.calls.filter(([mj]) => mj && mj === getModelJson()).length;
+    expect(after).toBe(before);
+  });
+});
 
 describe('ModelLibrary tab structure', () => {
   test('tab bar shows My Models, Public Models, Shared with me, and Templates with counts', async () => {

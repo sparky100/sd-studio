@@ -24926,6 +24926,7 @@ function labelFor(kind) {
 }
 
 // ../src/engine/validator.js
+var VALIDATION_LOOP_CAP = 500;
 function validateModel(modelJson, { errorsOnly = false } = {}) {
   const errors = [];
   const warnings = [];
@@ -25438,7 +25439,9 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
     }
   }
   {
-    const { reinforcing, balancing } = detectLoops(modelJson);
+    const refersToLoops = backingLinks.some((b) => b.targetType === "feedback_loop") || assumptions.some((a) => a.contested) && backingLinks.some((b) => b.targetType === "causal_link");
+    const detected = causalLinks.length === 0 && backingLinks.length === 0 ? { reinforcing: [], balancing: [], truncated: false } : detectLoops(modelJson, refersToLoops ? {} : { maxLoops: VALIDATION_LOOP_CAP });
+    const { reinforcing, balancing } = detected;
     const allLoops2 = [...reinforcing, ...balancing];
     const evidenceIdSet = new Set(evidence.map((e) => e.id));
     const assumptionIdSet = new Set(assumptions.map((a) => a.id));
@@ -25474,7 +25477,7 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
     for (const link of causalLinks) {
       const loopCount = loopCountByLinkId[link.id] || 0;
       if (loopCount >= 2 && !backedCausalLinkIds.has(link.id)) {
-        warnings.push(`Causal link '${link.id}' (${link.fromId} \u2192 ${link.toId}): participates in ${loopCount} feedback loops but has no evidence or assumption backing it.`);
+        warnings.push(`Causal link '${link.id}' (${link.fromId} \u2192 ${link.toId}): participates in ${detected.truncated ? "at least " : ""}${loopCount} feedback loops but has no evidence or assumption backing it.`);
       }
     }
     for (const assumption of assumptions) {
@@ -29465,7 +29468,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.6.1";
+var VERSION = "0.6.2";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

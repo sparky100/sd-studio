@@ -387,6 +387,31 @@ describe('validateModel', () => {
     expect(warnings.some(w => w.includes('cl1') && w.includes('feedback loops') && w.includes('no evidence or assumption'))).toBe(true);
   });
 
+  // Validation runs for every library card, so its loop search is capped.
+  // The cap must not remove the warning, and must say when the count is a floor.
+  test('W12 on a densely coupled model: still warns, says "at least", and returns promptly', () => {
+    const N = 14; // every stock feeds every other: far more loops than the validation cap
+    const m = minimal();
+    m.stocks = Array.from({ length: N }, (_, i) => ({ id: `s${i}`, name: `S${i}`, units: 'u', initialEquation: '10', nonNegative: false }));
+    m.flows = [];
+    m.causalLinks = [];
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (i !== j) m.causalLinks.push({ id: `c${i}_${j}`, fromId: `s${i}`, toId: `s${j}`, polarity: '+' });
+    const { warnings } = validateModel(m);
+    const w12 = warnings.filter(w => w.includes('feedback loops but has no evidence'));
+    expect(w12.length).toBeGreaterThan(0);
+    expect(w12[0]).toMatch(/participates in at least \d+ feedback loops/);
+  });
+
+  test('a backing link on a feedback loop still resolves (a reference to a specific loop gets the full search, not the cap)', () => {
+    const m = multiLoopModel();
+    const { reinforcing, balancing } = detectLoops(m);
+    const loop = [...reinforcing, ...balancing][0];
+    m.evidence = [{ id: 'e1', title: 't', type: 'other' }];
+    m.backingLinks = [{ id: 'b1', recordType: 'evidence', recordId: 'e1', targetType: 'feedback_loop', targetId: loop.stableId }];
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes('b1') && w.includes('does not match'))).toBe(false);
+  });
+
   test('W12: a link in only 1 loop → no warning even when unbacked', () => {
     const m = minimal();
     m.stocks = [

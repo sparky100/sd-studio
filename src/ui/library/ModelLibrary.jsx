@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { getModels, getPublicModels, getSharedModels, getCollaboratedModelIds, createModel, deleteModel, duplicateModel, updateModelField, createScenario } from '../../db/models.js';
 import { splitImportedScenarios } from '../../db/scenarioTransfer.js';
 import { referenceModels } from '../../data/referenceModels.js';
@@ -52,7 +52,10 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleL
   const mj = model.model_json || {};
   const stockCount = (mj.stocks || []).length;
   const flowCount  = (mj.flows  || []).length;
-  const { errors, warnings } = validateModel(mj);
+  // Validation runs the loop search, so it is done once per version of the
+  // model rather than on every render of the library (typing in the search
+  // box, ticking a tag...).
+  const { errors, warnings } = useMemo(() => validateModel(mj), [model.model_json]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const iconBtnStyle = { background: 'none', border: 'none', cursor: 'pointer', fontSize: '13px', padding: '2px 4px', lineHeight: 1 };
 
