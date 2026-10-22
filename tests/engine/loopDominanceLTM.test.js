@@ -4,7 +4,7 @@
 //  - covid-seir-distancing.json: the COVID-19 SEIR model with distancing and
 //    vaccination (RK4); networkx simple_cycles on its variable graph finds 37
 //    elementary loops.
-import { describe, test, expect } from 'vitest';
+import { describe, test, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { buildModel } from '../../src/engine/index.js';
 import { detectLoops } from '../../src/engine/loops.js';
@@ -327,5 +327,18 @@ describe('detectLoops — cached by structure', () => {
     const r = detectLoops(covid);
     expect(Object.isFrozen(r)).toBe(true);
     expect(Object.isFrozen(r.reinforcing[0].linkIds)).toBe(true);
+  });
+});
+
+describe('detectLoops — a node drag costs nothing', () => {
+  test('a model with new graph/notes but the same arrays returns the earlier result without building a key', () => {
+    const covid = fixture('covid-seir-distancing.json');
+    const first = detectLoops(covid);
+    const spy = vi.spyOn(JSON, 'stringify');
+    for (let i = 0; i < 20; i++) {
+      expect(detectLoops({ ...covid, graph: { nodes: { n: { x: i, y: i } } }, description: `d${i}` })).toBe(first);
+    }
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
   });
 });

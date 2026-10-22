@@ -23090,7 +23090,20 @@ function deepFreeze(result) {
   }
   return Object.freeze(result);
 }
+var stats = { keyBuilds: 0, searches: 0 };
+var STRUCTURE_FIELDS = ["stocks", "flows", "auxiliaries", "constants", "causalLinks", "tableFunctions"];
+var recent = [];
 function detectLoops(model, { maxLoops = MAX_LOOPS } = {}) {
+  const refs = STRUCTURE_FIELDS.map((f) => model[f]);
+  const seen = recent.find((e) => e.maxLoops === maxLoops && e.refs.every((r, i) => r === refs[i]));
+  if (seen) return seen.result;
+  const result = detectLoopsByStructure(model, maxLoops);
+  recent.unshift({ refs, maxLoops, result });
+  if (recent.length > CACHE_SIZE) recent.pop();
+  return result;
+}
+function detectLoopsByStructure(model, maxLoops) {
+  stats.keyBuilds++;
   const key = structureKey(model, maxLoops);
   const hit = loopCache.get(key);
   if (hit) {
@@ -23098,6 +23111,7 @@ function detectLoops(model, { maxLoops = MAX_LOOPS } = {}) {
     loopCache.set(key, hit);
     return hit;
   }
+  stats.searches++;
   const result = deepFreeze(findLoops(model, maxLoops));
   loopCache.set(key, result);
   while (loopCache.size > CACHE_SIZE) loopCache.delete(loopCache.keys().next().value);
@@ -25693,20 +25707,20 @@ function loopTypeWords(loop) {
 }
 function rankLoops(dom) {
   const n = dom?.intervals?.length || 0;
-  const stats = new Map((dom?.loops || []).map((l) => [l.id, { loop: l, sum: 0, scored: 0, dominant: 0 }]));
+  const stats2 = new Map((dom?.loops || []).map((l) => [l.id, { loop: l, sum: 0, scored: 0, dominant: 0 }]));
   for (const iv of dom?.intervals || []) {
     for (const { loopId, share } of iv.shares) {
-      const st = stats.get(loopId);
+      const st = stats2.get(loopId);
       if (st && share != null) {
         st.sum += share;
         st.scored++;
       }
     }
-    if (iv.dominantLoopId && stats.has(iv.dominantLoopId)) stats.get(iv.dominantLoopId).dominant++;
+    if (iv.dominantLoopId && stats2.has(iv.dominantLoopId)) stats2.get(iv.dominantLoopId).dominant++;
   }
   const scored = [];
   const unscored = [];
-  for (const st of stats.values()) {
+  for (const st of stats2.values()) {
     const entry = { loop: st.loop, meanShare: n ? st.sum / n : 0, dominantFraction: n ? st.dominant / n : 0 };
     if (st.scored === 0) unscored.push(entry);
     else scored.push(entry);
@@ -27538,7 +27552,7 @@ var OUTPUT_STATS = {
 };
 function rankParameterSensitivity(paramSpecs, draws, runResults, outputId, statKey = "final", element = null) {
   const statFn = OUTPUT_STATS[statKey] || OUTPUT_STATS.final;
-  const stats = [];
+  const stats2 = [];
   const survivingDraws = [];
   for (let i = 0; i < (runResults || []).length; i++) {
     const r = runResults[i];
@@ -27549,14 +27563,14 @@ function rankParameterSensitivity(paramSpecs, draws, runResults, outputId, statK
     if (series.length === 0) continue;
     const stat2 = statFn(series);
     if (!Number.isFinite(stat2)) continue;
-    stats.push(stat2);
+    stats2.push(stat2);
     survivingDraws.push(draws[i]);
   }
-  if (stats.length < 2) return [];
+  if (stats2.length < 2) return [];
   return (paramSpecs || []).map((spec) => {
     const xs = survivingDraws.map((d) => d[spec.id]);
-    const rho = spearmanCorrelation(xs, stats);
-    return { id: spec.id, name: spec.name, rho, n: stats.length };
+    const rho = spearmanCorrelation(xs, stats2);
+    return { id: spec.id, name: spec.name, rho, n: stats2.length };
   }).sort((a, b) => Math.abs(b.rho ?? 0) - Math.abs(a.rho ?? 0));
 }
 
@@ -30052,8 +30066,8 @@ function sweepValues(v, model, range, steps) {
   const n = Math.max(2, Math.min(21, Math.round(steps)));
   return Array.from({ length: n }, (_, i) => Number((lo + (hi - lo) * i / (n - 1)).toPrecision(10)));
 }
-function spreadOf(stats, scale) {
-  const ok = stats.filter(Boolean);
+function spreadOf(stats2, scale) {
+  const ok = stats2.filter(Boolean);
   if (ok.length < 2 || !(scale > 0)) return null;
   const span = (k) => Math.max(...ok.map((x) => x[k])) - Math.min(...ok.map((x) => x[k]));
   return Math.max(span("end"), span("peak")) / scale;
@@ -30100,19 +30114,19 @@ async function sensitivity(args, folder) {
       const row = grid[0];
       const perOutput = outputs.map((o) => {
         const baseVals = seriesOf(base, o.id);
-        const stats = row.map((r) => {
+        const stats2 = row.map((r) => {
           const vals = r.result && seriesOf(r.result, o.id);
           return vals ? { ...seriesStats(vals, r.result.timeAxis), shape: shapeOf(vals) } : null;
         });
         const scale = scaleOf2(row.map((r) => r.result && seriesOf(r.result, o.id)));
-        const byValue = row.map((r, i) => stats[i] ? { value: r.a, end: stats[i].end, peak: stats[i].peak, peakAt: stats[i].peakAt, low: stats[i].low, lowAt: stats[i].lowAt, shape: stats[i].shape, failed: false } : { value: r.a, end: null, peak: null, peakAt: null, low: null, lowAt: null, shape: null, failed: true });
+        const byValue = row.map((r, i) => stats2[i] ? { value: r.a, end: stats2[i].end, peak: stats2[i].peak, peakAt: stats2[i].peakAt, low: stats2[i].low, lowAt: stats2[i].lowAt, shape: stats2[i].shape, failed: false } : { value: r.a, end: null, peak: null, peakAt: null, low: null, lowAt: null, shape: null, failed: true });
         const behaviourChanges = [];
-        for (let i = 1; i < stats.length; i++) {
-          if (stats[i] && stats[i - 1] && stats[i].shape !== stats[i - 1].shape) {
-            behaviourChanges.push({ fromValue: row[i - 1].a, toValue: row[i].a, fromShape: stats[i - 1].shape, toShape: stats[i].shape });
+        for (let i = 1; i < stats2.length; i++) {
+          if (stats2[i] && stats2[i - 1] && stats2[i].shape !== stats2[i - 1].shape) {
+            behaviourChanges.push({ fromValue: row[i - 1].a, toValue: row[i].a, fromShape: stats2[i - 1].shape, toShape: stats2[i].shape });
           }
         }
-        const spread = spreadOf(stats, scaleOf2([baseVals]));
+        const spread = spreadOf(stats2, scaleOf2([baseVals]));
         return { id: o.id, name: o.name, units: o.units || null, byValue, behaviourChanges, spread };
       });
       return asJson({
@@ -30167,19 +30181,19 @@ async function sensitivity(args, folder) {
     const ranking = [];
     for (const o of outputs) {
       const baseVals = seriesOf(base, o.id);
-      const stats = row.map((r) => {
+      const stats2 = row.map((r) => {
         const vals = r.result && seriesOf(r.result, o.id);
         return vals ? { ...seriesStats(vals, r.result.timeAxis), shape: shapeOf(vals) } : null;
       });
       const scale = scaleOf2(row.map((r) => r.result && seriesOf(r.result, o.id)));
       lines.push("", `${o.name}${o.units ? ` (${o.units})` : ""}:`, table(
         [p1.name, "End", "Peak (when)", "Lowest", "Shape"],
-        row.map((r, i) => stats[i] ? [fmt(r.a), fmtIn(stats[i].end, scale), `${fmtIn(stats[i].peak, scale)} (${timeLabel(stats[i].peakAt, unit)})`, fmtIn(stats[i].low, scale), stats[i].shape] : [fmt(r.a), "failed", "", "", ""])
+        row.map((r, i) => stats2[i] ? [fmt(r.a), fmtIn(stats2[i].end, scale), `${fmtIn(stats2[i].peak, scale)} (${timeLabel(stats2[i].peakAt, unit)})`, fmtIn(stats2[i].low, scale), stats2[i].shape] : [fmt(r.a), "failed", "", "", ""])
       ));
-      for (let i = 1; i < stats.length; i++) {
-        if (stats[i] && stats[i - 1] && stats[i].shape !== stats[i - 1].shape) lines.push(`Behaviour changes between ${p1.name} = ${fmt(row[i - 1].a)} and ${fmt(row[i].a)}: ${stats[i - 1].shape} \u2192 ${stats[i].shape}.`);
+      for (let i = 1; i < stats2.length; i++) {
+        if (stats2[i] && stats2[i - 1] && stats2[i].shape !== stats2[i - 1].shape) lines.push(`Behaviour changes between ${p1.name} = ${fmt(row[i - 1].a)} and ${fmt(row[i].a)}: ${stats2[i - 1].shape} \u2192 ${stats2[i].shape}.`);
       }
-      const spread = spreadOf(stats, scaleOf2([baseVals]));
+      const spread = spreadOf(stats2, scaleOf2([baseVals]));
       if (spread != null) ranking.push({ name: o.name, spread });
     }
     if (ranking.length > 1) {

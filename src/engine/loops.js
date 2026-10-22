@@ -87,12 +87,36 @@ function deepFreeze(result) {
   return Object.freeze(result);
 }
 
-export function clearLoopCache() { loopCache.clear(); }
+export function clearLoopCache() { loopCache.clear(); recent.length = 0; }
+
+// How much real work has been done, for tests: `keyBuilds` is structural keys
+// built (a whole-model pass), `searches` is actual loop searches.
+const stats = { keyBuilds: 0, searches: 0 };
+export function loopWorkStats() { return { ...stats }; }
+
+// First, cheaper check: a node drag replaces `model` and `model.graph` but
+// keeps the very same variable and link arrays (models are replaced, never
+// mutated, on edit), so if all six are the objects of an earlier call the
+// answer is that call's, without even building the key.
+const STRUCTURE_FIELDS = ['stocks', 'flows', 'auxiliaries', 'constants', 'causalLinks', 'tableFunctions'];
+const recent = [];
 
 export function detectLoops(model, { maxLoops = MAX_LOOPS } = {}) {
+  const refs = STRUCTURE_FIELDS.map(f => model[f]);
+  const seen = recent.find(e => e.maxLoops === maxLoops && e.refs.every((r, i) => r === refs[i]));
+  if (seen) return seen.result;
+  const result = detectLoopsByStructure(model, maxLoops);
+  recent.unshift({ refs, maxLoops, result });
+  if (recent.length > CACHE_SIZE) recent.pop();
+  return result;
+}
+
+function detectLoopsByStructure(model, maxLoops) {
+  stats.keyBuilds++;
   const key = structureKey(model, maxLoops);
   const hit = loopCache.get(key);
   if (hit) { loopCache.delete(key); loopCache.set(key, hit); return hit; }
+  stats.searches++;
   const result = deepFreeze(findLoops(model, maxLoops));
   loopCache.set(key, result);
   while (loopCache.size > CACHE_SIZE) loopCache.delete(loopCache.keys().next().value);

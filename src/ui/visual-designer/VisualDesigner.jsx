@@ -1506,8 +1506,14 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     rfInstance?.fitView({ padding: 0.2, duration: 300 });
   }, [nodes, rfInstance]);
 
-  const loops    = useMemo(() => detectLoops(model), [model]);
-  const allLoops = [...loops.reinforcing, ...loops.balancing];
+  // Loops depend on the equations and links only. A node drag replaces `model`
+  // (new graph) but keeps these arrays, so depend on them, not on `model`:
+  // dragging must not touch loop detection at all.
+  const loops    = useMemo(
+    () => detectLoops(model),
+    [model.stocks, model.flows, model.auxiliaries, model.constants, model.causalLinks, model.tableFunctions], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const allLoops = useMemo(() => [...loops.reinforcing, ...loops.balancing], [loops]);
   const allVariables = useMemo(() => [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])], [model]);
   const nameOf = useCallback(id => allVariables.find(v => v.id === id)?.name || id, [allVariables]);
   const hovLoop  = allLoops.find(l => l.id === hoveredLoopId);
