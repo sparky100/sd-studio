@@ -7,6 +7,10 @@ import ModelDetail from './ModelDetail.jsx';
 import SimulatorPage from './published/SimulatorPage.jsx';
 import { takeHandoffTokens } from './sessionHandoff.js';
 import { useTheme } from './shared/ThemeContext.jsx';
+import ImportLinkDialog from './library/ImportLinkDialog.jsx';
+import { isImportLink, parseImportLink } from '../shared/importLink.js';
+import { findUpdatableTarget, saveImportAsNew, updateModelFromImport } from '../db/importFromLink.js';
+import { validateModel } from '../engine/validator.js';
 import '@xyflow/react/dist/style.css';
 
 // Deep-link routing: Compass and Lens both address a model as
@@ -25,6 +29,9 @@ const SIMULATOR_PATH_RE = /^\/s\/([^/]+)/;
 // sessionStorage, not localStorage: this is a one-time handoff for the
 // current tab, not something that should linger across browser sessions.
 const PENDING_MODEL_STORAGE_KEY = 'loop:pendingDeepLinkModelId';
+// An "open in Loop" link (`#import?z=…`, from the Loop MCP) waiting for a
+// session. Kept the same way, and taken out of the address bar at once.
+const PENDING_IMPORT_STORAGE_KEY = 'loop:pendingImportLink';
 
 // UX-32: every text input/textarea/select in this app disables the native
 // focus ring (`outline: 'none'` on each inline style object — there's no
@@ -153,6 +160,34 @@ export default function App() {
     } catch { /* storage unavailable */ }
   }, []);
 
+  // "Open in Loop" links: held until there is a session, then previewed.
+  const [pendingImport, setPendingImport] = useState(null);
+  // Bumped when an import replaces a model, so an open ModelDetail of that
+  // model remounts with the new content.
+  const [modelEpoch, setModelEpoch] = useState(0);
+  useEffect(() => {
+    const { hash, pathname, search } = window.location;
+    if (!isImportLink(hash)) return;
+    try { sessionStorage.setItem(PENDING_IMPORT_STORAGE_KEY, hash); } catch { /* storage unavailable */ }
+    window.history.replaceState({}, '', pathname + search);
+  }, []);
+  useEffect(() => {
+    if (!session?.user?.id) return;
+    let link = null;
+    try { link = sessionStorage.getItem(PENDING_IMPORT_STORAGE_KEY); sessionStorage.removeItem(PENDING_IMPORT_STORAGE_KEY); } catch { /* storage unavailable */ }
+    if (!link) return;
+    let cancelled = false;
+    parseImportLink(link).then(async ({ model, targetId }) => {
+      if (cancelled) return;
+      const { errors, warnings } = validateModel(model);
+      setPendingImport({ model, targetId, errors, warnings, target: null, targetReason: null, checkingTarget: !!targetId });
+      if (!targetId) return;
+      const { model: target, reason } = await findUpdatableTarget(targetId, session.user.id);
+      if (!cancelled) setPendingImport(p => p && { ...p, target, targetReason: reason, checkingTarget: false });
+    }).catch(e => console.warn('Import link could not be read:', e));
+    return () => { cancelled = true; };
+  }, [session?.user?.id]);
+
   // Once we have both a session and confirmation that the deep-linked model
   // actually loads, open it — equivalent to clicking it from the library.
   // Loading it here (rather than trusting the URL blindly) means a stale or
@@ -223,13 +258,29 @@ export default function App() {
     return React.createElement(AuthPanel, { onAuth: setSession });
   }
 
+  const importDialog = pendingImport && React.createElement(ImportLinkDialog, {
+    ...pendingImport,
+    onClose: () => setPendingImport(null),
+    onSaveNew: async () => {
+      const saved = await saveImportAsNew(pendingImport.model, session.user.id);
+      setPendingImport(null);
+      openModel(saved.id, 'visual');
+    },
+    onUpdate: async () => {
+      const saved = await updateModelFromImport(pendingImport.target, pendingImport.model, session.user.id);
+      setPendingImport(null);
+      setModelEpoch(n => n + 1);
+      openModel(saved.id);
+    },
+  });
+
   if (currentView === 'model' && currentModelId) {
-    return React.createElement(ModelDetail, {
+    return React.createElement(React.Fragment, null, importDialog, React.createElement(ModelDetail, {
       // 3B (CR-18): keying by modelId makes "a different model always
       // mounts a fresh ModelDetail" an explicit guarantee instead of a
       // coincidence of today's navigation flow — undo history, autosave
       // state, and the load effect can never leak across models.
-      key: currentModelId,
+      key: `${currentModelId}:${modelEpoch}`,
       modelId: currentModelId,
       userId: session.user.id,
       userEmail: session.user.email,
@@ -241,10 +292,10 @@ export default function App() {
       onSignOut: () => supabase.auth.signOut(),
       onBackToLibrary: () => { setCurrentView('library'); setCurrentModelId(null); setInitialAuthoringMode(null); setInitialModelView(null); },
       onOpenModel: openModel,
-    });
+    }));
   }
 
-  return React.createElement(ModelLibrary, {
+  return React.createElement(React.Fragment, null, importDialog, React.createElement(ModelLibrary, {
     userId: session.user.id,
     userEmail: session.user.email,
     userName,
@@ -252,5 +303,5 @@ export default function App() {
     isAdmin,
     onOpenModel: openModel,
     onSignOut: () => supabase.auth.signOut(),
-  });
+  }));
 }

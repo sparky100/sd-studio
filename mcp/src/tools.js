@@ -9,6 +9,8 @@
 
 import { readdir, readFile, writeFile, stat, mkdir, copyFile } from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
+import { spawn } from 'node:child_process';
 import { buildModel } from '../../src/engine/index.js';
 import { validateModel } from '../../src/engine/validator.js';
 import { buildPromptPackText } from '../../src/llm/prompts.js';
@@ -26,8 +28,10 @@ import { checkModelTests, testSummary, toleranceOf, testVariableName, TEST_REASO
 import { referenceModels } from '../../src/data/referenceModels.js';
 import { applyEdits, EditError, whatWouldBeLost } from './edit.js';
 import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } from '../../src/engine/modelFormat.js';
+import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
+import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.4.0';
+export const VERSION = '0.5.0';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -155,7 +159,8 @@ export async function readModel(folder, file) {
   const counts = ['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions', 'goals', 'evidence']
     .map(k => `${model[k].length} ${k}`).join(', ');
   const { graph: _g, ...body } = model;
-  return [`"${model.name || file}"`, counts, ...savedScenarioLines(model), '', JSON.stringify(body, null, 2)].join('\n');
+  const origin = model[SOURCE_MODEL_FIELD] ? ['Exported from a model in Loop: loop_open_in_app can update that model.'] : [];
+  return [`"${model.name || file}"`, counts, ...origin, ...savedScenarioLines(model), '', JSON.stringify(body, null, 2)].join('\n');
 }
 
 // ── The model format ───────────────────────────────────────────────────────
@@ -1335,6 +1340,8 @@ export async function save(args, folder) {
       try { await stat(path.join(folder, file)); file = `${base} (${k}).json`; } catch { break; }
     }
   }
+  // Saving over a file exported from Loop keeps its link to that model.
+  if (overwritesIt && !model[SOURCE_MODEL_FIELD] && previous?.[SOURCE_MODEL_FIELD]) model[SOURCE_MODEL_FIELD] = previous[SOURCE_MODEL_FIELD];
   const full = resolveInFolder(folder, file);
   await writeFile(full, `${JSON.stringify(model, null, 2)}\n`, 'utf8');
   const status = errors.length
@@ -1343,7 +1350,74 @@ export async function save(args, folder) {
   const lossNote = lost.length && !overwritesIt
     ? `\nNote: compared with the existing "${existing.file}", this copy is missing ${lost.join(', ')}. If that was not intended, use loop_edit_model on "${existing.file}" instead, which keeps everything it does not change.`
     : '';
-  return `Saved "${name}" as ${full} ${status}.\nTo open it in Loop: Model Library → + New Model → Import JSON → choose "${file}".${lossNote}`;
+  return `Saved "${name}" as ${full} ${status}.\nTo open it in Loop: loop_open_in_app with file "${file}", or Model Library → + New Model → Import JSON → choose "${file}".${lossNote}`;
+}
+
+// ── Opening in Loop ────────────────────────────────────────────────────────
+
+export const DEFAULT_APP_URL = 'https://loop.simmodlr.app';
+// Comfortably under what browsers accept in a URL (Chrome: 2 MB).
+export const MAX_LINK_CHARS = 1_500_000;
+
+// A local page that sends the browser on to the import link. Going through a
+// file, rather than passing the link to the OS, avoids Windows' 8,191
+// character command-line limit; the model stays in the URL fragment, which
+// the browser never sends to a server.
+export function redirectPage(link, name) {
+  const safe = JSON.stringify(link).replace(/</g, '\\u003c');
+  const title = String(name || 'model').replace(/[<>&"]/g, '');
+  return `<!doctype html>\n<meta charset="utf-8">\n<title>Opening ${title} in Loop…</title>\n<p>Opening ${title} in Loop… If nothing happens, <a id="go">click here</a>.</p>\n<script>const u=${safe};document.getElementById('go').href=u;location.replace(u);</script>\n`;
+}
+
+export function openWithSystem(file) {
+  const [cmd, cmdArgs] = process.platform === 'win32' ? ['explorer.exe', [file]]
+    : process.platform === 'darwin' ? ['open', [file]]
+    : ['xdg-open', [file]];
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, cmdArgs, { detached: true, stdio: 'ignore', windowsHide: true });
+    child.once('error', reject);
+    child.once('spawn', () => { child.unref(); resolve(); });
+  });
+}
+
+/**
+ * Opens a model file in Loop, in the browser, through an "open in Loop"
+ * link (src/shared/importLink.js). A file exported from Loop carries its
+ * model's id, and Loop then offers to update that model. `deps` is for
+ * tests: { openFile(path), tempDir, appUrl }.
+ */
+export async function openInApp(args, folder, deps = {}) {
+  if (!args.file) throw new ToolError('Give the `file` to open (a model in your Loop models folder). Save a new model with loop_save_model first.');
+  const model = await readModelFile(folder, args.file);
+  takeNotices();
+  if (isNewerFormat(model)) {
+    throw new ToolError(`Not opened — this model comes from a newer version of Loop (file format ${fileFormatVersion(model)}) than this server reads (${MODEL_FORMAT_VERSION}). Import the file in Loop instead.`);
+  }
+  const name = model.name || path.basename(args.file, '.json');
+  const targetId = args.asNew ? null : (model[SOURCE_MODEL_FIELD] || null);
+  const { errors } = validateModel(model);
+  const appUrl = deps.appUrl || process.env.LOOP_APP_URL || DEFAULT_APP_URL;
+  const link = await buildImportLink({ ...model, name }, { baseUrl: appUrl, targetId });
+  if (link.length > MAX_LINK_CHARS) {
+    return `"${name}" is too large to open with a link. Import the file in Loop instead: Model Library → + New Model → Import JSON → choose "${args.file}".`;
+  }
+  const dir = deps.tempDir || path.join(os.tmpdir(), 'loop-mcp');
+  await mkdir(dir, { recursive: true });
+  const page = path.join(dir, 'open-in-loop.html');
+  await writeFile(page, redirectPage(link, name), 'utf8');
+  // LOOP_MCP_NO_BROWSER=1 (tests, headless setups) writes the page without opening it.
+  const opener = deps.openFile || (process.env.LOOP_MCP_NO_BROWSER === '1' ? () => { throw new Error('disabled'); } : openWithSystem);
+  let opened = true;
+  try { await opener(page); } catch { opened = false; }
+  const lines = [
+    opened ? `Opened "${name}" in Loop in the browser.` : `Couldn't open the browser. Ask the person to open this file in their browser: ${page}`,
+    targetId
+      ? 'Loop shows a preview. Because the file was exported from Loop, the person can choose "Update" to replace that model (the current one is kept in its version history first) or save it as a new model.'
+      : 'Loop shows a preview, and the person chooses "Save to my models" to add it to their library.',
+    'The person must be signed in to Loop in that browser; the model goes straight from this computer to the browser and is not sent anywhere else.',
+  ];
+  if (errors.length) lines.push(`Note: the model has ${errors.length} validation error${errors.length === 1 ? '' : 's'}; Loop will save it but it won't run until they're fixed.`);
+  return lines.join('\n');
 }
 
 // ── Editing ────────────────────────────────────────────────────────────────

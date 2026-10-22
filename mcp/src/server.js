@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { fenceModelContent } from '../../src/llm/prompts.js';
 import { checkForUpdate, updateCheckEnabled, updateNotice, DEFAULT_UPDATE_URL } from './updates.js';
 import { documentModel, diffModels, extremeConditions, monteCarlo, checkUnits, MAX_MONTE_CARLO_RUNS } from './analysis.js';
-import { VERSION, ToolError, MAX_SCENARIOS, MAX_SWEEP_RUNS, formatGuide, listModels, readModel, validate, run, loopDominance, checkApproach, explain, assertModel, checkFit, calibrate, compareScenarios, sensitivity, save, editModel, takeNotices } from './tools.js';
+import { VERSION, ToolError, MAX_SCENARIOS, MAX_SWEEP_RUNS, formatGuide, listModels, readModel, validate, run, loopDominance, checkApproach, explain, assertModel, checkFit, calibrate, compareScenarios, sensitivity, save, editModel, openInApp, takeNotices } from './tools.js';
 
 function modelsFolder(argv = process.argv.slice(2)) {
   const i = argv.indexOf('--folder');
@@ -37,7 +37,8 @@ const WORKFLOW = `How to build a Loop model with these tools:
 5. If there is data, loop_check_fit says how close the model is. Only if the person agrees, loop_calibrate the constants you are genuinely unsure of, and say a good fit shows the values are consistent with the data, not that they are right.
    To review a model: loop_extreme_conditions (does it behave at the edges?), loop_monte_carlo (how much do the results depend on the uncertain numbers?), loop_check_units, and loop_document for the write-up. loop_diff_models shows what changed between two versions — use it to check your own edits.
 6. If the model carries its own tests, loop_assert_model checks the run against them: the expected values stored in the model's "tests" array, and the goals that must hold at every step. A red test means the change moved the model's behaviour — say so rather than reporting a clean run.
-7. loop_save_model with a clear name. Tell the person the file name and that they open it in Loop with Model Library → + New Model → Import JSON.
+7. loop_save_model with a clear name, and tell the person the file name.
+8. When the person wants it in Loop, loop_open_in_app opens it in their browser. For a file exported from Loop, Loop then offers to update the original model (keeping the current one in its version history); otherwise it is added as a new model. Ask before opening it.
 Say which numbers you assumed.`;
 
 // A model file's names, descriptions, notes and evidence were written by
@@ -245,6 +246,16 @@ server.registerTool('loop_save_model', {
   },
   annotations: { destructiveHint: false },
 }, handler(args => save(args, FOLDER)));
+
+server.registerTool('loop_open_in_app', {
+  title: 'Open a model in Loop',
+  description: 'Open a model file from the Loop models folder in Loop, in the person\'s browser, through a link that carries the model (it goes straight to the browser, not to any server). Loop shows a preview; the person saves it to their library. If the file was exported from Loop (and edited here), Loop offers to update that original model, keeping the current one in its version history first. Pass asNew: true to always add it as a new model. The person must be signed in to Loop in that browser.',
+  inputSchema: {
+    file: z.string().describe('The model file, e.g. "Bass diffusion.json"'),
+    asNew: z.boolean().optional().describe('Add it as a new model even if it was exported from one in Loop'),
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+}, handler(args => openInApp(args, FOLDER)));
 
 server.registerTool('loop_document', {
   title: 'Model documentation',

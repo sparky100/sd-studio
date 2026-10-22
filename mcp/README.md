@@ -8,9 +8,10 @@ Connects an AI assistant on your computer to Loop. The assistant can then:
 - **explain** which feedback loop drives the behaviour, and when (the same analysis as **Run → Dominance**);
 - **try other values** for constants or starting values without editing the model, **compare scenarios** side by side (including the scenarios saved with the model in Loop), and test **sensitivity** to one or two parameters, including where the behaviour changes shape;
 - **compare** a model with its data, and **calibrate** uncertain constants to it (the same as **Run → Fit to data**);
-- **save** the model as a file you open in Loop with **Model Library → + New Model → Import JSON**.
+- **save** the model as a file;
+- **open** it in Loop in your browser, as a new model or as an update to the model it was exported from.
 
-Everything runs on your computer. Models are plain JSON files in one folder, `Documents/Loop models` by default. Nothing is sent to Loop's servers, and you don't need to sign in.
+Everything runs on your computer. Models are plain JSON files in one folder, `Documents/Loop models` by default. Nothing is sent to Loop's servers, and the assistant doesn't need your Loop sign-in: when it opens a model in Loop, the model travels in the link's `#` part, which your browser keeps to itself, and you save it there yourself.
 
 It works with desktop AI apps that support MCP: Claude Desktop, Claude Code, Cursor, VS Code and others. It doesn't work in the claude.ai website or phone apps.
 
@@ -61,9 +62,16 @@ The assistant then:
 2. drafts the model;
 3. validates it and fixes the errors;
 4. runs it and checks the behaviour makes sense;
-5. saves it, telling you the file name.
+5. saves it, telling you the file name;
+6. if you ask, opens it in Loop (`loop_open_in_app`): your browser shows a preview and you choose **Save to my models**.
 
-In Loop, choose **Model Library → + New Model → Import JSON** and pick that file.
+You can also import the file yourself: **Model Library → + New Model → Import JSON**.
+
+### Changing a model you already have in Loop
+
+1. In Loop, export the model (**Access & Sharing → Export JSON**) into the models folder. The file remembers which model it came from.
+2. Ask the assistant to work on it. It edits the file with `loop_edit_model`.
+3. Ask it to open the result in Loop. The preview offers **Update "your model"**: Loop saves the current model in its version history first (so you can go back), then replaces it, and adds any new saved scenarios. You can still choose **Save as a new model**. Only the model's owner or an editor gets the update option.
 
 To work on an existing model, export it from Loop (**Access & Sharing → Export JSON**) into the models folder and ask, for example: "Open *Bass diffusion.json*. Which loop drives the growth, and when does that change?" If the model has data attached, the assistant can say how well it fits and, if you agree, calibrate the constants you're unsure of.
 
@@ -94,6 +102,7 @@ If your app shows MCP prompts, there is also a **build_model** prompt that asks 
 | `loop_extreme_conditions` | The extreme-conditions test: each constant pushed to zero and to an extreme, and which cases blow up, fail to run, drive a protected stock to zero or miss goals |
 | `loop_monte_carlo` | Samples the uncertain constants (Latin hypercube by default, up to 200 runs) and reports each output's median and 90% band, the parameters that move it most, and how often each goal is met |
 | `loop_check_units` | The units findings on their own: mismatched units, flows on the wrong time scale (with the factor), and variables with no units or units that can't be read |
+| `loop_open_in_app` | Opens a model file in Loop in the browser through a compressed `#import` link (written to a local page, so there's no length limit from the command line). A file exported from Loop opens as an update to that model; `asNew` adds a new model instead |
 | `loop_save_model` | Saves a model file Loop imports, including any `scenarios` (which become saved scenarios); refuses a model with errors unless asked; never overwrites unless asked, and refuses an overwrite that would lose evidence, tests or layout the file had (`allowLoss` to insist). Saving a copy of a model that is already in the folder says what the copy is missing |
 
 **Changing a model.** To change a model that already exists, the assistant uses `loop_edit_model` rather than rewriting the whole JSON. Rewriting a large model costs the assistant its context, and can silently drop what it did not understand — the layout, the evidence, the tests. An edit changes only what it names.
@@ -116,6 +125,8 @@ npm run check   # fails if public/downloads/ doesn't match a fresh build
 ```
 
 The tool logic (`src/tools.js`) is also covered by `tests/mcp/` in the main test suite.
+
+**Opening in Loop:** `loop_open_in_app` builds `https://loop.simmodlr.app/#import?z=<deflate-raw, base64url>&target=<model id>` with the app's own `src/shared/importLink.js` (override the address with `LOOP_APP_URL`), writes a page that redirects to it in the temp folder and opens that page. `LOOP_MCP_NO_BROWSER=1` writes the page without opening it. `target` comes from `sourceModelId`, which Loop's Export JSON writes and edits and overwrites keep. The app (`src/ui/App.jsx`, `src/ui/library/ImportLinkDialog.jsx`, `src/db/importFromLink.js`) offers the update only to the model's owner or an editor.
 
 **How users get it:** Loop serves both files from `public/downloads/`, which the **Connect AI app** dialog in the Model Library links to (`src/ui/library/AiAppConnectModal.jsx`). Nobody needs GitHub. `npm run pack` writes them there; commit them along with your change.
 

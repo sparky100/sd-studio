@@ -1,5 +1,5 @@
 {
-  "version": "0.4.0",
-  "notes": "Safe editing (loop_edit_model), review tools (documentation, version diff, extreme conditions, Monte Carlo, units), subscript element renames, and an update check.",
-  "serverSha256": "1ce45506e88341a73dd9c9de0b8262f763a19421df9ed9261e0e89bd6b1de6bc"
+  "version": "0.5.0",
+  "notes": "Open in Loop (loop_open_in_app): opens a model in Loop in your browser, as a new model or as an update to the model it was exported from.",
+  "serverSha256": "b5a830e1e4f0adcc1c6704cd5c5f349e866ddeda41bcba53b94efc5198c8ffd0"
 }

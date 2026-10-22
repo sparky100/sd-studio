@@ -25,7 +25,7 @@ before(async () => {
   client = new Client({ name: 'e2e', version: '1.0.0' });
   // The update check is off here (it would reach the real site); the test
   // at the end runs one against a local stand-in.
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [server, '--folder', folder, '--no-update-check'], stderr: 'ignore' }));
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [server, '--folder', folder, '--no-update-check'], env: { ...process.env, LOOP_MCP_NO_BROWSER: '1', TMPDIR: folder, TMP: folder, TEMP: folder }, stderr: 'ignore' }));
 });
 
 after(async () => {
@@ -38,12 +38,12 @@ const call = async (name, args = {}) => {
   return { text: res.content.map(c => c.text).join('\n'), isError: !!res.isError };
 };
 
-test('lists the twenty tools and the build_model prompt, with workflow instructions', async () => {
+test('lists the twenty-one tools and the build_model prompt, with workflow instructions', async () => {
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(t => t.name).sort(), [
     'loop_assert_model', 'loop_calibrate', 'loop_check_approach', 'loop_check_fit', 'loop_check_units', 'loop_compare_scenarios', 'loop_diff_models', 'loop_document',
     'loop_edit_model', 'loop_explain', 'loop_extreme_conditions', 'loop_get_format', 'loop_list_models', 'loop_loop_dominance', 'loop_monte_carlo',
-    'loop_read_model', 'loop_run_model', 'loop_save_model', 'loop_sensitivity', 'loop_validate_model',
+    'loop_open_in_app', 'loop_read_model', 'loop_run_model', 'loop_save_model', 'loop_sensitivity', 'loop_validate_model',
   ].sort());
   const { prompts } = await client.listPrompts();
   assert.deepEqual(prompts.map(p => p.name), ['build_model']);
@@ -320,4 +320,17 @@ test('an out-of-date server says so, once', async () => {
     await other.close();
     site.close();
   }
+});
+
+test('open in app: writes a page that redirects to a compressed import link, with the source model as target', async () => {
+  const { writeFile } = await import('node:fs/promises');
+  await writeFile(path.join(folder, 'Open me.json'), JSON.stringify({ ...bass, name: 'Open me', sourceModelId: 'model-123' }));
+  const res = await call('loop_open_in_app', { file: 'Open me.json' });
+  assert.equal(res.isError, false);
+  assert.match(res.text, /Couldn't open the browser[\s\S]*open-in-loop\.html[\s\S]*"Update"/);
+  const page = await readFile(path.join(folder, 'loop-mcp', 'open-in-loop.html'), 'utf8');
+  assert.match(page, /https:\/\/loop\.simmodlr\.app\/#import\?z=[\w-]+&target=model-123/);
+  const asNew = await call('loop_open_in_app', { file: 'Open me.json', asNew: true });
+  assert.match(asNew.text, /Save to my models/);
+  assert.doesNotMatch(await readFile(path.join(folder, 'loop-mcp', 'open-in-loop.html'), 'utf8'), /target=/);
 });
