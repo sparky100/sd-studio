@@ -204,7 +204,9 @@ describe('computeLoopDominance — full pipeline', () => {
     }
   });
 
-  test('a loop routing through a DELAY-using variable is null every interval, never crashing the whole computation', () => {
+  // A model whose only loop runs through a delay can't be ranked at all
+  // ("mostly unscored"): it is reported as such, not as a null share.
+  test('a model whose every loop routes through a DELAY-using variable is reported as not analysable, not ranked', () => {
     const model = {
       stocks: [{ id: 's1', name: 's1', initialEquation: '10' }],
       flows: [{ id: 'f1', name: 'f1', equation: 'DELAY1(s1, 2) * 0.1', sourceStockId: null, destStockId: 's1' }],
@@ -215,11 +217,9 @@ describe('computeLoopDominance — full pipeline', () => {
     const config = { ...CONFIG, stopTime: 5 };
     const result = runModel(model, config);
     const dom = computeLoopDominance(model, result);
-    expect(dom.loops.length).toBe(1);
-    for (const iv of dom.intervals) {
-      expect(iv.shares[0].share).toBeNull();
-      expect(iv.dominantLoopId).toBeNull();
-    }
+    expect(dom.tooComplex).toMatchObject({ reason: 'mostly-unscored', loopsFound: 1, unscored: 1 });
+    expect(dom.loops).toEqual([]);
+    expect(dom.intervals).toEqual([]);
   });
 
   test('when one of two loops is null every interval, the other is always dominant with share 1 (nulls excluded from, not folded into, the normalisation)', () => {

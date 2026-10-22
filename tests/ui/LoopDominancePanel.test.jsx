@@ -175,3 +175,16 @@ describe('LoopDominancePanel — many loops', () => {
     expect(screen.getByText('No loops match.')).toBeTruthy();
   });
 });
+
+describe('LoopDominancePanel — a model too complex to analyse', () => {
+  test('says so plainly, with no chart, strip or loop list', async () => {
+    const { denseLoopModel } = await import('../fixtures/denseLoops.js');
+    const m = denseLoopModel();
+    const r = buildModel(m, { stopTime: 4, dt: 1, integrationMethod: 'euler', seed: 1, warmupPeriod: 0, stochasticTerms: false, outputVariables: [] }).run();
+    render(<LoopDominancePanel model={m} result={r} />);
+    expect(screen.getByTestId('dominance-too-complex').textContent).toMatch(/more than 10,000 feedback loops/);
+    expect(screen.queryByTestId('dominance-summary')).toBeNull();
+    expect(screen.queryByTestId('dominance-strip')).toBeNull();
+    expect(screen.queryAllByTestId('dominance-loop-row')).toHaveLength(0);
+  });
+});

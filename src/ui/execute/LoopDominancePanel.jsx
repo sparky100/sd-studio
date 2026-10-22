@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { computeLoopDominance } from '../../engine/loopDominance.js';
+import { computeLoopDominance, loopAnalysisLimitWords } from '../../engine/loopDominance.js';
 import {
   loopDisplayName, loopTypeWords, rankLoops, stackedShareRows, OTHER_KEY,
   summarizeDominance, unscoredReason, formatTime, splitByImportance, filterLoopEntries, MATTERS_THRESHOLD,
@@ -223,7 +223,15 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
 
         {result && dom?.unsupported === 'subscripted' && <SubscriptedHelp d={d} />}
 
-        {result && dom?.unsupported == null && dom.loops.length === 0 && (
+        {result && dom?.tooComplex && (
+          <div data-testid="dominance-too-complex" style={{ fontSize: t.fontSize.sm, color: d.text, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md }}>
+            <p style={{ margin: '0 0 4px', fontWeight: t.fontWeight.semibold }}>Loop dominance isn’t available for this model</p>
+            <p style={{ margin: 0, lineHeight: 1.5 }}>{loopAnalysisLimitWords(dom.tooComplex)}</p>
+            <p style={{ margin: '6px 0 0', lineHeight: 1.5, color: d.textMuted }}>To see what drives a result, try Sensitivity on the parameters you care about, or compare Scenarios.</p>
+          </div>
+        )}
+
+        {result && dom?.unsupported == null && !dom?.tooComplex && dom.loops.length === 0 && (
           <p style={{ fontSize: t.fontSize.sm, color: d.textMuted }}>No feedback loops detected in this model.</p>
         )}
 

@@ -21,6 +21,8 @@ export function useLoopRankingInfo() {
 
 // How many loops get a chip on the canvas once there is a ranking.
 export const CANVAS_CHIP_LOOPS = 5;
+// Without a ranking: the shortest loops, at most this many.
+export const UNRANKED_CHIP_LOOPS = 20;
 
 // "in charge 51% of the run", "up to 6% of the behaviour", or "minor".
 export function shareWords(entry) {

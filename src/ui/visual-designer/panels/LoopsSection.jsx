@@ -60,7 +60,7 @@ export default function LoopsSection({ allLoops, model, nameOf, onHoverLoop, onS
   // the minor ones behind one row, and any loop the run didn't score (e.g.
   // added since) after them as before.
   const info = useLoopRankingInfo();
-  const ranked = info?.status === 'ready' ? info.byStableId : null;
+  const ranked = info?.status === 'ready' && !info.tooComplex ? info.byStableId : null;
   const entryOf = loop => ranked?.get(loop.stableId) || null;
   const byRank = (a, b) => entryOf(a).order - entryOf(b).order;
   const matters = ranked ? visibleLoops.filter(l => entryOf(l)?.matters).sort(byRank) : [];
@@ -176,6 +176,11 @@ export default function LoopsSection({ allLoops, model, nameOf, onHoverLoop, onS
             <option value="R">Reinforcing</option>
             <option value="B">Balancing</option>
           </select>
+        </div>
+      )}
+      {info?.structureTruncated && (
+        <div data-testid="loops-truncated" style={{ fontSize: '10px', color: d.textMuted, marginBottom: '4px' }}>
+          {`These are the first ${allLoops.length.toLocaleString('en-GB')} loops found; this model has more.`}
         </div>
       )}
       <div data-testid="loops-count" style={{ fontSize: '10px', color: d.textMuted, marginBottom: '4px' }}>

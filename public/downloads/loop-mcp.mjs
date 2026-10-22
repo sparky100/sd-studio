@@ -25693,6 +25693,305 @@ function evaluateGoals(goals, result, model) {
   });
 }
 
+// ../src/engine/loopDominance.js
+function buildContext(model) {
+  const { stocks = [], flows = [], auxiliaries = [], constants = [], tableFunctions = [] } = model;
+  const allVars = [...stocks, ...flows, ...auxiliaries, ...constants];
+  if (allVars.some(hasSubscripts)) return { unsupported: "subscripted" };
+  const byId = new Map(allVars.map((v) => [v.id, v]));
+  const byName = new Map(allVars.map((v) => [v.name, v]));
+  const stockIds = new Set(stocks.map((s) => s.id));
+  const allNames = new Set(allVars.map((v) => v.name));
+  for (const tf of tableFunctions || []) allNames.add(tf.name);
+  allNames.add("TIME");
+  allNames.add("DATE");
+  const astById = /* @__PURE__ */ new Map();
+  const blockedById = /* @__PURE__ */ new Map();
+  for (const v of [...flows, ...auxiliaries]) {
+    if (!v.equation || !v.equation.trim()) {
+      blockedById.set(v.id, "no-equation");
+      continue;
+    }
+    const parsed = parseEquation(v.equation, allNames);
+    if (!parsed.ok) {
+      blockedById.set(v.id, "unreadable");
+      continue;
+    }
+    if (usesDelayOrInitial(parsed.ast)) {
+      blockedById.set(v.id, "delay");
+      continue;
+    }
+    if (usesStochastic(parsed.ast)) {
+      blockedById.set(v.id, "random");
+      continue;
+    }
+    astById.set(v.id, parsed.ast);
+  }
+  const refsById = new Map([...astById].map(([id, ast]) => [id, [...getComputeDependencies(ast)]]));
+  const tableByName = Object.fromEntries((tableFunctions || []).map((tf) => [tf.name, tf]));
+  const constValues = Object.fromEntries(constants.map((c) => [c.name, Number(c.value ?? 0)]));
+  const flowsByStock = new Map(stocks.map((st) => [st.id, flows.filter((f) => f.sourceStockId === st.id || f.destStockId === st.id)]));
+  const flowById = new Map(flows.map((f) => [f.id, f]));
+  return { unsupported: null, byId, byName, stockIds, astById, refsById, blockedById, tableByName, constValues, flowsByStock, flowById };
+}
+function buildScope(ctx, timeSeries, timeAxis, i) {
+  const scope = { TIME: timeAxis[i], ...ctx.constValues, __tableFunctions: ctx.tableByName };
+  for (const [id, v] of ctx.byId) {
+    const series = timeSeries[id];
+    const val = series?.[i];
+    if (typeof val === "number" && Number.isFinite(val)) scope[v.name] = val;
+  }
+  return scope;
+}
+var REL_EPS = 1e-12;
+function negligible(delta, ...scale) {
+  let m = 0;
+  for (const v of scale) {
+    const a = Math.abs(v);
+    if (a > m) m = a;
+  }
+  return Math.abs(delta) <= REL_EPS * m || delta === 0;
+}
+var finite = (v) => typeof v === "number" && Number.isFinite(v);
+function classifyEdge(ctx, from, to) {
+  if (ctx.stockIds.has(to)) {
+    const f = ctx.flowById.get(from);
+    if (f && f.destStockId === to) return { kind: "inflow", flowId: from, stockId: to };
+    if (f && f.sourceStockId === to) return { kind: "outflow", flowId: from, stockId: to };
+    return { kind: "inert" };
+  }
+  if (ctx.astById.has(to)) return { kind: "equation", from, to };
+  if (ctx.blockedById.has(to)) return { kind: "blocked" };
+  return { kind: "inert" };
+}
+function netFlow(ctx, timeSeries, stockId2, i) {
+  let net = 0;
+  for (const f of ctx.flowsByStock.get(stockId2) || []) {
+    const v = timeSeries[f.id]?.[i];
+    if (!finite(v)) return null;
+    if (f.destStockId === stockId2) net += v;
+    if (f.sourceStockId === stockId2) net -= v;
+  }
+  return net;
+}
+function stockLinkScore(ctx, timeSeries, i, { kind, flowId, stockId: stockId2 }) {
+  const f0 = timeSeries[flowId]?.[i], f1 = timeSeries[flowId]?.[i + 1];
+  const n0 = netFlow(ctx, timeSeries, stockId2, i), n1 = netFlow(ctx, timeSeries, stockId2, i + 1);
+  if (!finite(f0) || !finite(f1) || n0 == null || n1 == null) return null;
+  const dF = f1 - f0, dN = n1 - n0;
+  if (negligible(dN, n0, n1, f0, f1) || negligible(dF, f0, f1)) return 0;
+  return (kind === "inflow" ? 1 : -1) * Math.abs(dF) / dN;
+}
+function equationLinkScores(ctx, scope0, scope1, timeSeries, i, zId) {
+  const ast = ctx.astById.get(zId);
+  const refs = ctx.refsById.get(zId);
+  const z0 = timeSeries[zId]?.[i], z1 = timeSeries[zId]?.[i + 1];
+  if (!finite(z0) || !finite(z1)) return null;
+  let baseline;
+  try {
+    baseline = evaluateEquation(ast, scope0);
+  } catch {
+    return null;
+  }
+  if (!finite(baseline)) return null;
+  const dZ = z1 - z0;
+  const out = /* @__PURE__ */ new Map();
+  for (const name of refs) {
+    if (name === "TIME" || name === "DATE") continue;
+    const x0 = scope0[name], x1 = scope1[name];
+    if (!finite(x0) || !finite(x1)) {
+      out.set(name, 0);
+      continue;
+    }
+    const dX = x1 - x0;
+    if (negligible(dX, x0, x1) || negligible(dZ, z0, z1)) {
+      out.set(name, 0);
+      continue;
+    }
+    scope0[name] = x1;
+    let perturbed;
+    try {
+      perturbed = evaluateEquation(ast, scope0);
+    } catch {
+      scope0[name] = x0;
+      return null;
+    }
+    scope0[name] = x0;
+    if (!finite(perturbed)) return null;
+    const dZx = perturbed - baseline;
+    out.set(name, dZx === 0 ? 0 : Math.abs(dZx / dZ) * Math.sign(dZx) * Math.sign(dX));
+  }
+  return out;
+}
+function rotateToStock(nodeIds, stockIds) {
+  const i = nodeIds.findIndex((id) => stockIds.has(id));
+  return i > 0 ? [...nodeIds.slice(i), ...nodeIds.slice(0, i)] : nodeIds;
+}
+var UNSCORED_LIMIT = 0.5;
+function loopAnalysisLimit({ truncated, total, unscored }) {
+  if (truncated) return { reason: "too-many-loops", loopsFound: total, truncated: true, unscored };
+  if (total > 0 && unscored / total > UNSCORED_LIMIT) return { reason: "mostly-unscored", loopsFound: total, truncated: false, unscored };
+  return null;
+}
+function loopAnalysisLimitWords(limit) {
+  if (!limit) return null;
+  if (limit.reason === "too-many-loops") {
+    return `This model has more than ${limit.loopsFound.toLocaleString("en-GB")} feedback loops, too many to analyse one by one, so loop dominance isn't shown for it. The loops are still listed in Design.`;
+  }
+  return `${limit.unscored.toLocaleString("en-GB")} of this model's ${limit.loopsFound.toLocaleString("en-GB")} feedback loops pass through a delay, INITIAL or random function, which this analysis can't score from a finished run, so loop dominance isn't shown for it.`;
+}
+var DEFAULT_MAX_SHOWN_LOOPS = 200;
+function computeLoopDominance(model, result, { maxLoops = DEFAULT_MAX_SHOWN_LOOPS } = {}) {
+  const ctx = buildContext(model);
+  if (ctx.unsupported) return { unsupported: ctx.unsupported, loops: [], intervals: [] };
+  const detected = detectLoops(model);
+  const allLoops2 = [...detected.reinforcing, ...detected.balancing];
+  if (allLoops2.length === 0) {
+    return { unsupported: null, loops: [], intervals: [], totalLoops: 0, loopsNotShown: 0, enumerationTruncated: !!detected.truncated };
+  }
+  const unscoredCount = allLoops2.filter((l) => l.nodeIds.some((id) => ctx.blockedById.has(id))).length;
+  const tooComplex = loopAnalysisLimit({ truncated: !!detected.truncated, total: allLoops2.length, unscored: unscoredCount });
+  if (tooComplex) {
+    return { unsupported: null, tooComplex, loops: [], intervals: [], totalLoops: allLoops2.length, loopsNotShown: 0, enumerationTruncated: !!detected.truncated };
+  }
+  const { timeSeries, timeAxis } = result;
+  const nSteps = (timeAxis || []).length;
+  const nInt = Math.max(0, nSteps - 1);
+  const nLoops = allLoops2.length;
+  const edgeIndex = /* @__PURE__ */ new Map();
+  const edges = [];
+  const loopEdgeIdx = allLoops2.map((loop) => loop.linkIds.map((_, idx) => {
+    const from = loop.nodeIds[idx], to = loop.nodeIds[(idx + 1) % loop.nodeIds.length];
+    const key = `${from}>${to}`;
+    let e = edgeIndex.get(key);
+    if (e === void 0) {
+      e = edges.length;
+      edgeIndex.set(key, e);
+      edges.push({ from, to, cls: classifyEdge(ctx, from, to) });
+    }
+    return e;
+  }));
+  function scoreInterval(i) {
+    const scope0 = buildScope(ctx, timeSeries, timeAxis, i);
+    const scope1 = buildScope(ctx, timeSeries, timeAxis, i + 1);
+    const zCache = /* @__PURE__ */ new Map();
+    const ls = new Array(edges.length);
+    for (let k = 0; k < edges.length; k++) {
+      const { from, to, cls } = edges[k];
+      switch (cls.kind) {
+        case "inert":
+          ls[k] = 0;
+          break;
+        case "blocked":
+          ls[k] = null;
+          break;
+        case "inflow":
+        case "outflow":
+          ls[k] = stockLinkScore(ctx, timeSeries, i, cls);
+          break;
+        default: {
+          if (!zCache.has(to)) zCache.set(to, equationLinkScores(ctx, scope0, scope1, timeSeries, i, to));
+          const m = zCache.get(to);
+          const name = ctx.byId.get(from)?.name;
+          ls[k] = m == null ? null : m.get(name) ?? 0;
+        }
+      }
+    }
+    const score = new Float64Array(nLoops);
+    let sumAbs = 0;
+    for (let l = 0; l < nLoops; l++) {
+      let p = 1;
+      for (const k of loopEdgeIdx[l]) {
+        if (ls[k] == null) {
+          p = NaN;
+          break;
+        }
+        p *= ls[k];
+      }
+      score[l] = p;
+      if (!Number.isNaN(p)) sumAbs += Math.abs(p);
+    }
+    const rel = new Float64Array(nLoops);
+    let dom = -1, best = 0;
+    for (let l = 0; l < nLoops; l++) {
+      if (Number.isNaN(score[l])) {
+        rel[l] = NaN;
+        continue;
+      }
+      rel[l] = sumAbs > 0 ? score[l] / sumAbs : 0;
+      if (Math.abs(rel[l]) > best) {
+        best = Math.abs(rel[l]);
+        dom = l;
+      }
+    }
+    return { rel, score, dom };
+  }
+  const keepAll = nLoops <= maxLoops;
+  const stored = keepAll ? [] : null;
+  const domCount = new Array(nLoops).fill(0);
+  const sumShare = new Array(nLoops).fill(0);
+  for (let i = 0; i < nInt; i++) {
+    const r = scoreInterval(i);
+    if (r.dom >= 0) domCount[r.dom]++;
+    for (let l = 0; l < nLoops; l++) if (!Number.isNaN(r.rel[l])) sumShare[l] += Math.abs(r.rel[l]);
+    if (keepAll) stored.push(r);
+  }
+  let shownIdx;
+  if (keepAll) shownIdx = allLoops2.map((_, l) => l);
+  else {
+    shownIdx = allLoops2.map((_, l) => l).sort((a, b) => domCount[b] - domCount[a] || sumShare[b] - sumShare[a] || a - b).slice(0, maxLoops).sort((a, b) => a - b);
+  }
+  const shown = new Set(shownIdx);
+  const intervals = [];
+  for (let i = 0; i < nInt; i++) {
+    const r = keepAll ? stored[i] : scoreInterval(i);
+    let hidden = 0;
+    if (!keepAll) {
+      for (let l = 0; l < nLoops; l++) if (!shown.has(l) && !Number.isNaN(r.rel[l])) hidden += Math.abs(r.rel[l]);
+    }
+    intervals.push({
+      time: timeAxis[i],
+      timeEnd: timeAxis[i + 1],
+      shares: shownIdx.map((l) => {
+        const nul = Number.isNaN(r.rel[l]);
+        return {
+          loopId: allLoops2[l].id,
+          share: nul ? null : Math.abs(r.rel[l]),
+          signedShare: nul ? null : r.rel[l],
+          score: nul ? null : r.score[l]
+        };
+      }),
+      hiddenShare: hidden,
+      dominantLoopId: r.dom >= 0 && shown.has(r.dom) ? allLoops2[r.dom].id : null
+    });
+  }
+  return {
+    unsupported: null,
+    loops: shownIdx.map((l) => {
+      const lp = allLoops2[l];
+      return {
+        id: lp.id,
+        label: lp.label,
+        type: lp.type,
+        stableId: lp.stableId,
+        nodeIds: lp.nodeIds,
+        // Read from a stock where the loop has one ("Customers → Adoption →
+        // Customers"), which is how modellers usually say a loop out loud.
+        nodeNames: rotateToStock(lp.nodeIds, ctx.stockIds).map((id) => ctx.byId.get(id)?.name || id),
+        // A loop routing through any of these is null at every interval —
+        // reason is 'delay' | 'random' | 'unreadable' | 'no-equation'.
+        blockedBy: [...new Set(lp.nodeIds)].filter((id) => ctx.blockedById.has(id)).map((id) => ({ id, name: ctx.byId.get(id)?.name || id, reason: ctx.blockedById.get(id) }))
+      };
+    }),
+    intervals,
+    totalLoops: nLoops,
+    loopsNotShown: nLoops - shownIdx.length,
+    // True when the loop finder hit its own cap: there are MORE loops than
+    // `totalLoops`, and none of the scores below include them.
+    enumerationTruncated: !!detected.truncated
+  };
+}
+
 // ../src/engine/loopDominanceSummary.js
 var MAX_CHAIN_NAMES = 4;
 function loopDisplayName(loop, loopNames) {
@@ -26026,6 +26325,7 @@ function buildAnalysisGrounding(model, result, extras = {}) {
   if (extras.loopDominance) {
     const dom = extras.loopDominance;
     if (dom.unsupported) loopDominance2 = `Not available (${dom.unsupported} model).`;
+    else if (dom.tooComplex) loopDominance2 = `Not available: ${loopAnalysisLimitWords(dom.tooComplex)}`;
     else if (dom.loops.length === 0) loopDominance2 = "No feedback loops to rank.";
     else {
       loopDominance2 = describeDominance(dom, model);
@@ -27621,287 +27921,6 @@ import path from "node:path";
 import os from "node:os";
 import { spawn } from "node:child_process";
 
-// ../src/engine/loopDominance.js
-function buildContext(model) {
-  const { stocks = [], flows = [], auxiliaries = [], constants = [], tableFunctions = [] } = model;
-  const allVars = [...stocks, ...flows, ...auxiliaries, ...constants];
-  if (allVars.some(hasSubscripts)) return { unsupported: "subscripted" };
-  const byId = new Map(allVars.map((v) => [v.id, v]));
-  const byName = new Map(allVars.map((v) => [v.name, v]));
-  const stockIds = new Set(stocks.map((s) => s.id));
-  const allNames = new Set(allVars.map((v) => v.name));
-  for (const tf of tableFunctions || []) allNames.add(tf.name);
-  allNames.add("TIME");
-  allNames.add("DATE");
-  const astById = /* @__PURE__ */ new Map();
-  const blockedById = /* @__PURE__ */ new Map();
-  for (const v of [...flows, ...auxiliaries]) {
-    if (!v.equation || !v.equation.trim()) {
-      blockedById.set(v.id, "no-equation");
-      continue;
-    }
-    const parsed = parseEquation(v.equation, allNames);
-    if (!parsed.ok) {
-      blockedById.set(v.id, "unreadable");
-      continue;
-    }
-    if (usesDelayOrInitial(parsed.ast)) {
-      blockedById.set(v.id, "delay");
-      continue;
-    }
-    if (usesStochastic(parsed.ast)) {
-      blockedById.set(v.id, "random");
-      continue;
-    }
-    astById.set(v.id, parsed.ast);
-  }
-  const refsById = new Map([...astById].map(([id, ast]) => [id, [...getComputeDependencies(ast)]]));
-  const tableByName = Object.fromEntries((tableFunctions || []).map((tf) => [tf.name, tf]));
-  const constValues = Object.fromEntries(constants.map((c) => [c.name, Number(c.value ?? 0)]));
-  const flowsByStock = new Map(stocks.map((st) => [st.id, flows.filter((f) => f.sourceStockId === st.id || f.destStockId === st.id)]));
-  const flowById = new Map(flows.map((f) => [f.id, f]));
-  return { unsupported: null, byId, byName, stockIds, astById, refsById, blockedById, tableByName, constValues, flowsByStock, flowById };
-}
-function buildScope(ctx, timeSeries, timeAxis, i) {
-  const scope = { TIME: timeAxis[i], ...ctx.constValues, __tableFunctions: ctx.tableByName };
-  for (const [id, v] of ctx.byId) {
-    const series = timeSeries[id];
-    const val = series?.[i];
-    if (typeof val === "number" && Number.isFinite(val)) scope[v.name] = val;
-  }
-  return scope;
-}
-var REL_EPS = 1e-12;
-function negligible(delta, ...scale) {
-  let m = 0;
-  for (const v of scale) {
-    const a = Math.abs(v);
-    if (a > m) m = a;
-  }
-  return Math.abs(delta) <= REL_EPS * m || delta === 0;
-}
-var finite = (v) => typeof v === "number" && Number.isFinite(v);
-function classifyEdge(ctx, from, to) {
-  if (ctx.stockIds.has(to)) {
-    const f = ctx.flowById.get(from);
-    if (f && f.destStockId === to) return { kind: "inflow", flowId: from, stockId: to };
-    if (f && f.sourceStockId === to) return { kind: "outflow", flowId: from, stockId: to };
-    return { kind: "inert" };
-  }
-  if (ctx.astById.has(to)) return { kind: "equation", from, to };
-  if (ctx.blockedById.has(to)) return { kind: "blocked" };
-  return { kind: "inert" };
-}
-function netFlow(ctx, timeSeries, stockId2, i) {
-  let net = 0;
-  for (const f of ctx.flowsByStock.get(stockId2) || []) {
-    const v = timeSeries[f.id]?.[i];
-    if (!finite(v)) return null;
-    if (f.destStockId === stockId2) net += v;
-    if (f.sourceStockId === stockId2) net -= v;
-  }
-  return net;
-}
-function stockLinkScore(ctx, timeSeries, i, { kind, flowId, stockId: stockId2 }) {
-  const f0 = timeSeries[flowId]?.[i], f1 = timeSeries[flowId]?.[i + 1];
-  const n0 = netFlow(ctx, timeSeries, stockId2, i), n1 = netFlow(ctx, timeSeries, stockId2, i + 1);
-  if (!finite(f0) || !finite(f1) || n0 == null || n1 == null) return null;
-  const dF = f1 - f0, dN = n1 - n0;
-  if (negligible(dN, n0, n1, f0, f1) || negligible(dF, f0, f1)) return 0;
-  return (kind === "inflow" ? 1 : -1) * Math.abs(dF) / dN;
-}
-function equationLinkScores(ctx, scope0, scope1, timeSeries, i, zId) {
-  const ast = ctx.astById.get(zId);
-  const refs = ctx.refsById.get(zId);
-  const z0 = timeSeries[zId]?.[i], z1 = timeSeries[zId]?.[i + 1];
-  if (!finite(z0) || !finite(z1)) return null;
-  let baseline;
-  try {
-    baseline = evaluateEquation(ast, scope0);
-  } catch {
-    return null;
-  }
-  if (!finite(baseline)) return null;
-  const dZ = z1 - z0;
-  const out = /* @__PURE__ */ new Map();
-  for (const name of refs) {
-    if (name === "TIME" || name === "DATE") continue;
-    const x0 = scope0[name], x1 = scope1[name];
-    if (!finite(x0) || !finite(x1)) {
-      out.set(name, 0);
-      continue;
-    }
-    const dX = x1 - x0;
-    if (negligible(dX, x0, x1) || negligible(dZ, z0, z1)) {
-      out.set(name, 0);
-      continue;
-    }
-    scope0[name] = x1;
-    let perturbed;
-    try {
-      perturbed = evaluateEquation(ast, scope0);
-    } catch {
-      scope0[name] = x0;
-      return null;
-    }
-    scope0[name] = x0;
-    if (!finite(perturbed)) return null;
-    const dZx = perturbed - baseline;
-    out.set(name, dZx === 0 ? 0 : Math.abs(dZx / dZ) * Math.sign(dZx) * Math.sign(dX));
-  }
-  return out;
-}
-function rotateToStock(nodeIds, stockIds) {
-  const i = nodeIds.findIndex((id) => stockIds.has(id));
-  return i > 0 ? [...nodeIds.slice(i), ...nodeIds.slice(0, i)] : nodeIds;
-}
-var DEFAULT_MAX_SHOWN_LOOPS = 200;
-function computeLoopDominance(model, result, { maxLoops = DEFAULT_MAX_SHOWN_LOOPS } = {}) {
-  const ctx = buildContext(model);
-  if (ctx.unsupported) return { unsupported: ctx.unsupported, loops: [], intervals: [] };
-  const detected = detectLoops(model);
-  const allLoops2 = [...detected.reinforcing, ...detected.balancing];
-  if (allLoops2.length === 0) {
-    return { unsupported: null, loops: [], intervals: [], totalLoops: 0, loopsNotShown: 0, enumerationTruncated: !!detected.truncated };
-  }
-  const { timeSeries, timeAxis } = result;
-  const nSteps = (timeAxis || []).length;
-  const nInt = Math.max(0, nSteps - 1);
-  const nLoops = allLoops2.length;
-  const edgeIndex = /* @__PURE__ */ new Map();
-  const edges = [];
-  const loopEdgeIdx = allLoops2.map((loop) => loop.linkIds.map((_, idx) => {
-    const from = loop.nodeIds[idx], to = loop.nodeIds[(idx + 1) % loop.nodeIds.length];
-    const key = `${from}>${to}`;
-    let e = edgeIndex.get(key);
-    if (e === void 0) {
-      e = edges.length;
-      edgeIndex.set(key, e);
-      edges.push({ from, to, cls: classifyEdge(ctx, from, to) });
-    }
-    return e;
-  }));
-  function scoreInterval(i) {
-    const scope0 = buildScope(ctx, timeSeries, timeAxis, i);
-    const scope1 = buildScope(ctx, timeSeries, timeAxis, i + 1);
-    const zCache = /* @__PURE__ */ new Map();
-    const ls = new Array(edges.length);
-    for (let k = 0; k < edges.length; k++) {
-      const { from, to, cls } = edges[k];
-      switch (cls.kind) {
-        case "inert":
-          ls[k] = 0;
-          break;
-        case "blocked":
-          ls[k] = null;
-          break;
-        case "inflow":
-        case "outflow":
-          ls[k] = stockLinkScore(ctx, timeSeries, i, cls);
-          break;
-        default: {
-          if (!zCache.has(to)) zCache.set(to, equationLinkScores(ctx, scope0, scope1, timeSeries, i, to));
-          const m = zCache.get(to);
-          const name = ctx.byId.get(from)?.name;
-          ls[k] = m == null ? null : m.get(name) ?? 0;
-        }
-      }
-    }
-    const score = new Float64Array(nLoops);
-    let sumAbs = 0;
-    for (let l = 0; l < nLoops; l++) {
-      let p = 1;
-      for (const k of loopEdgeIdx[l]) {
-        if (ls[k] == null) {
-          p = NaN;
-          break;
-        }
-        p *= ls[k];
-      }
-      score[l] = p;
-      if (!Number.isNaN(p)) sumAbs += Math.abs(p);
-    }
-    const rel = new Float64Array(nLoops);
-    let dom = -1, best = 0;
-    for (let l = 0; l < nLoops; l++) {
-      if (Number.isNaN(score[l])) {
-        rel[l] = NaN;
-        continue;
-      }
-      rel[l] = sumAbs > 0 ? score[l] / sumAbs : 0;
-      if (Math.abs(rel[l]) > best) {
-        best = Math.abs(rel[l]);
-        dom = l;
-      }
-    }
-    return { rel, score, dom };
-  }
-  const keepAll = nLoops <= maxLoops;
-  const stored = keepAll ? [] : null;
-  const domCount = new Array(nLoops).fill(0);
-  const sumShare = new Array(nLoops).fill(0);
-  for (let i = 0; i < nInt; i++) {
-    const r = scoreInterval(i);
-    if (r.dom >= 0) domCount[r.dom]++;
-    for (let l = 0; l < nLoops; l++) if (!Number.isNaN(r.rel[l])) sumShare[l] += Math.abs(r.rel[l]);
-    if (keepAll) stored.push(r);
-  }
-  let shownIdx;
-  if (keepAll) shownIdx = allLoops2.map((_, l) => l);
-  else {
-    shownIdx = allLoops2.map((_, l) => l).sort((a, b) => domCount[b] - domCount[a] || sumShare[b] - sumShare[a] || a - b).slice(0, maxLoops).sort((a, b) => a - b);
-  }
-  const shown = new Set(shownIdx);
-  const intervals = [];
-  for (let i = 0; i < nInt; i++) {
-    const r = keepAll ? stored[i] : scoreInterval(i);
-    let hidden = 0;
-    if (!keepAll) {
-      for (let l = 0; l < nLoops; l++) if (!shown.has(l) && !Number.isNaN(r.rel[l])) hidden += Math.abs(r.rel[l]);
-    }
-    intervals.push({
-      time: timeAxis[i],
-      timeEnd: timeAxis[i + 1],
-      shares: shownIdx.map((l) => {
-        const nul = Number.isNaN(r.rel[l]);
-        return {
-          loopId: allLoops2[l].id,
-          share: nul ? null : Math.abs(r.rel[l]),
-          signedShare: nul ? null : r.rel[l],
-          score: nul ? null : r.score[l]
-        };
-      }),
-      hiddenShare: hidden,
-      dominantLoopId: r.dom >= 0 && shown.has(r.dom) ? allLoops2[r.dom].id : null
-    });
-  }
-  return {
-    unsupported: null,
-    loops: shownIdx.map((l) => {
-      const lp = allLoops2[l];
-      return {
-        id: lp.id,
-        label: lp.label,
-        type: lp.type,
-        stableId: lp.stableId,
-        nodeIds: lp.nodeIds,
-        // Read from a stock where the loop has one ("Customers → Adoption →
-        // Customers"), which is how modellers usually say a loop out loud.
-        nodeNames: rotateToStock(lp.nodeIds, ctx.stockIds).map((id) => ctx.byId.get(id)?.name || id),
-        // A loop routing through any of these is null at every interval —
-        // reason is 'delay' | 'random' | 'unreadable' | 'no-equation'.
-        blockedBy: [...new Set(lp.nodeIds)].filter((id) => ctx.blockedById.has(id)).map((id) => ({ id, name: ctx.byId.get(id)?.name || id, reason: ctx.blockedById.get(id) }))
-      };
-    }),
-    intervals,
-    totalLoops: nLoops,
-    loopsNotShown: nLoops - shownIdx.length,
-    // True when the loop finder hit its own cap: there are MORE loops than
-    // `totalLoops`, and none of the scores below include them.
-    enumerationTruncated: !!detected.truncated
-  };
-}
-
 // ../src/engine/approachAnalysis.js
 var DELAY_CALLS = /* @__PURE__ */ new Set(["DELAY1", "DELAY3", "DELAY_FIXED", "DELAY_N", "SMOOTH", "SMOOTH3", "SMOOTH_N", "TREND", "FORECAST"]);
 var NONLINEAR_CALLS = /* @__PURE__ */ new Set(["MAX", "MIN", "ABS", "IF_THEN_ELSE", "LOOKUP", "SQRT", "EXP", "LN", "LOG", "SIN", "COS", "TAN", "MODULO", "ROUND", "INTEGER", "XIDZ", "ZIDZ", "VMAX", "VMIN"]);
@@ -28062,6 +28081,7 @@ function behaviourOf(model, result, onLoops) {
   try {
     const dom = computeLoopDominance(model, result);
     if (dom.unsupported) out.dominanceUnavailable = dom.unsupported;
+    else if (dom.tooComplex) out.dominanceUnavailable = dom.tooComplex.reason;
     else if (dom.loops.length) {
       const byId = new Map(dom.loops.map((l) => [l.id, l]));
       const counts = (id) => byId.get(id)?.nodeIds.some((n) => onLoops.has(n));
@@ -29540,7 +29560,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.6.2";
+var VERSION = "0.6.3";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -30396,13 +30416,19 @@ async function loopDominance(args, folder) {
   if (args.format === "json") {
     const name = model.name || "model";
     if (typeof dom === "string") {
-      const reason = dom.startsWith("Not available") ? "Loop dominance can\u2019t be worked out for models with subscripts yet." : dom;
+      const reason = dom.startsWith("Not available (subscripted") ? "Loop dominance can\u2019t be worked out for models with subscripts yet." : dom.startsWith("Not available: ") ? dom.slice("Not available: ".length) : dom;
       return asJson({ ok: false, model: { name }, changes, reason, dominance: null });
     }
     return asJson({ ok: true, model: { name }, changes, dominance: dom });
   }
   if (typeof dom === "string") {
-    return dom.startsWith("Not available") ? "Loop dominance can\u2019t be worked out for models with subscripts yet. Use loop_run_model to see the behaviour, or test a loop by changing a constant on it and comparing runs." : `Loop dominance: ${dom}`;
+    if (dom.startsWith("Not available (subscripted")) {
+      return "Loop dominance can\u2019t be worked out for models with subscripts yet. Use loop_run_model to see the behaviour, or test a loop by changing a constant on it and comparing runs.";
+    }
+    if (dom.startsWith("Not available: ")) {
+      return `${dom.slice("Not available: ".length)} To see what drives a result, use loop_sensitivity or loop_compare_scenarios on the parameters you care about.`;
+    }
+    return `Loop dominance: ${dom}`;
   }
   const lines = [...changedLine(changes), "Which loop drives the behaviour, and when:", ...dom.phases.map((p) => `- ${p}`)];
   if (dom.loops.length) {

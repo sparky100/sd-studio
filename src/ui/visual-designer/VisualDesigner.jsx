@@ -19,7 +19,8 @@ import ConfirmDialog from '../shared/ConfirmDialog.jsx';
 // mobile keeps its own single-panel path for now).
 import InspectorPanel from './InspectorPanel.jsx';
 import { useLoopRanking } from '../shared/useLoopRanking.js';
-import { LoopRankingContext, indexRanking } from './loopRankingContext.js';
+import { structuralLoopLimit } from '../../engine/loopDominance.js';
+import { LoopRankingContext, indexRanking, UNRANKED_CHIP_LOOPS } from './loopRankingContext.js';
 import RightPanel from './panels/RightPanel.jsx';
 import RightPanelRail from './panels/RightPanelRail.jsx';
 import ContextMenu from './ContextMenu.jsx';
@@ -1525,23 +1526,39 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // Which loops matter, from the latest run (scored off the main thread).
   // Only the editable Design canvas ranks; read-only canvases pass no run.
   const loopRanking = useLoopRanking(readOnly ? null : loopRun?.model, readOnly ? null : loopRun?.result);
+  // Known from structure alone, so Design can say so before any run.
+  const structuralLimit = useMemo(
+    () => (readOnly ? null : structuralLoopLimit(model, loops)),
+    [readOnly, loops], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const loopRankingValue = useMemo(() => {
     if (readOnly) return null;
     const { byStableId, chipIds } = indexRanking(loopRanking.ranking);
     return {
       status: loopRanking.status,
       unsupported: loopRanking.ranking?.unsupported || null,
+      tooComplex: loopRanking.ranking?.tooComplex || structuralLimit || null,
+      // The loop search stopped at its cap: the loops listed are not all of them.
+      structureTruncated: !!loops.truncated,
       stale: !!loopRun && !loopRun.current,
       byStableId, chipIds,
       onRun: onRunForLoops, running: !!runningForLoops,
     };
-  }, [readOnly, loopRanking, loopRun?.current, onRunForLoops, runningForLoops]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [readOnly, loopRanking, loops, structuralLimit, loopRun?.current, onRunForLoops, runningForLoops]); // eslint-disable-line react-hooks/exhaustive-deps
   // Once there is a ranking the canvas carries chips for the few loops that
   // matter most, never one per loop; without one it is as before.
+  // Without a ranking (no run, or a model too complex to rank) the chips are
+  // the shortest loops, at most UNRANKED_CHIP_LOOPS — never one per loop,
+  // which on a large model would be thousands of chips.
   const chipLoops = useMemo(() => {
-    if (!loopRankingValue || loopRankingValue.status !== 'ready') return loops;
-    const keep = l => loopRankingValue.chipIds.has(l.stableId);
-    return { reinforcing: loops.reinforcing.filter(keep), balancing: loops.balancing.filter(keep) };
+    if (loopRankingValue?.status === 'ready' && !loopRankingValue.tooComplex) {
+      const keep = l => loopRankingValue.chipIds.has(l.stableId);
+      return { reinforcing: loops.reinforcing.filter(keep), balancing: loops.balancing.filter(keep) };
+    }
+    const all = [...loops.reinforcing, ...loops.balancing];
+    if (all.length <= UNRANKED_CHIP_LOOPS) return loops;
+    const keep = new Set(all.slice().sort((a, b) => a.nodeIds.length - b.nodeIds.length).slice(0, UNRANKED_CHIP_LOOPS).map(l => l.stableId));
+    return { reinforcing: loops.reinforcing.filter(l => keep.has(l.stableId)), balancing: loops.balancing.filter(l => keep.has(l.stableId)) };
   }, [loops, loopRankingValue]);
   const allVariables = useMemo(() => [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])], [model]);
   const nameOf = useCallback(id => allVariables.find(v => v.id === id)?.name || id, [allVariables]);
