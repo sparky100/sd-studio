@@ -31,7 +31,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.6.0';
+export const VERSION = '0.6.1';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -983,6 +983,12 @@ export async function loopDominance(args, folder) {
   if (dom.sharesOverTime?.length) {
     const ids = Object.keys(dom.sharesOverTime[0]).filter(k => k !== 'time');
     lines.push('', 'Share of the behaviour each loop explains, over time:', table(['', ...ids], dom.sharesOverTime.map(row => [row.time, ...ids.map(id => (row[id] == null ? '—' : `${Math.round(row[id] * 100)}%`))])));
+  }
+  if (dom.loopCount?.notShown > 0) {
+    lines.push('', `${dom.loopCount.notShown} of ${dom.loopCount.total} loops not shown (lowest-ranked; they are still counted in every share above, under "other").`);
+  }
+  if (dom.loopCount?.enumerationTruncated) {
+    lines.push('', 'The model has more loops than the finder’s limit; the list above is incomplete and the shares leave out the rest.');
   }
   if (dom.unscoredLoops?.length) {
     lines.push('', 'Loops that can’t be scored:', ...dom.unscoredLoops.map(u => `- ${u.name} (${u.id}): ${u.why}`));

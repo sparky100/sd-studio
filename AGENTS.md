@@ -21,6 +21,63 @@
 
 ---
 
+## Loop dominance: every loop found, scored as Loops That Matter
+**Date:** October 2026 | **Status:** Complete
+
+### Problem
+Run → Dominance (and `loop_loop_dominance`) named the wrong loop. On a
+minimal SIR it reported two loops, not three, and said the depletion loop
+drove the whole run. On the COVID SEIR model it found 12 of 37 loops.
+
+### Causes
+1. **Enumeration.** `detectLoops` read only DRAWN causal links (a model
+   with none had no equation-derived edges) and used one DFS per start node
+   with a shared `visited` set, which loses cycles that share nodes (its own
+   header documented this). A stock→flow plumbing edge and a synced causal
+   link between the same pair also counted one loop twice.
+2. **Scoring.** Aux links used `|Δz_x| / Σ|Δz_·|` (normalised across
+   inputs) and stock links used `|flow| / Σ|flows|`. LTM uses neither:
+   the flow's share of the change in the stock's NET FLOW, and an
+   un-normalised `|Δz_x/Δz|` for equations.
+
+### Fix
+- `src/engine/cycles.js` (new): Johnson's algorithm on a multigraph, with an
+  explicit cap (`MAX_LOOPS` 10,000) that is reported (`truncated`).
+- `detectLoops`: edges come from the equations (each input → the variable
+  that reads it; flow → destination stock +; flow → source stock −), with a
+  drawn causal link taking the place of an equation edge for the same pair.
+  Constants, TIME and DATE are not on cycles. Polarity (R/B) is structural.
+- `computeLoopDominance`: LTM link scores on the stored steps (see the file
+  header). `share` is |relative score| (sums to 1, as before),
+  `signedShare` the signed one, `score` the raw loop score. A step where
+  nothing moves has no dominant loop (was: loop #1). Past `maxLoops` (200)
+  shown, the rest are counted (`loopsNotShown`, `hiddenShare`) and the panel
+  and MCP say so; the denominator always includes every loop.
+
+### Decisions
+- **Stock-link sign.** The signed ratio `Δflow/Δnetflow` makes the
+  reinforcing contagion loop negative late in an SIR run. The score used is
+  `±|Δflow| / Δnetflow` (+ inflow, − outflow). It reproduces the reference
+  SIR scores at days 1, 21.25, 85 and 148.75; the only differences from
+  the reference table are the depletion loop's sign at days 42.5 and 85
+  (|score| ≤ 0.04). The signed score can therefore disagree with the loop's
+  type near a turning point — that is why R/B comes from structure.
+- **RK4 / SAVEPER.** Scores are computed on consecutive STORED steps
+  (recorded values are the step-start states), so they are consistent with
+  the saved series; with SAVEPER > dt an interval spans several steps.
+- Loops through DELAY/SMOOTH/random variables still score null (unchanged).
+- Reference-model loop counts re-pinned: distinct node cycles identical to
+  before except Population Collapse (+1, previously missed); lower counts
+  are removed duplicates.
+
+### Verification
+`tests/engine/loopDominanceLTM.test.js` (24: Johnson vs brute force on
+random graphs, caps, SIR 3 loops and scores, COVID 37 loops and phases,
+sanity cases), fixtures `sir-minimal.json` and `covid-seir-distancing.json`.
+MCP 0.6.1, bundle regenerated.
+
+---
+
 ## Published simulator: shared notes and evidence, and two PDF downloads
 **Date:** October 2026 | **Status:** Complete
 

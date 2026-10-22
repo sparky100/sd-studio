@@ -114,7 +114,7 @@ describe('LoopDominancePanel', () => {
   });
 
   test('a saved name replaces the variable chain', () => {
-    const timeSeries = { pop: [100, 105, 110], births: [10, 10.5, 11], deaths: [3, 3.5, 4] };
+    const timeSeries = { pop: [100, 105, 110], births: [10, 10.5, 11], deaths: [3, 3.2, 3.4] };
     const m = model();
     const r1 = detectLoops(m).reinforcing[0];
     m.loopNames = { [r1.stableId]: 'Births compound' };

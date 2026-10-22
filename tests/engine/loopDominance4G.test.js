@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import { buildModel } from '../../src/engine/index.js';
-import { computeLoopDominance, computeFlowShareScores, computeEquationScores, buildContext } from '../../src/engine/loopDominance.js';
+import { computeLoopDominance, stockLinkScore, equationLinkScores, buildContext } from '../../src/engine/loopDominance.js';
 
 const CONFIG = { stopTime: 20, dt: 0.5, integrationMethod: 'euler', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: [] };
 
@@ -33,75 +33,77 @@ function runModel(model, config = CONFIG) {
   return buildModel(model, config).run();
 }
 
-describe('computeFlowShareScores — flow-share attribution on a two-flow stock', () => {
-  test('splits share by |flow| magnitude, both directions competing for the same stock', () => {
-    const model = {
-      stocks: [{ id: 's1', name: 's1' }],
-      flows: [
-        { id: 'inflow', name: 'inflow', sourceStockId: null, destStockId: 's1' },
-        { id: 'outflow', name: 'outflow', sourceStockId: 's1', destStockId: null },
-      ],
-    };
-    const timeSeries = { inflow: [6], outflow: [2] };
-    const scores = computeFlowShareScores(model, timeSeries, 0);
-    expect(scores.get('s1').inflow).toBeCloseTo(0.75, 10);
-    expect(scores.get('s1').outflow).toBeCloseTo(0.25, 10);
+describe('stockLinkScore — LTM flow -> stock link', () => {
+  const model = {
+    stocks: [{ id: 's', name: 's' }],
+    flows: [
+      { id: 'inf', name: 'inf', sourceStockId: null, destStockId: 's' },
+      { id: 'out', name: 'out', sourceStockId: 's', destStockId: null },
+    ],
+  };
+  const ctx = buildContext(model);
+
+  test('the denominator is the change in NET flow: inflow +|Δi|/Δnet, outflow −|Δo|/Δnet', () => {
+    // inflow 10 -> 16 (+6), outflow 4 -> 6 (+2): net 6 -> 10, Δnet = +4
+    const ts = { inf: [10, 16], out: [4, 6] };
+    expect(stockLinkScore(ctx, ts, 0, { kind: 'inflow', flowId: 'inf', stockId: 's' })).toBeCloseTo(6 / 4, 12);
+    expect(stockLinkScore(ctx, ts, 0, { kind: 'outflow', flowId: 'out', stockId: 's' })).toBeCloseTo(-2 / 4, 12);
   });
 
-  test('a step where every connected flow is exactly 0 gets 0 shares, not NaN', () => {
-    const model = {
-      stocks: [{ id: 's1', name: 's1' }],
-      flows: [{ id: 'f1', name: 'f1', sourceStockId: null, destStockId: 's1' }],
-    };
-    const scores = computeFlowShareScores(model, { f1: [0] }, 0);
-    expect(scores.get('s1').f1).toBe(0);
+  test('a single-flow stock gives that flow a score of magnitude 1', () => {
+    const one = buildContext({ stocks: [{ id: 's', name: 's' }], flows: [{ id: 'f', name: 'f', sourceStockId: null, destStockId: 's' }] });
+    expect(Math.abs(stockLinkScore(one, { f: [3, 5] }, 0, { kind: 'inflow', flowId: 'f', stockId: 's' }))).toBeCloseTo(1, 12);
   });
 
-  test('a stock with no connected flows gets an empty score map, not a crash', () => {
-    const model = { stocks: [{ id: 's1', name: 's1' }], flows: [] };
-    const scores = computeFlowShareScores(model, {}, 0);
-    expect(scores.get('s1')).toEqual({});
+  test('no change in the net flow, or in the flow, scores 0 — never NaN or Infinity', () => {
+    expect(stockLinkScore(ctx, { inf: [5, 5], out: [2, 2] }, 0, { kind: 'inflow', flowId: 'inf', stockId: 's' })).toBe(0);
+    // both flows move together: Δnet = 0
+    expect(stockLinkScore(ctx, { inf: [5, 7], out: [2, 4] }, 0, { kind: 'inflow', flowId: 'inf', stockId: 's' })).toBe(0);
+  });
+
+  test('a missing recorded value is null (unscorable), not 0', () => {
+    expect(stockLinkScore(ctx, { inf: [5, NaN], out: [2, 2] }, 0, { kind: 'inflow', flowId: 'inf', stockId: 's' })).toBeNull();
   });
 });
 
-describe('computeEquationScores — equation attribution', () => {
+describe('equationLinkScores — LTM auxiliary/flow link', () => {
   function ctxFor(model) { return buildContext(model); }
+  const scopeAt = (ts, i) => Object.fromEntries(Object.entries(ts).map(([k, v]) => [k, v[i]]));
 
-  test('a two-input equation splits share by which input actually moved between steps', () => {
+  test('LS = |Δz_x/Δz|·sign(Δz_x/Δx): only the input that moved is credited, with its sign', () => {
     const model = {
       stocks: [], flows: [],
-      auxiliaries: [{ id: 'z', name: 'z', equation: 'a + b' }, { id: 'a', name: 'a', equation: '0' }, { id: 'b', name: 'b', equation: '0' }],
+      auxiliaries: [{ id: 'z', name: 'z', equation: 'a - b' }, { id: 'a', name: 'a', equation: '0' }, { id: 'b', name: 'b', equation: '0' }],
       constants: [],
     };
-    // a moves 1->2 (delta contributes), b stays fixed at 10 across the step.
     const ctx = ctxFor(model);
-    const scores = computeEquationScores(ctx, { z: [11, 12], a: [1, 2], b: [10, 10] }, [0, 1], 0);
-    expect(scores.get('z').a).toBeCloseTo(1, 10);
-    expect(scores.get('z').b).toBeCloseTo(0, 10);
+    // a: 10 -> 13, b: 4 -> 5  =>  z: 6 -> 8, Δz = 2
+    const ts = { a: [10, 13], b: [4, 5], z: [6, 8] };
+    const m = equationLinkScores(ctx, scopeAt(ts, 0), scopeAt(ts, 1), ts, 0, 'z');
+    expect(m.get('a')).toBeCloseTo(3 / 2, 12);   // Δz_a = +3
+    expect(m.get('b')).toBeCloseTo(-1 / 2, 12);  // Δz_b = −1, Δb > 0 => negative link
   });
 
-  test('shares sum to 1 across every input when something actually changed', () => {
-    const model = {
-      stocks: [], flows: [],
-      auxiliaries: [{ id: 'z', name: 'z', equation: 'a * 2 + b * 3' }, { id: 'a', name: 'a', equation: '0' }, { id: 'b', name: 'b', equation: '0' }],
-      constants: [],
-    };
+  test('scores need not sum to 1 (they are not normalised across inputs)', () => {
+    const model = { stocks: [], flows: [], auxiliaries: [{ id: 'z', name: 'z', equation: 'a * b' }, { id: 'a', name: 'a', equation: '0' }, { id: 'b', name: 'b', equation: '0' }], constants: [] };
     const ctx = ctxFor(model);
-    const scores = computeEquationScores(ctx, { z: [0, 0], a: [1, 4], b: [2, 1] }, [0, 1], 0);
-    const total = Object.values(scores.get('z')).reduce((x, y) => x + y, 0);
-    expect(total).toBeCloseTo(1, 10);
+    const ts = { a: [2, 3], b: [5, 7], z: [10, 21] };
+    const m = equationLinkScores(ctx, scopeAt(ts, 0), scopeAt(ts, 1), ts, 0, 'z');
+    expect(m.get('a')).toBeCloseTo(5 / 11, 12);
+    expect(m.get("b")).toBeCloseTo(4 / 11, 12);
+    expect(m.get('a') + m.get('b')).not.toBeCloseTo(1, 3);
   });
 
-  test('a step where every input is unchanged gives 0 shares, not NaN', () => {
-    const model = {
-      stocks: [], flows: [],
-      auxiliaries: [{ id: 'z', name: 'z', equation: 'a + b' }, { id: 'a', name: 'a', equation: '0' }, { id: 'b', name: 'b', equation: '0' }],
-      constants: [],
-    };
+  test('Δz = 0 or Δx = 0 gives 0, not NaN', () => {
+    const model = { stocks: [], flows: [], auxiliaries: [{ id: 'z', name: 'z', equation: 'a + b' }, { id: 'a', name: 'a', equation: '0' }, { id: 'b', name: 'b', equation: '0' }], constants: [] };
     const ctx = ctxFor(model);
-    const scores = computeEquationScores(ctx, { z: [5, 5], a: [1, 1], b: [4, 4] }, [0, 1], 0);
-    expect(scores.get('z').a).toBe(0);
-    expect(scores.get('z').b).toBe(0);
+    const still = { a: [1, 1], b: [4, 4], z: [5, 5] };
+    const m = equationLinkScores(ctx, scopeAt(still, 0), scopeAt(still, 1), still, 0, 'z');
+    expect(m.get('a')).toBe(0);
+    expect(m.get('b')).toBe(0);
+    const cancel = { a: [1, 2], b: [4, 3], z: [5, 5] };
+    const c = equationLinkScores(ctx, scopeAt(cancel, 0), scopeAt(cancel, 1), cancel, 0, 'z');
+    expect(c.get('a')).toBe(0);
   });
 
   test('a variable using DELAY/INITIAL/stochastic is excluded from astById entirely (not reconstructable)', () => {
@@ -134,7 +136,6 @@ describe('computeEquationScores — equation attribution', () => {
     expect(ctx.astById.has('z')).toBe(true);
   });
 });
-
 describe('buildContext — subscripted models are a clean, honest unsupported gate', () => {
   test('any subscripted stock/flow/aux/constant marks the whole model unsupported', () => {
     const model = {
@@ -174,7 +175,7 @@ describe('computeLoopDominance — full pipeline', () => {
     expect(dom.intervals).toEqual([]);
   });
 
-  test('births/deaths: dominance flips from R1 (reinforcing) to B1 (balancing) at the pinned interval', () => {
+  test('births/deaths: dominance flips from R1 (reinforcing) to B1 (balancing) when deaths overtake births', () => {
     const model = birthsDeathsModel();
     const result = runModel(model);
     const dom = computeLoopDominance(model, result);
@@ -183,8 +184,12 @@ describe('computeLoopDominance — full pipeline', () => {
     // 40 recorded intervals over stopTime=20 at dt=0.5.
     expect(dom.intervals.length).toBe(40);
 
-    for (let i = 0; i < 31; i++) expect(dom.intervals[i].dominantLoopId).toBe('R1');
-    for (let i = 31; i < dom.intervals.length; i++) expect(dom.intervals[i].dominantLoopId).toBe('B1');
+    // Deaths = births when 0.007 + 0.01·TIME = 0.1, i.e. TIME = 9.3 = interval
+    // 18.6: the handover is where the net flow turns, interval 19. (The old
+    // equation-share attribution put it at 31, long after the structure had
+    // changed.)
+    for (let i = 0; i < 19; i++) expect(dom.intervals[i].dominantLoopId).toBe('R1');
+    for (let i = 19; i < dom.intervals.length; i++) expect(dom.intervals[i].dominantLoopId).toBe('B1');
   });
 
   test('every interval\'s shares sum to 1 (or 0 on a degenerate step), never NaN or something else', () => {

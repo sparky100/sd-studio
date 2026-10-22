@@ -1,0 +1,10 @@
+{"name":"SIR test","loopFormat":1,
+ "auxiliaries":[{"id":"foi","name":"foi","equation":"beta*infectious/N"}],
+ "constants":[{"id":"beta","name":"beta","value":0.4},{"id":"N","name":"N","value":1000000},{"id":"gamma","name":"gamma","value":0.1}],
+ "flows":[{"id":"infection","name":"infection","equation":"foi*susceptible","sourceStockId":"susceptible","destStockId":"infectious","biflow":false},
+          {"id":"recovery","name":"recovery","equation":"gamma*infectious","sourceStockId":"infectious","destStockId":"recovered","biflow":false}],
+ "stocks":[{"id":"susceptible","name":"susceptible","initialEquation":"999900","nonNegative":true},
+           {"id":"infectious","name":"infectious","initialEquation":"100","nonNegative":true},
+           {"id":"recovered","name":"recovered","initialEquation":"0","nonNegative":true}],
+ "causalLinks":[],"tableFunctions":[],"goals":[],"evidence":[],"assumptions":[],"backingLinks":[],"subModels":[],"subscriptRanges":[],"tests":[],"referenceModels":[],
+ "experimentDefaults":{"dt":0.25,"startTime":0,"stopTime":150,"timeUnit":"days","integrationMethod":"euler"}}

@@ -22872,71 +22872,253 @@ function usesStochastic(ast) {
   return walk(ast);
 }
 
+// ../src/engine/polarityInference.js
+function valueSign(node, constantValues) {
+  if (!node) return "unknown";
+  switch (node.type) {
+    case "Num":
+      return node.value > 0 ? "+" : node.value < 0 ? "-" : "unknown";
+    // 0 is a degenerate factor, not a sign — never guess
+    case "Var": {
+      const v = constantValues[node.name];
+      if (typeof v !== "number" || !Number.isFinite(v)) return "unknown";
+      return v > 0 ? "+" : v < 0 ? "-" : "unknown";
+    }
+    case "Unary":
+      if (node.op !== "-") return "unknown";
+      return flip(valueSign(node.operand, constantValues));
+    case "BinOp": {
+      if (node.op === "*" || node.op === "/") {
+        return combineMultiplicative(valueSign(node.left, constantValues), valueSign(node.right, constantValues));
+      }
+      return "unknown";
+    }
+    default:
+      return "unknown";
+  }
+}
+function flip(sign) {
+  return sign === "+" ? "-" : sign === "-" ? "+" : "unknown";
+}
+function combineMultiplicative(a, b) {
+  if (a === "unknown" || b === "unknown") return "unknown";
+  return a === b ? "+" : "-";
+}
+function derivativeSign(node, refName, constantValues) {
+  if (!node) return { present: false };
+  switch (node.type) {
+    case "Var":
+    case "IndexedVar":
+      return node.name === refName ? { present: true, sign: "+" } : { present: false };
+    case "Num":
+      return { present: false };
+    case "Unary": {
+      const inner = derivativeSign(node.operand, refName, constantValues);
+      return inner.present ? { present: true, sign: flip(inner.sign) } : { present: false };
+    }
+    case "Not": {
+      const inner = derivativeSign(node.operand, refName, constantValues);
+      return inner.present ? { present: true, sign: "unknown" } : { present: false };
+    }
+    case "BinOp": {
+      const left = derivativeSign(node.left, refName, constantValues);
+      const right = derivativeSign(node.right, refName, constantValues);
+      if (node.op === "+" || node.op === "-") {
+        if (left.present && right.present) return { present: true, sign: "unknown" };
+        if (left.present) return { present: true, sign: left.sign };
+        if (right.present) return { present: true, sign: node.op === "-" ? flip(right.sign) : right.sign };
+        return { present: false };
+      }
+      if (node.op === "*") {
+        if (left.present && right.present) return { present: true, sign: "unknown" };
+        if (left.present) {
+          const other = valueSign(node.right, constantValues);
+          return { present: true, sign: combineMultiplicative(left.sign, other) };
+        }
+        if (right.present) {
+          const other = valueSign(node.left, constantValues);
+          return { present: true, sign: combineMultiplicative(right.sign, other) };
+        }
+        return { present: false };
+      }
+      if (node.op === "/") {
+        if (left.present && right.present) return { present: true, sign: "unknown" };
+        if (left.present) {
+          const denomSign = valueSign(node.right, constantValues);
+          return { present: true, sign: combineMultiplicative(left.sign, denomSign) };
+        }
+        if (right.present) {
+          const numSign = valueSign(node.left, constantValues);
+          return { present: true, sign: combineMultiplicative(flip(right.sign), numSign) };
+        }
+        return { present: false };
+      }
+      if (left.present || right.present) return { present: true, sign: "unknown" };
+      return { present: false };
+    }
+    case "Call": {
+      const present = (node.args || []).some((arg) => derivativeSign(arg, refName, constantValues).present);
+      return present ? { present: true, sign: "unknown" } : { present: false };
+    }
+    default:
+      return { present: false };
+  }
+}
+function inferPolarity(ast, refName, constantValues = {}) {
+  const result = derivativeSign(ast, refName, constantValues);
+  return result.present ? result.sign : "unknown";
+}
+function constantValuesByName(constants) {
+  const out = {};
+  for (const c of constants || []) {
+    if (typeof c.value === "number" && Number.isFinite(c.value)) out[c.name] = c.value;
+  }
+  return out;
+}
+
+// ../src/engine/cycles.js
+var DEFAULT_MAX_CYCLES = 1e4;
+function enumerateElementaryCycles(nodeIds, adj, { maxCycles = DEFAULT_MAX_CYCLES } = {}) {
+  const n = nodeIds.length;
+  const index = new Map(nodeIds.map((id, i) => [id, i]));
+  const out = nodeIds.map((id) => (adj[id] || []).filter((e) => index.has(e.to)).map((e) => ({ to: index.get(e.to), edge: e })));
+  const cycles = [];
+  let truncated = false;
+  function sccOf(root, lo) {
+    let counter = 0;
+    const idx = new Array(n).fill(-1);
+    const low = new Array(n).fill(0);
+    const onStack = new Array(n).fill(false);
+    const stack = [];
+    let result = null;
+    function strong(v) {
+      idx[v] = low[v] = counter++;
+      stack.push(v);
+      onStack[v] = true;
+      for (const { to: w } of out[v]) {
+        if (w < lo) continue;
+        if (idx[w] === -1) {
+          strong(w);
+          low[v] = Math.min(low[v], low[w]);
+        } else if (onStack[w]) low[v] = Math.min(low[v], idx[w]);
+      }
+      if (low[v] === idx[v]) {
+        const comp = [];
+        let w;
+        do {
+          w = stack.pop();
+          onStack[w] = false;
+          comp.push(w);
+        } while (w !== v);
+        if (comp.includes(root)) result = new Set(comp);
+      }
+    }
+    strong(root);
+    if (!result) return null;
+    if (result.size > 1) return result;
+    return out[root].some(({ to }) => to === root) ? result : null;
+  }
+  for (let s = 0; s < n && !truncated; s++) {
+    const comp = sccOf(s, s);
+    if (!comp) continue;
+    const sub = /* @__PURE__ */ new Map();
+    for (const v of comp) sub.set(v, out[v].filter(({ to }) => comp.has(to)));
+    const blocked = new Map([...comp].map((v) => [v, false]));
+    const B = new Map([...comp].map((v) => [v, /* @__PURE__ */ new Set()]));
+    const path3 = [];
+    const edgePath = [];
+    const unblock = (u) => {
+      blocked.set(u, false);
+      for (const w of [...B.get(u)]) {
+        B.get(u).delete(w);
+        if (blocked.get(w)) unblock(w);
+      }
+    };
+    const circuit = (v) => {
+      let found = false;
+      path3.push(v);
+      blocked.set(v, true);
+      for (const { to: w, edge } of sub.get(v)) {
+        if (truncated) break;
+        if (w === s) {
+          cycles.push({ nodeIds: path3.map((i) => nodeIds[i]), edges: [...edgePath, edge] });
+          found = true;
+          if (cycles.length >= maxCycles) {
+            truncated = true;
+            break;
+          }
+        } else if (!blocked.get(w)) {
+          edgePath.push(edge);
+          if (circuit(w)) found = true;
+          edgePath.pop();
+        }
+      }
+      if (found) unblock(v);
+      else for (const { to: w } of sub.get(v)) B.get(w).add(v);
+      path3.pop();
+      return found;
+    };
+    circuit(s);
+  }
+  return { cycles, truncated };
+}
+
 // ../src/engine/loops.js
-function detectLoops(model) {
+var MAX_LOOPS = DEFAULT_MAX_CYCLES;
+function detectLoops(model, { maxLoops = MAX_LOOPS } = {}) {
   const { stocks = [], flows = [], auxiliaries = [], constants = [], causalLinks = [] } = model;
+  const nodeIds = [...stocks, ...flows, ...auxiliaries, ...constants].map((v) => v.id);
+  const nodeSet = new Set(nodeIds);
   const adj = {};
-  const allIds2 = [...stocks, ...flows, ...auxiliaries, ...constants].map((v) => v.id);
-  for (const id of allIds2) adj[id] = [];
+  for (const id of nodeIds) adj[id] = [];
+  const push = (from, edge) => {
+    (adj[from] || (adj[from] = [])).push(edge);
+  };
+  const drawn = /* @__PURE__ */ new Map();
   for (const link of causalLinks) {
-    if (!adj[link.fromId]) adj[link.fromId] = [];
-    adj[link.fromId].push({ to: link.toId, negative: link.polarity === "-", linkId: link.id });
+    push(link.fromId, { to: link.toId, negative: link.polarity === "-", linkId: link.id });
+    drawn.set(`${link.fromId}>${link.toId}`, true);
   }
-  for (const flow of flows) {
-    if (flow.sourceStockId && flow.id) {
-      if (!adj[flow.sourceStockId]) adj[flow.sourceStockId] = [];
-      adj[flow.sourceStockId].push({ to: flow.id, negative: false, linkId: `__pipe__${flow.id}__in` });
-    }
-    if (flow.destStockId && flow.id) {
-      if (!adj[flow.id]) adj[flow.id] = [];
-      adj[flow.id].push({ to: flow.destStockId, negative: false, linkId: `__pipe__${flow.id}__out` });
-    }
-  }
-  const allNames = new Set([...stocks, ...flows, ...auxiliaries, ...constants].map((v) => v.name));
-  allNames.add("TIME");
-  allNames.add("DATE");
   const stockById = Object.fromEntries(stocks.map((s) => [s.id, s]));
   for (const flow of flows) {
-    if (!flow.sourceStockId || !flow.id || !flow.equation) continue;
-    const source = stockById[flow.sourceStockId];
-    if (!source) continue;
-    const parsed = parseEquation(flow.equation, allNames);
+    if (!flow.id) continue;
+    if (flow.destStockId && stockById[flow.destStockId]) {
+      const key = `${flow.id}>${flow.destStockId}`;
+      push(flow.id, { to: flow.destStockId, negative: false, linkId: `__pipe__${flow.id}__out` });
+      drawn.set(key, drawn.get(key) || "pipe");
+    }
+    if (flow.sourceStockId && stockById[flow.sourceStockId]) {
+      push(flow.id, { to: flow.sourceStockId, negative: true, linkId: `__pipe__${flow.id}__feedback` });
+    }
+  }
+  const byName = /* @__PURE__ */ new Map();
+  for (const v of [...stocks, ...flows, ...auxiliaries, ...constants]) byName.set(v.name, v);
+  const allNames = new Set(byName.keys());
+  for (const tf of model.tableFunctions || []) allNames.add(tf.name);
+  allNames.add("TIME");
+  allNames.add("DATE");
+  const constantValues = constantValuesByName(constants);
+  const flowIds = new Set(flows.map((f) => f.id));
+  for (const z of [...flows, ...auxiliaries]) {
+    if (!z.id || !z.equation || !String(z.equation).trim()) continue;
+    const parsed = parseEquation(z.equation, allNames);
     if (!parsed.ok) continue;
-    const refs = getReferencedVariables(parsed.ast);
-    if (refs.has(source.name)) {
-      if (!adj[flow.id]) adj[flow.id] = [];
-      adj[flow.id].push({ to: source.id, negative: true, linkId: `__pipe__${flow.id}__feedback` });
+    for (const name of getComputeDependencies(parsed.ast)) {
+      const x = byName.get(name);
+      if (!x || x.id === z.id || !nodeSet.has(x.id)) continue;
+      if (constants.includes(x)) continue;
+      if (drawn.has(`${x.id}>${z.id}`)) continue;
+      drawn.set(`${x.id}>${z.id}`, true);
+      const sign = inferPolarity(parsed.ast, name, constantValues);
+      const isSourceStock = flowIds.has(z.id) && x.id === z.sourceStockId;
+      push(x.id, {
+        to: z.id,
+        negative: sign === "-",
+        linkId: isSourceStock ? `__pipe__${z.id}__in` : `__eq__${x.id}__${z.id}`
+      });
     }
   }
-  const cycles = [];
-  const visited = /* @__PURE__ */ new Set();
-  const stack = [];
-  const stackSet = /* @__PURE__ */ new Set();
-  const edgeStack = [];
-  function dfs(nodeId) {
-    if (stackSet.has(nodeId)) {
-      const cycleStart = stack.indexOf(nodeId);
-      if (cycleStart !== -1) {
-        cycles.push({ nodeIds: stack.slice(cycleStart), edges: edgeStack.slice(cycleStart) });
-      }
-      return;
-    }
-    if (visited.has(nodeId)) return;
-    visited.add(nodeId);
-    stack.push(nodeId);
-    stackSet.add(nodeId);
-    for (const edge of adj[nodeId] || []) {
-      edgeStack.push(edge);
-      dfs(edge.to);
-      edgeStack.pop();
-    }
-    stack.pop();
-    stackSet.delete(nodeId);
-  }
-  for (const id of allIds2) {
-    visited.clear();
-    dfs(id);
-  }
+  const { cycles, truncated } = enumerateElementaryCycles(nodeIds, adj, { maxCycles: maxLoops });
   const seenCycleKeys = /* @__PURE__ */ new Set();
   const uniqueCycles = [];
   for (const cycle of cycles) {
@@ -22967,7 +23149,7 @@ function detectLoops(model) {
     if (isBalancing) balancing.push(loop);
     else reinforcing.push(loop);
   }
-  return { reinforcing, balancing };
+  return { reinforcing, balancing, truncated, maxLoops };
 }
 
 // ../src/engine/leveragePoints.js
@@ -23172,110 +23354,6 @@ function compareEmpiricalData(model, result) {
     count: comparisons.reduce((sum, c) => sum + c.count, 0)
   } : null;
   return { comparisons, summary };
-}
-
-// ../src/engine/polarityInference.js
-function valueSign(node, constantValues) {
-  if (!node) return "unknown";
-  switch (node.type) {
-    case "Num":
-      return node.value > 0 ? "+" : node.value < 0 ? "-" : "unknown";
-    // 0 is a degenerate factor, not a sign — never guess
-    case "Var": {
-      const v = constantValues[node.name];
-      if (typeof v !== "number" || !Number.isFinite(v)) return "unknown";
-      return v > 0 ? "+" : v < 0 ? "-" : "unknown";
-    }
-    case "Unary":
-      if (node.op !== "-") return "unknown";
-      return flip(valueSign(node.operand, constantValues));
-    case "BinOp": {
-      if (node.op === "*" || node.op === "/") {
-        return combineMultiplicative(valueSign(node.left, constantValues), valueSign(node.right, constantValues));
-      }
-      return "unknown";
-    }
-    default:
-      return "unknown";
-  }
-}
-function flip(sign) {
-  return sign === "+" ? "-" : sign === "-" ? "+" : "unknown";
-}
-function combineMultiplicative(a, b) {
-  if (a === "unknown" || b === "unknown") return "unknown";
-  return a === b ? "+" : "-";
-}
-function derivativeSign(node, refName, constantValues) {
-  if (!node) return { present: false };
-  switch (node.type) {
-    case "Var":
-    case "IndexedVar":
-      return node.name === refName ? { present: true, sign: "+" } : { present: false };
-    case "Num":
-      return { present: false };
-    case "Unary": {
-      const inner = derivativeSign(node.operand, refName, constantValues);
-      return inner.present ? { present: true, sign: flip(inner.sign) } : { present: false };
-    }
-    case "Not": {
-      const inner = derivativeSign(node.operand, refName, constantValues);
-      return inner.present ? { present: true, sign: "unknown" } : { present: false };
-    }
-    case "BinOp": {
-      const left = derivativeSign(node.left, refName, constantValues);
-      const right = derivativeSign(node.right, refName, constantValues);
-      if (node.op === "+" || node.op === "-") {
-        if (left.present && right.present) return { present: true, sign: "unknown" };
-        if (left.present) return { present: true, sign: left.sign };
-        if (right.present) return { present: true, sign: node.op === "-" ? flip(right.sign) : right.sign };
-        return { present: false };
-      }
-      if (node.op === "*") {
-        if (left.present && right.present) return { present: true, sign: "unknown" };
-        if (left.present) {
-          const other = valueSign(node.right, constantValues);
-          return { present: true, sign: combineMultiplicative(left.sign, other) };
-        }
-        if (right.present) {
-          const other = valueSign(node.left, constantValues);
-          return { present: true, sign: combineMultiplicative(right.sign, other) };
-        }
-        return { present: false };
-      }
-      if (node.op === "/") {
-        if (left.present && right.present) return { present: true, sign: "unknown" };
-        if (left.present) {
-          const denomSign = valueSign(node.right, constantValues);
-          return { present: true, sign: combineMultiplicative(left.sign, denomSign) };
-        }
-        if (right.present) {
-          const numSign = valueSign(node.left, constantValues);
-          return { present: true, sign: combineMultiplicative(flip(right.sign), numSign) };
-        }
-        return { present: false };
-      }
-      if (left.present || right.present) return { present: true, sign: "unknown" };
-      return { present: false };
-    }
-    case "Call": {
-      const present = (node.args || []).some((arg) => derivativeSign(arg, refName, constantValues).present);
-      return present ? { present: true, sign: "unknown" } : { present: false };
-    }
-    default:
-      return { present: false };
-  }
-}
-function inferPolarity(ast, refName, constantValues = {}) {
-  const result = derivativeSign(ast, refName, constantValues);
-  return result.present ? result.sign : "unknown";
-}
-function constantValuesByName(constants) {
-  const out = {};
-  for (const c of constants || []) {
-    if (typeof c.value === "number" && Number.isFinite(c.value)) out[c.name] = c.value;
-  }
-  return out;
 }
 
 // ../src/engine/subscriptUtils.js
@@ -25851,15 +25929,17 @@ function describeDominance(dom, model) {
     sharesOverTime: sampleIdx.map((i) => {
       const iv = dom.intervals[i];
       const row = { time: timeLabel(iv.time, timeUnit) };
-      let other = 0;
+      let other = iv.hiddenShare || 0;
       for (const { loopId, share } of iv.shares) {
         if (share == null) continue;
         if (top.includes(loopId)) row[loopId] = share;
         else other += share;
       }
-      if (scored.length > TOP_LOOPS) row.other = other;
+      if (scored.length > TOP_LOOPS || other > 0) row.other = other;
       return row;
     }),
+    // Said out loud so an answer never reads as complete when it is not.
+    loopCount: { total: dom.totalLoops ?? dom.loops.length, notShown: dom.loopsNotShown || 0, enumerationTruncated: !!dom.enumerationTruncated },
     unscoredLoops: unscored.map((e) => ({ id: e.loop.id, name: loopDisplayName(e.loop, model.loopNames), why: unscoredReason(e.loop) }))
   };
 }
@@ -27467,13 +27547,6 @@ import os from "node:os";
 import { spawn } from "node:child_process";
 
 // ../src/engine/loopDominance.js
-var PIPE_PREFIX = "__pipe__";
-function isPipeEdge(linkId) {
-  return linkId.startsWith(PIPE_PREFIX);
-}
-function pipeFlowId(linkId) {
-  return linkId.slice(PIPE_PREFIX.length).replace(/__(in|out|feedback)$/, "");
-}
 function buildContext(model) {
   const { stocks = [], flows = [], auxiliaries = [], constants = [], tableFunctions = [] } = model;
   const allVars = [...stocks, ...flows, ...auxiliaries, ...constants];
@@ -27507,11 +27580,12 @@ function buildContext(model) {
     }
     astById.set(v.id, parsed.ast);
   }
-  const refsById = new Map([...astById].map(([id, ast]) => [id, [...getReferencedVariables(ast)]]));
+  const refsById = new Map([...astById].map(([id, ast]) => [id, [...getComputeDependencies(ast)]]));
   const tableByName = Object.fromEntries((tableFunctions || []).map((tf) => [tf.name, tf]));
   const constValues = Object.fromEntries(constants.map((c) => [c.name, Number(c.value ?? 0)]));
   const flowsByStock = new Map(stocks.map((st) => [st.id, flows.filter((f) => f.sourceStockId === st.id || f.destStockId === st.id)]));
-  return { unsupported: null, byId, byName, stockIds, astById, refsById, blockedById, tableByName, constValues, flowsByStock };
+  const flowById = new Map(flows.map((f) => [f.id, f]));
+  return { unsupported: null, byId, byName, stockIds, astById, refsById, blockedById, tableByName, constValues, flowsByStock, flowById };
 }
 function buildScope(ctx, timeSeries, timeAxis, i) {
   const scope = { TIME: timeAxis[i], ...ctx.constValues, __tableFunctions: ctx.tableByName };
@@ -27522,164 +27596,234 @@ function buildScope(ctx, timeSeries, timeAxis, i) {
   }
   return scope;
 }
-function computeEquationScores(ctx, timeSeries, timeAxis, i) {
-  const scope = buildScope(ctx, timeSeries, timeAxis, i);
+var REL_EPS = 1e-12;
+function negligible(delta, ...scale) {
+  let m = 0;
+  for (const v of scale) {
+    const a = Math.abs(v);
+    if (a > m) m = a;
+  }
+  return Math.abs(delta) <= REL_EPS * m || delta === 0;
+}
+var finite = (v) => typeof v === "number" && Number.isFinite(v);
+function classifyEdge(ctx, from, to) {
+  if (ctx.stockIds.has(to)) {
+    const f = ctx.flowById.get(from);
+    if (f && f.destStockId === to) return { kind: "inflow", flowId: from, stockId: to };
+    if (f && f.sourceStockId === to) return { kind: "outflow", flowId: from, stockId: to };
+    return { kind: "inert" };
+  }
+  if (ctx.astById.has(to)) return { kind: "equation", from, to };
+  if (ctx.blockedById.has(to)) return { kind: "blocked" };
+  return { kind: "inert" };
+}
+function netFlow(ctx, timeSeries, stockId2, i) {
+  let net = 0;
+  for (const f of ctx.flowsByStock.get(stockId2) || []) {
+    const v = timeSeries[f.id]?.[i];
+    if (!finite(v)) return null;
+    if (f.destStockId === stockId2) net += v;
+    if (f.sourceStockId === stockId2) net -= v;
+  }
+  return net;
+}
+function stockLinkScore(ctx, timeSeries, i, { kind, flowId, stockId: stockId2 }) {
+  const f0 = timeSeries[flowId]?.[i], f1 = timeSeries[flowId]?.[i + 1];
+  const n0 = netFlow(ctx, timeSeries, stockId2, i), n1 = netFlow(ctx, timeSeries, stockId2, i + 1);
+  if (!finite(f0) || !finite(f1) || n0 == null || n1 == null) return null;
+  const dF = f1 - f0, dN = n1 - n0;
+  if (negligible(dN, n0, n1, f0, f1) || negligible(dF, f0, f1)) return 0;
+  return (kind === "inflow" ? 1 : -1) * Math.abs(dF) / dN;
+}
+function equationLinkScores(ctx, scope0, scope1, timeSeries, i, zId) {
+  const ast = ctx.astById.get(zId);
+  const refs = ctx.refsById.get(zId);
+  const z0 = timeSeries[zId]?.[i], z1 = timeSeries[zId]?.[i + 1];
+  if (!finite(z0) || !finite(z1)) return null;
+  let baseline;
+  try {
+    baseline = evaluateEquation(ast, scope0);
+  } catch {
+    return null;
+  }
+  if (!finite(baseline)) return null;
+  const dZ = z1 - z0;
   const out = /* @__PURE__ */ new Map();
-  for (const [zId, ast] of ctx.astById) {
-    const refs = ctx.refsById ? ctx.refsById.get(zId) : [...getReferencedVariables(ast)];
-    let baseline;
+  for (const name of refs) {
+    if (name === "TIME" || name === "DATE") continue;
+    const x0 = scope0[name], x1 = scope1[name];
+    if (!finite(x0) || !finite(x1)) {
+      out.set(name, 0);
+      continue;
+    }
+    const dX = x1 - x0;
+    if (negligible(dX, x0, x1) || negligible(dZ, z0, z1)) {
+      out.set(name, 0);
+      continue;
+    }
+    scope0[name] = x1;
+    let perturbed;
     try {
-      baseline = evaluateEquation(ast, scope);
+      perturbed = evaluateEquation(ast, scope0);
     } catch {
-      out.set(zId, null);
-      continue;
+      scope0[name] = x0;
+      return null;
     }
-    if (typeof baseline !== "number" || !Number.isFinite(baseline)) {
-      out.set(zId, null);
-      continue;
-    }
-    const deltas = {};
-    let sumAbs = 0;
-    let failed = false;
-    for (const name of refs) {
-      let nextVal;
-      if (name === "TIME") nextVal = timeAxis[i + 1];
-      else if (name === "DATE") nextVal = scope.DATE;
-      else {
-        const entry = ctx.byName.get(name);
-        const series = entry ? timeSeries[entry.id] : null;
-        const v = series?.[i + 1];
-        nextVal = typeof v === "number" && Number.isFinite(v) ? v : scope[name];
-      }
-      if (nextVal === void 0) {
-        deltas[name] = 0;
-        continue;
-      }
-      const had = Object.prototype.hasOwnProperty.call(scope, name);
-      const saved = scope[name];
-      scope[name] = nextVal;
-      let perturbed;
-      try {
-        perturbed = evaluateEquation(ast, scope);
-      } catch {
-        failed = true;
-      } finally {
-        if (had) scope[name] = saved;
-        else delete scope[name];
-      }
-      if (failed) break;
-      if (typeof perturbed !== "number" || !Number.isFinite(perturbed)) {
-        failed = true;
-        break;
-      }
-      const d = Math.abs(perturbed - baseline);
-      deltas[name] = d;
-      sumAbs += d;
-    }
-    if (failed) {
-      out.set(zId, null);
-      continue;
-    }
-    const scores = {};
-    for (const name of refs) scores[name] = sumAbs > 0 ? deltas[name] / sumAbs : 0;
-    out.set(zId, scores);
+    scope0[name] = x0;
+    if (!finite(perturbed)) return null;
+    const dZx = perturbed - baseline;
+    out.set(name, dZx === 0 ? 0 : Math.abs(dZx / dZ) * Math.sign(dZx) * Math.sign(dX));
   }
   return out;
-}
-function computeFlowShareScores(model, timeSeries, i, flowsByStock = null) {
-  const out = /* @__PURE__ */ new Map();
-  for (const s of model.stocks || []) {
-    const related = flowsByStock?.get(s.id) ?? (model.flows || []).filter((f) => f.sourceStockId === s.id || f.destStockId === s.id);
-    const abs = {};
-    let sum = 0;
-    for (const f of related) {
-      const v = timeSeries[f.id]?.[i];
-      const a = typeof v === "number" && Number.isFinite(v) ? Math.abs(v) : 0;
-      abs[f.id] = a;
-      sum += a;
-    }
-    const scores = {};
-    for (const f of related) scores[f.id] = sum > 0 ? abs[f.id] / sum : 0;
-    out.set(s.id, scores);
-  }
-  return out;
-}
-function edgeScore(ctx, equationScores, flowShareScores, from, to, linkId) {
-  if (isPipeEdge(linkId)) {
-    const flowId = pipeFlowId(linkId);
-    const stockId2 = ctx.stockIds.has(from) ? from : to;
-    return flowShareScores.get(stockId2)?.[flowId] ?? 0;
-  }
-  const zScores = equationScores.get(to);
-  if (zScores == null) return null;
-  const xVar = ctx.byId.get(from);
-  if (!xVar) return null;
-  return zScores[xVar.name] ?? 0;
 }
 function rotateToStock(nodeIds, stockIds) {
   const i = nodeIds.findIndex((id) => stockIds.has(id));
   return i > 0 ? [...nodeIds.slice(i), ...nodeIds.slice(0, i)] : nodeIds;
 }
-function computeLoopDominance(model, result) {
+var DEFAULT_MAX_SHOWN_LOOPS = 200;
+function computeLoopDominance(model, result, { maxLoops = DEFAULT_MAX_SHOWN_LOOPS } = {}) {
   const ctx = buildContext(model);
   if (ctx.unsupported) return { unsupported: ctx.unsupported, loops: [], intervals: [] };
-  const { reinforcing, balancing } = detectLoops(model);
-  const allLoops2 = [...reinforcing, ...balancing];
-  if (allLoops2.length === 0) return { unsupported: null, loops: [], intervals: [] };
+  const detected = detectLoops(model);
+  const allLoops2 = [...detected.reinforcing, ...detected.balancing];
+  if (allLoops2.length === 0) {
+    return { unsupported: null, loops: [], intervals: [], totalLoops: 0, loopsNotShown: 0, enumerationTruncated: !!detected.truncated };
+  }
   const { timeSeries, timeAxis } = result;
   const nSteps = (timeAxis || []).length;
-  const loopEdges = allLoops2.map((loop) => loop.linkIds.map((linkId, idx) => ({
-    linkId,
-    from: loop.nodeIds[idx],
-    to: loop.nodeIds[(idx + 1) % loop.nodeIds.length]
-  })));
+  const nInt = Math.max(0, nSteps - 1);
+  const nLoops = allLoops2.length;
+  const edgeIndex = /* @__PURE__ */ new Map();
+  const edges = [];
+  const loopEdgeIdx = allLoops2.map((loop) => loop.linkIds.map((_, idx) => {
+    const from = loop.nodeIds[idx], to = loop.nodeIds[(idx + 1) % loop.nodeIds.length];
+    const key = `${from}>${to}`;
+    let e = edgeIndex.get(key);
+    if (e === void 0) {
+      e = edges.length;
+      edgeIndex.set(key, e);
+      edges.push({ from, to, cls: classifyEdge(ctx, from, to) });
+    }
+    return e;
+  }));
+  function scoreInterval(i) {
+    const scope0 = buildScope(ctx, timeSeries, timeAxis, i);
+    const scope1 = buildScope(ctx, timeSeries, timeAxis, i + 1);
+    const zCache = /* @__PURE__ */ new Map();
+    const ls = new Array(edges.length);
+    for (let k = 0; k < edges.length; k++) {
+      const { from, to, cls } = edges[k];
+      switch (cls.kind) {
+        case "inert":
+          ls[k] = 0;
+          break;
+        case "blocked":
+          ls[k] = null;
+          break;
+        case "inflow":
+        case "outflow":
+          ls[k] = stockLinkScore(ctx, timeSeries, i, cls);
+          break;
+        default: {
+          if (!zCache.has(to)) zCache.set(to, equationLinkScores(ctx, scope0, scope1, timeSeries, i, to));
+          const m = zCache.get(to);
+          const name = ctx.byId.get(from)?.name;
+          ls[k] = m == null ? null : m.get(name) ?? 0;
+        }
+      }
+    }
+    const score = new Float64Array(nLoops);
+    let sumAbs = 0;
+    for (let l = 0; l < nLoops; l++) {
+      let p = 1;
+      for (const k of loopEdgeIdx[l]) {
+        if (ls[k] == null) {
+          p = NaN;
+          break;
+        }
+        p *= ls[k];
+      }
+      score[l] = p;
+      if (!Number.isNaN(p)) sumAbs += Math.abs(p);
+    }
+    const rel = new Float64Array(nLoops);
+    let dom = -1, best = 0;
+    for (let l = 0; l < nLoops; l++) {
+      if (Number.isNaN(score[l])) {
+        rel[l] = NaN;
+        continue;
+      }
+      rel[l] = sumAbs > 0 ? score[l] / sumAbs : 0;
+      if (Math.abs(rel[l]) > best) {
+        best = Math.abs(rel[l]);
+        dom = l;
+      }
+    }
+    return { rel, score, dom };
+  }
+  const keepAll = nLoops <= maxLoops;
+  const stored = keepAll ? [] : null;
+  const domCount = new Array(nLoops).fill(0);
+  const sumShare = new Array(nLoops).fill(0);
+  for (let i = 0; i < nInt; i++) {
+    const r = scoreInterval(i);
+    if (r.dom >= 0) domCount[r.dom]++;
+    for (let l = 0; l < nLoops; l++) if (!Number.isNaN(r.rel[l])) sumShare[l] += Math.abs(r.rel[l]);
+    if (keepAll) stored.push(r);
+  }
+  let shownIdx;
+  if (keepAll) shownIdx = allLoops2.map((_, l) => l);
+  else {
+    shownIdx = allLoops2.map((_, l) => l).sort((a, b) => domCount[b] - domCount[a] || sumShare[b] - sumShare[a] || a - b).slice(0, maxLoops).sort((a, b) => a - b);
+  }
+  const shown = new Set(shownIdx);
   const intervals = [];
-  for (let i = 0; i < nSteps - 1; i++) {
-    const equationScores = computeEquationScores(ctx, timeSeries, timeAxis, i);
-    const flowShareScores = computeFlowShareScores(model, timeSeries, i, ctx.flowsByStock);
-    const raw = loopEdges.map((edges) => {
-      let product = 1;
-      for (const { from, to, linkId } of edges) {
-        const score = edgeScore(ctx, equationScores, flowShareScores, from, to, linkId);
-        if (score == null) return null;
-        product *= score;
-      }
-      return product;
-    });
-    const sumRaw = raw.reduce((a, b) => a + (b ?? 0), 0);
-    const shares = raw.map((r) => {
-      if (r == null) return null;
-      return sumRaw > 0 ? r / sumRaw : 0;
-    });
-    let dominantIdx = -1, dominantShare = -1;
-    shares.forEach((s, idx) => {
-      if (s != null && s > dominantShare) {
-        dominantShare = s;
-        dominantIdx = idx;
-      }
-    });
+  for (let i = 0; i < nInt; i++) {
+    const r = keepAll ? stored[i] : scoreInterval(i);
+    let hidden = 0;
+    if (!keepAll) {
+      for (let l = 0; l < nLoops; l++) if (!shown.has(l) && !Number.isNaN(r.rel[l])) hidden += Math.abs(r.rel[l]);
+    }
     intervals.push({
       time: timeAxis[i],
-      shares: allLoops2.map((loop, idx) => ({ loopId: loop.id, share: shares[idx] })),
-      dominantLoopId: dominantIdx >= 0 ? allLoops2[dominantIdx].id : null
+      timeEnd: timeAxis[i + 1],
+      shares: shownIdx.map((l) => {
+        const nul = Number.isNaN(r.rel[l]);
+        return {
+          loopId: allLoops2[l].id,
+          share: nul ? null : Math.abs(r.rel[l]),
+          signedShare: nul ? null : r.rel[l],
+          score: nul ? null : r.score[l]
+        };
+      }),
+      hiddenShare: hidden,
+      dominantLoopId: r.dom >= 0 && shown.has(r.dom) ? allLoops2[r.dom].id : null
     });
   }
   return {
     unsupported: null,
-    loops: allLoops2.map((l) => ({
-      id: l.id,
-      label: l.label,
-      type: l.type,
-      stableId: l.stableId,
-      nodeIds: l.nodeIds,
-      // Read from a stock where the loop has one ("Customers → Adoption →
-      // Customers"), which is how modellers usually say a loop out loud.
-      nodeNames: rotateToStock(l.nodeIds, ctx.stockIds).map((id) => ctx.byId.get(id)?.name || id),
-      // A loop routing through any of these is null at every interval —
-      // reason is 'delay' | 'random' | 'unreadable' | 'no-equation'.
-      blockedBy: [...new Set(l.nodeIds)].filter((id) => ctx.blockedById.has(id)).map((id) => ({ id, name: ctx.byId.get(id)?.name || id, reason: ctx.blockedById.get(id) }))
-    })),
-    intervals
+    loops: shownIdx.map((l) => {
+      const lp = allLoops2[l];
+      return {
+        id: lp.id,
+        label: lp.label,
+        type: lp.type,
+        stableId: lp.stableId,
+        nodeIds: lp.nodeIds,
+        // Read from a stock where the loop has one ("Customers → Adoption →
+        // Customers"), which is how modellers usually say a loop out loud.
+        nodeNames: rotateToStock(lp.nodeIds, ctx.stockIds).map((id) => ctx.byId.get(id)?.name || id),
+        // A loop routing through any of these is null at every interval —
+        // reason is 'delay' | 'random' | 'unreadable' | 'no-equation'.
+        blockedBy: [...new Set(lp.nodeIds)].filter((id) => ctx.blockedById.has(id)).map((id) => ({ id, name: ctx.byId.get(id)?.name || id, reason: ctx.blockedById.get(id) }))
+      };
+    }),
+    intervals,
+    totalLoops: nLoops,
+    loopsNotShown: nLoops - shownIdx.length,
+    // True when the loop finder hit its own cap: there are MORE loops than
+    // `totalLoops`, and none of the scores below include them.
+    enumerationTruncated: !!detected.truncated
   };
 }
 
@@ -28204,9 +28348,9 @@ function testMeasure(result, variableId, metric = "final", time3) {
   const series = result?.timeSeries?.[variableId];
   if (!series || series.length === 0) return { value: null, status: "missing" };
   if (series.some((v) => v !== null && typeof v === "object")) return { value: null, status: "subscripted" };
-  const finite = (v) => typeof v === "number" && Number.isFinite(v);
+  const finite2 = (v) => typeof v === "number" && Number.isFinite(v);
   if (metric === "mean" || metric === "peak") {
-    if (!series.every(finite)) return { value: null, status: "non-finite" };
+    if (!series.every(finite2)) return { value: null, status: "non-finite" };
     const value = metric === "mean" ? series.reduce((a, b) => a + b, 0) / series.length : series.reduce((a, b) => Math.max(a, b), -Infinity);
     return { value, status: "ok" };
   }
@@ -28227,10 +28371,10 @@ function testMeasure(result, variableId, metric = "final", time3) {
       }
     }
     const v = series[best];
-    return finite(v) ? { value: v, status: "ok" } : { value: null, status: "non-finite" };
+    return finite2(v) ? { value: v, status: "ok" } : { value: null, status: "non-finite" };
   }
   const last = series[series.length - 1];
-  return finite(last) ? { value: last, status: "ok" } : { value: null, status: "non-finite" };
+  return finite2(last) ? { value: last, status: "ok" } : { value: null, status: "non-finite" };
 }
 var TEST_REASON_LABEL = {
   "non-finite": "the model produced NaN or Infinity",
@@ -29321,7 +29465,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.6.0";
+var VERSION = "0.6.1";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -30195,6 +30339,12 @@ async function loopDominance(args, folder) {
   if (dom.sharesOverTime?.length) {
     const ids = Object.keys(dom.sharesOverTime[0]).filter((k) => k !== "time");
     lines.push("", "Share of the behaviour each loop explains, over time:", table(["", ...ids], dom.sharesOverTime.map((row) => [row.time, ...ids.map((id) => row[id] == null ? "\u2014" : `${Math.round(row[id] * 100)}%`)])));
+  }
+  if (dom.loopCount?.notShown > 0) {
+    lines.push("", `${dom.loopCount.notShown} of ${dom.loopCount.total} loops not shown (lowest-ranked; they are still counted in every share above, under "other").`);
+  }
+  if (dom.loopCount?.enumerationTruncated) {
+    lines.push("", "The model has more loops than the finder\u2019s limit; the list above is incomplete and the shares leave out the rest.");
   }
   if (dom.unscoredLoops?.length) {
     lines.push("", "Loops that can\u2019t be scored:", ...dom.unscoredLoops.map((u) => `- ${u.name} (${u.id}): ${u.why}`));

@@ -75,14 +75,16 @@ function describeDominance(dom, model) {
     sharesOverTime: sampleIdx.map(i => {
       const iv = dom.intervals[i];
       const row = { time: timeLabel(iv.time, timeUnit) };
-      let other = 0;
+      let other = iv.hiddenShare || 0;
       for (const { loopId, share } of iv.shares) {
         if (share == null) continue;
         if (top.includes(loopId)) row[loopId] = share; else other += share;
       }
-      if (scored.length > TOP_LOOPS) row.other = other;
+      if (scored.length > TOP_LOOPS || other > 0) row.other = other;
       return row;
     }),
+    // Said out loud so an answer never reads as complete when it is not.
+    loopCount: { total: dom.totalLoops ?? dom.loops.length, notShown: dom.loopsNotShown || 0, enumerationTruncated: !!dom.enumerationTruncated },
     unscoredLoops: unscored.map(e => ({ id: e.loop.id, name: loopDisplayName(e.loop, model.loopNames), why: unscoredReason(e.loop) })),
   };
 }

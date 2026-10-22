@@ -3,24 +3,33 @@
 // (no integrator changes, no engine-version implications — works on any
 // result including a saved run), which of the model's feedback loops is
 // driving behaviour at each recorded interval, and exposes the per-loop
-// share series a dominance strip/chart needs. See ADR-036 for the method
-// and its documented scope boundaries.
+// share series a dominance strip/chart needs. See ADR-036 for the scope
+// boundaries and ADR-039 for the scoring method.
+//
+// Scoring is Loops That Matter (Schoenberg, Davidsen & Eberlein 2020), on
+// the recorded steps t0 → t1 (consecutive saved points):
+//
+//   aux/flow link x → z:  LS = |Δz_x / Δz| · sign(Δz_x / Δx)
+//        Δz_x = z's equation re-evaluated with ONLY x moved to its t1
+//        value (everything else at t0), minus z at t0. Δz is z's change
+//        over the interval. LS = 0 when Δz = 0 or Δx = 0.
+//   inflow  i → stock s:  LS = +|Δi| / Δ(net flow of s)
+//   outflow o → stock s:  LS = −|Δo| / Δ(net flow of s)
+//        The denominator is the change in the stock's NET FLOW, not the
+//        change in the stock and not the flow's value. See
+//        stockLinkScore for why the numerator is |Δ|.
+//   loop score = product of its link scores (signed);
+//   relative score = loop score / Σ over ALL loops of |loop score|.
+//   "In charge" = the largest |relative score|. The sign is kept
+//   (`signedShare`); the loop's type (R/B) comes from its structure.
+//
+// Intervals are the recorded steps, so with SAVEPER > dt, or under RK4
+// (whose recorded values are the step-start states), the scores are those of
+// the saved points — consistent with the stored series by construction.
 
 import { detectLoops } from './loops.js';
-import { parseEquation, evaluateEquation, getReferencedVariables, usesDelayOrInitial, usesStochastic } from './equations.js';
+import { parseEquation, evaluateEquation, getComputeDependencies, usesDelayOrInitial, usesStochastic } from './equations.js';
 import { hasSubscripts } from './subscriptUtils.js';
-
-const PIPE_PREFIX = '__pipe__';
-
-function isPipeEdge(linkId) { return linkId.startsWith(PIPE_PREFIX); }
-
-// '__pipe__{flowId}__in' / '__out' / '__feedback' -> flowId. The suffix is
-// always one of exactly these three (loops.js's own construction), so a
-// straight strip is safe — no flowId in this codebase can itself end in
-// one of these tokens since ids are generator-assigned, never user text.
-function pipeFlowId(linkId) {
-  return linkId.slice(PIPE_PREFIX.length).replace(/__(in|out|feedback)$/, '');
-}
 
 // Indexes the model once (ids/names/parsed equations) and decides up front
 // whether this model is in scope at all.
@@ -75,13 +84,14 @@ function buildContext(model) {
   }
   // Parsed once here rather than per interval: a large model (hundreds of
   // equations over hundreds of steps) spent most of its time re-walking ASTs.
-  const refsById = new Map([...astById].map(([id, ast]) => [id, [...getReferencedVariables(ast)]]));
+  const refsById = new Map([...astById].map(([id, ast]) => [id, [...getComputeDependencies(ast)]]));
 
   const tableByName = Object.fromEntries((tableFunctions || []).map(tf => [tf.name, tf]));
   const constValues = Object.fromEntries(constants.map(c => [c.name, Number(c.value ?? 0)]));
   const flowsByStock = new Map(stocks.map(st => [st.id, flows.filter(f => f.sourceStockId === st.id || f.destStockId === st.id)]));
+  const flowById = new Map(flows.map(f => [f.id, f]));
 
-  return { unsupported: null, byId, byName, stockIds, astById, refsById, blockedById, tableByName, constValues, flowsByStock };
+  return { unsupported: null, byId, byName, stockIds, astById, refsById, blockedById, tableByName, constValues, flowsByStock, flowById };
 }
 
 // scope for step `i`: TIME + constants + every stock/flow/aux's recorded
@@ -99,107 +109,95 @@ function buildScope(ctx, timeSeries, timeAxis, i) {
   return scope;
 }
 
-// For every reconstructable z (flow/aux with a usable AST), the
-// equation-attribution share of each of its referenced inputs at interval
-// [i, i+1]: baseline = z evaluated with every input at step i; for each
-// input, perturb ONLY that one input to its step i+1 value (TIME included
-// — TIME always "moves"; a constant's i+1 "value" is itself, so it always
-// contributes exactly 0, correctly reflecting that a fixed parameter
-// doesn't drive within-run dynamics) and take |Δz|. Score = |Δz_input| /
-// Σ|Δz_·|, guarded to 0 (not NaN) when the sum is 0 (a genuinely static
-// step). Returns Map<zId, Map<inputName, score> | null> — null means "not
-// reconstructable this interval" (parse/eval failure), propagated by the
-// caller as a null link score, never a manufactured number.
-function computeEquationScores(ctx, timeSeries, timeAxis, i) {
-  const scope = buildScope(ctx, timeSeries, timeAxis, i);
-  const out = new Map();
+// ── Link scores (LTM) ──────────────────────────────────────────────────────
 
-  for (const [zId, ast] of ctx.astById) {
-    const refs = ctx.refsById ? ctx.refsById.get(zId) : [...getReferencedVariables(ast)];
-    let baseline;
-    try { baseline = evaluateEquation(ast, scope); } catch { out.set(zId, null); continue; }
-    if (typeof baseline !== 'number' || !Number.isFinite(baseline)) { out.set(zId, null); continue; }
+// Floating-point noise is not a change: a delta this small next to the
+// values it came from is treated as exactly zero. 1e-12 relative is far
+// below anything a model's own dynamics produce and well above rounding
+// noise; it is not smoothing — a real near-zero denominator (a turning
+// point) keeps its large, honest score.
+const REL_EPS = 1e-12;
+function negligible(delta, ...scale) {
+  let m = 0;
+  for (const v of scale) { const a = Math.abs(v); if (a > m) m = a; }
+  return Math.abs(delta) <= REL_EPS * m || delta === 0;
+}
+const finite = v => typeof v === 'number' && Number.isFinite(v);
 
-    const deltas = {};
-    let sumAbs = 0;
-    let failed = false;
-    for (const name of refs) {
-      let nextVal;
-      if (name === 'TIME') nextVal = timeAxis[i + 1];
-      else if (name === 'DATE') nextVal = scope.DATE; // not modelled as advancing here; contributes 0
-      else {
-        const entry = ctx.byName.get(name);
-        const series = entry ? timeSeries[entry.id] : null;
-        const v = series?.[i + 1];
-        nextVal = (typeof v === 'number' && Number.isFinite(v)) ? v : scope[name];
-      }
-      if (nextVal === undefined) { deltas[name] = 0; continue; }
-      // Perturb in place and restore, rather than copying the whole scope
-      // for every input: the copy made this O(variables) per evaluation and
-      // took tens of seconds on a model with a few hundred variables.
-      const had = Object.prototype.hasOwnProperty.call(scope, name);
-      const saved = scope[name];
-      scope[name] = nextVal;
-      let perturbed;
-      try { perturbed = evaluateEquation(ast, scope); }
-      catch { failed = true; }
-      finally { if (had) scope[name] = saved; else delete scope[name]; }
-      if (failed) break;
-      if (typeof perturbed !== 'number' || !Number.isFinite(perturbed)) { failed = true; break; }
-      const d = Math.abs(perturbed - baseline);
-      deltas[name] = d;
-      sumAbs += d;
-    }
-    if (failed) { out.set(zId, null); continue; }
-
-    const scores = {};
-    for (const name of refs) scores[name] = sumAbs > 0 ? deltas[name] / sumAbs : 0;
-    out.set(zId, scores);
+// How an edge from → to is scored.
+//   'equation'        to is a flow/aux with a readable equation
+//   'inflow'/'outflow' from is a flow filling/draining stock `to`
+//   'blocked'         to's equation can't be re-evaluated (delay, random…)
+//   'inert'           a drawn link nothing in the equations backs: 0
+function classifyEdge(ctx, from, to) {
+  if (ctx.stockIds.has(to)) {
+    const f = ctx.flowById.get(from);
+    if (f && f.destStockId === to) return { kind: 'inflow', flowId: from, stockId: to };
+    if (f && f.sourceStockId === to) return { kind: 'outflow', flowId: from, stockId: to };
+    return { kind: 'inert' };
   }
-  return out;
+  if (ctx.astById.has(to)) return { kind: 'equation', from, to };
+  if (ctx.blockedById.has(to)) return { kind: 'blocked' };
+  return { kind: 'inert' };
 }
 
-// Every flow touching `stock` (either direction) competes for a share of
-// the stock's net change at interval i, by |rate| — the plan's "each
-// flow's share of the stock's net change is |flow·dt| / Σ|flows·dt|" with
-// dt cancelling (every flow at the same stock, same interval, shares the
-// same dt). Returns Map<stockId, Map<flowId, score>>.
-function computeFlowShareScores(model, timeSeries, i, flowsByStock = null) {
-  const out = new Map();
-  for (const s of model.stocks || []) {
-    const related = flowsByStock?.get(s.id)
-      ?? (model.flows || []).filter(f => f.sourceStockId === s.id || f.destStockId === s.id);
-    const abs = {};
-    let sum = 0;
-    for (const f of related) {
-      const v = timeSeries[f.id]?.[i];
-      const a = (typeof v === 'number' && Number.isFinite(v)) ? Math.abs(v) : 0;
-      abs[f.id] = a;
-      sum += a;
-    }
-    const scores = {};
-    for (const f of related) scores[f.id] = sum > 0 ? abs[f.id] / sum : 0;
-    out.set(s.id, scores);
+function netFlow(ctx, timeSeries, stockId, i) {
+  let net = 0;
+  for (const f of ctx.flowsByStock.get(stockId) || []) {
+    const v = timeSeries[f.id]?.[i];
+    if (!finite(v)) return null;
+    if (f.destStockId === stockId) net += v;
+    if (f.sourceStockId === stockId) net -= v;
   }
-  return out;
+  return net;
 }
 
-// One edge's score at interval i, or null if unreconstructable.
-function edgeScore(ctx, equationScores, flowShareScores, from, to, linkId) {
-  if (isPipeEdge(linkId)) {
-    const flowId = pipeFlowId(linkId);
-    const stockId = ctx.stockIds.has(from) ? from : to;
-    return flowShareScores.get(stockId)?.[flowId] ?? 0;
+// Link score of an inflow/outflow edge at interval i, or null.
+export function stockLinkScore(ctx, timeSeries, i, { kind, flowId, stockId }) {
+  const f0 = timeSeries[flowId]?.[i], f1 = timeSeries[flowId]?.[i + 1];
+  const n0 = netFlow(ctx, timeSeries, stockId, i), n1 = netFlow(ctx, timeSeries, stockId, i + 1);
+  if (!finite(f0) || !finite(f1) || n0 == null || n1 == null) return null;
+  const dF = f1 - f0, dN = n1 - n0;
+  if (negligible(dN, n0, n1, f0, f1) || negligible(dF, f0, f1)) return 0;
+  // Magnitude |Δflow / Δnetflow|; sign = the link's direction (+1 inflow,
+  // −1 outflow) times the sign of Δnetflow, i.e. ±|Δflow| / Δnetflow. This
+  // is the form that reproduces the published SIR relative scores. The raw
+  // signed ratio Δflow/Δnetflow does not: late in an epidemic Δinfection and
+  // Δnetflow have opposite signs, so it reports the reinforcing contagion
+  // loop as negative and the balancing recovery loop as positive.
+  return (kind === 'inflow' ? 1 : -1) * Math.abs(dF) / dN;
+}
+
+// Link scores for every input of equation variable z at interval i:
+// Map<inputName, number>, or null if z can't be reconstructed. `scope0` and
+// `scope1` are the recorded values at the two ends of the interval.
+export function equationLinkScores(ctx, scope0, scope1, timeSeries, i, zId) {
+  const ast = ctx.astById.get(zId);
+  const refs = ctx.refsById.get(zId);
+  const z0 = timeSeries[zId]?.[i], z1 = timeSeries[zId]?.[i + 1];
+  if (!finite(z0) || !finite(z1)) return null;
+  let baseline;
+  try { baseline = evaluateEquation(ast, scope0); } catch { return null; }
+  if (!finite(baseline)) return null;
+  const dZ = z1 - z0;
+  const out = new Map();
+  for (const name of refs) {
+    if (name === 'TIME' || name === 'DATE') continue;
+    const x0 = scope0[name], x1 = scope1[name];
+    if (!finite(x0) || !finite(x1)) { out.set(name, 0); continue; }
+    const dX = x1 - x0;
+    if (negligible(dX, x0, x1) || negligible(dZ, z0, z1)) { out.set(name, 0); continue; }
+    // Move only x; perturb in place and restore (copying the scope per
+    // input made this O(variables) per evaluation).
+    scope0[name] = x1;
+    let perturbed;
+    try { perturbed = evaluateEquation(ast, scope0); } catch { scope0[name] = x0; return null; }
+    scope0[name] = x0;
+    if (!finite(perturbed)) return null;
+    const dZx = perturbed - baseline;
+    out.set(name, dZx === 0 ? 0 : (Math.abs(dZx / dZ)) * Math.sign(dZx) * Math.sign(dX));
   }
-  const zScores = equationScores.get(to);
-  if (zScores == null) return null; // z's own equation isn't reconstructable this interval
-  const xVar = ctx.byId.get(from);
-  if (!xVar) return null;
-  // A dangling causalLink (drawn, but the target's equation doesn't
-  // actually reference the source) has no measurable contribution to
-  // attribute — 0, an honest "this edge isn't really driving z", not a
-  // crash or a fabricated positive score.
-  return zScores[xVar.name] ?? 0;
+  return out;
 }
 
 function rotateToStock(nodeIds, stockIds) {
@@ -207,81 +205,165 @@ function rotateToStock(nodeIds, stockIds) {
   return i > 0 ? [...nodeIds.slice(i), ...nodeIds.slice(0, i)] : nodeIds;
 }
 
-// computeLoopDominance(model, result) → {
+// Loops kept in the result, ranked; the rest are counted, not dropped
+// silently (`loopsNotShown`). The scoring itself always uses every loop —
+// the relative score's denominator includes the ones not shown.
+export const DEFAULT_MAX_SHOWN_LOOPS = 200;
+
+// computeLoopDominance(model, result, { maxLoops }) → {
 //   unsupported: 'subscripted' | null,
-//   loops: [{ id, label, type, stableId, nodeIds, nodeNames, blockedBy: [{ id, name, reason }] }],
-//   intervals: [{ time, shares: [{ loopId, share }], dominantLoopId }],
+//   loops: [{ id, label, type, stableId, nodeIds, nodeNames, blockedBy }],
+//   intervals: [{ time, timeEnd, shares: [{ loopId, share, signedShare, score }],
+//                 hiddenShare, dominantLoopId }],
+//   totalLoops, loopsNotShown, enumerationTruncated,
 // }
-// `intervals` has one entry per recorded interval [t_i, t_i+1] — length
-// timeAxis.length - 1. `share` is null when that loop routes through an
-// unreconstructable link at this interval (never a fabricated number);
-// `dominantLoopId` is the loop with the highest non-null share, or null
-// when every loop is null or the model has zero detected loops.
-export function computeLoopDominance(model, result) {
+// `intervals` has one entry per recorded interval [t_i, t_i+1]. `share` is
+// the loop's |relative score| (so shares + hiddenShare sum to 1); the signed
+// relative score is `signedShare` and the raw loop score `score`. All are
+// null when that loop routes through an unreconstructable link — never a
+// fabricated number. `dominantLoopId` is the loop with the largest |relative
+// score|, or null when every loop is null or nothing moved in the interval.
+export function computeLoopDominance(model, result, { maxLoops = DEFAULT_MAX_SHOWN_LOOPS } = {}) {
   const ctx = buildContext(model);
   if (ctx.unsupported) return { unsupported: ctx.unsupported, loops: [], intervals: [] };
 
-  const { reinforcing, balancing } = detectLoops(model);
-  const allLoops = [...reinforcing, ...balancing];
-  if (allLoops.length === 0) return { unsupported: null, loops: [], intervals: [] };
+  const detected = detectLoops(model);
+  const allLoops = [...detected.reinforcing, ...detected.balancing];
+  if (allLoops.length === 0) {
+    return { unsupported: null, loops: [], intervals: [], totalLoops: 0, loopsNotShown: 0, enumerationTruncated: !!detected.truncated };
+  }
 
   const { timeSeries, timeAxis } = result;
   const nSteps = (timeAxis || []).length;
+  const nInt = Math.max(0, nSteps - 1);
+  const nLoops = allLoops.length;
 
-  const loopEdges = allLoops.map(loop => loop.linkIds.map((linkId, idx) => ({
-    linkId,
-    from: loop.nodeIds[idx],
-    to: loop.nodeIds[(idx + 1) % loop.nodeIds.length],
-  })));
+  // Unique edges across all loops, scored once per interval.
+  const edgeIndex = new Map();
+  const edges = [];
+  const loopEdgeIdx = allLoops.map(loop => loop.linkIds.map((_, idx) => {
+    const from = loop.nodeIds[idx], to = loop.nodeIds[(idx + 1) % loop.nodeIds.length];
+    const key = `${from}>${to}`;
+    let e = edgeIndex.get(key);
+    if (e === undefined) {
+      e = edges.length;
+      edgeIndex.set(key, e);
+      edges.push({ from, to, cls: classifyEdge(ctx, from, to) });
+    }
+    return e;
+  }));
+
+  // Relative scores for interval i: { rel: Float64Array (NaN = null), score, dom }.
+  function scoreInterval(i) {
+    const scope0 = buildScope(ctx, timeSeries, timeAxis, i);
+    const scope1 = buildScope(ctx, timeSeries, timeAxis, i + 1);
+    const zCache = new Map();
+    const ls = new Array(edges.length);
+    for (let k = 0; k < edges.length; k++) {
+      const { from, to, cls } = edges[k];
+      switch (cls.kind) {
+        case 'inert': ls[k] = 0; break;
+        case 'blocked': ls[k] = null; break;
+        case 'inflow': case 'outflow': ls[k] = stockLinkScore(ctx, timeSeries, i, cls); break;
+        default: {
+          if (!zCache.has(to)) zCache.set(to, equationLinkScores(ctx, scope0, scope1, timeSeries, i, to));
+          const m = zCache.get(to);
+          const name = ctx.byId.get(from)?.name;
+          ls[k] = m == null ? null : (m.get(name) ?? 0);
+        }
+      }
+    }
+    const score = new Float64Array(nLoops);
+    let sumAbs = 0;
+    for (let l = 0; l < nLoops; l++) {
+      let p = 1;
+      for (const k of loopEdgeIdx[l]) {
+        if (ls[k] == null) { p = NaN; break; }
+        p *= ls[k];
+      }
+      score[l] = p;
+      if (!Number.isNaN(p)) sumAbs += Math.abs(p);
+    }
+    const rel = new Float64Array(nLoops);
+    let dom = -1, best = 0;
+    for (let l = 0; l < nLoops; l++) {
+      if (Number.isNaN(score[l])) { rel[l] = NaN; continue; }
+      rel[l] = sumAbs > 0 ? score[l] / sumAbs : 0;
+      if (Math.abs(rel[l]) > best) { best = Math.abs(rel[l]); dom = l; }
+    }
+    return { rel, score, dom };
+  }
+
+  // Pass 1 keeps everything when it fits; otherwise only the statistics
+  // that decide which loops to keep, and pass 2 re-scores the kept ones.
+  const keepAll = nLoops <= maxLoops;
+  const stored = keepAll ? [] : null;
+  const domCount = new Array(nLoops).fill(0);
+  const sumShare = new Array(nLoops).fill(0);
+  for (let i = 0; i < nInt; i++) {
+    const r = scoreInterval(i);
+    if (r.dom >= 0) domCount[r.dom]++;
+    for (let l = 0; l < nLoops; l++) if (!Number.isNaN(r.rel[l])) sumShare[l] += Math.abs(r.rel[l]);
+    if (keepAll) stored.push(r);
+  }
+
+  let shownIdx;
+  if (keepAll) shownIdx = allLoops.map((_, l) => l);
+  else {
+    shownIdx = allLoops.map((_, l) => l)
+      .sort((a, b) => domCount[b] - domCount[a] || sumShare[b] - sumShare[a] || a - b)
+      .slice(0, maxLoops)
+      .sort((a, b) => a - b);
+  }
+  const shown = new Set(shownIdx);
 
   const intervals = [];
-  for (let i = 0; i < nSteps - 1; i++) {
-    const equationScores = computeEquationScores(ctx, timeSeries, timeAxis, i);
-    const flowShareScores = computeFlowShareScores(model, timeSeries, i, ctx.flowsByStock);
-
-    const raw = loopEdges.map(edges => {
-      let product = 1;
-      for (const { from, to, linkId } of edges) {
-        const score = edgeScore(ctx, equationScores, flowShareScores, from, to, linkId);
-        if (score == null) return null;
-        product *= score;
-      }
-      return product;
-    });
-
-    const sumRaw = raw.reduce((a, b) => a + (b ?? 0), 0);
-    const shares = raw.map(r => {
-      if (r == null) return null;
-      return sumRaw > 0 ? r / sumRaw : 0;
-    });
-
-    let dominantIdx = -1, dominantShare = -1;
-    shares.forEach((s, idx) => { if (s != null && s > dominantShare) { dominantShare = s; dominantIdx = idx; } });
-
+  for (let i = 0; i < nInt; i++) {
+    const r = keepAll ? stored[i] : scoreInterval(i);
+    let hidden = 0;
+    if (!keepAll) for (let l = 0; l < nLoops; l++) if (!shown.has(l) && !Number.isNaN(r.rel[l])) hidden += Math.abs(r.rel[l]);
     intervals.push({
       time: timeAxis[i],
-      shares: allLoops.map((loop, idx) => ({ loopId: loop.id, share: shares[idx] })),
-      dominantLoopId: dominantIdx >= 0 ? allLoops[dominantIdx].id : null,
+      timeEnd: timeAxis[i + 1],
+      shares: shownIdx.map(l => {
+        const nul = Number.isNaN(r.rel[l]);
+        return {
+          loopId: allLoops[l].id,
+          share: nul ? null : Math.abs(r.rel[l]),
+          signedShare: nul ? null : r.rel[l],
+          score: nul ? null : r.score[l],
+        };
+      }),
+      hiddenShare: hidden,
+      dominantLoopId: r.dom >= 0 && shown.has(r.dom) ? allLoops[r.dom].id : null,
     });
   }
 
   return {
     unsupported: null,
-    loops: allLoops.map(l => ({
-      id: l.id, label: l.label, type: l.type, stableId: l.stableId,
-      nodeIds: l.nodeIds,
-      // Read from a stock where the loop has one ("Customers → Adoption →
-      // Customers"), which is how modellers usually say a loop out loud.
-      nodeNames: rotateToStock(l.nodeIds, ctx.stockIds).map(id => ctx.byId.get(id)?.name || id),
-      // A loop routing through any of these is null at every interval —
-      // reason is 'delay' | 'random' | 'unreadable' | 'no-equation'.
-      blockedBy: [...new Set(l.nodeIds)].filter(id => ctx.blockedById.has(id))
-        .map(id => ({ id, name: ctx.byId.get(id)?.name || id, reason: ctx.blockedById.get(id) })),
-    })),
+    loops: shownIdx.map(l => {
+      const lp = allLoops[l];
+      return {
+        id: lp.id, label: lp.label, type: lp.type, stableId: lp.stableId,
+        nodeIds: lp.nodeIds,
+        // Read from a stock where the loop has one ("Customers → Adoption →
+        // Customers"), which is how modellers usually say a loop out loud.
+        nodeNames: rotateToStock(lp.nodeIds, ctx.stockIds).map(id => ctx.byId.get(id)?.name || id),
+        // A loop routing through any of these is null at every interval —
+        // reason is 'delay' | 'random' | 'unreadable' | 'no-equation'.
+        blockedBy: [...new Set(lp.nodeIds)].filter(id => ctx.blockedById.has(id))
+          .map(id => ({ id, name: ctx.byId.get(id)?.name || id, reason: ctx.blockedById.get(id) })),
+      };
+    }),
     intervals,
+    totalLoops: nLoops,
+    loopsNotShown: nLoops - shownIdx.length,
+    // True when the loop finder hit its own cap: there are MORE loops than
+    // `totalLoops`, and none of the scores below include them.
+    enumerationTruncated: !!detected.truncated,
   };
 }
 
 // Exported for direct/unit testing of the individual attribution rules in
 // isolation, without needing a full engine run to build a `ctx`.
-export { buildContext, computeFlowShareScores, computeEquationScores };
+export { buildContext };
