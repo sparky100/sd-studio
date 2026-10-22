@@ -107,6 +107,8 @@ If your app shows MCP prompts, there is also a **build_model** prompt that asks 
 | `loop_open_in_app` | Opens a model file in Loop in the browser through a compressed `#import` link (written to a local page, so there's no length limit from the command line). A file exported from Loop opens as an update to that model; `asNew` adds a new model instead |
 | `loop_save_model` | Saves a model file Loop imports, including any `scenarios` (which become saved scenarios); refuses a model with errors unless asked; never overwrites unless asked, and refuses an overwrite that would lose evidence, tests or layout the file had (`allowLoss` to insist). Saving a copy of a model that is already in the folder says what the copy is missing |
 
+**Charts.** Pass `points` to `loop_run_model` or `loop_compare_scenarios` and the answer also carries the values over time of the chosen outputs (every scenario on one time axis): a CSV block in text, `timeSeries` in JSON. The assistant can then draw behaviour-over-time charts.
+
 **Evidence mode.** Ask for it ("evidence mode", "back everything up") and the assistant asks how you know each part of the model, records the answer as evidence (with its source) or as an assumption, links it to what it backs, including causal links, and checks `loop_evidence_coverage` before calling the model finished.
 
 **Changing a model.** To change a model that already exists, the assistant uses `loop_edit_model` rather than rewriting the whole JSON. Rewriting a large model costs the assistant its context, and can silently drop what it did not understand — the layout, the evidence, the tests. An edit changes only what it names.

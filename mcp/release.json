@@ -1,3 +1,3 @@
 {
-  "notes": "Loop's modelling method is built in (loop_get_guide): Describe or Interview, and an evidence mode that gathers, records and links evidence and assumptions. New loop_evidence_coverage shows what backs each part of a model, and evidence or assumptions can now back a causal link (\"From -> To\")."
+  "notes": "Loop's modelling method is built in (loop_get_guide): Describe or Interview, and an evidence mode that gathers, records and links evidence and assumptions. New loop_evidence_coverage shows what backs each part of a model, and evidence or assumptions can now back a causal link (\"From -> To\"). Charts: loop_run_model and loop_compare_scenarios take `points` to return the values over time for plotting."
 }

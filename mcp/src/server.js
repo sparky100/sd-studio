@@ -14,7 +14,7 @@ import { fenceModelContent } from '../../src/llm/prompts.js';
 import { checkForUpdate, updateCheckEnabled, updateNotice, DEFAULT_UPDATE_URL } from './updates.js';
 import { documentModel, diffModels, extremeConditions, monteCarlo, checkUnits, evidenceCoverage, MAX_MONTE_CARLO_RUNS } from './analysis.js';
 import { loadGuideText } from './guide.js';
-import { VERSION, ToolError, MAX_SCENARIOS, MAX_SWEEP_RUNS, formatGuide, listModels, readModel, validate, run, loopDominance, checkApproach, explain, assertModel, checkFit, calibrate, compareScenarios, sensitivity, save, editModel, openInApp, takeNotices } from './tools.js';
+import { VERSION, MAX_CHART_POINTS, ToolError, MAX_SCENARIOS, MAX_SWEEP_RUNS, formatGuide, listModels, readModel, validate, run, loopDominance, checkApproach, explain, assertModel, checkFit, calibrate, compareScenarios, sensitivity, save, editModel, openInApp, takeNotices } from './tools.js';
 
 function modelsFolder(argv = process.argv.slice(2)) {
   const i = argv.indexOf('--folder');
@@ -62,6 +62,7 @@ const runArgs = {
 };
 const setArg = z.record(z.number()).optional().describe('Try different values without editing the model: constants or stocks\' starting values by name, e.g. { "word_of_mouth": 0.2 }');
 const outputsArg = z.array(z.string()).optional().describe('Stocks, flows or variables to report, by name (default: the stocks)');
+const pointsArg = z.number().int().min(2).max(MAX_CHART_POINTS).optional().describe('Also return the values over time at this many evenly spaced times (e.g. 50), for a chart. Omit for the summary only.');
 const formatArg = z.enum(['text', 'json']).optional().describe('"text" (default): a readable answer. "json": the same findings as machine-readable structured data (a JSON text block) for computing, comparing and chaining analyses.');
 
 function text(t) { return { content: [{ type: 'text', text: t }] }; }
@@ -148,8 +149,8 @@ server.registerTool('loop_validate_model', {
 
 server.registerTool('loop_run_model', {
   title: 'Run a Loop model',
-  description: 'Run a model with Loop\'s simulation engine and summarise the behaviour: each stock\'s start, end, peak and trough with when they happen, flows and key variables, the model\'s goals (met or missed), and things to check such as stocks going negative.',
-  inputSchema: { model: modelArg, file: fileArg, set: setArg, format: formatArg, ...runArgs },
+  description: 'Run a model with Loop\'s simulation engine and summarise the behaviour: each stock\'s start, end, peak and trough with when they happen, flows and key variables, the model\'s goals (met or missed), and things to check such as stocks going negative. With `points`, also the values over time of the chosen `outputs` (default: the stocks), for drawing a behaviour-over-time chart: a CSV block in text, `timeSeries` in JSON.',
+  inputSchema: { model: modelArg, file: fileArg, set: setArg, format: formatArg, ...runArgs, outputs: outputsArg, points: pointsArg },
   annotations: { readOnlyHint: true },
 }, handler(args => run(args, FOLDER)));
 
@@ -209,7 +210,7 @@ server.registerTool('loop_calibrate', {
 
 server.registerTool('loop_compare_scenarios', {
   title: 'Compare scenarios',
-  description: `Run the model as it is alongside up to ${MAX_SCENARIOS} scenarios (different values for constants or stocks' starting values) with the same settings, and compare them side by side: each output's end value and change against the model as it is, its peak and when, its lowest value and the shape of the run, and which goals each scenario meets. Scenarios can be given here, or taken from the scenarios saved with the model (Export JSON includes them). Runs are deterministic, so differences are exact.`,
+  description: `Run the model as it is alongside up to ${MAX_SCENARIOS} scenarios (different values for constants or stocks' starting values) with the same settings, and compare them side by side: each output's end value and change against the model as it is, its peak and when, its lowest value and the shape of the run, and which goals each scenario meets. Scenarios can be given here, or taken from the scenarios saved with the model (Export JSON includes them). Runs are deterministic, so differences are exact. With \`points\`, also every scenario's values over time, for one chart comparing them.`,
   inputSchema: {
     model: modelArg,
     file: fileArg,
@@ -217,6 +218,7 @@ server.registerTool('loop_compare_scenarios', {
     saved: z.union([z.literal('all'), z.array(z.string())]).optional().describe('Saved scenarios to include, by name, or "all"'),
     baseName: z.string().optional().describe('Label for the model as it is (default "As is")'),
     outputs: outputsArg,
+    points: pointsArg,
     format: formatArg,
     ...runArgs,
   },

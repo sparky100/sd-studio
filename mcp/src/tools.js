@@ -589,7 +589,8 @@ export async function compareScenarios(args, folder) {
     const { model: m, changes, overrides } = withSet(model, sc.set);
     return { ...sc, changes, overrides, model: m, result: runOnce(m, config) };
   });
-  if (args.format === 'json') return asJson(compareData(model, runs, outputs));
+  const chart = args.points ? scenarioChart(runs, args.outputs, args.points) : null;
+  if (args.format === 'json') return asJson({ ...compareData(model, runs, outputs), ...(chart ? { timeSeries: chart } : {}) });
   const base = runs[0];
   const lines = [`Compared ${runs.length} runs of "${model.name || 'model'}" from ${timeLabel(base.result.timeAxis[0], unit)} to ${timeLabel(base.result.timeAxis.at(-1), unit)}. The model is deterministic, so every difference below is real, not chance.`, ''];
   for (const r of runs) lines.push(`- ${r.name}: ${r.changes.length ? r.changes.join(', ') : 'the model as it is'}${r.description ? ` — ${r.description}` : ''}`);
@@ -609,8 +610,20 @@ export async function compareScenarios(args, folder) {
     const evals = runs.map(r => goalsMet(r.model, r.result));
     lines.push('', 'Goals:', table(['', ...runs.map(r => r.name)], model.goals.map((g, i) => [goalLabel(evals[0][i] || g), ...evals.map(e => (!e[i]?.evaluated ? '?' : e[i].pass ? '✓' : '✗'))])));
   }
+  if (chart) lines.push('', `Values over time (${chart.time.length} points${chart.timeUnit && chart.timeUnit !== 'unitless' ? `, time in ${chart.timeUnit}` : ''}), one column per output and scenario, as CSV for a chart:`, '```csv', chartCsv(chart), '```');
   lines.push('', 'To keep a scenario, save the model with it in `scenarios` (loop_save_model); Loop imports them as saved scenarios.');
   return lines.join('\n');
+}
+
+// Every scenario's values over time on one time axis (the runs share their
+// settings, so their time axes match), each series named "Output (Scenario)".
+function scenarioChart(runs, names, points) {
+  const charts = runs.map(r => ({ r, c: chartData(r.model, r.result, names, points) }));
+  return {
+    timeUnit: charts[0].c.timeUnit,
+    time: charts[0].c.time,
+    series: charts.flatMap(({ r, c }) => c.series.map(s => ({ ...s, name: `${s.name} (${r.name})`, scenario: r.name }))),
+  };
 }
 
 // ── Sensitivity ────────────────────────────────────────────────────────────
@@ -796,13 +809,46 @@ function negativeStockLines(model, result) {
   return negativeStocks(model, result).map(s => `- ${s.name} goes negative at ${timeLabel(s.at, unit)}. If it can't be negative in reality, the outflow needs to stop when it's empty (or set "nonNegative": true).`);
 }
 
+export const MAX_CHART_POINTS = 500;
+
+// The values over time, for drawing a chart: the chosen outputs (default:
+// the stocks) at `points` evenly spaced times, always including the first
+// and last. A subscripted variable gives one series per element. Values
+// keep 4 significant figures, enough for any chart and a fraction of the size.
+export function chartData(model, result, names, points) {
+  const time = result?.timeAxis || [];
+  const n = Math.max(2, Math.min(MAX_CHART_POINTS, Math.round(points), time.length));
+  const idx = time.length <= n ? time.map((_, i) => i) : Array.from({ length: n }, (_, k) => Math.round((k * (time.length - 1)) / (n - 1)));
+  const round = v => (Number.isFinite(v) ? Number(v.toPrecision(4)) : null);
+  const series = [];
+  for (const o of pickOutputs(model, names)) {
+    const vals = result?.timeSeries?.[o.id];
+    if (!Array.isArray(vals) || !vals.length) continue;
+    if (typeof vals[0] === 'object' && vals[0] !== null) {
+      for (const element of Object.keys(vals[0])) {
+        series.push({ name: `${o.name}[${element}]`, units: o.units || null, values: idx.map(i => round(Number(vals[i]?.[element]))) });
+      }
+    } else {
+      series.push({ name: o.name, units: o.units || null, values: idx.map(i => round(Number(vals[i]))) });
+    }
+  }
+  return { timeUnit: model.experimentDefaults?.timeUnit || null, time: idx.map(i => round(time[i])), series };
+}
+
+function chartCsv(data) {
+  const header = ['time', ...data.series.map(s => s.name)].map(h => (/[",]/.test(h) ? `"${h.replace(/"/g, '""')}"` : h)).join(',');
+  const rows = data.time.map((t, i) => [t, ...data.series.map(s => s.values[i] ?? '')].join(','));
+  return [header, ...rows].join('\n');
+}
+
 export async function run(args, folder) {
   const original = await modelFrom(args, folder);
   const validation = validationReport(original);
   if (validation.errors.length) return notRun(args, original, validation);
   const { model, changes } = withSet(original, args.set);
   const result = runOnce(model, runConfig(model, args));
-  if (args.format === 'json') return asJson(runData(model, result, changes));
+  const chart = args.points ? chartData(model, result, args.outputs, args.points) : null;
+  if (args.format === 'json') return asJson({ ...runData(model, result, changes), ...(chart ? { timeSeries: chart } : {}) });
   const checks = negativeStockLines(model, result);
   return [
     `Ran "${model.name || 'model'}".`,
@@ -810,6 +856,7 @@ export async function run(args, folder) {
     digestResults(result, model),
     ...goalLines(model, result),
     ...(checks.length ? ['', 'Things to check:', ...checks] : []),
+    ...(chart ? ['', `Values over time (${chart.time.length} points${chart.timeUnit && chart.timeUnit !== 'unitless' ? `, time in ${chart.timeUnit}` : ''}), as CSV for a chart:`, '```csv', chartCsv(chart), '```'] : []),
   ].join('\n');
 }
 
