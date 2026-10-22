@@ -52,7 +52,54 @@ import { enumerateElementaryCycles, DEFAULT_MAX_CYCLES } from './cycles.js';
  */
 export const MAX_LOOPS = DEFAULT_MAX_CYCLES;
 
+// ── Cache ───────────────────────────────────────────────────────────────────
+// Finding loops is the costly part of several screens (the canvas, the
+// validator, every AI prompt, the reports), and the canvas asks again on
+// EVERY change to the model object — including a node drag, which replaces
+// `model.graph` and nothing the loops depend on. So the result is cached
+// under a key made of only what the search reads: the variables' ids, names,
+// equations and flow ends, the drawn causal links, and the SIGN of each
+// constant (polarity inference uses nothing else about a value). Positions,
+// notes, descriptions, goals, tests and run settings are not in the key; a
+// slider or sweep changing a constant's value doesn't miss the cache either.
+// Results are frozen because they are shared between callers.
+const CACHE_SIZE = 16;
+const loopCache = new Map();
+
+function structureKey(model, maxLoops) {
+  const { stocks = [], flows = [], auxiliaries = [], constants = [], causalLinks = [], tableFunctions = [] } = model;
+  return JSON.stringify([
+    maxLoops,
+    stocks.map(v => [v.id, v.name]),
+    flows.map(v => [v.id, v.name, v.equation, v.sourceStockId, v.destStockId]),
+    auxiliaries.map(v => [v.id, v.name, v.equation]),
+    constants.map(v => [v.id, v.name, typeof v.value === 'number' && Number.isFinite(v.value) ? Math.sign(v.value) : null]),
+    causalLinks.map(l => [l.id, l.fromId, l.toId, l.polarity]),
+    tableFunctions.map(t => t.name),
+  ]);
+}
+
+function deepFreeze(result) {
+  for (const loops of [result.reinforcing, result.balancing]) {
+    for (const l of loops) { Object.freeze(l.nodeIds); Object.freeze(l.linkIds); Object.freeze(l); }
+    Object.freeze(loops);
+  }
+  return Object.freeze(result);
+}
+
+export function clearLoopCache() { loopCache.clear(); }
+
 export function detectLoops(model, { maxLoops = MAX_LOOPS } = {}) {
+  const key = structureKey(model, maxLoops);
+  const hit = loopCache.get(key);
+  if (hit) { loopCache.delete(key); loopCache.set(key, hit); return hit; }
+  const result = deepFreeze(findLoops(model, maxLoops));
+  loopCache.set(key, result);
+  while (loopCache.size > CACHE_SIZE) loopCache.delete(loopCache.keys().next().value);
+  return result;
+}
+
+function findLoops(model, maxLoops) {
   const { stocks = [], flows = [], auxiliaries = [], constants = [], causalLinks = [] } = model;
 
   const nodeIds = [...stocks, ...flows, ...auxiliaries, ...constants].map(v => v.id);

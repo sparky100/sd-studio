@@ -1,5 +1,5 @@
 {
   "version": "0.6.2",
   "notes": "Validation no longer searches every loop of a large model, so checking one is much faster. No change to what the tools report.",
-  "serverSha256": "90a31dfc25400ed3a07841347e11a9e1244ff99047d569c5bd3e8335c5c78aca"
+  "serverSha256": "66caa996cad03c59406d3b1f60536e5fa51c3fffddae96318f3e7c958cb54a66"
 }

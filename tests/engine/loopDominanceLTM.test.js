@@ -297,3 +297,35 @@ describe('computeLoopDominance — sanity cases', () => {
     }
   });
 });
+
+describe('detectLoops — cached by structure', () => {
+  const covid = fixture('covid-seir-distancing.json');
+
+  test('moving a node, editing notes or changing a constant\'s value reuses the result', () => {
+    const a = detectLoops(covid);
+    const moved = { ...covid, graph: { nodes: { x: { x: 1, y: 2 } } }, description: 'changed', notes: 'n' };
+    const slid = { ...covid, constants: covid.constants.map(c => (c.name === 'incubation_period' ? { ...c, value: c.value + 1 } : c)) };
+    expect(detectLoops(moved)).toBe(a);
+    expect(detectLoops(slid)).toBe(a);
+  });
+
+  test('changing an equation, a link or the loop cap does not', () => {
+    const a = detectLoops(covid);
+    const eq = { ...covid, flows: covid.flows.map((f, i) => (i === 0 ? { ...f, equation: f.equation + ' + 0' } : f)) };
+    expect(detectLoops(eq)).not.toBe(a);
+    expect(detectLoops({ ...covid, causalLinks: covid.causalLinks.slice(1) })).not.toBe(a);
+    expect(detectLoops(covid, { maxLoops: 5 })).not.toBe(a);
+  });
+
+  test('a change of a constant\'s sign does (polarity inference reads it)', () => {
+    const a = detectLoops(covid);
+    const flipped = { ...covid, constants: covid.constants.map((c, i) => (i === 0 ? { ...c, value: -Math.abs(c.value || 1) } : c)) };
+    expect(detectLoops(flipped)).not.toBe(a);
+  });
+
+  test('the shared result is frozen so one caller cannot change another\'s loops', () => {
+    const r = detectLoops(covid);
+    expect(Object.isFrozen(r)).toBe(true);
+    expect(Object.isFrozen(r.reinforcing[0].linkIds)).toBe(true);
+  });
+});
