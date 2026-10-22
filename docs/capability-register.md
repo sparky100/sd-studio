@@ -144,7 +144,7 @@ Status codes: **✓ Supported** · **◐ Partial** (present but materially limit
 
 | Capability | Status | Notes |
 |---|---|---|
-| **MCP server (agent access)** | ✓ Supported | 12 tools plus a build prompt, with JSON output on the six analytic tools. A local server over plain JSON model files — no account, no data leaves the machine. **No other SD tool exposes an agent-callable surface over its engine** |
+| **MCP server (agent access)** | ✓ Supported | 20 tools plus a build prompt (MCP 0.4): build, validate, run, explain, test, fit and calibrate a model; compare scenarios, sweep, Monte Carlo and extreme-conditions tests; documentation, version diff and units checks; and `loop_edit_model`, which changes part of a model and keeps everything else. JSON output on the analytic tools. A local server over plain JSON model files — no account, no data leaves the machine. **No other SD tool exposes an agent-callable surface over its engine** |
 | Programmatic run API | ✗ Not supported | No HTTP endpoint and no library API (the MCP server is the only programmatic surface) |
 | Web hosting | ✓ Supported | Static SPA + Supabase; Vercel, Netlify, Cloudflare Pages and plain static hosting documented |
 | Continuous integration | ✓ Supported | `app-ci.yml` runs the engine suite, the UI suite and the production build on every push and pull request |

@@ -101,7 +101,7 @@ describe('cascadeSummary', () => {
     // bl1 targets a1, bl2 targets cl1 (a causal link a1 participates in) — both go.
     // a1 is an auxiliary, never a flow endpoint, so flows stays 0.
     expect(summary).toEqual({
-      causalLinks: 1, referenceModes: 0, goals: 0, tableFunctions: 1, flows: 0, backingLinks: 2, ghosts: 1,
+      causalLinks: 1, referenceModes: 0, goals: 0, tableFunctions: 1, flows: 0, backingLinks: 2, ghosts: 1, tests: 0,
     });
   });
 
@@ -314,5 +314,39 @@ describe('isNameTaken', () => {
     expect(isNameTaken(model, 'deferred_backlog', 'a1')).toBe(true); // s1, a stock
     expect(isNameTaken(model, 'disposal', 'a1')).toBe(true); // f1, a flow
     expect(isNameTaken(model, 'price_curve', 'a1')).toBe(true); // tf1, a table function
+  });
+});
+
+// A subscripted variable can give one element its own equation
+// (exceptEquations). Renames and the delete check read only the main
+// equation, so an override that named the variable kept the old name —
+// the model stopped running — and a delete gave no warning at all.
+describe('per-element overrides (exceptEquations)', () => {
+  const model = () => ({
+    stocks: [{ id: 'pop', name: 'Population', initialEquation: 'start_pop', exceptEquations: { West: 'start_pop * west_share' } }],
+    flows: [{ id: 'b', name: 'Births', equation: 'Population * rate', exceptEquations: { East: 'Population * rate * east_boost' } }],
+    auxiliaries: [{ id: 'a', name: 'Adjusted', equation: '1', exceptEquations: { East: 'east_boost * 2' } }],
+    constants: [{ id: 'sp', name: 'start_pop', value: 1 }, { id: 'ws', name: 'west_share', value: 1 }, { id: 'eb', name: 'east_boost', value: 1 }, { id: 'rate', name: 'rate', value: 1 }],
+    tableFunctions: [], causalLinks: [], referenceModes: [], goals: [],
+  });
+
+  test('a rename rewrites the overrides of flows, auxiliaries and stocks', () => {
+    const m = renameVariableEverywhere(model(), 'eb', 'East boost');
+    expect(m.flows[0].exceptEquations.East).toBe('Population * rate * "East boost"');
+    expect(m.auxiliaries[0].exceptEquations.East).toBe('"East boost" * 2');
+    const s = renameVariableEverywhere(model(), 'ws', 'west_fraction');
+    expect(s.stocks[0].exceptEquations.West).toBe('start_pop * west_fraction');
+  });
+
+  test('a variable without overrides gets no exceptEquations key', () => {
+    const m = renameVariableEverywhere(model(), 'rate', 'growth');
+    expect(m.constants.find(c => c.id === 'rate').name).toBe('growth');
+    expect('exceptEquations' in m.constants[0]).toBe(false);
+  });
+
+  test('a variable used only in an override is found, so deleting it warns', () => {
+    expect(findVariableReferences(model(), 'eb').map(r => r.name).sort()).toEqual(['Adjusted', 'Births']);
+    expect(findVariableReferences(model(), 'ws').map(r => r.name)).toEqual(['Population']);
+    expect(planVariableDelete(model(), ['eb']).items).toHaveLength(1);
   });
 });

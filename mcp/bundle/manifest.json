@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "loop-mcp",
   "display_name": "Loop (simmodlr)",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Build, check, run and fit Loop system dynamics models with your AI assistant, on your own computer.",
   "long_description": "Lets your assistant read Loop's model format, validate models with Loop's own validator, run them with Loop's simulation engine, explain which feedback loop drives the behaviour and when, try other parameter values, compare scenarios (including ones saved in Loop) and test sensitivity, compare a model with its data and calibrate uncertain constants to it, and save models as files you open in Loop with Model Library → + New Model → Import JSON. Everything runs on your computer; models are plain JSON files in one folder.",
   "author": {
@@ -17,7 +17,8 @@
         "${__dirname}/server/loop-mcp.mjs"
       ],
       "env": {
-        "LOOP_MODELS_DIR": "${user_config.models_folder}"
+        "LOOP_MODELS_DIR": "${user_config.models_folder}",
+        "LOOP_UPDATE_CHECK": "${user_config.check_updates}"
       }
     }
   },
@@ -69,6 +70,38 @@
     {
       "name": "loop_save_model",
       "description": "Save a model as a file Loop can import. Never overwrites by default."
+    },
+    {
+      "name": "loop_explain",
+      "description": "How part of the model works: a variable's formula expanded step by step, or a sub-model's boundary."
+    },
+    {
+      "name": "loop_assert_model",
+      "description": "Check a run against the model's own stored tests and its must-always goals."
+    },
+    {
+      "name": "loop_edit_model",
+      "description": "Change part of a model without rewriting it: layout, evidence and tests are kept."
+    },
+    {
+      "name": "loop_document",
+      "description": "The model's documentation as Markdown, the same as Loop's Design → Documentation."
+    },
+    {
+      "name": "loop_diff_models",
+      "description": "What changed between two versions of a model, including anything lost."
+    },
+    {
+      "name": "loop_extreme_conditions",
+      "description": "Push each constant to zero and to an extreme: which cases blow up or miss goals."
+    },
+    {
+      "name": "loop_monte_carlo",
+      "description": "Sample uncertain constants and report each output's spread and how often goals are met."
+    },
+    {
+      "name": "loop_check_units",
+      "description": "The units findings on their own: mismatches, scale differences, missing units."
     }
   ],
   "user_config": {
@@ -77,6 +110,13 @@
       "title": "Loop models folder",
       "description": "Where models are read from and saved to. Leave empty to use Documents/Loop models.",
       "required": false
+    },
+    "check_updates": {
+      "type": "boolean",
+      "title": "Check for updates",
+      "description": "On start, check loop.simmodlr.app for a newer version of this extension and say so. Nothing about you or your models is sent.",
+      "required": false,
+      "default": true
     }
   },
   "compatibility": {

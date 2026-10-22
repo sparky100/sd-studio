@@ -5,6 +5,7 @@ import AuthPanel from './auth/AuthPanel.jsx';
 import ModelLibrary from './library/ModelLibrary.jsx';
 import ModelDetail from './ModelDetail.jsx';
 import SimulatorPage from './published/SimulatorPage.jsx';
+import { takeHandoffTokens } from './sessionHandoff.js';
 import { useTheme } from './shared/ThemeContext.jsx';
 import '@xyflow/react/dist/style.css';
 
@@ -85,12 +86,13 @@ export default function App() {
   }
 
   useEffect(() => {
-    // Session handoff from Compass: a `/project/{id}?access_token=...&refresh_token=...`
+    // Session handoff from Compass: a `/project/{id}#access_token=…&refresh_token=…`
     // link means Compass already authenticated this user against the same
     // Supabase project and is handing that session straight to Loop. Adopt
-    // it before falling back to the normal getSession() check, and strip
-    // the tokens out of the visible URL immediately so they don't linger in
-    // browser history or get shared accidentally.
+    // it before falling back to the normal getSession() check. The tokens
+    // are read from the fragment (the legacy query-string form still works
+    // for now) and stripped from the address bar straight away — see
+    // sessionHandoff.js.
     if (!isSupabaseConfigured()) {
       setConfigError('Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (see .env.example) and reload.');
       setLoading(false);
@@ -98,17 +100,14 @@ export default function App() {
     }
 
     async function init() {
-      const params = new URLSearchParams(window.location.search);
-      const access_token = params.get('access_token');
-      const refresh_token = params.get('refresh_token');
+      const { tokens, cleanUrl } = takeHandoffTokens(window.location.href);
+      // Out of the address bar before anything asynchronous, so a failed
+      // handoff does not leave a credential in the URL and the history.
+      if (cleanUrl !== null) window.history.replaceState({}, '', cleanUrl);
 
-      if (access_token && refresh_token) {
-        const { error } = await supabase.auth.setSession({ access_token, refresh_token });
+      if (tokens) {
+        const { error } = await supabase.auth.setSession(tokens);
         if (!error) {
-          const url = new URL(window.location.href);
-          url.searchParams.delete('access_token');
-          url.searchParams.delete('refresh_token');
-          window.history.replaceState({}, '', url.pathname + url.search + url.hash);
           setLoading(false);
           // The onAuthStateChange subscription below picks up the resulting
           // session as normal — no need to also call getSession() here.

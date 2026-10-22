@@ -15,9 +15,11 @@ export function runBatch(runs, onProgress) {
     const { label, modelJson, config } = runs[i];
     try {
       const engine = buildModel(modelJson, config);
-      const validation = engine.validate();
-      if (validation.errors.length > 0) {
-        results.push({ label, error: validation.errors.join('; ') });
+      // Only the blocking errors: cached per model structure, so a batch
+      // of variants validates once (modelCache.js).
+      const errors = engine.errors();
+      if (errors.length > 0) {
+        results.push({ label, error: errors.join('; ') });
       } else {
         results.push({ label, result: engine.run() });
       }

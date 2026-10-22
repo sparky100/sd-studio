@@ -7,7 +7,7 @@
 // pack, results digest, loop dominance, fit summary and calibration — so the
 // numbers here match the app.
 
-import { readdir, readFile, writeFile, stat, mkdir } from 'node:fs/promises';
+import { readdir, readFile, writeFile, stat, mkdir, copyFile } from 'node:fs/promises';
 import path from 'node:path';
 import { buildModel } from '../../src/engine/index.js';
 import { validateModel } from '../../src/engine/validator.js';
@@ -24,8 +24,10 @@ import { applyOverrides, listOverridableVariables } from '../../src/engine/apply
 import { evaluateGoals } from '../../src/engine/goalsEvaluation.js';
 import { checkModelTests, testSummary, toleranceOf, testVariableName, TEST_REASON_LABEL } from '../../src/engine/modelTests.js';
 import { referenceModels } from '../../src/data/referenceModels.js';
+import { applyEdits, EditError, whatWouldBeLost } from './edit.js';
+import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } from '../../src/engine/modelFormat.js';
 
-export const VERSION = '0.3.0';
+export const VERSION = '0.4.0';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -37,18 +39,34 @@ const MAX_TOTAL_STEPS = 2_000_000;
 
 export class ToolError extends Error {}
 
+// Notes to pass to the assistant alongside a tool's answer (server.js adds
+// them as their own text block, so a JSON answer still parses). Collected
+// while a tool runs; server.js takes them after each call.
+const pendingNotices = [];
+export function takeNotices() { return pendingNotices.splice(0); }
+
+// A model saved by a newer Loop than this server can use something the
+// server does not know — a new function, chiefly — and would otherwise be
+// reported as invalid. Say what is really going on.
+export function noteNewerFormat(model) {
+  if (!isNewerFormat(model)) return model;
+  const note = `This model was saved by a newer version of Loop (file format ${fileFormatVersion(model)}; this server reads up to ${MODEL_FORMAT_VERSION}). Anything reported as unknown or invalid (a function, say) may simply be newer than this server. Tell the person to update it: open Loop → Model Library → Connect AI app and download it again.`;
+  if (!pendingNotices.includes(note)) pendingNotices.push(note);
+  return model;
+}
+
 const fmt = formatNumber;
 
 // JSON goes out as a text content block: every MCP client can read one, and
 // an assistant parses it with JSON.parse. This keeps the protocol contract
 // in server.js unchanged (handler() wraps whatever a tool returns in text).
-function asJson(data) {
+export function asJson(data) {
   return JSON.stringify(data, null, 2);
 }
 
 // The answer for a model that can't run: in JSON mode the validation lists
 // travel as data (so the assistant can show or fix them), not as prose.
-function notRun(args, model, validation) {
+export function notRun(args, model, validation) {
   if (args.format === 'json') {
     return asJson({
       ok: false,
@@ -105,13 +123,13 @@ async function readModelFile(folder, file) {
   let info;
   try { info = await stat(full); } catch { throw new ToolError(`There's no model called "${file}" in ${folder}. Use loop_list_models to see what's there.`); }
   if (info.size > MAX_FILE_BYTES) throw new ToolError(`"${file}" is larger than 5 MB, too big to load here.`);
-  return normaliseModelInput(await readFile(full, 'utf8'));
+  return noteNewerFormat(normaliseModelInput(await readFile(full, 'utf8')));
 }
 
 // A model given inline or by file name — every tool that takes a model
 // accepts either.
-async function modelFrom(args, folder) {
-  if (args.model != null) return normaliseModelInput(args.model);
+export async function modelFrom(args, folder) {
+  if (args.model != null) return noteNewerFormat(normaliseModelInput(args.model));
   if (args.file) return readModelFile(folder, args.file);
   throw new ToolError('Pass either `model` (the model JSON) or `file` (a model in your Loop models folder).');
 }
@@ -225,7 +243,7 @@ export function runOnce(model, config = {}) {
 // What can be changed without editing the model: constants and stocks'
 // starting values (the same set the Scenarios panel offers). Looked up by
 // name, or by id as saved scenarios store them.
-function findSettable(model, key) {
+export function findSettable(model, key) {
   const vars = listOverridableVariables(model);
   const k = String(key).trim();
   const hit = vars.find(v => v.id === k) || vars.find(v => v.name === k)
@@ -261,7 +279,7 @@ function changedLine(changes) {
   return changes.length ? [`With: ${changes.join(', ')} (the model file is unchanged).`] : [];
 }
 
-function guardTotalSteps(model, config, runs) {
+export function guardTotalSteps(model, config, runs) {
   const ed = model.experimentDefaults || {};
   const start = num(config.startTime ?? ed.startTime, 0);
   const stop = num(config.stopTime ?? ed.stopTime, 100);
@@ -276,7 +294,7 @@ const NAMEABLE_KINDS = [['stocks', 'stock'], ['flows', 'flow'], ['auxiliaries', 
 
 // The variables to report: the ones asked for (by name), else every scalar
 // stock (up to 6) — the quantities a modeller usually reads first.
-function pickOutputs(model, names) {
+export function pickOutputs(model, names) {
   const all = NAMEABLE_KINDS.flatMap(([k]) => (model[k] || []).map(v => ({ id: v.id, name: v.name, units: v.units })));
   if (Array.isArray(names) && names.length) {
     return names.map(n => {
@@ -288,7 +306,7 @@ function pickOutputs(model, names) {
   return (model.stocks || []).filter(s => !s.subscripts?.length).slice(0, 6).map(s => ({ id: s.id, name: s.name, units: s.units }));
 }
 
-function seriesOf(result, id) {
+export function seriesOf(result, id) {
   const vals = result?.timeSeries?.[id];
   return Array.isArray(vals) && vals.length && typeof vals[0] !== 'object' ? vals.map(Number) : null;
 }
@@ -329,7 +347,7 @@ function goalsMet(model, result) {
   return evaluateGoals(model.goals, result, model);
 }
 
-function goalLabel(g) { return g.label || `${g.metric} ${g.operator} ${g.target}`; }
+export function goalLabel(g) { return g.label || `${g.metric} ${g.operator} ${g.target}`; }
 
 function signed(v) { return `${v > 0 ? '+' : v < 0 ? '−' : '±'}${fmt(Math.abs(v))}`; }
 
@@ -1258,8 +1276,35 @@ export function scenariosForFile(model, scenarios) {
   });
 }
 
+// The model already in the folder that a save is a version of: the file
+// with the same name, else a file holding a model of the same name (an
+// assistant that read "walk.json" will save it under the model's own name).
+async function findExistingModel(folder, fileName, modelName) {
+  const tryRead = async file => {
+    try {
+      const full = resolveInFolder(folder, file);
+      if ((await stat(full)).size > MAX_FILE_BYTES) return null;
+      return normaliseModelInput(await readFile(full, 'utf8'));
+    } catch { return null; }
+  };
+  const same = await tryRead(fileName);
+  if (same) return { file: fileName, model: same };
+  let entries = [];
+  try { entries = (await readdir(folder)).filter(f => f.toLowerCase().endsWith('.json')).slice(0, 200); } catch { return null; }
+  for (const file of entries) {
+    const m = await tryRead(file);
+    if (m && modelName && m.name === modelName) return { file, model: m };
+  }
+  return null;
+}
+
 export async function save(args, folder) {
   const model = normaliseModelInput(args.model);
+  if (isNewerFormat(model)) {
+    return `Not saved — this model comes from a newer version of Loop (file format ${fileFormatVersion(model)}) than this server reads (${MODEL_FORMAT_VERSION}), and saving it here could lose what this server does not understand. Update the server first: Loop → Model Library → Connect AI app.`;
+  }
+  // The format version this file needs (modelFormat.js).
+  model[FORMAT_FIELD] = MODEL_FORMAT_VERSION;
   const name = String(args.name || model.name || '').trim();
   if (!name) throw new ToolError('Give the model a name.');
   model.name = name;
@@ -1273,6 +1318,17 @@ export async function save(args, folder) {
   }
   await mkdir(folder, { recursive: true });
   const base = safeFileName(name);
+  // The file already saved under this name, if any. Saving over it, or
+  // beside it as a copy, is where an assistant that rewrote the whole model
+  // JSON loses what it did not understand — the evidence, the tests, the
+  // canvas layout — so the two are compared first.
+  const existing = await findExistingModel(folder, `${base}.json`, name);
+  const previous = existing?.model || null;
+  const lost = previous ? whatWouldBeLost(previous, model) : [];
+  const overwritesIt = args.overwrite && existing?.file === `${base}.json`;
+  if (overwritesIt && lost.length && !args.allowLoss) {
+    return `Not saved — this would overwrite "${existing.file}" and lose ${lost.join(', ')}. To change part of a model, use loop_edit_model, which keeps everything else. If losing them is intended, pass allowLoss: true.`;
+  }
   let file = `${base}.json`;
   if (!args.overwrite) {
     for (let k = 2; ; k++) {
@@ -1284,5 +1340,71 @@ export async function save(args, folder) {
   const status = errors.length
     ? `with ${errors.length} error${errors.length === 1 ? '' : 's'} (Loop will offer to import it anyway, but it won't run until they're fixed)`
     : warnings.length ? `with ${warnings.length} warning${warnings.length === 1 ? '' : 's'}` : 'with no errors or warnings';
-  return `Saved "${name}" as ${full} ${status}.\nTo open it in Loop: Model Library → + New Model → Import JSON → choose "${file}".`;
+  const lossNote = lost.length && !overwritesIt
+    ? `\nNote: compared with the existing "${existing.file}", this copy is missing ${lost.join(', ')}. If that was not intended, use loop_edit_model on "${existing.file}" instead, which keeps everything it does not change.`
+    : '';
+  return `Saved "${name}" as ${full} ${status}.\nTo open it in Loop: Model Library → + New Model → Import JSON → choose "${file}".${lossNote}`;
+}
+
+// ── Editing ────────────────────────────────────────────────────────────────
+
+/**
+ * Applies named operations to a model (see edit.js) and saves the result.
+ *
+ * With `file`, the file is edited in place and the previous version kept
+ * beside it as "<name>.json.bak" (not a .json, so it is not listed as a
+ * model); with `saveAs`, the result goes to a new file instead and the
+ * original is untouched. With an inline `model`, the edited model is
+ * returned. Either way only what the operations name changes.
+ *
+ * An edit that would introduce validation errors the model did not have
+ * is refused unless `allowErrors` is set: a model that ran before the edit
+ * should run after it.
+ */
+export async function editModel(args, folder) {
+  const model = await modelFrom(args, folder);
+  if (isNewerFormat(model)) {
+    takeNotices();
+    throw new ToolError(`Not changed — this model comes from a newer version of Loop (file format ${fileFormatVersion(model)}) than this server reads (${MODEL_FORMAT_VERSION}), so editing it here could lose what this server does not understand. Update the server first: Loop → Model Library → Connect AI app.`);
+  }
+  let result;
+  try { result = applyEdits(model, args.operations); }
+  catch (e) { if (e instanceof EditError) throw new ToolError(e.message); throw e; }
+  const edited = { ...result.model, [FORMAT_FIELD]: MODEL_FORMAT_VERSION };
+  const bad = nonFinitePaths(edited);
+  if (bad.length) throw new ToolError(`Not changed — these values aren't real numbers (NaN or infinite): ${bad.slice(0, 8).join(', ')}.`);
+
+  const before = new Set(validateModel(model).errors);
+  const after = validationReport(edited);
+  const introduced = after.errors.filter(e => !before.has(e));
+  const lines = ['Changes:', ...result.log.map(l => `- ${l}`)];
+  if (introduced.length && !args.allowErrors) {
+    return [`Not saved — these edits would introduce ${introduced.length} error${introduced.length === 1 ? '' : 's'} the model did not have:`,
+      ...introduced.map(e => `- ${e}`), '', 'Fix the operations, or pass allowErrors: true to save a work in progress.'].join('\n');
+  }
+  lines.push('', after.errors.length
+    ? `The model has ${after.errors.length} error${after.errors.length === 1 ? '' : 's'}${introduced.length ? '' : ' (it had them before these edits)'}:\n${after.errors.map(e => `- ${e}`).join('\n')}`
+    : `No errors.${after.warnings.length ? ` ${after.warnings.length} warning${after.warnings.length === 1 ? '' : 's'} (loop_validate_model lists them).` : ''}`);
+
+  if (args.model != null && !args.saveAs) {
+    lines.push('', 'Edited model:', JSON.stringify(edited));
+    return lines.join('\n');
+  }
+  await mkdir(folder, { recursive: true });
+  if (args.saveAs) {
+    const base = safeFileName(args.saveAs);
+    let file = `${base}.json`;
+    for (let k = 2; ; k++) {
+      try { await stat(path.join(folder, file)); file = `${base} (${k}).json`; } catch { break; }
+    }
+    const full = resolveInFolder(folder, file);
+    await writeFile(full, `${JSON.stringify({ ...edited, name: edited.name || base }, null, 2)}\n`, 'utf8');
+    lines.push('', `Saved as ${full}. The original is unchanged.`);
+    return lines.join('\n');
+  }
+  const full = resolveInFolder(folder, args.file);
+  await copyFile(full, `${full}.bak`);
+  await writeFile(full, `${JSON.stringify(edited, null, 2)}\n`, 'utf8');
+  lines.push('', `Saved ${full}. The previous version is kept as ${path.basename(full)}.bak.`);
+  return lines.join('\n');
 }

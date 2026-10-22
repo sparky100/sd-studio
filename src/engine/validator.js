@@ -4,14 +4,21 @@
 import { parseEquation, getReferencedVariables, getDelayTimeConstants, AGGREGATION_FNS } from './equations.js';
 import { inferPolarity, constantValuesByName } from './polarityInference.js';
 import { initialEvaluableAuxNames } from './initialEvaluation.js';
-import { topologicalSort } from './integrator.js';
+// The cache module imports this one too; the cycle is safe because
+// neither touches the other's exports until a function is called.
+import { cachedTopologicalSort } from './modelCache.js';
 import { parseUnitString, formatUnit, inferUnits, unitsEqual, canonicalTimeSymbol, compareUnits, formatUnitFactor, unitFactorMagnitude, UNKNOWN } from './units.js';
 import { detectLoops } from './loops.js';
 import { labelFor } from '../shared/nodeLabels.js';
 import { isCalendarModeEnabled } from './calendarTime.js';
 import { getSubscripts, hasSubscripts, subscriptsEqual, subscriptsEqualOrdered, elementsOfSubscripts } from './subscriptUtils.js';
 
-export function validateModel(modelJson) {
+// `errorsOnly`: stop after the blocking errors and skip the warnings pass
+// (which includes loop detection). Deciding whether a model can RUN needs
+// only the errors, and a run does that on every variant — see
+// modelCache.js. Every error check comes before the first warning, so the
+// errors are identical either way.
+export function validateModel(modelJson, { errorsOnly = false } = {}) {
   const errors = [];
   const warnings = [];
 
@@ -142,7 +149,7 @@ export function validateModel(modelJson) {
 
   // ── E4: Circular dependency among auxiliaries, flows, or table functions ──────
   try {
-    topologicalSort(auxiliaries, flows, constants, stocks, tableFunctions);
+    cachedTopologicalSort(auxiliaries, flows, constants, stocks, tableFunctions);
   } catch (e) {
     errors.push(e.message.replace('Circular dependency detected among', 'Circular dependency among'));
   }
@@ -398,6 +405,9 @@ export function validateModel(modelJson) {
       }
     }
   }
+
+  // Every blocking error is above this line; the warnings follow.
+  if (errorsOnly) return { errors, warnings: [] };
 
   // W5: duplicate elements within a subscript range
   for (const r of subscriptRanges) {

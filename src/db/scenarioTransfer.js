@@ -5,6 +5,8 @@
 // by variable id (applyOverrides.js), and an imported model keeps its ids,
 // so they stay valid. Pure; the Supabase calls stay in the UI that uses it.
 
+import { FORMAT_FIELD } from '../engine/modelFormat.js';
+
 const cleanOverrides = overrides => Object.fromEntries(
   Object.entries(overrides && typeof overrides === 'object' && !Array.isArray(overrides) ? overrides : {})
     .filter(([k, v]) => typeof k === 'string' && k && typeof v === 'number' && Number.isFinite(v)),
@@ -21,9 +23,14 @@ export function scenariosForExport(rows) {
 // with it. Same rule as the Scenarios panel: a scenario needs a name and at
 // least one numeric override; anything else is dropped.
 export function splitImportedScenarios(parsed) {
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !('scenarios' in parsed)) {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     return { modelJson: parsed, scenarios: [] };
   }
-  const { scenarios, ...modelJson } = parsed;
+  // `loopFormat` (modelFormat.js) is file-level too: the format version the
+  // file was written with. It describes the file, not the model, so it is
+  // never stored in model_json.
+  const { [FORMAT_FIELD]: _format, ...rest } = parsed;
+  if (!('scenarios' in rest)) return { modelJson: rest, scenarios: [] };
+  const { scenarios, ...modelJson } = rest;
   return { modelJson, scenarios: Array.isArray(scenarios) ? scenariosForExport(scenarios) : [] };
 }

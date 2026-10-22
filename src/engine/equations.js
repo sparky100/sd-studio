@@ -597,6 +597,32 @@ export function findIdentifierSpans(expression, name) {
 // safe to run across every equation in a model on every rename: a name
 // that appears nowhere in a given equation is a no-op (returns `expression`
 // unchanged, same reference), not a rewrite attempt.
+// The element indices in an equation's indexed references — `Var[East]`,
+// `Var[East, Widget]` — each with the variable it indexes, its position
+// among that reference's indices, and its span. Lets a subscript ELEMENT be
+// renamed or found without touching a variable that happens to share its
+// name (an index is only ever the token inside a variable's brackets).
+// Unparseable text has no reliable token boundaries, so it reports none.
+export function findSubscriptIndexSpans(expression) {
+  if (typeof expression !== 'string' || !expression) return [];
+  let tokens;
+  try { tokens = tokenise(expression); } catch { return []; }
+  const out = [];
+  for (let i = 0; i < tokens.length - 1; i++) {
+    if (tokens[i].type !== TT.IDENT || tokens[i + 1].type !== TT.LBRACKET) continue;
+    const varName = tokens[i].value;
+    let position = 0;
+    let j = i + 2;
+    while (j < tokens.length && tokens[j].type !== TT.RBRACKET && tokens[j].type !== TT.EOF) {
+      if (tokens[j].type === TT.IDENT) out.push({ varName, position, value: tokens[j].value, start: tokens[j].start, end: tokens[j].end });
+      else if (tokens[j].type === TT.COMMA) position++;
+      j++;
+    }
+    i = j;
+  }
+  return out;
+}
+
 export function renameIdentifierInEquation(expression, oldName, newName) {
   const spans = findIdentifierSpans(expression, oldName);
   if (spans.length === 0) return expression;

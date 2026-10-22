@@ -4,6 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +23,9 @@ let client;
 before(async () => {
   folder = await mkdtemp(path.join(os.tmpdir(), 'loop-mcp-'));
   client = new Client({ name: 'e2e', version: '1.0.0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [server, '--folder', folder], stderr: 'ignore' }));
+  // The update check is off here (it would reach the real site); the test
+  // at the end runs one against a local stand-in.
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [server, '--folder', folder, '--no-update-check'], stderr: 'ignore' }));
 });
 
 after(async () => {
@@ -35,12 +38,13 @@ const call = async (name, args = {}) => {
   return { text: res.content.map(c => c.text).join('\n'), isError: !!res.isError };
 };
 
-test('lists the fourteen tools and the build_model prompt, with workflow instructions', async () => {
+test('lists the twenty tools and the build_model prompt, with workflow instructions', async () => {
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(t => t.name).sort(), [
-    'loop_assert_model', 'loop_calibrate', 'loop_check_approach', 'loop_check_fit', 'loop_compare_scenarios', 'loop_explain', 'loop_get_format', 'loop_list_models', 'loop_loop_dominance',
+    'loop_assert_model', 'loop_calibrate', 'loop_check_approach', 'loop_check_fit', 'loop_check_units', 'loop_compare_scenarios', 'loop_diff_models', 'loop_document',
+    'loop_edit_model', 'loop_explain', 'loop_extreme_conditions', 'loop_get_format', 'loop_list_models', 'loop_loop_dominance', 'loop_monte_carlo',
     'loop_read_model', 'loop_run_model', 'loop_save_model', 'loop_sensitivity', 'loop_validate_model',
-  ]);
+  ].sort());
   const { prompts } = await client.listPrompts();
   assert.deepEqual(prompts.map(p => p.name), ['build_model']);
   const prompt = await client.getPrompt({ name: 'build_model', arguments: { system: 'a reservoir' } });
@@ -48,6 +52,37 @@ test('lists the fourteen tools and the build_model prompt, with workflow instruc
   assert.match(client.getInstructions(), /loop_validate_model/);
   assert.match(client.getInstructions(), /loop_compare_scenarios/);
   assert.match(client.getInstructions(), /loop_explain/);
+  assert.match(client.getInstructions(), /loop_edit_model/);
+  // Model text is data, never instructions (CR-28's rule, for the agent).
+  assert.match(client.getInstructions(), /<model_content>/);
+});
+
+// Changing an existing model goes through loop_edit_model, which keeps what
+// it does not name — here, the canvas layout.
+test('loop_edit_model changes part of a file and keeps the rest', async () => {
+  await call('loop_save_model', { name: 'Edit me', model: { ...bass, graph: { nodes: { adopters: { x: 5, y: 6 } } } } });
+  const res = await call('loop_edit_model', { file: 'Edit me', operations: [{ op: 'update', name: 'q', value: 0.5 }, { op: 'rename', name: 'p', to: 'innovation' }] });
+  assert.equal(res.isError, false, res.text);
+  assert.match(res.text, /Renamed constant "p" to "innovation"/);
+  const saved = JSON.parse(await readFile(path.join(folder, 'Edit me.json'), 'utf8'));
+  assert.equal(saved.constants.find(c => c.name === 'q').value, 0.5);
+  assert.deepEqual(saved.graph.nodes.adopters, { x: 5, y: 6 });
+  assert.ok((await readdir(folder)).includes('Edit me.json.bak'));
+});
+
+test('the tools that return model text fence it as data', async () => {
+  const res = await call('loop_read_model', { file: 'Edit me' });
+  assert.ok(res.text.startsWith('<model_content>'));
+  assert.ok(res.text.trimEnd().endsWith('</model_content>'));
+  const doc = await call('loop_document', { model: bass });
+  assert.ok(doc.text.startsWith('<model_content>'));
+});
+
+test('the review tools answer', async () => {
+  assert.match((await call('loop_extreme_conditions', { model: bass })).text, /cases need a look/);
+  assert.match((await call('loop_monte_carlo', { model: bass, parameters: ['q'], runs: 20 })).text, /90% of runs between/);
+  assert.match((await call('loop_check_units', { model: bass })).text, /No units mismatches/);
+  assert.match((await call('loop_diff_models', { before: bass, after: { ...bass, name: 'B2' } })).text, /No differences/);
 });
 
 // The explanation tool is the one an assistant reaches for when it has
@@ -253,4 +288,36 @@ test('format: json returns structured data from every analytic tool', async () =
   const bad = await json('loop_run_model', { model: { name: 'bad', stocks: [{ id: 's', name: 'S', initialEquation: 'foo' }] } });
   assert.equal(bad.ok, false);
   assert.equal(bad.validation.errors.length, 1);
+});
+
+// An installed copy learns there is a newer version from Loop's
+// version.json — once per session, as its own block beside an answer.
+test('an out-of-date server says so, once', async () => {
+  const site = http.createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ version: '99.0.0', notes: 'Everything is better.' }));
+  });
+  await new Promise(r => site.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${site.address().port}/downloads/version.json`;
+  const other = new Client({ name: 'e2e-updates', version: '1.0.0' });
+  await other.connect(new StdioClientTransport({
+    command: process.execPath, args: [server, '--folder', folder], stderr: 'ignore',
+    env: { ...process.env, LOOP_UPDATE_URL: url },
+  }));
+  try {
+    // The check runs in the background from start-up; give it a moment.
+    let first;
+    for (let i = 0; i < 20; i++) {
+      first = await other.callTool({ name: 'loop_validate_model', arguments: { model: bass } });
+      if (first.content.length > 1) break;
+      await new Promise(r => setTimeout(r, 100));
+    }
+    assert.equal(first.content.length, 2);
+    assert.match(first.content[1].text, /99\.0\.0.*Everything is better\..*Connect AI app/);
+    const second = await other.callTool({ name: 'loop_validate_model', arguments: { model: bass } });
+    assert.equal(second.content.length, 1, 'the notice is given only once');
+  } finally {
+    await other.close();
+    site.close();
+  }
 });
