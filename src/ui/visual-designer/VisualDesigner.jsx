@@ -42,6 +42,7 @@ import LoopLabelNode from './nodes/LoopLabelNode.jsx';
 import { buildCloudOverlay, parseCloudNodeId } from './cloudOverlay.js';
 import { useStableItems, useStableCallbacks } from './stableRenderItems.js';
 import { buildLoopLabelOverlay, parseLoopLabelNodeId } from './loopLabelOverlay.js';
+import { resolveNodesDelete } from './resolveNodesDelete.js';
 import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable, buildInstancesByVariableId, buildCollapsedContainerMap, resolveNearestInstancePair } from './ghosts.js';
 import { VARIABLE_LIST_KEY, createVariable } from '../shared/variableFactory.js';
 import { NODE_SHAPES, DEFAULT_SHAPE, SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT, autoPosition } from './nodeShapes.js';
@@ -708,71 +709,10 @@ export function resolveReconnect(model, oldEdge, newConnection) {
   return { flows: (model.flows || []).map(f => f.id === flowId ? { ...f, destStockId: newStockId } : f) };
 }
 
-// Applies a node deletion (or bulk deletion) to the model — pulled out as a
-// pure, exported function for the same reason resolveReconnect above is:
-// independent unit-testability without rendering the component. del is an
-// array of ids being deleted (React Flow's onNodesDelete callback passes
-// node objects; the component maps to ids before calling this).
-export function resolveNodesDelete(model, ids) {
-  let u = { ...model };
-  for (const id of ids) {
-    // A ghost node deletes only its own graph.ghosts entry — it must never
-    // touch the variable's row in any list, its primary graph.nodes entry,
-    // or any causalLinks/flows referencing it.
-    if (isGhostNodeId(id)) {
-      u = { ...u, graph: { ...(u.graph || {}), ghosts: removeGhostEntry(u, ghostEntryIdFromNodeId(id)) } };
-      continue;
-    }
-    // A sub-model container is an organizational grouping, not an ownership
-    // relationship (ADR-024, extending ADR-007's own "deleting a variable
-    // takes its sector membership with it, never the reverse" stance):
-    // deleting it removes the subModels registry entry + its
-    // graph.subModelLayout entry, and UNGROUPS every member (clears their
-    // subModelId) rather than cascading their deletion.
-    if (typeof id === 'string' && id.startsWith('subModel:')) {
-      const subModelId = id.slice('subModel:'.length);
-      const clearSubModelId = list => (list || []).map(v => v.subModelId === subModelId ? { ...v, subModelId: null } : v);
-      u = { ...u,
-        stocks: clearSubModelId(u.stocks), flows: clearSubModelId(u.flows), auxiliaries: clearSubModelId(u.auxiliaries), constants: clearSubModelId(u.constants), tableFunctions: clearSubModelId(u.tableFunctions),
-        subModels: (u.subModels || []).filter(sm => sm.id !== subModelId),
-        graph: { ...(u.graph || {}), subModelLayout: Object.fromEntries(Object.entries(u.graph?.subModelLayout || {}).filter(([k]) => k !== subModelId)) },
-      };
-      continue;
-    }
-    // Collect the ids of the causal links and reference modes this variable
-    // drags down with it, so backing links aimed at THOSE (not just at the
-    // variable itself) are cascaded too — otherwise deleteLink/deleteRM
-    // would be the only paths that left them orphaned.
-    const removedLinkIds = (u.causalLinks || []).filter(l => l.fromId === id || l.toId === id).map(l => l.id);
-    const removedRmIds = (u.referenceModes || []).filter(rm => rm.variableId === id).map(rm => rm.id);
-    const doomedTargets = new Set([id, ...removedLinkIds, ...removedRmIds]);
-    u = { ...u,
-      stocks:         (u.stocks        || []).filter(s  => s.id  !== id),
-      flows:          (u.flows         || []).filter(f  => f.id  !== id).map(f => ({ ...f, sourceStockId: f.sourceStockId === id ? null : f.sourceStockId, destStockId: f.destStockId === id ? null : f.destStockId })),
-      auxiliaries:    (u.auxiliaries   || []).filter(a  => a.id  !== id),
-      constants:      (u.constants     || []).filter(c  => c.id  !== id),
-      tableFunctions: (u.tableFunctions|| []).filter(tf => tf.id !== id).map(tf => ({ ...tf, inputVariableId: tf.inputVariableId === id ? null : tf.inputVariableId })),
-      annotations:    (u.annotations   || []).filter(an => an.id !== id),
-      causalLinks:    (u.causalLinks   || []).filter(l  => l.fromId !== id && l.toId !== id),
-      referenceModes: (u.referenceModes || []).filter(rm => rm.variableId !== id),
-      goals:          (u.goals         || []).filter(g  => g.variableId !== id),
-      backingLinks:   (u.backingLinks  || []).filter(bl => !doomedTargets.has(bl.targetId)),
-      graph: {
-        ...(u.graph || {}),
-        nodes: Object.fromEntries(Object.entries(u.graph?.nodes || {}).filter(([k]) => k !== id)),
-        // Amounts+Flows view's own position map — same cleanup as graph.nodes
-        // above (a no-op for non-stock/flow ids, which never had an entry
-        // here in the first place, same as that filter doesn't check kind
-        // either).
-        structureNodes: Object.fromEntries(Object.entries(u.graph?.structureNodes || {}).filter(([k]) => k !== id)),
-        // Deleting the primary must never leave a ghost pointing at a
-        // variable that no longer exists — strip every ghost entry for it too.
-        ghosts: cascadeDeleteGhostsForVariable(u, id),
-      },
-    };
-  }
-  return u;
-}
+// resolveNodesDelete lives in its own pure module (no React) so the Loop
+// MCP server can apply the same deletion cascade the canvas does. Re-exported
+// here so existing importers keep working.
+export { resolveNodesDelete };
 
 function structureKey(model) {
   return [

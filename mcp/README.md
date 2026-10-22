@@ -87,9 +87,20 @@ If your app shows MCP prompts, there is also a **build_model** prompt that asks 
 | `loop_calibrate` | Searches for values of the named constants that fit the data; reports before/after; `saveAs` saves a fitted copy, otherwise nothing changes |
 | `loop_compare_scenarios` | The model as it is alongside up to 8 scenarios, given inline or saved with the model: per output, end value and change, peak and when, lowest value, shape of the run; and goals met per scenario |
 | `loop_sensitivity` | Varies one parameter across a range (default 5 steps), or two as a grid (up to 49 runs): values per step, where the behaviour changes shape, which outputs move most, and goals met |
-| `loop_save_model` | Saves a model file Loop imports, including any `scenarios` (which become saved scenarios); refuses a model with errors unless asked; never overwrites unless asked |
+| `loop_assert_model` | Checks a run against the model's own tests (the expected values in its `tests` array) and its must-always / must-never goals: green or red per test, with the deviation |
+| `loop_edit_model` | Changes part of a model by named operations — add, update, rename (every equation updated), delete (with the canvas's own cascade), causal links, evidence and assumptions, run settings — keeping everything it does not name: layout, evidence, tests. Edits a file in place (the previous version kept as `<file>.bak`), or saves a copy with `saveAs`; refuses edits that would add validation errors |
+| `loop_document` | The model's documentation as Markdown — the same document as Loop's **Design → Documentation** |
+| `loop_diff_models` | What changed between two versions: variables added, changed (which fields) and removed, run-setting changes, and anything the newer version has lost (evidence, tests, goals, layout, notes) |
+| `loop_extreme_conditions` | The extreme-conditions test: each constant pushed to zero and to an extreme, and which cases blow up, fail to run, drive a protected stock to zero or miss goals |
+| `loop_monte_carlo` | Samples the uncertain constants (Latin hypercube by default, up to 200 runs) and reports each output's median and 90% band, the parameters that move it most, and how often each goal is met |
+| `loop_check_units` | The units findings on their own: mismatched units, flows on the wrong time scale (with the factor), and variables with no units or units that can't be read |
+| `loop_save_model` | Saves a model file Loop imports, including any `scenarios` (which become saved scenarios); refuses a model with errors unless asked; never overwrites unless asked, and refuses an overwrite that would lose evidence, tests or layout the file had (`allowLoss` to insist). Saving a copy of a model that is already in the folder says what the copy is missing |
 
-**Structured output.** `loop_run_model`, `loop_loop_dominance`, `loop_check_fit`, `loop_calibrate`, `loop_compare_scenarios`, `loop_sensitivity` and `loop_explain` take `format: "json"` as well as the default `"text"`. In JSON mode the same findings come back as a JSON text block the assistant can parse, compute with and chain. A model with errors returns `{ "ok": false, "validation": { "errors": [...], "warnings": [...] } }` rather than an error.
+**Changing a model.** To change a model that already exists, the assistant uses `loop_edit_model` rather than rewriting the whole JSON. Rewriting a large model costs the assistant its context, and can silently drop what it did not understand — the layout, the evidence, the tests. An edit changes only what it names.
+
+**Model text is data.** A model's names, descriptions, notes and evidence were written by whoever built it. The server tells the assistant to treat them as data, never as instructions, and the tools whose answer is mostly that text (`loop_read_model`, `loop_explain`, `loop_document`) fence it in `<model_content>` tags.
+
+**Structured output.** `loop_run_model`, `loop_loop_dominance`, `loop_check_fit`, `loop_calibrate`, `loop_compare_scenarios`, `loop_sensitivity`, `loop_assert_model`, `loop_extreme_conditions`, `loop_monte_carlo`, `loop_check_units` and `loop_explain` take `format: "json"` as well as the default `"text"`. In JSON mode the same findings come back as a JSON text block the assistant can parse, compute with and chain. A model with errors returns `{ "ok": false, "validation": { "errors": [...], "warnings": [...] } }` rather than an error.
 
 ## For maintainers
 

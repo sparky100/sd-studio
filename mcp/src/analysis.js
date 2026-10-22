@@ -1,0 +1,275 @@
+// The Loop MCP's review tools — analyses Loop already has, exposed so an
+// agent can review a model rather than only build one:
+//
+//   documentModel        — the model documentation (Design → Documentation)
+//   diffModels           — what changed between two versions of a model
+//   extremeConditions    — the extreme-conditions test battery
+//   monteCarlo           — uncertainty bands from sampled parameters
+//   checkUnits           — the units findings on their own
+//
+// Each one is the app's own code (src/reports, src/engine, src/ui's pure
+// helpers); this file only gathers inputs and words the answer. Plain
+// functions, no MCP, so tests/mcp exercises them directly.
+
+import { buildModelDocumentation, modelDocumentationMarkdown } from '../../src/reports/modelDocumentation.js';
+import { diffModels as structuralDiff } from '../../src/ui/ai-designer/describeHelpers.js';
+import { buildExtremeConditionsRuns, analyzeExtremeConditionsResults } from '../../src/engine/extremeConditions.js';
+import { buildMonteCarloRuns } from '../../src/engine/monteCarlo.js';
+import { rankParameterSensitivity } from '../../src/engine/sensitivityRanking.js';
+import { runBatch } from '../../src/engine/batchRun.js';
+import { listOverridableVariables } from '../../src/engine/applyOverrides.js';
+import { evaluateGoals } from '../../src/engine/goalsEvaluation.js';
+import { validateModel } from '../../src/engine/validator.js';
+import { parseUnitString, UNKNOWN } from '../../src/engine/units.js';
+import { formatNumber as fmt, timeLabel } from '../../src/llm/resultsDigest.js';
+import {
+  ToolError, modelFrom, normaliseModelInput, validationReport, notRun, asJson, runConfig,
+  guardTotalSteps, pickOutputs, seriesOf, goalLabel, table, findSettable, resolveInFolder,
+} from './tools.js';
+import { whatWouldBeLost } from './edit.js';
+import { readFile } from 'node:fs/promises';
+
+// ── Documentation ──────────────────────────────────────────────────────────
+
+export async function documentModel(args, folder) {
+  const model = await modelFrom(args, folder);
+  return modelDocumentationMarkdown(buildModelDocumentation(model));
+}
+
+// ── What changed ───────────────────────────────────────────────────────────
+
+// A version given as a file name in the folder, or as a model object.
+async function versionFrom(value, folder, label) {
+  if (value == null) throw new ToolError(`Give \`${label}\`: a model file name or a model JSON object.`);
+  if (typeof value === 'string' && !value.trim().startsWith('{')) {
+    const full = resolveInFolder(folder, value);
+    try { return normaliseModelInput(await readFile(full, 'utf8')); }
+    catch { throw new ToolError(`There's no model called "${value}" in ${folder}.`); }
+  }
+  return normaliseModelInput(value);
+}
+
+const RUN_KEYS = ['startTime', 'stopTime', 'dt', 'savePer', 'timeUnit', 'startDate', 'integrationMethod', 'seed'];
+
+export function modelChanges(before, after) {
+  const diff = structuralDiff(before, after);
+  const lines = [];
+  for (const k of diff.kinds) {
+    if (!k.added.length && !k.changed.length && !k.removed.length) continue;
+    lines.push(`${k.label}:`);
+    if (k.added.length) lines.push(`  added: ${k.added.join(', ')}`);
+    for (const c of k.changed) lines.push(`  changed: ${c.name} — ${c.what.join(', ')}`);
+    if (k.removed.length) lines.push(`  removed: ${k.removed.join(', ')}`);
+  }
+  const ea = before.experimentDefaults || {};
+  const eb = after.experimentDefaults || {};
+  const runChanges = RUN_KEYS.filter(k => JSON.stringify(ea[k] ?? null) !== JSON.stringify(eb[k] ?? null))
+    .map(k => `${k} ${ea[k] ?? '(unset)'} → ${eb[k] ?? '(unset)'}`);
+  if (runChanges.length) lines.push(`Run settings: ${runChanges.join(', ')}`);
+  const count = key => [(before[key] || []).length, (after[key] || []).length];
+  for (const [key, label] of [['causalLinks', 'causal links'], ['goals', 'goals'], ['tests', 'model tests'], ['evidence', 'evidence records'], ['assumptions', 'assumptions']]) {
+    const [a, b] = count(key);
+    // A decrease is reported under "Lost" below; here only additions.
+    if (b > a) lines.push(`${label[0].toUpperCase()}${label.slice(1)}: ${a} → ${b}`);
+  }
+  const lost = whatWouldBeLost(before, after);
+  return { diff, lines, lost };
+}
+
+export async function diffModels(args, folder) {
+  const before = await versionFrom(args.before, folder, 'before');
+  const after = await versionFrom(args.after, folder, 'after');
+  const { diff, lines, lost } = modelChanges(before, after);
+  const t = diff.totals;
+  const head = lines.length
+    ? `${t.added} added, ${t.changed} changed, ${t.removed} removed (variables, table functions, subscripts and sub-models).`
+    : 'No differences in the model’s structure, values or run settings.';
+  const out = [head, ...(lines.length ? ['', ...lines] : [])];
+  if (lost.length) out.push('', `Lost in the newer version: ${lost.join(', ')}. If that was not intended, the content is still in the older version.`);
+  return out.join('\n');
+}
+
+// ── Extreme conditions ─────────────────────────────────────────────────────
+
+const MAX_EXTREME_CONSTANTS = 15;
+
+function constantsToTest(model, names) {
+  const all = listOverridableVariables(model).filter(v => v.kind === 'constant');
+  if (Array.isArray(names) && names.length) {
+    return names.map(n => {
+      const v = findSettable(model, n);
+      if (v.kind !== 'constant') throw new ToolError(`"${v.name}" is a stock's starting value, not a constant. The extreme-conditions test pushes constants.`);
+      return v;
+    });
+  }
+  return all;
+}
+
+export async function extremeConditions(args, folder) {
+  const model = await modelFrom(args, folder);
+  const validation = validationReport(model);
+  if (validation.errors.length) return notRun(args, model, validation);
+  const vars = constantsToTest(model, args.constants);
+  if (vars.length === 0) return 'This model has no constants to push to extremes.';
+  if (vars.length > MAX_EXTREME_CONSTANTS) {
+    throw new ToolError(`This model has ${vars.length} constants — test up to ${MAX_EXTREME_CONSTANTS} at a time. Pass \`constants\` to choose which (the ones you are least sure of, or that drive the key loops).`);
+  }
+  const config = runConfig(model, args);
+  const { runs, cases } = buildExtremeConditionsRuns(model, config, vars);
+  guardTotalSteps(model, config, runs.length);
+  const analysed = analyzeExtremeConditionsResults(cases, runBatch(runs));
+  const rows = analysed.map(c => {
+    const goals = c.result ? evaluateGoals(model.goals || [], c.result, model) : [];
+    const missed = goals.filter(g => g.evaluated && !g.pass).map(g => goalLabel(g));
+    const verdict = c.error ? 'did not run' : c.nonFinite ? 'blew up (NaN or infinite values)' : c.nonNegativeViolation ? 'a protected stock hit zero' : 'ran cleanly';
+    return { ...c, verdict, missed, problem: !!(c.error || c.nonFinite || c.nonNegativeViolation) };
+  });
+  if (args.format === 'json') {
+    return asJson({
+      ok: true,
+      model: { name: model.name || 'model' },
+      cases: rows.map(r => ({ constant: r.variableName, edge: r.edge, value: r.value, error: r.error, nonFinite: r.nonFinite, nonNegativeViolation: r.nonNegativeViolation, goalsMissed: r.missed })),
+      problems: rows.filter(r => r.problem).length,
+    });
+  }
+  const problems = rows.filter(r => r.problem);
+  const lines = [
+    `Extreme conditions for "${model.name || 'model'}": each constant pushed to zero and to an extreme (its own max, else 10× its value). A sound model behaves sensibly at the edges even where the value is implausible; a run that blows up is a finding about the structure.`,
+    '',
+    table(['Constant', 'Pushed to', 'Result', 'Goals missed'], rows.map(r => [r.variableName, `${r.edge} (${fmt(r.value)})`, r.verdict, r.missed.length ? r.missed.join('; ') : '—'])),
+    '',
+    ...rows.filter(r => r.error).map(r => `- ${r.variableName} = ${fmt(r.value)} did not run: ${r.error}`),
+    ...(rows.some(r => r.error) ? [''] : []),
+    problems.length
+      ? `${problems.length} of ${rows.length} cases need a look. A blow-up usually means a division that can reach zero, or a stock with no limit on its outflow; a protected stock hitting zero means its outflow doesn’t slow as it empties.`
+      : `All ${rows.length} cases ran cleanly.`,
+  ];
+  return lines.join('\n');
+}
+
+// ── Monte Carlo ────────────────────────────────────────────────────────────
+
+export const MAX_MONTE_CARLO_RUNS = 200;
+const KINDS = {
+  uniform: ['min', 'max'],
+  normal: ['mean', 'stddev'],
+  triangular: ['min', 'mode', 'max'],
+  lognormal: ['mu', 'sigma'],
+};
+
+// A parameter as the caller gave it: { name, distribution? }. With no
+// distribution, a uniform ±spread% around the current value.
+function paramSpec(model, p, spread) {
+  const v = findSettable(model, typeof p === 'string' ? p : p?.name);
+  const given = typeof p === 'object' ? p.distribution : null;
+  let distribution;
+  if (given) {
+    const fields = KINDS[given.kind];
+    if (!fields) throw new ToolError(`Distribution kind must be one of ${Object.keys(KINDS).join(', ')} (got ${JSON.stringify(given.kind)}).`);
+    distribution = { kind: given.kind };
+    for (const f of fields) {
+      const n = Number(given[f]);
+      if (!Number.isFinite(n)) throw new ToolError(`A ${given.kind} distribution for "${v.name}" needs ${fields.join(', ')} (missing or not a number: ${f}).`);
+      distribution[f] = n;
+    }
+  } else {
+    const base = Number(v.value) || 0;
+    const half = base === 0 ? 1 : Math.abs(base) * spread;
+    distribution = { kind: 'uniform', min: base - half, max: base + half };
+  }
+  return { id: v.id, name: v.name, distribution };
+}
+
+function describeDistribution(d) {
+  if (d.kind === 'uniform') return `uniform ${fmt(d.min)}–${fmt(d.max)}`;
+  if (d.kind === 'normal') return `normal, mean ${fmt(d.mean)}, sd ${fmt(d.stddev)}`;
+  if (d.kind === 'triangular') return `triangular ${fmt(d.min)} / ${fmt(d.mode)} / ${fmt(d.max)}`;
+  return `lognormal, μ ${fmt(d.mu)}, σ ${fmt(d.sigma)}`;
+}
+
+function percentile(sorted, p) {
+  if (!sorted.length) return null;
+  const rank = (p / 100) * (sorted.length - 1);
+  const lo = Math.floor(rank);
+  const hi = Math.ceil(rank);
+  return lo === hi ? sorted[lo] : sorted[lo] + (rank - lo) * (sorted[hi] - sorted[lo]);
+}
+
+export async function monteCarlo(args, folder) {
+  const model = await modelFrom(args, folder);
+  const validation = validationReport(model);
+  if (validation.errors.length) return notRun(args, model, validation);
+  if (!Array.isArray(args.parameters) || !args.parameters.length) {
+    throw new ToolError('Give `parameters`: the constants you are unsure of, by name — e.g. ["word_of_mouth"] or [{ "name": "word_of_mouth", "distribution": { "kind": "triangular", "min": 0.05, "mode": 0.1, "max": 0.2 } }].');
+  }
+  const nRuns = Math.max(10, Math.min(MAX_MONTE_CARLO_RUNS, Math.round(Number(args.runs) || 100)));
+  const spread = args.spread != null ? Math.max(0.01, Math.min(1, Number(args.spread) / 100)) : 0.2;
+  const specs = args.parameters.map(p => paramSpec(model, p, spread));
+  const config = runConfig(model, args);
+  guardTotalSteps(model, config, nRuns);
+  const seed = Number.isFinite(Number(args.seed)) ? Number(args.seed) : 1;
+  const { runs, draws } = buildMonteCarloRuns(specs, model, config, nRuns, seed, { sampling: args.sampling === 'independent' ? 'independent' : 'lhs' });
+  const results = runBatch(runs);
+  const ok = results.filter(r => r.result);
+  const outputs = pickOutputs(model, args.outputs);
+  const unit = model.experimentDefaults?.timeUnit;
+
+  const summary = outputs.map(o => {
+    const ends = ok.map(r => seriesOf(r.result, o.id)?.at(-1)).filter(Number.isFinite).sort((a, b) => a - b);
+    const peaks = ok.map(r => { const s = seriesOf(r.result, o.id); return s ? Math.max(...s) : NaN; }).filter(Number.isFinite).sort((a, b) => a - b);
+    const drivers = rankParameterSensitivity(specs, draws, results, o.id, 'final').filter(d => Number.isFinite(d.rho)).slice(0, 3);
+    return {
+      id: o.id, name: o.name, units: o.units || null,
+      end: { p5: percentile(ends, 5), p50: percentile(ends, 50), p95: percentile(ends, 95) },
+      peak: { p5: percentile(peaks, 5), p50: percentile(peaks, 50), p95: percentile(peaks, 95) },
+      drivers: drivers.map(d => ({ name: d.name, rho: d.rho })),
+    };
+  });
+  const evals = ok.map(r => evaluateGoals(model.goals || [], r.result, model));
+  const goals = (model.goals || []).map((g, i) => ({
+    label: goalLabel(g),
+    met: evals.filter(e => e[i]?.evaluated && e[i].pass).length,
+    of: ok.length,
+  }));
+
+  if (args.format === 'json') {
+    return asJson({
+      ok: true, model: { name: model.name || 'model' }, runs: nRuns, succeeded: ok.length, seed,
+      sampling: args.sampling === 'independent' ? 'independent' : 'lhs',
+      parameters: specs.map(s => ({ name: s.name, distribution: s.distribution })),
+      outputs: summary, goals,
+    });
+  }
+  const lines = [
+    `Monte Carlo: ${nRuns} runs of "${model.name || 'model'}" to ${timeLabel(ok[0]?.result.timeAxis.at(-1) ?? 0, unit)}, ${args.sampling === 'independent' ? 'independent' : 'Latin hypercube'} sampling, seed ${seed}${ok.length < nRuns ? ` — ${nRuns - ok.length} runs failed and are left out` : ''}.`,
+    'Parameters:', ...specs.map(s => `- ${s.name}: ${describeDistribution(s.distribution)}`),
+  ];
+  for (const o of summary) {
+    lines.push('', `${o.name}${o.units ? ` (${o.units})` : ''}: end value ${fmt(o.end.p50)} (90% of runs between ${fmt(o.end.p5)} and ${fmt(o.end.p95)}); peak ${fmt(o.peak.p50)} (${fmt(o.peak.p5)}–${fmt(o.peak.p95)}).`);
+    if (o.drivers.length) lines.push(`  Most influential on the end value: ${o.drivers.map(d => `${d.name} (ρ ${d.rho.toFixed(2)})`).join(', ')}.`);
+  }
+  if (goals.length) lines.push('', 'Goals met:', ...goals.map(g => `- ${g.label}: ${g.met} of ${g.of} runs (${Math.round((100 * g.met) / Math.max(1, g.of))}%)`));
+  lines.push('', 'The bands show what the stated uncertainty implies, not what is likely: they are only as good as the distributions given.');
+  return lines.join('\n');
+}
+
+// ── Units ──────────────────────────────────────────────────────────────────
+
+const UNITS_WARNING = /unit|dimension|scale|per time/i;
+
+export async function checkUnits(args, folder) {
+  const model = await modelFrom(args, folder);
+  const { warnings } = validateModel(model);
+  const findings = warnings.filter(w => UNITS_WARNING.test(w));
+  const vars = ['stocks', 'flows', 'auxiliaries', 'constants'].flatMap(k => model[k] || []);
+  const missing = vars.filter(v => !String(v.units || '').trim()).map(v => v.name);
+  const unreadable = vars.filter(v => String(v.units || '').trim() && parseUnitString(v.units) === UNKNOWN).map(v => `${v.name} ("${v.units}")`);
+  if (args.format === 'json') return asJson({ ok: true, findings, missingUnits: missing, unreadableUnits: unreadable });
+  const lines = [];
+  lines.push(findings.length ? `${findings.length} units finding${findings.length === 1 ? '' : 's'}:` : 'No units mismatches found.');
+  lines.push(...findings.map(f => `- ${f}`));
+  if (missing.length) lines.push('', `No units set (${missing.length}): ${missing.slice(0, 30).join(', ')}${missing.length > 30 ? ', …' : ''}. These cannot be checked.`);
+  if (unreadable.length) lines.push('', `Units that could not be read (${unreadable.length}): ${unreadable.slice(0, 20).join(', ')}. Write them as symbols joined by * and /, e.g. people/year.`);
+  lines.push('', 'Units are checked by dimension and scale for registered units (people/month vs people/year is a factor of 12); unregistered units are compared by exact symbol.');
+  return lines.join('\n');
+}

@@ -1,0 +1,153 @@
+// The MCP's edit tool and the save guard (mcp/src/edit.js, tools.js). The
+// point of both: an assistant changing a model must not silently drop what
+// it did not touch — the layout, the evidence, the tests.
+import { describe, test, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtemp, readFile, writeFile, readdir, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { applyEdits, EditError, whatWouldBeLost, EDIT_OPERATIONS } from '../../mcp/src/edit.js';
+import { editModel, save, ToolError } from '../../mcp/src/tools.js';
+import { referenceModels } from '../../src/data/referenceModels.js';
+import { validateModel } from '../../src/engine/validator.js';
+
+const walk = referenceModels.find(m => m.id === 'ref-fit-to-data-walkthrough');
+const clone = m => JSON.parse(JSON.stringify(m));
+const withExtras = () => ({
+  ...clone(walk),
+  graph: { nodes: { customers: { x: 10, y: 20 }, adoption: { x: 30, y: 40 } } },
+  tests: [{ id: 't1', variableId: 'customers', metric: 'final', expected: 48000, tolerance: 5 }],
+  notes: '## Caveats\nIllustrative only.',
+});
+
+describe('applyEdits', () => {
+  test('update, rename, add and attach — and everything else is kept', () => {
+    const before = withExtras();
+    const { model, log } = applyEdits(before, [
+      { op: 'update', name: 'advertising_effect', value: 0.02 },
+      { op: 'rename', name: 'word_of_mouth', to: 'referral_rate' },
+      { op: 'add_constant', name: 'churn_rate', value: 0.01, units: '1/month' },
+      { op: 'add_assumption', text: 'Churn is small at first', attachTo: ['churn_rate'] },
+    ]);
+    expect(log).toHaveLength(4);
+    expect(model.constants.find(c => c.id === 'advertising_effect').value).toBe(0.02);
+    expect(model.flows.find(f => f.id === 'adoption').equation).toContain('referral_rate');
+    expect(model.flows.find(f => f.id === 'adoption').equation).not.toContain('word_of_mouth');
+    const churn = model.constants.find(c => c.name === 'churn_rate');
+    expect(model.backingLinks.some(bl => bl.recordType === 'assumption' && bl.targetId === churn.id && bl.targetType === 'variable')).toBe(true);
+    // Untouched: layout, tests, notes, evidence.
+    expect(model.graph).toEqual(before.graph);
+    expect(model.tests).toEqual(before.tests);
+    expect(model.notes).toBe(before.notes);
+    expect(model.evidence).toEqual(before.evidence);
+    expect(validateModel(model).errors).toEqual([]);
+    expect(whatWouldBeLost(before, model)).toEqual([]);
+  });
+
+  test('all or nothing: a failing operation changes nothing, and says which one failed', () => {
+    const before = withExtras();
+    expect(() => applyEdits(before, [
+      { op: 'update', name: 'advertising_effect', value: 0.02 },
+      { op: 'update', name: 'no_such_thing', value: 1 },
+    ])).toThrow(/Operation 2 \(update "no_such_thing"\).*Nothing was changed/s);
+    expect(before.constants.find(c => c.id === 'advertising_effect').value).toBe(walk.constants.find(c => c.id === 'advertising_effect').value);
+  });
+
+  test('a delete used by an equation is refused unless forced; forced, it cascades', () => {
+    const m = withExtras();
+    expect(() => applyEdits(m, [{ op: 'delete', name: 'customers' }])).toThrow(/used in the equations of adoption/);
+    const { model } = applyEdits(m, [{ op: 'delete', name: 'customers', force: true }]);
+    expect(model.stocks.some(s => s.id === 'customers')).toBe(false);
+    expect(model.backingLinks.some(bl => bl.targetId === 'customers')).toBe(false);
+    expect(model.graph.nodes.customers).toBeUndefined();
+    expect(model.flows.find(f => f.id === 'adoption').destStockId).toBeNull();
+  });
+
+  test('names must be unique, and a flow’s ends must be stocks', () => {
+    expect(() => applyEdits(withExtras(), [{ op: 'add_constant', name: 'market_size', value: 1 }])).toThrow(/already the name/);
+    expect(() => applyEdits(withExtras(), [{ op: 'add_flow', name: 'leak', equation: '1', from: 'advertising_effect' }])).toThrow(/no stock called/);
+  });
+
+  test('links, evidence with data, and run settings', () => {
+    const { model } = applyEdits(withExtras(), [
+      { op: 'add_link', from: 'customers', to: 'adoption', polarity: '+' },
+      { op: 'add_evidence', description: 'Monthly survey', dataPoints: [{ time: 1, value: 100 }], attachTo: 'customers' },
+      { op: 'set_run', stopTime: 48 },
+    ]);
+    expect(model.causalLinks.some(l => l.fromId === 'customers' && l.toId === 'adoption')).toBe(true);
+    const ev = model.evidence.at(-1);
+    expect(ev.type).toBe('data');
+    expect(ev.dataPoints).toEqual([{ time: 1, value: 100 }]);
+    expect(model.experimentDefaults.stopTime).toBe(48);
+    expect(() => applyEdits(model, [{ op: 'remove_link', from: 'customers', to: 'market_size' }])).toThrow(EditError);
+  });
+
+  test('an unknown op lists the ones there are', () => {
+    expect(() => applyEdits(withExtras(), [{ op: 'explode' }])).toThrow(new RegExp(EDIT_OPERATIONS.join(', ')));
+  });
+});
+
+describe('whatWouldBeLost', () => {
+  test('names the evidence, tests, layout and notes a rewrite dropped', () => {
+    const before = withExtras();
+    const { evidence: _e, backingLinks: _b, graph: _g, tests: _t, notes: _n, ...stripped } = before;
+    const lost = whatWouldBeLost(before, stripped);
+    expect(lost.join(' | ')).toMatch(/evidence records/);
+    expect(lost.join(' | ')).toMatch(/model tests/);
+    expect(lost.join(' | ')).toMatch(/canvas layout/);
+    expect(lost.join(' | ')).toMatch(/Overview notes/);
+  });
+});
+
+describe('editModel and save, on files', () => {
+  let folder;
+  beforeEach(async () => { folder = await mkdtemp(path.join(os.tmpdir(), 'loop-mcp-edit-')); });
+  afterEach(async () => { await rm(folder, { recursive: true, force: true }); });
+
+  test('edits a file in place, keeps the previous version as .bak, and keeps the layout', async () => {
+    await writeFile(path.join(folder, 'walk.json'), JSON.stringify(withExtras()));
+    const out = await editModel({ file: 'walk', operations: [{ op: 'update', name: 'advertising_effect', value: 0.03 }] }, folder);
+    expect(out).toMatch(/previous version is kept as walk\.json\.bak/);
+    const after = JSON.parse(await readFile(path.join(folder, 'walk.json'), 'utf8'));
+    expect(after.constants.find(c => c.id === 'advertising_effect').value).toBe(0.03);
+    expect(after.graph.nodes.customers).toEqual({ x: 10, y: 20 });
+    expect((await readdir(folder)).sort()).toEqual(['walk.json', 'walk.json.bak']);
+  });
+
+  test('saveAs leaves the original untouched', async () => {
+    await writeFile(path.join(folder, 'walk.json'), JSON.stringify(withExtras()));
+    const original = await readFile(path.join(folder, 'walk.json'), 'utf8');
+    await editModel({ file: 'walk', saveAs: 'Walk v2', operations: [{ op: 'set_run', stopTime: 60 }] }, folder);
+    expect(await readFile(path.join(folder, 'walk.json'), 'utf8')).toBe(original);
+    expect(JSON.parse(await readFile(path.join(folder, 'Walk v2.json'), 'utf8')).experimentDefaults.stopTime).toBe(60);
+  });
+
+  test('an edit that would add an error is refused, and the file is unchanged', async () => {
+    await writeFile(path.join(folder, 'walk.json'), JSON.stringify(withExtras()));
+    const original = await readFile(path.join(folder, 'walk.json'), 'utf8');
+    const out = await editModel({ file: 'walk', operations: [{ op: 'update', name: 'adoption', equation: 'nope * 2' }] }, folder);
+    expect(out).toMatch(/Not saved — these edits would introduce 1 error/);
+    expect(await readFile(path.join(folder, 'walk.json'), 'utf8')).toBe(original);
+  });
+
+  test('a bad operation is a readable tool error', async () => {
+    await expect(editModel({ model: withExtras(), operations: [{ op: 'update', name: 'zzz', value: 1 }] }, folder)).rejects.toThrow(ToolError);
+  });
+
+  test('save refuses an overwrite that would lose evidence and layout, unless allowLoss', async () => {
+    const full = withExtras();
+    await save({ name: 'Walk', model: full }, folder);
+    const { evidence: _e, backingLinks: _b, graph: _g, ...stripped } = full;
+    const refused = await save({ name: 'Walk', model: stripped, overwrite: true }, folder);
+    expect(refused).toMatch(/Not saved — this would overwrite "Walk\.json" and lose/);
+    expect(JSON.parse(await readFile(path.join(folder, 'Walk.json'), 'utf8')).evidence).toHaveLength(full.evidence.length);
+    const forced = await save({ name: 'Walk', model: stripped, overwrite: true, allowLoss: true }, folder);
+    expect(forced).toMatch(/^Saved/);
+  });
+
+  test('saving a copy of a model already in the folder says what the copy is missing', async () => {
+    await writeFile(path.join(folder, 'walk.json'), JSON.stringify(withExtras()));
+    const { evidence: _e, backingLinks: _b, ...stripped } = withExtras();
+    const out = await save({ name: walk.name, model: stripped }, folder);
+    expect(out).toMatch(/compared with the existing "walk\.json", this copy is missing .*evidence records/);
+  });
+});

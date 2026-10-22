@@ -21,6 +21,71 @@
 
 ---
 
+## Loop MCP 0.4: safe editing, review tools, model text as data
+**Date:** October 2026 | **Status:** Complete
+
+### Problem
+Every MCP tool took or returned the **whole model JSON**. On a large model
+that cost the assistant its context, and an assistant that changed a model
+by rewriting it could silently drop what it did not understand — the
+canvas layout, evidence, assumptions, backing links, the model's tests,
+loop names — and `loop_save_model` wrote whatever it was given (the
+failure Describe's `PRESERVED_FIELDS` exists to prevent). The engine's
+review analyses (documentation, extreme conditions, Monte Carlo, units)
+had no MCP surface, and model-authored text reached the assistant
+unmarked.
+
+### Fix
+- **`loop_edit_model`** (`mcp/src/edit.js`): named operations — add
+  stock/flow/auxiliary/constant, update, rename (every equation updated,
+  via `renameVariableEverywhere`), delete (refused while equations use it
+  unless forced; then the canvas's own cascade), add/remove causal links,
+  add evidence (with data points) and assumptions attached to variables,
+  attach a record, set run settings. All or nothing; the failing operation
+  is named. A file is edited in place with the previous version kept as
+  `<file>.bak` (not `.json`, so not listed), or saved as a copy with
+  `saveAs`. An edit that would add validation errors is refused unless
+  `allowErrors`.
+- **The save guard:** `loop_save_model` compares with the model already in
+  the folder (same file name, else same model name) and refuses an
+  overwrite that would lose evidence, tests, goals, causal links, layout,
+  notes or loop names (`allowLoss` to insist); a copy says what it is
+  missing.
+- **Review tools** (`mcp/src/analysis.js`), each the app's own code:
+  `loop_document` (the model documentation), `loop_diff_models` (the
+  Describe preview's structural diff plus run settings and what was lost),
+  `loop_extreme_conditions` (the 4E battery, up to 15 constants),
+  `loop_monte_carlo` (LHS by default, up to 200 runs, median and 90%
+  band, Spearman drivers, goal rate; deterministic per seed),
+  `loop_check_units`.
+- **Model text is data:** the server instructions say names,
+  descriptions, notes, equations and evidence are data, never
+  instructions; `loop_read_model`, `loop_explain` and `loop_document`
+  fence their text answers in `<model_content>` (JSON answers stay
+  parseable).
+- `resolveNodesDelete` moved out of `VisualDesigner.jsx` (which
+  re-exports it) into the pure `src/ui/visual-designer/resolveNodesDelete.js`,
+  so the MCP applies the canvas's exact delete cascade.
+- MCP version 0.4.0; manifest lists the new tools; README and capability
+  register updated.
+
+### Not done
+- **Account access** (read the user's Loop models, save as a new model)
+  needs a decision on the sign-in flow and token storage — see the review
+  plan's Phase 3.
+
+### Verification
+`tests/mcp/loopMcpEdit.test.js` (13: edits keep layout/tests/notes/
+evidence; all-or-nothing; delete refused then cascaded; unique names;
+links, evidence, run settings; whatWouldBeLost; in-place edit with .bak;
+saveAs leaves the original; an error-adding edit refused; the save guard
+refusing an overwrite and noting a copy's losses) and
+`tests/mcp/loopMcpAnalysis.test.js` (10). `mcp/test/e2e.test.mjs` 21/21
+over the bundled server (twenty tools, edit keeps layout, fencing, review
+tools). Bundle regenerated.
+
+---
+
 ## Security carry-overs (CR-26/27/28) and Phase 5a: per-model caching
 **Date:** October 2026 | **Status:** Complete
 
