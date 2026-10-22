@@ -6,6 +6,7 @@ import { runBatch } from './batchRun.js';
 import { calibrateModel } from './calibrate.js';
 import { computeLoopDominance } from './loopDominance.js';
 import { loopRanking } from './loopDominanceSummary.js';
+import { validateModel } from './validator.js';
 
 // 4D: a calibration run's cancel is cooperative (checked between
 // evaluations), not a hard `worker.terminate()` — a long calibration run
@@ -40,6 +41,20 @@ self.onmessage = async function (event) {
       self.postMessage({ type: 'LOOP_RANKING_RESULT', ranking });
     } catch (e) {
       self.postMessage({ type: 'ERROR', message: e.message, stack: e.stack });
+    }
+  }
+
+  // A model library card's counts and health, worked out off the page so
+  // opening the library never waits on validating large models.
+  if (type === 'MODEL_SUMMARY') {
+    try {
+      const { errors, warnings } = validateModel(modelSnapshot);
+      self.postMessage({
+        type: 'MODEL_SUMMARY_RESULT', id: event.data.id,
+        summary: { stocks: (modelSnapshot.stocks || []).length, flows: (modelSnapshot.flows || []).length, errors: errors.length, warnings: warnings.length },
+      });
+    } catch (e) {
+      self.postMessage({ type: 'MODEL_SUMMARY_RESULT', id: event.data.id, summary: null, message: e.message });
     }
   }
 

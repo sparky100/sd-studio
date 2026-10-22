@@ -3,6 +3,7 @@ import { getModels, getPublicModels, getSharedModels, getCollaboratedModelIds, c
 import { splitImportedScenarios } from '../../db/scenarioTransfer.js';
 import { referenceModels } from '../../data/referenceModels.js';
 import { validateModel } from '../../engine/validator.js';
+import { useModelSummaries } from './modelSummaries.js';
 import { formatValidationReport, copyText } from '../../reports/validationReport.js';
 import { xmileToModelJson } from '../../engine/xmile.js';
 import { mdlToModelJson } from '../../engine/mdlImport.js';
@@ -44,18 +45,16 @@ export function allTags(models) {
   return [...new Set(models.flatMap(m => m.tags || []))].sort();
 }
 
-function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleLock, readOnly = false, sharedByMe = false }) {
+function ModelCard({ model, summary = null, onOpen, onDelete, onDuplicate, onSaveTags, onToggleLock, readOnly = false, sharedByMe = false }) {
   const { C: d } = useTheme();
   const [editingTags, setEditingTags] = useState(false);
   const [tagsText, setTagsText] = useState((model.tags || []).join(', '));
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const mj = model.model_json || {};
-  const stockCount = (mj.stocks || []).length;
-  const flowCount  = (mj.flows  || []).length;
-  // Validation runs the loop search, so it is done once per version of the
-  // model rather than on every render of the library (typing in the search
-  // box, ticking a tag...).
-  const { errors, warnings } = useMemo(() => validateModel(mj), [model.model_json]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Counts and health come from the card's summary (modelSummaries.js),
+  // worked out in the background; until it arrives the card says so rather
+  // than holding up the whole library.
+  const stockCount = summary?.stocks ?? null;
+  const flowCount = summary?.flows ?? null;
 
   const iconBtnStyle = { background: 'none', border: 'none', cursor: 'pointer', fontSize: '13px', padding: '2px 4px', lineHeight: 1 };
 
@@ -65,8 +64,8 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleL
     onSaveTags(model.id, tags);
   }
 
-  const healthLabel = errors.length > 0 ? 'Errors' : warnings.length > 0 ? 'Warnings' : 'Ready';
-  const healthColor = errors.length > 0 ? d.danger : warnings.length > 0 ? d.warning : d.success;
+  const healthLabel = !summary ? 'Checking…' : summary.errors > 0 ? 'Errors' : summary.warnings > 0 ? 'Warnings' : 'Ready';
+  const healthColor = !summary ? d.textMuted : summary.errors > 0 ? d.danger : summary.warnings > 0 ? d.warning : d.success;
 
   return React.createElement(React.Fragment, null,
   React.createElement('div', {
@@ -141,8 +140,8 @@ function ModelCard({ model, onOpen, onDelete, onDuplicate, onSaveTags, onToggleL
     // Health badge + counts
     React.createElement('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
       React.createElement('span', { style: { fontSize: 10, fontWeight: 600, color: healthColor, background: healthColor + '18', border: `1px solid ${healthColor}33`, borderRadius: 3, padding: '1px 7px' } }, healthLabel),
-      React.createElement('span', { style: { fontSize: 10, color: d.textMuted, background: d.border + '66', borderRadius: 3, padding: '1px 5px' } }, `${stockCount} ${(stockCount !== 1 ? NODE_LABELS.stock.plural : NODE_LABELS.stock.singular).toLowerCase()}`),
-      React.createElement('span', { style: { fontSize: 10, color: d.textMuted, background: d.border + '66', borderRadius: 3, padding: '1px 5px' } }, `${flowCount} flow${flowCount !== 1 ? 's' : ''}`),
+      summary && React.createElement('span', { style: { fontSize: 10, color: d.textMuted, background: d.border + '66', borderRadius: 3, padding: '1px 5px' } }, `${stockCount} ${(stockCount !== 1 ? NODE_LABELS.stock.plural : NODE_LABELS.stock.singular).toLowerCase()}`),
+      summary && React.createElement('span', { style: { fontSize: 10, color: d.textMuted, background: d.border + '66', borderRadius: 3, padding: '1px 5px' } }, `${flowCount} flow${flowCount !== 1 ? 's' : ''}`),
       React.createElement('span', { style: { fontSize: 10, color: d.textMuted, marginLeft: 'auto' } }, relativeTime(model.updated_at)),
     ),
   ),
@@ -192,6 +191,14 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
   const [sharedByMe, setSharedByMe] = useState(() => new Set());
   const [loading, setLoading]   = useState(true);
   const [activeTab, setActiveTab] = useState('mymodels');
+  // Card counts and health, filled in the background (modelSummaries.js);
+  // the tab being looked at goes first.
+  const summaryRows = useMemo(() => {
+    const first = activeTab === 'public' ? publicModels : activeTab === 'shared' ? sharedModels : models;
+    const seen = new Set();
+    return [...first, ...models, ...sharedModels, ...publicModels].filter(r => (seen.has(r.id) ? false : (seen.add(r.id), true)));
+  }, [activeTab, models, publicModels, sharedModels]);
+  const summaries = useModelSummaries(summaryRows);
   const [search, setSearch] = useState('');
   const [activeTag, setActiveTag] = useState(null);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -567,7 +574,7 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
     }
     return React.createElement('div', { style: { display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${isMobile ? '280px' : '340px'}, 1fr))`, gap: 14 } },
       ...filtered.map(m => React.createElement(ModelCard, {
-        key: m.id, model: m, onOpen: onOpenModel,
+        key: m.id, model: m, summary: summaries.get(m.id) || null, onOpen: onOpenModel,
         ...(readOnly
           ? { readOnly: true, onDuplicate: handleCopyAndOpen }
           : { onDelete: handleDelete, onDuplicate: handleDuplicate, onSaveTags: handleSaveTags, onToggleLock: handleToggleLock, sharedByMe: sharedByMe.has(m.id) }),

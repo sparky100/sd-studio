@@ -21,7 +21,7 @@ vi.mock('../../src/db/supabase.js', () => ({
 }));
 
 import {
-  getModels, createModel, getRuns, getModelVersions, createModelVersion, duplicateModel, getSharedModels,
+  getModels, getModelJsons, createModel, getRuns, getModelVersions, createModelVersion, duplicateModel, getSharedModels,
   getPublicModels, getCollaboratedModelIds,
   getCollaborators, inviteCollaborator, getPlatformConfig, setPlatformConfig, logAdminAction,
   updateModel, updateModelField, SD_VERSION_CONFLICT, SD_UPDATE_DENIED, SD_MODEL_UNAVAILABLE, getProfile,
@@ -43,6 +43,16 @@ describe('DB layer', () => {
     expect(supabase.from).toHaveBeenCalledWith('sd_models');
     expect(mockChain.eq).toHaveBeenCalledWith('user_id', 'user-123');
     expect(mockChain.order).toHaveBeenCalledWith('updated_at', { ascending: false });
+    // The library list carries no model JSON (the largest models are ~1 MB).
+    expect(mockChain.select.mock.calls[0][0]).not.toMatch(/model_json/);
+  });
+
+  test('getModelJsons fetches only the given models\' JSON', async () => {
+    const mockChain = { select: vi.fn().mockReturnThis(), in: vi.fn().mockResolvedValue({ data: [], error: null }) };
+    supabase.from.mockReturnValue(mockChain);
+    await getModelJsons(['a', 'b']);
+    expect(mockChain.select).toHaveBeenCalledWith('id, model_json, updated_at');
+    expect(mockChain.in).toHaveBeenCalledWith('id', ['a', 'b']);
   });
 
   test('createModel inserts with correct empty model_json structure', async () => {
