@@ -1,5 +1,5 @@
 {
-  "version": "0.8.5",
-  "notes": "Internal: shared loop-dominance code gained design-loop grouping for the app's Dominance page. No change to what the tools report.",
-  "serverSha256": "7aca418d0fe15039c4301ef8763dc8f1abf7eeff2894cd2a3c4d87a5f1d88e1a"
+  "version": "0.8.6",
+  "notes": "AI analysis now reads a run's output variables first, and sees up to 150 series and 150 equations, so large and subscripted models are explained from the variables the modeller chose.",
+  "serverSha256": "1443cafbb3517daeb766f367baabfd57fc4510f206fa79dedea9da5d7c7cd3ce"
 }
