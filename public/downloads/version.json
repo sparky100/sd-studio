@@ -1,5 +1,5 @@
 {
   "version": "0.8.7",
   "notes": "Run summaries group variables by sub-model and, on large models, list stocks and chosen outputs first. Loop analysis grounding lists the loops the dominance analysis scored, under its own ids.",
-  "serverSha256": "074f5536abf7ea3df44070e4f21ff2d686aeaeac4b1a09e774c816756d30d667"
+  "serverSha256": "457c4c18b5ba6767645fde84d0d8d08907302053a71b8c3fa01375b3402b1382"
 }
