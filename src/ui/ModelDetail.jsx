@@ -184,11 +184,11 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
   // worse thing to have silently re-activate on a fresh page load than a
   // remembered pixel width.
   const [zenMode, setZenMode] = useState(false);
-  // 'table' is Design's default landing view (a spreadsheet of every
-  // variable) — Draw (the canvas, authoringMode 'visual') stays a click
-  // away for structural/loop work. initialAuthoringMode overrides this,
-  // e.g. ModelLibrary sending a freshly-imported model straight to Draw.
-  const [authoringMode, setAuthoringMode] = useState(initialAuthoringMode || 'table');
+  // Design lands on Draw (the canvas, authoringMode 'visual'), which opens
+  // on its Stocks & flows diagram (see loadStructureViewPref in
+  // VisualDesigner.jsx) on every device. initialAuthoringMode overrides
+  // this, e.g. ModelLibrary's create dialog opening the start option picked.
+  const [authoringMode, setAuthoringMode] = useState(initialAuthoringMode || 'visual');
   // The Interview's "Fill in equations with Describe" hand-off: a one-shot
   // prompt Describe sends as soon as it mounts. { id, display, prompt }.
   const [describeHandoff, setDescribeHandoff] = useState(null);
@@ -1050,7 +1050,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
 
     // R6: Draw's node sizes are fixed regardless of viewport, so a
     // model with more than a handful of variables means heavy pan/zoom on
-    // a phone-width screen — Table (this app's default landing tab) is the
+    // a phone-width screen — Table (Edit) is the
     // better phone-first authoring surface for that. Gated to isMobile so
     // it never shows on a tablet/desktop where Draw is comfortable, and to
     // authoringMode === 'visual' so it only appears when actually relevant,
@@ -1072,7 +1072,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
       }),
       activeView === 'model' && authoringMode === 'visual' && React.createElement('div', { style: { flex: 1, minHeight: 0 } },
         React.createElement(VisualDesigner, {
-          model, onChange: handleModelChange,
+          model, onChange: handleModelChange, openOnStocksAndFlows: true,
           // The Inspector's "How this works" section reports the
           // validator's findings about the selected element, and the
           // explanation engine deliberately does not run the validator
