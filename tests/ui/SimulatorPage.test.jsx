@@ -27,7 +27,8 @@ vi.mock('../../src/ui/execute/useSimulation.js', () => ({
     cancel: vi.fn(),
     status: 'complete',
     result: {
-      timeSeries: { s1: [10, 20, 30] },
+      // s2 is charted only by the sub-model tests (other models have no s2).
+      timeSeries: { s1: [10, 20, 30], s2: [5, 6, 7] },
       timeAxis: [0, 1, 2],
       finalState: { s1: 30 },
       meta: {},
@@ -657,5 +658,39 @@ describe('SimulatorPage — notes and downloads', () => {
     expect(screen.getByText(/blocked the print window/)).toBeTruthy();
     URL.createObjectURL = origCreate;
     click.mockRestore();
+  });
+});
+
+describe('SimulatorPage — outputs grouped by sub-model', () => {
+  const grouped = {
+    ...modelJson,
+    subModels: [{ id: 'sm1', name: 'Supply', color: '#2563eb' }, { id: 'sm2', name: 'Demand' }],
+    stocks: [
+      { id: 's1', name: 'Capacity', units: 'GW', initialEquation: '10', subModelId: 'sm1' },
+      { id: 's2', name: 'Load', units: 'GW', initialEquation: '5', subModelId: 'sm2' },
+    ],
+    goals: [],
+  };
+  const groupedPayload = () => payload({
+    exposedOutputs: ['s1', 's2'],
+    model: { id: 'm1', name: 'Energy pathways', is_public: true, model_json: grouped },
+  });
+
+  test('each sub-model is a collapsible section of the results', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: groupedPayload(), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    const supply = await screen.findByRole('button', { name: /Supply/ });
+    expect(screen.getByRole('button', { name: /Demand/ })).toBeTruthy();
+    expect(supply.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(supply);
+    expect(supply.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  test('a model without sub-models is not grouped', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: payload(), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    await screen.findByText('Pathways simulator');
+    expect(screen.queryByRole('button', { name: /Ungrouped/ })).toBeNull();
+    expect(gridProps.current.seriesList.map(s => s.id)).toEqual(['s1']);
   });
 });

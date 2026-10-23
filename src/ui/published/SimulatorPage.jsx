@@ -3,10 +3,11 @@ import { getPublishedSimulator, simulatorUrl } from '../../db/publishedSimulator
 import { useSimulation } from '../execute/useSimulation.js';
 import { runConfigFor } from '../execute/FitToDataPanel.jsx';
 import { applyOverrides, listOverridableVariables, parseOverrideKey } from '../../engine/applyOverrides.js';
-import { expandSeries, buildChartData, filterChartDataToSeries } from '../execute/resultsSeries.js';
+import { expandSeries, buildChartData, filterChartDataToSeries, groupBySubModel } from '../execute/resultsSeries.js';
 import { evaluateGoals } from '../../engine/goalsEvaluation.js';
 import { validateModel } from '../../engine/validator.js';
 import ResultsPerVariableGrid from '../execute/ResultsPerVariableGrid.jsx';
+import ResultsSubGroup from '../execute/ResultsSubGroup.jsx';
 import LiveParameterSliders from '../execute/LiveParameterSliders.jsx';
 import PublishedCaseComparison from './PublishedCaseComparison.jsx';
 import { formatDisplayNumber } from '../shared/charts/formatValue.js';
@@ -336,6 +337,11 @@ export default function SimulatorPage({ modelId }) {
   const visibleChartData = useMemo(
     () => filterChartDataToSeries(chartData, visibleSeries),
     [chartData, visibleSeries],
+  );
+  // The outputs by sub-model, each group collapsible (null: render flat).
+  const outputGroups = useMemo(
+    () => (modelJson ? groupBySubModel(visibleSeries, modelJson) : null),
+    [visibleSeries, modelJson],
   );
 
   const goals = useMemo(
@@ -688,12 +694,23 @@ export default function SimulatorPage({ modelId }) {
                       ? `The model under “${selectedCase.name}”.`
                       : 'The model as published.'}
                   </p>
-                  <ResultsPerVariableGrid
-                    model={modelJson}
-                    seriesList={visibleSeries}
-                    chartData={visibleChartData}
-                    hiddenKeys={new Set()}
-                  />
+                  {outputGroups ? outputGroups.map(g => (
+                    <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
+                      <ResultsPerVariableGrid
+                        model={modelJson}
+                        seriesList={g.items}
+                        chartData={visibleChartData}
+                        hiddenKeys={new Set()}
+                      />
+                    </ResultsSubGroup>
+                  )) : (
+                    <ResultsPerVariableGrid
+                      model={modelJson}
+                      seriesList={visibleSeries}
+                      chartData={visibleChartData}
+                      hiddenKeys={new Set()}
+                    />
+                  )}
                 </>
               ) : sim.status === 'complete' ? (
                 <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>
