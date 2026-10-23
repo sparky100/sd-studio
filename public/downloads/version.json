@@ -1,5 +1,5 @@
 {
-  "version": "0.8.3",
-  "notes": "Internal: the batch runner now passes each finished run to its progress callback (used by the published simulator to draw cases as they finish). No change to any tool's results.",
-  "serverSha256": "81087c39ebd41a1b486a2271f7edd86679ac80fa17d91a179b0f5af685cf22b2"
+  "version": "0.8.4",
+  "notes": "Sub-models can declare an interface (ADR-042): input ports, output ports and flow ports. The validator now warns when a declared sub-model's boundary is crossed without a port, or when an input port's units differ from its source's.",
+  "serverSha256": "e81703ebeb3c63f1792b1f8e439b3e982385c1925f43cefbfcf72ac98de68875"
 }

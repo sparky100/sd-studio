@@ -7,6 +7,7 @@ import { initialEvaluableAuxNames } from './initialEvaluation.js';
 // The cache module imports this one too; the cycle is safe because
 // neither touches the other's exports until a function is called.
 import { cachedTopologicalSort } from './modelCache.js';
+import { subModelInterfaceIssues } from './subModelInterface.js';
 import { parseUnitString, formatUnit, inferUnits, unitsEqual, canonicalTimeSymbol, compareUnits, formatUnitFactor, unitFactorMagnitude, UNKNOWN } from './units.js';
 import { detectLoops } from './loops.js';
 
@@ -591,6 +592,16 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
         warnings.push(`Sub-model '${sm.name}': headline variable '${headlineVar.name}' is no longer a member of this sub-model.`);
       }
     }
+  }
+
+  // ── W8c: Declared sub-model interface crossed without a port (never blocks) ─
+  // ADR-042: a sub-model that has declared its interface keeps its
+  // boundary through ports. A crossing that skips one is a modelling
+  // finding, not a simulation error: the engine runs the flat model either
+  // way. Includes an input port whose units differ from its source's.
+  for (const sm of (modelJson.subModels || [])) {
+    if (!sm) continue;
+    for (const issue of subModelInterfaceIssues(modelJson, sm.id)) warnings.push(issue.message);
   }
 
   // ── W9: Reserved-word variable name (collides with a logical operator) ───────

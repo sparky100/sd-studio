@@ -32,6 +32,7 @@ import { parseEquation, getReferencedVariables } from './equations.js';
 import { findVariableReferences } from './variableUsage.js';
 import { detectLoops } from './loops.js';
 import { getSubscripts, elementsOfSubscripts } from './subscriptUtils.js';
+import { isInterfaceDeclared, subModelPorts, subModelInterfaceIssues } from './subModelInterface.js';
 
 export const VARIABLE_KINDS = ['stock', 'flow', 'auxiliary', 'constant', 'tableFunction'];
 
@@ -605,6 +606,11 @@ export function explainSubModel(model, subModelId, options = {}) {
     stocks,
     internalFlows,
     boundary: { inputs, outputs },
+    // ADR-042: 'declared' when the sub-model keeps its boundary through
+    // ports; 'open' (pure grouping) otherwise.
+    interface: isInterfaceDeclared(subModel) ? 'declared' : 'open',
+    ports: subModelPorts(model, subModelId),
+    interfaceIssues: subModelInterfaceIssues(model, subModelId),
     loops: allLoops(ctx)
       .filter(l => (l.nodeIds || []).some(id => memberIds.has(id)))
       .map(l => ({
