@@ -17,6 +17,13 @@ export function loopDisplayName(loop, loopNames) {
   return [...shown, names[0]].join(' → ');
 }
 
+// Every variable on the loop, in order, back to the start: what a
+// shortened or custom name stands for.
+export function loopFullChain(loop) {
+  const names = loop.nodeNames?.length ? loop.nodeNames : [loop.id];
+  return [...names, names[0]].join(' → ');
+}
+
 export function loopTypeWords(loop) {
   return loop.type === 'R' ? 'reinforcing' : 'balancing';
 }
