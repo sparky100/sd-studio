@@ -1,6 +1,6 @@
 # ADR-042: Sub-Model Interfaces, Isolated Testing, and a Copy-Based Library
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** October 2026
 
 ## Context
@@ -167,7 +167,7 @@ pattern: `sd_submodel_library` (id, owner_id, name, description,
 created_at) and `sd_submodel_library_versions` (library_id, version,
 payload jsonb, engine_version, test_summary, created_at). Versions are
 immutable, enforced by a trigger as for `sd_runs`. RLS: owner read/write
-in v1. Sharing scope is an open question (below).
+in v1 (decided: owner only).
 
 **Publish** a sub-model from its Inspector. Gate: the interface is
 declared, there are no boundary warnings, units are clean, and every
@@ -252,11 +252,9 @@ review. Phase 2 does not need Phase 3. Phase 3 needs both.
 - **Library drift.** Copies go stale on purpose. Provenance makes the
   staleness visible, and nothing syncs silently.
 
-## Open questions
+## Decisions on the open questions (Simon, 23 October 2026)
 
-1. Library sharing in v1: owner only (proposed), every Loop user, or a
-   curated public set plus private entries?
-2. Should publishing require all sub-model tests to pass (proposed), or
-   only warn?
-3. Input-port naming: `<Sub-model> <source name>` (proposed), or let the
-   user pick the name at declare time?
+1. The v1 library is visible to its owner only.
+2. Publishing requires every sub-model test to pass.
+3. An input port is named after its sub-model and its source, for example
+   `Finance Revenue`.
