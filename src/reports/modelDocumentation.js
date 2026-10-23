@@ -222,9 +222,6 @@ export function buildModelDocumentation(model, { includeEvidence = true } = {}) 
         inflows: s.inflows.map(f => ({ name: f.name, inside: f.inside })),
         outflows: s.outflows.map(f => ({ name: f.name, inside: f.inside })),
       })),
-      loops: explanation.loops.map(l => ({
-        type: l.type, label: l.label || '', members: l.members,
-      })),
       goals: explanation.goals.map(g => ({
         label: g.label || '', metric: g.metric || '', operator: g.operator || '', target: g.target,
       })),
@@ -357,10 +354,6 @@ export function modelDocumentationMarkdown(doc) {
           const to = f.to ? `${f.to}${f.toInside ? '' : ' (outside)'}` : '—';
           out.push(`- ${f.name}: ${from} → ${to}`);
         }
-        out.push('');
-      }
-      if (sm.loops.length) {
-        out.push(`**Feedback loops it sits in:** ${sm.loops.map(l => l.label || l.members.join(' → ')).join('; ')}`);
         out.push('');
       }
       if (sm.goals.length) {
@@ -580,7 +573,6 @@ ${doc.subModels.length > 0 ? `<h2>2. Sub-models</h2>${doc.subModels.map(sm => {
     ${sm.inputs.length ? `<p><strong>Takes in from outside</strong> (${sm.inputs.length}): ${sm.inputs.map(i => `${esc(i.name)} <span class="sub">(${esc(boundaryVia(i))})</span>`).join('; ')}</p>` : ''}
     ${sm.outputs.length ? `<p><strong>Feeds out</strong> (${sm.outputs.length}): ${sm.outputs.map(o => `${esc(o.name)} <span class="sub">(${esc(boundaryVia(o))})</span>`).join('; ')}</p>` : ''}
     ${sm.internalFlows.length ? `<p><strong>How it is put together internally</strong></p><table class="meta"><tr><th>Flow</th><th>From</th><th>To</th></tr>${sm.internalFlows.map(f => `<tr><td>${esc(f.name)}</td><td>${esc(f.from || '—')}${f.fromInside ? '' : ' <span class="sub">(outside)</span>'}</td><td>${esc(f.to || '—')}${f.toInside ? '' : ' <span class="sub">(outside)</span>'}</td></tr>`).join('')}</table>` : ''}
-    ${sm.loops.length ? `<p><strong>Feedback loops it sits in:</strong> ${sm.loops.map(l => esc(l.label || l.members.join(' → '))).join('; ')}</p>` : ''}
     ${sm.goals.length ? `<p><strong>Goals it is measured against:</strong> ${sm.goals.map(g => esc(`${g.label || '(unnamed)'} ${g.metric} ${g.operator} ${g.target}`)).join('; ')}</p>` : ''}
     ${ev ? `<p class="sub">Backing evidence: ${sm.evidenceCoverage.backed} of ${sm.evidenceCoverage.total} members.</p>` : ''}
     <table class="meta"><tr><th>Member</th><th>Kind</th><th>Units</th><th>Description</th></tr>${sm.members.map(mem => `<tr><td>${esc(mem.name)}</td><td>${esc(mem.kindLabel)}</td><td>${esc(mem.units)}</td><td>${esc(mem.description)}</td></tr>`).join('')}</table>

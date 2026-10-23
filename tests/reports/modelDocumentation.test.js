@@ -64,6 +64,13 @@ const withStructure = {
   ],
 };
 
+// A sub-model with a feedback loop inside it: Retirement drains Capacity
+// at a rate set by Capacity itself.
+const withLoop = {
+  ...withStructure,
+  flows: withStructure.flows.map(f => (f.id === 'f2' ? { ...f, equation: 'Capacity * 0.1' } : f)),
+};
+
 describe('buildModelDocumentation', () => {
   test('lists every variable with its kind, units and equation', () => {
     const doc = buildModelDocumentation(model);
@@ -288,6 +295,21 @@ describe('modelDocumentationHtml', () => {
 // published. Without the evidence, the backing sections are left out —
 // "none recorded" on every variable would say the model has no backing,
 // when the reader has simply not been shown it.
+// "Feedback loops it sits in" listed every loop through a sub-model. On a
+// large model that is dozens of long member chains per sub-model, which no
+// reader can use, so it is left out of every rendering.
+describe('sub-model feedback loops', () => {
+  const doc = buildModelDocumentation(withLoop);
+
+  test('are not listed in the Markdown', () => {
+    expect(modelDocumentationMarkdown(doc)).not.toContain('Feedback loops it sits in');
+  });
+
+  test('are not listed in the HTML', () => {
+    expect(modelDocumentationHtml(doc)).not.toContain('Feedback loops it sits in');
+  });
+});
+
 describe('model documentation without the evidence', () => {
   const m = {
     name: 'M',
