@@ -24978,6 +24978,153 @@ function inferUnits(ast, unitScope) {
   return { unit, mismatches };
 }
 
+// ../src/engine/subModelInterface.js
+var PORT_KINDS = ["in", "out", "flow"];
+var KIND_LIST = [
+  ["stock", "stocks"],
+  ["flow", "flows"],
+  ["auxiliary", "auxiliaries"],
+  ["constant", "constants"]
+];
+var EQUATION_FIELD = { stock: "initialEquation", flow: "equation", auxiliary: "equation" };
+function isInterfaceDeclared(subModel) {
+  return subModel?.interface === "declared";
+}
+function subModelIdOf(v) {
+  return v?.subModelId ?? v?.sectorId ?? null;
+}
+function allVariables(model) {
+  const out = [];
+  for (const [kind, key] of KIND_LIST) {
+    for (const v of model[key] || []) if (v) out.push({ kind, key, variable: v });
+  }
+  return out;
+}
+function equationTexts(kind, v) {
+  const field = EQUATION_FIELD[kind];
+  if (!field) return [];
+  const texts = [v[field]];
+  if (v.exceptEquations) texts.push(...Object.values(v.exceptEquations));
+  return texts.filter((t) => typeof t === "string" && t.trim() !== "");
+}
+function referencedIds(kind, v, byName) {
+  const ids = /* @__PURE__ */ new Set();
+  const names = new Set(byName.keys());
+  for (const text2 of equationTexts(kind, v)) {
+    const parsed = parseEquation(text2, names);
+    if (!parsed.ok) continue;
+    for (const name of getReferencedVariables(parsed.ast)) {
+      const hit = byName.get(name);
+      if (hit && hit.variable.id !== v.id) ids.add(hit.variable.id);
+    }
+  }
+  return ids;
+}
+function indexByName(model) {
+  const byName = /* @__PURE__ */ new Map();
+  const byId = /* @__PURE__ */ new Map();
+  for (const entry of allVariables(model)) {
+    if (!byName.has(entry.variable.name)) byName.set(entry.variable.name, entry);
+    byId.set(entry.variable.id, entry);
+  }
+  return { byName, byId };
+}
+function subModelPorts(model, subModelId2) {
+  return allVariables(model).filter(({ variable }) => subModelIdOf(variable) === subModelId2 && PORT_KINDS.includes(variable.port)).map(({ kind, variable }) => ({
+    id: variable.id,
+    name: variable.name,
+    kind,
+    port: variable.port,
+    units: variable.units || "",
+    description: variable.description || ""
+  }));
+}
+function subModelInterfaceIssues(model, subModelId2) {
+  const subModel = (model?.subModels || []).find((sm) => sm && sm.id === subModelId2);
+  if (!isInterfaceDeclared(subModel)) return [];
+  const { byName, byId } = indexByName(model);
+  const issues = [];
+  const label = subModel.name || "Sub-model";
+  const isMember = (id) => subModelIdOf(byId.get(id)?.variable) === subModelId2;
+  for (const { kind, variable } of allVariables(model)) {
+    const inside = subModelIdOf(variable) === subModelId2;
+    if (inside && variable.port) {
+      const wrongKind = !PORT_KINDS.includes(variable.port) || variable.port === "in" && kind !== "auxiliary" || variable.port === "flow" && kind !== "flow" && kind !== "stock";
+      if (wrongKind) {
+        issues.push({
+          type: "port-kind",
+          variableId: variable.id,
+          message: `Sub-model '${label}': '${variable.name}' cannot be a '${variable.port}' port. Input ports are auxiliaries; flow ports are flows or stocks.`
+        });
+      }
+    }
+    if (inside && variable.port === "in" && kind === "auxiliary") {
+      const issue2 = portUnitsIssue(variable, byName, label);
+      if (issue2) issues.push(issue2);
+    }
+    for (const refId of referencedIds(kind, variable, byName)) {
+      const ref = byId.get(refId).variable;
+      if (inside && !isMember(refId) && variable.port !== "in") {
+        issues.push({
+          type: "undeclared-input",
+          variableId: variable.id,
+          message: `Sub-model '${label}': '${variable.name}' reads '${ref.name}' from outside without an input port.`
+        });
+      }
+      if (!inside && isMember(refId) && ref.port !== "out" && ref.port !== "flow") {
+        issues.push({
+          type: "undeclared-output",
+          variableId: refId,
+          message: `Sub-model '${label}': '${variable.name}' reads '${ref.name}', which is not an output port.`
+        });
+      }
+    }
+  }
+  for (const flow of model.flows || []) {
+    if (!flow) continue;
+    const flowInside = subModelIdOf(flow) === subModelId2;
+    for (const stockId2 of [flow.sourceStockId, flow.destStockId]) {
+      if (!stockId2 || !byId.has(stockId2)) continue;
+      const stockInside = isMember(stockId2);
+      if (flowInside === stockInside) continue;
+      const stock = byId.get(stockId2).variable;
+      const portHolder = flowInside ? flow : stock;
+      if (portHolder.port === "flow") continue;
+      issues.push({
+        type: "undeclared-flow",
+        variableId: portHolder.id,
+        message: flowInside ? `Sub-model '${label}': flow '${flow.name}' moves '${stock.name}' outside the sub-model but is not a flow port.` : `Sub-model '${label}': stock '${stock.name}' is moved by '${flow.name}' from outside but is not a flow port.`
+      });
+    }
+  }
+  return issues;
+}
+function portUnitsIssue(port, byName, label) {
+  const names = new Set(byName.keys());
+  const parsed = parseEquation(port.equation || "", names);
+  if (!parsed.ok || parsed.ast.type !== "Var") return null;
+  const source = byName.get(parsed.ast.name)?.variable;
+  if (!source || !port.units || !source.units) return null;
+  const portU = parseUnitString(port.units);
+  const sourceU = parseUnitString(source.units);
+  const cmp = compareUnits(portU, sourceU);
+  if (cmp.status === "incompatible") {
+    return {
+      type: "port-units",
+      variableId: port.id,
+      message: `Sub-model '${label}': input port '${port.name}' is in '${port.units}' but its source '${source.name}' is in '${source.units}'.`
+    };
+  }
+  if (cmp.status === "scale") {
+    return {
+      type: "port-units",
+      variableId: port.id,
+      message: `Sub-model '${label}': input port '${port.name}' is in '${port.units}' but its source '${source.name}' is in '${source.units}' \u2014 they differ by a factor of ${formatUnitFactor(unitFactorMagnitude(cmp.factor))}, so the port needs a conversion in its equation.`
+    };
+  }
+  return null;
+}
+
 // ../src/shared/nodeLabels.js
 var NODE_LABELS = {
   stock: {
@@ -25466,6 +25613,10 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
         warnings.push(`Sub-model '${sm.name}': headline variable '${headlineVar.name}' is no longer a member of this sub-model.`);
       }
     }
+  }
+  for (const sm of modelJson.subModels || []) {
+    if (!sm) continue;
+    for (const issue2 of subModelInterfaceIssues(modelJson, sm.id)) warnings.push(issue2.message);
   }
   {
     const RESERVED_WORDS = /* @__PURE__ */ new Set(["AND", "OR", "NOT"]);
@@ -26698,9 +26849,9 @@ function buildAnalysisGrounding(model, result, extras = {}) {
 }
 
 // ../src/engine/variableUsage.js
-var EQUATION_FIELD = { stock: "initialEquation", flow: "equation", auxiliary: "equation" };
+var EQUATION_FIELD2 = { stock: "initialEquation", flow: "equation", auxiliary: "equation" };
 var LIST_KEY = { stock: "stocks", flow: "flows", auxiliary: "auxiliaries", constant: "constants", tableFunction: "tableFunctions" };
-function equationTexts(v, eqField) {
+function equationTexts2(v, eqField) {
   return [v[eqField], ...Object.values(v.exceptEquations || {})];
 }
 function findVariable(model, id) {
@@ -26715,10 +26866,10 @@ function findVariableReferences(model, variableId) {
   if (!target) return [];
   const refs = [];
   for (const kind of ["stock", "flow", "auxiliary"]) {
-    const eqField = EQUATION_FIELD[kind];
+    const eqField = EQUATION_FIELD2[kind];
     for (const v of model[LIST_KEY[kind]] || []) {
       if (v.id === variableId) continue;
-      if (equationTexts(v, eqField).some((text2) => findIdentifierSpans(text2, target.name).length > 0)) {
+      if (equationTexts2(v, eqField).some((text2) => findIdentifierSpans(text2, target.name).length > 0)) {
         refs.push({ kind, id: v.id, name: v.name, via: "equation" });
       }
     }
@@ -26803,7 +26954,7 @@ function renameVariableEverywhere(model, variableId, newName) {
   };
   if (countVariablesNamed(model, oldName) > 1) return updated;
   for (const kind of ["stock", "flow", "auxiliary"]) {
-    const eqField = EQUATION_FIELD[kind];
+    const eqField = EQUATION_FIELD2[kind];
     updated = {
       ...updated,
       [LIST_KEY[kind]]: (updated[LIST_KEY[kind]] || []).map((v) => ({
@@ -26820,7 +26971,7 @@ function renameVariableEverywhere(model, variableId, newName) {
 
 // ../src/engine/modelExplanation.js
 var VARIABLE_KINDS = ["stock", "flow", "auxiliary", "constant", "tableFunction"];
-var EQUATION_FIELD2 = {
+var EQUATION_FIELD3 = {
   stock: "initialEquation",
   flow: "equation",
   auxiliary: "equation"
@@ -26871,7 +27022,7 @@ function buildVariableIndex(model) {
   }
   return { byName, duplicates };
 }
-function subModelIdOf(v) {
+function subModelIdOf2(v) {
   return v?.subModelId ?? v?.sectorId ?? null;
 }
 function makeContext(model, options = {}) {
@@ -26894,7 +27045,7 @@ function nameOfId(ctx, id) {
   return hit ? hit.variable.name : id;
 }
 function astFor(ctx, entry) {
-  const field = EQUATION_FIELD2[entry.kind];
+  const field = EQUATION_FIELD3[entry.kind];
   if (!field) return { ast: null, error: null };
   const expr = entry.variable[field];
   if (typeof expr !== "string" || !expr.trim()) return { ast: null, error: null };
@@ -27003,7 +27154,7 @@ function sourceOf(ctx, entry) {
   if (kind === "tableFunction") {
     return { label: SOURCE_LABEL.tableFunction, text: `${(variable.xyData || []).length} point${(variable.xyData || []).length === 1 ? "" : "s"}` };
   }
-  const field = EQUATION_FIELD2[kind];
+  const field = EQUATION_FIELD3[kind];
   return { label: SOURCE_LABEL[kind], text: typeof variable[field] === "string" ? variable[field] : "" };
 }
 function blankNode(entry) {
@@ -27099,7 +27250,7 @@ function explainVariable(model, variableId, options = {}) {
     operator: g.operator || "",
     target: g.target
   }));
-  const smId = subModelIdOf(v);
+  const smId = subModelIdOf2(v);
   const sm = (model.subModels || []).find((s) => s && s.id === smId) || null;
   return {
     id,
@@ -27142,7 +27293,7 @@ function explainSubModel(model, subModelId2, options = {}) {
   const members = [];
   for (const kind of ["stock", "flow", "auxiliary", "constant"]) {
     for (const v of listFor(model, kind)) {
-      if (subModelIdOf(v) !== subModelId2) continue;
+      if (subModelIdOf2(v) !== subModelId2) continue;
       members.push({
         id: v.id,
         kind,
@@ -27241,6 +27392,11 @@ function explainSubModel(model, subModelId2, options = {}) {
     stocks,
     internalFlows,
     boundary: { inputs, outputs },
+    // ADR-042: 'declared' when the sub-model keeps its boundary through
+    // ports; 'open' (pure grouping) otherwise.
+    interface: isInterfaceDeclared(subModel) ? "declared" : "open",
+    ports: subModelPorts(model, subModelId2),
+    interfaceIssues: subModelInterfaceIssues(model, subModelId2),
     loops: allLoops(ctx).filter((l) => (l.nodeIds || []).some((id) => memberIds.has(id))).map((l) => ({
       stableId: l.stableId,
       type: l.type,
@@ -28240,7 +28396,7 @@ function runBatch(runs, onProgress) {
     } catch (e) {
       results.push({ label, error: e.message });
     }
-    if (onProgress) onProgress(i + 1, runs.length, label);
+    if (onProgress) onProgress(i + 1, runs.length, label, results[i]);
   }
   return results;
 }
@@ -30521,7 +30677,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.3";
+var VERSION = "0.8.5";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

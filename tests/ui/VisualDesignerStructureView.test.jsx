@@ -378,3 +378,19 @@ describe('Stocks & flows tidy writes structureNodes and keeps the diagram in pla
     expect(patch.graph.structureNodes.b1).toEqual({ x: 900, y: 800 });
   });
 });
+
+describe('openOnStocksAndFlows (Design always opens on Stocks & flows)', () => {
+  test('opens on Stocks & flows even when this model last used Full', () => {
+    setMobile(false);
+    localStorage.setItem('sd.viewPrefs.sfDefault', JSON.stringify({ structureView: false }));
+    render(<VisualDesigner model={{ ...seededModel, id: 'sfDefault' }} openOnStocksAndFlows />);
+    expect(currentDiagram()).toBe('Stocks & flows');
+  });
+
+  test('without it, the last-used diagram is restored', () => {
+    setMobile(false);
+    localStorage.setItem('sd.viewPrefs.sfDefault', JSON.stringify({ structureView: false }));
+    render(<VisualDesigner model={{ ...seededModel, id: 'sfDefault' }} />);
+    expect(currentDiagram()).toBe('Full');
+  });
+});

@@ -24,8 +24,9 @@ import { useMediaQuery } from '../shared/useMediaQuery.js';
 // and where the simulator stops being a page you poke and becomes
 // something you can read.
 //
-// It runs the baseline and every published case in ONE worker batch
-// (the same machinery the Run tab's Scenarios panel uses), then:
+// It runs the baseline and every published case as one worker batch
+// (the same machinery the Run tab's Scenarios panel uses), shared between
+// a few workers on a multi-core machine, then:
 //
 //   - charts each exposed output with the baseline and one line per
 //     case, so the difference between the cases is the shape of the
@@ -42,6 +43,30 @@ function cloneModel(model) {
   return JSON.parse(JSON.stringify(model));
 }
 
+// How many workers share the cases. A phone or an old laptop has two
+// cores and gets one worker, so the page stays responsive; a desktop runs
+// up to four cases at once. Each worker holds its own copy of the model,
+// so more than four costs memory for little gain on a seven-run batch.
+export function comparisonWorkerCount(runCount, cores) {
+  const available = Math.max(1, (Number(cores) || 2) - 1);
+  return Math.max(1, Math.min(runCount, available, 4));
+}
+
+// The runs that can be drawn so far: the leading run of finished entries.
+// A case's line style comes from its position among the drawn cases, so
+// drawing case 3 before case 2 would restyle case 3 the moment case 2
+// arrived. Drawing only the finished PREFIX keeps every line as it first
+// appeared. Null until the baseline is in — every chart is drawn from it.
+export function drawableResults(partial) {
+  if (!partial || !partial[0]) return null;
+  const out = [];
+  for (const entry of partial) {
+    if (!entry) break;
+    out.push(entry);
+  }
+  return out;
+}
+
 // What a case sets, by name — "Carbon price = 80, Demand growth[North] = 0.02".
 export function describeCaseChanges(model, overrides) {
   const nameById = new Map([
@@ -55,7 +80,7 @@ export function describeCaseChanges(model, overrides) {
   }).join(', ');
 }
 
-export default function PublishedCaseComparison({ model, cases, exposedOutputIds, config, download = null }) {
+export default function PublishedCaseComparison({ model, cases, exposedOutputIds, config, download = null, onBaselineResult = null }) {
   const { C: d } = useTheme();
   const [downloadNote, setDownloadNote] = useState(null);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -84,14 +109,32 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
   useEffect(() => {
     if (started || runs.length === 0) return;
     setStarted(true);
-    batch.run(runs);
+    const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined;
+    batch.run(runs, { progressive: true, workers: comparisonWorkerCount(runs.length, cores) });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the batch is
     // run once, when the runs are first available; `runs` is a fresh array
     // every render and would re-run the whole batch.
   }, [runs, started]);
 
-  const results = batch.results;
+  // The finished runs. While the batch is running these are the ones
+  // that have landed, so the baseline's charts appear as soon as it is
+  // done and each case's line joins them as it finishes, instead of the
+  // visitor watching a progress line until the slowest case is in.
+  const complete = batch.status === 'complete';
+  const results = useMemo(
+    () => (complete ? batch.results : drawableResults(batch.partial)),
+    [complete, batch.results, batch.partial],
+  );
+  const pendingCount = complete ? 0 : (runs.length - (results?.length || 0));
   const baseResult = results?.[0]?.result || null;
+
+  // The baseline is handed up as soon as it lands, so the page's "Try it"
+  // view can open on it without running the model again.
+  useEffect(() => {
+    if (baseResult && onBaselineResult) onBaselineResult(baseResult);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the callback
+    // is a state setter; the result is the only dependency.
+  }, [baseResult]);
 
   const seriesList = useMemo(
     () => (baseResult ? expandSeries(baseResult, model) : []),
@@ -173,17 +216,21 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
     );
   }
 
-  if (batch.status !== 'complete') {
-    // A big model takes seconds per case, and a phone several times that.
-    // Saying WHICH case is running turns a blank wait into a page that
-    // is visibly working.
-    const p = batch.progress;
+  const p = batch.progress;
+  const progressLine = p?.total
+    ? `Running the cases — ${p.done || 0} of ${p.total} done…`
+    : 'Running the cases…';
+
+  if (!results) {
+    // Nothing to draw until the baseline is in. A big model takes seconds
+    // per case, and a phone several times that, so the charts' places are
+    // held by placeholders the size of the charts to come: the page does
+    // not jump when they arrive, and it is visibly working.
     return (
-      <p style={{ color: d.textMuted, fontSize: t.fontSize.sm, margin: 0 }}>
-        {p?.total
-          ? `Running ${Math.min((p.done || 0) + 1, p.total)} of ${p.total} cases…`
-          : 'Running the cases…'}
-      </p>
+      <div aria-busy="true">
+        <p role="status" style={{ color: d.textMuted, fontSize: t.fontSize.sm, margin: '0 0 12px' }}>{progressLine}</p>
+        <ChartPlaceholders count={Math.min(Math.max(exposedOutputIds?.size || 0, 2), isMobile ? 2 : 6)} isMobile={isMobile} />
+      </div>
     );
   }
 
@@ -221,8 +268,13 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
   }
 
   return (
-    <div>
-      {download && (
+    <div aria-busy={!complete}>
+      {!complete && (
+        <p role="status" style={{ color: d.textMuted, fontSize: t.fontSize.sm, margin: '0 0 12px' }}>
+          {`${progressLine} The charts fill in as each case finishes; ${pendingCount} still to come.`}
+        </p>
+      )}
+      {download && complete && (
         <div style={{ marginBottom: t.space.md }}>
           <button
             type="button"
@@ -265,8 +317,9 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
       )}
 
       {/* The matrix on a wide screen; on a phone the cards below replace
-          it (both used to render on a phone). */}
-      {!isMobile && goalRows.length > 0 && (
+          it (both used to render on a phone). Only once every case is in:
+          a table with columns missing reads as a verdict that is not. */}
+      {complete && !isMobile && goalRows.length > 0 && (
         <div style={{ marginTop: t.space.lg }}>
           <h3 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 6px' }}>Goals</h3>
           <div style={{ overflowX: 'auto' }}>
@@ -317,7 +370,7 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
           on a phone each goal becomes a card, with the cases listed
           under it. The same verdicts, read top to bottom instead of
           across. */}
-      {isMobile && goalRows.length > 0 && (
+      {complete && isMobile && goalRows.length > 0 && (
         <div style={{ marginTop: t.space.lg }}>
           <h3 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 6px' }}>Goals</h3>
           {goalRows.map(row => (
@@ -346,6 +399,21 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+// Grey blocks in the shape of the chart grid, held while the baseline runs.
+function ChartPlaceholders({ count, isMobile }) {
+  const { C: d } = useTheme();
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(320px, 1fr))', gap: t.space.md }}>
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} data-testid="chart-placeholder" style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md }}>
+          <div style={{ height: 12, width: '45%', background: d.border, borderRadius: 4, marginBottom: 12, opacity: 0.6 }} />
+          <div style={{ height: 180, background: d.border, borderRadius: 4, opacity: 0.25 }} />
+        </div>
+      ))}
     </div>
   );
 }

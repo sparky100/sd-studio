@@ -1,5 +1,5 @@
 {
-  "version": "0.8.3",
+  "version": "0.8.5",
   "notes": "Internal: shared loop-dominance code gained design-loop grouping for the app's Dominance page. No change to what the tools report.",
-  "serverSha256": "fd047e56cae0535b46940d57516b1078bca89d6580d6a273db7efe959ec54459"
+  "serverSha256": "7aca418d0fe15039c4301ef8763dc8f1abf7eeff2894cd2a3c4d87a5f1d88e1a"
 }
