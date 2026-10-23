@@ -164,16 +164,40 @@ describe('LoopDominancePanel — many loops', () => {
     result = buildModel(covid, { stopTime: d.stopTime, dt: d.dt, integrationMethod: d.integrationMethod, seed: 1, warmupPeriod: 0, stochasticTerms: false, outputVariables: [] }).run();
   });
 
-  test('lists the loops that matter; the minor ones are behind one collapsed row', () => {
+  test('lists the top 10 loops that matter, then the rest on request; the minor ones are behind one collapsed row', () => {
     render(<LoopDominancePanel model={covid} result={result} />);
-    const shown = screen.getAllByTestId('dominance-loop-row').length;
-    expect(shown).toBeGreaterThan(1);
-    expect(shown).toBeLessThan(37);
-    expect(screen.getByTestId('dominance-loop-count').textContent).toMatch(new RegExp(`${shown} of 37 scored loops matter`));
+    const matter = Number(screen.getByTestId('dominance-loop-count').textContent.match(/^(\d+) of 37 scored loops matter/)[1]);
+    expect(matter).toBeGreaterThan(10);
+    expect(matter).toBeLessThan(37);
+    expect(screen.getAllByTestId('dominance-loop-row')).toHaveLength(10);
+    expect(screen.queryByTestId('dominance-minor-toggle')).toBeNull();
+    const more = screen.getByTestId('dominance-more-toggle');
+    expect(more.textContent).toMatch(new RegExp(`Show ${matter - 10} more`));
+    fireEvent.click(more);
+    expect(screen.getAllByTestId('dominance-loop-row')).toHaveLength(matter);
     const toggle = screen.getByTestId('dominance-minor-toggle');
-    expect(toggle.textContent).toMatch(new RegExp(`${37 - shown} minor loops`));
+    expect(toggle.textContent).toMatch(new RegExp(`${37 - matter} minor loops`));
     fireEvent.click(toggle);
     expect(screen.getAllByTestId('dominance-loop-row').length).toBe(37);
+    fireEvent.click(screen.getByTestId('dominance-more-toggle'));
+    expect(screen.getAllByTestId('dominance-loop-row')).toHaveLength(10);
+  });
+
+  test('a shortened loop name opens out to the full loop without selecting the row', () => {
+    render(<LoopDominancePanel model={covid} result={result} />);
+    // Rows are re-rendered on each change, so look the row up again each time.
+    const idx = screen.getAllByTestId('dominance-loop-row').findIndex(r => r.querySelector('[data-testid="dominance-loop-expand"]'));
+    const row = () => screen.getAllByTestId('dominance-loop-row')[idx];
+    expect(idx).toBeGreaterThanOrEqual(0);
+    expect(row().textContent).toMatch(/…/);
+    const before = row().getAttribute('aria-pressed');
+    fireEvent.click(row().querySelector('[data-testid="dominance-loop-expand"]'));
+    const chain = row().querySelector('[data-testid="dominance-loop-chain"]').textContent;
+    expect(chain).not.toMatch(/…/);
+    expect(chain.split(' → ').length).toBeGreaterThan(5);
+    expect(row().getAttribute('aria-pressed')).toBe(before);
+    fireEvent.click(row().querySelector('[data-testid="dominance-loop-expand"]'));
+    expect(row().querySelector('[data-testid="dominance-loop-chain"]')).toBeNull();
   });
 
   test('search, "through a variable" and type narrow the list, with a count', () => {
