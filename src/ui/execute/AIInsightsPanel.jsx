@@ -4,6 +4,7 @@ import { buildNarrativePrompt, buildLoopAnalysisPrompt, buildSensitivityPrompt, 
 import { detectLoops } from '../../engine/loops.js';
 import { computeLoopDominance } from '../../engine/loopDominance.js';
 import { fullLoopDominanceFor } from '../shared/useFullLoopAnalysis.js';
+import { groupByDesignLoop } from '../../engine/loopDominanceSummary.js';
 import { rankParameterSensitivity } from '../../engine/sensitivityRanking.js';
 import { findAnomalies, explainAnomaly } from '../../llm/anomalyAnalysis.js';
 import { resolveExperiments } from '../../llm/experimentProposals.js';
@@ -15,10 +16,12 @@ import Markdown from '../shared/Markdown.jsx';
 // worked out; a model it can't score still gets a narrative. A full loop
 // analysis the user ran on the Dominance page wins over the quick one: it
 // scores loops through delays and works on models the quick one can't.
+// On a subscripted model each element's copy of a loop is folded into one
+// loop per Design loop, as the Dominance page shows them by default.
 function safeDominance(model, result) {
   const full = fullLoopDominanceFor(result);
-  if (full) return full;
-  try { return computeLoopDominance(model, result); } catch { return null; }
+  if (full) return groupByDesignLoop(full);
+  try { return groupByDesignLoop(computeLoopDominance(model, result)); } catch { return null; }
 }
 
 function Tab({ label, active, onClick, disabled, d }) {

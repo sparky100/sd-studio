@@ -97,6 +97,103 @@ export function loopRanking(dom, opts = {}) {
   };
 }
 
+// On a subscripted model each element's copy of a loop is scored as a loop
+// of its own (ADR-041), so one Design loop's share is split across
+// "[Default]", "[Fixed]"… copies and a chart of the top few leaves most of
+// the behaviour in Other. This folds the copies back into one loop per
+// Design loop: the same variables in the same order, whatever elements they
+// run through. Shares add (they are shares of one total), the loop in
+// charge is recomputed from the summed shares, and each grouped loop keeps
+// its copies under `members`. Returns the dominance unchanged when nothing
+// would group (no subscripts, or every Design loop has one copy).
+const ELEMENT_SUFFIX = /\[[^\]]*\]$/;
+function designLoopKey(loop) {
+  const ids = loop.baseNodeIds;
+  if (!ids?.length) return null;
+  // The same cycle can be written from any starting variable: start at the
+  // smallest id so every copy gets the same key.
+  let best = 0;
+  for (let i = 1; i < ids.length; i++) if (ids[i] < ids[best]) best = i;
+  const rot = [...ids.slice(best), ...ids.slice(0, best)];
+  const via = (loop.via || []).map(v => v.fn).sort().join(',');
+  return `${rot.join('>')}${via ? `|via:${via}` : ''}`;
+}
+
+export function groupByDesignLoop(dom) {
+  const loops = dom?.loops || [];
+  if (!loops.length || dom.unsupported || dom.tooComplex) return dom;
+  const groups = new Map();
+  for (const l of loops) {
+    const key = designLoopKey(l) ?? `loop:${l.id}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(l);
+  }
+  if (groups.size === loops.length) return dom;
+  const groupOf = new Map();
+  const list = [...groups.entries()].map(([key, members], g) => {
+    for (const m of members) groupOf.set(m.id, g);
+    return { key, members };
+  });
+  const intervals = (dom.intervals || []).map(iv => {
+    const share = new Array(list.length).fill(null);
+    const signed = new Array(list.length).fill(null);
+    const score = new Array(list.length).fill(null);
+    for (const s of iv.shares) {
+      const g = groupOf.get(s.loopId);
+      if (g == null || s.share == null) continue;
+      share[g] = (share[g] ?? 0) + s.share;
+      signed[g] = (signed[g] ?? 0) + (s.signedShare ?? s.share);
+      score[g] = (score[g] ?? 0) + (s.score ?? 0);
+    }
+    let dominant = -1;
+    for (let g = 0; g < list.length; g++) if (share[g] != null && (dominant < 0 || share[g] > share[dominant])) dominant = g;
+    return { ...iv, share, signed, score, dominant };
+  });
+  // Label in the same order the analysis does: time in charge, then share.
+  const inCharge = new Array(list.length).fill(0);
+  const total = new Array(list.length).fill(0);
+  for (const iv of intervals) {
+    if (iv.dominant >= 0) inCharge[iv.dominant]++;
+    iv.share.forEach((v, g) => { if (v != null) total[g] += v; });
+  }
+  const order = [...list.keys()].sort((a, b) => inCharge[b] - inCharge[a] || total[b] - total[a] || a - b);
+  // Every loop is relabelled in the grouped order, so labels run R1, R2…
+  // as they do in the ungrouped view.
+  const ids = new Array(list.length);
+  let r = 0, b = 0;
+  const grouped = order.map(g => {
+    const { key, members } = list[g];
+    const first = members[0];
+    const id = first.type === 'B' ? `B${++b}` : `R${++r}`;
+    ids[g] = id;
+    if (members.length === 1) return { ...first, id, label: id };
+    const baseStableId = members.find(m => m.baseStableId)?.baseStableId || null;
+    return {
+      id, label: id, type: first.type,
+      stableId: baseStableId || `design:${key}`,
+      nodeIds: first.baseNodeIds,
+      nodeNames: first.nodeNames.map(n => n.replace(ELEMENT_SUFFIX, '')),
+      linkIds: first.linkIds,
+      via: first.via || [],
+      blockedBy: first.blockedBy || [],
+      baseNodeIds: first.baseNodeIds,
+      baseStableId,
+      elements: [...new Set(members.flatMap(m => m.elements || []))],
+      members: members.map(m => ({ id: m.id, nodeNames: m.nodeNames, elements: m.elements || [] })),
+    };
+  });
+  return {
+    ...dom,
+    loops: grouped,
+    groupedFrom: loops.length,
+    intervals: intervals.map(({ share, signed, score, dominant, ...iv }) => ({
+      ...iv,
+      shares: order.map(g => ({ loopId: ids[g], share: share[g], signedShare: signed[g], score: score[g] })),
+      dominantLoopId: dominant >= 0 ? ids[dominant] : null,
+    })),
+  };
+}
+
 // Narrow a list of ranked entries (rankLoops' { loop } or loopRanking's flat
 // rows) by text, by a variable the loop must pass through, and by type.
 // `nameOf(loop)` gives the display name the text is also matched against.

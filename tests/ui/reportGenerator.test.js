@@ -78,3 +78,20 @@ describe('generateReport variable stats and goal peaks on a long time series', (
     expect(html).toContain('goal-met'); // 'stock peak' actual (999) met the target
   });
 });
+
+describe('run report Markdown', () => {
+  test('renders the same sections as the HTML, with table cells and user text kept safe', async () => {
+    const { buildRunReport, runReportMarkdown } = await import('../../src/reports/reportGenerator.js');
+    const report = await buildRunReport(
+      model({ name: 'Pipes | model', description: 'line1\nline2' }), result(),
+      { integrationMethod: 'rk4', dt: 0.1, stopTime: 10, warmupPeriod: 0 },
+      { runId: 'run-1', runLabel: 'Base', engineVersion: '1.0.0', seed: 42, runTimestamp: Date.now() },
+    );
+    const text = runReportMarkdown(report);
+    for (const h of ['## 1. Model Summary', '## 2. Experiment Configuration', '## 3. Results', '## 7. Run Provenance']) {
+      expect(text).toContain(h);
+    }
+    expect(text).toContain('line1 line2');
+    expect(text).toContain('Pipes \\| model');
+  });
+});

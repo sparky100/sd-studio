@@ -1,6 +1,13 @@
-// Generates a 7-section HTML report (print-to-PDF workflow).
+// Generates the 7-section run report.
 // docx bundling has Vite compatibility issues; HTML + browser print is the v1.0 solution.
 // See docs/decisions/ for the ADR.
+//
+// The report is built once (buildRunReport — the async part: the diagram
+// capture and the LLM recommendations) and then rendered either as HTML
+// (a web page, or printed to PDF) or as Markdown. Both renderers read the
+// same built object, so the two formats cannot disagree about a run, and
+// asking for a second format does not ask the LLM for a second, different
+// set of recommendations.
 
 import { detectLoops } from '../engine/loops.js';
 import { computeLoopDominance } from '../engine/loopDominance.js';
@@ -23,7 +30,7 @@ function esc(value) {
     .replace(/'/g, '&#39;');
 }
 
-export async function generateReport(model, result, experimentConfig, runMeta) {
+export async function buildRunReport(model, result, experimentConfig, runMeta) {
   const {
     runId, runLabel, engineVersion, seed, prnAlgorithm = 'mulberry32',
     runTimestamp, narrativeText, modelDescriptionText,
@@ -77,7 +84,21 @@ export async function generateReport(model, result, experimentConfig, runMeta) {
     return { label: goal.label, target: `${goal.operator} ${goal.target}`, actual: actual?.toFixed(2) ?? 'N/A', met };
   });
 
-  const html = `<!DOCTYPE html>
+  return {
+    model, experimentConfig: experimentConfig || {},
+    runId, runLabel, engineVersion, seed, prnAlgorithm,
+    narrativeText, modelDescriptionText,
+    dateStr, imageDataUrl, allLoops, varStats, goalRows, recommendations,
+  };
+}
+
+export function runReportHtml(report) {
+  const {
+    model, experimentConfig, runId, runLabel, engineVersion, seed, prnAlgorithm,
+    narrativeText, modelDescriptionText, dateStr, imageDataUrl, allLoops, varStats, goalRows, recommendations,
+  } = report;
+
+  return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -169,6 +190,90 @@ ${recommendations.length > 0
 </div>
 </body>
 </html>`;
+}
 
-  return new Blob([html], { type: 'text/html' });
+// Markdown cell/inline text: pipes would split a table cell and newlines
+// would end the row, so both are neutralised. The diagram is left out —
+// it is an embedded image, which Markdown can only carry as a very long
+// data URL; the web page and PDF have it.
+function md(value) {
+  if (value === null || value === undefined) return '';
+  return String(value).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+}
+
+function mdTable(headers, rows) {
+  return [
+    `| ${headers.map(md).join(' | ')} |`,
+    `| ${headers.map(() => '---').join(' | ')} |`,
+    ...rows.map(r => `| ${r.map(md).join(' | ')} |`),
+  ].join('\n');
+}
+
+export function runReportMarkdown(report) {
+  const {
+    model, experimentConfig: cfg, runId, runLabel, engineVersion, seed, prnAlgorithm,
+    narrativeText, modelDescriptionText, dateStr, allLoops, varStats, goalRows, recommendations,
+  } = report;
+  const out = [];
+  out.push(`# ${md(model.name)}`, '', '**Simulation Analysis Report**', '',
+    `${md(runLabel)}  `, `${dateStr}  `, `Prepared using Loop v${md(engineVersion)}`, '', '_CONFIDENTIAL_', '');
+
+  out.push('## 1. Model Summary', '');
+  out.push(modelDescriptionText ? md(modelDescriptionText) : model.description ? md(model.description) : '_No model description available._', '');
+  out.push('### Model Structure', '', mdTable(['Component', 'Count', 'Names'], [
+    [NODE_LABELS.stock.plural, (model.stocks || []).length, (model.stocks || []).map(s => s.name).join(', ')],
+    [NODE_LABELS.flow.plural, (model.flows || []).length, (model.flows || []).map(f => f.name).join(', ')],
+    [NODE_LABELS.auxiliary.plural, (model.auxiliaries || []).length, (model.auxiliaries || []).map(a => a.name).join(', ')],
+    [NODE_LABELS.constant.plural, (model.constants || []).length, (model.constants || []).map(c => c.name).join(', ')],
+    ['Integration method', cfg?.integrationMethod?.toUpperCase(), ''],
+    ['DT', cfg?.dt, ''],
+  ]), '');
+  if (allLoops.length > 0) {
+    out.push('### Feedback Loops', '');
+    for (const l of allLoops) out.push(`- **${md(l.label)}** (${l.type === 'R' ? 'Reinforcing' : 'Balancing'}): ${l.nodeIds.map(md).join(' → ')}`);
+    out.push('');
+  }
+
+  out.push('## 2. Experiment Configuration', '', mdTable(['Parameter', 'Value'], [
+    ['Stop time', cfg?.stopTime], ['DT', cfg?.dt], ['Integration method', cfg?.integrationMethod],
+    ['Warmup period', cfg?.warmupPeriod], ['Seed', seed], ['PRNG algorithm', prnAlgorithm], ['Engine version', engineVersion],
+  ]), '');
+
+  out.push('## 3. Results', '');
+  out.push(varStats.length > 0
+    ? mdTable(['Variable', 'Units', 'Min', 'Max', 'Mean', 'Final'], varStats.map(v => [v.name, v.units, v.min.toFixed(3), v.max.toFixed(3), v.mean.toFixed(3), v.final.toFixed(3)]))
+    : '_No output variables recorded._', '');
+  if (goalRows.length > 0) {
+    out.push('### Goal Status', '', mdTable(['Goal', 'Target', 'Actual', 'Status'], goalRows.map(g => [g.label, g.target, g.actual, g.met ? '✓ Met' : '✗ Missed'])), '');
+  }
+
+  out.push('## 4. Narrative', '', narrativeText ? md(narrativeText) : '_Narrative not generated for this run._', '');
+
+  out.push('## 5. Statistical Notes', '',
+    `Integration: ${md(cfg?.integrationMethod?.toUpperCase())} with DT = ${md(cfg?.dt)}. Warmup period: ${md(cfg?.warmupPeriod)} time units. PRNG: ${md(prnAlgorithm)}, seed: ${md(seed)}.`, '');
+
+  out.push('## 6. Recommendations', '');
+  if (recommendations.length > 0) {
+    recommendations.forEach((r, i) => {
+      out.push(`### Priority ${md(r.priority || i + 1)}: ${md(r.headline)}`, '',
+        `- **Finding:** ${md(r.finding)}`, `- **Action:** ${md(r.action)}`,
+        `- **Expected impact:** ${md(r.expectedImpact)}`, `- _Confidence: ${md(r.confidence)}_`, '');
+    });
+  } else {
+    out.push('_Recommendations could not be generated for this run._', '');
+  }
+
+  out.push('## 7. Run Provenance', '', mdTable(['Field', 'Value'], [
+    ['Run ID', runId], ['Model name', model.name], ['Run label', runLabel], ['Run date', dateStr],
+    ['Engine version', engineVersion], ['PRNG algorithm', prnAlgorithm], ['Seed', seed],
+  ]), '', '_This report was generated from a run record stored in Loop. The model definition, experiment configuration, and results used to produce this report are preserved in the run record identified above._', '');
+
+  return out.join('\n');
+}
+
+// The HTML report as a Blob — the original entry point, kept for callers
+// that only want the web/PDF version.
+export async function generateReport(model, result, experimentConfig, runMeta) {
+  const report = await buildRunReport(model, result, experimentConfig, runMeta);
+  return new Blob([runReportHtml(report)], { type: 'text/html' });
 }

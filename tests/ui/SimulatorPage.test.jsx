@@ -615,8 +615,9 @@ describe('SimulatorPage — notes and downloads', () => {
     stubPrintWindow();
     getPublishedSimulator.mockResolvedValue({ data: payload(), error: null });
     render(<SimulatorPage modelId="m1" />);
-    fireEvent.click(await screen.findByText('Model documentation (PDF)'));
-    expect(opened).toHaveLength(1);
+    fireEvent.click(await screen.findByText('Model documentation'));
+    fireEvent.click(screen.getByText('Open as web page'));
+    await waitFor(() => expect(opened).toHaveLength(1));
     const html = opened[0].document.html;
     expect(html).toContain('Pathways simulator');
     expect(html).toContain('Capacity');
@@ -633,7 +634,9 @@ describe('SimulatorPage — notes and downloads', () => {
     };
     getPublishedSimulator.mockResolvedValue({ data: payload({ includesEvidence: true, model: { ...payload().model, model_json: mj } }), error: null });
     render(<SimulatorPage modelId="m1" />);
-    fireEvent.click(await screen.findByText('Model documentation (PDF)'));
+    fireEvent.click(await screen.findByText('Model documentation'));
+    fireEvent.click(screen.getByText('Open as web page'));
+    await waitFor(() => expect(opened).toHaveLength(1));
     expect(opened[0].document.html).toContain('Grid statistics 2025');
   });
 
@@ -644,7 +647,7 @@ describe('SimulatorPage — notes and downloads', () => {
     });
     render(<SimulatorPage modelId="m1" />);
     await screen.findByText('How the cases compare');
-    expect(screen.queryByText('Model documentation (PDF)')).toBeNull();
+    expect(screen.queryByText('Model documentation')).toBeNull();
     expect(screen.queryByText('Download the comparison (PDF)')).toBeNull();
   });
 
@@ -672,9 +675,10 @@ describe('SimulatorPage — notes and downloads', () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     getPublishedSimulator.mockResolvedValue({ data: payload(), error: null });
     render(<SimulatorPage modelId="m1" />);
-    fireEvent.click(await screen.findByText('Model documentation (PDF)'));
-    expect(created).toHaveLength(1);
-    expect(screen.getByText(/blocked the print window/)).toBeTruthy();
+    fireEvent.click(await screen.findByText('Model documentation'));
+    fireEvent.click(screen.getByText('Open as web page'));
+    await waitFor(() => expect(created).toHaveLength(1));
+    expect(await screen.findByText(/blocked the new window/)).toBeTruthy();
     URL.createObjectURL = origCreate;
     click.mockRestore();
   });
