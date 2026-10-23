@@ -521,11 +521,19 @@ describe('SimulatorPage — review fixes', () => {
     getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
     render(<SimulatorPage modelId="m1" />);
     fireEvent.click(await screen.findByText('Try it'));
-    await waitFor(() => expect(run).toHaveBeenCalled());
     run.mockClear();
     fireEvent.click(screen.getAllByText('High demand')[0]);
     await new Promise(r => setTimeout(r, 400));
     expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  test('"Try it" opens on the comparison\u2019s baseline without running the model again', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    fireEvent.click(await screen.findByText('Try it'));
+    await new Promise(r => setTimeout(r, 50));
+    expect(run).not.toHaveBeenCalled();
+    expect(await screen.findByText('The model as published.')).toBeTruthy();
   });
 
   test('a case that sets a stock\u2019s starting value names it', async () => {

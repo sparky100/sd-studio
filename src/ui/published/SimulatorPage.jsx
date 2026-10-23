@@ -179,7 +179,20 @@ export default function SimulatorPage({ modelId }) {
   // On a phone the parameters start collapsed — see the aside below.
   const [paramsOpen, setParamsOpen] = useState(!isMobile);
   const sim = useSimulation();
-  const result = sim.result;
+  // The Baseline from the case comparison, which runs first. "Try it"
+  // opens on exactly that run (same model, same config, no overrides),
+  // so it is shown straight away instead of running the model again —
+  // on a big model that was several seconds of "Running the model…" for
+  // a result the page already had.
+  const [comparisonBaseline, setComparisonBaseline] = useState(null);
+  const liveResult = sim.status === 'idle' ? comparisonBaseline : sim.result;
+  // While a re-run is in flight (a slider moved, a case picked) the last
+  // result stays on screen, dimmed, rather than the charts vanishing and
+  // the page collapsing to a line of text on every slider move.
+  const lastResult = useRef(null);
+  if (liveResult) lastResult.current = liveResult;
+  const rerunning = sim.status === 'running' && !liveResult && !!lastResult.current;
+  const result = liveResult || (sim.status === 'running' ? lastResult.current : null);
 
   useEffect(() => {
     let cancelled = false;
@@ -303,8 +316,9 @@ export default function SimulatorPage({ modelId }) {
   useEffect(() => {
     if (!modelJson || cannotRun || activeView !== 'try' || ranInitial.current) return;
     ranInitial.current = true;
+    if (comparisonBaseline) return;
     setRunRequest({ model: cloneModel(modelJson), config });
-  }, [modelJson, cannotRun, activeView, config]);
+  }, [modelJson, cannotRun, activeView, config, comparisonBaseline]);
   function handleRunWithOverrides(overrides) {
     if (!modelJson || cannotRun) return;
     // The selected case's overrides are applied first, and the slider
@@ -373,9 +387,28 @@ export default function SimulatorPage({ modelId }) {
   }
 
   if (loading) {
+    // The page's own shape — header, case cards, charts — in grey, so the
+    // page does not jump from a centred line of text to a full layout
+    // when the model arrives.
+    const block = (h, w, extra = {}) => ({ height: h, width: w, background: d.border, borderRadius: 4, opacity: 0.35, ...extra });
     return (
-      <div style={{ minHeight: '100dvh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: d.bg, color: d.textMuted, fontFamily: t.fontFamily }}>
-        Loading the model…
+      <div aria-busy="true" style={{ minHeight: '100dvh', background: d.bg, color: d.textMuted, fontFamily: t.fontFamily }}>
+        <header style={{ borderBottom: `1px solid ${d.border}`, background: d.surfaceAlt, padding: `${t.space.lg} clamp(16px, 4vw, 48px)` }}>
+          <div style={{ maxWidth: 1200, margin: '0 auto' }}>
+            <div style={block(20, 'min(360px, 70%)', { marginBottom: 10 })} />
+            <div style={block(12, 'min(720px, 100%)', { marginBottom: 6 })} />
+            <div style={block(12, 'min(560px, 85%)')} />
+          </div>
+        </header>
+        <div style={{ maxWidth: 1200, margin: '0 auto', padding: `${t.space.lg} clamp(16px, 4vw, 48px)` }}>
+          <p role="status" style={{ margin: '0 0 12px', fontSize: t.fontSize.sm }}>Loading the model…</p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm, marginBottom: t.space.lg }}>
+            {[0, 1, 2].map(i => <div key={i} style={block(44, undefined, { flex: '1 1 200px' })} />)}
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(320px, 1fr))', gap: t.space.md }}>
+            {[0, 1].map(i => <div key={i} style={block(220, undefined)} />)}
+          </div>
+        </div>
       </div>
     );
   }
@@ -635,6 +668,7 @@ export default function SimulatorPage({ modelId }) {
                   cases={cases}
                   exposedOutputIds={exposedOutputIds}
                   config={config}
+                  onBaselineResult={setComparisonBaseline}
                   download={offerDownloads ? { title, description, sourceUrl: simulatorUrl(modelId) } : null}
                 />
               )}
@@ -656,7 +690,9 @@ export default function SimulatorPage({ modelId }) {
               )}
 
               {sim.status === 'running' && (
-                <p style={{ color: d.textMuted, fontSize: t.fontSize.sm, margin: '0 0 12px' }}>Running the model…</p>
+                <p role="status" style={{ color: d.textMuted, fontSize: t.fontSize.sm, margin: '0 0 12px' }}>
+                  {rerunning ? 'Updating the results…' : 'Running the model…'}
+                </p>
               )}
 
               {goals.length > 0 && (
@@ -688,12 +724,14 @@ export default function SimulatorPage({ modelId }) {
                       ? `The model under “${selectedCase.name}”.`
                       : 'The model as published.'}
                   </p>
-                  <ResultsPerVariableGrid
-                    model={modelJson}
-                    seriesList={visibleSeries}
-                    chartData={visibleChartData}
-                    hiddenKeys={new Set()}
-                  />
+                  <div style={{ opacity: rerunning ? 0.5 : 1, transition: 'opacity 150ms' }} aria-busy={rerunning}>
+                    <ResultsPerVariableGrid
+                      model={modelJson}
+                      seriesList={visibleSeries}
+                      chartData={visibleChartData}
+                      hiddenKeys={new Set()}
+                    />
+                  </div>
                 </>
               ) : sim.status === 'complete' ? (
                 <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>
