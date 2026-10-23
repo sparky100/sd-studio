@@ -84,13 +84,18 @@ describe('unscoredReason / blockedBy', () => {
   test('computeLoopDominance reports what blocks a loop', () => {
     const model = {
       stocks: [{ id: 's', name: 'Stock', initialEquation: '10' }],
-      flows: [{ id: 'f', name: 'Outflow', equation: 'SMOOTH(Stock, 3)', sourceStockId: 's', destStockId: null }],
+      flows: [
+        { id: 'f', name: 'Outflow', equation: 'SMOOTH(Stock, 3)', sourceStockId: 's', destStockId: null },
+        // a second, scoreable loop, so the model isn't "mostly unscored"
+        { id: 'g', name: 'Inflow', equation: 'Stock * 0.1', sourceStockId: null, destStockId: 's' },
+      ],
       auxiliaries: [], constants: [], tableFunctions: [],
       causalLinks: [{ id: 'cl', fromId: 's', toId: 'f', polarity: '+' }],
     };
-    const dom = computeLoopDominance(model, { timeSeries: { s: [10, 9], f: [1, 1] }, timeAxis: [0, 1] });
-    expect(dom.loops.length).toBeGreaterThan(0);
-    for (const loop of dom.loops) {
+    const dom = computeLoopDominance(model, { timeSeries: { s: [10, 9], f: [1, 1], g: [1, 0.9] }, timeAxis: [0, 1] });
+    const blocked = dom.loops.filter(l => l.nodeIds.includes('f'));
+    expect(blocked.length).toBeGreaterThan(0);
+    for (const loop of blocked) {
       expect(loop.nodeNames).toEqual(expect.arrayContaining(['Stock', 'Outflow']));
       expect(loop.blockedBy).toEqual([{ id: 'f', name: 'Outflow', reason: 'delay' }]);
     }

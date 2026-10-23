@@ -1,6 +1,7 @@
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { useLoopRankingInfo, shareWords } from '../loopRankingContext.js';
+import { loopAnalysisLimitWords } from '../../../engine/loopDominance.js';
 
 // One line saying where the loop ranking comes from — the latest run, an
 // older run, or no run yet — with a Run button when a run would help.
@@ -9,11 +10,12 @@ export default function LoopRankingNotice() {
   const { C: d } = useTheme();
   const info = useLoopRankingInfo();
   if (!info) return null;
-  const { status, stale, unsupported, onRun, running } = info;
+  const { status, stale, unsupported, tooComplex, onRun, running } = info;
 
   let text;
   let action = null;
-  if (running) text = 'Running the model…';
+  if (tooComplex) text = loopAnalysisLimitWords(tooComplex).replace(' The loops are still listed in Design.', '');
+  else if (running) text = 'Running the model…';
   else if (unsupported) text = 'Which loops matter can’t be worked out for models with subscripts yet.';
   else if (status === 'none') { text = onRun ? 'Run the model to see which loops matter.' : 'Fix the model’s errors, then run it to see which loops matter.'; action = 'Run'; }
   else if (status === 'working') text = 'Working out which loops matter…';

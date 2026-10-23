@@ -71,6 +71,7 @@ export function splitByImportance(ranking) {
 // page's order and the same "matters" rule.
 export function loopRanking(dom, opts = {}) {
   if (!dom || dom.unsupported) return { unsupported: dom?.unsupported || null, loops: [], unscored: [], totalLoops: 0, loopsNotShown: 0, enumerationTruncated: false };
+  if (dom.tooComplex) return { unsupported: null, tooComplex: dom.tooComplex, loops: [], unscored: [], totalLoops: dom.totalLoops, loopsNotShown: 0, enumerationTruncated: !!dom.enumerationTruncated };
   const { scored, unscored } = rankLoops(dom, opts);
   const plain = e => ({
     id: e.loop.id, stableId: e.loop.stableId, type: e.loop.type, label: e.loop.label,

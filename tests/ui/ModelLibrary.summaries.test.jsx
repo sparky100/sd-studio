@@ -40,7 +40,7 @@ describe('model library: cards first, counts and health in the background', () =
     mount();
     await screen.findByText('Pathways');
     expect(screen.getByText('Checking…')).toBeTruthy();
-    expect(getModelJsons).toHaveBeenCalledWith(['m1']);
+    await waitFor(() => expect(getModelJsons).toHaveBeenCalledWith(['m1']));
 
     release({ data: [{ id: 'm1', model_json: json(3), updated_at: '2026-10-20T10:00:00Z' }] });
     await screen.findByText(/3 (stocks|amounts)/i);

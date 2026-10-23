@@ -129,3 +129,28 @@ describe('Design loops panel — same controls as Run → Dominance', () => {
     expect(screen.getByTestId('loops-count').textContent).toMatch(/^Showing [1-9]\d* of 37 loops$/);
   });
 });
+
+describe('Design on a model too complex to rank', () => {
+  test('the loops panel says so before any run, offers no Run, and notes the list is partial', async () => {
+    const { denseLoopModel } = await import('../fixtures/denseLoops.js');
+    const m = denseLoopModel();
+    const dense = detectLoops(m);
+    const all = [...dense.reinforcing, ...dense.balancing];
+    const value = { status: 'none', stale: false, onRun: vi.fn(), running: false, byStableId: new Map(), chipIds: new Set(),
+      tooComplex: { reason: 'too-many-loops', loopsFound: all.length, truncated: true, unscored: 0 }, structureTruncated: true };
+    render(withRanking(value, <LoopsSection allLoops={all.slice(0, 50)} model={m} nameOf={id => id} />));
+    expect(screen.getByTestId('loop-ranking-notice').textContent).toMatch(/more than 10,000 feedback loops/);
+    expect(screen.queryByRole('button', { name: 'Run' })).toBeNull();
+    expect(screen.getByTestId('loops-truncated').textContent).toMatch(/this model has more/);
+  });
+
+  test('without a ranking the canvas draws at most 20 loop chips, never one per loop', async () => {
+    const { denseLoopModel } = await import('../fixtures/denseLoops.js');
+    const { UNRANKED_CHIP_LOOPS } = await import('../../src/ui/visual-designer/loopRankingContext.js');
+    const m = denseLoopModel(5); // 84 loops: well under the cap, well over 20
+    const { container } = render(<VisualDesigner model={m} onChange={() => {}} />);
+    toggleViewOption(/Loop labels/);
+    const chips = container.querySelectorAll(`.react-flow__node[data-id^="${loopLabelNodeId('')}"]`);
+    expect(chips.length).toBe(UNRANKED_CHIP_LOOPS);
+  });
+});

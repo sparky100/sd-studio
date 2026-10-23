@@ -205,6 +205,41 @@ function rotateToStock(nodeIds, stockIds) {
   return i > 0 ? [...nodeIds.slice(i), ...nodeIds.slice(0, i)] : nodeIds;
 }
 
+// When loop dominance can't give a trustworthy answer for a model:
+//  - 'too-many-loops': the loop search hit its cap, so the loops it found are
+//    an arbitrary part of the whole, not a sample of the important ones;
+//  - 'mostly-unscored': more than UNSCORED_LIMIT of the loops pass through a
+//    variable that can't be re-evaluated from a finished run (a delay,
+//    INITIAL, a random function), so the shares would be shares of a few.
+// Returns { reason, loopsFound, truncated, unscored } or null.
+export const UNSCORED_LIMIT = 0.5;
+export function loopAnalysisLimit({ truncated, total, unscored }) {
+  if (truncated) return { reason: 'too-many-loops', loopsFound: total, truncated: true, unscored };
+  if (total > 0 && unscored / total > UNSCORED_LIMIT) return { reason: 'mostly-unscored', loopsFound: total, truncated: false, unscored };
+  return null;
+}
+
+// The same check from structure alone (no run needed): the loops
+// detectLoops found, and which of them pass through a variable that can't be
+// re-evaluated. Null when the model is fine, or has subscripts (reported
+// separately).
+export function structuralLoopLimit(model, detected = detectLoops(model)) {
+  const ctx = buildContext(model);
+  if (ctx.unsupported) return null;
+  const all = [...detected.reinforcing, ...detected.balancing];
+  const unscored = all.filter(l => l.nodeIds.some(id => ctx.blockedById.has(id))).length;
+  return loopAnalysisLimit({ truncated: !!detected.truncated, total: all.length, unscored });
+}
+
+// In words, for every surface that reports it.
+export function loopAnalysisLimitWords(limit) {
+  if (!limit) return null;
+  if (limit.reason === 'too-many-loops') {
+    return `This model has more than ${limit.loopsFound.toLocaleString('en-GB')} feedback loops, too many to analyse one by one, so loop dominance isn't shown for it. The loops are still listed in Design.`;
+  }
+  return `${limit.unscored.toLocaleString('en-GB')} of this model's ${limit.loopsFound.toLocaleString('en-GB')} feedback loops pass through a delay, INITIAL or random function, which this analysis can't score from a finished run, so loop dominance isn't shown for it.`;
+}
+
 // Loops kept in the result, ranked; the rest are counted, not dropped
 // silently (`loopsNotShown`). The scoring itself always uses every loop —
 // the relative score's denominator includes the ones not shown.
@@ -231,6 +266,16 @@ export function computeLoopDominance(model, result, { maxLoops = DEFAULT_MAX_SHO
   const allLoops = [...detected.reinforcing, ...detected.balancing];
   if (allLoops.length === 0) {
     return { unsupported: null, loops: [], intervals: [], totalLoops: 0, loopsNotShown: 0, enumerationTruncated: !!detected.truncated };
+  }
+
+  // Some models are beyond this analysis (product decision, October 2026):
+  // rather than rank a partial or mostly-unscored set as if it were the
+  // answer, say so and rank nothing. Checked before any scoring, which on
+  // such a model is also the expensive part.
+  const unscoredCount = allLoops.filter(l => l.nodeIds.some(id => ctx.blockedById.has(id))).length;
+  const tooComplex = loopAnalysisLimit({ truncated: !!detected.truncated, total: allLoops.length, unscored: unscoredCount });
+  if (tooComplex) {
+    return { unsupported: null, tooComplex, loops: [], intervals: [], totalLoops: allLoops.length, loopsNotShown: 0, enumerationTruncated: !!detected.truncated };
   }
 
   const { timeSeries, timeAxis } = result;

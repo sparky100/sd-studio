@@ -19,6 +19,7 @@ import { classifyModelLevers } from '../engine/leveragePoints.js';
 import { compareEmpiricalData } from '../engine/compareData.js';
 import { validateModel } from '../engine/validator.js';
 import { evaluateGoals } from '../engine/goalsEvaluation.js';
+import { loopAnalysisLimitWords } from '../engine/loopDominance.js';
 import { summarizeDominance, loopDisplayName, rankLoops, splitByImportance, unscoredReason, MATTERS_THRESHOLD } from '../engine/loopDominanceSummary.js';
 import { timeLabel } from './resultsDigest.js';
 
@@ -128,6 +129,7 @@ export function buildAnalysisGrounding(model, result, extras = {}) {
   if (extras.loopDominance) {
     const dom = extras.loopDominance;
     if (dom.unsupported) loopDominance = `Not available (${dom.unsupported} model).`;
+    else if (dom.tooComplex) loopDominance = `Not available: ${loopAnalysisLimitWords(dom.tooComplex)}`;
     else if (dom.loops.length === 0) loopDominance = 'No feedback loops to rank.';
     else {
       loopDominance = describeDominance(dom, model);

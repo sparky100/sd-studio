@@ -31,7 +31,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.6.2';
+export const VERSION = '0.6.3';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -961,17 +961,21 @@ export async function loopDominance(args, folder) {
   if (args.format === 'json') {
     const name = model.name || 'model';
     if (typeof dom === 'string') {
-      const reason = dom.startsWith('Not available')
+      const reason = dom.startsWith('Not available (subscripted')
         ? 'Loop dominance can’t be worked out for models with subscripts yet.'
-        : dom;
+        : dom.startsWith('Not available: ') ? dom.slice('Not available: '.length) : dom;
       return asJson({ ok: false, model: { name }, changes, reason, dominance: null });
     }
     return asJson({ ok: true, model: { name }, changes, dominance: dom });
   }
   if (typeof dom === 'string') {
-    return dom.startsWith('Not available')
-      ? 'Loop dominance can’t be worked out for models with subscripts yet. Use loop_run_model to see the behaviour, or test a loop by changing a constant on it and comparing runs.'
-      : `Loop dominance: ${dom}`;
+    if (dom.startsWith('Not available (subscripted')) {
+      return 'Loop dominance can’t be worked out for models with subscripts yet. Use loop_run_model to see the behaviour, or test a loop by changing a constant on it and comparing runs.';
+    }
+    if (dom.startsWith('Not available: ')) {
+      return `${dom.slice('Not available: '.length)} To see what drives a result, use loop_sensitivity or loop_compare_scenarios on the parameters you care about.`;
+    }
+    return `Loop dominance: ${dom}`;
   }
   const lines = [...changedLine(changes), 'Which loop drives the behaviour, and when:', ...dom.phases.map(p => `- ${p}`)];
   if (dom.loops.length) {

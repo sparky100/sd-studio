@@ -21,6 +21,59 @@
 
 ---
 
+## Loop dominance is not shown for models it can't analyse honestly
+**Date:** October 2026 | **Status:** Complete
+
+### Problem
+On the UK energy system policy model (40 stocks, 63 flows, 196
+auxiliaries, 1,057 causal links) the loop search had not finished at
+200,000 loops. Capped at 10,000, the loops it kept were the first ones
+Johnson's algorithm reaches, not a sample of the important ones, and 9,999
+of them passed through one of 12 variables using `DELAY_FIXED` or
+`INITIAL`, which can't be scored from a finished run. Run → Dominance named
+one loop as what drove the run.
+
+### Decision (product owner)
+**Option 1:** keep loop dominance for models it can analyse; for the rest,
+say so plainly on every surface and rank nothing. A model is beyond it when
+the loop search hits its cap (`too-many-loops`), or more than half of its
+loops can't be scored (`mostly-unscored`, `UNSCORED_LIMIT` 0.5).
+
+### Fix
+- `loopDominance.js`: `loopAnalysisLimit`, `loopAnalysisLimitWords`,
+  `structuralLoopLimit` (from structure alone, no run). `computeLoopDominance`
+  returns `tooComplex` before scoring (21 ms on the energy model, was
+  2.3 s). `loopRanking` passes it through.
+- **Run → Dominance:** "Loop dominance isn't available for this model", the
+  reason, and a pointer to Sensitivity and Scenarios; no chart, strip or list.
+- **Design:** the Loops panel's where-from line gives the reason before any
+  run, with no Run button; "These are the first N loops found; this model
+  has more" when the search was capped. Loop-label chips without a ranking
+  are the 20 shortest loops at most (`UNRANKED_CHIP_LOOPS`), never one per
+  loop (10,000 on the energy model).
+- **AI grounding / MCP:** "Not available: <reason>"; the MCP no longer
+  reports every "not available" as subscripts. MCP 0.6.3.
+- Overview's "Excel or Loop?" records the reason as `dominanceUnavailable`.
+
+### Not changed
+- Loops are still found and listed in Design (structure: R/B, paths,
+  filters), and the W12/W13 checks still run.
+- Delays still block scoring (scoring through them, and a strongest-path
+  search for very large models, were discussed and not taken up).
+
+### Verification
+`tests/engine/loopAnalysisLimit.test.js` (7: the rule and its words; a
+dense 9-stock model reported too complex with no scoring, from structure
+too; grounding and MCP text/JSON; the COVID model unaffected),
+`tests/ui/LoopDominancePanel.test.jsx` (+1), `tests/ui/DesignLoopRanking.test.jsx`
+(+2: notice with no Run and the partial-list note; chips capped at 20),
+updated `loopDominance4G` and `loopDominanceSummary` tests (a model whose
+only loop runs through a delay is now "mostly unscored"). Also a timing fix
+in `ModelLibrary.summaries.test.jsx`. Engine 1,561 passing; UI 2,234
+passing; build succeeds; MCP end-to-end 23/23.
+
+---
+
 ## Model library opens without downloading every model
 **Date:** October 2026 | **Status:** Complete
 

@@ -199,6 +199,7 @@ function behaviourOf(model, result, onLoops) {
   try {
     const dom = computeLoopDominance(model, result);
     if (dom.unsupported) out.dominanceUnavailable = dom.unsupported;
+    else if (dom.tooComplex) out.dominanceUnavailable = dom.tooComplex.reason;
     else if (dom.loops.length) {
       const byId = new Map(dom.loops.map(l => [l.id, l]));
       const counts = id => byId.get(id)?.nodeIds.some(n => onLoops.has(n));
