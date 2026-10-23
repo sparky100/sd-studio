@@ -168,6 +168,23 @@ function lastValue(points) {
   return null;
 }
 
+// Charts split into runs by their `group`, keeping first-appearance order.
+// One section with group null when nothing is grouped.
+export function chartSections(charts) {
+  const sections = [];
+  const byGroup = new Map();
+  for (const c of charts || []) {
+    const key = c.group ?? null;
+    if (!byGroup.has(key)) {
+      const sec = { group: key, charts: [] };
+      byGroup.set(key, sec);
+      sections.push(sec);
+    }
+    byGroup.get(key).charts.push(c);
+  }
+  return sections;
+}
+
 const GOAL_MARK = { met: '✓ met', missed: '✗ missed', unknown: '— not evaluated', error: '— did not run' };
 
 /**
@@ -177,7 +194,8 @@ const GOAL_MARK = { met: '✓ met', missed: '✗ missed', unknown: '— not eval
  *   title, description,
  *   variants: ['Baseline', 'Case A', …],
  *   cases: [{ name, description, changes }],   // changes: a readable list
- *   charts: [{ label, unit, lines }],          // lines[i] = variant i's points
+ *   charts: [{ group, label, unit, lines }],   // lines[i] = variant i's points;
+ *                                              // group: sub-model name, or null
  *   goals: [{ label, metric, operator, target, targetText?, cells: [{ state, detail, detailText? }] }],
  *   xLabel,                                    // e.g. "Time (years)"
  *   generatedAt,                               // ISO string
@@ -202,15 +220,23 @@ export function caseComparisonHtml(report) {
     return `<td class="${esc(c.state)}">${esc(GOAL_MARK[c.state] || '—')}${detail ? `<div class="sub">${esc(detail)}</div>` : ''}</td>`;
   }).join('')}</tr>`).join('')}</table>` : '';
 
-  const endHtml = charts.length ? `<h2>Where each case ends</h2>
-<table><tr><th>Measure</th>${variants.map(v => `<th>${esc(v)}</th>`).join('')}</tr>${charts.map(c => `<tr><td>${esc(c.label)}${c.unit ? ` <span class="sub">(${esc(c.unit)})</span>` : ''}</td>${variants.map((_, i) => `<td>${esc(formatNumber(lastValue(c.lines[i])))}</td>`).join('')}</tr>`).join('')}</table>` : '';
+  // Charts may carry a `group` (the sub-model they belong to). When any
+  // does, both the end-values table and the charts are sectioned by it, in
+  // the order the groups first appear; otherwise they stay one flat list.
+  const sections = chartSections(charts);
+  const grouped = sections.some(sec => sec.group);
 
-  const chartsHtml = charts.length ? `<h2>How the cases compare</h2>
-${charts.map(c => `<div class="chart">
+  const endRow = c => `<tr><td>${esc(c.label)}${c.unit ? ` <span class="sub">(${esc(c.unit)})</span>` : ''}</td>${variants.map((_, i) => `<td>${esc(formatNumber(lastValue(c.lines[i])))}</td>`).join('')}</tr>`;
+  const endHtml = charts.length ? `<h2>Where each case ends</h2>
+<table><tr><th>Measure</th>${variants.map(v => `<th>${esc(v)}</th>`).join('')}</tr>${sections.map(sec => `${grouped ? `<tr class="group"><td colspan="${variants.length + 1}">${esc(sec.group || 'Ungrouped')}</td></tr>` : ''}${sec.charts.map(endRow).join('')}`).join('')}</table>` : '';
+
+  const chartHtml = c => `<div class="chart">
   <h3>${esc(c.label)}${c.unit ? ` <span class="sub">(${esc(c.unit)})</span>` : ''}</h3>
   ${legendHtml(variants)}
   ${lineChartSvg(c.lines || [], { xLabel: r.xLabel || '' })}
-</div>`).join('')}` : '';
+</div>`;
+  const chartsHtml = charts.length ? `<h2>How the cases compare</h2>
+${sections.map(sec => `${grouped ? `<h3 class="group">${esc(sec.group || 'Ungrouped')}</h3>\n` : ''}${sec.charts.map(chartHtml).join('')}`).join('')}` : '';
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -229,6 +255,8 @@ ${charts.map(c => `<div class="chart">
   th { background: #F5F6FA; text-align: left; padding: 6px 8px; border: 1px solid #ddd; }
   td { padding: 6px 8px; border: 1px solid #ddd; vertical-align: top; }
   td.met { color: #047857; } td.missed { color: #b91c1c; } td.unknown, td.error { color: #777; }
+  h3.group { font-size: 15px; color: #2C3E50; margin: 24px 0 4px; page-break-after: avoid; }
+  tr.group td { background: #FAFAFC; font-weight: 600; color: #2C3E50; }
   .chart { margin: 16px 0 20px; page-break-inside: avoid; }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11px; color: #444; margin-bottom: 4px; }
   .legend .key { display: inline-flex; align-items: center; gap: 5px; }

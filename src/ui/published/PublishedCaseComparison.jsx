@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useBatchSimulation } from '../execute/useBatchSimulation.js';
 import { buildComparisonRuns } from '../execute/comparisonRuns.js';
-import { expandSeries, buildChartData, mergeComparisonData, filterChartDataToSeries } from '../execute/resultsSeries.js';
+import { expandSeries, buildChartData, mergeComparisonData, filterChartDataToSeries, groupBySubModel } from '../execute/resultsSeries.js';
 import ResultsPerVariableGrid from '../execute/ResultsPerVariableGrid.jsx';
+import ResultsSubGroup from '../execute/ResultsSubGroup.jsx';
 import { applyOverrides, parseOverrideKey } from '../../engine/applyOverrides.js';
 import { caseComparisonHtml, seriesPointsFromResult } from '../../reports/caseComparisonReport.js';
 import { openAndPrintHtml, downloadBlob, safeFileStem } from '../../reports/reportDownload.js';
@@ -34,6 +35,8 @@ import { useMediaQuery } from '../shared/useMediaQuery.js';
 //
 // Nothing here can change the owner's model: it is the same model JSON
 // the simulator already has, run with the cases' overrides applied.
+
+const NO_HIDDEN = new Set();
 
 function cloneModel(model) {
   return JSON.parse(JSON.stringify(model));
@@ -119,6 +122,13 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
     () => filterChartDataToSeries(merged, visibleSeries, comparisonRuns),
     [merged, visibleSeries, comparisonRuns],
   );
+  // The outputs by sub-model, each group collapsible — the same grouping
+  // the Run tab uses. Null (render flat) when the model has no sub-models
+  // or everything shown sits in one.
+  const outputGroups = useMemo(
+    () => (model ? groupBySubModel(visibleSeries, model) : null),
+    [visibleSeries, model],
+  );
 
   // The goals table. Every goal, every variant, with the actual value
   // and whether it was met.
@@ -192,11 +202,14 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
       generatedAt: new Date().toISOString(),
       variants: variantLabels,
       cases: (cases || []).map(c => ({ name: c.name, description: c.description || '', changes: describeCaseChanges(model, c.overrides) })),
-      charts: visibleSeries.map(s => ({
+      // Grouped the same way as the page, so the PDF has a heading per
+      // sub-model; `group` is null when the page is not grouped.
+      charts: (outputGroups || [{ subModel: undefined, items: visibleSeries }]).flatMap(g => g.items.map(s => ({
+        group: g.subModel === undefined ? null : (g.subModel ? g.subModel.name : 'Ungrouped'),
         label: s.label,
         unit: s.unit || '',
         lines: (results || []).map(r => (r?.result ? seriesPointsFromResult(r.result, s) : [])),
-      })),
+      }))),
       goals: goalRows,
       xLabel: `Time${timeUnit ? ` (${timeUnit})` : ''}`,
     });
@@ -226,13 +239,25 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
       )}
 
       {visibleSeries.length > 0 ? (
-        <ResultsPerVariableGrid
-          model={model}
-          seriesList={visibleSeries}
-          chartData={visibleChartData}
-          comparisonRuns={comparisonRuns}
-          hiddenKeys={new Set()}
-        />
+        outputGroups ? outputGroups.map(g => (
+          <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
+            <ResultsPerVariableGrid
+              model={model}
+              seriesList={g.items}
+              chartData={visibleChartData}
+              comparisonRuns={comparisonRuns}
+              hiddenKeys={NO_HIDDEN}
+            />
+          </ResultsSubGroup>
+        )) : (
+          <ResultsPerVariableGrid
+            model={model}
+            seriesList={visibleSeries}
+            chartData={visibleChartData}
+            comparisonRuns={comparisonRuns}
+            hiddenKeys={NO_HIDDEN}
+          />
+        )
       ) : (
         <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>
           This model has no outputs to show.
