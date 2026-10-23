@@ -4,7 +4,7 @@ import { lineStyle, comparisonLineStyle, comparisonRunBadge } from './resultsSer
 import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
 import { xAxisLabel } from '../shared/charts/dateAxis.js';
 import { buildEmpiricalReferenceDots } from './empiricalData.js';
-import { stableSeriesColor } from '../shared/charts/seriesColor.js';
+import { stableSeriesColor, runColor } from '../shared/charts/seriesColor.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
@@ -83,6 +83,12 @@ export default function ResultsOverlayChart({
   // reference), so a variable's dot in the Series panel always matches its
   // line here.
   const colorForKey = key => stableSeriesColor(key, seriesList, chartPalette);
+  // With one variable on the chart its own colour tells the reader nothing
+  // (every line would match), so colour names the run instead. With several
+  // variables colour keeps meaning "which variable" and the run is told apart
+  // by dash and the R1/R2 end tag, as before.
+  const colourByRun = comparisonRuns.length + (showBaseline ? 1 : 0) > 0
+    && seriesList.filter(s => !hiddenKeys?.has(s.key)).length === 1;
   const referenceDots = buildEmpiricalReferenceDots(model, result, colorForKey);
 
   // ResultsChart renders one <Line> (and, via Recharts' auto-legend, one
@@ -96,9 +102,9 @@ export default function ResultsOverlayChart({
   // instead of only striking it through.
   const series = seriesList
     .filter(s => !hiddenKeys?.has(s.key))
-    .map(s => ({ key: s.key, label: s.label, unit: normalized ? '%' : s.unit, color: colorForKey(s.key), ...lineStyle(s.id, model) }));
+    .map(s => ({ key: s.key, label: s.label, unit: normalized ? '%' : s.unit, color: colourByRun ? runColor(-1, chartPalette) : colorForKey(s.key), ...lineStyle(s.id, model) }));
   const visibleBaselineSeries = showBaseline
-    ? baselineSeries.filter(s => !hiddenKeys?.has(s.key)).map(s => ({ ...s, unit: normalized ? '%' : s.unit, color: colorForKey(s.key) }))
+    ? baselineSeries.filter(s => !hiddenKeys?.has(s.key)).map(s => ({ ...s, unit: normalized ? '%' : s.unit, color: colourByRun ? runColor(0, chartPalette) : colorForKey(s.key) }))
     : undefined;
 
   // 4A: extra comparison-run lines ride the ordinary `series` prop (not a
@@ -115,8 +121,8 @@ export default function ResultsOverlayChart({
         const style = comparisonLineStyle(runIdx + 1); // +1: slot 0 is the legacy baseline's look
         return {
           key: `cmp_${run.id}_${s.key}`, label: `${s.label} (${run.label})`,
-          unit: normalized ? '%' : s.unit, color: colorForKey(s.key),
-          strokeWidth: 1.25, strokeDasharray: style.strokeDasharray, opacity: style.opacity,
+          unit: normalized ? '%' : s.unit, color: colourByRun ? runColor(runIdx + 1, chartPalette) : colorForKey(s.key),
+          strokeWidth: 1.25, strokeDasharray: style.strokeDasharray, opacity: colourByRun ? undefined : style.opacity,
           // Same "R1"/"R2" tag ResultsPerVariableGrid prints at a comparison
           // line's own end — with several output variables (each its own
           // color) all overlaid alongside their comparison runs on one
