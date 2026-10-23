@@ -41,7 +41,9 @@ import ConfirmDialog from './shared/ConfirmDialog.jsx';
 // alarming) or 'neutral' (a plain count that isn't a problem, e.g. UX-16's
 // goal count on Run — reusing the warning tone there would read as "3
 // errors in Run" instead of "3 goals defined").
-function PillTab({ label, active, onClick, badge, badgeTone = 'warning', isMobile }) {
+// badgeTitle: what the number counts, as a tooltip and for screen readers —
+// a bare "3" on the Run tab did not say it was the number of goals.
+function PillTab({ label, active, onClick, badge, badgeTone = 'warning', badgeTitle, isMobile }) {
   const { C: d } = useTheme();
   return React.createElement('button', {
     role: 'tab', 'aria-selected': active, onClick,
@@ -56,6 +58,7 @@ function PillTab({ label, active, onClick, badge, badgeTone = 'warning', isMobil
   },
     label,
     typeof badge === 'number' && badge > 0 && React.createElement('span', {
+      title: badgeTitle, 'aria-label': badgeTitle,
       style: {
         display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
         minWidth: '16px', height: '16px', padding: '0 4px', borderRadius: t.radius.full,
@@ -809,12 +812,12 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
 
   const TABS = [
     { key: 'overview', label: 'Overview' },
-    { key: 'model',    label: 'Design',   badge: validationErrors.length },
+    { key: 'model',    label: 'Design',   badge: validationErrors.length, badgeTitle: `${validationErrors.length} validation error${validationErrors.length === 1 ? '' : 's'}` },
     // UX-16: goals live inside the Run tab behind a toggle (see GoalsPanel/
     // RunControls) with nothing in Design mentioning them — surfacing the
     // count here at least makes their existence discoverable without
     // opening the toggle first.
-    { key: 'execute',  label: 'Run', badge: (model.goals || []).length, badgeTone: 'neutral' },
+    { key: 'execute',  label: 'Run', badge: (model.goals || []).length, badgeTone: 'neutral', badgeTitle: `${(model.goals || []).length} goal${(model.goals || []).length === 1 ? '' : 's'} set for this model` },
     { key: 'history',  label: 'Run History' },
     // Sharing and version history are the owner's; a view-only visitor
     // can't change either.
@@ -1004,7 +1007,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
       style: { display: 'flex', flexWrap: 'wrap', gap: isMobile ? t.space.xs : t.space.sm, padding: `${t.space.sm} ${t.space.lg}`, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, flexShrink: 0 },
     },
       ...TABS.map(tb => React.createElement(PillTab, {
-        key: tb.key, label: tb.label, badge: tb.badge, badgeTone: tb.badgeTone, isMobile,
+        key: tb.key, label: tb.label, badge: tb.badge, badgeTone: tb.badgeTone, badgeTitle: tb.badgeTitle, isMobile,
         active: activeView === tb.key, onClick: () => changeActiveView(tb.key),
       })),
     ),

@@ -1,6 +1,7 @@
 import { BaseEdge, useInternalNode } from '@xyflow/react';
 import { NODE_SHAPES, DEFAULT_SHAPE } from '../nodeShapes.js';
 import { getFloatingEdgeParamsWithBow, getFloatingCurvedPath, avoidChipRow, pullBackFromCenter } from '../edgeGeometry.js';
+import { pinAnchor } from '../subModelPins.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 
 // 2G1 (ADR-031/UX-03): pipes read as near-straight now — a stock/flow
@@ -54,7 +55,7 @@ function toNode(internalNode) {
 // toward the actual target: a visibly wrong, exaggerated swoop. Floating
 // border points handle any angle directly, with no snapping threshold to
 // get wrong.
-export default function PipeFlowEdge({ id, source, target, style, markerEnd }) {
+export default function PipeFlowEdge({ id, source, target, data, style, markerEnd }) {
   const { C: d } = useTheme();
   const sourceNode = useInternalNode(source);
   const targetNode = useInternalNode(target);
@@ -85,6 +86,10 @@ export default function PipeFlowEdge({ id, source, target, style, markerEnd }) {
   ({ x: sourceX, y: sourceY } = avoidChipRow({ x: sourceX, y: sourceY }, sN, sourceChipCount));
   ({ x: targetX, y: targetY } = avoidChipRow({ x: targetX, y: targetY }, tN, targetChipCount));
   ({ x: targetX, y: targetY } = pullBackFromCenter({ x: targetX, y: targetY }, tN.cx, tN.cy));
+  // ADR-042: an end rerouted to a collapsed, declared sub-model sits on
+  // its flow port's pin (subModelPins.js).
+  if (data?.sourcePin) ({ x: sourceX, y: sourceY } = pinAnchor(sN, data.sourcePin));
+  if (data?.targetPin) ({ x: targetX, y: targetY } = pinAnchor(tN, data.targetPin));
   const { path } = getFloatingCurvedPath(sourceX, sourceY, targetX, targetY, 0, PIPE_BOW_RANGE);
 
   return (

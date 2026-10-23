@@ -13,8 +13,9 @@ import PublishedCaseComparison from './PublishedCaseComparison.jsx';
 import { formatGoalValue } from '../shared/charts/formatValue.js';
 import { findVariable } from '../../engine/modelExplanation.js';
 import Markdown from '../shared/Markdown.jsx';
-import { buildModelDocumentation, modelDocumentationHtml } from '../../reports/modelDocumentation.js';
-import { openAndPrintHtml, downloadBlob, safeFileStem } from '../../reports/reportDownload.js';
+import { buildModelDocumentation, modelDocumentationHtml, modelDocumentationMarkdown } from '../../reports/modelDocumentation.js';
+import { safeFileStem } from '../../reports/reportDownload.js';
+import DocumentMenu from '../shared/DocumentMenu.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
@@ -398,27 +399,15 @@ export default function SimulatorPage({ modelId }) {
   // On unless the owner switched it off (undefined before migration 014,
   // which is fine: both documents are built from what the page already has).
   const offerDownloads = payload?.offerDownloads !== false;
-  const [docNote, setDocNote] = useState(null);
-
   // The model documentation, built in the browser from the payload — so it
   // holds exactly what the owner published and nothing more. Without the
   // evidence it leaves the backing sections out rather than reporting
   // "none recorded" for everything.
-  function handleDocumentation() {
-    setDocNote(null);
-    try {
-      const doc = buildModelDocumentation(
-        { ...modelJson, name: title, description },
-        { includeEvidence: payload?.includesEvidence === true },
-      );
-      const html = modelDocumentationHtml(doc);
-      if (!openAndPrintHtml(html, `${title} — Model Documentation`)) {
-        downloadBlob(new Blob([html], { type: 'text/html' }), `${safeFileStem(title)}-documentation.html`);
-        setDocNote('Your browser blocked the print window, so the documentation was downloaded instead — open it and print to PDF.');
-      }
-    } catch (_) {
-      setDocNote('The documentation could not be built.');
-    }
+  function buildDocumentation() {
+    return buildModelDocumentation(
+      { ...modelJson, name: title, description },
+      { includeEvidence: payload?.includesEvidence === true },
+    );
   }
 
   if (loading) {
@@ -519,15 +508,16 @@ export default function SimulatorPage({ modelId }) {
               {payload?.model?.name ? ` · Model: ${payload.model.name}` : ''}
             </p>
             {offerDownloads && modelJson && (
-              <button
-                type="button"
-                onClick={handleDocumentation}
-                title="Every variable — what it is, its units and its equation — as a document to print or save as PDF"
-                style={{ background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: '4px 10px', color: d.text, cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold }}
-              >Model documentation (PDF)</button>
+              <DocumentMenu
+                label="Model documentation"
+                title="Every variable — what it is, its units and its equation. Open it as a web page, save it as a PDF, or download it."
+                documentTitle={`${title} — Model Documentation`}
+                fileStem={`${safeFileStem(title)}-documentation`}
+                buildHtml={() => modelDocumentationHtml(buildDocumentation())}
+                buildMarkdown={() => modelDocumentationMarkdown(buildDocumentation())}
+              />
             )}
           </div>
-          {docNote && <p role="status" style={{ margin: '6px 0 0', fontSize: '11px', color: d.textMuted }}>{docNote}</p>}
         </div>
       </header>
 

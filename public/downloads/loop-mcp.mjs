@@ -27799,11 +27799,6 @@ function buildModelDocumentation(model, { includeEvidence = true } = {}) {
         inflows: s.inflows.map((f) => ({ name: f.name, inside: f.inside })),
         outflows: s.outflows.map((f) => ({ name: f.name, inside: f.inside }))
       })),
-      loops: explanation.loops.map((l) => ({
-        type: l.type,
-        label: l.label || "",
-        members: l.members
-      })),
       goals: explanation.goals.map((g) => ({
         label: g.label || "",
         metric: g.metric || "",
@@ -27922,10 +27917,6 @@ function modelDocumentationMarkdown(doc) {
           const to = f.to ? `${f.to}${f.toInside ? "" : " (outside)"}` : "\u2014";
           out.push(`- ${f.name}: ${from} \u2192 ${to}`);
         }
-        out.push("");
-      }
-      if (sm.loops.length) {
-        out.push(`**Feedback loops it sits in:** ${sm.loops.map((l) => l.label || l.members.join(" \u2192 ")).join("; ")}`);
         out.push("");
       }
       if (sm.goals.length) {
@@ -30684,7 +30675,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.6";
+var VERSION = "0.8.7";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

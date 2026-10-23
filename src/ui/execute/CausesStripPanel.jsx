@@ -5,7 +5,7 @@ import { getSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils
 import { isCalendarModeEnabled } from '../../engine/calendarTime.js';
 import { xAxisLabel } from '../shared/charts/dateAxis.js';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
-import { stableSeriesColor } from '../shared/charts/seriesColor.js';
+import { stableSeriesColor, runColor } from '../shared/charts/seriesColor.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { IconCircleX } from '../shared/Icon.jsx';
@@ -86,8 +86,8 @@ export default function CausesStripPanel({ model, result, rootId, onClose, compa
         const style = comparisonLineStyle(i);
         return {
           key: `cmp_${run.id}_${key}`, label: `${name}${el ? `[${el}]` : ''} (${run.label})`, unit: undefined,
-          color: stableSeriesColor(key, seriesList, chartPalette),
-          strokeWidth: 1.25, strokeDasharray: style.strokeDasharray, opacity: style.opacity,
+          color: runColor(i, chartPalette),
+          strokeWidth: 1.75, strokeDasharray: style.strokeDasharray,
           endLabel: comparisonRunBadge(i),
         };
       });
@@ -106,7 +106,7 @@ export default function CausesStripPanel({ model, result, rootId, onClose, compa
           <ResultsChart
             mode="small-multiple"
             data={mergedData.map(point)}
-            series={[{ key, label: name, color: stableSeriesColor(key, seriesList, chartPalette), ...lineStyle(id, model) }, ...compLines]}
+            series={[{ key, label: name, color: comparisonRuns.length > 0 ? runColor(-1, chartPalette) : stableSeriesColor(key, seriesList, chartPalette), ...lineStyle(id, model) }, ...compLines]}
             syncId={SYNC_ID}
             showLegend={false}
             xLabel={xLabel}
@@ -203,7 +203,7 @@ export default function CausesStripPanel({ model, result, rootId, onClose, compa
       {comparisonRuns.length > 0 && (
         <div style={{ display: 'flex', alignItems: 'center', gap: t.space.md, flexWrap: 'wrap', fontSize: t.fontSize.xs, color: d.textMuted, marginBottom: t.space.sm }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-            <svg width="20" height="2" aria-hidden="true"><line x1="0" y1="1" x2="20" y2="1" stroke={d.text} strokeWidth="1.5" /></svg>
+            <svg width="20" height="2" aria-hidden="true"><line x1="0" y1="1" x2="20" y2="1" stroke={runColor(-1, chartPalette)} strokeWidth="2" /></svg>
             This run
           </span>
           {comparisonRuns.map((run, runIdx) => {
@@ -212,7 +212,7 @@ export default function CausesStripPanel({ model, result, rootId, onClose, compa
             return (
               <span key={run.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
                 <svg width="20" height="2" aria-hidden="true">
-                  <line x1="0" y1="1" x2="20" y2="1" stroke={d.textMuted} strokeWidth="1.25" strokeDasharray={style.strokeDasharray} opacity={style.opacity} />
+                  <line x1="0" y1="1" x2="20" y2="1" stroke={runColor(runIdx, chartPalette)} strokeWidth="2" strokeDasharray={style.strokeDasharray} />
                 </svg>
                 <span style={{ fontWeight: t.fontWeight.bold, color: d.text }}>{badge}</span>
                 <span>{run.label}</span>

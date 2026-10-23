@@ -121,11 +121,14 @@ export default function ResultsShell({ modelId, model, userId, zenMode, onZenMod
             ))}
           </div>
           {tab === 'summary' && runs.length > 0 && (
-            <div style={{ paddingRight: t.space.lg, paddingTop: t.space.sm, paddingBottom: t.space.sm }}>
+            // minWidth: 0 lets this wrapper shrink below the select's intrinsic
+            // width (set by its longest option label), so on narrow screens the
+            // select fits the row instead of running off the viewport.
+            <div style={{ paddingRight: t.space.lg, paddingTop: t.space.sm, paddingBottom: t.space.sm, minWidth: 0, maxWidth: '100%', boxSizing: 'border-box' }}>
               <select
                 value={selectedRunId || ''}
                 onChange={e => handleSelectRun(e.target.value)}
-                style={{ padding: '6px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, color: d.text, fontSize: t.fontSize.base, minWidth: '220px' }}
+                style={{ padding: '6px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.md, color: d.text, fontSize: t.fontSize.base, minWidth: 'min(220px, 100%)', maxWidth: '100%', boxSizing: 'border-box' }}
               >
                 {runs.map(r => (
                   <option key={r.id} value={r.id}>{r.run_label || 'Untitled run'} · {new Date(r.run_at).toLocaleString()}</option>

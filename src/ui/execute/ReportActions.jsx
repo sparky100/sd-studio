@@ -1,9 +1,6 @@
-import { useState } from 'react';
-import { generateReport } from '../../reports/reportGenerator.js';
-import { downloadBlob, openAndPrintHtml, safeFileStem, blobToText } from '../../reports/reportDownload.js';
-import t from '../shared/tokens.js';
-import { useTheme } from '../shared/ThemeContext.jsx';
-import { IconFile } from '../shared/Icon.jsx';
+import { buildRunReport, runReportHtml, runReportMarkdown } from '../../reports/reportGenerator.js';
+import { safeFileStem } from '../../reports/reportDownload.js';
+import DocumentMenu from '../shared/DocumentMenu.jsx';
 
 // The run report — the document about a RUN.
 //
@@ -32,67 +29,41 @@ import { IconFile } from '../shared/Icon.jsx';
 // today.
 
 export default function ReportActions({ model, run }) {
-  const { C: d } = useTheme();
-  const [status, setStatus] = useState(null); // null | 'working' | 'error'
-  const [message, setMessage] = useState(null);
-
   const result = run?.results;
   const snapshot = run?.model_snapshot || model;
 
-  async function handleReport() {
-    if (!result) return;
-    setStatus('working');
-    setMessage(null);
-    try {
-      const blob = await generateReport(
-        snapshot,
-        result,
-        run?.experiment_config || {},
-        {
-          runId: run?.id,
-          runLabel: run?.run_label || 'Untitled run',
-          engineVersion: run?.engine_version,
-          seed: run?.base_seed,
-          prnAlgorithm: run?.prng_algorithm || 'mulberry32',
-          runTimestamp: run?.run_at,
-          narrativeText: run?.narrative_text,
-          modelDescriptionText: run?.model_description_text,
-        },
-      );
-      const html = await blobToText(blob);
-      const title = `${snapshot?.name || 'Model'} — Simulation Report`;
-      const opened = openAndPrintHtml(html, title);
-      if (!opened) {
-        // A popup blocker stopped the print window. The report is still
-        // produced — hand it over as a file the user can open and print.
-        downloadBlob(blob, `${safeFileStem(snapshot?.name)}-report.html`);
-        setMessage('Your browser blocked the print window, so the report was downloaded instead — open it and print to PDF.');
-      }
-      setStatus(null);
-    } catch (err) {
-      setStatus('error');
-      setMessage(err?.message || 'The report could not be generated.');
-    }
-  }
-
-  const buttonStyle = {
-    padding: '5px 12px', display: 'flex', alignItems: 'center', gap: '5px',
-    border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none',
-    cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text,
-  };
-
   if (!result) return null;
 
+  // The report is built once per click (the diagram capture and the LLM
+  // recommendations are the slow part) and rendered to whichever format
+  // the menu item asks for. The menu may ask for HTML and Markdown from
+  // the same click path, so the built report is memoised on the promise.
+  let building = null;
+  function build() {
+    if (!building) {
+      building = buildRunReport(snapshot, result, run?.experiment_config || {}, {
+        runId: run?.id,
+        runLabel: run?.run_label || 'Untitled run',
+        engineVersion: run?.engine_version,
+        seed: run?.base_seed,
+        prnAlgorithm: run?.prng_algorithm || 'mulberry32',
+        runTimestamp: run?.run_at,
+        narrativeText: run?.narrative_text,
+        modelDescriptionText: run?.model_description_text,
+      });
+      building.catch(() => { building = null; });
+    }
+    return building;
+  }
+
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm }}>
-      <button onClick={handleReport} disabled={status === 'working'} style={{ ...buttonStyle, opacity: status === 'working' ? 0.6 : 1 }} title="Open the run report in a print-ready window, where the browser can save it as a PDF">
-        <IconFile size={13} />{status === 'working' ? 'Preparing…' : 'Run report (PDF)'}
-      </button>
-      {message && (
-        <span role="status" style={{ fontSize: t.fontSize.xs, color: status === 'error' ? d.danger : d.textMuted }}>
-          {message}
-        </span>
-      )}
-    </div>
+    <DocumentMenu
+      label="Run report"
+      title="Open the run report as a web page, save it as a PDF, or download it as Markdown"
+      documentTitle={`${snapshot?.name || 'Model'} — Simulation Report`}
+      fileStem={`${safeFileStem(snapshot?.name)}-report`}
+      buildHtml={async () => runReportHtml(await build())}
+      buildMarkdown={async () => runReportMarkdown(await build())}
+    />
   );
 }
