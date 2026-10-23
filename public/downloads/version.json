@@ -1,5 +1,5 @@
 {
   "version": "0.8.2",
   "notes": "Internal: the batch runner now passes each finished run to its progress callback (used by the published simulator to draw cases as they finish). No change to any tool's results.",
-  "serverSha256": "1cf45d5e0fffc363cf032d7e8d89ee03f53865ac392b57ec745608380e821f31"
+  "serverSha256": "8ea020b2a3376dabbf8e5dac70e11147939f004341076b72cea91eab5cdee638"
 }
