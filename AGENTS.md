@@ -3475,6 +3475,7 @@ The AI Insights output restated min/max/mean/final to 2 decimals ("peaks at 2,93
   - `leverageTiers.delays` now separates links marked as delayed from variables using DELAY/SMOOTH functions. "0 delays" was being read as "this model has no delays".
   - Non-integer numbers in the JSON are rounded to 3 significant figures.
 - **Callers**: the narrative call now passes loop dominance too, and the comparison call passes the model. `summarizeDominance` takes `{ timeLabel, moreHint }` options.
+- **Output variables first, caps at 150** (found in use on a 4-segment supplier model: 409 series lines and 323 equations, so the stocks alone filled the old 60-line caps and Insights couldn't see `churn_rate`). The digest and the equations now list the run's output variables (Run settings) first, in their order, and both caps are 150 (about 12k tokens together).
 
 ## Describe: model summary card instead of a text dump
 

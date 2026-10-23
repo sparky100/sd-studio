@@ -26703,7 +26703,13 @@ function variableIndex(model) {
   }
   return byId;
 }
-var MAX_LINES = 60;
+var MAX_LINES = 150;
+function outputsFirst(ids, model) {
+  const outputs = model?.experimentDefaults?.outputVariables || [];
+  if (!outputs.length) return ids;
+  const rank = new Map(outputs.map((id, i) => [id, i]));
+  return [...ids].sort((a, b) => (rank.get(a) ?? Infinity) - (rank.get(b) ?? Infinity));
+}
 function digestResults(results, model = null) {
   if (!results?.timeSeries) return "No results.";
   const byId = variableIndex(model);
@@ -26715,7 +26721,8 @@ function digestResults(results, model = null) {
     return `${name}${element ? `[${element}]` : ""}${units}`;
   };
   const lines = [];
-  for (const [id, vals] of Object.entries(results.timeSeries)) {
+  for (const id of outputsFirst(Object.keys(results.timeSeries), model)) {
+    const vals = results.timeSeries[id];
     if (!vals?.length) continue;
     if (typeof vals[0] === "object" && vals[0] !== null) {
       for (const element of Object.keys(vals[0])) {
@@ -30668,7 +30675,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.6";
+var VERSION = "0.8.7";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

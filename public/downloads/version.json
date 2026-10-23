@@ -1,5 +1,5 @@
 {
-  "version": "0.8.6",
-  "notes": "Model documentation (loop_document) no longer lists the feedback loops each sub-model sits in. On large models that list was long and unreadable.",
-  "serverSha256": "7cac3bfdb174ba875451df6ab27edc563de62afcd09cc36b42b39a795566d86a"
+  "version": "0.8.7",
+  "notes": "AI analysis now reads a run's output variables first, and sees up to 150 series and 150 equations, so large and subscripted models are explained from the variables the modeller chose.",
+  "serverSha256": "0c00c1779b1a0b3373cd6d434014c1fddfa9ceab9426b29b39673a9c8f5e675f"
 }

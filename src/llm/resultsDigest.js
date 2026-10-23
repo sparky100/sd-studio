@@ -98,7 +98,18 @@ function variableIndex(model) {
   return byId;
 }
 
-const MAX_LINES = 60;
+const MAX_LINES = 150;
+
+// The run's output variables (Run settings) come first in the digest and the
+// equations, so the line caps never cut them: in a large or subscripted
+// model the stocks alone can fill the cap, and the analysis then can't see
+// the variables the modeller chose to watch. Other ids keep their order.
+function outputsFirst(ids, model) {
+  const outputs = model?.experimentDefaults?.outputVariables || [];
+  if (!outputs.length) return ids;
+  const rank = new Map(outputs.map((id, i) => [id, i]));
+  return [...ids].sort((a, b) => (rank.get(a) ?? Infinity) - (rank.get(b) ?? Infinity));
+}
 
 // The digest text for a whole run.
 export function digestResults(results, model = null) {
@@ -112,7 +123,8 @@ export function digestResults(results, model = null) {
     return `${name}${element ? `[${element}]` : ''}${units}`;
   };
   const lines = [];
-  for (const [id, vals] of Object.entries(results.timeSeries)) {
+  for (const id of outputsFirst(Object.keys(results.timeSeries), model)) {
+    const vals = results.timeSeries[id];
     if (!vals?.length) continue;
     // A subscripted variable's entries are {element: value} objects —
     // described per element (CR-13: reducing them as numbers crashed).
@@ -135,7 +147,7 @@ export function digestResults(results, model = null) {
   return text;
 }
 
-const MAX_EQUATIONS = 60;
+const MAX_EQUATIONS = 150;
 const MAX_EQ_LEN = 160;
 
 // The model's actual equations, so the analysis can explain WHY something
@@ -144,14 +156,15 @@ export function modelEquations(model) {
   const clip = s => (s && s.length > MAX_EQ_LEN ? `${s.slice(0, MAX_EQ_LEN)}…` : s);
   const byId = variableIndex(model);
   const nameOf = id => byId.get(id)?.name || id;
-  const lines = [];
+  const lineById = new Map();
   for (const s of model?.stocks || []) {
     const ins = (model.flows || []).filter(f => f.destStockId === s.id).map(f => f.name);
     const outs = (model.flows || []).filter(f => f.sourceStockId === s.id).map(f => f.name);
-    lines.push(`${s.name} (stock${s.units ? `, ${s.units}` : ''}): starts at ${clip(String(s.initialEquation ?? s.initialValue ?? '?'))}; in: ${ins.join(', ') || 'none'}; out: ${outs.join(', ') || 'none'}`);
+    lineById.set(s.id, `${s.name} (stock${s.units ? `, ${s.units}` : ''}): starts at ${clip(String(s.initialEquation ?? s.initialValue ?? '?'))}; in: ${ins.join(', ') || 'none'}; out: ${outs.join(', ') || 'none'}`);
   }
-  for (const f of model?.flows || []) lines.push(`${f.name} (flow${f.sourceStockId || f.destStockId ? `, ${f.sourceStockId ? nameOf(f.sourceStockId) : 'outside'} → ${f.destStockId ? nameOf(f.destStockId) : 'outside'}` : ''}) = ${clip(f.equation || '?')}`);
-  for (const a of model?.auxiliaries || []) lines.push(`${a.name} = ${clip(a.equation || '?')}`);
-  for (const c of model?.constants || []) lines.push(`${c.name} = ${formatNumber(Number(c.value))}${c.units ? ` ${c.units}` : ''} (constant)`);
+  for (const f of model?.flows || []) lineById.set(f.id, `${f.name} (flow${f.sourceStockId || f.destStockId ? `, ${f.sourceStockId ? nameOf(f.sourceStockId) : 'outside'} → ${f.destStockId ? nameOf(f.destStockId) : 'outside'}` : ''}) = ${clip(f.equation || '?')}`);
+  for (const a of model?.auxiliaries || []) lineById.set(a.id, `${a.name} = ${clip(a.equation || '?')}`);
+  for (const c of model?.constants || []) lineById.set(c.id, `${c.name} = ${formatNumber(Number(c.value))}${c.units ? ` ${c.units}` : ''} (constant)`);
+  const lines = outputsFirst([...lineById.keys()], model).map(id => lineById.get(id));
   return lines.length > MAX_EQUATIONS ? [...lines.slice(0, MAX_EQUATIONS), `…and ${lines.length - MAX_EQUATIONS} more`].join('\n') : lines.join('\n');
 }
