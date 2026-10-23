@@ -3,10 +3,11 @@ import { getPublishedSimulator, simulatorUrl } from '../../db/publishedSimulator
 import { useSimulation } from '../execute/useSimulation.js';
 import { runConfigFor } from '../execute/FitToDataPanel.jsx';
 import { applyOverrides, listOverridableVariables, parseOverrideKey } from '../../engine/applyOverrides.js';
-import { expandSeries, buildChartData, filterChartDataToSeries, mergeComparisonData } from '../execute/resultsSeries.js';
+import { expandSeries, buildChartData, filterChartDataToSeries, mergeComparisonData, groupBySubModel } from '../execute/resultsSeries.js';
 import { evaluateGoals } from '../../engine/goalsEvaluation.js';
 import { validateModel } from '../../engine/validator.js';
 import ResultsPerVariableGrid from '../execute/ResultsPerVariableGrid.jsx';
+import ResultsSubGroup from '../execute/ResultsSubGroup.jsx';
 import LiveParameterSliders from '../execute/LiveParameterSliders.jsx';
 import PublishedCaseComparison from './PublishedCaseComparison.jsx';
 import { formatGoalValue } from '../shared/charts/formatValue.js';
@@ -366,16 +367,24 @@ export default function SimulatorPage({ modelId }) {
   // would sit on top of each other.
   const baselineRuns = useMemo(() => {
     if (!baselineResult || !result || result === baselineResult || !modelJson) return [];
+    // Its chart data is built from its own series, so a variable missing
+    // from one run is a gap in that line rather than a crash.
+    const baselineSeries = expandSeries(baselineResult, modelJson);
     return [{
       id: 'baseline',
       label: 'Baseline — the model as published',
       series: seriesList,
-      chartData: buildChartData(baselineResult, seriesList, modelJson.experimentDefaults),
+      chartData: buildChartData(baselineResult, baselineSeries, modelJson.experimentDefaults),
     }];
   }, [baselineResult, result, seriesList, modelJson]);
   const visibleChartData = useMemo(
     () => filterChartDataToSeries(mergeComparisonData(chartData, baselineRuns), visibleSeries, baselineRuns),
     [chartData, visibleSeries, baselineRuns],
+  );
+  // The outputs by sub-model, each group collapsible (null: render flat).
+  const outputGroups = useMemo(
+    () => (modelJson ? groupBySubModel(visibleSeries, modelJson) : null),
+    [visibleSeries, modelJson],
   );
 
   const goals = useMemo(
@@ -751,6 +760,17 @@ export default function SimulatorPage({ modelId }) {
                       : 'The model as published.'}
                   </p>
                   <div style={{ opacity: rerunning ? 0.5 : 1, transition: 'opacity 150ms' }} aria-busy={rerunning}>
+                  {outputGroups ? outputGroups.map(g => (
+                    <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
+                      <ResultsPerVariableGrid
+                        model={modelJson}
+                        seriesList={g.items}
+                        chartData={visibleChartData}
+                        comparisonRuns={baselineRuns}
+                        hiddenKeys={new Set()}
+                      />
+                    </ResultsSubGroup>
+                  )) : (
                     <ResultsPerVariableGrid
                       model={modelJson}
                       seriesList={visibleSeries}
@@ -758,6 +778,7 @@ export default function SimulatorPage({ modelId }) {
                       comparisonRuns={baselineRuns}
                       hiddenKeys={new Set()}
                     />
+                  )}
                   </div>
                 </>
               ) : sim.status === 'complete' ? (
