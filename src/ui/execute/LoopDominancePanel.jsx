@@ -5,7 +5,7 @@ import { useFullLoopAnalysis } from '../shared/useFullLoopAnalysis.js';
 import { getSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
 import { ELEMENT_ID_SEP, elementVariableName } from '../../engine/subscriptFlatten.js';
 import {
-  loopDisplayName, loopFullChain, loopTypeWords, rankLoops, chartLoopIds, stackedShareRows, OTHER_KEY,
+  loopDisplayName, loopFullChain, loopTypeWords, rankLoops, chartLoopIds, groupByDesignLoop, stackedShareRows, OTHER_KEY,
   summarizeDominance, unscoredReason, formatTime, splitByImportance, filterLoopEntries, MATTERS_THRESHOLD,
 } from '../../engine/loopDominanceSummary.js';
 import VisualDesigner from '../visual-designer/VisualDesigner.jsx';
@@ -216,7 +216,18 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
   const [fullTarget, setFullTarget] = useState(null);
   useEffect(() => { setPreferQuick(false); }, [result]);
   const showingFull = full.status === 'done' && !!full.dominance && !preferQuick;
-  const dom = showingFull ? full.dominance : quickDom;
+  const rawDom = showingFull ? full.dominance : quickDom;
+  // Subscripted models: each segment's copy of a loop is scored on its own.
+  // By default they're folded into one loop per Design loop (shares add),
+  // with the copies one click away on each row.
+  const [groupCopies, setGroupCopies] = useState(true);
+  const groupedDom = useMemo(() => groupByDesignLoop(rawDom), [rawDom]);
+  const canGroup = !!rawDom && groupedDom !== rawDom;
+  const dom = canGroup && groupCopies ? groupedDom : rawDom;
+  const rawShareAtEnd = useMemo(() => {
+    const last = rawDom?.intervals?.at(-1);
+    return new Map((last?.shares || []).map(s => [s.loopId, s.share]));
+  }, [rawDom]);
   const quickBlocked = !!quickDom && !quickDom.unsupported && !!quickDom.tooComplex;
   const loopNames = model?.loopNames;
   const nameOf = loop => loopDisplayName(loop, loopNames);
@@ -295,7 +306,8 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
     const isSel = selectedId === l.id;
     const hasCustom = !!loopNames?.[l.stableId]?.trim?.();
     const fullChain = loopFullChain(l);
-    const canExpand = nameOf(l) !== fullChain;
+    const copies = l.members || null;
+    const canExpand = !!copies || nameOf(l) !== fullChain;
     const expanded = canExpand && expandedIds.has(l.id);
     return (
       <div
@@ -319,10 +331,24 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
               onClick={e => { e.stopPropagation(); toggleExpanded(l.id); }}
               onKeyDown={e => e.stopPropagation()}
               style={{ marginLeft: '6px', border: 'none', background: 'none', padding: 0, color: d.accent, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.normal, cursor: 'pointer' }}
-            >{expanded ? 'Hide full loop' : `Show full loop (${l.nodeNames?.length || 1} variables)`}</button>
+            >{expanded
+              ? (copies ? 'Hide loop and copies' : 'Hide full loop')
+              : (copies ? `Show full loop and its ${copies.length} segment copies` : `Show full loop (${l.nodeNames?.length || 1} variables)`)}</button>
           )}
           {expanded && (
             <span data-testid="dominance-loop-chain" style={{ display: 'block', marginTop: '2px', color: d.textMuted, fontWeight: t.fontWeight.normal }}>{fullChain}</span>
+          )}
+          {expanded && copies && (
+            <span data-testid="dominance-loop-copies" style={{ display: 'block', marginTop: '2px', color: d.textMuted, fontWeight: t.fontWeight.normal }}>
+              {copies.map(c => {
+                const end = rawShareAtEnd.get(c.id);
+                return (
+                  <span key={c.id} style={{ display: 'block', paddingLeft: '8px' }}>
+                    {`${c.elements.length ? c.elements.join(' + ') : 'No segment'}: ${loopFullChain(c)}${end == null ? '' : ` · ${Math.round(end * 100)}% at the end`}`}
+                  </span>
+                );
+              })}
+            </span>
           )}
         </span>
         <TypeTag loop={l} d={d} />
@@ -385,6 +411,13 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
               <p style={{ margin: '0 0 4px', fontWeight: t.fontWeight.semibold }}>What drove this run</p>
               {summary.map((line, i) => <p key={i} style={{ margin: '4px 0 0', lineHeight: 1.5 }}>{line}</p>)}
             </div>
+
+            {canGroup && (
+              <label data-testid="dominance-group-copies" style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, fontSize: t.fontSize.xs, color: d.text, cursor: 'pointer' }}>
+                <input type="checkbox" checked={groupCopies} onChange={e => setGroupCopies(e.target.checked)} />
+                {`Group by design loop: each loop’s segment copies count as one (${groupedDom.loops.length} design loops from ${rawDom.loops.length} copies)`}
+              </label>
+            )}
 
             {ranking.scored.length > 0 && (
               <div>

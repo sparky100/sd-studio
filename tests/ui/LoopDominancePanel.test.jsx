@@ -94,6 +94,18 @@ describe('LoopDominancePanel', () => {
     const timeSeries = { pop: [{ N: 100, S: 50 }, { N: 110, S: 54 }, { N: 121, S: 59 }], births: [{ N: 10, S: 5 }, { N: 11, S: 5.4 }, { N: 12.1, S: 5.9 }] };
     render(<LoopDominancePanel model={m} result={{ timeSeries, timeAxis: [0, 1, 2] }} />);
     expect(screen.queryByTestId('dominance-subscripted-help')).toBeNull();
+    // Grouped by design loop by default: one row, its copies one click away.
+    const toggle = screen.getByTestId('dominance-group-copies').querySelector('input');
+    expect(toggle.checked).toBe(true);
+    let rows = screen.getAllByTestId('dominance-loop-row');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toMatch(/pop → births → pop/);
+    fireEvent.click(rows[0].querySelector('[data-testid="dominance-loop-expand"]'));
+    const copies = screen.getByTestId('dominance-loop-copies').textContent;
+    expect(copies).toMatch(/N: pop\[N\] → births\[N\] → pop\[N\]/);
+    expect(copies).toMatch(/S: pop\[S\] → births\[S\] → pop\[S\]/);
+    // Unticked: each element's copy is its own loop.
+    fireEvent.click(toggle);
     const text = screen.getAllByTestId('dominance-loop-row').map(r => r.textContent).join(' ');
     expect(text).toMatch(/pop\[N\] → births\[N\] → pop\[N\]/);
     expect(text).toMatch(/pop\[S\] → births\[S\] → pop\[S\]/);
