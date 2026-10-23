@@ -271,7 +271,7 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
     };
     const runs = buildScenarioRuns(model, config, chosen);
     lastRunsRef.current = runs;
-    setRanScenarios(chosen.map(s => ({ id: s.id, name: s.name })));
+    setRanScenarios(chosen.map(s => ({ id: s.id, name: s.name, overrides: s.overrides || {}, description: s.description || '' })));
     run(runs);
   }
 
@@ -322,7 +322,17 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
 
   useEffect(() => {
     if (status === 'complete' && results) {
-      onResults?.(results.filter(r => r.result).map(r => ({ run_label: r.label, results: r.result })));
+      // Each variant carries what it changed from the baseline, so AI
+      // Insights' comparison can say why two runs differ rather than guess.
+      const byId = new Map(overridables.map(v => [v.id, v]));
+      const changesFor = scenario => Object.entries(scenario?.overrides || {}).map(([id, value]) => ({
+        name: byId.get(id)?.name || id, value, baseline: byId.get(id)?.value ?? null,
+      }));
+      onResults?.(results.map((r, i) => (r.result ? {
+        run_label: r.label, results: r.result,
+        changes: i === 0 ? [] : changesFor(ranScenarios[i - 1]),
+        description: i === 0 ? '' : ranScenarios[i - 1]?.description || '',
+      } : null)).filter(Boolean));
       persistComparisonRuns(results, ranScenarios);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

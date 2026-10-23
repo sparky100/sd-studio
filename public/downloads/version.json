@@ -1,5 +1,5 @@
 {
-  "version": "0.8.7",
-  "notes": "AI analysis now reads a run's output variables first, and sees up to 150 series and 150 equations, so large and subscripted models are explained from the variables the modeller chose.",
-  "serverSha256": "0c00c1779b1a0b3373cd6d434014c1fddfa9ceab9426b29b39673a9c8f5e675f"
+  "version": "0.8.8",
+  "notes": "AI analysis now lists the run's output variables first, under their own heading, and sees up to 150 series and 150 equations. It also groups its digest by sub-model, reports full loop analysis when one was run, and reads sensitivity sweeps and scenario changes.",
+  "serverSha256": "f8eddc5be0f805dd851101e2904235374c5a6446384e61b6b9b7786ebd1ce3b8"
 }

@@ -75,6 +75,9 @@ function describeDominance(dom, model) {
   if (sampleIdx.at(-1) !== n - 1) sampleIdx.push(n - 1);
   const last = dom.intervals.at(-1);
   return {
+    method: dom.method === 'full'
+      ? 'full loop analysis (loops found by following the strongest links, scored through delays)'
+      : 'quick loop analysis (every loop in the model, scored link by link)',
     phases: summarizeDominance(dom, label, { timeLabel: v => timeLabel(v, timeUnit), moreHint: ' (see sharesOverTime)' }),
     loops: listed.map(e => ({
       id: e.loop.id, name: loopDisplayName(e.loop, model.loopNames), type: e.loop.type === 'R' ? 'reinforcing' : 'balancing',
@@ -121,7 +124,7 @@ export function buildAnalysisGrounding(model, result, extras = {}) {
   const names = nameIndex(model);
 
   const { reinforcing, balancing } = detectLoops(model || {});
-  const loops = cappedList([...reinforcing, ...balancing]).map(l => (
+  let loops = cappedList([...reinforcing, ...balancing]).map(l => (
     typeof l === 'string' ? l : { id: l.id, type: l.type, members: l.nodeIds.map(id => names.get(id) || id) }
   ));
 
@@ -133,6 +136,15 @@ export function buildAnalysisGrounding(model, result, extras = {}) {
     else if (dom.loops.length === 0) loopDominance = 'No feedback loops to rank.';
     else {
       loopDominance = describeDominance(dom, model);
+      // The loops listed are the ones the dominance analysis scored, in its
+      // ranking. Its ids are its own: a full loop analysis numbers the loops
+      // it found ("R1" there is not the Loops panel's R1), and a subscripted
+      // model's loops run per element — so detectLoops' first 20 would hand
+      // the AI ids that don't match the shares it is told about.
+      const ranking = rankLoops(dom);
+      loops = cappedList([...ranking.scored, ...ranking.unscored].map(e => e.loop)).map(l => (
+        typeof l === 'string' ? l : { id: l.id, type: l.type, members: l.nodeNames || (l.nodeIds || []).map(id => names.get(id) || id) }
+      ));
     }
   }
 

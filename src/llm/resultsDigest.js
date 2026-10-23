@@ -100,21 +100,75 @@ function variableIndex(model) {
 
 const MAX_LINES = 150;
 
-// The run's output variables (Run settings) come first in the digest and the
-// equations, so the line caps never cut them: in a large or subscripted
-// model the stocks alone can fill the cap, and the analysis then can't see
-// the variables the modeller chose to watch. Other ids keep their order.
-function outputsFirst(ids, model) {
-  const outputs = model?.experimentDefaults?.outputVariables || [];
-  if (!outputs.length) return ids;
-  const rank = new Map(outputs.map((id, i) => [id, i]));
-  return [...ids].sort((a, b) => (rank.get(a) ?? Infinity) - (rank.get(b) ?? Infinity));
+// Sub-models (and the older "sectors" they migrated from), as the Results
+// page groups them: lines are listed under their sub-model's name, so the
+// AI can say which part of a large model something happened in.
+function subModelsOf(model) {
+  return model?.subModels?.length ? model.subModels : (model?.sectors || []);
+}
+function subModelOf(v) {
+  return v?.subModelId ?? v?.sectorId ?? null;
+}
+
+// The modeller's output variables (Run settings), which come first.
+const isOutputId = (id, model) => (model?.experimentDefaults?.outputVariables || []).includes(id);
+
+// entries: [{ v, line, output }] in priority order. Kept to `max` lines,
+// then grouped: the modeller's output variables first, then under their
+// sub-model's heading in the model's own sub-model order (ungrouped
+// variables last). Returns the lines and how many were left out.
+function groupBySubModel(entries, model, max) {
+  const kept = entries.slice(0, max);
+  const omitted = entries.length - kept.length;
+  const subs = subModelsOf(model);
+  const outputs = kept.filter(e => e.output);
+  const rest = kept.filter(e => !e.output);
+  const lines = [];
+  if (outputs.length) {
+    lines.push('Outputs the modeller chose:');
+    for (const e of outputs) lines.push(`- ${e.line}`);
+  }
+  if (subs.length === 0) {
+    for (const e of rest) lines.push(`- ${e.line}`);
+    return { lines, omitted };
+  }
+  const known = new Set(subs.map(sm => sm.id));
+  const groups = [...subs.map(sm => ({ id: sm.id, name: sm.name, items: [] })), { id: null, name: 'Not in a sub-model', items: [] }];
+  const byId = new Map(groups.map(g => [g.id, g]));
+  for (const e of rest) {
+    const id = subModelOf(e.v);
+    byId.get(known.has(id) ? id : null).items.push(e);
+  }
+  for (const g of groups) {
+    if (g.items.length === 0) continue;
+    lines.push(`${g.name}:`);
+    for (const e of g.items) lines.push(`- ${e.line}`);
+  }
+  return { lines, omitted };
+}
+
+// Which variables matter most when a large model has more than MAX_LINES:
+// stocks, the variables the modeller chose as outputs, sub-model headline
+// variables and goal metrics come first; then flows; then auxiliaries.
+function priorityOf(id, v, model, featured) {
+  if (featured.has(id)) return 0;
+  if ((model?.stocks || []).includes(v)) return 0;
+  if ((model?.flows || []).includes(v)) return 1;
+  return 2;
+}
+function featuredIds(model) {
+  return new Set([
+    ...(model?.experimentDefaults?.outputVariables || []),
+    ...subModelsOf(model).map(sm => sm.headlineVariableId).filter(Boolean),
+    ...(model?.goals || []).map(g => g.variableId).filter(Boolean),
+  ]);
 }
 
 // The digest text for a whole run.
 export function digestResults(results, model = null) {
   if (!results?.timeSeries) return 'No results.';
   const byId = variableIndex(model);
+  const featured = featuredIds(model);
   const timeUnit = model?.experimentDefaults?.timeUnit;
   const label = (id, element) => {
     const v = byId.get(id);
@@ -122,23 +176,28 @@ export function digestResults(results, model = null) {
     const units = v?.units ? ` (${v.units})` : '';
     return `${name}${element ? `[${element}]` : ''}${units}`;
   };
-  const lines = [];
-  for (const id of outputsFirst(Object.keys(results.timeSeries), model)) {
-    const vals = results.timeSeries[id];
+  const entries = [];
+  for (const [id, vals] of Object.entries(results.timeSeries)) {
     if (!vals?.length) continue;
+    const v = byId.get(id);
+    const output = isOutputId(id, model);
+    const priority = output ? -1 : priorityOf(id, v, model, featured);
     // A subscripted variable's entries are {element: value} objects —
     // described per element (CR-13: reducing them as numbers crashed).
     if (typeof vals[0] === 'object' && vals[0] !== null) {
       for (const element of Object.keys(vals[0])) {
-        lines.push(describeSeries(label(id, element), vals.map(v => (v && typeof v === 'object' ? Number(v[element]) || 0 : 0)), results.timeAxis, timeUnit));
+        entries.push({ v, priority, output, line: describeSeries(label(id, element), vals.map(x => (x && typeof x === 'object' ? Number(x[element]) || 0 : 0)), results.timeAxis, timeUnit) });
       }
     } else {
-      lines.push(describeSeries(label(id), vals, results.timeAxis, timeUnit));
+      entries.push({ v, priority, output, line: describeSeries(label(id), vals, results.timeAxis, timeUnit) });
     }
   }
-  const shown = lines.length > MAX_LINES ? [...lines.slice(0, MAX_LINES), `…and ${lines.length - MAX_LINES} more variables`] : lines;
+  // Outputs first, then stocks, flows, auxiliaries; stable within a priority.
+  const ordered = entries.map((e, i) => [e, i]).sort((a, b) => a[0].priority - b[0].priority || a[1] - b[1]).map(([e]) => e);
+  const { lines, omitted } = groupBySubModel(ordered, model, MAX_LINES);
+  if (omitted > 0) lines.push(`…and ${omitted} more variables (flows and auxiliaries outside the model's outputs) not listed`);
   const axis = results.timeAxis?.length ? `Run from ${timeLabel(results.timeAxis[0], timeUnit)} to ${timeLabel(results.timeAxis.at(-1), timeUnit)}.\n` : '';
-  let text = axis + shown.map(l => `- ${l}`).join('\n');
+  let text = axis + lines.join('\n');
   // result.warnings (e.g. "Stock 'X' clamped at zero (nonNegative)") — a
   // floor-clamped plateau is not an equilibrium, so it's flagged as such.
   if (results.warnings?.length) {
@@ -156,15 +215,70 @@ export function modelEquations(model) {
   const clip = s => (s && s.length > MAX_EQ_LEN ? `${s.slice(0, MAX_EQ_LEN)}…` : s);
   const byId = variableIndex(model);
   const nameOf = id => byId.get(id)?.name || id;
-  const lineById = new Map();
+  const entries = [];
   for (const s of model?.stocks || []) {
     const ins = (model.flows || []).filter(f => f.destStockId === s.id).map(f => f.name);
     const outs = (model.flows || []).filter(f => f.sourceStockId === s.id).map(f => f.name);
-    lineById.set(s.id, `${s.name} (stock${s.units ? `, ${s.units}` : ''}): starts at ${clip(String(s.initialEquation ?? s.initialValue ?? '?'))}; in: ${ins.join(', ') || 'none'}; out: ${outs.join(', ') || 'none'}`);
+    entries.push({ v: s, output: isOutputId(s.id, model), line: `${s.name} (stock${s.units ? `, ${s.units}` : ''}): starts at ${clip(String(s.initialEquation ?? s.initialValue ?? '?'))}; in: ${ins.join(', ') || 'none'}; out: ${outs.join(', ') || 'none'}` });
   }
-  for (const f of model?.flows || []) lineById.set(f.id, `${f.name} (flow${f.sourceStockId || f.destStockId ? `, ${f.sourceStockId ? nameOf(f.sourceStockId) : 'outside'} → ${f.destStockId ? nameOf(f.destStockId) : 'outside'}` : ''}) = ${clip(f.equation || '?')}`);
-  for (const a of model?.auxiliaries || []) lineById.set(a.id, `${a.name} = ${clip(a.equation || '?')}`);
-  for (const c of model?.constants || []) lineById.set(c.id, `${c.name} = ${formatNumber(Number(c.value))}${c.units ? ` ${c.units}` : ''} (constant)`);
-  const lines = outputsFirst([...lineById.keys()], model).map(id => lineById.get(id));
-  return lines.length > MAX_EQUATIONS ? [...lines.slice(0, MAX_EQUATIONS), `…and ${lines.length - MAX_EQUATIONS} more`].join('\n') : lines.join('\n');
+  for (const f of model?.flows || []) entries.push({ v: f, output: isOutputId(f.id, model), line: `${f.name} (flow${f.sourceStockId || f.destStockId ? `, ${f.sourceStockId ? nameOf(f.sourceStockId) : 'outside'} → ${f.destStockId ? nameOf(f.destStockId) : 'outside'}` : ''}) = ${clip(f.equation || '?')}` });
+  for (const a of model?.auxiliaries || []) entries.push({ v: a, output: isOutputId(a.id, model), line: `${a.name} = ${clip(a.equation || '?')}` });
+  for (const c of model?.constants || []) entries.push({ v: c, output: isOutputId(c.id, model), line: `${c.name} = ${formatNumber(Number(c.value))}${c.units ? ` ${c.units}` : ''} (constant)` });
+  const ordered = [...entries.filter(e => e.output), ...entries.filter(e => !e.output)];
+  const { lines, omitted } = groupBySubModel(ordered, model, MAX_EQUATIONS);
+  if (omitted > 0) lines.push(`…and ${omitted} more`);
+  return lines.join('\n');
+}
+
+const MAX_SWEEP_LINES = 25;
+
+function pickEvenly(arr, n) {
+  if (arr.length <= n) return arr;
+  const out = [];
+  for (let k = 0; k < n; k++) out.push(arr[Math.round((k * (arr.length - 1)) / (n - 1))]);
+  return out;
+}
+
+function percentile(sorted, p) {
+  const i = (sorted.length - 1) * p;
+  const lo = Math.floor(i), hi = Math.ceil(i);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (i - lo);
+}
+
+// What a sensitivity sweep did to its output. The prompt used to get the
+// parameter, its range and the output's name — never the output itself —
+// so "the direction and magnitude of its effect" was guessed. A sweep gets
+// one line per run (evenly sampled past 25); a Monte Carlo run gets the
+// spread of the output's end value and the 5th–95th percentile band.
+// `sweep` is SensitivityPanel's onResults payload: { results: [{ label,
+// result, error }], outputId, outputElement, isMonteCarlo, ... }.
+export function digestSweep(sweep, model = null) {
+  const runs = (sweep?.results || []).filter(r => r?.result?.timeSeries);
+  if (!sweep?.outputId || runs.length === 0) return null;
+  const v = variableIndex(model).get(sweep.outputId);
+  const units = v?.units ? ` ${v.units}` : '';
+  const timeUnit = model?.experimentDefaults?.timeUnit;
+  const series = r => (r.result.timeSeries[sweep.outputId] || [])
+    .map(x => Number(sweep.outputElement ? x?.[sweep.outputElement] : x));
+  const failed = (sweep.results || []).length - runs.length;
+  const failedNote = failed > 0 ? `\n${failed} run${failed === 1 ? '' : 's'} failed and ${failed === 1 ? 'is' : 'are'} left out.` : '';
+
+  if (sweep.isMonteCarlo) {
+    const ends = runs.map(r => series(r).at(-1)).filter(Number.isFinite).sort((a, b) => a - b);
+    if (ends.length === 0) return null;
+    const [p5, p50, p95] = [0.05, 0.5, 0.95].map(p => percentile(ends, p));
+    return `${sweep.outputName} at the end of the run, across ${ends.length} samples: 5th percentile ${formatNumber(p5)}${units}, median ${formatNumber(p50)}${units}, 95th percentile ${formatNumber(p95)}${units} (lowest ${formatNumber(ends[0])}, highest ${formatNumber(ends.at(-1))}).${failedNote}`;
+  }
+
+  const lines = pickEvenly(runs, MAX_SWEEP_LINES).map(r => {
+    const vals = series(r);
+    const finite = vals.filter(Number.isFinite);
+    if (finite.length === 0) return `- ${r.label}: no finite values`;
+    let iMax = 0, iMin = 0;
+    vals.forEach((x, i) => { if (x > vals[iMax]) iMax = i; if (x < vals[iMin]) iMin = i; });
+    const at = i => timeLabel(r.result.timeAxis?.[i] ?? i, timeUnit);
+    return `- ${r.label}: ends ${formatNumber(vals.at(-1))}${units}, peak ${formatNumber(vals[iMax])} in ${at(iMax)}, low ${formatNumber(vals[iMin])} in ${at(iMin)}`;
+  });
+  const sampled = runs.length > MAX_SWEEP_LINES ? ` (${MAX_SWEEP_LINES} of ${runs.length} runs, evenly spaced)` : '';
+  return `${sweep.outputName} in each run of the sweep${sampled}:\n${lines.join('\n')}${failedNote}`;
 }

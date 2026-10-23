@@ -2,7 +2,7 @@
 
 import { FUNCTION_CATALOG } from '../engine/equations.js';
 import { buildAnalysisGrounding, groundingBlockText } from './analysisGrounding.js';
-import { digestResults, modelEquations } from './resultsDigest.js';
+import { digestResults, digestSweep, modelEquations, formatNumber } from './resultsDigest.js';
 import { renderExplanationContext } from '../engine/modelExplanation.js';
 
 const SYSTEM_BASE = `You are an expert System Dynamics modeller. You are helping a practitioner using Loop, a browser-based modelling tool. Be precise, grounded in the data provided, and concise.
@@ -44,15 +44,39 @@ function runLine(config, model) {
   return `Stop time: ${config?.stopTime ?? ed.stopTime ?? '?'}, DT: ${config?.dt ?? ed.dt ?? '?'}, method: ${config?.integrationMethod ?? ed.integrationMethod ?? 'rk4'} (time unit: ${unit})`;
 }
 
+// "Demand (14 variables; inputs: price; outputs: orders)" — the sub-models
+// a large model is built from, with the ports of any that declared an
+// interface (ADR-042), so an answer can place a variable in its part of
+// the model and say how the parts connect.
+function subModelLine(model) {
+  const subs = model.subModels?.length ? model.subModels : (model.sectors || []);
+  if (subs.length === 0) return [];
+  const members = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
+  const parts = subs.map(sm => {
+    const own = members.filter(v => (v.subModelId ?? v.sectorId) === sm.id);
+    const ports = kind => own.filter(v => v.port === kind).map(v => v.name);
+    const bits = [`${own.length} variables`];
+    if (sm.interface === 'declared') {
+      if (ports('in').length) bits.push(`inputs: ${ports('in').join(', ')}`);
+      if (ports('out').length) bits.push(`outputs: ${ports('out').join(', ')}`);
+      if (ports('flow').length) bits.push(`boundary flows: ${ports('flow').join(', ')}`);
+    }
+    return `${sm.name} (${bits.join('; ')})`;
+  });
+  return [`Sub-models: ${parts.join(', ')}`];
+}
+
 export function modelSummary(model) {
+  const nameOf = id => [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || [])].find(v => v.id === id)?.name;
   return [
     `Model: ${model.name}`,
     ...(model.description ? [`Purpose: ${model.description}`] : []),
+    ...subModelLine(model),
     `Stocks: ${(model.stocks||[]).map(s => `${s.name} (${s.units||'?'})`).join(', ')}`,
     `Flows: ${(model.flows||[]).map(f => f.name).join(', ')}`,
     `Auxiliaries: ${(model.auxiliaries||[]).map(a => a.name).join(', ')}`,
     `Constants: ${(model.constants||[]).map(c => `${c.name}=${c.value}`).join(', ')}`,
-    `Goals: ${(model.goals||[]).map(g => `${g.label}: ${g.metric} ${g.operator} ${g.target}`).join('; ')}`,
+    `Goals: ${(model.goals||[]).map(g => `${g.label}: ${nameOf(g.variableId) ? `${nameOf(g.variableId)} ` : ''}${g.metric} ${g.operator} ${g.target}`).join('; ')}`,
   ].join('\n');
 }
 
@@ -159,6 +183,7 @@ export function buildSensitivityPrompt(model, results, sensitivityResults, extra
       : `Parameter: ${sensitivityResults.parameterName}, range: ${sensitivityResults.min}–${sensitivityResults.max}`
         + (sensitivityResults.parameterBName ? `, Parameter B: ${sensitivityResults.parameterBName}, range B: ${sensitivityResults.minB}–${sensitivityResults.maxB}` : '')
         + `, output: ${sensitivityResults.outputName}`;
+  const outcome = digestSweep(sensitivityResults, model);
   const grounding = buildAnalysisGrounding(model, results, extras);
   return `${SYSTEM_BASE}
 
@@ -170,22 +195,33 @@ ${WRITING_RULES}
 
 ${fenceModelContent(modelSummary(model))}
 Sensitivity: ${summary}
-
+${outcome ? `\nWhat the sweep did to the output:\n${outcome}\n` : ''}
 ${groundingBlockText(grounding)}`;
+}
+
+// What a scenario run changed from the baseline — ScenarioPanel attaches
+// `changes` ([{ name, value, baseline }]) and its description to each run.
+function runChanges(run) {
+  if (!Array.isArray(run.changes)) return '';
+  const what = run.changes.length === 0
+    ? 'no parameter changes (the baseline)'
+    : run.changes.map(c => `${c.name} = ${formatNumber(Number(c.value))}${c.baseline != null ? ` (baseline ${formatNumber(Number(c.baseline))})` : ''}`).join(', ');
+  // Fenced: parameter names and the description are the modeller's text.
+  return `${fenceModelContent(`Changes from baseline: ${what}${run.description ? `\nScenario description: ${run.description}` : ''}`)}\n`;
 }
 
 export function buildComparisonPrompt(modelName, runA, runB, model = null) {
   return `${SYSTEM_BASE}
 
-Compare these two simulation runs and identify the most meaningful differences: what changed in the system's behaviour, when the runs diverge, and why (from the equations, if given). What are the practical implications for the decision being modelled?
+Compare these two simulation runs and identify the most meaningful differences: what changed in the system's behaviour, when the runs diverge, and why — trace the parameter changes each run made through the equations, if given. What are the practical implications for the decision being modelled?
 
 ${WRITING_RULES}
 
 Model: ${modelName}
 ${model ? `Equations:\n${fenceModelContent(modelEquations(model))}\n` : ''}Run A (${runA.run_label}):
-${summariseResults(runA.results, model)}
+${runChanges(runA)}${summariseResults(runA.results, model)}
 Run B (${runB.run_label}):
-${summariseResults(runB.results, model)}`;
+${runChanges(runB)}${summariseResults(runB.results, model)}`;
 }
 
 export function buildResultsQueryPrompt(model, results, question) {

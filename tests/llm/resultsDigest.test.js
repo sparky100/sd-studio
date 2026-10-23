@@ -70,15 +70,16 @@ describe('output variables come first', () => {
   const timeSeries = Object.fromEntries([...stocks.map(s => [s.id, [1, 2, 3]]), ['a_churn', [0.1, 0.2, 0.3]]]);
   test('the digest lists output variables before the cap cuts in', () => {
     const lines = digestResults({ timeAxis: [0, 1, 2], timeSeries }, model).split('\n');
-    expect(lines[1]).toMatch(/^- churn_rate: starts 0.1/);
-    expect(lines.at(-1)).toMatch(/more variables$/);
+    expect(lines[1]).toBe('Outputs the modeller chose:');
+    expect(lines[2]).toMatch(/^- churn_rate: starts 0.1/);
+    expect(lines.at(-1)).toMatch(/more variables/);
   });
   test('the equations list output variables first', () => {
-    expect(modelEquations(model).split('\n')[0]).toBe('churn_rate = Stock0 / 10');
+    expect(modelEquations(model).split('\n')[1]).toBe('- churn_rate = Stock0 / 10');
   });
   test('without output variables the order is unchanged', () => {
     const plain = { ...model, experimentDefaults: {} };
-    expect(modelEquations(plain).split('\n')[0]).toMatch(/^Stock0 \(stock\)/);
+    expect(modelEquations(plain).split('\n')[0]).toMatch(/^- Stock0 \(stock\)/);
   });
 });
 

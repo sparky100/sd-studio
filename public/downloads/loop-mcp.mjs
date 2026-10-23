@@ -26704,15 +26704,59 @@ function variableIndex(model) {
   return byId;
 }
 var MAX_LINES = 150;
-function outputsFirst(ids, model) {
-  const outputs = model?.experimentDefaults?.outputVariables || [];
-  if (!outputs.length) return ids;
-  const rank = new Map(outputs.map((id, i) => [id, i]));
-  return [...ids].sort((a, b) => (rank.get(a) ?? Infinity) - (rank.get(b) ?? Infinity));
+function subModelsOf(model) {
+  return model?.subModels?.length ? model.subModels : model?.sectors || [];
+}
+function subModelOf(v) {
+  return v?.subModelId ?? v?.sectorId ?? null;
+}
+var isOutputId = (id, model) => (model?.experimentDefaults?.outputVariables || []).includes(id);
+function groupBySubModel(entries, model, max) {
+  const kept = entries.slice(0, max);
+  const omitted = entries.length - kept.length;
+  const subs = subModelsOf(model);
+  const outputs = kept.filter((e) => e.output);
+  const rest = kept.filter((e) => !e.output);
+  const lines = [];
+  if (outputs.length) {
+    lines.push("Outputs the modeller chose:");
+    for (const e of outputs) lines.push(`- ${e.line}`);
+  }
+  if (subs.length === 0) {
+    for (const e of rest) lines.push(`- ${e.line}`);
+    return { lines, omitted };
+  }
+  const known = new Set(subs.map((sm) => sm.id));
+  const groups = [...subs.map((sm) => ({ id: sm.id, name: sm.name, items: [] })), { id: null, name: "Not in a sub-model", items: [] }];
+  const byId = new Map(groups.map((g) => [g.id, g]));
+  for (const e of rest) {
+    const id = subModelOf(e.v);
+    byId.get(known.has(id) ? id : null).items.push(e);
+  }
+  for (const g of groups) {
+    if (g.items.length === 0) continue;
+    lines.push(`${g.name}:`);
+    for (const e of g.items) lines.push(`- ${e.line}`);
+  }
+  return { lines, omitted };
+}
+function priorityOf(id, v, model, featured) {
+  if (featured.has(id)) return 0;
+  if ((model?.stocks || []).includes(v)) return 0;
+  if ((model?.flows || []).includes(v)) return 1;
+  return 2;
+}
+function featuredIds(model) {
+  return /* @__PURE__ */ new Set([
+    ...model?.experimentDefaults?.outputVariables || [],
+    ...subModelsOf(model).map((sm) => sm.headlineVariableId).filter(Boolean),
+    ...(model?.goals || []).map((g) => g.variableId).filter(Boolean)
+  ]);
 }
 function digestResults(results, model = null) {
   if (!results?.timeSeries) return "No results.";
   const byId = variableIndex(model);
+  const featured = featuredIds(model);
   const timeUnit = model?.experimentDefaults?.timeUnit;
   const label = (id, element) => {
     const v = byId.get(id);
@@ -26720,22 +26764,26 @@ function digestResults(results, model = null) {
     const units = v?.units ? ` (${v.units})` : "";
     return `${name}${element ? `[${element}]` : ""}${units}`;
   };
-  const lines = [];
-  for (const id of outputsFirst(Object.keys(results.timeSeries), model)) {
-    const vals = results.timeSeries[id];
+  const entries = [];
+  for (const [id, vals] of Object.entries(results.timeSeries)) {
     if (!vals?.length) continue;
+    const v = byId.get(id);
+    const output = isOutputId(id, model);
+    const priority = output ? -1 : priorityOf(id, v, model, featured);
     if (typeof vals[0] === "object" && vals[0] !== null) {
       for (const element of Object.keys(vals[0])) {
-        lines.push(describeSeries(label(id, element), vals.map((v) => v && typeof v === "object" ? Number(v[element]) || 0 : 0), results.timeAxis, timeUnit));
+        entries.push({ v, priority, output, line: describeSeries(label(id, element), vals.map((x) => x && typeof x === "object" ? Number(x[element]) || 0 : 0), results.timeAxis, timeUnit) });
       }
     } else {
-      lines.push(describeSeries(label(id), vals, results.timeAxis, timeUnit));
+      entries.push({ v, priority, output, line: describeSeries(label(id), vals, results.timeAxis, timeUnit) });
     }
   }
-  const shown = lines.length > MAX_LINES ? [...lines.slice(0, MAX_LINES), `\u2026and ${lines.length - MAX_LINES} more variables`] : lines;
+  const ordered = entries.map((e, i) => [e, i]).sort((a, b) => a[0].priority - b[0].priority || a[1] - b[1]).map(([e]) => e);
+  const { lines, omitted } = groupBySubModel(ordered, model, MAX_LINES);
+  if (omitted > 0) lines.push(`\u2026and ${omitted} more variables (flows and auxiliaries outside the model's outputs) not listed`);
   const axis = results.timeAxis?.length ? `Run from ${timeLabel(results.timeAxis[0], timeUnit)} to ${timeLabel(results.timeAxis.at(-1), timeUnit)}.
 ` : "";
-  let text2 = axis + shown.map((l) => `- ${l}`).join("\n");
+  let text2 = axis + lines.join("\n");
   if (results.warnings?.length) {
     text2 += `
 Warnings from this run \u2014 mention these explicitly if they affect your interpretation (e.g. a value plateauing at a clamp floor is not necessarily a stable equilibrium): ${results.warnings.join("; ")}`;
@@ -26776,6 +26824,7 @@ function describeDominance(dom, model) {
   if (sampleIdx.at(-1) !== n - 1) sampleIdx.push(n - 1);
   const last = dom.intervals.at(-1);
   return {
+    method: dom.method === "full" ? "full loop analysis (loops found by following the strongest links, scored through delays)" : "quick loop analysis (every loop in the model, scored link by link)",
     phases: summarizeDominance(dom, label, { timeLabel: (v) => timeLabel(v, timeUnit), moreHint: " (see sharesOverTime)" }),
     loops: listed.map((e) => ({
       id: e.loop.id,
@@ -26808,7 +26857,7 @@ function describeDominance(dom, model) {
 function buildAnalysisGrounding(model, result, extras = {}) {
   const names = nameIndex(model);
   const { reinforcing, balancing } = detectLoops(model || {});
-  const loops = cappedList([...reinforcing, ...balancing]).map((l) => typeof l === "string" ? l : { id: l.id, type: l.type, members: l.nodeIds.map((id) => names.get(id) || id) });
+  let loops = cappedList([...reinforcing, ...balancing]).map((l) => typeof l === "string" ? l : { id: l.id, type: l.type, members: l.nodeIds.map((id) => names.get(id) || id) });
   let loopDominance2 = "Not computed for this run.";
   if (extras.loopDominance) {
     const dom = extras.loopDominance;
@@ -26817,6 +26866,8 @@ function buildAnalysisGrounding(model, result, extras = {}) {
     else if (dom.loops.length === 0) loopDominance2 = "No feedback loops to rank.";
     else {
       loopDominance2 = describeDominance(dom, model);
+      const ranking = rankLoops(dom);
+      loops = cappedList([...ranking.scored, ...ranking.unscored].map((e) => e.loop)).map((l) => typeof l === "string" ? l : { id: l.id, type: l.type, members: l.nodeNames || (l.nodeIds || []).map((id) => names.get(id) || id) });
     }
   }
   const { delays, ...otherTiers } = classifyModelLevers(model).tiers;
@@ -30675,7 +30726,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.7";
+var VERSION = "0.8.8";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
