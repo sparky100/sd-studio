@@ -32,3 +32,14 @@ export function stableSeriesColor(key, seriesList, palette = t.chartColors) {
   const idx = (seriesList || []).findIndex(s => s.key === key);
   return palette[(idx >= 0 ? idx : 0) % palette.length];
 }
+
+// Colour for one RUN on a chart that plots a single variable (a per-variable
+// tile, a causes-strip tile, or an overlay narrowed to one series). There
+// the variable's own colour would paint every run identically, so colour
+// identifies the run instead: -1 is the run being viewed, 0..n are the
+// comparison runs in order. Hues are the same CVD-safe set as the variable
+// palette, and the dash pattern (comparisonLineStyle) still differs per run
+// so the lines stay distinguishable in greyscale.
+export function runColor(runIdx, palette = t.chartColors) {
+  return palette[(runIdx + 1) % palette.length];
+}
