@@ -445,6 +445,9 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
     onResults?.({
       parameterName: param.name, min: minUsed, max: maxUsed,
       outputName, results,
+      // The raw output id/element, so the AI prompt can say what the sweep
+      // did to the output (outputName is a display string).
+      outputId, outputElement: outputElement || null,
       ...(gridDims ? {
         parameterBName: gridDims.paramBName,
         minB: gridDims.valuesB[0],

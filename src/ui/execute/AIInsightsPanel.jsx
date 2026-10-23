@@ -3,6 +3,7 @@ import { callLLM } from '../../llm/apiClient.js';
 import { buildNarrativePrompt, buildLoopAnalysisPrompt, buildSensitivityPrompt, buildComparisonPrompt, buildResultsQueryPrompt, buildAnomalyPrompt, buildExperimentProposalsPrompt, parseExperimentProposals } from '../../llm/prompts.js';
 import { detectLoops } from '../../engine/loops.js';
 import { computeLoopDominance } from '../../engine/loopDominance.js';
+import { fullLoopDominanceFor } from '../shared/useFullLoopAnalysis.js';
 import { rankParameterSensitivity } from '../../engine/sensitivityRanking.js';
 import { findAnomalies, explainAnomaly } from '../../llm/anomalyAnalysis.js';
 import { resolveExperiments } from '../../llm/experimentProposals.js';
@@ -11,8 +12,12 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 import Markdown from '../shared/Markdown.jsx';
 
 // The narrative is told which loop drove which phase when that can be
-// worked out; a model it can't score still gets a narrative.
+// worked out; a model it can't score still gets a narrative. A full loop
+// analysis the user ran on the Dominance page wins over the quick one: it
+// scores loops through delays and works on models the quick one can't.
 function safeDominance(model, result) {
+  const full = fullLoopDominanceFor(result);
+  if (full) return full;
   try { return computeLoopDominance(model, result); } catch { return null; }
 }
 
@@ -243,10 +248,15 @@ export default function AIInsightsPanel({ model, result, sensitivityResults = nu
                   // one-off, and result-specific — see analysisGrounding.js
                   // for why this isn't computed inside the grounding
                   // builder itself).
-                  onClick={() => generate('Loops', buildLoopAnalysisPrompt(model, result, { loopDominance: computeLoopDominance(model, result) }), 650)}
+                  onClick={() => generate('Loops', buildLoopAnalysisPrompt(model, result, { loopDominance: safeDominance(model, result) }), 650)}
                   disabled={loading.Loops}
                   style={btnStyle}
-                >{loading.Loops ? 'Analysing…' : 'Analyse Dominance'}</button>
+                >{loading.Loops ? 'Analysing…' : texts.Loops ? 'Regenerate' : 'Analyse Dominance'}</button>
+                <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: `0 0 ${t.space.sm}` }}>
+                  {fullLoopDominanceFor(result)
+                    ? 'Uses the full loop analysis you ran on the Dominance tab.'
+                    : 'Uses the quick loop analysis. Run a full loop analysis on the Dominance tab first to explain loops through delays, or a model too large for the quick one.'}
+                </p>
                 <TextArea text={texts.Loops} loading={loading.Loops} error={errors.Loops} d={d} />
               </div>
             )}

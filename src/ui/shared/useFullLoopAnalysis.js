@@ -18,6 +18,11 @@ const keyOf = target => target || '';
 function cachedFor(result, target) {
   return result ? cache.get(result)?.get(keyOf(target)) || null : null;
 }
+// The whole-model full analysis already run for this result, or null —
+// so AI Insights explains the same loops the Dominance page shows.
+export function fullLoopDominanceFor(result) {
+  return cachedFor(result, null)?.dominance || null;
+}
 function remember(result, target, value) {
   if (!cache.has(result)) cache.set(result, new Map());
   cache.get(result).set(keyOf(target), value);
