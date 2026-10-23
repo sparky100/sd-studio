@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { formatConstantBadgeValue, formatDateTick, formatDateAtStep, stepMsOf, formatDuration } from '../../src/ui/shared/charts/formatValue.js';
+import { formatConstantBadgeValue, formatDateTick, formatDateAtStep, stepMsOf, formatDuration, formatGoalValue } from '../../src/ui/shared/charts/formatValue.js';
 
 describe('formatDateAtStep', () => {
   const DAY = 86400000;
@@ -127,5 +127,39 @@ describe('formatDuration', () => {
     expect(formatDuration(null)).toBe('—');
     expect(formatDuration(NaN)).toBe('—');
     expect(formatDuration(-5)).toBe('—');
+  });
+});
+
+describe('formatGoalValue', () => {
+  test('plain numbers: commas and magnitude-scaled decimals', () => {
+    expect(formatGoalValue(1234567.89)).toBe('1,234,568');
+    expect(formatGoalValue(7.25)).toBe('7.3');
+    expect(formatGoalValue(0.4)).toBe('0.40');
+    expect(formatGoalValue(0.00034)).toBe('0.00034');
+    expect(formatGoalValue(-45000)).toBe('-45,000');
+  });
+
+  test('appends the variable units, but not dimensionless spellings', () => {
+    expect(formatGoalValue(45.2, 'GW')).toBe('45 GW');
+    expect(formatGoalValue(12000, 'people')).toBe('12,000 people');
+    expect(formatGoalValue(0.25, 'dmnl')).toBe('0.25');
+  });
+
+  test('percentages get a % sign', () => {
+    expect(formatGoalValue(45.25, '%')).toBe('45%');
+    expect(formatGoalValue(4.5, 'percent')).toBe('4.5%');
+    expect(formatGoalValue(2, '%/year')).toBe('2.0%/year');
+  });
+
+  test('currency gets its symbol, pennies below 100', () => {
+    expect(formatGoalValue(1234567.4, 'dollars')).toBe('$1,234,567');
+    expect(formatGoalValue(12.5, 'GBP')).toBe('£12.50');
+    expect(formatGoalValue(3000, '£/year')).toBe('£3,000/year');
+    expect(formatGoalValue(500.4, 'Euros')).toBe('€500');
+  });
+
+  test('non-numbers show a dash', () => {
+    expect(formatGoalValue(null, '%')).toBe('—');
+    expect(formatGoalValue(NaN)).toBe('—');
   });
 });
