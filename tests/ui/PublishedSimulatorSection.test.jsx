@@ -1,6 +1,6 @@
 import { describe, test, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
-import PublishedSimulatorSection from '../../src/ui/shared/PublishedSimulatorSection.jsx';
+import PublishedSimulatorSection, { notesHeadingsMentioningEvidence } from '../../src/ui/shared/PublishedSimulatorSection.jsx';
 
 const getSimulatorSettings = vi.fn();
 const saveSimulatorSettings = vi.fn();
@@ -520,5 +520,38 @@ describe('PublishedSimulatorSection — also share', () => {
     render(<PublishedSimulatorSection modelId="m1" model={model} />);
     fireEvent.click(await screen.findByLabelText(/The Overview notes/));
     expect(screen.getByText(/no Overview notes yet/)).toBeTruthy();
+  });
+});
+
+// The notes are published as written. A model whose Overview notes ARE an
+// evidence register (one built by a generator script, say) publishes that
+// register with the notes, whatever the evidence switch says — so the
+// panel says so.
+describe('PublishedSimulatorSection — evidence inside the notes', () => {
+  const registerNotes = '# Evidence and assumptions register\n\nEvery number is backed.\n\n## Evidence\n\n| ev1 | Ofgem |\n\n## Assumptions\n\n## Basis of every element';
+
+  test('finds headings that name evidence or assumptions, and ignores prose', () => {
+    expect(notesHeadingsMentioningEvidence(registerNotes)).toEqual(['Evidence and assumptions register', 'Evidence', 'Assumptions']);
+    expect(notesHeadingsMentioningEvidence('## Purpose\nThe evidence suggests prices will rise.')).toEqual([]);
+    expect(notesHeadingsMentioningEvidence('')).toEqual([]);
+    expect(notesHeadingsMentioningEvidence('#Evidence without a space is not a heading')).toEqual([]);
+  });
+
+  test('notes on and evidence off warns that the register will be published', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: null, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={{ ...model, notes: registerNotes }} />);
+    fireEvent.click(await screen.findByLabelText(/The Overview notes/));
+    expect(screen.getByText(/Your notes contain evidence/)).toBeTruthy();
+    expect(screen.getByText(/“Evidence and assumptions register”/)).toBeTruthy();
+    // Sharing the evidence too is a deliberate choice: no warning then.
+    fireEvent.click(screen.getByLabelText(/Evidence and assumptions/));
+    expect(screen.queryByText(/Your notes contain evidence/)).toBeNull();
+  });
+
+  test('ordinary notes get no such warning', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: null, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={{ ...model, notes: '## Purpose\nBuilt for the 2027 review.' }} />);
+    fireEvent.click(await screen.findByLabelText(/The Overview notes/));
+    expect(screen.queryByText(/Your notes contain evidence/)).toBeNull();
   });
 });

@@ -3,7 +3,7 @@ import { getPublishedSimulator, simulatorUrl } from '../../db/publishedSimulator
 import { useSimulation } from '../execute/useSimulation.js';
 import { runConfigFor } from '../execute/FitToDataPanel.jsx';
 import { applyOverrides, listOverridableVariables, parseOverrideKey } from '../../engine/applyOverrides.js';
-import { expandSeries, buildChartData, filterChartDataToSeries, groupBySubModel } from '../execute/resultsSeries.js';
+import { expandSeries, buildChartData, filterChartDataToSeries, mergeComparisonData, groupBySubModel } from '../execute/resultsSeries.js';
 import { evaluateGoals } from '../../engine/goalsEvaluation.js';
 import { validateModel } from '../../engine/validator.js';
 import ResultsPerVariableGrid from '../execute/ResultsPerVariableGrid.jsx';
@@ -181,7 +181,27 @@ export default function SimulatorPage({ modelId }) {
   // On a phone the parameters start collapsed — see the aside below.
   const [paramsOpen, setParamsOpen] = useState(!isMobile);
   const sim = useSimulation();
-  const result = sim.result;
+  // The Baseline from the case comparison, which runs first. "Try it"
+  // opens on exactly that run (same model, same config, no overrides),
+  // so it is shown straight away instead of running the model again —
+  // on a big model that was several seconds of "Running the model…" for
+  // a result the page already had.
+  const [comparisonBaseline, setComparisonBaseline] = useState(null);
+  const liveResult = sim.status === 'idle' ? comparisonBaseline : sim.result;
+  // While a re-run is in flight (a slider moved, a case picked) the last
+  // result stays on screen, dimmed, rather than the charts vanishing and
+  // the page collapsing to a line of text on every slider move.
+  const lastResult = useRef(null);
+  if (liveResult) lastResult.current = liveResult;
+  const rerunning = sim.status === 'running' && !liveResult && !!lastResult.current;
+  const result = liveResult || (sim.status === 'running' ? lastResult.current : null);
+
+  // The Baseline every "Try it" chart is drawn against: the comparison's,
+  // or — on a model with no cases — the page's own first run, which is the
+  // model as published. Captured from a run marked as the baseline, so a
+  // slider run never becomes the reference.
+  const [ownBaseline, setOwnBaseline] = useState(null);
+  const baselineResult = comparisonBaseline || ownBaseline;
 
   useEffect(() => {
     let cancelled = false;
@@ -284,11 +304,16 @@ export default function SimulatorPage({ modelId }) {
     const c = cases.find(x => x.id === caseId) || null;
     setSelectedCaseId(c ? c.id : null);
     const { model } = applyOverrides(cloneModel(modelJson), c?.overrides || {});
-    setRunRequest({ model, config });
+    setRunRequest({ model, config, isBaseline: !c });
   }
 
   // A run request is a state value rather than a direct call, so the
   // effect that performs it depends on ONE thing and cannot loop.
+  useEffect(() => {
+    if (runRequest?.isBaseline && sim.status === 'complete' && sim.result && !ownBaseline) setOwnBaseline(sim.result);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- captured once
+  }, [sim.status, sim.result]);
+
   useEffect(() => {
     if (!runRequest) return;
     sim.run(runRequest.model, runRequest.config);
@@ -305,8 +330,9 @@ export default function SimulatorPage({ modelId }) {
   useEffect(() => {
     if (!modelJson || cannotRun || activeView !== 'try' || ranInitial.current) return;
     ranInitial.current = true;
-    setRunRequest({ model: cloneModel(modelJson), config });
-  }, [modelJson, cannotRun, activeView, config]);
+    if (comparisonBaseline) return;
+    setRunRequest({ model: cloneModel(modelJson), config, isBaseline: true });
+  }, [modelJson, cannotRun, activeView, config, comparisonBaseline]);
   function handleRunWithOverrides(overrides) {
     if (!modelJson || cannotRun) return;
     // The selected case's overrides are applied first, and the slider
@@ -335,9 +361,25 @@ export default function SimulatorPage({ modelId }) {
       : seriesList),
     [seriesList, exposedOutputIds],
   );
+  // The Baseline as a comparison line on every chart, so a visitor always
+  // sees how far their slider settings (or a case) move the model from it.
+  // Left off while the result on screen IS the baseline: the two lines
+  // would sit on top of each other.
+  const baselineRuns = useMemo(() => {
+    if (!baselineResult || !result || result === baselineResult || !modelJson) return [];
+    // Its chart data is built from its own series, so a variable missing
+    // from one run is a gap in that line rather than a crash.
+    const baselineSeries = expandSeries(baselineResult, modelJson);
+    return [{
+      id: 'baseline',
+      label: 'Baseline — the model as published',
+      series: seriesList,
+      chartData: buildChartData(baselineResult, baselineSeries, modelJson.experimentDefaults),
+    }];
+  }, [baselineResult, result, seriesList, modelJson]);
   const visibleChartData = useMemo(
-    () => filterChartDataToSeries(chartData, visibleSeries),
-    [chartData, visibleSeries],
+    () => filterChartDataToSeries(mergeComparisonData(chartData, baselineRuns), visibleSeries, baselineRuns),
+    [chartData, visibleSeries, baselineRuns],
   );
   // The outputs by sub-model, each group collapsible (null: render flat).
   const outputGroups = useMemo(
@@ -380,9 +422,28 @@ export default function SimulatorPage({ modelId }) {
   }
 
   if (loading) {
+    // The page's own shape — header, case cards, charts — in grey, so the
+    // page does not jump from a centred line of text to a full layout
+    // when the model arrives.
+    const block = (h, w, extra = {}) => ({ height: h, width: w, background: d.border, borderRadius: 4, opacity: 0.35, ...extra });
     return (
-      <div style={{ minHeight: '100dvh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: d.bg, color: d.textMuted, fontFamily: t.fontFamily }}>
-        Loading the model…
+      <div aria-busy="true" style={{ minHeight: '100dvh', background: d.bg, color: d.textMuted, fontFamily: t.fontFamily }}>
+        <header style={{ borderBottom: `1px solid ${d.border}`, background: d.surfaceAlt, padding: `${t.space.lg} clamp(16px, 4vw, 48px)` }}>
+          <div style={{ maxWidth: 1200, margin: '0 auto' }}>
+            <div style={block(20, 'min(360px, 70%)', { marginBottom: 10 })} />
+            <div style={block(12, 'min(720px, 100%)', { marginBottom: 6 })} />
+            <div style={block(12, 'min(560px, 85%)')} />
+          </div>
+        </header>
+        <div style={{ maxWidth: 1200, margin: '0 auto', padding: `${t.space.lg} clamp(16px, 4vw, 48px)` }}>
+          <p role="status" style={{ margin: '0 0 12px', fontSize: t.fontSize.sm }}>Loading the model…</p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm, marginBottom: t.space.lg }}>
+            {[0, 1, 2].map(i => <div key={i} style={block(44, undefined, { flex: '1 1 200px' })} />)}
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(320px, 1fr))', gap: t.space.md }}>
+            {[0, 1].map(i => <div key={i} style={block(220, undefined)} />)}
+          </div>
+        </div>
       </div>
     );
   }
@@ -642,6 +703,7 @@ export default function SimulatorPage({ modelId }) {
                   cases={cases}
                   exposedOutputIds={exposedOutputIds}
                   config={config}
+                  onBaselineResult={setComparisonBaseline}
                   download={offerDownloads ? { title, description, sourceUrl: simulatorUrl(modelId) } : null}
                 />
               )}
@@ -663,7 +725,9 @@ export default function SimulatorPage({ modelId }) {
               )}
 
               {sim.status === 'running' && (
-                <p style={{ color: d.textMuted, fontSize: t.fontSize.sm, margin: '0 0 12px' }}>Running the model…</p>
+                <p role="status" style={{ color: d.textMuted, fontSize: t.fontSize.sm, margin: '0 0 12px' }}>
+                  {rerunning ? 'Updating the results…' : 'Running the model…'}
+                </p>
               )}
 
               {goals.length > 0 && (
@@ -695,12 +759,14 @@ export default function SimulatorPage({ modelId }) {
                       ? `The model under “${selectedCase.name}”.`
                       : 'The model as published.'}
                   </p>
+                  <div style={{ opacity: rerunning ? 0.5 : 1, transition: 'opacity 150ms' }} aria-busy={rerunning}>
                   {outputGroups ? outputGroups.map(g => (
                     <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
                       <ResultsPerVariableGrid
                         model={modelJson}
                         seriesList={g.items}
                         chartData={visibleChartData}
+                        comparisonRuns={baselineRuns}
                         hiddenKeys={new Set()}
                       />
                     </ResultsSubGroup>
@@ -709,9 +775,11 @@ export default function SimulatorPage({ modelId }) {
                       model={modelJson}
                       seriesList={visibleSeries}
                       chartData={visibleChartData}
+                      comparisonRuns={baselineRuns}
                       hiddenKeys={new Set()}
                     />
                   )}
+                  </div>
                 </>
               ) : sim.status === 'complete' ? (
                 <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>

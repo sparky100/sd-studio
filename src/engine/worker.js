@@ -81,12 +81,18 @@ self.onmessage = async function (event) {
   }
 
   if (type === 'RUN_BATCH') {
-    const { runs } = event.data;
+    const { runs, streamItems } = event.data;
     try {
-      const results = runBatch(runs, (done, total, label) => {
+      // With streamItems, each finished run is posted as it lands
+      // (BATCH_ITEM), so the page can draw the first result while the rest
+      // are still running — and the closing BATCH_RESULT then carries no
+      // results, because the caller already has every one of them and a
+      // big model's results are not worth copying across twice.
+      const results = runBatch(runs, (done, total, label, entry) => {
+        if (streamItems) self.postMessage({ type: 'BATCH_ITEM', index: done - 1, entry });
         self.postMessage({ type: 'BATCH_PROGRESS', done, total, label });
       });
-      self.postMessage({ type: 'BATCH_RESULT', results });
+      self.postMessage({ type: 'BATCH_RESULT', results: streamItems ? null : results });
     } catch (e) {
       self.postMessage({ type: 'ERROR', message: e.message, stack: e.stack });
     }

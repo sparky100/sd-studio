@@ -1,5 +1,5 @@
 {
-  "version": "0.8.2",
-  "notes": "Loop dominance: the \"changes hands\" summary now also says how many brief handovers there are in all, so it matches the share-over-time data.",
-  "serverSha256": "23fe7d393a50b310abe7b6d6069c1d462b0af2087ddbc8f8ed8a0c102eba05e7"
+  "version": "0.8.3",
+  "notes": "Internal: the batch runner now passes each finished run to its progress callback (used by the published simulator to draw cases as they finish). No change to any tool's results.",
+  "serverSha256": "81087c39ebd41a1b486a2271f7edd86679ac80fa17d91a179b0f5af685cf22b2"
 }
