@@ -79,6 +79,10 @@ paths, not foreclosed):
   output-chart visibility — not attempted.
 - Nested sub-models (a sub-model containing sub-sectors) — flat list only.
 
+Proposed next step: `docs/decisions/ADR-042-sub-model-interfaces-testing-and-library.md`
+(declared ports, testing a sub-model on its own, and a copy-based library with
+provenance; live-linked instances stay out of scope).
+
 ## Model-quality linter
 
 A cross-cutting idea tying together equation references, causal
