@@ -15,7 +15,8 @@ import { useState, useRef, useEffect } from 'react';
 import { PatternChips, PatternSlotForm } from '../shared/EquationPatternPicker.jsx';
 import { getSubscripts, hasSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
 import CollapsibleSection from './panels/CollapsibleSection.jsx';
-import { ExplainSection } from './panels/ExplainPanel.jsx';
+import { ExplainSection, ExplainSubModelSection } from './panels/ExplainPanel.jsx';
+import SubModelInterfacePanel from './panels/SubModelInterfacePanel.jsx';
 import { LoopShareLine } from './panels/LoopRankingNotice.jsx';
 
 // Generic evidence/assumption editing UI, reused for every backable target
@@ -177,7 +178,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
 // below (see FIELD_REFS) a cloud click wants focused, on the NEXT render
 // after selecting the flow — see the useEffect below and
 // VisualDesigner.jsx's onNodeClick/select for how it's set/cleared.
-export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, onSelect, onRequestRename, onOpenMenu, focusField, onClearFocusField, onAskAboutModel, validation = null, isMobile = false }) {
+export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, onSelect, onSelectNode, onRequestRename, onOpenMenu, focusField, onClearFocusField, onAskAboutModel, validation = null, isMobile = false }) {
   const { C: d } = useTheme();
   const [selectedPattern, setSelectedPattern] = useState(null);
   const sourceStockRef = useRef(null);
@@ -319,6 +320,32 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
         )}
 
         <BackingSection model={model} onChange={onChange} d={d} inStyle={inStyle} Field={Field} targetType="causal_link" targetId={selectedId} onSwitchToForms={onSwitchToForms} />
+      </div>
+    );
+  }
+
+  // A sub-model container (ADR-024) — its interface (ADR-042) and how it
+  // works. The canvas selects it as `subModel:<id>`. onSelectNode lets the
+  // port names select their members without also switching on the
+  // variable view's onSelect-gated ExplainSection.
+  if (selectedType === 'subModel') {
+    const subModelId = selectedId.startsWith('subModel:') ? selectedId.slice('subModel:'.length) : selectedId;
+    const subModel = (model.subModels || []).find(sm => sm && sm.id === subModelId);
+    if (!subModel) return null;
+    return (
+      <div style={{ padding: t.space.md, display: 'flex', flexDirection: 'column', gap: t.space.md }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, minWidth: 0 }}>
+            <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: subModel.color || d.accent, flexShrink: 0 }} />
+            <span style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{subModel.name || 'Sub-model'}</span>
+            <span style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, letterSpacing: '0.08em', color: d.textMuted }}>SUB-MODEL</span>
+          </div>
+          {onClose && (
+            <button onClick={onClose} title="Close" aria-label="Close inspector" style={{ minWidth: '36px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.md, cursor: 'pointer', lineHeight: 1 }}>✕</button>
+          )}
+        </div>
+        <SubModelInterfacePanel model={model} subModelId={subModelId} onChange={onChange} onSelect={onSelect || onSelectNode} />
+        <ExplainSubModelSection model={model} subModelId={subModelId} onSelect={onSelect || onSelectNode} onAskAbout={onAskAboutModel} validation={validation} />
       </div>
     );
   }

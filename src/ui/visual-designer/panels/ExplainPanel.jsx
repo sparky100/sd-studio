@@ -325,6 +325,15 @@ export function ExplainSubModelBody({ explanation, onSelect, onAskAbout }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: t.space.md }}>
       <Fact label="Members">{`${members.length}`}</Fact>
+      {/* ADR-042: whether the boundary below is declared through ports or
+          only worked out from the equations. */}
+      <div data-testid="explain-interface">
+        <Fact label="Interface">
+          {explanation.interface === 'declared'
+            ? `Declared — ${explanation.ports.length} port${explanation.ports.length === 1 ? '' : 's'}${explanation.interfaceIssues.length > 0 ? `, ${explanation.interfaceIssues.length} boundary warning${explanation.interfaceIssues.length === 1 ? '' : 's'}` : ''}`
+            : 'Open — grouping only'}
+        </Fact>
+      </div>
 
       {stocks.length > 0 && (
         <div data-testid="explain-holds">

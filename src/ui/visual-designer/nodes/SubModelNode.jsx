@@ -1,10 +1,11 @@
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { useRef } from 'react';
-import { useStore, useReactFlow } from '@xyflow/react';
+import { useStore, useReactFlow, Handle, Position } from '@xyflow/react';
 import EditableLabel from './EditableLabel.jsx';
 
 const DRAG_THRESHOLD_PX = 3;
+const HIDDEN_HANDLE = { opacity: 0, pointerEvents: 'none', width: 1, height: 1, minWidth: 0, minHeight: 0, border: 'none' };
 const zoomSelector = s => s.transform[2];
 
 // Edge auto-pan while a group drag is held near (or past) the canvas edge:
@@ -151,6 +152,14 @@ export default function SubModelNode({ data, selected }) {
             color: d.textMuted, fontSize: '12px', lineHeight: 1, cursor: 'pointer', padding: 0,
           }}
         >+</button>
+        {/* Edges rerouted to a collapsed container (ADR-024) need a handle
+            of each type, or React Flow refuses to draw them (error #008)
+            and a collapsed sub-model shows no connections at all. Both
+            edge components place their ends from node bounds, never from
+            the handle, so these are invisible and never connectable. */}
+        <Handle type="target" position={Position.Left} isConnectable={false} style={HIDDEN_HANDLE} />
+        <Handle type="source" position={Position.Right} isConnectable={false} style={HIDDEN_HANDLE} />
+        <PortPins pins={data.pins} color={color} d={d} />
         <OverviewTitle name={data.name} color={color} d={d} />
         <div style={{ fontSize: '9px', fontWeight: 'bold', letterSpacing: '0.08em', color: d.textMuted, textTransform: 'uppercase', opacity: 0.7 }}>SUB-MODEL</div>
         <div style={{ fontWeight: 600, fontSize: '13px', color: d.text, lineHeight: 1.25, wordBreak: 'break-word' }}>{data.name || 'Sub-model'}</div>
@@ -230,6 +239,37 @@ export default function SubModelNode({ data, selected }) {
 // container: size when expanded, which has a fixed height; inline-size when
 // collapsed, which grows with its content), so titles of neighbouring
 // sub-models don't run into each other.
+// ADR-042: a declared sub-model's ports as pins on its collapsed box —
+// inputs left, outputs right, flow ports along the bottom. Positions come
+// from subModelPins.js as fractions along each edge; the edge components
+// use the same fractions (pinAnchor), so a rerouted edge lands on its pin.
+const PIN_PORT_LABEL = { in: 'Input port', out: 'Output port', flow: 'Flow port' };
+
+function PortPins({ pins, color, d }) {
+  if (!pins || pins.length === 0) return null;
+  return pins.map(pin => {
+    const along = `calc(${pin.frac * 100}% - 4px)`;
+    const place = pin.side === 'left'
+      ? { left: '-5px', top: along }
+      : pin.side === 'right'
+        ? { right: '-5px', top: along }
+        : { bottom: '-5px', left: along };
+    const label = `${PIN_PORT_LABEL[pin.port]}: ${pin.name}`;
+    return (
+      <span
+        key={pin.portId}
+        data-port-pin={pin.port}
+        title={label}
+        aria-label={label}
+        style={{
+          position: 'absolute', ...place, width: '8px', height: '8px', boxSizing: 'border-box',
+          borderRadius: pin.port === 'flow' ? '2px' : '50%', background: d.surfaceAlt, border: `2px solid ${color}`,
+        }}
+      />
+    );
+  });
+}
+
 function OverviewTitle({ name, color, d }) {
   return (
     <div

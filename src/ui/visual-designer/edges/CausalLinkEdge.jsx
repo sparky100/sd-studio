@@ -4,6 +4,7 @@ import EdgeLabelPortal from './EdgeLabelPortal.jsx';
 import { NODE_SHAPES, DEFAULT_SHAPE } from '../nodeShapes.js';
 import { getFloatingEdgeParamsWithBow, getFloatingCurvedPath, avoidChipRow, pullBackFromCenter } from '../edgeGeometry.js';
 import { getBundledEdgeParams } from '../edgeBundling.js';
+import { pinAnchor } from '../subModelPins.js';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 
@@ -88,8 +89,23 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
   // of its bundle's centroid gets a gentle nudge, not a grotesque detour
   // with its polarity badge stranded along the way.
   const bundlePoint = data?.bundlePoint || null;
+  // ADR-042: an end rerouted to a collapsed, declared sub-model sits on
+  // the pin of the port it connects to (subModelPins.js).
+  const sourcePin = data?.sourcePin || null;
+  const targetPin = data?.targetPin || null;
   let sourceX, sourceY, targetX, targetY, edgePath, labelX, labelY;
-  if (bundlePoint) {
+  if (sourcePin || targetPin) {
+    ({ sourceX, sourceY, targetX, targetY } =
+      getFloatingEdgeParamsWithBow(sourceFloating, targetFloating, parallelIndex, undefined, opposePipe));
+    if (sourcePin) ({ x: sourceX, y: sourceY } = pinAnchor(sourceFloating, sourcePin));
+    else ({ x: sourceX, y: sourceY } = avoidChipRow({ x: sourceX, y: sourceY }, sourceFloating, sourceChipCount));
+    if (targetPin) ({ x: targetX, y: targetY } = pinAnchor(targetFloating, targetPin));
+    else {
+      ({ x: targetX, y: targetY } = avoidChipRow({ x: targetX, y: targetY }, targetFloating, targetChipCount));
+      ({ x: targetX, y: targetY } = pullBackFromCenter({ x: targetX, y: targetY }, targetFloating.cx, targetFloating.cy));
+    }
+    ({ path: edgePath, labelX, labelY } = getFloatingCurvedPath(sourceX, sourceY, targetX, targetY, parallelIndex, undefined, opposePipe));
+  } else if (bundlePoint) {
     ({ sourceX, sourceY, targetX, targetY, path: edgePath, labelX, labelY } =
       getBundledEdgeParams(sourceFloating, targetFloating, bundlePoint, undefined, sourceChipCount, targetChipCount));
   } else {
