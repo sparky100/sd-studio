@@ -1,3 +1,3 @@
 {
-  "notes": "Loop dominance: the \"changes hands\" summary now also says how many brief handovers there are in all, so it matches the share-over-time data."
+  "notes": "Sub-models can declare an interface (ADR-042): input ports, output ports and flow ports. The validator now warns when a declared sub-model's boundary is crossed without a port, or when an input port's units differ from its source's."
 }

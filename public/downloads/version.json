@@ -1,5 +1,5 @@
 {
-  "version": "0.8.2",
-  "notes": "Loop dominance: the \"changes hands\" summary now also says how many brief handovers there are in all, so it matches the share-over-time data.",
-  "serverSha256": "23fe7d393a50b310abe7b6d6069c1d462b0af2087ddbc8f8ed8a0c102eba05e7"
+  "version": "0.8.4",
+  "notes": "Sub-models can declare an interface (ADR-042): input ports, output ports and flow ports. The validator now warns when a declared sub-model's boundary is crossed without a port, or when an input port's units differ from its source's.",
+  "serverSha256": "c33fd0c2691403fa2fed4b388fe2ab69cbe6acb37cb847845412f84df825ae73"
 }
