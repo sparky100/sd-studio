@@ -50,6 +50,7 @@ export default function RightPanel({
   // (Phase 2, slice 3). Forwarded to both tabs: the variable one from
   // the Inspector, the sub-model one from the Model tab.
   onAskAboutModel,
+  validation,
 }) {
   const { C: d } = useTheme();
 
@@ -77,6 +78,7 @@ export default function RightPanel({
             nameOf={nameOf} onDeleteLink={onDeleteLink}
             focusHealth={focusHealth}
             onAskAboutModel={onAskAboutModel}
+            validation={validation}
           />
         ) : (
           <InspectorPanel
