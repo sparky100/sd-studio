@@ -148,3 +148,56 @@ export function formatDuration(ms) {
   const seconds = Math.round(ms / 100) / 10;
   return `${seconds.toLocaleString(undefined, { maximumFractionDigits: 1 })}s`;
 }
+
+// Units a goal value can be shown in directly: a percentage gets a "%"
+// suffix, a currency its symbol ("$1,234", "£12.50"). Keyed on the
+// canonical unit symbol (engine/units.js canonicalUnitSymbol), so "Dollars",
+// "USD" and "dollar" all read as US dollars.
+const PERCENT_UNITS = new Set(['%', 'percent', 'percentage', 'percentages', 'pct']);
+const CURRENCY_BY_SYMBOL = {
+  '$': 'USD', dollar: 'USD', usd: 'USD',
+  '£': 'GBP', pound: 'GBP', gbp: 'GBP',
+  '€': 'EUR', euro: 'EUR', eur: 'EUR',
+  '¥': 'JPY', yen: 'JPY', jpy: 'JPY',
+};
+
+// A goal's actual (or target) value, formatted for someone reading the
+// published page rather than the modeller: thousands separators, the
+// same magnitude-scaled precision as formatDisplayNumber (0 dp above 10,
+// 1 dp from 1-10, 2 dp below 1), and the variable's units when we know
+// them. A percentage shows as "45.0%", money as "$1,234,567" (2 dp below
+// 100, so "$12.50" keeps its pennies), anything else as "1,234 GW". A
+// per-time unit keeps its denominator ("$1,200/year", "5.0%/year"). A tiny
+// but nonzero value keeps two significant figures instead of rounding to
+// a misleading "0.00".
+export function formatGoalValue(v, units) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return '—';
+  const unitStr = typeof units === 'string' ? units.trim() : '';
+  const slash = unitStr.indexOf('/');
+  const head = (slash >= 0 ? unitStr.slice(0, slash) : unitStr).trim();
+  const perSuffix = slash >= 0 ? `/${unitStr.slice(slash + 1).trim()}` : '';
+  const key = head.toLowerCase();
+  const canonical = UNIT_SYNONYM_LOOKUP[key] ?? key;
+
+  const currency = CURRENCY_BY_SYMBOL[canonical];
+  if (currency) {
+    const decimals = currency === 'JPY' || Math.abs(v) >= 100 ? 0 : 2;
+    const money = v.toLocaleString(undefined, { style: 'currency', currency, minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    return `${money}${perSuffix}`;
+  }
+
+  const number = formatPlainNumber(v);
+  if (PERCENT_UNITS.has(key)) return `${number}%${perSuffix}`;
+  // Dimensionless spellings carry no unit worth printing.
+  if (!unitStr || DIMENSIONLESS_UNITS.has(unitStr.toLowerCase())) return number;
+  return `${number} ${unitStr}`;
+}
+
+const UNIT_SYNONYM_LOOKUP = { dollars: 'dollar', pounds: 'pound', euros: 'euro' };
+const DIMENSIONLESS_UNITS = new Set(['dmnl', 'dimensionless', 'fraction', 'unitless', '1']);
+
+function formatPlainNumber(v) {
+  const abs = Math.abs(v);
+  if (abs > 0 && abs < 0.01) return v.toLocaleString(undefined, { maximumSignificantDigits: 2 });
+  return formatDisplayNumber(v);
+}
