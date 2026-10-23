@@ -5,7 +5,7 @@ import { useFullLoopAnalysis } from '../shared/useFullLoopAnalysis.js';
 import { getSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
 import { ELEMENT_ID_SEP, elementVariableName } from '../../engine/subscriptFlatten.js';
 import {
-  loopDisplayName, loopTypeWords, rankLoops, stackedShareRows, OTHER_KEY,
+  loopDisplayName, loopTypeWords, rankLoops, chartLoopIds, stackedShareRows, OTHER_KEY,
   summarizeDominance, unscoredReason, formatTime, splitByImportance, filterLoopEntries, MATTERS_THRESHOLD,
 } from '../../engine/loopDominanceSummary.js';
 import VisualDesigner from '../visual-designer/VisualDesigner.jsx';
@@ -220,8 +220,8 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
   const nameOf = loop => loopDisplayName(loop, loopNames);
 
   const ranking = useMemo(() => rankLoops(dom), [dom]);
-  const topIds = useMemo(() => ranking.scored.slice(0, TOP_LOOPS).map(e => e.loop.id), [ranking]);
-  // Colour follows the loop: assigned once per run by rank, in the
+  const topIds = useMemo(() => chartLoopIds(ranking, TOP_LOOPS), [ranking]);
+  // Colour follows the loop: assigned once per run to the chart's loops (by share), in the
   // palette's fixed (CVD-checked) order — never cycled past the top five.
   const colorOf = useMemo(() => {
     const map = new Map(topIds.map((id, i) => [id, palette[i]]));
@@ -229,7 +229,7 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
   }, [topIds, palette, otherColor]);
 
   const rows = useMemo(() => stackedShareRows(dom, topIds), [dom, topIds]);
-  const hasOther = ranking.scored.length > TOP_LOOPS;
+  const hasOther = ranking.scored.length > TOP_LOOPS || (dom?.loopsNotShown || 0) > 0;
   const summary = dom && !dom.unsupported ? summarizeDominance(dom, nameOf) : [];
   const segments = useMemo(() => (dom ? buildDominanceSegments(dom.intervals) : []), [dom]);
   const loopById = useMemo(() => Object.fromEntries((dom?.loops || []).map(l => [l.id, l])), [dom]);
