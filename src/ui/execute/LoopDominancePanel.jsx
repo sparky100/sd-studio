@@ -107,7 +107,28 @@ function LoopNameEditor({ loop, name, hasCustom, onRename, d }) {
 
 // Full loop analysis (ADR-040): the offer, its progress, and what it did.
 const PHASE_WORDS = { running: 'Running the model and recording its delays', scoring: 'Scoring every link', searching: 'Finding the strongest loops' };
-function FullAnalysisBox({ full, needed, showingFull, onShowQuick, onShowFull, hasQuick, d }) {
+// "Loops for": the whole model, or one output — the model's headline
+// outputs first, then every other stock, flow and auxiliary.
+function TargetPicker({ model, value, onChange, d }) {
+  const vars = [...(model?.stocks || []), ...(model?.flows || []), ...(model?.auxiliaries || [])];
+  const headline = new Set(model?.experimentDefaults?.outputVariables || []);
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  const first = vars.filter(v => headline.has(v.id)).sort(byName);
+  const rest = vars.filter(v => !headline.has(v.id)).sort(byName);
+  return (
+    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: t.fontSize.xs, color: d.textMuted }}>
+      Loops for
+      <select data-testid="full-analysis-target" value={value || ''} onChange={e => onChange(e.target.value || null)} aria-label="Loops for"
+        style={{ maxWidth: '260px', fontSize: t.fontSize.xs, padding: '3px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.bg, color: d.text }}>
+        <option value="">the whole model</option>
+        {first.length > 0 && <optgroup label="Headline outputs">{first.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</optgroup>}
+        <optgroup label={first.length ? 'Everything else' : 'Variables'}>{rest.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</optgroup>
+      </select>
+    </label>
+  );
+}
+
+function FullAnalysisBox({ full, model, target, onTarget, needed, showingFull, onShowQuick, onShowFull, hasQuick, d }) {
   const box = { fontSize: t.fontSize.sm, color: d.text, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md };
   const button = { fontSize: t.fontSize.xs, border: 'none', background: d.accent, color: d.accentText || '#fff', borderRadius: t.radius.sm, padding: '5px 10px', cursor: 'pointer' };
   const link = { border: 'none', background: 'none', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs, padding: 0 };
@@ -134,7 +155,9 @@ function FullAnalysisBox({ full, needed, showingFull, onShowQuick, onShowFull, h
     }
     return (
       <div data-testid="full-analysis-done" style={{ fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.5 }}>
+        <div style={{ marginBottom: '4px' }}><TargetPicker model={model} value={target} onChange={onTarget} d={d} /></div>
         {`Full loop analysis${secs}: ${f.loopsFound ?? 0} loops found by following the strongest links at ${f.searchedIntervals ?? 0} points in the run. `}
+        {f.target && `Ranked for ${f.target.name}: ${f.target.loopsReaching} of them reach it, and a loop’s share is its strength times how strongly its changes reach ${f.target.name}. `}
         {f.delaysScored > 0 && `Loops through ${f.delaysScored} delay${f.delaysScored === 1 ? '' : 's'} are scored. `}
         {'Shares are shares of these loops; a loop that never carries any of the behaviour isn’t found. '}
         {f.fullResolution === false && 'The run was too long to record every step, so it was scored at the saved interval. '}
@@ -150,7 +173,10 @@ function FullAnalysisBox({ full, needed, showingFull, onShowQuick, onShowFull, h
         A full loop analysis runs the model once more, recording its delays, then follows the strongest links at each point in the run to find the loops that matter. It scores loops through delays, and works on models with too many loops to list. It takes about as long as a run, plus the scoring.
       </p>
       {full.status === 'error' && <p style={{ margin: '0 0 6px', color: d.danger || d.text }}>{`The analysis stopped: ${full.error}`}</p>}
-      <button type="button" data-testid="full-analysis-start" onClick={full.start} style={button}>Run full loop analysis</button>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm }}>
+        <TargetPicker model={model} value={target} onChange={onTarget} d={d} />
+        <button type="button" data-testid="full-analysis-start" onClick={() => full.start(target)} style={button}>Run full loop analysis</button>
+      </div>
     </div>
   );
 }
@@ -170,6 +196,7 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
   // (the quick one stays a click away).
   const full = useFullLoopAnalysis(model, result);
   const [preferQuick, setPreferQuick] = useState(false);
+  const [fullTarget, setFullTarget] = useState(null);
   useEffect(() => { setPreferQuick(false); }, [result]);
   const showingFull = full.status === 'done' && !!full.dominance && !preferQuick;
   const dom = showingFull ? full.dominance : quickDom;
@@ -296,7 +323,9 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
 
         {result && quickDom && !quickDom.unsupported && (quickBlocked || showingFull || full.status !== 'idle' || (quickDom.loops || []).some(l => l.blockedBy?.length) || quickDom.enumerationTruncated) && (
           <div style={{ marginBottom: t.space.md }}>
-            <FullAnalysisBox full={full} needed={quickBlocked && !showingFull} showingFull={showingFull} hasQuick={!quickBlocked}
+            <FullAnalysisBox full={full} model={model} target={fullTarget}
+              onTarget={tg => { setFullTarget(tg); if (full.status === 'done') full.start(tg); }}
+              needed={quickBlocked && !showingFull} showingFull={showingFull} hasQuick={!quickBlocked}
               onShowQuick={() => setPreferQuick(true)} onShowFull={() => setPreferQuick(false)} d={d} />
           </div>
         )}

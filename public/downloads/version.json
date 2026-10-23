@@ -1,5 +1,5 @@
 {
   "version": "0.7.0",
-  "notes": "loop_loop_dominance takes analysis: \"full\": a special run that records the model's delays, scores loops through them, and finds the strongest loops on models with too many to list.",
-  "serverSha256": "b0fa280f99d2a367c3a1df51772170a113f84130856515af8c8baa0bdd15d1b1"
+  "notes": "loop_loop_dominance takes analysis: \"full\": a special run that records the model's delays, scores loops through them, and finds the strongest loops on models with too many to list. output: \"<name>\" ranks loops for one output instead of the whole model.",
+  "serverSha256": "dbffd8aa791cb49949ca233c5b182d1b192918d556d66ac2da66d4346e322a35"
 }

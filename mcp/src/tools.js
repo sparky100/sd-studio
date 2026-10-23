@@ -956,8 +956,9 @@ export async function assertModel(args, folder) {
 function fullLoopDominance(args, model, changes) {
   let out;
   try {
-    out = runFullLoopAnalysis(model, runConfig(model, args));
+    out = runFullLoopAnalysis(model, runConfig(model, args), { target: args.output || null });
   } catch (e) {
+    if (String(e?.message).startsWith('There\'s no')) throw new ToolError(e.message);
     throw new ToolError(`The model didn't run: ${e?.message || e}`);
   }
   const full = out.dominance.full || {};
@@ -975,6 +976,7 @@ function fullLoopDominance(args, model, changes) {
     fullResolution: full.fullResolution,
     unscoredCalls: full.unscoredCalls || [],
     seconds: Math.round((out.run.totalMs / 1000) * 10) / 10,
+    output: full.target ? { name: full.target.name, loopsReaching: full.target.loopsReaching } : null,
   };
   if (args.format === 'json') {
     if (typeof dom === 'string') return asJson({ ok: true, model: { name }, changes, analysis: 'full', about, reason: dom, dominance: null });
@@ -985,6 +987,7 @@ function fullLoopDominance(args, model, changes) {
     ...changedLine(changes),
     `Full loop analysis (${about.seconds} s): ${about.loopsFound} loops found by following the strongest links at ${about.searchedIntervals} points in the run.${about.delaysScored ? ` Loops through ${about.delaysScored} delay${about.delaysScored === 1 ? '' : 's'} are scored.` : ''} Shares below are shares of these loops; a loop that never carries any of the behaviour isn't found.`,
   ];
+  if (about.output) head.push(`Ranked for ${about.output.name}: ${about.output.loopsReaching} of the loops found reach it, and a loop's share is its strength times how strongly its changes reach ${about.output.name}.`);
   if (about.fullResolution === false) head.push('The run was too long to record every step, so it was scored at the saved interval.');
   if (about.unscoredCalls.length) head.push(`Can't be scored, so loops through them aren't found: ${about.unscoredCalls.map(c => `${c.fn} in ${c.ownerName}`).join(', ')}.`);
   if (typeof dom === 'string') return [...head, '', dom.startsWith('No feedback loops') ? 'No loop carries any of the behaviour in this run.' : `Loop dominance: ${dom}`].join('\n');
@@ -1008,7 +1011,7 @@ export async function loopDominance(args, folder) {
   const validation = validationReport(original);
   if (validation.errors.length) return notRun(args, original, validation);
   const { model, changes } = withSet(original, args.set);
-  if (args.analysis === 'full') return fullLoopDominance(args, model, changes);
+  if (args.analysis === 'full' || args.output) return fullLoopDominance(args, model, changes);
   const result = runOnce(model, runConfig(model, args));
   const dom = buildAnalysisGrounding(model, result, { loopDominance: computeLoopDominance(model, result) }).loopDominance;
   if (args.format === 'json') {

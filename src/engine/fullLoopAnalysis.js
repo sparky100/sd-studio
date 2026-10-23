@@ -420,13 +420,56 @@ function searchLoops(graph, ls, found) {
 // shape (loops, intervals, totalLoops, …) plus method: 'full' and `full`.
 // `result` should come from runFullLoopAnalysis (it carries `callTrace`);
 // a result without one still works when the model has no stateful calls.
-export function computeFullLoopDominance(model, result, { maxLoops = DEFAULT_MAX_SHOWN_LOOPS, onProgress = null } = {}) {
+// How strongly each node's changes reach `target` at one interval: the
+// largest product of |link score| along a path from the node to the target
+// (1 at the target itself, 0 where no scored path reaches it). Same pruned
+// depth-first walk as searchLoops, run backwards from the target.
+function reachToTarget(graph, ls, target) {
+  const { nodes, edges } = graph;
+  const n = nodes.length;
+  const radj = graph.radj || (graph.radj = (() => {
+    const a = Array.from({ length: n }, () => []);
+    edges.forEach((e, k) => a[e.to].push(k));
+    return a;
+  })());
+  const best = new Float64Array(n);
+  const onPath = new Uint8Array(n);
+  best[target] = 1;
+  onPath[target] = 1;
+  const visit = (node, score) => {
+    const ins = radj[node].filter(k => finite(ls[k]) && ls[k] !== 0).sort((a, b) => Math.abs(ls[b]) - Math.abs(ls[a]));
+    for (const k of ins) {
+      const v = edges[k].from;
+      const s2 = score * Math.abs(ls[k]);
+      if (onPath[v] || !(s2 > best[v])) continue;
+      best[v] = s2;
+      onPath[v] = 1;
+      visit(v, s2);
+      onPath[v] = 0;
+    }
+  };
+  visit(target, 1);
+  return best;
+}
+
+// `target` (a variable's id or name): rank loops for that one output. A
+// loop's score for it is its loop score times how strongly the loop's
+// changes reach the output (reachToTarget, from the loop's best-placed
+// variable); loops that never reach it are left out, and shares are shares
+// of the loops that do.
+export function computeFullLoopDominance(model, result, { maxLoops = DEFAULT_MAX_SHOWN_LOOPS, onProgress = null, target = null } = {}) {
   const ctx = buildContext(model);
   if (ctx.unsupported) return { unsupported: ctx.unsupported, method: 'full', loops: [], intervals: [] };
   const graph = buildGraph(model, result, ctx);
   const { timeAxis } = result;
   const nInt = Math.max(0, (timeAxis || []).length - 1);
   const ls = scoreEdges(graph, model, result, ctx, onProgress);
+  let targetIdx = null;
+  if (target != null) {
+    const v = ctx.byId.get(target) || ctx.byName.get(target);
+    targetIdx = v ? graph.nodeIndex.get(v.id) : undefined;
+    if (targetIdx === undefined) throw new Error(`There's no stock, flow or auxiliary called "${target}" to analyse loops for.`);
+  }
 
   // Search a spread of intervals for loops.
   const step = Math.max(1, Math.ceil(nInt / MAX_SEARCH_INTERVALS));
@@ -440,7 +483,7 @@ export function computeFullLoopDominance(model, result, { maxLoops = DEFAULT_MAX
   let loopsFound = [...found.values()].sort((a, b) => b.strength - a.strength);
   const searchCapped = loopsFound.length > MAX_DISCOVERED_LOOPS;
   if (searchCapped) loopsFound = loopsFound.slice(0, MAX_DISCOVERED_LOOPS);
-  const nLoops = loopsFound.length;
+  let nLoops = loopsFound.length;
 
   const blockedCalls = graph.calls.filter(c => c && graph.edges.some(e => e.kind === 'blocked' && e.to === c.idx));
   const full = {
@@ -472,6 +515,32 @@ export function computeFullLoopDominance(model, result, { maxLoops = DEFAULT_MAX
       }
       loopScore[l][i] = p;
     }
+  }
+
+  // For one output: weight each loop by how strongly it reaches it, and
+  // keep only the loops that ever do.
+  if (targetIdx != null) {
+    for (let i = 0; i < nInt; i++) {
+      const reach = reachToTarget(graph, ls[i], targetIdx);
+      for (let l = 0; l < nLoops; l++) {
+        if (Number.isNaN(loopScore[l][i])) continue;
+        let r = 0;
+        for (const k of loopsFound[l].edges) { const v = reach[graph.edges[k].from]; if (v > r) r = v; }
+        loopScore[l][i] *= r;
+      }
+    }
+    const keep = [...Array(nLoops).keys()].filter(l => loopScore[l].some(v => v !== 0 && !Number.isNaN(v)));
+    loopsFound = keep.map(l => loopsFound[l]);
+    const kept = keep.map(l => loopScore[l]);
+    loopScore.length = 0;
+    loopScore.push(...kept);
+  }
+  nLoops = loopsFound.length;
+  const nShown = nLoops;
+  const tgtVar = targetIdx != null ? graph.nodes[targetIdx] : null;
+  full.target = tgtVar ? { id: tgtVar.id, name: tgtVar.name, loopsReaching: nShown } : null;
+  if (nShown === 0) {
+    return { unsupported: null, method: 'full', full, loops: [], intervals: [], totalLoops: 0, loopsNotShown: 0, enumerationTruncated: false };
   }
   const rel = Array.from({ length: nLoops }, () => new Float64Array(nInt));
   const domAt = new Int32Array(nInt).fill(-1);
@@ -573,7 +642,7 @@ export function computeFullLoopDominance(model, result, { maxLoops = DEFAULT_MAX
 // The special run: the model at full resolution with its stateful calls
 // recorded, then the analysis. Returns { dominance, run: { ms, steps,
 // savePer, dt }, warnings }. Throws on validation errors, like a run.
-export function runFullLoopAnalysis(model, config = {}, { maxLoops, onProgress = null } = {}) {
+export function runFullLoopAnalysis(model, config = {}, { maxLoops, onProgress = null, target = null } = {}) {
   const errors = cachedValidationErrors(model);
   if (errors.length) throw new Error(`Model has validation errors.\n${errors.join('\n')}`);
   const merged = { ...(model.experimentDefaults || {}), ...config };
@@ -584,7 +653,7 @@ export function runFullLoopAnalysis(model, config = {}, { maxLoops, onProgress =
   if (onProgress) onProgress('running', 0, 1);
   const result = runModel(model, { ...merged, savePer, traceCalls: true });
   const runMs = Date.now() - t0;
-  const dominance = computeFullLoopDominance(model, result, { maxLoops, onProgress });
+  const dominance = computeFullLoopDominance(model, result, { maxLoops, onProgress, target });
   return {
     dominance,
     result,

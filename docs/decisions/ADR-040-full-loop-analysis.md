@@ -103,6 +103,27 @@ differ only in which delay inside one equation they pass, the second gets a
 suffixed `stableId`. A loop not in the structural list is highlighted on
 the canvas from its own node ids (`highlightLoopNodeIds`).
 
+### Loops for one output
+
+Model-wide shares rank loops by how much of all the model's change they
+carry. On a large model that can be led by bookkeeping loops (a stock of
+old plant draining through its own retirement flow) that have little to
+do with the result being asked about. So the analysis can rank loops for
+one output instead (the panel's "Loops for" picker; the MCP's `output`).
+
+A loop's score for output *y* at an interval is its loop score times its
+**reach**: the strongest path, by the product of |link score|, from any
+variable on the loop to *y*. It is found by a backward search from *y*
+with the same pruning as the loop search. A loop through *y* has reach 1.
+Loops that never reach *y* are dropped, and relative shares are normalised
+over the rest. Link scores can exceed 1 (two inputs moving in opposite
+directions), so reach can too. This is a weighting for ranking, not a
+partition of *y*'s change.
+
+The panel lists the headline outputs (`experimentDefaults.outputVariables`)
+first. Changing the output re-runs the scoring, and the result is cached
+per output and run.
+
 ### Output
 
 The result has the same shape as `computeLoopDominance`'s, plus `method:
@@ -124,11 +145,13 @@ The panel, summary, ranking and AI grounding read it unchanged.
   Dominance. The quick analysis stays one click away.
 - `loopAnalysisLimitWords` now says the quick analysis can't rank the
   model, and that a full loop analysis can.
-- MCP 0.7.0: `loop_loop_dominance` takes `analysis: "full"`, and a quick
+- MCP 0.7.0: `loop_loop_dominance` takes `analysis: "full"` and `output`, and a quick
   answer that can't take the model points to it.
 - On the UK energy pathways model it takes about 1.4 s in the engine
   (0.8 s of it the run). It finds 89 loops over 384 intervals and scores
-  10 `DELAY_FIXED` delays.
+  10 `DELAY_FIXED` delays. For household cost including taxes, procurement
+  following electrified demand leads under current policy (30% of the time
+  in charge), and boiler replacement turnover under Onward (50%).
 - The full analysis re-runs the model with its saved values. A result from
   a slider preview is analysed as the saved model at the same settings and
   seed.

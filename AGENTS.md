@@ -57,13 +57,18 @@ not worked out after every run. See ADR-040.
     delays it scored. The quick analysis is one click away.
   - Loop rows say which delays a loop passes through. The diagram highlights
     a found loop from its node ids (`highlightLoopNodeIds`).
-- **MCP 0.7.0:** `loop_loop_dominance` takes `analysis: "full"`, and the
-  quick answer points to it when it can't take a model.
+- **Loops for one output:** a "Loops for" picker (the whole model, the
+  headline outputs, then every other variable) ranks loops by how much they
+  drive that output. Each loop's score is weighted by its strongest path to
+  the output; loops that never reach it are left out.
+- **MCP 0.7.0:** `loop_loop_dominance` takes `analysis: "full"` and
+  `output`, and the quick answer points to the full one when it can't take
+  a model.
 - `loopAnalysisLimitWords` now says the quick analysis can't rank the
   model, and that a full loop analysis can.
 
 ### Verification
-`tests/engine/fullLoopAnalysis.test.js` (17):
+`tests/engine/fullLoopAnalysis.test.js` (21):
 - **Recording:** it doesn't change a run; it records output, arguments and
   levels; NaN in a branch not taken.
 - **Scoring through delays:** a loop through SMOOTH and DELAY3 scores
@@ -77,9 +82,12 @@ not worked out after every run. See ADR-040.
   - Subscripted models are still out of scope.
 - **The run:** full resolution regardless of SAVEPER; validation errors
   stop it.
+- **One output:** only loops reaching it are ranked; a loop's score is
+  its own times its reach (checked against |Δa|/|Δy| by hand); a loop
+  through the output counts in full; an unknown name is a clear error.
 
-Also `tests/ui/LoopDominancePanel.test.jsx` (+2) and
-`tests/mcp/loopMcpTools.test.js` (+1).
+Also `tests/ui/LoopDominancePanel.test.jsx` (+3) and
+`tests/mcp/loopMcpTools.test.js` (+2).
 
 On the UK energy pathways model it takes about 1.4 s (0.8 s of it the run).
 It finds 89 loops under current policy and 789 under Onward, and scores 10

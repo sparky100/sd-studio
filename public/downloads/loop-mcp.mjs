@@ -28359,13 +28359,46 @@ function searchLoops(graph, ls, found) {
     visit(start, 1);
   }
 }
-function computeFullLoopDominance(model, result, { maxLoops = DEFAULT_MAX_SHOWN_LOOPS, onProgress = null } = {}) {
+function reachToTarget(graph, ls, target) {
+  const { nodes, edges } = graph;
+  const n = nodes.length;
+  const radj = graph.radj || (graph.radj = (() => {
+    const a = Array.from({ length: n }, () => []);
+    edges.forEach((e, k) => a[e.to].push(k));
+    return a;
+  })());
+  const best = new Float64Array(n);
+  const onPath = new Uint8Array(n);
+  best[target] = 1;
+  onPath[target] = 1;
+  const visit = (node, score) => {
+    const ins = radj[node].filter((k) => finite2(ls[k]) && ls[k] !== 0).sort((a, b) => Math.abs(ls[b]) - Math.abs(ls[a]));
+    for (const k of ins) {
+      const v = edges[k].from;
+      const s2 = score * Math.abs(ls[k]);
+      if (onPath[v] || !(s2 > best[v])) continue;
+      best[v] = s2;
+      onPath[v] = 1;
+      visit(v, s2);
+      onPath[v] = 0;
+    }
+  };
+  visit(target, 1);
+  return best;
+}
+function computeFullLoopDominance(model, result, { maxLoops = DEFAULT_MAX_SHOWN_LOOPS, onProgress = null, target = null } = {}) {
   const ctx = buildContext(model);
   if (ctx.unsupported) return { unsupported: ctx.unsupported, method: "full", loops: [], intervals: [] };
   const graph = buildGraph(model, result, ctx);
   const { timeAxis } = result;
   const nInt = Math.max(0, (timeAxis || []).length - 1);
   const ls = scoreEdges(graph, model, result, ctx, onProgress);
+  let targetIdx = null;
+  if (target != null) {
+    const v = ctx.byId.get(target) || ctx.byName.get(target);
+    targetIdx = v ? graph.nodeIndex.get(v.id) : void 0;
+    if (targetIdx === void 0) throw new Error(`There's no stock, flow or auxiliary called "${target}" to analyse loops for.`);
+  }
   const step = Math.max(1, Math.ceil(nInt / MAX_SEARCH_INTERVALS));
   const found = /* @__PURE__ */ new Map();
   let searched = 0;
@@ -28377,7 +28410,7 @@ function computeFullLoopDominance(model, result, { maxLoops = DEFAULT_MAX_SHOWN_
   let loopsFound = [...found.values()].sort((a, b) => b.strength - a.strength);
   const searchCapped = loopsFound.length > MAX_DISCOVERED_LOOPS;
   if (searchCapped) loopsFound = loopsFound.slice(0, MAX_DISCOVERED_LOOPS);
-  const nLoops = loopsFound.length;
+  let nLoops = loopsFound.length;
   const blockedCalls = graph.calls.filter((c) => c && graph.edges.some((e) => e.kind === "blocked" && e.to === c.idx));
   const full = {
     searchedIntervals: searched,
@@ -28409,6 +28442,32 @@ function computeFullLoopDominance(model, result, { maxLoops = DEFAULT_MAX_SHOWN_
       }
       loopScore[l][i] = p;
     }
+  }
+  if (targetIdx != null) {
+    for (let i = 0; i < nInt; i++) {
+      const reach = reachToTarget(graph, ls[i], targetIdx);
+      for (let l = 0; l < nLoops; l++) {
+        if (Number.isNaN(loopScore[l][i])) continue;
+        let r = 0;
+        for (const k of loopsFound[l].edges) {
+          const v = reach[graph.edges[k].from];
+          if (v > r) r = v;
+        }
+        loopScore[l][i] *= r;
+      }
+    }
+    const keep = [...Array(nLoops).keys()].filter((l) => loopScore[l].some((v) => v !== 0 && !Number.isNaN(v)));
+    loopsFound = keep.map((l) => loopsFound[l]);
+    const kept = keep.map((l) => loopScore[l]);
+    loopScore.length = 0;
+    loopScore.push(...kept);
+  }
+  nLoops = loopsFound.length;
+  const nShown = nLoops;
+  const tgtVar = targetIdx != null ? graph.nodes[targetIdx] : null;
+  full.target = tgtVar ? { id: tgtVar.id, name: tgtVar.name, loopsReaching: nShown } : null;
+  if (nShown === 0) {
+    return { unsupported: null, method: "full", full, loops: [], intervals: [], totalLoops: 0, loopsNotShown: 0, enumerationTruncated: false };
   }
   const rel = Array.from({ length: nLoops }, () => new Float64Array(nInt));
   const domAt = new Int32Array(nInt).fill(-1);
@@ -28509,7 +28568,7 @@ function computeFullLoopDominance(model, result, { maxLoops = DEFAULT_MAX_SHOWN_
     enumerationTruncated: false
   };
 }
-function runFullLoopAnalysis(model, config2 = {}, { maxLoops, onProgress = null } = {}) {
+function runFullLoopAnalysis(model, config2 = {}, { maxLoops, onProgress = null, target = null } = {}) {
   const errors = cachedValidationErrors(model);
   if (errors.length) throw new Error(`Model has validation errors.
 ${errors.join("\n")}`);
@@ -28521,7 +28580,7 @@ ${errors.join("\n")}`);
   if (onProgress) onProgress("running", 0, 1);
   const result = runModel(model, { ...merged, savePer, traceCalls: true });
   const runMs = Date.now() - t0;
-  const dominance = computeFullLoopDominance(model, result, { maxLoops, onProgress });
+  const dominance = computeFullLoopDominance(model, result, { maxLoops, onProgress, target });
   return {
     dominance,
     result,
@@ -31018,8 +31077,9 @@ async function assertModel(args, folder) {
 function fullLoopDominance(args, model, changes) {
   let out;
   try {
-    out = runFullLoopAnalysis(model, runConfig(model, args));
+    out = runFullLoopAnalysis(model, runConfig(model, args), { target: args.output || null });
   } catch (e) {
+    if (String(e?.message).startsWith("There's no")) throw new ToolError(e.message);
     throw new ToolError(`The model didn't run: ${e?.message || e}`);
   }
   const full = out.dominance.full || {};
@@ -31036,7 +31096,8 @@ function fullLoopDominance(args, model, changes) {
     delaysScored: full.delaysScored ?? 0,
     fullResolution: full.fullResolution,
     unscoredCalls: full.unscoredCalls || [],
-    seconds: Math.round(out.run.totalMs / 1e3 * 10) / 10
+    seconds: Math.round(out.run.totalMs / 1e3 * 10) / 10,
+    output: full.target ? { name: full.target.name, loopsReaching: full.target.loopsReaching } : null
   };
   if (args.format === "json") {
     if (typeof dom === "string") return asJson({ ok: true, model: { name }, changes, analysis: "full", about, reason: dom, dominance: null });
@@ -31047,6 +31108,7 @@ function fullLoopDominance(args, model, changes) {
     ...changedLine(changes),
     `Full loop analysis (${about.seconds} s): ${about.loopsFound} loops found by following the strongest links at ${about.searchedIntervals} points in the run.${about.delaysScored ? ` Loops through ${about.delaysScored} delay${about.delaysScored === 1 ? "" : "s"} are scored.` : ""} Shares below are shares of these loops; a loop that never carries any of the behaviour isn't found.`
   ];
+  if (about.output) head.push(`Ranked for ${about.output.name}: ${about.output.loopsReaching} of the loops found reach it, and a loop's share is its strength times how strongly its changes reach ${about.output.name}.`);
   if (about.fullResolution === false) head.push("The run was too long to record every step, so it was scored at the saved interval.");
   if (about.unscoredCalls.length) head.push(`Can't be scored, so loops through them aren't found: ${about.unscoredCalls.map((c) => `${c.fn} in ${c.ownerName}`).join(", ")}.`);
   if (typeof dom === "string") return [...head, "", dom.startsWith("No feedback loops") ? "No loop carries any of the behaviour in this run." : `Loop dominance: ${dom}`].join("\n");
@@ -31067,7 +31129,7 @@ async function loopDominance(args, folder) {
   const validation = validationReport(original);
   if (validation.errors.length) return notRun(args, original, validation);
   const { model, changes } = withSet(original, args.set);
-  if (args.analysis === "full") return fullLoopDominance(args, model, changes);
+  if (args.analysis === "full" || args.output) return fullLoopDominance(args, model, changes);
   const result = runOnce(model, runConfig(model, args));
   const dom = buildAnalysisGrounding(model, result, { loopDominance: computeLoopDominance(model, result) }).loopDominance;
   if (args.format === "json") {
@@ -32052,8 +32114,8 @@ server.registerTool("loop_run_model", {
 }, handler((args) => run(args, FOLDER)));
 server.registerTool("loop_loop_dominance", {
   title: "Loop dominance",
-  description: `Which feedback loop drives the behaviour, and when: the run split into phases with the loop in charge of each, loops ranked by influence, and each loop's share of the behaviour over time. The same analysis as Loop's Run \u2192 Dominance. The quick analysis (default) can't score loops through delays (DELAY, SMOOTH, DELAY_FIXED, INITIAL) and stops on models with too many loops to list; analysis: "full" runs the model again recording its delays, scores them, and finds the strongest loops instead of listing them all. Use "full" when the quick one says it can't take the model, or many loops can't be scored.`,
-  inputSchema: { model: modelArg, file: fileArg, set: setArg, format: formatArg, analysis: external_exports.enum(["quick", "full"]).optional().describe('"quick" (default) or "full" \u2014 see the description'), ...runArgs },
+  description: `Which feedback loop drives the behaviour, and when: the run split into phases with the loop in charge of each, loops ranked by influence, and each loop's share of the behaviour over time. The same analysis as Loop's Run \u2192 Dominance. The quick analysis (default) can't score loops through delays (DELAY, SMOOTH, DELAY_FIXED, INITIAL) and stops on models with too many loops to list; analysis: "full" runs the model again recording its delays, scores them, and finds the strongest loops instead of listing them all. Use "full" when the quick one says it can't take the model, or many loops can't be scored. Pass \`output\` to ask which loops drive one result rather than the whole model: model-wide shares can be led by bookkeeping loops (a stock draining through its own outflow) that matter little to the result in question.`,
+  inputSchema: { model: modelArg, file: fileArg, set: setArg, format: formatArg, analysis: external_exports.enum(["quick", "full"]).optional().describe('"quick" (default) or "full" \u2014 see the description'), output: external_exports.string().optional().describe('Rank loops for one output (a stock, flow or auxiliary by name), e.g. "household_cost": each loop weighted by how strongly its changes reach that output. Runs the full analysis.'), ...runArgs },
   annotations: { readOnlyHint: true }
 }, handler((args) => loopDominance(args, FOLDER)));
 server.registerTool("loop_check_approach", {

@@ -465,6 +465,23 @@ describe('structured JSON output', () => {
     expect(text).toMatch(/through SMOOTH in perceived/);
   });
 
+  test('loops can be ranked for one output, which runs the full analysis', async () => {
+    const m = {
+      name: 'two', stocks: [{ id: 's_a', name: 'a', initialEquation: '0' }, { id: 's_b', name: 'b', initialEquation: '50' }],
+      flows: [
+        { id: 'f_a', name: 'fill', equation: '(100 - a) / 3', sourceStockId: null, destStockId: 's_a', biflow: true },
+        { id: 'f_b', name: 'drain', equation: 'b / 2', sourceStockId: 's_b', destStockId: null },
+      ],
+      auxiliaries: [{ id: 'a_y', name: 'y', equation: '2 * a' }],
+      constants: [], causalLinks: [], tableFunctions: [],
+      experimentDefaults: { stopTime: 20, dt: 0.25, integrationMethod: 'euler' },
+    };
+    const out = parsed(await loopDominance({ model: m, output: 'y', format: 'json' }));
+    expect(out).toMatchObject({ ok: true, analysis: 'full', about: { output: { name: 'y', loopsReaching: 1 } } });
+    expect(await loopDominance({ model: m, output: 'y' })).toMatch(/Ranked for y: 1 of the loops found reach it/);
+    await expect(loopDominance({ model: m, output: 'nope' })).rejects.toThrow(/no stock, flow or auxiliary called "nope"/);
+  });
+
   test('a model with errors returns validation data, not prose', async () => {
     const out = parsed(await run({ model: { name: 'bad', stocks: [{ id: 's', name: 'S', initialEquation: 'foo' }] }, format: 'json' }));
     expect(out.ok).toBe(false);

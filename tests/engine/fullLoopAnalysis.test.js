@@ -204,3 +204,63 @@ describe('runFullLoopAnalysis', () => {
     expect(() => runFullLoopAnalysis(m)).toThrow(/validation errors/);
   });
 });
+
+describe('loops for one output', () => {
+  // Two separate systems: a goal-seeking stock a, and a stock b draining
+  // through its own outflow. The output reads only a, or both.
+  function twoSystems(outputEq) {
+    return base(
+      [stock('s_a', 'a', 0), stock('s_b', 'b', 50)],
+      [flow('f_a', 'fill_a', '(goal - a) / 3', null, 's_a', true), flow('f_b', 'drain_b', 'b / 2', 's_b', null)],
+      [aux('a_y', 'y', outputEq)],
+      [konst('c_g', 'goal', 100)],
+    );
+  }
+
+  test('only loops that reach the output are ranked for it', () => {
+    const m = twoSystems('2 * a');
+    const r = run(m, { traceCalls: true });
+    const whole = computeFullLoopDominance(m, r);
+    expect(whole.loops.map(l => l.nodeIds[0]).sort()).toEqual(['s_a', 's_b']);
+    const forY = computeFullLoopDominance(m, r, { target: 'y' });
+    expect(forY.full.target).toEqual({ id: 'a_y', name: 'y', loopsReaching: 1 });
+    expect(forY.loops.map(l => l.nodeIds[0])).toEqual(['s_a']);
+    expect(forY.intervals.slice(1).every(iv => iv.dominantLoopId === forY.loops[0].id)).toBe(true);
+  });
+
+  test('a loop’s score for an output is its loop score times how strongly it reaches it', () => {
+    const m = twoSystems('a + b');
+    const r = run(m, { traceCalls: true });
+    const whole = computeFullLoopDominance(m, r);
+    const forY = computeFullLoopDominance(m, r, { target: 'a_y' });
+    expect(forY.loops).toHaveLength(2);
+    // Both stocks feed y directly, so each loop reaches y with that one
+    // link's score: the loop's score for y is its own score times it.
+    // That score is |Δa| / |Δy|, which exceeds 1 here: b falls while a rises.
+    const yA = (m2, i) => scoreAt(m2, m2.loops.find(l => l.nodeIds[0] === 's_a'), i);
+    const { s_a: a, a_y: y } = r.timeSeries;
+    let compared = 0;
+    for (let i = 1; i < whole.intervals.length; i++) {
+      const own = yA(whole, i), weighted = yA(forY, i);
+      const dy = y[i + 1] - y[i];
+      if (!own || !dy) continue;
+      expect(weighted / own).toBeCloseTo(Math.abs((a[i + 1] - a[i]) / dy), 9);
+      compared++;
+    }
+    expect(compared).toBeGreaterThan(10);
+  });
+
+  test('a loop through the output itself counts in full', () => {
+    const m = twoSystems('a');
+    m.flows[0].equation = '(goal - y) / 3';
+    const r = run(m, { traceCalls: true });
+    const whole = computeFullLoopDominance(m, r), forY = computeFullLoopDominance(m, r, { target: 'y' });
+    const l = forY.loops[0];
+    for (let i = 0; i < whole.intervals.length; i += 5) expect(scoreAt(forY, l, i)).toBeCloseTo(scoreAt(whole, whole.loops.find(w => w.stableId === l.stableId), i), 12);
+  });
+
+  test('an unknown output is a clear error', () => {
+    const m = twoSystems('a');
+    expect(() => computeFullLoopDominance(m, run(m, { traceCalls: true }), { target: 'nope' })).toThrow(/no stock, flow or auxiliary called "nope"/);
+  });
+});

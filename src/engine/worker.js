@@ -52,6 +52,7 @@ self.onmessage = async function (event) {
     try {
       let last = 0;
       const out = runFullLoopAnalysis(modelSnapshot, config, {
+        target: event.data.target || null,
         onProgress: (phase, done, total) => {
           const now = Date.now();
           if (now - last < 150 && done < total) return;
