@@ -1,5 +1,5 @@
 {
-  "version": "0.8.7",
-  "notes": "Run summaries group variables by sub-model and, on large models, list stocks and chosen outputs first. Loop analysis grounding lists the loops the dominance analysis scored, under its own ids.",
-  "serverSha256": "457c4c18b5ba6767645fde84d0d8d08907302053a71b8c3fa01375b3402b1382"
+  "version": "0.8.8",
+  "notes": "AI analysis now lists the run's output variables first, under their own heading, and sees up to 150 series and 150 equations. It also groups its digest by sub-model, reports full loop analysis when one was run, and reads sensitivity sweeps and scenario changes.",
+  "serverSha256": "6e52fce6b842bbf4c0813954980c40cf2b7ceedce9b7d1ca323bf204be5ab1c8"
 }

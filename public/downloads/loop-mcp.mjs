@@ -7197,9 +7197,9 @@ var require_dist = __commonJS({
   }
 });
 
-// ../node_modules/dayjs/dayjs.min.js
+// ../../../../home/claude/sd-studio/node_modules/dayjs/dayjs.min.js
 var require_dayjs_min = __commonJS({
-  "../node_modules/dayjs/dayjs.min.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dayjs/dayjs.min.js"(exports, module) {
     !(function(t, e) {
       "object" == typeof exports && "undefined" != typeof module ? module.exports = e() : "function" == typeof define && define.amd ? define(e) : (t = "undefined" != typeof globalThis ? globalThis : t || self).dayjs = e();
     })(exports, (function() {
@@ -26703,26 +26703,36 @@ function variableIndex(model) {
   }
   return byId;
 }
-var MAX_LINES = 60;
+var MAX_LINES = 150;
 function subModelsOf(model) {
   return model?.subModels?.length ? model.subModels : model?.sectors || [];
 }
 function subModelOf(v) {
   return v?.subModelId ?? v?.sectorId ?? null;
 }
+var isOutputId = (id, model) => (model?.experimentDefaults?.outputVariables || []).includes(id);
 function groupBySubModel(entries, model, max) {
   const kept = entries.slice(0, max);
   const omitted = entries.length - kept.length;
   const subs = subModelsOf(model);
-  if (subs.length === 0) return { lines: kept.map((e) => `- ${e.line}`), omitted };
+  const outputs = kept.filter((e) => e.output);
+  const rest = kept.filter((e) => !e.output);
+  const lines = [];
+  if (outputs.length) {
+    lines.push("Outputs the modeller chose:");
+    for (const e of outputs) lines.push(`- ${e.line}`);
+  }
+  if (subs.length === 0) {
+    for (const e of rest) lines.push(`- ${e.line}`);
+    return { lines, omitted };
+  }
   const known = new Set(subs.map((sm) => sm.id));
   const groups = [...subs.map((sm) => ({ id: sm.id, name: sm.name, items: [] })), { id: null, name: "Not in a sub-model", items: [] }];
   const byId = new Map(groups.map((g) => [g.id, g]));
-  for (const e of kept) {
+  for (const e of rest) {
     const id = subModelOf(e.v);
     byId.get(known.has(id) ? id : null).items.push(e);
   }
-  const lines = [];
   for (const g of groups) {
     if (g.items.length === 0) continue;
     lines.push(`${g.name}:`);
@@ -26758,16 +26768,17 @@ function digestResults(results, model = null) {
   for (const [id, vals] of Object.entries(results.timeSeries)) {
     if (!vals?.length) continue;
     const v = byId.get(id);
-    const priority = priorityOf(id, v, model, featured);
+    const output = isOutputId(id, model);
+    const priority = output ? -1 : priorityOf(id, v, model, featured);
     if (typeof vals[0] === "object" && vals[0] !== null) {
       for (const element of Object.keys(vals[0])) {
-        entries.push({ v, priority, line: describeSeries(label(id, element), vals.map((x) => x && typeof x === "object" ? Number(x[element]) || 0 : 0), results.timeAxis, timeUnit) });
+        entries.push({ v, priority, output, line: describeSeries(label(id, element), vals.map((x) => x && typeof x === "object" ? Number(x[element]) || 0 : 0), results.timeAxis, timeUnit) });
       }
     } else {
-      entries.push({ v, priority, line: describeSeries(label(id), vals, results.timeAxis, timeUnit) });
+      entries.push({ v, priority, output, line: describeSeries(label(id), vals, results.timeAxis, timeUnit) });
     }
   }
-  const ordered = entries.length > MAX_LINES ? entries.map((e, i) => [e, i]).sort((a, b) => a[0].priority - b[0].priority || a[1] - b[1]).map(([e]) => e) : entries;
+  const ordered = entries.map((e, i) => [e, i]).sort((a, b) => a[0].priority - b[0].priority || a[1] - b[1]).map(([e]) => e);
   const { lines, omitted } = groupBySubModel(ordered, model, MAX_LINES);
   if (omitted > 0) lines.push(`\u2026and ${omitted} more variables (flows and auxiliaries outside the model's outputs) not listed`);
   const axis = results.timeAxis?.length ? `Run from ${timeLabel(results.timeAxis[0], timeUnit)} to ${timeLabel(results.timeAxis.at(-1), timeUnit)}.
@@ -30715,7 +30726,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.7";
+var VERSION = "0.8.8";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

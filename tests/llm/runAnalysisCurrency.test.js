@@ -34,7 +34,7 @@ describe('sub-models', () => {
     expect(modelEquations(model)).toMatch(/Finance:\n- revenue = Customers \* 2/);
   });
   test('a model past the line cap keeps stocks and chosen outputs, and says what it left out', () => {
-    const big = { ...model, auxiliaries: Array.from({ length: 70 }, (_, i) => ({ id: `x${i}`, name: `x${i}`, equation: `${i}` })), subModels: [] };
+    const big = { ...model, auxiliaries: Array.from({ length: 160 }, (_, i) => ({ id: `x${i}`, name: `x${i}`, equation: `${i}` })), subModels: [] };
     const timeSeries = { ...Object.fromEntries(big.auxiliaries.map(a => [a.id, [1, 2]])), s1: [1, 2] };
     const digest = digestResults({ timeAxis: [0, 1], timeSeries }, big);
     expect(digest).toContain('- Customers (people)');
