@@ -224,6 +224,16 @@ describe('ModelDetail — goal count badge on the Run pill (UX-16)', () => {
   });
 });
 
+describe('ModelDetail — opening a model', () => {
+  test('lands on Overview when no tab is requested', async () => {
+    mockModelJson = baseModelJson();
+    render(<ModelDetail modelId="m1" userId="u1" userEmail="a@b.c" isAdmin={false} onSignOut={() => {}} onBackToLibrary={() => {}} />);
+    const overview = await screen.findByRole('tab', { name: 'Overview' });
+    expect(overview.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: /^Design/ }).getAttribute('aria-selected')).toBe('false');
+  });
+});
+
 // UX-35: undo/redo used to be gated on activeView === 'model', but every
 // tab except Run History wires edits into the same historyHook.
 describe('ModelDetail — undo/redo visible wherever onChange is live (UX-35)', () => {

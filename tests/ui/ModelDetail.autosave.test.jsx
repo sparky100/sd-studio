@@ -70,8 +70,10 @@ function baseModelJson() {
   };
 }
 
+// Models open on Overview (and Design on Draw) now; these tests drive the
+// Edit table's editor.
 async function renderAndLoad() {
-  render(<ModelDetail modelId="m1" userId="u1" userEmail="a@b.c" isAdmin={false} onSignOut={() => {}} onBackToLibrary={() => {}} />);
+  render(<ModelDetail modelId="m1" userId="u1" userEmail="a@b.c" isAdmin={false} initialModelView="model" initialAuthoringMode="table" onSignOut={() => {}} onBackToLibrary={() => {}} />);
   return screen.findByText('Dirty model');
 }
 

@@ -813,6 +813,10 @@ function loadLegacyLoopLabels() {
   try { return localStorage.getItem(LOOP_LABELS_KEY) === 'true'; } catch { return false; }
 }
 
+// ModelDetail's Design tab passes openOnStocksAndFlows so Draw always
+// opens on the Stocks & flows diagram (product decision, October 2026);
+// Full stays a View-menu click away. Other callers, including the Run
+// diagram, restore the last-used view from here.
 function loadStructureViewPref(modelId, readOnly) {
   const saved = loadViewPrefs(modelId, readOnly);
   if (saved) return saved.structureView;
@@ -867,7 +871,7 @@ function saveRightPanelPrefs(modelId, patch) {
 // Shared empty history, so a node with no run data keeps an equal `data`.
 const NO_HISTORY = [];
 
-export default function VisualDesigner({ model, onChange, validation = null, onAskAboutModel = null, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, onCanvasNodeSelect = null, onCanvasPaneClear = null, onNavigateToTab = null, focusHealth = 0, highlightLoopId = null, highlightLoopNodeIds = null, loopRun = null, onRunForLoops = null, runningForLoops = false }) {
+export default function VisualDesigner({ model, onChange, validation = null, onAskAboutModel = null, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, onCanvasNodeSelect = null, onCanvasPaneClear = null, onNavigateToTab = null, focusHealth = 0, highlightLoopId = null, highlightLoopNodeIds = null, loopRun = null, onRunForLoops = null, runningForLoops = false, openOnStocksAndFlows = false }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -880,7 +884,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // renders that correctly
   // from the very first paint, not a flash of today's plain defaults that
   // then snaps over once a later effect catches up.
-  const initial = useMemo(() => buildGraphForRender(model, loadStructureViewPref(model.id, readOnly), null, !!loadViewPrefs(model.id, readOnly)?.flattenSubModels, loadViewPrefs(model.id, readOnly)?.hiddenSubModelIds), []); // eslint-disable-line
+  const initial = useMemo(() => buildGraphForRender(model, openOnStocksAndFlows || loadStructureViewPref(model.id, readOnly), null, !!loadViewPrefs(model.id, readOnly)?.flattenSubModels, loadViewPrefs(model.id, readOnly)?.hiddenSubModelIds), []); // eslint-disable-line
   const [nodes, setNodes, onNodesChangeRaw] = useNodesState(initial.nodes);
   const stable = useStableCallbacks();
   // React Flow re-measures the render-only overlay nodes (clouds, loop-label
@@ -1215,7 +1219,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // showCausalLinks/visibleTypes above, so reopening a model (or coming
   // back to Design from another tab) lands back on whichever view was
   // last used here, not always defaulting back to Design.
-  const [structureView, setStructureView] = useState(() => loadStructureViewPref(model.id, readOnly));
+  const [structureView, setStructureView] = useState(() => openOnStocksAndFlows || loadStructureViewPref(model.id, readOnly));
   // "Flatten sub-models" — a render-time override (same category as
   // structureView/visibleTypes/activeSectorId) that expands every sub-model
   // and strips the colored containers: members render ungrouped on the bare
@@ -1322,7 +1326,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     const overlay = loadLinkedOverlayPrefs(model.id, readOnly);
     setShowCausalLinks(overlay.links);
     setVisibleTypes(prefs?.visibleTypes || new Set(ALWAYS_VISIBLE_KINDS));
-    setStructureView(loadStructureViewPref(model.id, readOnly));
+    setStructureView(openOnStocksAndFlows || loadStructureViewPref(model.id, readOnly));
     setFlattenSubModels(prefs?.flattenSubModels ?? false);
     setHiddenSubModelIds(prefs?.hiddenSubModelIds || new Set());
     setHiddenElementIds(prefs?.hiddenElementIds || new Set());
