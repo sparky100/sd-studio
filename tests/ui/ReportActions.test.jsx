@@ -3,33 +3,22 @@ import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/re
 import ReportActions from '../../src/ui/execute/ReportActions.jsx';
 
 vi.mock('../../src/reports/reportGenerator.js', () => ({
-  generateReport: vi.fn(),
+  buildRunReport: vi.fn(async () => ({ built: true })),
+  runReportHtml: vi.fn(() => '<html>report</html>'),
+  runReportMarkdown: vi.fn(() => '# report'),
 }));
-vi.mock('../../src/reports/reportDownload.js', () => ({
-  downloadBlob: vi.fn(),
-  openAndPrintHtml: vi.fn(() => true),
-  safeFileStem: (name) => String(name || 'model').replace(/\s+/g, '-'),
-  blobToText: (blob) => (typeof blob.text === 'function'
-    ? blob.text()
-    : new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(reader.error);
-      reader.readAsText(blob);
-    })),
-}));
-vi.mock('../../src/ui/shared/downloadText.js', () => ({
-  downloadText: vi.fn(),
+// The shared menu is tested on its own; here it is a button that hands its
+// props to the test once clicked.
+vi.mock('../../src/ui/shared/DocumentMenu.jsx', () => ({
+  default: (props) => <button onClick={async () => { await props.buildHtml(); await props.buildMarkdown(); globalThis.__menu = props; }}>{props.label}</button>,
 }));
 
-import { generateReport } from '../../src/reports/reportGenerator.js';
-import { downloadBlob, openAndPrintHtml } from '../../src/reports/reportDownload.js';
-import { downloadText } from '../../src/ui/shared/downloadText.js';
+import { buildRunReport, runReportHtml, runReportMarkdown } from '../../src/reports/reportGenerator.js';
 
 beforeAll(() => {
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 });
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); globalThis.__menu = null; });
 
 const model = {
   name: 'Energy pathways',
@@ -55,46 +44,26 @@ describe('ReportActions', () => {
     expect(container.innerHTML).toBe('');
   });
 
-  test('the run report opens in a print-ready window', async () => {
-    generateReport.mockResolvedValue(new Blob(['<html>report</html>'], { type: 'text/html' }));
+  test('offers the run report through the shared document menu, named for the model', async () => {
     render(<ReportActions model={model} run={run} />);
-    fireEvent.click(screen.getByText(/Run report/));
-    await waitFor(() => expect(openAndPrintHtml).toHaveBeenCalled());
-    const [html, title] = openAndPrintHtml.mock.calls[0];
-    expect(html).toContain('report');
-    expect(title).toContain('Energy pathways');
+    fireEvent.click(screen.getByText('Run report'));
+    await waitFor(() => expect(globalThis.__menu).toBeTruthy());
+    expect(globalThis.__menu.documentTitle).toContain('Energy pathways');
+    expect(globalThis.__menu.fileStem).toBe('Energy-pathways-report');
   });
 
-  test('the report is generated from the run\'s own snapshot, settings and provenance', async () => {
-    generateReport.mockResolvedValue(new Blob(['<html>report</html>'], { type: 'text/html' }));
+  test('HTML and Markdown come from one built report, made from the run\'s own snapshot, settings and provenance', async () => {
+    globalThis.__menu = null;
     render(<ReportActions model={model} run={run} />);
-    fireEvent.click(screen.getByText(/Run report/));
-    await waitFor(() => expect(generateReport).toHaveBeenCalled());
-    const [snapshot, result, config, meta] = generateReport.mock.calls[0];
+    fireEvent.click(screen.getByText('Run report'));
+    await waitFor(() => expect(globalThis.__menu).toBeTruthy());
+    expect(buildRunReport).toHaveBeenCalledTimes(1);
+    const [snapshot, result, config, meta] = buildRunReport.mock.calls[0];
     expect(snapshot).toBe(run.model_snapshot);
     expect(result).toBe(run.results);
     expect(config).toBe(run.experiment_config);
     expect(meta).toMatchObject({ runId: 'run-1', runLabel: 'Baseline', engineVersion: '0.6.0', seed: 42 });
-  });
-
-  test('a blocked print window falls back to downloading the report', async () => {
-    generateReport.mockResolvedValue(new Blob(['<html>report</html>'], { type: 'text/html' }));
-    openAndPrintHtml.mockReturnValue(false);
-    render(<ReportActions model={model} run={run} />);
-    fireEvent.click(screen.getByText(/Run report/));
-    await waitFor(() => expect(downloadBlob).toHaveBeenCalled());
-    expect(await screen.findByText(/blocked the print window/i)).toBeTruthy();
-  });
-
-  // The model documentation used to sit beside the run report, and the
-  // two buttons were hard to tell apart: both opened a print window,
-  // both looked like a report, and one was about the model and the other
-  // about the run. The model documentation now lives on the Design
-  // canvas. This page is about the run.
-  test('offers the run report, and not a second document that looks like it', () => {
-    render(<ReportActions model={model} run={run} />);
-    expect(screen.getByText(/Run report/)).toBeTruthy();
-    expect(screen.queryByText('Model documentation')).toBeNull();
-    expect(screen.queryByText(/Documentation \(Markdown\)/)).toBeNull();
+    expect(runReportHtml).toHaveBeenCalledWith({ built: true });
+    expect(runReportMarkdown).toHaveBeenCalledWith({ built: true });
   });
 });
