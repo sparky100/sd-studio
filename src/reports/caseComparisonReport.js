@@ -178,7 +178,7 @@ const GOAL_MARK = { met: '✓ met', missed: '✗ missed', unknown: '— not eval
  *   variants: ['Baseline', 'Case A', …],
  *   cases: [{ name, description, changes }],   // changes: a readable list
  *   charts: [{ label, unit, lines }],          // lines[i] = variant i's points
- *   goals: [{ label, metric, operator, target, cells: [{ state, detail }] }],
+ *   goals: [{ label, metric, operator, target, targetText?, cells: [{ state, detail, detailText? }] }],
  *   xLabel,                                    // e.g. "Time (years)"
  *   generatedAt,                               // ISO string
  *   sourceUrl,                                 // the published page
@@ -197,8 +197,8 @@ export function caseComparisonHtml(report) {
 <table><tr><th>Case</th><th>What it is</th><th>What it sets</th></tr>${cases.map(c => `<tr><td><strong>${esc(c.name)}</strong></td><td>${esc(c.description)}</td><td>${esc(c.changes)}</td></tr>`).join('')}</table>` : '';
 
   const goalsHtml = goals.length ? `<h2>Goals</h2>
-<table><tr><th>Goal</th>${variants.map(v => `<th>${esc(v)}</th>`).join('')}</tr>${goals.map(g => `<tr><td>${esc(g.label)}<div class="sub">${esc(`${g.metric} ${g.operator} ${g.target}`)}</div></td>${(g.cells || []).map(c => {
-    const detail = (c.state === 'met' || c.state === 'missed') ? formatNumber(c.detail) : '';
+<table><tr><th>Goal</th>${variants.map(v => `<th>${esc(v)}</th>`).join('')}</tr>${goals.map(g => `<tr><td>${esc(g.label)}<div class="sub">${esc(`${g.metric} ${g.operator} ${g.targetText ?? g.target}`)}</div></td>${(g.cells || []).map(c => {
+    const detail = (c.state === 'met' || c.state === 'missed') ? (c.detailText ?? formatNumber(c.detail)) : '';
     return `<td class="${esc(c.state)}">${esc(GOAL_MARK[c.state] || '—')}${detail ? `<div class="sub">${esc(detail)}</div>` : ''}</td>`;
   }).join('')}</tr>`).join('')}</table>` : '';
 

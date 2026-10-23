@@ -9,7 +9,8 @@ import { validateModel } from '../../engine/validator.js';
 import ResultsPerVariableGrid from '../execute/ResultsPerVariableGrid.jsx';
 import LiveParameterSliders from '../execute/LiveParameterSliders.jsx';
 import PublishedCaseComparison from './PublishedCaseComparison.jsx';
-import { formatDisplayNumber } from '../shared/charts/formatValue.js';
+import { formatGoalValue } from '../shared/charts/formatValue.js';
+import { findVariable } from '../../engine/modelExplanation.js';
 import Markdown from '../shared/Markdown.jsx';
 import { buildModelDocumentation, modelDocumentationHtml } from '../../reports/modelDocumentation.js';
 import { openAndPrintHtml, downloadBlob, safeFileStem } from '../../reports/reportDownload.js';
@@ -673,7 +674,7 @@ export default function SimulatorPage({ modelId }) {
                       </span>
                       <span style={{ color: d.text }}>{g.label}</span>
                       {typeof g.actual === 'number' && Number.isFinite(g.actual) && (
-                        <span style={{ color: d.textMuted }}>{`(${formatDisplayNumber(g.actual)})`}</span>
+                        <span style={{ color: d.textMuted }}>{`(${formatGoalValue(g.actual, findVariable(modelJson, g.variableId)?.variable?.units)})`}</span>
                       )}
                     </div>
                   ))}
