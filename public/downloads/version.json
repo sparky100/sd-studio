@@ -1,5 +1,5 @@
 {
-  "version": "0.8.1",
-  "notes": "Validation is faster on models with many loops and contested assumptions (the contested-assumption check no longer scans every loop for each link it backs). No change to what is reported.",
-  "serverSha256": "388cd26b42871e8dd710c8d09dfd88deecf71080fa5aaa784e7035c5983cd1c0"
+  "version": "0.8.2",
+  "notes": "Internal: the batch runner now passes each finished run to its progress callback (used by the published simulator to draw cases as they finish). No change to any tool's results.",
+  "serverSha256": "1cf45d5e0fffc363cf032d7e8d89ee03f53865ac392b57ec745608380e821f31"
 }
