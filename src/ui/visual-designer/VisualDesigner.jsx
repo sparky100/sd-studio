@@ -867,7 +867,7 @@ function saveRightPanelPrefs(modelId, patch) {
 // Shared empty history, so a node with no run data keeps an equal `data`.
 const NO_HISTORY = [];
 
-export default function VisualDesigner({ model, onChange, validation = null, onAskAboutModel = null, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, onCanvasNodeSelect = null, onCanvasPaneClear = null, onNavigateToTab = null, focusHealth = 0, highlightLoopId = null, loopRun = null, onRunForLoops = null, runningForLoops = false }) {
+export default function VisualDesigner({ model, onChange, validation = null, onAskAboutModel = null, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, onCanvasNodeSelect = null, onCanvasPaneClear = null, onNavigateToTab = null, focusHealth = 0, highlightLoopId = null, highlightLoopNodeIds = null, loopRun = null, onRunForLoops = null, runningForLoops = false }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -1569,7 +1569,11 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // Run → Dominance's diagram: one loop picked from outside (by stableId)
   // stays at full strength and everything else fades, so "which loop is
   // B5?" is answered by looking rather than by reading node lists.
-  const pickedLoop = highlightLoopId ? allLoops.find(l => l.stableId === highlightLoopId) : null;
+  // A loop from the full loop analysis (ADR-040) may not be among the loops
+  // listed from structure; its node ids come with it.
+  const pickedLoop = highlightLoopId
+    ? (allLoops.find(l => l.stableId === highlightLoopId) || (highlightLoopNodeIds ? { stableId: highlightLoopId, nodeIds: highlightLoopNodeIds } : null))
+    : null;
   const pickedLoopNodes = pickedLoop ? new Set(pickedLoop.nodeIds) : null;
   const inPickedLoop = id => !pickedLoopNodes || pickedLoopNodes.has(resolveVariableId(id, model));
   // Zoom to the picked loop whenever it changes (and once the canvas is up).

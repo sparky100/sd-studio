@@ -235,9 +235,9 @@ export function structuralLoopLimit(model, detected = detectLoops(model)) {
 export function loopAnalysisLimitWords(limit) {
   if (!limit) return null;
   if (limit.reason === 'too-many-loops') {
-    return `This model has more than ${limit.loopsFound.toLocaleString('en-GB')} feedback loops, too many to analyse one by one, so loop dominance isn't shown for it. The loops are still listed in Design.`;
+    return `This model has more than ${limit.loopsFound.toLocaleString('en-GB')} feedback loops, too many to analyse one by one, so the quick loop analysis can't rank them. A full loop analysis can (Run → Dominance). The loops are still listed in Design.`;
   }
-  return `${limit.unscored.toLocaleString('en-GB')} of this model's ${limit.loopsFound.toLocaleString('en-GB')} feedback loops pass through a delay, INITIAL or random function, which this analysis can't score from a finished run, so loop dominance isn't shown for it.`;
+  return `${limit.unscored.toLocaleString('en-GB')} of this model's ${limit.loopsFound.toLocaleString('en-GB')} feedback loops pass through a delay, INITIAL or random function, which the quick loop analysis can't score from a finished run, so it can't rank them. A full loop analysis can (Run → Dominance).`;
 }
 
 // Loops kept in the result, ranked; the rest are counted, not dropped

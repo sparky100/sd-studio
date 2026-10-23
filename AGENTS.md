@@ -21,6 +21,80 @@
 
 ---
 
+## Full loop analysis: loops through delays, and models with too many loops
+**Date:** October 2026 | **Status:** Complete
+
+### Problem
+After #206, the quick loop dominance analysis refused models like the UK
+energy pathways model: more loops than the search can list (it had not
+finished at 200,000), and most of them through `DELAY_FIXED` or `INITIAL`,
+which a finished run can't score.
+
+### Decision (product owner)
+Build both things #206 set aside, scoring through delays and a
+strongest-path loop search, as a separate analysis run started on request,
+not worked out after every run. See ADR-040.
+
+### Fix
+- `src/engine/fullLoopAnalysis.js`:
+  - `runFullLoopAnalysis` re-runs the model at full resolution (every DT
+    step, up to 5,000) with `traceCalls`.
+  - `computeFullLoopDominance` turns each stateful call into a hidden node.
+    Exponential delays score as their stock-and-flow expansion, as a
+    product over stages of `|Δu| / (Δu − ΔL)`. `DELAY_FIXED` uses its
+    lagged input. `INITIAL` carries nothing. TREND/random calls are
+    unscored on the way in.
+  - Loops are found by a strongest-path search from every stock at up to
+    400 intervals (Eberlein & Schoenberg 2020).
+- `integrator.js`: `traceCalls` records each scalar call's output,
+  arguments and stage levels at every saved step. `NaN` is recorded where
+  the call wasn't evaluated. `delays.js`: `levels()`, `lagSteps`.
+- **Run → Dominance:**
+  - "Run full loop analysis" appears when the quick analysis can't take the
+    model or some loops can't be scored. It runs in the worker with progress
+    and Cancel, and the result is kept per run.
+  - The page then shows the full analysis, with what it searched and the
+    delays it scored. The quick analysis is one click away.
+  - Loop rows say which delays a loop passes through. The diagram highlights
+    a found loop from its node ids (`highlightLoopNodeIds`).
+- **Loops for one output:** a "Loops for" picker (the whole model, the
+  headline outputs, then every other variable) ranks loops by how much they
+  drive that output. Each loop's score is weighted by its strongest path to
+  the output; loops that never reach it are left out.
+- **MCP 0.7.0:** `loop_loop_dominance` takes `analysis: "full"` and
+  `output`, and the quick answer points to the full one when it can't take
+  a model.
+- `loopAnalysisLimitWords` now says the quick analysis can't rank the
+  model, and that a full loop analysis can.
+
+### Verification
+`tests/engine/fullLoopAnalysis.test.js` (21):
+- **Recording:** it doesn't change a run; it records output, arguments and
+  levels; NaN in a branch not taken.
+- **Scoring through delays:** a loop through SMOOTH and DELAY3 scores
+  exactly as the same model written out as stocks and flows does.
+  DELAY_FIXED carries its input one delay later. INITIAL cuts a loop.
+- **Search:**
+  - On five fixtures it finds every loop above 0.1% share, and the shares
+    match the quick analysis.
+  - A complete 9-stock digraph (over 60,000 loops) is searched rather than
+    refused.
+  - Subscripted models are still out of scope.
+- **The run:** full resolution regardless of SAVEPER; validation errors
+  stop it.
+- **One output:** only loops reaching it are ranked; a loop's score is
+  its own times its reach (checked against |Δa|/|Δy| by hand); a loop
+  through the output counts in full; an unknown name is a clear error.
+
+Also `tests/ui/LoopDominancePanel.test.jsx` (+3) and
+`tests/mcp/loopMcpTools.test.js` (+2).
+
+On the UK energy pathways model it takes about 1.4 s (0.8 s of it the run).
+It finds 89 loops under current policy and 789 under Onward, and scores 10
+delays.
+
+---
+
 ## Loop dominance is not shown for models it can't analyse honestly
 **Date:** October 2026 | **Status:** Complete
 

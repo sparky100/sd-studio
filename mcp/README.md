@@ -88,7 +88,7 @@ If your app shows MCP prompts, there is also a **build_model** prompt that asks 
 | `loop_read_model` | A model file's JSON |
 | `loop_validate_model` | Loop's validator: errors (block running) and warnings |
 | `loop_run_model` | One run (optionally with a different stop time or dt, and with `set` to try other values for constants or starting values): each stock's start, end, peak and trough with when they happen, flows and key variables, goals met or missed, stocks going negative |
-| `loop_loop_dominance` | Which loop is in charge in each phase of the run, loops ranked by influence, and each loop's share of the behaviour over time (also takes `set`) |
+| `loop_loop_dominance` | Which loop is in charge in each phase of the run, loops ranked by influence, and each loop's share of the behaviour over time (also takes `set`). `analysis: "full"` runs the full loop analysis: it scores loops through delays and finds the strongest loops on models with too many to list. `output: "<name>"` ranks loops for one output rather than the whole model |
 | `loop_check_approach` | Excel or Loop? Whether the model's behaviour comes from feedback or a spreadsheet would do: a verdict, the reasons, and what would make system dynamics worth using |
 | `loop_explain` | How a part of the model works: for a variable, its formula expanded step by step into the values it is built from, what it depends on, what depends on it, its loops, goals and evidence; for a sub-model, its members and its boundary — what it takes in and what it feeds out |
 | `loop_check_fit` | How far the model typically is from its attached data, in plain words, with RMSE and R² per variable (also takes `set`) |

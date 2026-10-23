@@ -188,3 +188,55 @@ describe('LoopDominancePanel — a model too complex to analyse', () => {
     expect(screen.queryAllByTestId('dominance-loop-row')).toHaveLength(0);
   });
 });
+
+describe('LoopDominancePanel — full loop analysis', () => {
+  // A goal-seeking stock whose correction reads a SMOOTH of itself: the
+  // quick analysis can't score its only loop; the full one can.
+  function smoothedModel() {
+    return {
+      stocks: [{ id: 's_x', name: 'x', units: '', initialEquation: '10' }],
+      flows: [{ id: 'f_adj', name: 'adjust', units: '', equation: '(100 - perceived) / 2', sourceStockId: null, destStockId: 's_x', biflow: true }],
+      auxiliaries: [{ id: 'a_p', name: 'perceived', units: '', equation: 'SMOOTH(x, 3)' }],
+      constants: [], causalLinks: [], tableFunctions: [], goals: [], subscriptRanges: [],
+      experimentDefaults: { stopTime: 20, dt: 0.25, integrationMethod: 'euler' },
+    };
+  }
+  const runIt = m => buildModel(m, { stopTime: 20, dt: 0.25, integrationMethod: 'euler', seed: 1, warmupPeriod: 0, stochasticTerms: false, outputVariables: [] }).run();
+
+  test('offered when the quick analysis can’t take the model; running it shows the loop through the delay', () => {
+    const m = smoothedModel();
+    render(<LoopDominancePanel model={m} result={runIt(m)} />);
+    expect(screen.getByTestId('dominance-too-complex')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('full-analysis-start'));
+    expect(screen.queryByTestId('dominance-too-complex')).toBeNull();
+    expect(screen.getByTestId('full-analysis-done').textContent).toMatch(/Loops through 1 delay are scored/);
+    const rows = screen.getAllByTestId('dominance-loop-row');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toMatch(/Through SMOOTH in perceived/);
+    expect(screen.getByTestId('dominance-summary')).toBeTruthy();
+  });
+
+  test('ranks loops for one chosen output, and switching back shows the whole model', () => {
+    const m = smoothedModel();
+    m.stocks.push({ id: 's_z', name: 'z', units: '', initialEquation: '40' });
+    m.flows.push({ id: 'f_dz', name: 'decay', units: '', equation: 'z / 4', sourceStockId: 's_z', destStockId: null });
+    m.auxiliaries.push({ id: 'a_y', name: 'y', units: '', equation: '2 * x' });
+    m.experimentDefaults.outputVariables = ['a_y'];
+    render(<LoopDominancePanel model={m} result={runIt(m)} />);
+    const picker = screen.getByTestId('full-analysis-target');
+    expect([...picker.querySelectorAll('optgroup')][0].label).toBe('Headline outputs');
+    fireEvent.change(picker, { target: { value: 'a_y' } });
+    fireEvent.click(screen.getByTestId('full-analysis-start'));
+    expect(screen.getByTestId('full-analysis-done').textContent).toMatch(/Ranked for y: 1 of them reach it/);
+    expect(screen.getAllByTestId('dominance-loop-row')).toHaveLength(1);
+    fireEvent.change(screen.getByTestId('full-analysis-target'), { target: { value: '' } });
+    expect(screen.getByTestId('full-analysis-done').textContent).not.toMatch(/Ranked for/);
+    expect(screen.getAllByTestId('dominance-loop-row')).toHaveLength(2);
+  });
+
+  test('not offered where the quick analysis already scores every loop', () => {
+    const m = model();
+    render(<LoopDominancePanel model={m} result={runIt(m)} />);
+    expect(screen.queryByTestId('full-analysis-offer')).toBeNull();
+  });
+});

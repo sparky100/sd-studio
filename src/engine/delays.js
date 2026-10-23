@@ -78,6 +78,7 @@ function createDelay1State(initialInput, T) {
       currentT = T2;
     },
     output() { return level; },
+    levels() { return [level]; },
     step(dt) {
       // Euler step on the ODE
       level += dt * (currentInput - level) / currentT;
@@ -104,6 +105,7 @@ function createDelay3State(initialInput, T) {
       t3 = T2 / 3;
     },
     output() { return l3; },
+    levels() { return [l1, l2, l3]; },
     step(dt) {
       const newL1 = l1 + dt * (currentInput - l1) / t3;
       const newL2 = l2 + dt * (l1 - l2) / t3;
@@ -132,6 +134,7 @@ function createDelayNState(initialInput, T, order) {
       tn = T2 / n;
     },
     output() { return levels[n - 1]; },
+    levels() { return levels.slice(); },
     step(dt) {
       const next = new Array(n);
       for (let i = 0; i < n; i++) {
@@ -267,6 +270,8 @@ function createDelayFixedState(initialInput, T, dt) {
     // the live T against this captured value, and pushes a run warning
     // the first time it drifts, instead of silently ignoring it.
     capturedDelayTime: T,
+    // Steps between an input going in and coming out (loop analysis reads it).
+    lagSteps: bufLen,
     output() { return buf[head]; },
     step(_dt) {
       buf[head] = currentInput;
