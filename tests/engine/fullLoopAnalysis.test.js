@@ -182,10 +182,12 @@ describe('loop search', () => {
     }
   });
 
-  test('subscripted models are still out of scope', () => {
+  test('a subscripted model is analysed on its elements (ADR-041)', () => {
     const m = base([{ ...stock('s_x', 'x', 1), subscripts: ['r'] }], [], [], []);
     m.subscriptRanges = [{ id: 'r', name: 'r', elements: ['a', 'b'] }];
-    expect(computeFullLoopDominance(m, { timeSeries: {}, timeAxis: [] }).unsupported).toBe('subscripted');
+    const dom = computeFullLoopDominance(m, { timeSeries: {}, timeAxis: [] });
+    expect(dom.unsupported).toBeNull();
+    expect(dom.method).toBe('full');
   });
 });
 

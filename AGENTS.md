@@ -21,6 +21,46 @@
 
 ---
 
+## Loop dominance on subscripted models
+**Date:** October 2026 | **Status:** Complete
+
+### Problem
+Loop dominance (quick, full, and for one output) refused every model with a
+subscripted variable (ADR-036), so arrayed models (customer segments,
+regions) had no loop analysis.
+
+### Fix (ADR-041)
+- `src/engine/subscriptFlatten.js`: the element model. Every element of a
+  subscripted variable is a scalar (`<id>::<el>`, `Name[el]`), references
+  resolved as the integrator resolves them; SUM/MEAN/VMAX/VMIN written out
+  over the elements; except-clauses are the element's equation. The run's
+  per-element series are split to match.
+- `computeLoopDominance`, `structuralLoopLimit` and
+  `computeFullLoopDominance` run on the element model. Loops come back per
+  element with `baseNodeIds`, `elements` and `baseStableId` (the Design loop
+  they are an instance of).
+- `integrator.js`: `traceCalls` records calls in arrayed equations per
+  element, so the full analysis scores loops through an arrayed SMOOTH.
+- Full analysis `target`: one element or a whole subscripted variable.
+- Run → Dominance: per-element loops; the diagram highlights the Design
+  loop; "Loops for" lists a subscripted variable whole and per element.
+  The help box now only appears for what is still out (a table function
+  reading a subscripted input, an unreadable equation) and says which.
+- Design canvas: element loops are folded into their Design loop.
+- "Excel or Loop?": a hand-over between elements of one Design loop isn't
+  counted as control passing between loops.
+- MCP 0.8.0: `loop_loop_dominance` works on subscripted models.
+
+### Verification
+`tests/engine/loopDominanceSubscripts.test.js` (12): an arrayed model gives
+the same loops and scores as the model written out by hand, quick and full
+(through a SMOOTH per element); the element model's equations; drawn-link
+polarity per element; the table-function gate; the canvas fold; per-element
+loop counting; targets. Also `tests/ui/LoopDominancePanel.test.jsx` (+1),
+`tests/mcp/loopMcpTools.test.js` (+1).
+
+---
+
 ## Full loop analysis: loops through delays, and models with too many loops
 **Date:** October 2026 | **Status:** Complete
 

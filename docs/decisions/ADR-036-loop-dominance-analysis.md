@@ -1,6 +1,6 @@
 # ADR-036: Loop Dominance Analysis
 
-**Status:** Accepted
+**Status:** Accepted (the subscripted-model gate is superseded by ADR-041)
 **Date:** August 2026
 
 ## Context

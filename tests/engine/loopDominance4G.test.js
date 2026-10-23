@@ -152,7 +152,9 @@ describe('buildContext — subscripted models are a clean, honest unsupported ga
 });
 
 describe('computeLoopDominance — full pipeline', () => {
-  test('a subscripted model is reported unsupported, not silently (or wrongly) scored', () => {
+  test('a subscripted model that can\'t be written per element is reported unsupported, not guessed', () => {
+    // pop is subscripted on a range the model doesn't define, so births'
+    // scalar read of it has no element to resolve to.
     const model = { ...birthsDeathsModel() };
     model.stocks = model.stocks.map(s => ({ ...s, subscripts: ['region'] }));
     const result = runModel(birthsDeathsModel());

@@ -808,13 +808,24 @@ export function runModel(model, config) {
         for (const element of elementsOf(refSubs)) {
           const elementScope = buildElementScope(scope, arraysSnapshot, refSubs, element);
           const elementAst = astForElement(ast, element);
-          const resolvers = needsResolver ? {
+          // Traced per element under the element's own id ("<id>::<el>",
+          // as the element model of subscriptFlatten.js names it — ADR-041).
+          const tid = `${id}::${element}`;
+          const resolvers = !needsResolver ? null : callTrace ? {
+            resolveDelay: (fnName, dArgs, callIndex) => {
+              const key = `${kind}_${id}_${element}_${callIndex}`;
+              return traced(tid, callIndex, fnName, getOrCreateDelay(key, fnName, dArgs), dArgs, delayStates[key]);
+            },
+            resolveInitial: (getFresh, callIndex) => traced(tid, callIndex, 'INITIAL', getOrCreateInitial(`${kind}_${id}_${element}_init_${callIndex}`, getFresh), null),
+            sampleDraw: (fnName, sArgs, callIndex) => traced(tid, callIndex, fnName, getOrCreateDraw(`${kind}_${id}_${element}_${callIndex}`, fnName, sArgs), sArgs),
+            resolveStateful: (fnName, sfArgs, callIndex) => traced(tid, callIndex, fnName, getOrCreateStateful(`${kind}_${id}_${element}_sf_${callIndex}`, fnName, sfArgs), sfArgs),
+          } : {
             resolveDelay: (fnName, dArgs, callIndex) =>
               getOrCreateDelay(`${kind}_${id}_${element}_${callIndex}`, fnName, dArgs),
             resolveInitial: (getFresh, callIndex) => getOrCreateInitial(`${kind}_${id}_${element}_init_${callIndex}`, getFresh),
             sampleDraw: (fnName, sArgs, callIndex) => getOrCreateDraw(`${kind}_${id}_${element}_${callIndex}`, fnName, sArgs),
             resolveStateful: (fnName, sfArgs, callIndex) => getOrCreateStateful(`${kind}_${id}_${element}_sf_${callIndex}`, fnName, sfArgs),
-          } : null;
+          };
           const result = evaluateEquation(elementAst, elementScope, rng, resolvers);
           let value = typeof result === 'number' ? result : 0;
           if (!Number.isFinite(value)) {

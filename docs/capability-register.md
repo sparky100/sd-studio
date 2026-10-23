@@ -72,7 +72,7 @@ Status codes: **✓ Supported** · **◐ Partial** (present but materially limit
 | Model fit against empirical data | ✓ Supported | RMSE, MAE, MAPE, R², with a plain-language verdict. Subscripted series are named but not scored |
 | Goals and assertions | ◐ Partial | Final / mean / peak / always / never goals with comparators, evaluated per run and per scenario. No *failing* assertion kind and no stored expected-behaviour fixtures — a model cannot yet carry its own test suite |
 | Reality checks / extreme-condition battery | ✓ Supported | `src/engine/extremeConditions.js`. Drives each constant to zero and to an extreme, flagging errors, non-finite values and stock violations |
-| **Loop dominance analysis** | ✓ Supported | ADR-036. Which loop was in charge, and when: phases, per-loop share of the run and at the end, a ranked list, user-named loops. **Not supported for subscripted models** |
+| **Loop dominance analysis** | ✓ Supported | ADR-036. Which loop was in charge, and when: phases, per-loop share of the run and at the end, a ranked list, user-named loops. Subscripted models are scored element by element (ADR-041) |
 | Runtime causal tracing | ◐ Partial | `src/engine/causalTracing.js`. One-hop drivers and uses (a causes strip). No recursive causes/uses tree and no exportable causal table, as Vensim 10.4 has |
 | Approach analysis ("Excel or Loop?") | ✓ Supported | `src/engine/approachAnalysis.js`. Dependency graph from the equations, iterative Tarjan SCC, a verdict plus reasons and suggestions. Does not test what happens when a loop is cut |
 | Leverage points and system archetypes | ✓ Supported — advisory only | ADR-018. Five Meadows-inspired tiers; hedged archetype candidates. Never a diagnosis, never blocking |

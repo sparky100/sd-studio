@@ -72,15 +72,33 @@ describe('LoopDominancePanel', () => {
     expect(screen.getByText(/No feedback loops detected/)).toBeTruthy();
   });
 
-  test('a subscripted model reports the unsupported gate, not a crash', () => {
+  test('a subscripted model that can’t be written per element says why, not a crash', () => {
     const m = model();
     m.stocks = m.stocks.map(s => ({ ...s, subscripts: ['region'] }));
     render(<LoopDominancePanel model={m} result={{ timeSeries: {}, timeAxis: [0, 1] }} />);
     const help = screen.getByTestId('dominance-subscripted-help');
-    expect(help.textContent).toMatch(/doesn’t work yet for models with subscripts/);
+    expect(help.textContent).toMatch(/can’t be scored element by element/);
+    expect(help.textContent).toMatch(/can’t be read element by element/);
     // Says what to do instead, not just "not supported".
     expect(help.textContent).toMatch(/What you can do for now/);
-    expect(help.querySelectorAll('li').length).toBe(5);
+    expect(help.querySelectorAll('li').length).toBe(4);
+  });
+
+  test('a subscripted model is ranked per element, and its loops highlight the variables as drawn', () => {
+    const m = {
+      subscriptRanges: [{ id: 'r', name: 'Region', elements: ['N', 'S'] }],
+      stocks: [{ id: 'pop', name: 'pop', initialEquation: '100', subscripts: ['r'] }],
+      flows: [{ id: 'births', name: 'births', equation: 'pop * 0.1', sourceStockId: null, destStockId: 'pop', subscripts: ['r'] }],
+      auxiliaries: [], constants: [], causalLinks: [], tableFunctions: [], experimentDefaults: {},
+    };
+    const timeSeries = { pop: [{ N: 100, S: 50 }, { N: 110, S: 54 }, { N: 121, S: 59 }], births: [{ N: 10, S: 5 }, { N: 11, S: 5.4 }, { N: 12.1, S: 5.9 }] };
+    render(<LoopDominancePanel model={m} result={{ timeSeries, timeAxis: [0, 1, 2] }} />);
+    expect(screen.queryByTestId('dominance-subscripted-help')).toBeNull();
+    const text = screen.getAllByTestId('dominance-loop-row').map(r => r.textContent).join(' ');
+    expect(text).toMatch(/pop\[N\] → births\[N\] → pop\[N\]/);
+    expect(text).toMatch(/pop\[S\] → births\[S\] → pop\[S\]/);
+    // The diagram highlights Design's loop, which both elements are instances of.
+    expect(screen.getByTestId('mock-canvas').textContent).toBe(detectLoops(m).reinforcing[0].stableId);
   });
 
   test('a model with real loops and a result renders the dominance UI without throwing', () => {
