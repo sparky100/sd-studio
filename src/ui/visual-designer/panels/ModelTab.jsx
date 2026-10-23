@@ -36,19 +36,21 @@ export default function ModelTab({
   onHoverLoop, onSelectLoop, selectedLoopId, nameOf, onDeleteLink,
   focusHealth,
   onAskAboutModel,
+  validation,
 }) {
   const { C: d } = useTheme();
 
-  // Same validateModel(model) call ModelHealthPanel's old AnalysisPanel
-  // wrapper made — memoised per model identity (CR-32) so canvas
-  // drags/re-renders don't re-validate an unchanged model. This is a
-  // SEPARATE useMemo from ModelDetail.jsx's own validationResult (which
-  // feeds the warnings banner) — both call the same deterministic
-  // function over the same model, so they can never disagree, but they
-  // aren't literally the same computation instance. See CLAUDE.md if this
-  // ever needs to become a single shared source.
-  const validation = useMemo(() => validateModel(model), [model]);
-  const { errors, warningCount } = summariseHealth(validation);
+  // ModelDetail.jsx already validates the model (its own validationResult,
+  // also used by the warnings banner), and VisualDesigner forwards it here.
+  // Reusing it avoids a second full validateModel pass — the 50-300ms cost
+  // that made opening Design slow on large models. The useMemo fallback
+  // keeps ModelTab usable on its own (a caller that omits the prop), and
+  // is skipped whenever the prop is supplied.
+  const resolvedValidation = useMemo(
+    () => validation || validateModel(model),
+    [validation, model],
+  );
+  const { errors, warningCount } = summariseHealth(resolvedValidation);
 
   // Health is the one section that needs to be forced open + scrolled to
   // on demand (the model-health banner's "review in Model panel" link,
@@ -71,12 +73,12 @@ export default function ModelTab({
   return (
     <div>
       {showCausalLinks && causalLinks.length > 0 && (
-        <CollapsibleSection title="Links" badge={{ text: String(causalLinks.length), tone: 'muted' }}>
+        <CollapsibleSection title="Links" defaultOpen={false} badge={{ text: String(causalLinks.length), tone: 'muted' }}>
           <LinksSection causalLinks={causalLinks} variables={variables} onSelect={onSelect} onDeleteLink={onDeleteLink} />
         </CollapsibleSection>
       )}
       {showCausalLinks && allLoops.length > 0 && (
-        <CollapsibleSection title="Loops" badge={{ text: String(allLoops.length), tone: 'muted' }}>
+        <CollapsibleSection title="Loops" defaultOpen={false} badge={{ text: String(allLoops.length), tone: 'muted' }}>
           <LoopsSection allLoops={allLoops} model={model} nameOf={nameOf} onHoverLoop={onHoverLoop} onSelectLoop={onSelectLoop} selectedLoopId={selectedLoopId} />
         </CollapsibleSection>
       )}
@@ -85,11 +87,12 @@ export default function ModelTab({
         open={healthOpen} onOpenChange={setHealthOpen}
         badge={{ text: String(warningCount), tone: errors.length > 0 ? 'danger' : warningCount > 0 ? 'warning' : 'muted' }}
       >
-        <ModelHealthPanel validation={validation} />
+        <ModelHealthPanel validation={resolvedValidation} />
       </CollapsibleSection>
 
       <CollapsibleSection
         title="Coverage"
+        defaultOpen={false}
         badge={{ text: String(unbacked), tone: unbacked > 0 ? 'danger' : 'muted' }}
       >
         {hasCoverage
@@ -103,12 +106,12 @@ export default function ModelTab({
           the stocks it holds and what moves them, and the loops it sits
           in. */}
       {subModels.length > 0 && (
-        <CollapsibleSection title="Sub-models" badge={{ text: String(subModels.length), tone: 'muted' }}>
+        <CollapsibleSection title="Sub-models" defaultOpen={false} badge={{ text: String(subModels.length), tone: 'muted' }}>
           <div style={emptyStyle}>
             {`${subModels.length} sub-model${subModels.length === 1 ? '' : 's'}. Open one to see its boundary and what it holds.`}
           </div>
           {subModels.map(sm => (
-            <ExplainSubModelSection key={sm.id} model={model} subModelId={sm.id} onSelect={onSelect} onAskAbout={onAskAboutModel} validation={validation} />
+            <ExplainSubModelSection key={sm.id} model={model} subModelId={sm.id} onSelect={onSelect} onAskAbout={onAskAboutModel} validation={resolvedValidation} />
           ))}
         </CollapsibleSection>
       )}
