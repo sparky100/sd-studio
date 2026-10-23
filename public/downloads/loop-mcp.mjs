@@ -7197,9 +7197,9 @@ var require_dist = __commonJS({
   }
 });
 
-// ../../../../home/claude/sd-studio/node_modules/dayjs/dayjs.min.js
+// ../node_modules/dayjs/dayjs.min.js
 var require_dayjs_min = __commonJS({
-  "../../../../home/claude/sd-studio/node_modules/dayjs/dayjs.min.js"(exports, module) {
+  "../node_modules/dayjs/dayjs.min.js"(exports, module) {
     !(function(t, e) {
       "object" == typeof exports && "undefined" != typeof module ? module.exports = e() : "function" == typeof define && define.amd ? define(e) : (t = "undefined" != typeof globalThis ? globalThis : t || self).dayjs = e();
     })(exports, (function() {
