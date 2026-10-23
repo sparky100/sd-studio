@@ -1,7 +1,7 @@
 import { useState, useMemo, memo } from 'react';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
 import { lineStyle, comparisonLineStyle, comparisonRunBadge } from './resultsSeries.js';
-import { stableSeriesColor } from '../shared/charts/seriesColor.js';
+import { stableSeriesColor, runColor } from '../shared/charts/seriesColor.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
@@ -117,7 +117,7 @@ function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, date
         {comparisonRuns.length > 0 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: t.space.md, flexWrap: 'wrap', fontSize: t.fontSize.xs, color: d.textMuted }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-              <svg width="20" height="2" aria-hidden="true"><line x1="0" y1="1" x2="20" y2="1" stroke={d.text} strokeWidth="1.5" /></svg>
+              <svg width="20" height="2" aria-hidden="true"><line x1="0" y1="1" x2="20" y2="1" stroke={runColor(-1, chartPalette)} strokeWidth="2" /></svg>
               This run
             </span>
             {comparisonRuns.map((run, runIdx) => {
@@ -126,7 +126,7 @@ function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, date
               return (
                 <span key={run.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
                   <svg width="20" height="2" aria-hidden="true">
-                    <line x1="0" y1="1" x2="20" y2="1" stroke={d.textMuted} strokeWidth="1.25" strokeDasharray={style.strokeDasharray} opacity={style.opacity} />
+                    <line x1="0" y1="1" x2="20" y2="1" stroke={runColor(runIdx, chartPalette)} strokeWidth="2" strokeDasharray={style.strokeDasharray} />
                   </svg>
                   {/* Matches the "R1"/"R2" label printed at that run's own
                       line-end in every tile below (ResultsChart's
@@ -201,7 +201,10 @@ function ResultTile({ series: s, seriesList, chartData, comparisonRuns, model, m
 
   // UX-39: the tile's line color comes from this variable's position in the
   // FULL seriesList (see the grid comment above), not from what's visible.
-  const color = useMemo(() => stableSeriesColor(s.key, seriesList, chartPalette), [s.key, seriesList, chartPalette]);
+  const color = useMemo(
+    () => (comparisonRuns.length > 0 ? runColor(-1, chartPalette) : stableSeriesColor(s.key, seriesList, chartPalette)),
+    [s.key, seriesList, chartPalette, comparisonRuns.length],
+  );
 
   const seriesData = useMemo(() => chartData.map(row => {
     const point = { time: row.time, date: row.date, [s.key]: row[s.key] };
@@ -213,10 +216,10 @@ function ResultTile({ series: s, seriesList, chartData, comparisonRuns, model, m
     const style = comparisonLineStyle(runIdx);
     return {
       key: `cmp_${run.id}_${s.key}`, label: `${s.label} (${run.label})`, unit: s.unit,
-      color, strokeWidth: 1.25, strokeDasharray: style.strokeDasharray, opacity: style.opacity,
+      color: runColor(runIdx, chartPalette), strokeWidth: 1.75, strokeDasharray: style.strokeDasharray,
       endLabel: comparisonRunBadge(runIdx),
     };
-  }), [comparisonRuns, s.key, s.label, s.unit, color]);
+  }), [comparisonRuns, s.key, s.label, s.unit, chartPalette]);
 
   const chartSeries = useMemo(() => [
     { key: s.key, label: s.label, unit: s.unit, color, ...lineStyle(s.id, model) },

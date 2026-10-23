@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
+import ReportActions from './ReportActions.jsx';
 import { useSimulation } from './useSimulation.js';
 import RunControls from './RunControls.jsx';
 import RunSettingsPanel from './RunSettingsPanel.jsx';
@@ -86,6 +87,11 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const localRunComparison = useRunComparison();
   const { ids: comparisonRunIds, cache: comparisonRunCache, toggle: toggleComparisonRun } = runComparison ?? localRunComparison;
   const [runSaved, setRunSaved] = useState(null); // null | 'saved' | 'error'
+  // The run record behind the results on screen, in the same shape Run
+  // History hands the run report — so the report is reachable from the Run
+  // tab too. Set from the record this tab writes (with the database id once
+  // the write returns); null until a run has completed in this session.
+  const [reportRun, setReportRun] = useState(null);
   // 4C (FN-14): causes-strip trace root — null when closed. Keyed on this
   // value in the render below so opening a NEW trace (a different root id)
   // remounts CausesStripPanel with a fresh drill path, instead of carrying
@@ -239,7 +245,10 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
       // so this rolls the baseline forward one real run at a time.
       setBaselineRef(lastRealResultRef.current);
       lastRealResultRef.current = result;
-      createRun(runRecord).then(({ error: err }) => {
+      const reportRecord = { ...runRecord, run_at: new Date().toISOString() };
+      setReportRun(reportRecord);
+      createRun(runRecord).then(({ data, error: err }) => {
+        if (data?.id) setReportRun(prev => (prev === reportRecord ? { ...reportRecord, id: data.id } : prev));
         // R3 (Run Integrity): a failed write must be visible, not just
         // logged — the whole point of Run History is that a completed run
         // is durably recorded, so silently swallowing the error here would
@@ -458,6 +467,12 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
             <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginBottom: t.space.sm, fontStyle: 'italic' }}>
               Showing your last run this session — click ▶ Run &amp; Save above to run again with the current settings.
             </p>
+          )}
+
+          {!zenMode && result && reportRun && !isSliderRun.current && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: t.space.sm }}>
+              <ReportActions model={model} run={reportRun} />
+            </div>
           )}
 
           {!zenMode && canToggleTimeAxis && hasData && (

@@ -1,5 +1,5 @@
 {
-  "version": "0.8.5",
+  "version": "0.8.6",
   "notes": "Model documentation (loop_document) no longer lists the feedback loops each sub-model sits in. On large models that list was long and unreadable.",
-  "serverSha256": "8621d13ea71cba17a52d8896412cea711528fe1a268ddc2f0c7711d08542d949"
+  "serverSha256": "7cac3bfdb174ba875451df6ab27edc563de62afcd09cc36b42b39a795566d86a"
 }
