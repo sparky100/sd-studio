@@ -522,11 +522,30 @@ describe('SimulatorPage — review fixes', () => {
     getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
     render(<SimulatorPage modelId="m1" />);
     fireEvent.click(await screen.findByText('Try it'));
-    await waitFor(() => expect(run).toHaveBeenCalled());
     run.mockClear();
     fireEvent.click(screen.getAllByText('High demand')[0]);
     await new Promise(r => setTimeout(r, 400));
     expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  test('"Try it" draws every chart against the baseline', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    fireEvent.click(await screen.findByText('Try it'));
+    fireEvent.click(screen.getAllByText('High demand')[0]);
+    await waitFor(() => expect(gridProps.current?.comparisonRuns?.[0]?.id).toBe('baseline'));
+    expect(gridProps.current.comparisonRuns[0].label).toMatch(/^Baseline/);
+    // The baseline's values ride in the chart data beside this run's.
+    expect(gridProps.current.chartData.some(row => 'cmp_baseline_s1' in row)).toBe(true);
+  });
+
+  test('"Try it" opens on the comparison\u2019s baseline without running the model again', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    fireEvent.click(await screen.findByText('Try it'));
+    await new Promise(r => setTimeout(r, 50));
+    expect(run).not.toHaveBeenCalled();
+    expect(await screen.findByText('The model as published.')).toBeTruthy();
   });
 
   test('a case that sets a stock\u2019s starting value names it', async () => {

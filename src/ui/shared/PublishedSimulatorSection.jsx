@@ -206,6 +206,21 @@ function SharingOption({ label, hint, checked, onChange, warning }) {
   );
 }
 
+// Whether the Overview notes carry evidence or assumptions of their own —
+// a heading that names them ("# Evidence and assumptions register",
+// "## Assumptions"). The notes are published as written, so a register
+// kept in the notes reaches visitors with the notes even when "Evidence
+// and assumptions" is off: the switch governs the evidence RECORDS, not
+// what the author has typed into the notes. Only headings are looked at:
+// a sentence that mentions evidence is not a register.
+export function notesHeadingsMentioningEvidence(notes) {
+  return String(notes || '')
+    .split('\n')
+    .map(line => line.trim())
+    .filter(line => /^#{1,6}\s/.test(line) && /\b(evidence|assumptions?)\b/i.test(line))
+    .map(line => line.replace(/^#{1,6}\s+/, ''));
+}
+
 // What a visitor gets beyond the model itself — the owner's call, per
 // simulator (migration 014). The notes and the evidence are off until the
 // owner turns them on; the downloads are on, because they are built from
@@ -305,6 +320,7 @@ function OwnerSimulatorSection({ modelId, model }) {
     return (model.model_json && typeof model.model_json === 'object') ? model.model_json : model;
   }, [model]);
   const hasNotes = !!String(modelJson?.notes || '').trim();
+  const evidenceHeadings = useMemo(() => notesHeadingsMentioningEvidence(modelJson?.notes), [modelJson]);
 
   // The candidates for each picker, and the selection the model's own
   // settings imply.
@@ -713,6 +729,12 @@ function OwnerSimulatorSection({ modelId, model }) {
           onChange={v => setDraft({ ...draft, includeNotes: v })}
           warning={hasNotes ? 'The notes are shared as they are now and as you edit them: a change to the notes appears on the published page the next time it is opened. Check they are written for the client.' : 'This model has no Overview notes yet. Anything you write there later will appear on the published page.'}
         />
+        {draft.includeNotes && !draft.includeEvidence && evidenceHeadings.length > 0 && (
+          <p role="alert" style={{ margin: '-4px 0 8px 22px', padding: '6px 8px', border: `1px solid ${d.danger}`, borderRadius: t.radius.sm, fontSize: '11px', color: d.text, background: t.alpha(d.danger, 0.08) }}>
+            <strong style={{ color: d.danger }}>Your notes contain evidence.</strong>{' '}
+            {`They have ${evidenceHeadings.length === 1 ? 'a section' : 'sections'} headed ${evidenceHeadings.slice(0, 3).map(h => `“${h}”`).join(', ')}${evidenceHeadings.length > 3 ? ' and more' : ''}, and the notes are published as written — so visitors will read ${evidenceHeadings.length === 1 ? 'it' : 'them'} under “About this model” even with “Evidence and assumptions” off. Move that text out of the Overview notes, or untick the notes.`}
+          </p>
+        )}
         <SharingOption
           label="Evidence and assumptions"
           hint="Each record and what it backs, in the documentation. Data series attached to evidence are not sent."

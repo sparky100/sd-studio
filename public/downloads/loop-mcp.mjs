@@ -28396,7 +28396,7 @@ function runBatch(runs, onProgress) {
     } catch (e) {
       results.push({ label, error: e.message });
     }
-    if (onProgress) onProgress(i + 1, runs.length, label);
+    if (onProgress) onProgress(i + 1, runs.length, label, results[i]);
   }
   return results;
 }
