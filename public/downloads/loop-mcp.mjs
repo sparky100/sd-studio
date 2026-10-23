@@ -25589,12 +25589,16 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
         warnings.push(`Backing link '${bl.id}': targetId '${bl.targetId}' does not match any ${bl.targetType}.`);
       }
     }
-    const loopCountByLinkId = {};
+    const loopsByLinkId = /* @__PURE__ */ new Map();
     for (const loop of allLoops2) {
       for (const linkId of loop.linkIds) {
-        loopCountByLinkId[linkId] = (loopCountByLinkId[linkId] || 0) + 1;
+        const list = loopsByLinkId.get(linkId);
+        if (list) list.push(loop.stableId);
+        else loopsByLinkId.set(linkId, [loop.stableId]);
       }
     }
+    const loopCountByLinkId = {};
+    for (const [linkId, list] of loopsByLinkId) loopCountByLinkId[linkId] = list.length;
     const backedCausalLinkIds = new Set(backingLinks.filter((a) => a.targetType === "causal_link").map((a) => a.targetId));
     for (const link of causalLinks) {
       const loopCount = loopCountByLinkId[link.id] || 0;
@@ -25602,17 +25606,21 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
         warnings.push(`Causal link '${link.id}' (${link.fromId} \u2192 ${link.toId}): participates in ${detected.truncated ? "at least " : ""}${loopCount} feedback loops but has no evidence or assumption backing it.`);
       }
     }
+    const backingByAssumptionId = /* @__PURE__ */ new Map();
+    for (const bl of backingLinks) {
+      if (bl.recordType !== "assumption") continue;
+      const list = backingByAssumptionId.get(bl.recordId);
+      if (list) list.push(bl);
+      else backingByAssumptionId.set(bl.recordId, [bl]);
+    }
     for (const assumption of assumptions) {
       if (!assumption.contested) continue;
-      const myBackingLinks = backingLinks.filter((a) => a.recordType === "assumption" && a.recordId === assumption.id);
       const touchedLoopStableIds = /* @__PURE__ */ new Set();
-      for (const bl of myBackingLinks) {
+      for (const bl of backingByAssumptionId.get(assumption.id) || []) {
         if (bl.targetType === "feedback_loop") {
           touchedLoopStableIds.add(bl.targetId);
         } else if (bl.targetType === "causal_link") {
-          for (const loop of allLoops2) {
-            if (loop.linkIds.includes(bl.targetId)) touchedLoopStableIds.add(loop.stableId);
-          }
+          for (const stableId of loopsByLinkId.get(bl.targetId) || []) touchedLoopStableIds.add(stableId);
         }
       }
       if (touchedLoopStableIds.size >= 2) {
@@ -30503,7 +30511,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.0";
+var VERSION = "0.8.1";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

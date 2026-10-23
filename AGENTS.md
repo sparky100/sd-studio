@@ -21,6 +21,31 @@
 
 ---
 
+## Opening a large model: validation 2.9 s → 0.6 s
+**Date:** October 2026 | **Status:** Complete
+
+### Problem
+Opening the UK energy system policy model spent about 2.9 s in
+`validateModel`, on the main thread, and again after every edit. The error
+checks took 9 ms; almost all of it was W13 (a contested assumption spanning
+several loops). For each causal link a contested assumption backs, it
+scanned every loop (`loop.linkIds.includes`), and this model has 10,000
+loops (the search cap) and 32 contested assumptions.
+
+### Fix
+`validator.js`: the link → loops index is built once, alongside W12's
+per-link loop count, and the assumptions' backing links are grouped once
+instead of filtered per assumption. MCP 0.8.1 (bundle regenerated).
+
+### Not changed
+What is reported: the energy model's 40 warnings (32 of them W13) are
+byte-identical before and after. The full loop search (about 0.25 s here)
+still runs when a contested assumption backs a causal link.
+
+### Verification
+Existing W12/W13 tests unchanged and passing; engine and UI suites, build
+and MCP end-to-end (23/23) pass.
+
 ## Loop dominance on subscripted models
 **Date:** October 2026 | **Status:** Complete
 

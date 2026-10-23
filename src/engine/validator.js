@@ -786,12 +786,18 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
     // W12: a causal link inside 2+ feedback loops with no backing link
     // (evidence or assumption) backing it — these silently drive model
     // behavior the most.
-    const loopCountByLinkId = {};
+    // Built once: W13 below needs "which loops is this link in?" for every
+    // causal link a contested assumption backs, and a scan of every loop per
+    // link took two seconds on a model with 10,000 loops.
+    const loopsByLinkId = new Map();
     for (const loop of allLoops) {
       for (const linkId of loop.linkIds) {
-        loopCountByLinkId[linkId] = (loopCountByLinkId[linkId] || 0) + 1;
+        const list = loopsByLinkId.get(linkId);
+        if (list) list.push(loop.stableId); else loopsByLinkId.set(linkId, [loop.stableId]);
       }
     }
+    const loopCountByLinkId = {};
+    for (const [linkId, list] of loopsByLinkId) loopCountByLinkId[linkId] = list.length;
     const backedCausalLinkIds = new Set(backingLinks.filter(a => a.targetType === 'causal_link').map(a => a.targetId));
     for (const link of causalLinks) {
       const loopCount = loopCountByLinkId[link.id] || 0;
@@ -803,17 +809,20 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
     // W13: a contested assumption whose backed targets span 2+ distinct
     // loops — either directly (targetType: feedback_loop) or via a causal
     // link that belongs to those loops.
+    const backingByAssumptionId = new Map();
+    for (const bl of backingLinks) {
+      if (bl.recordType !== 'assumption') continue;
+      const list = backingByAssumptionId.get(bl.recordId);
+      if (list) list.push(bl); else backingByAssumptionId.set(bl.recordId, [bl]);
+    }
     for (const assumption of assumptions) {
       if (!assumption.contested) continue;
-      const myBackingLinks = backingLinks.filter(a => a.recordType === 'assumption' && a.recordId === assumption.id);
       const touchedLoopStableIds = new Set();
-      for (const bl of myBackingLinks) {
+      for (const bl of backingByAssumptionId.get(assumption.id) || []) {
         if (bl.targetType === 'feedback_loop') {
           touchedLoopStableIds.add(bl.targetId);
         } else if (bl.targetType === 'causal_link') {
-          for (const loop of allLoops) {
-            if (loop.linkIds.includes(bl.targetId)) touchedLoopStableIds.add(loop.stableId);
-          }
+          for (const stableId of loopsByLinkId.get(bl.targetId) || []) touchedLoopStableIds.add(stableId);
         }
       }
       if (touchedLoopStableIds.size >= 2) {
