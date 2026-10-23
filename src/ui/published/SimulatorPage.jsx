@@ -3,7 +3,7 @@ import { getPublishedSimulator, simulatorUrl } from '../../db/publishedSimulator
 import { useSimulation } from '../execute/useSimulation.js';
 import { runConfigFor } from '../execute/FitToDataPanel.jsx';
 import { applyOverrides, listOverridableVariables, parseOverrideKey } from '../../engine/applyOverrides.js';
-import { expandSeries, buildChartData, filterChartDataToSeries } from '../execute/resultsSeries.js';
+import { expandSeries, buildChartData, filterChartDataToSeries, mergeComparisonData } from '../execute/resultsSeries.js';
 import { evaluateGoals } from '../../engine/goalsEvaluation.js';
 import { validateModel } from '../../engine/validator.js';
 import ResultsPerVariableGrid from '../execute/ResultsPerVariableGrid.jsx';
@@ -194,6 +194,13 @@ export default function SimulatorPage({ modelId }) {
   const rerunning = sim.status === 'running' && !liveResult && !!lastResult.current;
   const result = liveResult || (sim.status === 'running' ? lastResult.current : null);
 
+  // The Baseline every "Try it" chart is drawn against: the comparison's,
+  // or — on a model with no cases — the page's own first run, which is the
+  // model as published. Captured from a run marked as the baseline, so a
+  // slider run never becomes the reference.
+  const [ownBaseline, setOwnBaseline] = useState(null);
+  const baselineResult = comparisonBaseline || ownBaseline;
+
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -295,11 +302,16 @@ export default function SimulatorPage({ modelId }) {
     const c = cases.find(x => x.id === caseId) || null;
     setSelectedCaseId(c ? c.id : null);
     const { model } = applyOverrides(cloneModel(modelJson), c?.overrides || {});
-    setRunRequest({ model, config });
+    setRunRequest({ model, config, isBaseline: !c });
   }
 
   // A run request is a state value rather than a direct call, so the
   // effect that performs it depends on ONE thing and cannot loop.
+  useEffect(() => {
+    if (runRequest?.isBaseline && sim.status === 'complete' && sim.result && !ownBaseline) setOwnBaseline(sim.result);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- captured once
+  }, [sim.status, sim.result]);
+
   useEffect(() => {
     if (!runRequest) return;
     sim.run(runRequest.model, runRequest.config);
@@ -317,7 +329,7 @@ export default function SimulatorPage({ modelId }) {
     if (!modelJson || cannotRun || activeView !== 'try' || ranInitial.current) return;
     ranInitial.current = true;
     if (comparisonBaseline) return;
-    setRunRequest({ model: cloneModel(modelJson), config });
+    setRunRequest({ model: cloneModel(modelJson), config, isBaseline: true });
   }, [modelJson, cannotRun, activeView, config, comparisonBaseline]);
   function handleRunWithOverrides(overrides) {
     if (!modelJson || cannotRun) return;
@@ -347,9 +359,22 @@ export default function SimulatorPage({ modelId }) {
       : seriesList),
     [seriesList, exposedOutputIds],
   );
+  // The Baseline as a comparison line on every chart, so a visitor always
+  // sees how far their slider settings (or a case) move the model from it.
+  // Left off while the result on screen IS the baseline: the two lines
+  // would sit on top of each other.
+  const baselineRuns = useMemo(() => {
+    if (!baselineResult || !result || result === baselineResult || !modelJson) return [];
+    return [{
+      id: 'baseline',
+      label: 'Baseline — the model as published',
+      series: seriesList,
+      chartData: buildChartData(baselineResult, seriesList, modelJson.experimentDefaults),
+    }];
+  }, [baselineResult, result, seriesList, modelJson]);
   const visibleChartData = useMemo(
-    () => filterChartDataToSeries(chartData, visibleSeries),
-    [chartData, visibleSeries],
+    () => filterChartDataToSeries(mergeComparisonData(chartData, baselineRuns), visibleSeries, baselineRuns),
+    [chartData, visibleSeries, baselineRuns],
   );
 
   const goals = useMemo(
@@ -729,6 +754,7 @@ export default function SimulatorPage({ modelId }) {
                       model={modelJson}
                       seriesList={visibleSeries}
                       chartData={visibleChartData}
+                      comparisonRuns={baselineRuns}
                       hiddenKeys={new Set()}
                     />
                   </div>

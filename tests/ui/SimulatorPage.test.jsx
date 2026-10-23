@@ -527,6 +527,17 @@ describe('SimulatorPage — review fixes', () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  test('"Try it" draws every chart against the baseline', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    fireEvent.click(await screen.findByText('Try it'));
+    fireEvent.click(screen.getAllByText('High demand')[0]);
+    await waitFor(() => expect(gridProps.current?.comparisonRuns?.[0]?.id).toBe('baseline'));
+    expect(gridProps.current.comparisonRuns[0].label).toMatch(/^Baseline/);
+    // The baseline's values ride in the chart data beside this run's.
+    expect(gridProps.current.chartData.some(row => 'cmp_baseline_s1' in row)).toBe(true);
+  });
+
   test('"Try it" opens on the comparison\u2019s baseline without running the model again', async () => {
     getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
     render(<SimulatorPage modelId="m1" />);
