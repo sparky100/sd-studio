@@ -16,7 +16,7 @@
 export const PRESERVED_FIELDS = ['referenceModes', 'evidence', 'assumptions', 'backingLinks', 'loopNames', 'tests'];
 
 export function restorePreservedFields(candidateModel, sourceModel) {
-  const restored = { ...candidateModel };
+  let restored = { ...candidateModel };
   for (const key of PRESERVED_FIELDS) restored[key] = sourceModel[key];
   // "subModels" (ADR-024) is deliberately NOT in PRESERVED_FIELDS above:
   // those fields are ones the LLM is instructed to always return empty (see
@@ -45,6 +45,33 @@ export function restorePreservedFields(candidateModel, sourceModel) {
   // something this backstop attempts to close.
   if (Array.isArray(sourceModel.subModels) && sourceModel.subModels.length > 0) {
     restored.subModels = sourceModel.subModels;
+    restored = restorePortFlags(restored, sourceModel);
+  }
+  return restored;
+}
+
+// ADR-042 port flags. With the sub-model registry (and so each "interface":
+// "declared") restored above, a variable the LLM returned without its
+// "port" flag would leave a declared sub-model with a missing port and a
+// burst of boundary warnings the user didn't cause. So a variable that is
+// still the same element in the same sub-model gets its port flag back.
+// One the LLM moved to another sub-model, or deleted, is left alone.
+function restorePortFlags(candidateModel, sourceModel) {
+  const sourcePorts = new Map();
+  for (const key of ['stocks', 'flows', 'auxiliaries', 'constants']) {
+    for (const v of sourceModel[key] || []) {
+      if (v && v.port) sourcePorts.set(v.id, v);
+    }
+  }
+  if (sourcePorts.size === 0) return candidateModel;
+  const restored = { ...candidateModel };
+  for (const key of ['stocks', 'flows', 'auxiliaries', 'constants']) {
+    if (!Array.isArray(candidateModel[key])) continue;
+    restored[key] = candidateModel[key].map(v => {
+      const src = v && sourcePorts.get(v.id);
+      if (!src || v.port === src.port || (v.subModelId ?? null) !== (src.subModelId ?? null)) return v;
+      return { ...v, port: src.port };
+    });
   }
   return restored;
 }

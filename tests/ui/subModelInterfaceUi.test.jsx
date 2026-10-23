@@ -1,11 +1,11 @@
 import { describe, test, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
 import { ReactFlowProvider } from '@xyflow/react';
-import SubModelInterfacePanel, { removeSubModelInterface } from '../../src/ui/visual-designer/panels/SubModelInterfacePanel.jsx';
+import SubModelInterfacePanel from '../../src/ui/visual-designer/panels/SubModelInterfacePanel.jsx';
 import InspectorPanel from '../../src/ui/visual-designer/InspectorPanel.jsx';
 import SubModelNode from '../../src/ui/visual-designer/nodes/SubModelNode.jsx';
 import { collapsedPinsFor, buildCollapsedPinMap, pinAnchor } from '../../src/ui/visual-designer/subModelPins.js';
-import { declareSubModelInterface } from '../../src/engine/subModelInterface.js';
+import { declareSubModelInterface, removeSubModelInterface } from '../../src/engine/subModelInterface.js';
 import { buildModel } from '../../src/engine/index.js';
 
 // ADR-042 step 1b: the Inspector's Interface section, port pins on a

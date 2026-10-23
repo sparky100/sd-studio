@@ -364,14 +364,14 @@ export function buildAIDesignerPrompt(userMessage, currentModel, conversationHis
   const schema = `{
   name: string,
   description: string,
-  stocks: [{id, name, units, initialEquation, nonNegative, description, subModelId, subscripts, exceptEquations}],
-  flows: [{id, name, units, equation, sourceStockId, destStockId, biflow, subModelId, subscripts, exceptEquations}],
-  auxiliaries: [{id, name, units, equation, description, subModelId, subscripts, exceptEquations}],
-  constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent, subModelId, subscripts}],
+  stocks: [{id, name, units, initialEquation, nonNegative, description, subModelId, port, subscripts, exceptEquations}],
+  flows: [{id, name, units, equation, sourceStockId, destStockId, biflow, subModelId, port, subscripts, exceptEquations}],
+  auxiliaries: [{id, name, units, equation, description, subModelId, port, subscripts, exceptEquations}],
+  constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent, subModelId, port, subscripts}],
   subscriptRanges: [{id, name, elements}],
   tableFunctions: [{id, name, inputVariableId, outputUnits, interpolation, extrapolation, description, xyData: [{x, y}]}],
   causalLinks: [{id, fromId, toId, polarity}],
-  subModels: [{id, name, color, headlineVariableId}],
+  subModels: [{id, name, color, headlineVariableId, interface}],
   ${backingDataSchema}
   goals: [],
   graph: {nodes: {}, edges: []},
@@ -440,7 +440,7 @@ ${currentModelJson}
 EDITING RULES:
 - Preserve every existing stock, flow, auxiliary, constant, and equation exactly as-is, UNLESS the user's request implies changing, removing, or renaming it.
 - Apply only the change the user is asking for on top of the existing structure.
-- Return the COMPLETE updated model — include unaffected existing elements verbatim, not just the new/changed ones. This includes each stock/flow/auxiliary/constant's "subModelId" (which sub-model container it belongs to, if any) — preserve it exactly as shown in "Current model" unless the user's request specifically asks you to regroup, rename, or remove a sub-model. Likewise preserve each variable's existing "subscripts"/"exceptEquations" and the model's "subscriptRanges" exactly as shown, unless the user's request specifically asks you to change the subscripting.
+- Return the COMPLETE updated model — include unaffected existing elements verbatim, not just the new/changed ones. This includes each stock/flow/auxiliary/constant's "subModelId" (which sub-model container it belongs to, if any) — preserve it exactly as shown in "Current model" unless the user's request specifically asks you to regroup, rename, or remove a sub-model. Likewise preserve each variable's existing "subscripts"/"exceptEquations" and the model's "subscriptRanges" exactly as shown, unless the user's request specifically asks you to change the subscripting. Also preserve each variable's "port" flag and each sub-model's "interface" exactly as shown (see the sub-model rule in CRITICAL RULES).
 - The model may also carry "referenceModes", "evidence", "assumptions", and "backingLinks" data (behavior-over-time trends and evidence/assumption tracking, captured elsewhere in the app) not shown in "Current model" above — the app preserves that data automatically across your edit, so don't worry about reproducing it yourself (see CRITICAL RULES below).`
     : `You are a Loop model generator. The user will describe a system in natural language. You must respond ONLY with a valid Loop model JSON matching the schema below. No preamble, no explanation, no markdown fences.`;
 
@@ -470,7 +470,7 @@ CRITICAL RULES:
   specifically calls for a warm-up period, a fixed random seed, stochastic terms, or hiding specific
   parameters from the slider panel.
 - Equations may ONLY use the grammar and functions documented above. Never use a function or operator not in that list (e.g. no "IF(...)", no "==", no "&&"/"||").
-- Sub-models ("subModels" + each variable's "subModelId") are a purely organizational grouping for the Draw canvas — a named, colored container the user can collapse, with zero effect on simulation. For a COMPLEX model — roughly more than 15-20 combined stocks/flows/auxiliaries/constants, or one that naturally decomposes into describable subsystems (e.g. "Production", "Finance", "HR", "Supply", "Demand") — propose 2 or more subModels and assign the relevant "subModelId" to each variable that belongs to one, rather than leaving everything flat. For a small/simple model, return "subModels" as an empty array and omit "subModelId" (or leave it null) on every variable — don't force groupings onto a handful of variables. Every non-null "subModelId" must reference the "id" of an entry you also included in "subModels" in the same response. Optionally set a sub-model's "headlineVariableId" to the id of its single most representative member (the value shown when that container is collapsed while reviewing a run) — leave it null if no one variable stands out.
+- Sub-models ("subModels" + each variable's "subModelId") are a purely organizational grouping for the Draw canvas — a named, colored container the user can collapse, with zero effect on simulation. For a COMPLEX model — roughly more than 15-20 combined stocks/flows/auxiliaries/constants, or one that naturally decomposes into describable subsystems (e.g. "Production", "Finance", "HR", "Supply", "Demand") — propose 2 or more subModels and assign the relevant "subModelId" to each variable that belongs to one, rather than leaving everything flat. For a small/simple model, return "subModels" as an empty array and omit "subModelId" (or leave it null) on every variable — don't force groupings onto a handful of variables. Every non-null "subModelId" must reference the "id" of an entry you also included in "subModels" in the same response. Optionally set a sub-model's "headlineVariableId" to the id of its single most representative member (the value shown when that container is collapsed while reviewing a run) — leave it null if no one variable stands out. A sub-model with "interface": "declared" has named ports: a variable's "port" is "in" (an input-port auxiliary inside it whose equation just reads a variable from outside, e.g. "Finance Revenue" with equation "Revenue"), "out" (a member that outside variables may read) or "flow" (a member flow, or stock, that crosses the boundary). Never set "interface" or "port" yourself on a new model, and on an edit keep them exactly as shown. When you add or change an equation inside a declared sub-model, read outside variables through its existing input ports where one exists; from outside, read only its "out" or "flow" members. If a change needs a new crossing, make it anyway: the app warns about it and the user can update the ports in one step.
 - Table functions ("tableFunctions") define a lookup curve from a set of (x, y) points, for a relationship
   better expressed as a curve than a formula. "inputVariableId" is the id of the stock/flow/auxiliary/constant
   whose value is looked up; it must NOT be a subscripted variable — table function inputs are scalar-only.

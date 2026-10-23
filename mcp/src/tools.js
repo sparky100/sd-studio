@@ -32,7 +32,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.8.8';
+export const VERSION = '0.8.9';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -180,6 +180,8 @@ export function formatGuide(example = 'basic') {
     rules,
     '',
     'ATTACHING DATA (so loop_check_fit and loop_calibrate can use it): add an "evidence" record with type "data" and "dataPoints": [{ "time": <model time>, "value": <observed value> }, …], and a "backingLinks" entry { "recordType": "evidence", "recordId": <evidence id>, "targetType": "stock" | "flow" | "variable", "targetId": <variable id> } pointing at the variable the data measures.',
+    '',
+    'SUB-MODEL PORTS (optional): a sub-model with "interface": "declared" names what crosses its boundary. A variable\'s "port" is "in" (an input-port auxiliary inside it, named "<sub-model> <variable>", whose equation reads the outside variable), "out" (a member outside variables may read) or "flow" (a member flow or stock that crosses the boundary). Don\'t write these by hand: use loop_edit_model\'s declare_interface op, which adds the input ports, rewrites the inside equations to read them, and leaves the run unchanged. loop_validate_model then warns about any crossing that skips a port.',
     '',
     'SAVED SCENARIOS (optional): "scenarios": [{ "name": "High growth", "description": "why it matters", "overrides": { "<constant or stock name>": <value> } }]. Each is a named set of values for constants or stocks\' starting values. Loop imports them as saved scenarios, and loop_compare_scenarios can run them (saved: "all"). To try values without saving them, use `set` on loop_run_model instead.',
   ];
@@ -1182,7 +1184,20 @@ export async function explain(args, folder) {
       ...(s.boundary.outputs.length
         ? s.boundary.outputs.map(o => `- ${o.name} (${o.kind}, via ${o.via})`)
         : ['- nothing - nothing outside uses it']),
+      '',
+      s.interface === 'declared'
+        ? `Interface: declared - ${s.ports.length} port(s).`
+        : 'Interface: open - grouping only; the boundary above is worked out from the equations.',
     ];
+    if (s.interface === 'declared') {
+      for (const [kind, title] of [['in', 'Input ports'], ['out', 'Output ports'], ['flow', 'Flow ports']]) {
+        const list = s.ports.filter(p => p.port === kind);
+        if (list.length) lines.push(`${title}: ${list.map(p => `${p.name}${p.units ? ` (${p.units})` : ''}`).join(', ')}`);
+      }
+      if (s.interfaceIssues.length) {
+        lines.push('', 'Boundary warnings:', ...s.interfaceIssues.map(i => `- ${i.message}`));
+      }
+    }
     if (s.stocks.length) {
       lines.push('', 'How it accumulates:');
       for (const st of s.stocks) {

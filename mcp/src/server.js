@@ -170,7 +170,7 @@ server.registerTool('loop_check_approach', {
 
 server.registerTool('loop_explain', {
   title: 'Explain the model',
-  description: 'How does this part of the model work? For a variable: its formula, what it depends on, what depends on it, the feedback loops it sits in, the goals that measure it, and the evidence behind it — with the formula expanded step by step into the values it is built from. For a sub-model: its members, the stocks it holds and what moves them, and its boundary — what it takes in from outside and what it feeds out. Read the model\'s own structure, not a guess at it.',
+  description: 'How does this part of the model work? For a variable: its formula, what it depends on, what depends on it, the feedback loops it sits in, the goals that measure it, and the evidence behind it — with the formula expanded step by step into the values it is built from. For a sub-model: its members, the stocks it holds and what moves them, and its boundary — what it takes in from outside and what it feeds out, plus its named ports and any boundary warnings once its interface is declared. Read the model\'s own structure, not a guess at it.',
   inputSchema: {
     model: modelArg, file: fileArg,
     element: z.string().describe('The variable or sub-model to explain, by name, e.g. "Capacity" or "Supply".'),
@@ -270,7 +270,7 @@ server.registerTool('loop_open_in_app', {
 
 server.registerTool('loop_document', {
   title: 'Model documentation',
-  description: 'The model\'s documentation as Markdown — the same document as Loop\'s Design → Documentation: every variable with its kind, units, description and equation, a stock\'s inflows and outflows, the evidence and assumptions backing each, the causal links, goals and sub-models (each described by what it takes in and feeds out), and the evidence coverage.',
+  description: 'The model\'s documentation as Markdown — the same document as Loop\'s Design → Documentation: every variable with its kind, units, description and equation, a stock\'s inflows and outflows, the evidence and assumptions backing each, the causal links, goals and sub-models (each described by what it takes in and feeds out, or by its ports once its interface is declared), and the evidence coverage.',
   inputSchema: { model: modelArg, file: fileArg },
   annotations: { readOnlyHint: true },
 }, handler(fenced(args => documentModel(args, FOLDER))));
@@ -330,7 +330,7 @@ server.registerTool('loop_check_units', {
 }, handler(args => checkUnits(args, FOLDER)));
 
 const editOp = z.object({
-  op: z.enum(['add_stock', 'add_flow', 'add_auxiliary', 'add_constant', 'update', 'rename', 'delete', 'add_link', 'remove_link', 'add_evidence', 'add_assumption', 'attach', 'rename_element', 'set_run']),
+  op: z.enum(['add_stock', 'add_flow', 'add_auxiliary', 'add_constant', 'update', 'rename', 'delete', 'add_link', 'remove_link', 'add_evidence', 'add_assumption', 'attach', 'rename_element', 'declare_interface', 'remove_interface', 'set_run']),
 }).passthrough();
 
 server.registerTool('loop_edit_model', {
@@ -349,6 +349,8 @@ server.registerTool('loop_edit_model', {
 - attach { record (evidence or assumption id), to [names] }
   (attachTo / to take variable names, or a causal link as "From -> To", e.g. "price -> demand")
 - rename_element { range, from, to } — a subscript element, renamed everywhere: values, per-element equations, Var[Element] references
+- declare_interface { subModel } — give a sub-model named ports: an input-port auxiliary ("<sub-model> <variable>") for each outside variable it reads, and its outputs and boundary flows flagged; the validator then warns about any crossing that skips a port. Runs are unchanged
+- remove_interface { subModel } — back to plain grouping; input-port auxiliaries stay as ordinary auxiliaries
 - set_run { startTime?, stopTime?, dt?, savePer?, timeUnit?, startDate?, integrationMethod?, seed? }
 With \`file\`, the file is edited in place and the previous version kept as "<file>.bak". With \`saveAs\`, the result is saved as a new model and the original untouched. With an inline \`model\`, the edited model is returned. Edits that would add validation errors are refused unless allowErrors.`,
   inputSchema: {
