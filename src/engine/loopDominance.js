@@ -30,6 +30,7 @@
 import { detectLoops } from './loops.js';
 import { parseEquation, evaluateEquation, getComputeDependencies, usesDelayOrInitial, usesStochastic } from './equations.js';
 import { hasSubscripts } from './subscriptUtils.js';
+import { isSubscriptedModel, cachedFlatten, flattenSubscriptedResult, describeElementLoop } from './subscriptFlatten.js';
 
 // Indexes the model once (ids/names/parsed equations) and decides up front
 // whether this model is in scope at all.
@@ -37,11 +38,9 @@ function buildContext(model) {
   const { stocks = [], flows = [], auxiliaries = [], constants = [], tableFunctions = [] } = model;
   const allVars = [...stocks, ...flows, ...auxiliaries, ...constants];
 
-  // Scope boundary (ADR-036): subscripted models aren't attributed
-  // per-element here — full-reduction aggregations (SUM/MEAN/VMAX/VMIN
-  // across a subscript range) make element-level attribution genuinely
-  // hard, and a wrong per-element answer is worse than an honest "not yet
-  // supported". Reported via `unsupported`, never silently mis-scored.
+  // A subscripted model is scored on its element model (ADR-041,
+  // subscriptFlatten.js) by the callers below; reaching here with one is a
+  // caller that didn't, so it's refused rather than mis-scored.
   if (allVars.some(hasSubscripts)) return { unsupported: 'subscripted' };
 
   const byId = new Map(allVars.map(v => [v.id, v]));
@@ -221,9 +220,17 @@ export function loopAnalysisLimit({ truncated, total, unscored }) {
 
 // The same check from structure alone (no run needed): the loops
 // detectLoops found, and which of them pass through a variable that can't be
-// re-evaluated. Null when the model is fine, or has subscripts (reported
-// separately).
-export function structuralLoopLimit(model, detected = detectLoops(model)) {
+// re-evaluated. Null when the model is fine. A subscripted model is checked
+// on its element model (its loops are counted per element), so `detected`
+// is only used for a scalar one.
+export function structuralLoopLimit(model, detected) {
+  if (isSubscriptedModel(model)) {
+    const flat = cachedFlatten(model);
+    if (flat.unsupported) return null;
+    const limit = structuralLoopLimit(flat.model);
+    return limit && { ...limit, perElement: true };
+  }
+  detected = detected || detectLoops(model);
   const ctx = buildContext(model);
   if (ctx.unsupported) return null;
   const all = [...detected.reinforcing, ...detected.balancing];
@@ -234,10 +241,13 @@ export function structuralLoopLimit(model, detected = detectLoops(model)) {
 // In words, for every surface that reports it.
 export function loopAnalysisLimitWords(limit) {
   if (!limit) return null;
+  // Counted on the element model (ADR-041), the loops are more than
+  // Design lists: every segment, region, … has its own.
+  const per = limit.perElement ? 'Counted element by element (each element of a subscripted variable has its own loops), ' : '';
   if (limit.reason === 'too-many-loops') {
-    return `This model has more than ${limit.loopsFound.toLocaleString('en-GB')} feedback loops, too many to analyse one by one, so the quick loop analysis can't rank them. A full loop analysis can (Run → Dominance). The loops are still listed in Design.`;
+    return `${per}${per ? 'this' : 'This'} model has more than ${limit.loopsFound.toLocaleString('en-GB')} feedback loops, too many to analyse one by one, so the quick loop analysis can't rank them. A full loop analysis can (Run → Dominance). The loops are still listed in Design.`;
   }
-  return `${limit.unscored.toLocaleString('en-GB')} of this model's ${limit.loopsFound.toLocaleString('en-GB')} feedback loops pass through a delay, INITIAL or random function, which the quick loop analysis can't score from a finished run, so it can't rank them. A full loop analysis can (Run → Dominance).`;
+  return `${per}${limit.unscored.toLocaleString('en-GB')} of this model's ${limit.loopsFound.toLocaleString('en-GB')} feedback loops pass through a delay, INITIAL or random function, which the quick loop analysis can't score from a finished run, so it can't rank them. A full loop analysis can (Run → Dominance).`;
 }
 
 // Loops kept in the result, ranked; the rest are counted, not dropped
@@ -258,7 +268,9 @@ export const DEFAULT_MAX_SHOWN_LOOPS = 200;
 // null when that loop routes through an unreconstructable link — never a
 // fabricated number. `dominantLoopId` is the loop with the largest |relative
 // score|, or null when every loop is null or nothing moved in the interval.
-export function computeLoopDominance(model, result, { maxLoops = DEFAULT_MAX_SHOWN_LOOPS } = {}) {
+export function computeLoopDominance(model, result, opts = {}) {
+  if (isSubscriptedModel(model)) return onElementModel(model, result, opts, computeLoopDominance);
+  const { maxLoops = DEFAULT_MAX_SHOWN_LOOPS } = opts;
   const ctx = buildContext(model);
   if (ctx.unsupported) return { unsupported: ctx.unsupported, loops: [], intervals: [] };
 
@@ -406,6 +418,27 @@ export function computeLoopDominance(model, result, { maxLoops = DEFAULT_MAX_SHO
     // True when the loop finder hit its own cap: there are MORE loops than
     // `totalLoops`, and none of the scores below include them.
     enumerationTruncated: !!detected.truncated,
+  };
+}
+
+// A subscripted model's dominance (ADR-041): the analysis `run` on its
+// element model, every element of a subscripted variable a scalar of its
+// own. Loops come back per element ("Customers[SME] → Churn[SME] →
+// Customers[SME]") with what they are in the model as drawn:
+//   baseNodeIds    the model's variables on the loop, for highlighting;
+//   elements       the elements it runs through;
+//   baseStableId   the Design loop it is one instance of (null if none).
+// `unsupported: 'subscripted'` (with `unsupportedReason`) only when part of
+// the model can't be written per element.
+export function onElementModel(model, result, opts, run) {
+  const flat = cachedFlatten(model);
+  if (flat.unsupported) return { unsupported: 'subscripted', unsupportedReason: flat.unsupported, loops: [], intervals: [] };
+  const dom = run(flat.model, flattenSubscriptedResult(result, flat), opts);
+  return {
+    ...dom,
+    ...(dom.tooComplex ? { tooComplex: { ...dom.tooComplex, perElement: true } } : {}),
+    subscripted: true,
+    loops: (dom.loops || []).map(l => ({ ...l, ...describeElementLoop(l.nodeIds, flat, model) })),
   };
 }
 

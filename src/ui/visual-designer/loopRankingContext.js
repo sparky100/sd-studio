@@ -32,10 +32,26 @@ export function shareWords(entry) {
   return `minor (never ${Math.round(MATTERS_THRESHOLD * 100)}% of the behaviour)`;
 }
 
-// Index a loopRanking result for the context.
+// Index a loopRanking result for the context. On a subscripted model the
+// ranking is per element (ADR-041); the canvas shows Design's loops, so each
+// element loop is folded into the Design loop it is an instance of
+// (`instances` of them): its time in charge and mean share add up (one loop
+// is in charge per interval), its peak is the largest instance's.
 export function indexRanking(ranking) {
   const byStableId = new Map();
-  (ranking?.loops || []).forEach((l, i) => byStableId.set(l.stableId, { ...l, order: i }));
-  const chipIds = new Set((ranking?.loops || []).filter(l => l.matters).slice(0, CANVAS_CHIP_LOOPS).map(l => l.stableId));
+  (ranking?.loops || []).forEach((l, i) => {
+    const key = l.baseStableId || l.stableId;
+    const prev = byStableId.get(key);
+    if (!prev) {
+      byStableId.set(key, l.baseStableId ? { ...l, stableId: key, nodeIds: l.baseNodeIds, order: i, instances: 1 } : { ...l, order: i });
+      return;
+    }
+    prev.dominantFraction += l.dominantFraction;
+    prev.meanShare += l.meanShare;
+    prev.peakShare = Math.max(prev.peakShare, l.peakShare);
+    prev.matters = prev.matters || l.matters;
+    prev.instances++;
+  });
+  const chipIds = new Set([...byStableId.values()].filter(l => l.matters).sort((a, b) => a.order - b.order).slice(0, CANVAS_CHIP_LOOPS).map(l => l.stableId));
   return { byStableId, chipIds };
 }

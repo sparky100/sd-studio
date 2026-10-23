@@ -128,7 +128,7 @@ export function buildAnalysisGrounding(model, result, extras = {}) {
   let loopDominance = 'Not computed for this run.';
   if (extras.loopDominance) {
     const dom = extras.loopDominance;
-    if (dom.unsupported) loopDominance = `Not available (${dom.unsupported} model).`;
+    if (dom.unsupported) loopDominance = `Not available (${dom.unsupported}${dom.unsupportedReason ? `: ${dom.unsupportedReason}` : ''} model).`;
     else if (dom.tooComplex) loopDominance = `Not available: ${loopAnalysisLimitWords(dom.tooComplex)}`;
     else if (dom.loops.length === 0) loopDominance = 'No feedback loops to rank.';
     else {

@@ -32,7 +32,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.7.0';
+export const VERSION = '0.8.0';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -950,6 +950,13 @@ export async function assertModel(args, folder) {
 
 // ── Loop dominance ─────────────────────────────────────────────────────────
 
+// Why a subscripted model couldn't be scored per element (ADR-041).
+function subscriptedReason(reason) {
+  return reason === 'table'
+    ? 'Loop dominance scores each element of a subscripted variable separately, but a table function in this model reads a subscripted variable, so that part can’t be worked out element by element.'
+    : 'Loop dominance scores each element of a subscripted variable separately, but one of this model’s equations can’t be read element by element (a subscripted variable used without saying which element, or an element that doesn’t exist).';
+}
+
 // The full loop analysis (ADR-040): a special run that records the model's
 // delays, then a strongest-path loop search. Same answer shape as the quick
 // analysis, plus what was searched.
@@ -964,7 +971,7 @@ function fullLoopDominance(args, model, changes) {
   const full = out.dominance.full || {};
   const name = model.name || 'model';
   if (out.dominance.unsupported) {
-    const reason = 'Loop dominance can’t be worked out for models with subscripts yet.';
+    const reason = subscriptedReason(out.dominance.unsupportedReason);
     return args.format === 'json' ? asJson({ ok: false, model: { name }, changes, analysis: 'full', reason, dominance: null }) : reason;
   }
   const dom = buildAnalysisGrounding(model, out.result, { loopDominance: out.dominance }).loopDominance;
@@ -1018,7 +1025,7 @@ export async function loopDominance(args, folder) {
     const name = model.name || 'model';
     if (typeof dom === 'string') {
       const reason = dom.startsWith('Not available (subscripted')
-        ? 'Loop dominance can’t be worked out for models with subscripts yet.'
+        ? subscriptedReason(dom.slice('Not available (subscripted'.length).match(/^: (\w+)/)?.[1])
         : dom.startsWith('Not available: ') ? dom.slice('Not available: '.length) : dom;
       return asJson({ ok: false, model: { name }, changes, reason, dominance: null });
     }
@@ -1026,7 +1033,7 @@ export async function loopDominance(args, folder) {
   }
   if (typeof dom === 'string') {
     if (dom.startsWith('Not available (subscripted')) {
-      return 'Loop dominance can’t be worked out for models with subscripts yet. Use loop_run_model to see the behaviour, or test a loop by changing a constant on it and comparing runs.';
+      return `${subscriptedReason(dom.slice('Not available (subscripted'.length).match(/^: (\w+)/)?.[1])} Use loop_run_model to see the behaviour, or test a loop by changing a constant on it and comparing runs.`;
     }
     if (dom.startsWith('Not available: ')) {
       return `${dom.slice('Not available: '.length)} Call loop_loop_dominance again with analysis: "full" for the full loop analysis, which scores loops through delays and finds the strongest loops instead of listing them all.`;

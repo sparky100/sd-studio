@@ -46,7 +46,9 @@
 
 import { parseEquation, evaluateEquation, getComputeDependencies } from './equations.js';
 import { inferPolarity, constantValuesByName } from './polarityInference.js';
-import { buildContext, stockLinkScore, DEFAULT_MAX_SHOWN_LOOPS } from './loopDominance.js';
+import { buildContext, stockLinkScore, DEFAULT_MAX_SHOWN_LOOPS, onElementModel } from './loopDominance.js';
+import { isSubscriptedModel, cachedFlatten } from './subscriptFlatten.js';
+import { hasSubscripts } from './subscriptUtils.js';
 import { runModel } from './integrator.js';
 import { cachedValidationErrors } from './modelCache.js';
 
@@ -457,18 +459,39 @@ function reachToTarget(graph, ls, target) {
 // changes reach the output (reachToTarget, from the loop's best-placed
 // variable); loops that never reach it are left out, and shares are shares
 // of the loops that do.
-export function computeFullLoopDominance(model, result, { maxLoops = DEFAULT_MAX_SHOWN_LOOPS, onProgress = null, target = null } = {}) {
+//
+// On a subscripted model (ADR-041) the analysis runs on its element model
+// (loopDominance.js onElementModel). `target` can then be one element
+// ("Customers[SME]", or its id "<id>::SME") or the whole variable, which
+// ranks loops by how strongly they reach any of its elements.
+export function computeFullLoopDominance(model, result, opts = {}) {
+  if (isSubscriptedModel(model)) {
+    const { target = null } = opts;
+    const v = target == null ? null : [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || [])].find(x => x.id === target || x.name === target);
+    let elementTarget = target;
+    if (v && hasSubscripts(v)) {
+      const flat = cachedFlatten(model);
+      if (!flat.unsupported) elementTarget = { ids: [...flat.origin].filter(([, o]) => o.baseId === v.id).map(([id]) => id), id: v.id, name: v.name };
+    }
+    const dom = onElementModel(model, result, { ...opts, target: elementTarget }, computeFullLoopDominance);
+    return { ...dom, method: 'full' };
+  }
+  const { maxLoops = DEFAULT_MAX_SHOWN_LOOPS, onProgress = null, target = null } = opts;
   const ctx = buildContext(model);
   if (ctx.unsupported) return { unsupported: ctx.unsupported, method: 'full', loops: [], intervals: [] };
   const graph = buildGraph(model, result, ctx);
   const { timeAxis } = result;
   const nInt = Math.max(0, (timeAxis || []).length - 1);
   const ls = scoreEdges(graph, model, result, ctx, onProgress);
-  let targetIdx = null;
+  // Target node(s): one variable, or (a whole subscripted variable) all of
+  // its elements — a loop then reaches it as strongly as it reaches any.
+  let targetIdxs = null;
+  let targetInfo = null;
   if (target != null) {
-    const v = ctx.byId.get(target) || ctx.byName.get(target);
-    targetIdx = v ? graph.nodeIndex.get(v.id) : undefined;
-    if (targetIdx === undefined) throw new Error(`There's no stock, flow or auxiliary called "${target}" to analyse loops for.`);
+    const list = typeof target === 'object' ? target.ids : [target];
+    targetIdxs = list.map(t => { const v = ctx.byId.get(t) || ctx.byName.get(t); return v ? graph.nodeIndex.get(v.id) : undefined; });
+    if (!targetIdxs.length || targetIdxs.some(i => i === undefined)) throw new Error(`There's no stock, flow or auxiliary called "${typeof target === 'object' ? target.name : target}" to analyse loops for.`);
+    targetInfo = typeof target === 'object' ? { id: target.id, name: target.name } : { id: graph.nodes[targetIdxs[0]].id, name: graph.nodes[targetIdxs[0]].name };
   }
 
   // Search a spread of intervals for loops.
@@ -519,9 +542,13 @@ export function computeFullLoopDominance(model, result, { maxLoops = DEFAULT_MAX
 
   // For one output: weight each loop by how strongly it reaches it, and
   // keep only the loops that ever do.
-  if (targetIdx != null) {
+  if (targetIdxs != null) {
     for (let i = 0; i < nInt; i++) {
-      const reach = reachToTarget(graph, ls[i], targetIdx);
+      let reach = reachToTarget(graph, ls[i], targetIdxs[0]);
+      for (const t of targetIdxs.slice(1)) {
+        const r2 = reachToTarget(graph, ls[i], t);
+        reach = reach.map((v, n) => Math.max(v, r2[n]));
+      }
       for (let l = 0; l < nLoops; l++) {
         if (Number.isNaN(loopScore[l][i])) continue;
         let r = 0;
@@ -537,8 +564,7 @@ export function computeFullLoopDominance(model, result, { maxLoops = DEFAULT_MAX
   }
   nLoops = loopsFound.length;
   const nShown = nLoops;
-  const tgtVar = targetIdx != null ? graph.nodes[targetIdx] : null;
-  full.target = tgtVar ? { id: tgtVar.id, name: tgtVar.name, loopsReaching: nShown } : null;
+  full.target = targetInfo ? { ...targetInfo, loopsReaching: nShown } : null;
   if (nShown === 0) {
     return { unsupported: null, method: 'full', full, loops: [], intervals: [], totalLoops: 0, loopsNotShown: 0, enumerationTruncated: false };
   }

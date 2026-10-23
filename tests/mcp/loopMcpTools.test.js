@@ -482,6 +482,23 @@ describe('structured JSON output', () => {
     await expect(loopDominance({ model: m, output: 'nope' })).rejects.toThrow(/no stock, flow or auxiliary called "nope"/);
   });
 
+  test('a subscripted model is analysed per element, quick and full (ADR-041)', async () => {
+    const m = {
+      name: 'regions',
+      subscriptRanges: [{ id: 'r', name: 'Region', elements: ['N', 'S'] }],
+      stocks: [{ id: 's_p', name: 'pop', initialEquation: '10', subscripts: ['r'] }],
+      flows: [{ id: 'f_g', name: 'growth', equation: 'pop * 0.3 * (1 - total / 500)', sourceStockId: null, destStockId: 's_p', subscripts: ['r'] }],
+      auxiliaries: [{ id: 'a_t', name: 'total', equation: 'SUM(pop)' }],
+      constants: [], causalLinks: [], tableFunctions: [],
+      experimentDefaults: { stopTime: 20, dt: 0.25, integrationMethod: 'euler' },
+    };
+    const quick = parsed(await loopDominance({ model: m, format: 'json' }));
+    expect(quick.ok).toBe(true);
+    expect(quick.dominance.loops.map(l => l.name).join(' ')).toMatch(/pop\[N\] → growth\[N\]/);
+    expect(await loopDominance({ model: m, output: 'pop[S]' })).toMatch(/Ranked for pop\[S\]/);
+    expect(await loopDominance({ model: m, output: 'pop' })).toMatch(/Ranked for pop:/);
+  });
+
   test('a model with errors returns validation data, not prose', async () => {
     const out = parsed(await run({ model: { name: 'bad', stocks: [{ id: 's', name: 'S', initialEquation: 'foo' }] }, format: 'json' }));
     expect(out.ok).toBe(false);

@@ -3835,7 +3835,7 @@ var require_fast_uri = __commonJS({
         normalizeString(uri, options);
       } else if (typeof uri === "object") {
         uri = /** @type {T} */
-        parse4(serialize(uri, options), options);
+        parse4(serialize2(uri, options), options);
       }
       return uri;
     }
@@ -3870,13 +3870,13 @@ var require_fast_uri = __commonJS({
         throw new Error(resolved.error);
       }
       schemelessOptions.skipEscape = true;
-      return serialize(resolved, schemelessOptions);
+      return serialize2(resolved, schemelessOptions);
     }
     function resolveComponent(base, relative, options, skipNormalization) {
       const target = {};
       if (!skipNormalization) {
-        base = parse4(serialize(base, options), options);
-        relative = parse4(serialize(relative, options), options);
+        base = parse4(serialize2(base, options), options);
+        relative = parse4(serialize2(relative, options), options);
       }
       options = options || {};
       if (!options.tolerant && relative.scheme) {
@@ -3930,7 +3930,7 @@ var require_fast_uri = __commonJS({
       const normalizedB = normalizeComparableURI(uriB, options);
       return normalizedA !== void 0 && normalizedB !== void 0 && normalizedA === normalizedB;
     }
-    function serialize(cmpts, opts) {
+    function serialize2(cmpts, opts) {
       const component = {
         host: cmpts.host,
         scheme: cmpts.scheme,
@@ -4184,7 +4184,7 @@ var require_fast_uri = __commonJS({
     function normalizeStringWithStatus(uri, opts) {
       const { parsed, malformedAuthorityOrPort, malformedPercentEncoding, malformedSchemeSpecific, malformedHost, malformedScheme } = parseWithStatus(uri, opts);
       return {
-        normalized: malformedAuthorityOrPort || malformedPercentEncoding || malformedSchemeSpecific || malformedHost || malformedScheme ? uri : serialize(parsed, opts),
+        normalized: malformedAuthorityOrPort || malformedPercentEncoding || malformedSchemeSpecific || malformedHost || malformedScheme ? uri : serialize2(parsed, opts),
         malformedAuthorityOrPort,
         malformedPercentEncoding,
         malformedSchemeSpecific,
@@ -4198,7 +4198,7 @@ var require_fast_uri = __commonJS({
       }
       let value;
       try {
-        value = typeof uri === "string" ? uri : serialize(uri, opts);
+        value = typeof uri === "string" ? uri : serialize2(uri, opts);
       } catch {
         return void 0;
       }
@@ -4211,7 +4211,7 @@ var require_fast_uri = __commonJS({
       resolve,
       resolveComponent,
       equal,
-      serialize,
+      serialize: serialize2,
       parse: parse4
     };
     module.exports = fastUri;
@@ -24273,12 +24273,21 @@ function runModel(model, config2) {
         for (const element of elementsOf(refSubs)) {
           const elementScope = buildElementScope(scope, arraysSnapshot, refSubs, element);
           const elementAst = astForElement(ast, element);
-          const resolvers = needsResolver ? {
+          const tid = `${id}::${element}`;
+          const resolvers = !needsResolver ? null : callTrace ? {
+            resolveDelay: (fnName, dArgs, callIndex) => {
+              const key = `${kind}_${id}_${element}_${callIndex}`;
+              return traced(tid, callIndex, fnName, getOrCreateDelay(key, fnName, dArgs), dArgs, delayStates[key]);
+            },
+            resolveInitial: (getFresh, callIndex) => traced(tid, callIndex, "INITIAL", getOrCreateInitial(`${kind}_${id}_${element}_init_${callIndex}`, getFresh), null),
+            sampleDraw: (fnName, sArgs, callIndex) => traced(tid, callIndex, fnName, getOrCreateDraw(`${kind}_${id}_${element}_${callIndex}`, fnName, sArgs), sArgs),
+            resolveStateful: (fnName, sfArgs, callIndex) => traced(tid, callIndex, fnName, getOrCreateStateful(`${kind}_${id}_${element}_sf_${callIndex}`, fnName, sfArgs), sfArgs)
+          } : {
             resolveDelay: (fnName, dArgs, callIndex) => getOrCreateDelay(`${kind}_${id}_${element}_${callIndex}`, fnName, dArgs),
             resolveInitial: (getFresh, callIndex) => getOrCreateInitial(`${kind}_${id}_${element}_init_${callIndex}`, getFresh),
             sampleDraw: (fnName, sArgs, callIndex) => getOrCreateDraw(`${kind}_${id}_${element}_${callIndex}`, fnName, sArgs),
             resolveStateful: (fnName, sfArgs, callIndex) => getOrCreateStateful(`${kind}_${id}_${element}_sf_${callIndex}`, fnName, sfArgs)
-          } : null;
+          };
           const result = evaluateEquation(elementAst, elementScope, rng, resolvers);
           let value = typeof result === "number" ? result : 0;
           if (!Number.isFinite(value)) {
@@ -25754,6 +25763,234 @@ function evaluateGoals(goals, result, model) {
   });
 }
 
+// ../src/engine/subscriptFlatten.js
+var ELEMENT_ID_SEP = "::";
+function isSubscriptedModel(model) {
+  return [...model?.stocks || [], ...model?.flows || [], ...model?.auxiliaries || [], ...model?.constants || []].some(hasSubscripts);
+}
+function elementVariableName(name, element) {
+  return `${name}[${String(element).split("|").join(", ")}]`;
+}
+function formatNumber(value) {
+  const s = String(value);
+  if (!/e/i.test(s)) return s;
+  return value.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 20 });
+}
+var quoted = (name) => BARE_IDENT_RE.test(name) ? name : `"${name}"`;
+function serialize(node) {
+  switch (node.type) {
+    case "Num":
+      return formatNumber(node.value);
+    case "Var":
+      return quoted(node.name);
+    case "Unary":
+      return `-(${serialize(node.operand)})`;
+    case "Not":
+      return `NOT (${serialize(node.operand)})`;
+    case "BinOp":
+      return `(${serialize(node.left)} ${node.op} ${serialize(node.right)})`;
+    case "Call":
+      return `${node.name}(${node.args.map(serialize).join(", ")})`;
+    default:
+      throw new Error(`Cannot write AST node type '${node.type}'.`);
+  }
+}
+var FlattenError = class extends Error {
+};
+function flattenSubscriptedModel(model) {
+  const { stocks = [], flows = [], auxiliaries = [], constants = [], tableFunctions = [], causalLinks = [], subscriptRanges = [] } = model;
+  const rangeById = Object.fromEntries(subscriptRanges.map((r) => [r.id, r]));
+  const all = [...stocks, ...flows, ...auxiliaries, ...constants];
+  const byName = new Map(all.map((v) => [v.name, v]));
+  const subsOf = new Map(all.map((v) => [v.id, getSubscripts(v)]));
+  const elementsOf = (v) => elementsOfSubscripts(subsOf.get(v.id), rangeById);
+  const origin = /* @__PURE__ */ new Map();
+  for (const tf of tableFunctions) {
+    const input = all.find((v) => v.id === tf.inputVariableId);
+    if (input && hasSubscripts(input)) return { unsupported: "table" };
+  }
+  const allNames = new Set(all.map((v) => v.name));
+  for (const tf of tableFunctions) allNames.add(tf.name);
+  allNames.add("TIME");
+  allNames.add("DATE");
+  function rewrite(node, ownerSubs, element) {
+    if (!node || typeof node !== "object") return node;
+    if (node.type === "Var") {
+      const target = byName.get(node.name);
+      if (!target || !hasSubscripts(target)) return node;
+      if (ownerSubs.length && subscriptsEqualOrdered(subsOf.get(target.id), ownerSubs)) {
+        return { type: "Var", name: elementVariableName(target.name, element) };
+      }
+      throw new FlattenError("unreadable");
+    }
+    if (node.type === "IndexedVar") {
+      const target = byName.get(node.name);
+      if (!target || !hasSubscripts(target)) throw new FlattenError("unreadable");
+      return { type: "Var", name: elementVariableName(target.name, node.indices.join("|")) };
+    }
+    if (node.type === "Call" && AGGREGATION_FNS.has(node.name)) {
+      const arg = node.args[0];
+      const target = arg?.type === "Var" ? byName.get(arg.name) : null;
+      if (!target || !hasSubscripts(target)) throw new FlattenError("unreadable");
+      const items = elementsOf(target).map((el) => ({ type: "Var", name: elementVariableName(target.name, el) }));
+      if (items.length === 0) return { type: "Num", value: 0 };
+      const chain = (op) => items.reduce((acc, it) => acc ? op(acc, it) : it, null);
+      switch (node.name) {
+        case "SUM":
+          return chain((a, b) => ({ type: "BinOp", op: "+", left: a, right: b }));
+        case "MEAN":
+          return { type: "BinOp", op: "/", left: chain((a, b) => ({ type: "BinOp", op: "+", left: a, right: b })), right: { type: "Num", value: items.length } };
+        case "VMAX":
+          return chain((a, b) => ({ type: "Call", name: "MAX", args: [a, b] }));
+        case "VMIN":
+          return chain((a, b) => ({ type: "Call", name: "MIN", args: [a, b] }));
+      }
+    }
+    const out = { ...node };
+    if (node.left) out.left = rewrite(node.left, ownerSubs, element);
+    if (node.right) out.right = rewrite(node.right, ownerSubs, element);
+    if (node.operand) out.operand = rewrite(node.operand, ownerSubs, element);
+    if (node.args) out.args = node.args.map((a) => rewrite(a, ownerSubs, element));
+    return out;
+  }
+  const textCache = /* @__PURE__ */ new Map();
+  function equationFor2(text2, ownerSubs, element) {
+    if (text2 == null || !String(text2).trim()) return text2;
+    let parsed = textCache.get(text2);
+    if (!parsed) {
+      parsed = parseEquation(text2, allNames);
+      textCache.set(text2, parsed);
+    }
+    if (!parsed.ok) throw new FlattenError("unreadable");
+    return serialize(rewrite(parsed.ast, ownerSubs, element));
+  }
+  function expand(v, eqField) {
+    const subs = subsOf.get(v.id);
+    if (!subs.length) {
+      origin.set(v.id, { baseId: v.id, element: null });
+      return [eqField && v[eqField] != null ? { ...v, [eqField]: equationFor2(v[eqField], [], null) } : { ...v }];
+    }
+    return elementsOf(v).map((el) => {
+      const id = `${v.id}${ELEMENT_ID_SEP}${el}`;
+      origin.set(id, { baseId: v.id, element: el });
+      const copy = { ...v, id, name: elementVariableName(v.name, el) };
+      delete copy.subscript;
+      delete copy.subscripts;
+      delete copy.exceptEquations;
+      if (eqField) copy[eqField] = equationFor2(v.exceptEquations?.[el] ?? v[eqField], subs, el);
+      return copy;
+    });
+  }
+  let flat;
+  try {
+    const flatStocks = stocks.flatMap((s) => expand(s, "initialEquation"));
+    const flatConstants = constants.flatMap((c) => {
+      const subs = subsOf.get(c.id);
+      if (!subs.length) {
+        origin.set(c.id, { baseId: c.id, element: null });
+        return [{ ...c }];
+      }
+      return expand(c, null).map((copy) => ({ ...copy, value: Number(c.value?.[origin.get(copy.id).element] ?? 0) }));
+    });
+    const flatAux = auxiliaries.flatMap((a) => expand(a, "equation"));
+    const stockIdFor = (stockId2, flowEl) => {
+      if (!stockId2) return stockId2;
+      const s = stocks.find((x) => x.id === stockId2);
+      if (!s) return stockId2;
+      const sSubs = subsOf.get(s.id);
+      if (flowEl == null) return sSubs.length ? null : stockId2;
+      if (!sSubs.length) return null;
+      return elementsOf(s).includes(flowEl) ? `${stockId2}${ELEMENT_ID_SEP}${flowEl}` : null;
+    };
+    const flatFlows = flows.flatMap((f) => expand(f, "equation").map((copy) => {
+      const el = origin.get(copy.id).element;
+      return { ...copy, sourceStockId: stockIdFor(f.sourceStockId, el), destStockId: stockIdFor(f.destStockId, el) };
+    }));
+    flat = { stocks: flatStocks, flows: flatFlows, auxiliaries: flatAux, constants: flatConstants };
+  } catch (e) {
+    if (e instanceof FlattenError) return { unsupported: e.message };
+    throw e;
+  }
+  const elementsByBase = /* @__PURE__ */ new Map();
+  for (const [id, o] of origin) {
+    if (!elementsByBase.has(o.baseId)) elementsByBase.set(o.baseId, []);
+    elementsByBase.get(o.baseId).push(id);
+  }
+  const flatByName = new Map([...flat.stocks, ...flat.flows, ...flat.auxiliaries, ...flat.constants].map((v) => [v.name, v]));
+  const flatNames = /* @__PURE__ */ new Set([...flatByName.keys(), ...tableFunctions.map((t) => t.name), "TIME", "DATE"]);
+  const readsOf = /* @__PURE__ */ new Map();
+  for (const z of [...flat.flows, ...flat.auxiliaries]) {
+    if (!z.equation || !String(z.equation).trim()) continue;
+    const p = parseEquation(z.equation, flatNames);
+    if (!p.ok) continue;
+    readsOf.set(z.id, new Set([...getComputeDependencies(p.ast)].map((n) => flatByName.get(n)?.id).filter(Boolean)));
+  }
+  const flatLinks = [];
+  for (const link of causalLinks) {
+    const fromSubs = subsOf.get(link.fromId), toSubs = subsOf.get(link.toId);
+    if (!fromSubs?.length && !toSubs?.length) {
+      flatLinks.push(link);
+      continue;
+    }
+    for (const toId of elementsByBase.get(link.toId) || []) {
+      const reads = readsOf.get(toId);
+      if (!reads) continue;
+      for (const fromId of elementsByBase.get(link.fromId) || []) {
+        if (reads.has(fromId)) flatLinks.push({ ...link, id: `${link.id}@${fromId}>${toId}`, fromId, toId });
+      }
+    }
+  }
+  const { subscriptRanges: _ranges, ...rest } = model;
+  return { model: { ...rest, ...flat, causalLinks: flatLinks }, origin };
+}
+function flattenSubscriptedResult(result, flat) {
+  if (!result) return result;
+  const timeSeries = {};
+  for (const [id, series] of Object.entries(result.timeSeries || {})) {
+    if (!Array.isArray(series) || !series.some((v) => v !== null && typeof v === "object")) {
+      timeSeries[id] = series;
+      continue;
+    }
+    for (const [flatId, o] of flat.origin) {
+      if (o.baseId !== id || o.element == null) continue;
+      timeSeries[flatId] = series.map((v) => v && typeof v === "object" ? v[o.element] : void 0);
+    }
+  }
+  return { ...result, timeSeries };
+}
+var recent2 = [];
+var FIELDS = ["stocks", "flows", "auxiliaries", "constants", "causalLinks", "tableFunctions", "subscriptRanges"];
+function cachedFlatten(model) {
+  const refs = FIELDS.map((f) => model[f]);
+  const hit = recent2.find((e) => e.refs.every((r, i) => r === refs[i]));
+  if (hit) return hit.flat;
+  const flat = flattenSubscriptedModel(model);
+  recent2.unshift({ refs, flat });
+  if (recent2.length > 4) recent2.pop();
+  return flat;
+}
+function describeElementLoop(nodeIds, flat, baseModel) {
+  const base = nodeIds.map((id) => flat.origin.get(id)?.baseId ?? id);
+  const elements = [...new Set(nodeIds.map((id) => flat.origin.get(id)?.element).filter((e) => e != null))];
+  const baseNodeIds = [...new Set(base)];
+  let baseStableId = null;
+  if (baseNodeIds.length === base.length) {
+    const drawn = new Map((baseModel.causalLinks || []).map((l) => [`${l.fromId}>${l.toId}`, l.id]));
+    const flowById = new Map((baseModel.flows || []).map((f) => [f.id, f]));
+    const stockIds = new Set((baseModel.stocks || []).map((s) => s.id));
+    const linkIds = base.map((from, i) => {
+      const to = base[(i + 1) % base.length];
+      const d = drawn.get(`${from}>${to}`);
+      if (d) return d;
+      if (stockIds.has(to) && flowById.has(from)) return flowById.get(from).destStockId === to ? `__pipe__${from}__out` : `__pipe__${from}__feedback`;
+      if (flowById.get(to)?.sourceStockId === from) return `__pipe__${to}__in`;
+      return `__eq__${from}__${to}`;
+    });
+    baseStableId = linkIds.slice().sort().join("|");
+  }
+  return { baseNodeIds, elements, baseStableId };
+}
+
 // ../src/engine/loopDominance.js
 function buildContext(model) {
   const { stocks = [], flows = [], auxiliaries = [], constants = [], tableFunctions = [] } = model;
@@ -25896,13 +26133,16 @@ function loopAnalysisLimit({ truncated, total, unscored }) {
 }
 function loopAnalysisLimitWords(limit) {
   if (!limit) return null;
+  const per = limit.perElement ? "Counted element by element (each element of a subscripted variable has its own loops), " : "";
   if (limit.reason === "too-many-loops") {
-    return `This model has more than ${limit.loopsFound.toLocaleString("en-GB")} feedback loops, too many to analyse one by one, so the quick loop analysis can't rank them. A full loop analysis can (Run \u2192 Dominance). The loops are still listed in Design.`;
+    return `${per}${per ? "this" : "This"} model has more than ${limit.loopsFound.toLocaleString("en-GB")} feedback loops, too many to analyse one by one, so the quick loop analysis can't rank them. A full loop analysis can (Run \u2192 Dominance). The loops are still listed in Design.`;
   }
-  return `${limit.unscored.toLocaleString("en-GB")} of this model's ${limit.loopsFound.toLocaleString("en-GB")} feedback loops pass through a delay, INITIAL or random function, which the quick loop analysis can't score from a finished run, so it can't rank them. A full loop analysis can (Run \u2192 Dominance).`;
+  return `${per}${limit.unscored.toLocaleString("en-GB")} of this model's ${limit.loopsFound.toLocaleString("en-GB")} feedback loops pass through a delay, INITIAL or random function, which the quick loop analysis can't score from a finished run, so it can't rank them. A full loop analysis can (Run \u2192 Dominance).`;
 }
 var DEFAULT_MAX_SHOWN_LOOPS = 200;
-function computeLoopDominance(model, result, { maxLoops = DEFAULT_MAX_SHOWN_LOOPS } = {}) {
+function computeLoopDominance(model, result, opts = {}) {
+  if (isSubscriptedModel(model)) return onElementModel(model, result, opts, computeLoopDominance);
+  const { maxLoops = DEFAULT_MAX_SHOWN_LOOPS } = opts;
   const ctx = buildContext(model);
   if (ctx.unsupported) return { unsupported: ctx.unsupported, loops: [], intervals: [] };
   const detected = detectLoops(model);
@@ -26052,6 +26292,17 @@ function computeLoopDominance(model, result, { maxLoops = DEFAULT_MAX_SHOWN_LOOP
     enumerationTruncated: !!detected.truncated
   };
 }
+function onElementModel(model, result, opts, run2) {
+  const flat = cachedFlatten(model);
+  if (flat.unsupported) return { unsupported: "subscripted", unsupportedReason: flat.unsupported, loops: [], intervals: [] };
+  const dom = run2(flat.model, flattenSubscriptedResult(result, flat), opts);
+  return {
+    ...dom,
+    ...dom.tooComplex ? { tooComplex: { ...dom.tooComplex, perElement: true } } : {},
+    subscripted: true,
+    loops: (dom.loops || []).map((l) => ({ ...l, ...describeElementLoop(l.nodeIds, flat, model) }))
+  };
+}
 
 // ../src/engine/loopDominanceSummary.js
 var MAX_CHAIN_NAMES = 4;
@@ -26190,7 +26441,7 @@ function unscoredReason(loop) {
 }
 
 // ../src/llm/resultsDigest.js
-function formatNumber(v) {
+function formatNumber2(v) {
   if (typeof v !== "number" || !Number.isFinite(v)) return String(v);
   if (v === 0) return "0";
   const abs = Math.abs(v);
@@ -26260,16 +26511,16 @@ function describeSeries(label, vals, timeAxis, timeUnit) {
   }
   const range = max - min;
   const first = nums[0], last = nums.at(-1);
-  if (range === 0) return `${label}: constant at ${formatNumber(first)}`;
-  const parts = [`starts ${formatNumber(first)}`];
+  if (range === 0) return `${label}: constant at ${formatNumber2(first)}`;
+  const parts = [`starts ${formatNumber2(first)}`];
   const extrema = significantExtrema(nums, range * 0.05);
   const shown = extrema.slice(0, MAX_EXTREMA);
   shown.forEach((e, k) => {
     const again = shown.slice(0, k).some((p) => p.kind === e.kind) ? "again " : "";
-    parts.push(`${e.kind === "peak" ? "peaks" : "bottoms"} ${again}at ${formatNumber(nums[e.i])} in ${at(e.i)}`);
+    parts.push(`${e.kind === "peak" ? "peaks" : "bottoms"} ${again}at ${formatNumber2(nums[e.i])} in ${at(e.i)}`);
   });
   if (extrema.length > MAX_EXTREMA) parts.push(`then ${extrema.length - MAX_EXTREMA} more turns`);
-  parts.push(`ends ${formatNumber(last)}`);
+  parts.push(`ends ${formatNumber2(last)}`);
   const notes = [];
   if (extrema.length >= 4) notes.push(`oscillates, ${extrema.length} turning points`);
   const ending = endingWords(nums, range);
@@ -26385,7 +26636,7 @@ function buildAnalysisGrounding(model, result, extras = {}) {
   let loopDominance2 = "Not computed for this run.";
   if (extras.loopDominance) {
     const dom = extras.loopDominance;
-    if (dom.unsupported) loopDominance2 = `Not available (${dom.unsupported} model).`;
+    if (dom.unsupported) loopDominance2 = `Not available (${dom.unsupported}${dom.unsupportedReason ? `: ${dom.unsupportedReason}` : ""} model).`;
     else if (dom.tooComplex) loopDominance2 = `Not available: ${loopAnalysisLimitWords(dom.tooComplex)}`;
     else if (dom.loops.length === 0) loopDominance2 = "No feedback loops to rank.";
     else {
@@ -28386,18 +28637,35 @@ function reachToTarget(graph, ls, target) {
   visit(target, 1);
   return best;
 }
-function computeFullLoopDominance(model, result, { maxLoops = DEFAULT_MAX_SHOWN_LOOPS, onProgress = null, target = null } = {}) {
+function computeFullLoopDominance(model, result, opts = {}) {
+  if (isSubscriptedModel(model)) {
+    const { target: target2 = null } = opts;
+    const v = target2 == null ? null : [...model.stocks || [], ...model.flows || [], ...model.auxiliaries || []].find((x) => x.id === target2 || x.name === target2);
+    let elementTarget = target2;
+    if (v && hasSubscripts(v)) {
+      const flat = cachedFlatten(model);
+      if (!flat.unsupported) elementTarget = { ids: [...flat.origin].filter(([, o]) => o.baseId === v.id).map(([id]) => id), id: v.id, name: v.name };
+    }
+    const dom = onElementModel(model, result, { ...opts, target: elementTarget }, computeFullLoopDominance);
+    return { ...dom, method: "full" };
+  }
+  const { maxLoops = DEFAULT_MAX_SHOWN_LOOPS, onProgress = null, target = null } = opts;
   const ctx = buildContext(model);
   if (ctx.unsupported) return { unsupported: ctx.unsupported, method: "full", loops: [], intervals: [] };
   const graph = buildGraph(model, result, ctx);
   const { timeAxis } = result;
   const nInt = Math.max(0, (timeAxis || []).length - 1);
   const ls = scoreEdges(graph, model, result, ctx, onProgress);
-  let targetIdx = null;
+  let targetIdxs = null;
+  let targetInfo = null;
   if (target != null) {
-    const v = ctx.byId.get(target) || ctx.byName.get(target);
-    targetIdx = v ? graph.nodeIndex.get(v.id) : void 0;
-    if (targetIdx === void 0) throw new Error(`There's no stock, flow or auxiliary called "${target}" to analyse loops for.`);
+    const list = typeof target === "object" ? target.ids : [target];
+    targetIdxs = list.map((t) => {
+      const v = ctx.byId.get(t) || ctx.byName.get(t);
+      return v ? graph.nodeIndex.get(v.id) : void 0;
+    });
+    if (!targetIdxs.length || targetIdxs.some((i) => i === void 0)) throw new Error(`There's no stock, flow or auxiliary called "${typeof target === "object" ? target.name : target}" to analyse loops for.`);
+    targetInfo = typeof target === "object" ? { id: target.id, name: target.name } : { id: graph.nodes[targetIdxs[0]].id, name: graph.nodes[targetIdxs[0]].name };
   }
   const step = Math.max(1, Math.ceil(nInt / MAX_SEARCH_INTERVALS));
   const found = /* @__PURE__ */ new Map();
@@ -28443,9 +28711,13 @@ function computeFullLoopDominance(model, result, { maxLoops = DEFAULT_MAX_SHOWN_
       loopScore[l][i] = p;
     }
   }
-  if (targetIdx != null) {
+  if (targetIdxs != null) {
     for (let i = 0; i < nInt; i++) {
-      const reach = reachToTarget(graph, ls[i], targetIdx);
+      let reach = reachToTarget(graph, ls[i], targetIdxs[0]);
+      for (const t of targetIdxs.slice(1)) {
+        const r2 = reachToTarget(graph, ls[i], t);
+        reach = reach.map((v, n) => Math.max(v, r2[n]));
+      }
       for (let l = 0; l < nLoops; l++) {
         if (Number.isNaN(loopScore[l][i])) continue;
         let r = 0;
@@ -28464,8 +28736,7 @@ function computeFullLoopDominance(model, result, { maxLoops = DEFAULT_MAX_SHOWN_
   }
   nLoops = loopsFound.length;
   const nShown = nLoops;
-  const tgtVar = targetIdx != null ? graph.nodes[targetIdx] : null;
-  full.target = tgtVar ? { id: tgtVar.id, name: tgtVar.name, loopsReaching: nShown } : null;
+  full.target = targetInfo ? { ...targetInfo, loopsReaching: nShown } : null;
   if (nShown === 0) {
     return { unsupported: null, method: "full", full, loops: [], intervals: [], totalLoops: 0, loopsNotShown: 0, enumerationTruncated: false };
   }
@@ -28752,11 +29023,15 @@ function behaviourOf(model, result, onLoops) {
     else if (dom.tooComplex) out.dominanceUnavailable = dom.tooComplex.reason;
     else if (dom.loops.length) {
       const byId = new Map(dom.loops.map((l) => [l.id, l]));
-      const counts = (id) => byId.get(id)?.nodeIds.some((n) => onLoops.has(n));
+      const counts = (id) => {
+        const l = byId.get(id);
+        return (l?.baseNodeIds || l?.nodeIds || []).some((n) => onLoops.has(n));
+      };
+      const keyOf = (id) => byId.get(id)?.baseStableId || id;
       const periods = [];
       for (const p of dominancePeriods(dom.intervals)) {
         if (!p.loopId || !counts(p.loopId)) continue;
-        if (periods.at(-1)?.loopId !== p.loopId) periods.push(p);
+        if (!periods.length || keyOf(periods.at(-1).loopId) !== keyOf(p.loopId)) periods.push(p);
       }
       out.dominancePhases = periods.length;
       out.typeSwitch = new Set(periods.map((p) => byId.get(p.loopId)?.type)).size > 1;
@@ -30228,7 +30503,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.7.0";
+var VERSION = "0.8.0";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -30247,7 +30522,7 @@ function noteNewerFormat(model) {
   if (!pendingNotices.includes(note)) pendingNotices.push(note);
   return model;
 }
-var fmt = formatNumber;
+var fmt = formatNumber2;
 function asJson(data) {
   return JSON.stringify(data, null, 2);
 }
@@ -31074,6 +31349,9 @@ async function assertModel(args, folder) {
   const headline = total === 0 ? `Ran "${model.name || "model"}". This model has no tests yet \u2014 add some in Loop's Run \u2192 Tests, or a "tests" array in the model JSON.` : `Ran "${model.name || "model"}". ${failed === 0 ? `All ${total} assertions passed.` : `${failed} of ${total} assertions failed.`}`;
   return [headline, ...changedLine(changes), ...lines.length ? ["", "Assertions:", ...lines] : []].join("\n");
 }
+function subscriptedReason(reason) {
+  return reason === "table" ? "Loop dominance scores each element of a subscripted variable separately, but a table function in this model reads a subscripted variable, so that part can\u2019t be worked out element by element." : "Loop dominance scores each element of a subscripted variable separately, but one of this model\u2019s equations can\u2019t be read element by element (a subscripted variable used without saying which element, or an element that doesn\u2019t exist).";
+}
 function fullLoopDominance(args, model, changes) {
   let out;
   try {
@@ -31085,7 +31363,7 @@ function fullLoopDominance(args, model, changes) {
   const full = out.dominance.full || {};
   const name = model.name || "model";
   if (out.dominance.unsupported) {
-    const reason = "Loop dominance can\u2019t be worked out for models with subscripts yet.";
+    const reason = subscriptedReason(out.dominance.unsupportedReason);
     return args.format === "json" ? asJson({ ok: false, model: { name }, changes, analysis: "full", reason, dominance: null }) : reason;
   }
   const dom = buildAnalysisGrounding(model, out.result, { loopDominance: out.dominance }).loopDominance;
@@ -31135,14 +31413,14 @@ async function loopDominance(args, folder) {
   if (args.format === "json") {
     const name = model.name || "model";
     if (typeof dom === "string") {
-      const reason = dom.startsWith("Not available (subscripted") ? "Loop dominance can\u2019t be worked out for models with subscripts yet." : dom.startsWith("Not available: ") ? dom.slice("Not available: ".length) : dom;
+      const reason = dom.startsWith("Not available (subscripted") ? subscriptedReason(dom.slice("Not available (subscripted".length).match(/^: (\w+)/)?.[1]) : dom.startsWith("Not available: ") ? dom.slice("Not available: ".length) : dom;
       return asJson({ ok: false, model: { name }, changes, reason, dominance: null });
     }
     return asJson({ ok: true, model: { name }, changes, dominance: dom });
   }
   if (typeof dom === "string") {
     if (dom.startsWith("Not available (subscripted")) {
-      return "Loop dominance can\u2019t be worked out for models with subscripts yet. Use loop_run_model to see the behaviour, or test a loop by changing a constant on it and comparing runs.";
+      return `${subscriptedReason(dom.slice("Not available (subscripted".length).match(/^: (\w+)/)?.[1])} Use loop_run_model to see the behaviour, or test a loop by changing a constant on it and comparing runs.`;
     }
     if (dom.startsWith("Not available: ")) {
       return `${dom.slice("Not available: ".length)} Call loop_loop_dominance again with analysis: "full" for the full loop analysis, which scores loops through delays and finds the strongest loops instead of listing them all.`;
@@ -31768,9 +32046,9 @@ async function extremeConditions(args, folder) {
   const lines = [
     `Extreme conditions for "${model.name || "model"}": each constant pushed to zero and to an extreme (its own max, else 10\xD7 its value). A sound model behaves sensibly at the edges even where the value is implausible; a run that blows up is a finding about the structure.`,
     "",
-    table(["Constant", "Pushed to", "Result", "Goals missed"], rows.map((r) => [r.variableName, `${r.edge} (${formatNumber(r.value)})`, r.verdict, r.missed.length ? r.missed.join("; ") : "\u2014"])),
+    table(["Constant", "Pushed to", "Result", "Goals missed"], rows.map((r) => [r.variableName, `${r.edge} (${formatNumber2(r.value)})`, r.verdict, r.missed.length ? r.missed.join("; ") : "\u2014"])),
     "",
-    ...rows.filter((r) => r.error).map((r) => `- ${r.variableName} = ${formatNumber(r.value)} did not run: ${r.error}`),
+    ...rows.filter((r) => r.error).map((r) => `- ${r.variableName} = ${formatNumber2(r.value)} did not run: ${r.error}`),
     ...rows.some((r) => r.error) ? [""] : [],
     problems.length ? `${problems.length} of ${rows.length} cases need a look. A blow-up usually means a division that can reach zero, or a stock with no limit on its outflow; a protected stock hitting zero means its outflow doesn\u2019t slow as it empties.` : `All ${rows.length} cases ran cleanly.`
   ];
@@ -31804,10 +32082,10 @@ function paramSpec(model, p, spread) {
   return { id: v.id, name: v.name, distribution };
 }
 function describeDistribution(d) {
-  if (d.kind === "uniform") return `uniform ${formatNumber(d.min)}\u2013${formatNumber(d.max)}`;
-  if (d.kind === "normal") return `normal, mean ${formatNumber(d.mean)}, sd ${formatNumber(d.stddev)}`;
-  if (d.kind === "triangular") return `triangular ${formatNumber(d.min)} / ${formatNumber(d.mode)} / ${formatNumber(d.max)}`;
-  return `lognormal, \u03BC ${formatNumber(d.mu)}, \u03C3 ${formatNumber(d.sigma)}`;
+  if (d.kind === "uniform") return `uniform ${formatNumber2(d.min)}\u2013${formatNumber2(d.max)}`;
+  if (d.kind === "normal") return `normal, mean ${formatNumber2(d.mean)}, sd ${formatNumber2(d.stddev)}`;
+  if (d.kind === "triangular") return `triangular ${formatNumber2(d.min)} / ${formatNumber2(d.mode)} / ${formatNumber2(d.max)}`;
+  return `lognormal, \u03BC ${formatNumber2(d.mu)}, \u03C3 ${formatNumber2(d.sigma)}`;
 }
 function percentile(sorted, p) {
   if (!sorted.length) return null;
@@ -31875,7 +32153,7 @@ async function monteCarlo(args, folder) {
     ...specs.map((s) => `- ${s.name}: ${describeDistribution(s.distribution)}`)
   ];
   for (const o of summary) {
-    lines.push("", `${o.name}${o.units ? ` (${o.units})` : ""}: end value ${formatNumber(o.end.p50)} (90% of runs between ${formatNumber(o.end.p5)} and ${formatNumber(o.end.p95)}); peak ${formatNumber(o.peak.p50)} (${formatNumber(o.peak.p5)}\u2013${formatNumber(o.peak.p95)}).`);
+    lines.push("", `${o.name}${o.units ? ` (${o.units})` : ""}: end value ${formatNumber2(o.end.p50)} (90% of runs between ${formatNumber2(o.end.p5)} and ${formatNumber2(o.end.p95)}); peak ${formatNumber2(o.peak.p50)} (${formatNumber2(o.peak.p5)}\u2013${formatNumber2(o.peak.p95)}).`);
     if (o.drivers.length) lines.push(`  Most influential on the end value: ${o.drivers.map((d) => `${d.name} (\u03C1 ${d.rho.toFixed(2)})`).join(", ")}.`);
   }
   if (goals.length) lines.push("", "Goals met:", ...goals.map((g) => `- ${g.label}: ${g.met} of ${g.of} runs (${Math.round(100 * g.met / Math.max(1, g.of))}%)`));
@@ -32114,8 +32392,8 @@ server.registerTool("loop_run_model", {
 }, handler((args) => run(args, FOLDER)));
 server.registerTool("loop_loop_dominance", {
   title: "Loop dominance",
-  description: `Which feedback loop drives the behaviour, and when: the run split into phases with the loop in charge of each, loops ranked by influence, and each loop's share of the behaviour over time. The same analysis as Loop's Run \u2192 Dominance. The quick analysis (default) can't score loops through delays (DELAY, SMOOTH, DELAY_FIXED, INITIAL) and stops on models with too many loops to list; analysis: "full" runs the model again recording its delays, scores them, and finds the strongest loops instead of listing them all. Use "full" when the quick one says it can't take the model, or many loops can't be scored. Pass \`output\` to ask which loops drive one result rather than the whole model: model-wide shares can be led by bookkeeping loops (a stock draining through its own outflow) that matter little to the result in question.`,
-  inputSchema: { model: modelArg, file: fileArg, set: setArg, format: formatArg, analysis: external_exports.enum(["quick", "full"]).optional().describe('"quick" (default) or "full" \u2014 see the description'), output: external_exports.string().optional().describe('Rank loops for one output (a stock, flow or auxiliary by name), e.g. "household_cost": each loop weighted by how strongly its changes reach that output. Runs the full analysis.'), ...runArgs },
+  description: `Which feedback loop drives the behaviour, and when: the run split into phases with the loop in charge of each, loops ranked by influence, and each loop's share of the behaviour over time. The same analysis as Loop's Run \u2192 Dominance. The quick analysis (default) can't score loops through delays (DELAY, SMOOTH, DELAY_FIXED, INITIAL) and stops on models with too many loops to list; analysis: "full" runs the model again recording its delays, scores them, and finds the strongest loops instead of listing them all. Use "full" when the quick one says it can't take the model, or many loops can't be scored. Pass \`output\` to ask which loops drive one result rather than the whole model: model-wide shares can be led by bookkeeping loops (a stock draining through its own outflow) that matter little to the result in question. On a subscripted model each element is scored as a variable of its own, so loops read per element ("Customers[SME] \u2192 Churn[SME]").`,
+  inputSchema: { model: modelArg, file: fileArg, set: setArg, format: formatArg, analysis: external_exports.enum(["quick", "full"]).optional().describe('"quick" (default) or "full" \u2014 see the description'), output: external_exports.string().optional().describe('Rank loops for one output (a stock, flow or auxiliary by name), e.g. "household_cost": each loop weighted by how strongly its changes reach that output. For a subscripted variable, name one element ("Customers[SME]") or the whole variable (loops ranked by how strongly they reach any of its elements). Runs the full analysis.'), ...runArgs },
   annotations: { readOnlyHint: true }
 }, handler((args) => loopDominance(args, FOLDER)));
 server.registerTool("loop_check_approach", {

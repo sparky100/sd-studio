@@ -202,11 +202,15 @@ function behaviourOf(model, result, onLoops) {
     else if (dom.tooComplex) out.dominanceUnavailable = dom.tooComplex.reason;
     else if (dom.loops.length) {
       const byId = new Map(dom.loops.map(l => [l.id, l]));
-      const counts = id => byId.get(id)?.nodeIds.some(n => onLoops.has(n));
+      const counts = id => { const l = byId.get(id); return (l?.baseNodeIds || l?.nodeIds || []).some(n => onLoops.has(n)); };
+      // On a subscripted model, control passing between elements of one
+      // Design loop (segment A's churn loop to segment B's) is not control
+      // passing between loops.
+      const keyOf = id => byId.get(id)?.baseStableId || id;
       const periods = [];
       for (const p of dominancePeriods(dom.intervals)) {
         if (!p.loopId || !counts(p.loopId)) continue;
-        if (periods.at(-1)?.loopId !== p.loopId) periods.push(p);
+        if (!periods.length || keyOf(periods.at(-1).loopId) !== keyOf(p.loopId)) periods.push(p);
       }
       out.dominancePhases = periods.length;
       out.typeSwitch = new Set(periods.map(p => byId.get(p.loopId)?.type)).size > 1;

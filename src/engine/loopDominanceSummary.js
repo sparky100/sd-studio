@@ -76,6 +76,8 @@ export function loopRanking(dom, opts = {}) {
   const plain = e => ({
     id: e.loop.id, stableId: e.loop.stableId, type: e.loop.type, label: e.loop.label,
     nodeIds: e.loop.nodeIds, nodeNames: e.loop.nodeNames,
+    // Subscripted models (ADR-041): the element loop's Design loop.
+    ...(e.loop.baseNodeIds ? { baseNodeIds: e.loop.baseNodeIds, baseStableId: e.loop.baseStableId, elements: e.loop.elements } : {}),
     dominantFraction: e.dominantFraction, meanShare: e.meanShare, peakShare: e.peakShare, matters: e.matters,
   });
   return {
@@ -96,7 +98,7 @@ export function filterLoopEntries(entries, { query = '', variableId = null, type
   return (entries || []).filter(e => {
     const loop = e.loop || e;
     if (type && loop.type !== type) return false;
-    if (variableId && !(loop.nodeIds || []).includes(variableId)) return false;
+    if (variableId && !(loop.baseNodeIds || loop.nodeIds || []).includes(variableId) && !(loop.nodeIds || []).includes(variableId)) return false;
     if (!q) return true;
     const text = [nameOf ? nameOf(loop) : '', loop.id, ...(loop.nodeNames || [])].join(' ').toLowerCase();
     return text.includes(q);

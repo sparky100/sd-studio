@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { computeLoopDominance, loopAnalysisLimitWords } from '../../engine/loopDominance.js';
 import { useFullLoopAnalysis } from '../shared/useFullLoopAnalysis.js';
+import { getSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
+import { ELEMENT_ID_SEP, elementVariableName } from '../../engine/subscriptFlatten.js';
 import {
   loopDisplayName, loopTypeWords, rankLoops, stackedShareRows, OTHER_KEY,
   summarizeDominance, unscoredReason, formatTime, splitByImportance, filterLoopEntries, MATTERS_THRESHOLD,
@@ -34,24 +36,26 @@ export function buildDominanceSegments(intervals) {
   return segments;
 }
 
-// Subscripted models are out of scope for now (ADR-036) — instead of a bare
-// "not supported", say why and what a modeller can do today with the tools
-// that DO handle subscripts (user request: "add more of an explanation —
-// about what a user could do just now").
+// Subscripted models are scored per element (ADR-041). What's left out is
+// a model with a part that can't be written out per element — say which
+// part, and what a modeller can do today instead of a bare "not supported".
+const SUBSCRIPTED_REASONS = {
+  table: 'A table function in this model reads a subscripted variable, and table functions only take one value at a time, so that part can’t be worked out element by element.',
+  unreadable: 'One of the equations can’t be read element by element. It may refer to a subscripted variable without saying which element, or use one that doesn’t exist. Check the model for errors in Design.',
+};
 const SUBSCRIPTED_WORKAROUNDS = [
   ['See your loops', 'In Design, open the Model tab and look at Loops. Or choose View → Loop labels to mark each loop on the diagram.'],
   ['Find out what changed a variable', 'In Run → Per variable, click the magnifier on any chart. It shows what pushed that variable up or down, and works for each element separately.'],
   ['See how much a loop matters', 'In Sensitivity, change a number that sits on the loop (for example how fast something reacts) and see how much the results move.'],
   ['Turn a loop off and compare', 'Save a scenario where the loop is cut (for example set its effect to 0), then compare it with your normal run. Whatever changes is down to that loop.'],
-  ['Get the full chart', 'Make a copy of the model without subscripts (one combined total instead of a value per element). Dominance works on that copy.'],
 ];
 
-function SubscriptedHelp({ d }) {
+function SubscriptedHelp({ reason, d }) {
   return (
     <div data-testid="dominance-subscripted-help" style={{ fontSize: t.fontSize.sm, color: d.text, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md }}>
-      <p style={{ margin: '0 0 6px', fontWeight: t.fontWeight.semibold }}>This doesn’t work yet for models with subscripts</p>
+      <p style={{ margin: '0 0 6px', fontWeight: t.fontWeight.semibold }}>Part of this model can’t be scored element by element</p>
       <p style={{ margin: '0 0 10px', color: d.textMuted }}>
-        Some of your variables use a subscript (like Region), so they hold a separate value for each element (North America, Europe, …). Working out which loop is in charge gets much harder when those values are added up or averaged together (SUM, MEAN and similar), and we would rather show nothing than a wrong answer. We’re working on it.
+        {`Loop dominance treats each element of a subscripted variable (each region, segment, …) as a variable of its own. ${SUBSCRIPTED_REASONS[reason] || SUBSCRIPTED_REASONS.unreadable} We would rather show nothing than a wrong answer.`}
       </p>
       <p style={{ margin: '0 0 4px', fontWeight: t.fontWeight.medium }}>What you can do for now</p>
       <ul style={{ margin: 0, paddingLeft: '18px', color: d.textMuted, display: 'flex', flexDirection: 'column', gap: '4px' }}>
@@ -109,12 +113,23 @@ function LoopNameEditor({ loop, name, hasCustom, onRename, d }) {
 const PHASE_WORDS = { running: 'Running the model and recording its delays', scoring: 'Scoring every link', searching: 'Finding the strongest loops' };
 // "Loops for": the whole model, or one output — the model's headline
 // outputs first, then every other stock, flow and auxiliary.
+// A subscripted variable is offered whole ("all elements") and, up to
+// this many elements, one element at a time.
+const MAX_TARGET_ELEMENTS = 12;
+
 function TargetPicker({ model, value, onChange, d }) {
-  const vars = [...(model?.stocks || []), ...(model?.flows || []), ...(model?.auxiliaries || [])];
+  const ranges = Object.fromEntries((model?.subscriptRanges || []).map(r => [r.id, r]));
+  const vars = [...(model?.stocks || []), ...(model?.flows || []), ...(model?.auxiliaries || [])].flatMap(v => {
+    const subs = getSubscripts(v);
+    if (!subs.length) return [v];
+    const els = elementsOfSubscripts(subs, ranges);
+    const whole = { id: v.id, name: `${v.name} (all elements)`, headlineId: v.id };
+    return els.length > MAX_TARGET_ELEMENTS ? [whole] : [whole, ...els.map(el => ({ id: `${v.id}${ELEMENT_ID_SEP}${el}`, name: elementVariableName(v.name, el), headlineId: v.id }))];
+  });
   const headline = new Set(model?.experimentDefaults?.outputVariables || []);
   const byName = (a, b) => a.name.localeCompare(b.name);
-  const first = vars.filter(v => headline.has(v.id)).sort(byName);
-  const rest = vars.filter(v => !headline.has(v.id)).sort(byName);
+  const first = vars.filter(v => headline.has(v.headlineId || v.id)).sort(byName);
+  const rest = vars.filter(v => !headline.has(v.headlineId || v.id)).sort(byName);
   return (
     <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: t.fontSize.xs, color: d.textMuted }}>
       Loops for
@@ -190,7 +205,7 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
   // changes model.loopNames) doesn't re-score the run.
   const quickDom = useMemo(
     () => (result ? computeLoopDominance(model, result) : null),
-    [result, model?.stocks, model?.flows, model?.auxiliaries, model?.constants, model?.causalLinks, model?.tableFunctions], // eslint-disable-line react-hooks/exhaustive-deps
+    [result, model?.stocks, model?.flows, model?.auxiliaries, model?.constants, model?.causalLinks, model?.tableFunctions, model?.subscriptRanges], // eslint-disable-line react-hooks/exhaustive-deps
   );
   // The full analysis, once run for this result, is what the page shows
   // (the quick one stays a click away).
@@ -241,7 +256,7 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
   const shownMatters = filterLoopEntries(matters, filters, nameOf);
   const shownMinor = filterLoopEntries(minor, filters, nameOf);
   const throughOptions = useMemo(() => {
-    const ids = new Set(ranking.scored.flatMap(e => e.loop.nodeIds));
+    const ids = new Set(ranking.scored.flatMap(e => e.loop.baseNodeIds || e.loop.nodeIds));
     const vars = [...(model?.stocks || []), ...(model?.flows || []), ...(model?.auxiliaries || []), ...(model?.constants || [])];
     return vars.filter(v => ids.has(v.id)).map(v => ({ id: v.id, name: v.name })).sort((a, b) => a.name.localeCompare(b.name));
   }, [ranking, model]);
@@ -312,7 +327,7 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
           <p style={{ fontSize: t.fontSize.sm, color: d.textMuted }}>Run the model first to see which loops are dominant.</p>
         )}
 
-        {result && dom?.unsupported === 'subscripted' && <SubscriptedHelp d={d} />}
+        {result && dom?.unsupported === 'subscripted' && <SubscriptedHelp reason={dom.unsupportedReason} d={d} />}
 
         {result && dom?.tooComplex && (
           <div data-testid="dominance-too-complex" style={{ fontSize: t.fontSize.sm, color: d.text, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md }}>
@@ -472,7 +487,7 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
                 </div>
                 {showDiagram && (
                   <div data-testid="dominance-diagram" style={{ height: '440px', marginTop: '4px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, overflow: 'hidden' }}>
-                    <VisualDesigner model={model} readOnly highlightLoopId={selected.stableId} highlightLoopNodeIds={selected.nodeIds} />
+                    <VisualDesigner model={model} readOnly highlightLoopId={selected.baseStableId || selected.stableId} highlightLoopNodeIds={selected.baseNodeIds || selected.nodeIds} />
                   </div>
                 )}
               </div>

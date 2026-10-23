@@ -1,5 +1,5 @@
 {
-  "version": "0.7.0",
-  "notes": "loop_loop_dominance takes analysis: \"full\": a special run that records the model's delays, scores loops through them, and finds the strongest loops on models with too many to list. output: \"<name>\" ranks loops for one output instead of the whole model.",
-  "serverSha256": "dbffd8aa791cb49949ca233c5b182d1b192918d556d66ac2da66d4346e322a35"
+  "version": "0.8.0",
+  "notes": "loop_loop_dominance works on subscripted models: each element of a subscripted variable is scored as a variable of its own (quick and full analysis), so loops read per element, and output takes one element (\"Customers[SME]\") or a whole subscripted variable.",
+  "serverSha256": "7ddd66ccdc0178729b62bb14bc7f1fa667bf50f277a566353d9a8dcc6dd1026d"
 }

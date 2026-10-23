@@ -161,7 +161,7 @@ Once a run completes, a **Metrics** section shows a quick-read card per output v
 
 **Calibrate** goes a step further than Model Fit: instead of just scoring how well your current parameters match the empirical data or reference-mode curves you've attached, pick the parameters and a min/max bound for each, and Loop searches (Nelder-Mead) for the values that fit that data best. It never changes your model on its own — review the fit it found and click **Apply** yourself if you want to keep it.
 
-**Dominance** is a post-run view of which feedback loop actually drove the model's behavior, and when — a growth phase might be dominated by one reinforcing loop before a balancing loop takes over as it levels off, for instance. It's a different thing from the **Loops** panel on the Draw canvas: that one shows loop *structure* (which loops exist, R or B) any time, with no run required; Dominance shows which of those loops actually *dominated*, and needs a completed simulation to compute.
+**Dominance** is a post-run view of which feedback loop actually drove the model's behavior, and when — a growth phase might be dominated by one reinforcing loop before a balancing loop takes over as it levels off, for instance. It's a different thing from the **Loops** panel on the Draw canvas: that one shows loop *structure* (which loops exist, R or B) any time, with no run required; Dominance shows which of those loops actually *dominated*, and needs a completed simulation to compute. On a model with subscripts, each element is treated as a variable of its own, so loops are listed per element ("Customers[SME] → Churn[SME]"), and you can see which segment's or region's loop is in charge.
 
 ## 10. Describe (AI) and Interview — the easier on-ramps
 
