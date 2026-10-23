@@ -26413,10 +26413,19 @@ function summarizeDominance(dom, nameOf, { timeLabel: timeLabelFn = (v) => `t=${
   if (periods.length === 0) {
     return ["None of this model\u2019s loops could be scored for this run, so there\u2019s no dominant loop to show. The list below says why."];
   }
+  let switches = 0;
+  let prevId = null;
+  for (const iv of intervals) {
+    if (!iv.dominantLoopId) continue;
+    if (prevId && iv.dominantLoopId !== prevId) switches++;
+    prevId = iv.dominantLoopId;
+  }
+  const brief = switches > periods.length - 1 ? `Counting brief handovers (each under 5% of the run), control changes hands ${switches} time${switches === 1 ? "" : "s"} in all${moreHint}.` : null;
   const sentences = [];
   const first = byId.get(periods[0].loopId);
   if (periods.length === 1) {
     sentences.push(`\u201C${nameOf(first)}\u201D drives the behaviour for the whole run. It\u2019s ${TYPE_EXPLAINER[first.type]}.`);
+    if (brief) sentences.push(brief);
   } else {
     const startsLate = periods[0].startIdx > 0 ? ` from ${timeAt(periods[0].startIdx)}` : "";
     sentences.push(`\u201C${nameOf(first)}\u201D (${loopTypeWords(first)}) drives the behaviour first${startsLate}.`);
@@ -26425,8 +26434,9 @@ function summarizeDominance(dom, nameOf, { timeLabel: timeLabelFn = (v) => `t=${
       sentences.push(`Around ${timeAt(p.startIdx)}, \u201C${nameOf(loop)}\u201D (${loopTypeWords(loop)}) takes over.`);
     }
     if (periods.length > MAX_PHASES) {
-      sentences.push(`Control changes hands ${periods.length - MAX_PHASES} more time${periods.length - MAX_PHASES === 1 ? "" : "s"} after that${moreHint}.`);
+      sentences.push(`Control changes hands ${periods.length - MAX_PHASES} more time${periods.length - MAX_PHASES === 1 ? "" : "s"} after that${brief ? "" : moreHint}.`);
     }
+    if (brief) sentences.push(brief);
     const kinds = new Set(periods.map((p) => byId.get(p.loopId).type));
     if (kinds.size === 2) {
       sentences.push("A switch from a reinforcing to a balancing loop is often where growth slows or levels off; the reverse is often where a decline or take-off begins.");
@@ -30511,7 +30521,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.1";
+var VERSION = "0.8.2";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

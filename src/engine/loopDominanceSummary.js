@@ -112,14 +112,26 @@ export function filterLoopEntries(entries, { query = '', variableId = null, type
   });
 }
 
+// The loops worth a band of their own in the share chart: the ones that
+// explain the most of the behaviour on average. Ranking by time in charge
+// instead favours loops that win narrowly in a run that flickers, and
+// leaves most of the chart to Other.
+export function chartLoopIds(ranking, n) {
+  return [...(ranking?.scored || [])]
+    .sort((a, b) => b.meanShare - a.meanShare || b.dominantFraction - a.dominantFraction)
+    .slice(0, n)
+    .map(e => e.loop.id);
+}
+
 // Chart rows for a stacked share chart: one key per top loop plus `__other`
-// (the summed share of every other scored loop), so a model with 30 loops
-// draws 6 bands instead of 30 tangled lines.
+// (the summed share of every other loop, including those not listed at all
+// — an interval's hiddenShare), so a model with 30 loops draws 6 bands
+// instead of 30 tangled lines.
 export const OTHER_KEY = '__other';
 export function stackedShareRows(dom, topIds) {
   const top = new Set(topIds);
   return (dom?.intervals || []).map(iv => {
-    const row = { time: iv.time, [OTHER_KEY]: 0 };
+    const row = { time: iv.time, [OTHER_KEY]: iv.hiddenShare || 0 };
     for (const id of topIds) row[id] = 0;
     for (const { loopId, share } of iv.shares) {
       if (share == null) continue;
@@ -197,10 +209,23 @@ export function summarizeDominance(dom, nameOf, { timeLabel: timeLabelFn = v => 
   if (periods.length === 0) {
     return ['None of this model’s loops could be scored for this run, so there’s no dominant loop to show. The list below says why.'];
   }
+  // The phases above fold away handovers shorter than 5% of the run; the
+  // strip draws every one, so say how many there are in all.
+  let switches = 0;
+  let prevId = null;
+  for (const iv of intervals) {
+    if (!iv.dominantLoopId) continue;
+    if (prevId && iv.dominantLoopId !== prevId) switches++;
+    prevId = iv.dominantLoopId;
+  }
+  const brief = switches > periods.length - 1
+    ? `Counting brief handovers (each under 5% of the run), control changes hands ${switches} time${switches === 1 ? '' : 's'} in all${moreHint}.`
+    : null;
   const sentences = [];
   const first = byId.get(periods[0].loopId);
   if (periods.length === 1) {
     sentences.push(`“${nameOf(first)}” drives the behaviour for the whole run. It’s ${TYPE_EXPLAINER[first.type]}.`);
+    if (brief) sentences.push(brief);
   } else {
     const startsLate = periods[0].startIdx > 0 ? ` from ${timeAt(periods[0].startIdx)}` : '';
     sentences.push(`“${nameOf(first)}” (${loopTypeWords(first)}) drives the behaviour first${startsLate}.`);
@@ -209,8 +234,9 @@ export function summarizeDominance(dom, nameOf, { timeLabel: timeLabelFn = v => 
       sentences.push(`Around ${timeAt(p.startIdx)}, “${nameOf(loop)}” (${loopTypeWords(loop)}) takes over.`);
     }
     if (periods.length > MAX_PHASES) {
-      sentences.push(`Control changes hands ${periods.length - MAX_PHASES} more time${periods.length - MAX_PHASES === 1 ? '' : 's'} after that${moreHint}.`);
+      sentences.push(`Control changes hands ${periods.length - MAX_PHASES} more time${periods.length - MAX_PHASES === 1 ? '' : 's'} after that${brief ? '' : moreHint}.`);
     }
+    if (brief) sentences.push(brief);
     const kinds = new Set(periods.map(p => byId.get(p.loopId).type));
     if (kinds.size === 2) {
       sentences.push('A switch from a reinforcing to a balancing loop is often where growth slows or levels off; the reverse is often where a decline or take-off begins.');

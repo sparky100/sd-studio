@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import {
-  loopDisplayName, rankLoops, splitByImportance, loopRanking, filterLoopEntries, MATTERS_THRESHOLD, stackedShareRows, OTHER_KEY, dominancePeriods, summarizeDominance, unscoredReason,
+  loopDisplayName, rankLoops, splitByImportance, loopRanking, filterLoopEntries, MATTERS_THRESHOLD, stackedShareRows, chartLoopIds, OTHER_KEY, dominancePeriods, summarizeDominance, unscoredReason,
 } from '../../src/engine/loopDominanceSummary.js';
 import { computeLoopDominance } from '../../src/engine/loopDominance.js';
 
@@ -41,6 +41,21 @@ describe('stackedShareRows', () => {
     const dom = { loops: [R1, B1], intervals: [iv(0, 0.6, 0.4)] };
     expect(stackedShareRows(dom, ['R1'])).toEqual([{ time: 0, R1: 0.6, [OTHER_KEY]: 0.4 }]);
   });
+  test('Other includes the share of loops not listed at all', () => {
+    const dom = { loops: [R1, B1], intervals: [{ ...iv(0, 0.3, 0.2), hiddenShare: 0.5 }] };
+    expect(stackedShareRows(dom, ['R1'])).toEqual([{ time: 0, R1: 0.3, [OTHER_KEY]: 0.7 }]);
+  });
+});
+
+describe('chartLoopIds', () => {
+  test('picks the loops that explain the most on average, not the ones in charge longest', () => {
+    // R1 narrowly wins most steps; B1 is a close second throughout and
+    // takes over strongly at the end, so it explains more on average.
+    const intervals = [iv(0, 0.35, 0.3), iv(1, 0.35, 0.3), iv(2, 0.35, 0.3), iv(3, 0.05, 0.9), iv(4, 0.05, 0.9)];
+    const ranking = rankLoops({ loops: [R1, B1], intervals });
+    expect(ranking.scored[0].loop.id).toBe('R1');
+    expect(chartLoopIds(ranking, 1)).toEqual(['B1']);
+  });
 });
 
 describe('dominancePeriods', () => {
@@ -70,6 +85,14 @@ describe('summarizeDominance', () => {
     expect(s[0]).toMatch(/drives the behaviour first/);
     expect(s[1]).toMatch(/Around t=50, “Population → Deaths → Population” \(balancing\) takes over/);
     expect(s.join(' ')).toMatch(/growth slows or levels off/);
+  });
+  test('says how many handovers there are in all when brief ones are folded away', () => {
+    // R1 then B1, each with a one-step flicker: two phases, five handovers.
+    const b1At = i => (i >= 20 && i !== 30) || i === 5;
+    const intervals = Array.from({ length: 40 }, (_, i) => (b1At(i) ? iv(i, 0.1, 0.9) : iv(i, 0.9, 0.1)));
+    const s = summarizeDominance({ loops: [R1, B1], intervals }, nameOf);
+    expect(s[1]).toMatch(/takes over/);
+    expect(s.join(' ')).toMatch(/Counting brief handovers \(each under 5% of the run\), control changes hands 5 times in all — see the strip below\./);
   });
   test('nothing scorable says so', () => {
     const s = summarizeDominance({ loops: [B2], intervals: [{ time: 0, shares: [{ loopId: 'B2', share: null }], dominantLoopId: null }] }, nameOf);

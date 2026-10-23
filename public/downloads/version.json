@@ -1,5 +1,5 @@
 {
-  "version": "0.8.1",
-  "notes": "Validation is faster on models with many loops and contested assumptions (the contested-assumption check no longer scans every loop for each link it backs). No change to what is reported.",
-  "serverSha256": "388cd26b42871e8dd710c8d09dfd88deecf71080fa5aaa784e7035c5983cd1c0"
+  "version": "0.8.2",
+  "notes": "Loop dominance: the \"changes hands\" summary now also says how many brief handovers there are in all, so it matches the share-over-time data.",
+  "serverSha256": "23fe7d393a50b310abe7b6d6069c1d462b0af2087ddbc8f8ed8a0c102eba05e7"
 }

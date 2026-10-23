@@ -1,3 +1,3 @@
 {
-  "notes": "Validation is faster on models with many loops and contested assumptions (the contested-assumption check no longer scans every loop for each link it backs). No change to what is reported."
+  "notes": "Loop dominance: the \"changes hands\" summary now also says how many brief handovers there are in all, so it matches the share-over-time data."
 }
