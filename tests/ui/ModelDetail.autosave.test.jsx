@@ -70,8 +70,9 @@ function baseModelJson() {
   };
 }
 
+// Models open on Overview now; these tests drive the Design tab's editor.
 async function renderAndLoad() {
-  render(<ModelDetail modelId="m1" userId="u1" userEmail="a@b.c" isAdmin={false} onSignOut={() => {}} onBackToLibrary={() => {}} />);
+  render(<ModelDetail modelId="m1" userId="u1" userEmail="a@b.c" isAdmin={false} initialModelView="model" onSignOut={() => {}} onBackToLibrary={() => {}} />);
   return screen.findByText('Dirty model');
 }
 

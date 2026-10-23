@@ -168,7 +168,11 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
   const [conflict, setConflict]           = useState(null);
   const [conflictBusy, setConflictBusy]   = useState(false);
   const [conflictError, setConflictError] = useState('');
-  const [activeView, setActiveView] = useState(initialModelView || 'model');
+  // Every model opens on Overview, on every device -- the tab isn't
+  // remembered or picked by screen size. initialModelView is for callers
+  // that open a specific tab on purpose (Recent runs -> Run History, a
+  // card's sharing button -> Access).
+  const [activeView, setActiveView] = useState(initialModelView || 'overview');
   // Zen mode — hides the app bar/title row/pill tabs and the active
   // shell's own sub-tab row + toolbar, leaving just the Flow canvas (plus
   // a floating exit affordance, see ResultsFlowReplay.jsx). Named
