@@ -84,7 +84,7 @@ export default function RightPanel({
             onClose={onClose} onDuplicate={onDuplicate} onDelete={onDelete} onSwitchToForms={onSwitchToForms}
             onFocus={onFocus} onRequestRename={onRequestRename} onOpenMenu={onOpenMenu}
             focusField={focusField} onClearFocusField={onClearFocusField}
-            onAskAboutModel={onAskAboutModel}
+            onAskAboutModel={onAskAboutModel} onSelectNode={onSelect}
           />
         )}
       </div>

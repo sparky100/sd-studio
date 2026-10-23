@@ -2,6 +2,7 @@ import { Handle, Position } from '@xyflow/react';
 import EditableLabel from './EditableLabel.jsx';
 import ReferenceModeBadge from './ReferenceModeBadge.jsx';
 import PinnedBadge from './PinnedBadge.jsx';
+import PortBadge from './PortBadge.jsx';
 import HiddenLinksBadge from './HiddenLinksBadge.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
@@ -32,6 +33,7 @@ export default function AuxiliaryNode({ data, selected }) {
     >
       <ReferenceModeBadge referenceMode={data.referenceMode} evidenceById={data.evidenceById} onSelect={data.onSelectReferenceMode} />
       <PinnedBadge isPinned={data.isPinned} />
+      <PortBadge port={data.isGhost ? null : data.port} />
       <HiddenLinksBadge hidden={data.hiddenNeighbours} onShow={data.onShowHiddenNeighbours} />
       {data.isGhost && (
         <div

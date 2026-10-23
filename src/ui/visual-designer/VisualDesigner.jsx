@@ -49,6 +49,7 @@ import { resolveNodesDelete } from './resolveNodesDelete.js';
 import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable, buildInstancesByVariableId, buildCollapsedContainerMap, resolveNearestInstancePair } from './ghosts.js';
 import { VARIABLE_LIST_KEY, createVariable } from '../shared/variableFactory.js';
 import { NODE_SHAPES, DEFAULT_SHAPE, SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT, autoPosition } from './nodeShapes.js';
+import { collapsedPinsFor, buildCollapsedPinMap } from './subModelPins.js';
 import { computeLayoutMetrics, buildLayoutMetricsInput } from './layoutMetrics.js';
 import { classifySatelliteConstants, applySatelliteDocking, isDockedSatelliteEdge } from './satellites.js';
 import { isPinned, pinIds, unpinIds, pinsKeyFor, PINS_KEY, STRUCTURE_PINS_KEY } from './pinning.js';
@@ -283,7 +284,10 @@ function buildSubModelContainers(model, gn, measuredSizeByNodeId = null, { useSt
       // sub-model); its header also handles rename/collapse locally.
       draggable: false,
       ...subModelContainerGeometry(bounds, collapsed),
-      data: { ...sm, collapsed, memberCount: allMembers.length },
+      // pins (ADR-042): a declared sub-model's ports, drawn on the edge of
+      // its collapsed box. Only computed while collapsed — the expanded box
+      // shows the port members themselves.
+      data: { ...sm, collapsed, memberCount: allMembers.length, pins: collapsed ? collapsedPinsFor(model, sm.id) : [] },
     });
   }
   return containerNodes;
@@ -1718,20 +1722,39 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // points from the live node bounds every render, so redirecting a pipe's
   // source/target id to a container (which has no <Handle> of its own) is
   // safe — confirmed by reading PipeFlowEdge.jsx before relying on it here.
+  // ADR-042: an edge rerouted to a collapsed, declared sub-model ends at
+  // the pin of the port it really connects to (subModelPins.js). The edge
+  // components read data.sourcePin/targetPin and place that end on the
+  // container's edge; every other rerouted edge is unchanged.
+  const collapsedPinMap = useMemo(
+    () => (collapsedContainerMap.size > 0 ? buildCollapsedPinMap(model) : new Map()),
+    [collapsedContainerMap, model.subModels, model.graph?.subModelLayout, model.stocks, model.flows, model.auxiliaries, model.constants], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const ghostAwareEdges = useMemo(() => {
     if (!(model.graph?.ghosts?.length > 0) && !anySubModelCollapsed) return edges;
     return edges
       .map(e => {
         if (e.type !== 'causalLink' && e.type !== 'pipeFlow') return e;
         const { sourceNodeId, targetNodeId } = resolveNearestInstancePair(e.source, e.target, ghostInstancesByVariableId);
-        return sourceNodeId === e.source && targetNodeId === e.target ? e : { ...e, source: sourceNodeId, target: targetNodeId };
+        if (sourceNodeId === e.source && targetNodeId === e.target) return e;
+        const sourcePin = sourceNodeId !== e.source ? collapsedPinMap.get(e.source) : undefined;
+        const targetPin = targetNodeId !== e.target ? collapsedPinMap.get(e.target) : undefined;
+        const data = sourcePin || targetPin ? { ...e.data, sourcePin, targetPin } : e.data;
+        const rerouted = { ...e, source: sourceNodeId, target: targetNodeId, data };
+        // A collapsed container has one unnamed handle of each type
+        // (SubModelNode.jsx); a pipe's named member handle ('left' etc.)
+        // does not exist on it, and React Flow drops an edge whose named
+        // handle is missing.
+        if (sourceNodeId.startsWith('subModel:')) rerouted.sourceHandle = null;
+        if (targetNodeId.startsWith('subModel:')) rerouted.targetHandle = null;
+        return rerouted;
       })
       // Two members of the same collapsed sub-model wired to each other
       // both redirect to that one container id — internal wiring is
       // invisible while collapsed (draw.io's folded-container behavior),
       // same treatment as a literal self-loop never rendering.
       .filter(e => e.source !== e.target);
-  }, [edges, ghostInstancesByVariableId, model.graph?.ghosts, anySubModelCollapsed]);
+  }, [edges, ghostInstancesByVariableId, model.graph?.ghosts, anySubModelCollapsed, collapsedPinMap]);
 
   // Focus mode: the set of node ids directly connected to the focused
   // node (via flow pipes or causal links), including the node itself.

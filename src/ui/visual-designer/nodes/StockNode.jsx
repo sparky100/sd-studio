@@ -3,6 +3,7 @@ import EditableLabel from './EditableLabel.jsx';
 import ReferenceModeBadge from './ReferenceModeBadge.jsx';
 import HiddenDepsBadge from './HiddenDepsBadge.jsx';
 import PinnedBadge from './PinnedBadge.jsx';
+import PortBadge from './PortBadge.jsx';
 import HiddenLinksBadge from './HiddenLinksBadge.jsx';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
@@ -49,6 +50,7 @@ export default function StockNode({ data, selected }) {
       <ReferenceModeBadge referenceMode={data.referenceMode} evidenceById={data.evidenceById} onSelect={data.onSelectReferenceMode} />
       <HiddenDepsBadge hiddenDeps={data.hiddenDeps} onFocus={data.onFocusHiddenDeps} />
       <PinnedBadge isPinned={data.isPinned} />
+      <PortBadge port={data.isGhost ? null : data.port} />
       <HiddenLinksBadge hidden={data.hiddenNeighbours} onShow={data.onShowHiddenNeighbours} />
       <Handle type="target" position={Position.Left} id="left" style={hs} />
       <Handle type="target" position={Position.Top} id="top" style={hs} />
