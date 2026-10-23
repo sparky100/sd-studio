@@ -77,7 +77,7 @@ subModels: [{
   interface: 'open' | 'declared',   // absent = 'open' (today's behaviour)
 }]
 // On a member auxiliary, stock, flow or constant:
-port: 'in' | 'out' | null           // absent = not a port
+port: 'in' | 'out' | 'flow' | null  // absent = not a port
 ```
 
 - **Input port** = an auxiliary *inside* the sub-model with `port: 'in'`
@@ -89,8 +89,10 @@ port: 'in' | 'out' | null           // absent = not a port
 - **Output port** = any existing member flagged `port: 'out'`. Outside
   equations may read output ports only.
 - **Flow crossings** (an inside flow that drains or fills an outside
-  stock, or the reverse) are allowed only when the flow is flagged as a
-  port. In isolation (Phase 2) the outside end becomes a cloud. Library
+  stock, or the reverse) are allowed only through a `port: 'flow'`: on
+  the member flow, or on the member stock an outside flow moves. A flow
+  port is already on the boundary, so outside equations may read it as
+  they would an output port. In isolation (Phase 2) the outside end becomes a cloud. Library
   insertion (Phase 3) binds it to a stock or a cloud.
 
 **"Declare interface" action.** On a sub-model's Inspector, turn
