@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useBatchSimulation } from '../execute/useBatchSimulation.js';
 import { buildComparisonRuns } from '../execute/comparisonRuns.js';
-import { expandSeries, buildChartData, mergeComparisonData, filterChartDataToSeries } from '../execute/resultsSeries.js';
+import { expandSeries, buildChartData, mergeComparisonData, filterChartDataToSeries, groupBySubModel } from '../execute/resultsSeries.js';
 import ResultsPerVariableGrid from '../execute/ResultsPerVariableGrid.jsx';
+import ResultsSubGroup from '../execute/ResultsSubGroup.jsx';
 import { applyOverrides, parseOverrideKey } from '../../engine/applyOverrides.js';
 import { caseComparisonHtml, seriesPointsFromResult } from '../../reports/caseComparisonReport.js';
 import { openAndPrintHtml, downloadBlob, safeFileStem } from '../../reports/reportDownload.js';
 import { evaluateGoals } from '../../engine/goalsEvaluation.js';
 import { runConfigFor } from '../execute/FitToDataPanel.jsx';
+import { findVariable } from '../../engine/modelExplanation.js';
+import { formatGoalValue } from '../shared/charts/formatValue.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
@@ -33,20 +36,10 @@ import { useMediaQuery } from '../shared/useMediaQuery.js';
 // Nothing here can change the owner's model: it is the same model JSON
 // the simulator already has, run with the cases' overrides applied.
 
+const NO_HIDDEN = new Set();
+
 function cloneModel(model) {
   return JSON.parse(JSON.stringify(model));
-}
-
-// The number a goal's cell shows. Kept short: it is a table cell, not a
-// data field.
-function formatActual(value) {
-  if (value === null || value === undefined) return '';
-  if (typeof value !== 'number') return String(value);
-  if (!Number.isFinite(value)) return '';
-  const abs = Math.abs(value);
-  if (abs >= 1000) return value.toFixed(0);
-  if (abs >= 10) return value.toFixed(1);
-  return value.toFixed(2);
 }
 
 // What a case sets, by name — "Carbon price = 80, Demand growth[North] = 0.02".
@@ -129,6 +122,13 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
     () => filterChartDataToSeries(merged, visibleSeries, comparisonRuns),
     [merged, visibleSeries, comparisonRuns],
   );
+  // The outputs by sub-model, each group collapsible — the same grouping
+  // the Run tab uses. Null (render flat) when the model has no sub-models
+  // or everything shown sits in one.
+  const outputGroups = useMemo(
+    () => (model ? groupBySubModel(visibleSeries, model) : null),
+    [visibleSeries, model],
+  );
 
   // The goals table. Every goal, every variant, with the actual value
   // and whether it was met.
@@ -137,19 +137,27 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
     const goals = model.goals || [];
     if (goals.length === 0) return [];
     const perVariant = results.map(r => (r?.result ? evaluateGoals(goals, r.result, model) : []));
-    return goals.map((g, gi) => ({
-      id: g.id || g.variableId,
-      label: g.label || g.variableId,
-      metric: g.metric || 'final',
-      operator: g.operator || '',
-      target: g.target,
-      cells: perVariant.map(evs => {
-        const ev = evs[gi];
-        if (!ev) return { state: 'error', detail: null };
-        if (!ev.evaluated) return { state: 'unknown', detail: null };
-        return { state: ev.pass ? 'met' : 'missed', detail: ev.actual };
-      }),
-    }));
+    return goals.map((g, gi) => {
+      // The goal's variable units drive the number format — "$1.2M"-style
+      // money, "45.0%", "1,234 GW" — for both the actual and the target.
+      const units = findVariable(model, g.variableId)?.variable?.units;
+      const fmt = v => (typeof v === 'number' && Number.isFinite(v) ? formatGoalValue(v, units) : '');
+      const targetNum = Number(g.target);
+      return {
+        id: g.id || g.variableId,
+        label: g.label || g.variableId,
+        metric: g.metric || 'final',
+        operator: g.operator || '',
+        target: g.target,
+        targetText: g.target !== '' && g.target != null && Number.isFinite(targetNum) ? fmt(targetNum) : String(g.target ?? ''),
+        cells: perVariant.map(evs => {
+          const ev = evs[gi];
+          if (!ev) return { state: 'error', detail: null };
+          if (!ev.evaluated) return { state: 'unknown', detail: null };
+          return { state: ev.pass ? 'met' : 'missed', detail: ev.actual, detailText: fmt(ev.actual) };
+        }),
+      };
+    });
   }, [results, model]);
 
   const variantLabels = useMemo(
@@ -194,11 +202,14 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
       generatedAt: new Date().toISOString(),
       variants: variantLabels,
       cases: (cases || []).map(c => ({ name: c.name, description: c.description || '', changes: describeCaseChanges(model, c.overrides) })),
-      charts: visibleSeries.map(s => ({
+      // Grouped the same way as the page, so the PDF has a heading per
+      // sub-model; `group` is null when the page is not grouped.
+      charts: (outputGroups || [{ subModel: undefined, items: visibleSeries }]).flatMap(g => g.items.map(s => ({
+        group: g.subModel === undefined ? null : (g.subModel ? g.subModel.name : 'Ungrouped'),
         label: s.label,
         unit: s.unit || '',
         lines: (results || []).map(r => (r?.result ? seriesPointsFromResult(r.result, s) : [])),
-      })),
+      }))),
       goals: goalRows,
       xLabel: `Time${timeUnit ? ` (${timeUnit})` : ''}`,
     });
@@ -228,13 +239,25 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
       )}
 
       {visibleSeries.length > 0 ? (
-        <ResultsPerVariableGrid
-          model={model}
-          seriesList={visibleSeries}
-          chartData={visibleChartData}
-          comparisonRuns={comparisonRuns}
-          hiddenKeys={new Set()}
-        />
+        outputGroups ? outputGroups.map(g => (
+          <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
+            <ResultsPerVariableGrid
+              model={model}
+              seriesList={g.items}
+              chartData={visibleChartData}
+              comparisonRuns={comparisonRuns}
+              hiddenKeys={NO_HIDDEN}
+            />
+          </ResultsSubGroup>
+        )) : (
+          <ResultsPerVariableGrid
+            model={model}
+            seriesList={visibleSeries}
+            chartData={visibleChartData}
+            comparisonRuns={comparisonRuns}
+            hiddenKeys={NO_HIDDEN}
+          />
+        )
       ) : (
         <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>
           This model has no outputs to show.
@@ -263,7 +286,7 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
                     <td style={{ padding: '6px 10px', borderBottom: `1px solid ${d.border}`, color: d.text }}>
                       {row.label}
                       <span style={{ color: d.textMuted }}>
-                        {` — ${row.metric} ${row.operator} ${row.target}`}
+                        {` — ${row.metric} ${row.operator} ${row.targetText}`}
                       </span>
                     </td>
                     {row.cells.map((cell, i) => {
@@ -273,7 +296,7 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
                         ? 'not evaluated'
                         : cell.state === 'error'
                           ? 'did not run'
-                          : formatActual(cell.detail);
+                          : cell.detailText;
                       return (
                         <td key={`${row.id}-${i}`} style={{ padding: '6px 10px', borderBottom: `1px solid ${d.border}`, color, whiteSpace: 'nowrap' }}>
                           <span style={{ fontWeight: t.fontWeight.semibold }}>{mark}</span>
@@ -301,7 +324,7 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
             <div key={row.id} style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: '8px 10px', marginBottom: t.space.sm }}>
               <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.text }}>{row.label}</div>
               <div style={{ fontSize: '11px', color: d.textMuted, marginBottom: 4 }}>
-                {`${row.metric} ${row.operator} ${row.target}`}
+                {`${row.metric} ${row.operator} ${row.targetText}`}
               </div>
               {row.cells.map((cell, i) => {
                 const color = cell.state === 'met' ? d.success : cell.state === 'missed' ? d.danger : d.textMuted;
@@ -310,7 +333,7 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
                   ? 'not evaluated'
                   : cell.state === 'error'
                     ? 'did not run'
-                    : formatActual(cell.detail);
+                    : cell.detailText;
                 return (
                   <div key={`${row.id}-${i}`} style={{ display: 'flex', alignItems: 'baseline', gap: 6, fontSize: t.fontSize.xs }}>
                     <span style={{ fontWeight: t.fontWeight.semibold, color, minWidth: 12 }}>{mark}</span>

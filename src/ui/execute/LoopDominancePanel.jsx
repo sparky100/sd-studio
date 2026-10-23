@@ -5,7 +5,7 @@ import { useFullLoopAnalysis } from '../shared/useFullLoopAnalysis.js';
 import { getSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
 import { ELEMENT_ID_SEP, elementVariableName } from '../../engine/subscriptFlatten.js';
 import {
-  loopDisplayName, loopTypeWords, rankLoops, chartLoopIds, stackedShareRows, OTHER_KEY,
+  loopDisplayName, loopFullChain, loopTypeWords, rankLoops, chartLoopIds, stackedShareRows, OTHER_KEY,
   summarizeDominance, unscoredReason, formatTime, splitByImportance, filterLoopEntries, MATTERS_THRESHOLD,
 } from '../../engine/loopDominanceSummary.js';
 import VisualDesigner from '../visual-designer/VisualDesigner.jsx';
@@ -69,6 +69,8 @@ function SubscriptedHelp({ reason, d }) {
 
 // How many loops get their own band in the chart; the rest share "Other".
 const TOP_LOOPS = 5;
+// The loop list shows this many rows until the person asks for the rest.
+const LIST_LIMIT = 10;
 
 function TypeTag({ loop, d }) {
   return (
@@ -246,6 +248,14 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
   const [throughId, setThroughId] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [showMinor, setShowMinor] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  // Rows whose shortened (or custom) name is opened out to the full loop.
+  const [expandedIds, setExpandedIds] = useState(() => new Set());
+  const toggleExpanded = id => setExpandedIds(prev => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
   const filters = { query, variableId: throughId || null, type: typeFilter || null };
   const filtering = !!(query.trim() || throughId || typeFilter);
   const split = useMemo(() => splitByImportance(ranking), [ranking]);
@@ -255,6 +265,10 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
   const minor = split.matters.length ? split.minor : [];
   const shownMatters = filterLoopEntries(matters, filters, nameOf);
   const shownMinor = filterLoopEntries(minor, filters, nameOf);
+  // Long lists stop at the top LIST_LIMIT; the minor loops only come after
+  // every loop that matters is on show.
+  const capped = !showAll && shownMatters.length > LIST_LIMIT;
+  const listedMatters = capped ? shownMatters.slice(0, LIST_LIMIT) : shownMatters;
   const throughOptions = useMemo(() => {
     const ids = new Set(ranking.scored.flatMap(e => e.loop.baseNodeIds || e.loop.nodeIds));
     const vars = [...(model?.stocks || []), ...(model?.flows || []), ...(model?.auxiliaries || []), ...(model?.constants || [])];
@@ -280,6 +294,9 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
     const share = lastInterval?.shares.find(s => s.loopId === l.id)?.share ?? null;
     const isSel = selectedId === l.id;
     const hasCustom = !!loopNames?.[l.stableId]?.trim?.();
+    const fullChain = loopFullChain(l);
+    const canExpand = nameOf(l) !== fullChain;
+    const expanded = canExpand && expandedIds.has(l.id);
     return (
       <div
         role="button"
@@ -296,6 +313,17 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
         <span style={{ display: 'inline-block', width: '10px', height: '10px', borderRadius: '2px', background: scored ? colorOf(l.id) : 'transparent', border: scored ? 'none' : `1px dashed ${d.textMuted}`, flexShrink: 0 }} />
         <span style={{ color: d.text, fontWeight: t.fontWeight.medium, flex: '1 1 220px', minWidth: 0, overflowWrap: 'anywhere' }} title={l.nodeNames?.join(' → ')}>
           {nameOf(l)} <span style={{ color: d.textMuted, fontWeight: t.fontWeight.normal }}>({l.id})</span>
+          {canExpand && (
+            <button
+              type="button" data-testid="dominance-loop-expand" aria-expanded={expanded}
+              onClick={e => { e.stopPropagation(); toggleExpanded(l.id); }}
+              onKeyDown={e => e.stopPropagation()}
+              style={{ marginLeft: '6px', border: 'none', background: 'none', padding: 0, color: d.accent, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.normal, cursor: 'pointer' }}
+            >{expanded ? 'Hide full loop' : `Show full loop (${l.nodeNames?.length || 1} variables)`}</button>
+          )}
+          {expanded && (
+            <span data-testid="dominance-loop-chain" style={{ display: 'block', marginTop: '2px', color: d.textMuted, fontWeight: t.fontWeight.normal }}>{fullChain}</span>
+          )}
         </span>
         <TypeTag loop={l} d={d} />
         {scored ? (
@@ -440,16 +468,25 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
               )}
               <span data-testid="dominance-loop-count" style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
                 {filtering
-                  ? `Showing ${shownMatters.length + (showMinor ? shownMinor.length : 0)} of ${ranking.scored.length} scored loops`
+                  ? `Showing ${listedMatters.length + (!capped && showMinor ? shownMinor.length : 0)} of ${ranking.scored.length} scored loops`
                   : split.matters.length
                     ? `${matters.length} of ${ranking.scored.length} scored loops matter (in charge at some point, or ${Math.round(MATTERS_THRESHOLD * 100)}% or more of the behaviour at some point)`
                     : `No loop stands out in this run; all ${ranking.scored.length} are listed`}
               </span>
-              {shownMatters.map(entry => <LoopRow key={entry.loop.id} entry={entry} scored />)}
+              {listedMatters.map(entry => <LoopRow key={entry.loop.id} entry={entry} scored />)}
+              {shownMatters.length > LIST_LIMIT && (
+                <button
+                  type="button" data-testid="dominance-more-toggle" aria-expanded={showAll}
+                  onClick={() => setShowAll(v => !v)}
+                  style={{ textAlign: 'left', border: `1px dashed ${d.border}`, background: 'none', color: d.textMuted, borderRadius: t.radius.sm, padding: '4px 8px', fontSize: t.fontSize.xs, cursor: 'pointer', marginTop: '2px' }}
+                >
+                  {showAll ? `▾ Show the top ${LIST_LIMIT} only` : `▸ Show ${shownMatters.length - LIST_LIMIT} more`}
+                </button>
+              )}
               {filtering && shownMatters.length === 0 && shownMinor.length === 0 && (
                 <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>No loops match.</span>
               )}
-              {shownMinor.length > 0 && (
+              {!capped && shownMinor.length > 0 && (
                 <button
                   type="button" data-testid="dominance-minor-toggle" aria-expanded={showMinor}
                   onClick={() => setShowMinor(v => !v)}
@@ -458,7 +495,7 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
                   {`${showMinor ? '▾' : '▸'} ${shownMinor.length} minor loop${shownMinor.length === 1 ? '' : 's'} — never in charge and never ${Math.round(MATTERS_THRESHOLD * 100)}% of the behaviour; still counted under “Other”`}
                 </button>
               )}
-              {showMinor && shownMinor.map(entry => <LoopRow key={entry.loop.id} entry={entry} scored />)}
+              {!capped && showMinor && shownMinor.map(entry => <LoopRow key={entry.loop.id} entry={entry} scored />)}
             </div>
 
             {(dom.loopsNotShown > 0 || dom.enumerationTruncated) && (
