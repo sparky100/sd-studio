@@ -1,5 +1,5 @@
 {
-  "version": "0.8.4",
-  "notes": "Sub-models can declare an interface (ADR-042): input ports, output ports and flow ports. The validator now warns when a declared sub-model's boundary is crossed without a port, or when an input port's units differ from its source's.",
-  "serverSha256": "e81703ebeb3c63f1792b1f8e439b3e982385c1925f43cefbfcf72ac98de68875"
+  "version": "0.8.5",
+  "notes": "Internal: shared loop-dominance code gained design-loop grouping for the app's Dominance page. No change to what the tools report.",
+  "serverSha256": "7aca418d0fe15039c4301ef8763dc8f1abf7eeff2894cd2a3c4d87a5f1d88e1a"
 }

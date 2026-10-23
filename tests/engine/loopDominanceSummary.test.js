@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import {
-  loopDisplayName, rankLoops, splitByImportance, loopRanking, filterLoopEntries, MATTERS_THRESHOLD, stackedShareRows, chartLoopIds, OTHER_KEY, dominancePeriods, summarizeDominance, unscoredReason,
+  loopDisplayName, rankLoops, splitByImportance, loopRanking, filterLoopEntries, MATTERS_THRESHOLD, stackedShareRows, chartLoopIds, groupByDesignLoop, OTHER_KEY, dominancePeriods, summarizeDominance, unscoredReason,
 } from '../../src/engine/loopDominanceSummary.js';
 import { computeLoopDominance } from '../../src/engine/loopDominance.js';
 
@@ -55,6 +55,42 @@ describe('chartLoopIds', () => {
     const ranking = rankLoops({ loops: [R1, B1], intervals });
     expect(ranking.scored[0].loop.id).toBe('R1');
     expect(chartLoopIds(ranking, 1)).toEqual(['B1']);
+  });
+});
+
+describe('groupByDesignLoop', () => {
+  const copy = (id, el, start = 0) => {
+    const base = ['s_pop', 'f_births'];
+    const rot = [...base.slice(start), ...base.slice(0, start)];
+    return { id, type: 'R', stableId: `x${id}`, nodeIds: rot.map(b => `${b}::${el}`), nodeNames: rot.map(b => `${b.slice(2)}[${el}]`), baseNodeIds: rot, elements: [el], baseStableId: 'design-pop' };
+  };
+  const other = { id: 'B1', type: 'B', stableId: 'b', nodeIds: ['s_debt', 'f_cures'], nodeNames: ['debt', 'cures'], baseNodeIds: ['s_debt', 'f_cures'], elements: [], baseStableId: 'design-debt' };
+  const ivs = (rows) => rows.map(([n, s, b], i) => {
+    const shares = [{ loopId: 'R1', share: n, signedShare: n }, { loopId: 'R2', share: s, signedShare: s }, { loopId: 'B1', share: b, signedShare: -b }];
+    const dom = [...shares].sort((x, y) => y.share - x.share)[0];
+    return { time: i, shares, hiddenShare: 0, dominantLoopId: dom.loopId };
+  });
+
+  test('folds element copies into one loop, adding their shares and recomputing who is in charge', () => {
+    // B1 narrowly beats each copy of the pop loop, but not the two together.
+    const dom = { loops: [copy('R1', 'N'), copy('R2', 'S', 1), other], intervals: ivs([[0.3, 0.3, 0.4], [0.35, 0.3, 0.35]]) };
+    const g = groupByDesignLoop(dom);
+    expect(g.loops).toHaveLength(2);
+    const pop = g.loops.find(l => l.members);
+    expect(pop.nodeNames).toEqual(['pop', 'births']);
+    expect(pop.members.map(m => m.elements[0])).toEqual(['N', 'S']);
+    expect(pop.baseStableId).toBe('design-pop');
+    expect(g.intervals.map(iv => iv.dominantLoopId)).toEqual([pop.id, pop.id]);
+    expect(g.intervals[0].shares.find(s => s.loopId === pop.id).share).toBeCloseTo(0.6);
+    expect(g.intervals[0].shares.find(s => s.loopId !== pop.id).signedShare).toBeCloseTo(-0.4);
+    expect(new Set(g.loops.map(l => l.id)).size).toBe(2);
+  });
+
+  test('leaves a model with nothing to group as it is', () => {
+    const dom = { loops: [copy('R1', 'N'), other], intervals: [] };
+    expect(groupByDesignLoop(dom)).toBe(dom);
+    const plain = { loops: [R1, B1], intervals: [iv(0, 0.6, 0.4)] };
+    expect(groupByDesignLoop(plain)).toBe(plain);
   });
 });
 
