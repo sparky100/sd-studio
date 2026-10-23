@@ -1,5 +1,5 @@
 {
-  "version": "0.8.0",
-  "notes": "loop_loop_dominance works on subscripted models: each element of a subscripted variable is scored as a variable of its own (quick and full analysis), so loops read per element, and output takes one element (\"Customers[SME]\") or a whole subscripted variable.",
-  "serverSha256": "7ddd66ccdc0178729b62bb14bc7f1fa667bf50f277a566353d9a8dcc6dd1026d"
+  "version": "0.8.1",
+  "notes": "Validation is faster on models with many loops and contested assumptions (the contested-assumption check no longer scans every loop for each link it backs). No change to what is reported.",
+  "serverSha256": "388cd26b42871e8dd710c8d09dfd88deecf71080fa5aaa784e7035c5983cd1c0"
 }
