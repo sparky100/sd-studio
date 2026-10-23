@@ -1,5 +1,5 @@
 {
-  "version": "0.8.3",
-  "notes": "Internal: the batch runner now passes each finished run to its progress callback (used by the published simulator to draw cases as they finish). No change to any tool's results.",
-  "serverSha256": "81087c39ebd41a1b486a2271f7edd86679ac80fa17d91a179b0f5af685cf22b2"
+  "version": "0.8.4",
+  "notes": "Model documentation (loop_document) no longer lists the feedback loops each sub-model sits in. On large models that list was long and unreadable.",
+  "serverSha256": "a8ae0585828016212e36ced163a885aa48179e99ef3495fd84e6b185101a91b8"
 }
