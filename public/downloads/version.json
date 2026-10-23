@@ -1,5 +1,5 @@
 {
-  "version": "0.8.2",
-  "notes": "Loop dominance: the \"changes hands\" summary now also says how many brief handovers there are in all, so it matches the share-over-time data.",
-  "serverSha256": "23fe7d393a50b310abe7b6d6069c1d462b0af2087ddbc8f8ed8a0c102eba05e7"
+  "version": "0.8.3",
+  "notes": "Internal: shared loop-dominance code gained design-loop grouping for the app's Dominance page. No change to what the tools report.",
+  "serverSha256": "fd047e56cae0535b46940d57516b1078bca89d6580d6a273db7efe959ec54459"
 }
