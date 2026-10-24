@@ -14,14 +14,11 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 //
 // `subModel`: `{id, name, color}` for a real sub-model group, or `null` for
 // the trailing "Ungrouped" bucket groupBySubModel (resultsSeries.js) can
-// produce. `label` overrides the name for a group that isn't a sub-model at
-// all — the modeller's own output section (groupBySection) — so both kinds of
-// heading share one component and one look. In-memory open state only, same
-// convention as ResultsSection.
-export default function ResultsSubGroup({ subModel, label, count, defaultOpen = true, children }) {
+// produce. In-memory open state only, same convention as ResultsSection.
+export default function ResultsSubGroup({ subModel, count, defaultOpen = true, children }) {
   const { C: d } = useTheme();
   const [isOpen, setIsOpen] = useState(defaultOpen);
-  const text = label ?? (subModel ? subModel.name : 'Ungrouped');
+  const text = subModel ? subModel.name : 'Ungrouped';
 
   return (
     <div style={{ marginBottom: t.space.sm }}>

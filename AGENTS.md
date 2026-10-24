@@ -350,15 +350,20 @@ financial summary was retyped into the Overview notes by hand.
   cannot order differently. `resultsSeries.js` delegates to them. Rows follow
   the section's own order (the editor's up/down controls reorder the output),
   not the order the engine recorded them in.
-- **Results**: the table gains a two-tier header (a section spanning its
-  columns) and reorders columns into section order; the per-variable grid,
-  overlay charts and metric cards group by section; `ResultsSubGroup` takes a
-  generic label so section and sub-model headings share one look.
-- **Sections supersede sub-models only once authored.** The signal is the
-  presence of `outputGroups`: the migration never writes it, other settings
-  writes spread the model without adding it, and new models start at `[]`.
-  So a model nobody has arranged keeps the sub-model headings it always had;
-  deleting every section returns to them.
+- **Results**: unchanged from before sections existed — sub-model grouping in
+  the table's own series groups, the per-variable grid, overlay charts and
+  metric cards. (The first cut banded the Data table's columns by section and
+  replaced the sub-model headings; reversed below.)
+- **Sections never regroup the results views.** That was the first cut, and it
+  was reversed on the product owner's call the same week (“the previous
+  grouping of outputs by sub-model was fine”): sub-model grouping in charts,
+  metric cards, the per-variable grid and the Data table is exactly as it was
+  before sections existed, because it tells the reader where in the model a
+  number lives — a different question from “which lines do I report on”.
+  Sections order the **CSV**, the **run report**, the **model documentation**
+  and the **published outputs**, and they will drive the financial table. The
+  `groupBySection` / `orderColumnsBySection` helpers stay, unused by the
+  results canvas, for that table.
 
 ### Step 3 — the deliverables
 - **CSV**: columns follow section order and each header reads
@@ -370,10 +375,11 @@ financial summary was retyped into the Overview notes by hand.
 - **Model documentation (HTML/Markdown)**: an **Outputs** section listing
   each section and its variables, in order — the document's own contents
   page.
-- **Published simulator**: the page and the case comparison group their
-  outputs by section; the publish panel seeds "Outputs to show" from
-  `outputsOf`, so the client sees the author's sections in the author's
-  order.
+- **Published simulator**: the publish panel seeds "Outputs to show" from
+  `outputsOf`, so the client is offered the author's sections in the author's
+  order. The page and the case comparison still **group their outputs by
+  sub-model** (see the correction under step 2); the published output list is
+  what follows the sections.
 - **Loop MCP 0.8.11**: a run's JSON carries `outputSections` (null when the
   model has none, so the two states are distinguishable), and
   `loop_edit_model` gains `set_output_sections`, which replaces the list by
@@ -415,12 +421,12 @@ sections seed the exposed outputs in order); `loopMcpEdit.test.js` (+4:
 setting sections, the derived flat list, the two refusals, `outputSections`
 in a run's JSON).
 
-Engine project 90 files / 1,721 passing. UI suite 2,328 tests: **2,322
-passing**, with two failures that are not this work — `formatValue.test.js`
-(Node's ICU renders `US$` where the test expects `$`) and a 5-second timeout
-in `DesignLoopRanking.test.jsx`, which passes when run alone and only times
-out under a full-suite run on a loaded machine. Production build succeeds.
-MCP bundle regenerated at 0.8.11 and `check` passes.
+Engine project 90 files / 1,721 passing. UI suite 196 files / 2,387 tests:
+**2,381 passing**, one failure — `formatValue.test.js`, where this machine's
+ICU renders USD as `US$` — and five skipped by design. The heavy
+`DesignLoopRanking` timeout seen in earlier runs did not recur, confirming it
+as load-only. Production build succeeds. MCP bundle regenerated at 0.8.14 and
+`check` passes.
 
 **Verification note:** both of the failures seen during these runs are
 environmental and reproduce the repository's existing flakiness: heavy

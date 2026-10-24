@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useBatchSimulation } from '../execute/useBatchSimulation.js';
 import { buildComparisonRuns } from '../execute/comparisonRuns.js';
-import { expandSeries, buildChartData, mergeComparisonData, filterChartDataToSeries, groupBySubModel, groupBySection } from '../execute/resultsSeries.js';
+import { expandSeries, buildChartData, mergeComparisonData, filterChartDataToSeries, groupBySubModel } from '../execute/resultsSeries.js';
 import ResultsPerVariableGrid from '../execute/ResultsPerVariableGrid.jsx';
 import ResultsSubGroup from '../execute/ResultsSubGroup.jsx';
 import { applyOverrides, parseOverrideKey } from '../../engine/applyOverrides.js';
@@ -169,7 +169,7 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
   // the Run tab uses. Null (render flat) when the model has no sub-models
   // or everything shown sits in one.
   const outputGroups = useMemo(
-    () => (model ? groupBySection(visibleSeries, model) || groupBySubModel(visibleSeries, model) : null),
+    () => (model ? groupBySubModel(visibleSeries, model) : null),
     [visibleSeries, model],
   );
 
@@ -292,7 +292,7 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
 
       {visibleSeries.length > 0 ? (
         outputGroups ? outputGroups.map(g => (
-          <ResultsSubGroup key={g.key ?? g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} label={g.section?.name} count={g.items.length}>
+          <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
             <ResultsPerVariableGrid
               model={model}
               seriesList={g.items}

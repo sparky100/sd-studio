@@ -174,10 +174,9 @@ describe('ResultsTable — comparisons', () => {
   });
 });
 
-// The modeller's output sections (engine/outputGroups.js) add a group row above
-// the column headers and put the columns into section order. A model with no
-// authored sections keeps the flat table, byte for byte (covered above).
-describe('ResultsTable — output sections', () => {
+// Output sections order the exports and the report; the on-screen table stays
+// flat, exactly as before they existed (product decision, October 2026).
+describe('ResultsTable — output sections do not band the table', () => {
   const sectionedModel = () => ({
     name: 'Sectioned',
     stocks: [{ id: 's1', name: 'Cash', units: '£' }, { id: 's2', name: 'Debt', units: '£' }],
@@ -193,26 +192,10 @@ describe('ResultsTable — output sections', () => {
     timeSeries: { a1: [1, 2], s1: [3, 4], s2: [5, 6] },
   });
 
-  test('a group row spans each section, and the columns follow section order', () => {
+  test('the table keeps its flat header, in recorded order, with no section band', () => {
     render(<ResultsTable result={sectionedResult()} model={sectionedModel()} />);
-    expect(screen.getByText('Cash & funding').getAttribute('colspan')).toBe('1');
-    expect(screen.getByText('Margin').getAttribute('colspan')).toBe('2');
-    // Recorded order is a1, s1, s2; section order puts Cash first.
     const headers = screen.getAllByRole('columnheader').map(th => th.textContent);
-    expect(headers.indexOf('Cash (£)')).toBeLessThan(headers.indexOf('Margin (£/yr)'));
-    expect(headers.indexOf('Margin (£/yr)')).toBeLessThan(headers.indexOf('Debt (£)'));
-  });
-
-  test('a group header spans the comparison columns too', () => {
-    const comparisons = [{ id: 'r1', label: 'Baseline', chartData: [{ time: 0, s1: 9 }, { time: 1, s1: 9 }] }];
-    render(<ResultsTable result={sectionedResult()} model={sectionedModel()} comparisons={comparisons} />);
-    // One base column plus one comparison column.
-    expect(screen.getByText('Cash & funding').getAttribute('colspan')).toBe('2');
-    expect(screen.getByText('Margin').getAttribute('colspan')).toBe('4');
-  });
-
-  test('the date/time header is not duplicated by the group row', () => {
-    render(<ResultsTable result={sectionedResult()} model={sectionedModel()} />);
-    expect(screen.getAllByRole('columnheader', { name: 'Time' })).toHaveLength(1);
+    expect(headers).toEqual(['Time', 'Margin (£/yr)', 'Cash (£)', 'Debt (£)']);
+    expect(screen.queryByText('Cash & funding')).toBeNull();
   });
 });

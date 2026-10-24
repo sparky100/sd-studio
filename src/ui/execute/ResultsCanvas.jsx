@@ -8,7 +8,7 @@ import ResultsOverlayChart from './ResultsOverlayChart.jsx';
 import ResultsTable from './ResultsTable.jsx';
 import SeriesSelectList from '../shared/charts/SeriesSelectList.jsx';
 import {
-  expandSeries, buildChartData, groupBySubModel, groupBySection, maskToGroup,
+  expandSeries, buildChartData, groupBySubModel, maskToGroup,
   mergeComparisonData, mergeBaselineData,
 } from './resultsSeries.js';
 import t from '../shared/tokens.js';
@@ -72,12 +72,12 @@ export default function ResultsCanvas({
   ), [showBaseline, baselineChartData, chartData]);
   const overlayChartData = useMemo(() => mergeComparisonData(combinedChartData, comparisons), [combinedChartData, comparisons]);
 
-  // The modeller's own output sections win; sub-models are the fallback for a
-  // model whose outputs have never been arranged into sections.
-  const resultGroups = useMemo(
-    () => groupBySection(seriesList, model || {}) || groupBySubModel(seriesList, model || {}),
-    [seriesList, model],
-  );
+  // Results stay grouped by sub-model — the model's own structure, exactly as
+  // before output sections existed. Sections order the exports, the report and
+  // the published rows, and will drive the financial table; they deliberately
+  // do NOT replace sub-model headings here (product decision, October 2026:
+  // "the previous grouping of outputs by sub-model was fine").
+  const resultGroups = useMemo(() => groupBySubModel(seriesList, model || {}), [seriesList, model]);
 
   function id(name) { return `${idPrefix}${name}`; }
 
@@ -90,7 +90,7 @@ export default function ResultsCanvas({
           defaultOpen={false}
         >
           {resultGroups ? resultGroups.map(g => (
-            <ResultsSubGroup key={g.key ?? g.section?.id ?? g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} label={g.section?.name} count={g.items.length}>
+            <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
               <ResultsMetricCards result={result} model={model} hiddenKeys={maskToGroup(hiddenKeys ?? new Set(), seriesList, g.items)} />
             </ResultsSubGroup>
           )) : (
@@ -146,7 +146,7 @@ export default function ResultsCanvas({
                 // baseline/comparison lines would leak onto every chart.
                 const groupKeys = new Set(g.items.map(s => s.key));
                 return (
-                  <ResultsSubGroup key={g.key ?? g.section?.id ?? g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} label={g.section?.name} count={g.items.length}>
+                  <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
                     <ResultsOverlayChart
                       model={model} seriesList={g.items} combinedChartData={overlayChartData}
                       showBaseline={showBaseline} baselineSeries={baselineSeries.filter(s => groupKeys.has(s.key))}
@@ -164,7 +164,7 @@ export default function ResultsCanvas({
               )
             ) : (
               resultGroups ? resultGroups.map(g => (
-                <ResultsSubGroup key={g.key ?? g.section?.id ?? g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} label={g.section?.name} count={g.items.length}>
+                <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
                   <ResultsPerVariableGrid model={model} seriesList={g.items} chartData={gridChartData} comparisonRuns={gridComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} onTraceVariable={onTraceVariable} />
                 </ResultsSubGroup>
               )) : (

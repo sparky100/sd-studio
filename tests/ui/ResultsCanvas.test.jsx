@@ -109,12 +109,13 @@ describe('ResultsCanvas — sub-model grouping', () => {
   });
 });
 
-// The modeller's own output sections take precedence over sub-model grouping
-// once they have arranged outputs — and only then, so an untouched model keeps
-// the headings it always had.
-describe('ResultsCanvas — output sections', () => {
-  function sectioned() {
-    return model({
+// Output sections order the exports, the report and the published rows; they
+// do NOT regroup the results views. Grouping stays by sub-model — the model's
+// own structure — whether or not sections exist (product decision, October
+// 2026: "the previous grouping of outputs by sub-model was fine").
+describe('ResultsCanvas — output sections do not regroup results', () => {
+  test('a model with sections and sub-models still groups by sub-model', () => {
+    render(<ResultsCanvas model={model({
       subModels: [{ id: 'sm1', name: 'Reservoir System' }],
       stocks: [{ id: 's1', name: 'reservoir', units: 'units', initialEquation: '100', subModelId: 'sm1' }],
       experimentDefaults: { outputVariables: ['s1', 'f1'] },
@@ -122,22 +123,19 @@ describe('ResultsCanvas — output sections', () => {
         { id: 'g1', name: 'Water', variableIds: ['s1'] },
         { id: 'g2', name: 'Flows', variableIds: ['f1'] },
       ],
-    });
-  }
-
-  test('authored sections replace the sub-model headings', () => {
-    render(<ResultsCanvas model={sectioned()} result={result()} view="Per variable" hiddenKeys={new Set()} />);
-    expect(screen.getAllByText('Water').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Flows').length).toBeGreaterThan(0);
-    expect(screen.queryByText('Reservoir System')).toBeNull();
-  });
-
-  test('a model with no authored sections still groups by sub-model (unchanged)', () => {
-    render(<ResultsCanvas model={model({
-      subModels: [{ id: 'sm1', name: 'Reservoir System' }],
-      stocks: [{ id: 's1', name: 'reservoir', units: 'units', initialEquation: '100', subModelId: 'sm1' }],
     })} result={result()} view="Per variable" hiddenKeys={new Set()} />);
     expect(screen.getAllByText('Reservoir System').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Water')).toBeNull();
+    expect(screen.queryByText('Flows')).toBeNull();
+  });
+
+  test('a model with no sub-models renders no group headings, sections or not', () => {
+    render(<ResultsCanvas model={model({
+      experimentDefaults: { outputVariables: ['s1', 'f1'] },
+      outputGroups: [{ id: 'g1', name: 'Water', variableIds: ['s1', 'f1'] }],
+    })} result={result()} view="Per variable" hiddenKeys={new Set()} />);
+    expect(screen.queryByText('Ungrouped')).toBeNull();
+    expect(screen.queryByText('Water')).toBeNull();
   });
 });
 

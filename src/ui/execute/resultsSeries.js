@@ -301,19 +301,19 @@ export function maskToGroup(hiddenKeys, allSeries, groupSeries) {
   return masked;
 }
 
-// The modeller's own output sections (engine/outputGroups.js), in section
-// order, or null — render flat — when there are none. A section heading is the
-// modeller's own words, so it takes precedence over sub-model grouping:
-// sub-models stay the fallback for models that have never arranged outputs.
-// The grouping itself lives in the engine (groupItemsBySections) so the CSV
-// and the reports order identically.
+// The modeller's output sections (engine/outputGroups.js), in section order, or
+// null — render flat — when there are none. NOT used to regroup the results
+// views: sub-model grouping stays there (product decision, October 2026).
+// These helpers exist for the surfaces where the modeller's order is what a
+// reader wants — the financial table still to come — and delegate to the
+// engine so a surface and the CSV cannot order differently.
 export function groupBySection(items, model, resolveId = item => item.id) {
   return groupItemsBySections(items, model, resolveId);
 }
 
 // The table's columns, ordered by section, with the groups needed for a
 // two-tier header: `{ groups: [{ section, items }], items }`. Null when there
-// is nothing to separate — the caller keeps its flat table exactly as before.
+// is nothing to separate. Reserved for the financial table (see above).
 export function orderColumnsBySection(columns, model) {
   return orderItemsBySections(columns, model);
 }
