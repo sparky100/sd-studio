@@ -12,6 +12,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { buildModel } from '../../src/engine/index.js';
+import { buildOutputSections, hasAuthoredSections } from '../../src/engine/outputGroups.js';
 import { validateModel } from '../../src/engine/validator.js';
 import { parseEquation, getHardCodedNumbers } from '../../src/engine/equations.js';
 import { buildPromptPackText } from '../../src/llm/prompts.js';
@@ -35,7 +36,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.8.13';
+export const VERSION = '0.8.14';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -498,11 +499,26 @@ export function runData(model, result, changes = []) {
       timeUnit: model.experimentDefaults?.timeUnit || null,
     },
     changes,
+    // The modeller's output sections, when they have arranged any — the same
+    // order the Results table and the report use. Null for a model that has
+    // never been arranged, so the assistant can tell the two apart.
+    outputSections: outputSectionEntries(model),
     series: seriesEntries(result, model),
     goals: goalEntries(model, result),
     negativeStocks: negativeStocks(model, result),
     warnings: result.warnings || [],
   };
+}
+
+function outputSectionEntries(model) {
+  if (!hasAuthoredSections(model)) return null;
+  const byId = new Map(
+    [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || [])].map(v => [v.id, v]),
+  );
+  return buildOutputSections(model).map(section => ({
+    name: section.name,
+    variables: section.variableIds.map(id => byId.get(id)?.name || id),
+  }));
 }
 
 // Saved scenarios carried in the model file (Export JSON includes them).

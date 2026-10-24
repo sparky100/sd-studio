@@ -21,9 +21,7 @@ describe('buildResultsCsv', () => {
     const csv = buildResultsCsv(result(), model());
     const [header] = csv.split('\n');
     expect(header).toBe('time,Inventory,Shipment Rate');
-  });
-
-  test('one data row per time step, in order', () => {
+  });  test('one data row per time step, in order', () => {
     const csv = buildResultsCsv(result(), model());
     const lines = csv.split('\n');
     expect(lines).toHaveLength(4); // header + 3 rows
@@ -244,5 +242,35 @@ describe('buildDefinitionsCsv', () => {
     const csv = buildDefinitionsCsv([stockRow({ name: 'A, B', inflows: [], outflows: [], influences: [], dependents: [] })]);
     const [, row] = csv.split('\n');
     expect(row.startsWith('"A, B",')).toBe(true);
+  });
+});
+
+// The modeller's output sections (engine/outputGroups.js): the CSV keeps its
+// time-rows shape, so the grouping lives in the header — columns are ordered
+// by section and each header carries its section name. A model with no
+// authored sections is byte-identical to before (the tests above).
+describe('buildResultsCsv — output sections', () => {
+  const sectioned = () => ({
+    stocks: [{ id: 's1', name: 'Cash', units: '£' }, { id: 's2', name: 'Debt', units: '£' }],
+    flows: [],
+    auxiliaries: [{ id: 'a1', name: 'Margin', units: '£/yr' }],
+    constants: [],
+    experimentDefaults: { outputVariables: ['s1', 's2', 'a1'] },
+    outputGroups: [
+      { id: 'g1', name: 'Cash & funding', variableIds: ['s2', 's1'] },
+      { id: 'g2', name: 'Margin', variableIds: ['a1'] },
+    ],
+  });
+  const sectionedRun = () => ({ timeAxis: [0, 1], timeSeries: { a1: [1, 2], s1: [3, 4], s2: [5, 6] } });
+
+  test('columns follow section order, each header naming its section', () => {
+    const [header] = buildResultsCsv(sectionedRun(), sectioned()).split('\n');
+    expect(header).toBe('time,Cash & funding — Debt (£),Cash & funding — Cash (£),Margin — Margin (£/yr)');
+  });
+
+  test('the values follow the same reordering, so a column and its header never disagree', () => {
+    const [, row] = buildResultsCsv(sectionedRun(), sectioned()).split('\n');
+    // Recorded order was a1, s1, s2; section order is s2, s1, a1.
+    expect(row).toBe('0,5,3,1');
   });
 });

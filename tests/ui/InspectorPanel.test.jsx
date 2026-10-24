@@ -55,6 +55,57 @@ describe('InspectorPanel — How this works', () => {
   });
 });
 
+describe('InspectorPanel — How this formula is built', () => {
+  // Plan A of the "long formula" work: a reading layer under the equation
+  // field. Nothing is written to the model — these tests pin the wiring, not
+  // the outline itself (tests/ui/FormulaReader.test.jsx covers that).
+  const model = {
+    ...baseModel,
+    stocks: [{ id: 's1', name: 'Population', units: 'people', initialEquation: '100 * 1.2' }],
+    auxiliaries: [{ id: 'a1', name: 'birth_rate', units: '1/year', equation: 'Population * total_population' }],
+    constants: [
+      { id: 'c1', name: 'total_population', units: 'people', value: 1000, description: 'Everyone in the model.' },
+    ],
+  };
+
+  const longModel = {
+    ...model,
+    auxiliaries: [{
+      id: 'a1', name: 'birth_rate', units: '1/year',
+      equation: 'Population * total_population + Population * total_population / 2 + Population * total_population / 4',
+    }],
+  };
+
+  test('a long formula opens the section by itself', () => {
+    render(<InspectorPanel selectedId="a1" selectedType="auxiliary" model={longModel} onChange={onChange} onSelect={vi.fn()} />);
+    expect(screen.getByText('How this formula is built')).toBeTruthy();
+    expect(screen.getByTestId('formula-reader')).toBeTruthy();
+  });
+
+  test('a short formula keeps it folded until asked', () => {
+    render(<InspectorPanel selectedId="a1" selectedType="auxiliary" model={model} onChange={onChange} onSelect={vi.fn()} />);
+    expect(screen.getByText('How this formula is built')).toBeTruthy();
+    expect(screen.queryByTestId('formula-reader')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Expand How this formula is built/ }));
+    expect(screen.getByTestId('formula-reader')).toBeTruthy();
+  });
+
+  test('a stock initial value is labelled as one', () => {
+    render(<InspectorPanel selectedId="s1" selectedType="stock" model={model} onChange={onChange} onSelect={vi.fn()} />);
+    expect(screen.getByText('How this initial value is built')).toBeTruthy();
+  });
+
+  test('a constant has no formula, so no section', () => {
+    render(<InspectorPanel selectedId="c1" selectedType="constant" model={model} onChange={onChange} onSelect={vi.fn()} />);
+    expect(screen.queryByText('How this formula is built')).toBeNull();
+  });
+
+  test('without an onSelect there is still a reader, but names do not select', () => {
+    render(<InspectorPanel selectedId="a1" selectedType="auxiliary" model={model} onChange={onChange} />);
+    expect(screen.getByText('How this formula is built')).toBeTruthy();
+  });
+});
+
 describe('InspectorPanel pattern chips', () => {
   test('shows pattern chips for a flow', () => {
     render(<InspectorPanel selectedId="f1" selectedType="flow" model={baseModel} onChange={onChange} />);

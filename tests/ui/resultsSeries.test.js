@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { computeDefaultHiddenKeys, expandSeries, buildChartData, mergeComparisonData, mergeBaselineData, comparisonLineStyle, comparisonRunBadge, describeOverrides, subModelIdFor, groupBySubModel, maskToGroup, MAX_DISTINGUISHABLE_COMPARISONS } from '../../src/ui/execute/resultsSeries.js';
+import { computeDefaultHiddenKeys, expandSeries, buildChartData, mergeComparisonData, mergeBaselineData, comparisonLineStyle, comparisonRunBadge, describeOverrides, subModelIdFor, groupBySubModel, groupBySection, orderColumnsBySection, maskToGroup, MAX_DISTINGUISHABLE_COMPARISONS } from '../../src/ui/execute/resultsSeries.js';
 
 const seriesList = [
   { key: 's1', id: 's1' }, { key: 'f1', id: 'f1' }, { key: 'a1', id: 'a1' },
@@ -333,5 +333,122 @@ describe('maskToGroup', () => {
     const groupSeries = [{ key: 'a' }];
     const masked = maskToGroup(new Set(), allSeries, groupSeries);
     expect(masked).toEqual(new Set(['b']));
+  });
+});
+
+// The modeller's own output sections (engine/outputGroups.js) take precedence
+// over sub-model grouping, but only once they have arranged outputs: a model
+// that was migrated on read keeps its sub-model headings.
+describe('groupBySection', () => {
+  const base = () => ({
+    stocks: [{ id: 's1', name: 'Cash', subModelId: 'sm1' }, { id: 's2', name: 'Debt', subModelId: 'sm2' }],
+    flows: [], auxiliaries: [{ id: 'a1', name: 'Margin', subModelId: 'sm2' }],
+    constants: [],
+    subModels: [{ id: 'sm1', name: 'One' }, { id: 'sm2', name: 'Two' }],
+    experimentDefaults: { outputVariables: ['s1', 's2', 'a1'] },
+  });
+  const items = [{ key: 's2', id: 's2' }, { key: 's1', id: 's1' }, { key: 'a1', id: 'a1' }];
+
+  test('without authored sections it returns null, leaving the caller on sub-model grouping', () => {
+    expect(groupBySection(items, base())).toBeNull();
+  });
+
+  test('section order wins over recorded order, and empty sections are skipped', () => {
+    const m = {
+      ...base(),
+      outputGroups: [
+        { id: 'g1', name: 'Cash & funding', variableIds: ['s1'] },
+        { id: 'g2', name: 'Empty', variableIds: [] },
+        { id: 'g3', name: 'Margin', variableIds: ['a1', 's2'] },
+      ],
+    };
+    const groups = groupBySection(items, m);
+    expect(groups.map(g => g.section.name)).toEqual(['Cash & funding', 'Margin']);
+    // Section order, and then the row order the modeller set inside each
+    // section (g3 lists a1 before s2), not the order the run recorded.
+    expect(groups.map(g => g.items.map(i => i.key))).toEqual([['s1'], ['a1', 's2']]);
+  });
+
+  test('an output no section covers lands in the synthetic "Not in a group" section', () => {
+    // buildOutputSections (engine/outputGroups.js) appends that section for a
+    // curated output no group names — a transition state, e.g. the
+    // sensitivity panel unioning an output into the flat list.
+    const m = {
+      ...base(),
+      outputGroups: [
+        { id: 'g1', name: 'Cash', variableIds: ['s1'] },
+        { id: 'g2', name: 'Margin', variableIds: ['a1'] },
+      ],
+    };
+    const groups = groupBySection(items, m);
+    expect(groups.at(-1).section.name).toBe('Not in a group');
+    expect(groups.at(-1).items.map(i => i.key)).toEqual(['s2']);
+  });
+
+  test('a recorded series outside the curated outputs gets an unlabelled group of its own', () => {
+    const m = {
+      ...base(),
+      outputGroups: [
+        { id: 'g1', name: 'Cash', variableIds: ['s1'] },
+        { id: 'g2', name: 'Margin', variableIds: ['a1', 's2'] },
+      ],
+    };
+    const groups = groupBySection([...items, { key: 'unrecorded', id: 'unrecorded' }], m);
+    expect(groups.at(-1).section).toBeNull();
+    expect(groups.at(-1).items.map(i => i.key)).toEqual(['unrecorded']);
+  });
+
+  test('subscripted elements follow their base variable into its section', () => {
+    const m = {
+      ...base(),
+      outputGroups: [
+        { id: 'g1', name: 'Cash', variableIds: ['s1'] },
+        { id: 'g2', name: 'Debt', variableIds: ['s2'] },
+      ],
+    };
+    const groups = groupBySection(
+      [{ key: 's2::east', id: 's2' }, { key: 's2::west', id: 's2' }, { key: 's1', id: 's1' }],
+      m,
+    );
+    expect(groups.map(g => g.items.map(i => i.key))).toEqual([['s1'], ['s2::east', 's2::west']]);
+  });
+});
+
+describe('orderColumnsBySection', () => {
+  const model = () => ({
+    stocks: [{ id: 's1', name: 'Cash' }, { id: 's2', name: 'Debt' }],
+    flows: [], auxiliaries: [{ id: 'a1', name: 'Margin' }], constants: [],
+    outputGroups: [
+      { id: 'g1', name: 'Cash & funding', variableIds: ['s1'] },
+      { id: 'g2', name: 'Margin', variableIds: ['a1', 's2'] },
+    ],
+  });
+  const columns = () => [
+    { id: 'a1', element: null, label: 'Margin' },
+    { id: 's1', element: null, label: 'Cash' },
+    { id: 's2', element: 'east', label: 'Debt[east]' },
+    { id: 's2', element: 'west', label: 'Debt[west]' },
+  ];
+
+  test('reorders columns into section order and reports each group with its columns', () => {
+    const out = orderColumnsBySection(columns(), model());
+    expect(out.items.map(c => c.label)).toEqual(['Cash', 'Margin', 'Debt[east]', 'Debt[west]']);
+    expect(out.groups.map(g => [g.section.name, g.items.length])).toEqual([['Cash & funding', 1], ['Margin', 3]]);
+  });
+
+  test('a column no section names goes last, unlabelled', () => {
+    const out = orderColumnsBySection([...columns(), { id: 'stray', element: null, label: 'Stray' }], model());
+    expect(out.items.at(-1).label).toBe('Stray');
+    expect(out.groups.at(-1).section).toBeNull();
+  });
+
+  test('nothing to separate (one section holds everything) keeps the flat table', () => {
+    const one = { ...model(), outputGroups: [{ id: 'g1', name: 'All', variableIds: ['a1', 's1', 's2'] }] };
+    expect(orderColumnsBySection(columns(), one)).toBeNull();
+  });
+
+  test('no authored sections keeps the flat table', () => {
+    const plain = { ...model(), outputGroups: [] };
+    expect(orderColumnsBySection(columns(), plain)).toBeNull();
   });
 });

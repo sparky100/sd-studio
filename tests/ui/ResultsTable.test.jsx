@@ -173,3 +173,46 @@ describe('ResultsTable — comparisons', () => {
     expect(writeText.mock.calls[0][0]).toBe('time,Inventory,Inventory (Baseline)\n0,10,5\n1,12,6\n2,14,7');
   });
 });
+
+// The modeller's output sections (engine/outputGroups.js) add a group row above
+// the column headers and put the columns into section order. A model with no
+// authored sections keeps the flat table, byte for byte (covered above).
+describe('ResultsTable — output sections', () => {
+  const sectionedModel = () => ({
+    name: 'Sectioned',
+    stocks: [{ id: 's1', name: 'Cash', units: '£' }, { id: 's2', name: 'Debt', units: '£' }],
+    flows: [], auxiliaries: [{ id: 'a1', name: 'Margin', units: '£/yr' }], constants: [],
+    experimentDefaults: { timeUnit: 'years' },
+    outputGroups: [
+      { id: 'g1', name: 'Cash & funding', variableIds: ['s1'] },
+      { id: 'g2', name: 'Margin', variableIds: ['a1', 's2'] },
+    ],
+  });
+  const sectionedResult = () => ({
+    timeAxis: [0, 1],
+    timeSeries: { a1: [1, 2], s1: [3, 4], s2: [5, 6] },
+  });
+
+  test('a group row spans each section, and the columns follow section order', () => {
+    render(<ResultsTable result={sectionedResult()} model={sectionedModel()} />);
+    expect(screen.getByText('Cash & funding').getAttribute('colspan')).toBe('1');
+    expect(screen.getByText('Margin').getAttribute('colspan')).toBe('2');
+    // Recorded order is a1, s1, s2; section order puts Cash first.
+    const headers = screen.getAllByRole('columnheader').map(th => th.textContent);
+    expect(headers.indexOf('Cash (£)')).toBeLessThan(headers.indexOf('Margin (£/yr)'));
+    expect(headers.indexOf('Margin (£/yr)')).toBeLessThan(headers.indexOf('Debt (£)'));
+  });
+
+  test('a group header spans the comparison columns too', () => {
+    const comparisons = [{ id: 'r1', label: 'Baseline', chartData: [{ time: 0, s1: 9 }, { time: 1, s1: 9 }] }];
+    render(<ResultsTable result={sectionedResult()} model={sectionedModel()} comparisons={comparisons} />);
+    // One base column plus one comparison column.
+    expect(screen.getByText('Cash & funding').getAttribute('colspan')).toBe('2');
+    expect(screen.getByText('Margin').getAttribute('colspan')).toBe('4');
+  });
+
+  test('the date/time header is not duplicated by the group row', () => {
+    render(<ResultsTable result={sectionedResult()} model={sectionedModel()} />);
+    expect(screen.getAllByRole('columnheader', { name: 'Time' })).toHaveLength(1);
+  });
+});

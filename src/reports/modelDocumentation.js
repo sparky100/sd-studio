@@ -14,6 +14,8 @@
 // src/ui/visual-designer/panels/ModelDocumentationButton.jsx.
 
 import { explainSubModel } from '../engine/modelExplanation.js';
+import { buildOutputSections, hasAuthoredSections } from '../engine/outputGroups.js';
+import { outlineForFormula, outlineToText, allVariableNames } from '../engine/formulaOutline.js';
 import { markdownToHtml } from '../shared/markdown.js';
 
 // The kinds of element a variable can be, in the order a reader wants
@@ -67,6 +69,22 @@ function equationFor(v, kind) {
   if (kind === 'auxiliary') return v.equation || '';
   if (kind === 'constant') return v.value === undefined || v.value === null ? '' : String(v.value);
   return '';
+}
+
+// The parts of a long formula, as indented lines — the only form of the
+// reading view that survives print. A reader of a printed page cannot hover a
+// name, so a formula that the app would outline deserves the same outline
+// here.
+//
+// Only over-budget formulas are expanded: listing the parts of `price * 2`
+// under every variable would triple the document and say nothing.
+function formulaParts(v, kind, names) {
+  if (kind === 'constant') return null;
+  const text = equationFor(v, kind);
+  if (!text) return null;
+  const result = outlineForFormula(text, names);
+  if (!result.ok || !result.budget.over) return null;
+  return outlineToText(result.outline, { indent: '  ' }).split('\n');
 }
 
 // A one-line description of what backs a record, for the documentation's
@@ -144,6 +162,7 @@ export function buildModelDocumentation(model, { includeEvidence = true } = {}) 
     .sort((a, b) => (a.recordType === b.recordType ? String(a.id).localeCompare(String(b.id)) : a.recordType === 'evidence' ? -1 : 1));
 
   const variables = [];
+  const formulaNames = allVariableNames(m);
   for (const [kind, group] of [['stock', stocks], ['flow', flows], ['auxiliary', auxiliaries], ['constant', constants]]) {
     for (const v of group) {
       const targetType = kind === 'stock' ? 'stock' : kind === 'flow' ? 'flow' : 'variable';
@@ -155,6 +174,7 @@ export function buildModelDocumentation(model, { includeEvidence = true } = {}) 
         units: v.units || '',
         description: v.description || '',
         equation: equationFor(v, kind),
+        parts: formulaParts(v, kind, formulaNames),
         min: v.min,
         max: v.max,
         subModel: subModelName(v.subModelId),
@@ -250,6 +270,21 @@ export function buildModelDocumentation(model, { includeEvidence = true } = {}) 
   const backedTargets = variables.filter(v => v.backing.length > 0).length
     + causalLinks.filter(l => l.backing.length > 0).length;
 
+  // The modeller's output sections (engine/outputGroups.js): what this
+  // document reports on, in the order the report uses. Only when they have
+  // arranged outputs — the migrated default group would say nothing a reader
+  // needs that the Variables listing below does not already say.
+  const findVar = id => [...stocks, ...flows, ...auxiliaries].find(v => v.id === id);
+  const outputSections = hasAuthoredSections(m)
+    ? buildOutputSections(m).map(section => ({
+      name: section.name,
+      variables: section.variableIds
+        .map(findVar)
+        .filter(Boolean)
+        .map(v => ({ name: v.name, units: v.units || '' })),
+    }))
+    : [];
+
   return {
     name: m.name || 'Untitled model',
     description: m.description || '',
@@ -270,6 +305,7 @@ export function buildModelDocumentation(model, { includeEvidence = true } = {}) 
     },
     coverage: { backed: backedTargets, total: totalTargets },
     variables,
+    outputSections,
     causalLinks,
     goals,
     subModels,
@@ -332,6 +368,21 @@ export function modelDocumentationMarkdown(doc) {
   out.push(`| Sub-models | ${doc.counts.subModels} |`);
   if (ev) out.push(`| Elements with backing evidence | ${doc.coverage.backed} of ${doc.coverage.total} (${pct}%) |`);
   out.push('');
+
+  if (doc.outputSections?.length > 0) {
+    out.push('## Outputs');
+    out.push('');
+    for (const section of doc.outputSections) {
+      out.push(`### ${section.name || 'Untitled section'}`);
+      out.push('');
+      if (section.variables.length === 0) {
+        out.push('_No variables._');
+      } else {
+        for (const v of section.variables) out.push(`- ${v.name}${v.units ? ` (${v.units})` : ''}`);
+      }
+      out.push('');
+    }
+  }
 
   if (doc.subModels.length > 0) {
     out.push('## Sub-models');
@@ -429,6 +480,9 @@ export function modelDocumentationMarkdown(doc) {
     if (v.inflows.length) out.push(`- **Inflows:** ${v.inflows.join(', ')}`);
     if (v.outflows.length) out.push(`- **Outflows:** ${v.outflows.join(', ')}`);
     if (v.subModel) out.push(`- **Sub-model:** ${v.subModel}`);
+    if (v.parts) {
+      out.push('', '**Parts:**', '', '```', ...v.parts, '```');
+    }
     if (!ev) {
       // Not shown to this reader — say nothing rather than "none".
     } else if (v.backing.length === 0) {
@@ -544,6 +598,7 @@ export function modelDocumentationHtml(doc) {
         <h4>${esc(v.name)}</h4>
         ${v.description ? `<p class="desc">${esc(v.description)}</p>` : ''}
         ${rows.length ? `<table class="meta">${rows.map(([k, val]) => `<tr><th>${esc(k)}</th><td>${val}</td></tr>`).join('')}</table>` : ''}
+        ${v.parts ? `<div class="parts"><strong>Parts:</strong><pre>${esc(v.parts.join('\n'))}</pre></div>` : ''}
         ${ev ? `<div class="backing"><strong>Backing:</strong> ${backingCell(v.backing)}</div>` : ''}
       </div>`);
   }
@@ -569,6 +624,8 @@ export function modelDocumentationHtml(doc) {
   .var table.meta { margin: 6px 0; }
   .var table.meta th { width: 130px; }
   .backing { font-size: 12px; color: #444; margin-top: 6px; }
+  .parts { font-size: 12px; color: #444; margin-top: 6px; }
+  .parts pre { margin: 4px 0 0; padding: 8px; background: #F5F6FA; border-radius: 4px; font-size: 11px; line-height: 1.5; white-space: pre-wrap; }
   .notes { font-size: 13px; line-height: 1.6; }
   .notes h1, .notes h2, .notes h3 { margin: 12px 0 4px; }
   .notes p { margin: 4px 0; }
@@ -597,6 +654,14 @@ export function modelDocumentationHtml(doc) {
   ${ev ? `<tr><th>Evidence records</th><td>${doc.counts.evidence}</td><th>Assumptions</th><td>${doc.counts.assumptions}</td></tr>
   <tr><th>Sub-models</th><td>${doc.counts.subModels}</td><th>Elements backed</th><td>${doc.coverage.backed} of ${doc.coverage.total} (${pct}%)</td></tr>` : `<tr><th>Sub-models</th><td>${doc.counts.subModels}</td><th></th><td></td></tr>`}
 </table>
+
+${doc.outputSections?.length > 0 ? `<h2>Outputs</h2>${doc.outputSections.map(section => `
+  <div class="var">
+    <h3>${esc(section.name || 'Untitled section')}</h3>
+    ${section.variables.length === 0
+      ? '<p class="sub">No variables.</p>'
+      : `<ul>${section.variables.map(v => `<li>${esc(v.name)}${v.units ? ` <span class="sub">(${esc(v.units)})</span>` : ''}</li>`).join('')}</ul>`}
+  </div>`).join('')}` : ''}
 
 ${doc.subModels.length > 0 ? `<h2>2. Sub-models</h2>${doc.subModels.map(sm => {
   const boundaryVia = i => (i.via === 'flow' ? 'a flow across the boundary' : `read by ${i.from || i.to}`);

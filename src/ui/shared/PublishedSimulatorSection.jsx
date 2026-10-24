@@ -8,6 +8,7 @@ import {
   simulatorEmbedSnippet,
 } from '../../db/publishedSimulators.js';
 import { listOverridableVariables, parseOverrideKey } from '../../engine/applyOverrides.js';
+import { outputsOf } from '../../engine/outputGroups.js';
 import { MAX_DISTINGUISHABLE_COMPARISONS } from '../execute/resultsSeries.js';
 import { getScenarios } from '../../db/models.js';
 import { validateModel } from '../../engine/validator.js';
@@ -360,16 +361,18 @@ function OwnerSimulatorSection({ modelId, model }) {
   //
   // Parameters: the constants the Run tab shows as sliders — all but the
   // ones the author hid in Settings.
-  // Outputs: the author's curated Output Variables, or every output if
-  // they have curated none (an empty list means "show everything" in the
-  // Run tab, and means the same here).
+  // Outputs: the author's curated outputs (their sections, in order), or
+  // every output if they have curated none (an empty list means "show
+  // everything" in the Run tab, and means the same here). outputsOf is the
+  // accessor every surface reads, so the published picker starts from the
+  // same selection and order the Results table shows.
   const settingsSelection = useMemo(() => {
     if (!modelJson) return { params: [], outputs: [] };
     const hidden = new Set(modelJson.experimentDefaults?.hiddenSliderParams || []);
     const params = listOverridableVariables(modelJson)
       .filter(p => p.kind === 'constant' && !hidden.has(p.id))
       .map(p => p.id);
-    const curated = modelJson.experimentDefaults?.outputVariables || [];
+    const curated = outputsOf(modelJson);
     const allOutputs = [
       ...(modelJson.stocks || []).map(s => s.id),
       ...(modelJson.flows || []).map(f => f.id),
@@ -701,7 +704,7 @@ function OwnerSimulatorSection({ modelId, model }) {
 
       <VariablePicker
         label="Outputs to show"
-        hint="Charted for the visitor. Ticked by default: the variables marked in Run → Settings → Output Variables — or all of them, if you have not marked any."
+        hint="Charted for the visitor. Ticked by default: the variables marked in Run → Settings → Output sections — or all of them, if you have not marked any."
         items={outputChoices}
         selected={draft.exposedOutputs}
         onChange={ids => setDraft({ ...draft, exposedOutputs: ids })}

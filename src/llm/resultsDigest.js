@@ -6,6 +6,8 @@
 // with WHEN, end, and how the run ends (settled, still rising, oscillating),
 // with numbers rounded the way a person would quote them. Pure.
 
+import { outputsOf } from '../engine/outputGroups.js';
+
 // 3 significant figures, thousands separators, no trailing zeros:
 // 2931.75 → "2,930", 87.95 → "88", 9.5 → "9.5", 0.0123 → "0.012".
 export function formatNumber(v) {
@@ -110,8 +112,11 @@ function subModelOf(v) {
   return v?.subModelId ?? v?.sectorId ?? null;
 }
 
-// The modeller's output variables (Run settings), which come first.
-const isOutputId = (id, model) => (model?.experimentDefaults?.outputVariables || []).includes(id);
+// The modeller's curated outputs (Run settings' groups), which come first and
+// in section order. outputsOf is the one accessor (engine/outputGroups.js):
+// reading experimentDefaults.outputVariables directly would miss a model whose
+// curation lives in groups, and would put the lines in the wrong order.
+const outputIndex = (model) => new Map(outputsOf(model).map((id, i) => [id, i]));
 
 // entries: [{ v, line, output }] in priority order. Kept to `max` lines,
 // then grouped: the modeller's output variables first, then under their
@@ -158,7 +163,7 @@ function priorityOf(id, v, model, featured) {
 }
 function featuredIds(model) {
   return new Set([
-    ...(model?.experimentDefaults?.outputVariables || []),
+    ...outputsOf(model),
     ...subModelsOf(model).map(sm => sm.headlineVariableId).filter(Boolean),
     ...(model?.goals || []).map(g => g.variableId).filter(Boolean),
   ]);
@@ -169,6 +174,7 @@ export function digestResults(results, model = null) {
   if (!results?.timeSeries) return 'No results.';
   const byId = variableIndex(model);
   const featured = featuredIds(model);
+  const outputOrder = outputIndex(model);
   const timeUnit = model?.experimentDefaults?.timeUnit;
   const label = (id, element) => {
     const v = byId.get(id);
@@ -180,8 +186,11 @@ export function digestResults(results, model = null) {
   for (const [id, vals] of Object.entries(results.timeSeries)) {
     if (!vals?.length) continue;
     const v = byId.get(id);
-    const output = isOutputId(id, model);
-    const priority = output ? -1 : priorityOf(id, v, model, featured);
+    const order = outputOrder.get(id);
+    const output = order !== undefined;
+    // Outputs keep their section order (group after group), so the digest
+    // reads in the same order as the Results table and the PDF.
+    const priority = output ? -1000 + order : priorityOf(id, v, model, featured);
     // A subscripted variable's entries are {element: value} objects —
     // described per element (CR-13: reducing them as numbers crashed).
     if (typeof vals[0] === 'object' && vals[0] !== null) {
@@ -215,15 +224,16 @@ export function modelEquations(model) {
   const clip = s => (s && s.length > MAX_EQ_LEN ? `${s.slice(0, MAX_EQ_LEN)}…` : s);
   const byId = variableIndex(model);
   const nameOf = id => byId.get(id)?.name || id;
+  const isOutput = new Set(outputsOf(model));
   const entries = [];
   for (const s of model?.stocks || []) {
     const ins = (model.flows || []).filter(f => f.destStockId === s.id).map(f => f.name);
     const outs = (model.flows || []).filter(f => f.sourceStockId === s.id).map(f => f.name);
-    entries.push({ v: s, output: isOutputId(s.id, model), line: `${s.name} (stock${s.units ? `, ${s.units}` : ''}): starts at ${clip(String(s.initialEquation ?? s.initialValue ?? '?'))}; in: ${ins.join(', ') || 'none'}; out: ${outs.join(', ') || 'none'}` });
+    entries.push({ v: s, output: isOutput.has(s.id), line: `${s.name} (stock${s.units ? `, ${s.units}` : ''}): starts at ${clip(String(s.initialEquation ?? s.initialValue ?? '?'))}; in: ${ins.join(', ') || 'none'}; out: ${outs.join(', ') || 'none'}` });
   }
-  for (const f of model?.flows || []) entries.push({ v: f, output: isOutputId(f.id, model), line: `${f.name} (flow${f.sourceStockId || f.destStockId ? `, ${f.sourceStockId ? nameOf(f.sourceStockId) : 'outside'} → ${f.destStockId ? nameOf(f.destStockId) : 'outside'}` : ''}) = ${clip(f.equation || '?')}` });
-  for (const a of model?.auxiliaries || []) entries.push({ v: a, output: isOutputId(a.id, model), line: `${a.name} = ${clip(a.equation || '?')}` });
-  for (const c of model?.constants || []) entries.push({ v: c, output: isOutputId(c.id, model), line: `${c.name} = ${formatNumber(Number(c.value))}${c.units ? ` ${c.units}` : ''} (constant)` });
+  for (const f of model?.flows || []) entries.push({ v: f, output: isOutput.has(f.id), line: `${f.name} (flow${f.sourceStockId || f.destStockId ? `, ${f.sourceStockId ? nameOf(f.sourceStockId) : 'outside'} → ${f.destStockId ? nameOf(f.destStockId) : 'outside'}` : ''}) = ${clip(f.equation || '?')}` });
+  for (const a of model?.auxiliaries || []) entries.push({ v: a, output: isOutput.has(a.id), line: `${a.name} = ${clip(a.equation || '?')}` });
+  for (const c of model?.constants || []) entries.push({ v: c, output: isOutput.has(c.id), line: `${c.name} = ${formatNumber(Number(c.value))}${c.units ? ` ${c.units}` : ''} (constant)` });
   const ordered = [...entries.filter(e => e.output), ...entries.filter(e => !e.output)];
   const { lines, omitted } = groupBySubModel(ordered, model, MAX_EQUATIONS);
   if (omitted > 0) lines.push(`…and ${omitted} more`);

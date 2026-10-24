@@ -14,6 +14,7 @@ import SectorSelector from './SectorSelector.jsx';
 import DataPointsEditor from '../shared/DataPointsEditor.jsx';
 import { buildCoverageItems, TARGET_TYPE_LABELS } from '../visual-designer/panels/EvidenceCoveragePanel.jsx';
 import { BackingSection } from '../visual-designer/InspectorPanel.jsx';
+import FormulaStructureSection from '../visual-designer/panels/FormulaStructureSection.jsx';
 import t from '../shared/tokens.js';
 import SubModelFilterPills, { matchesSubModelFilter } from './SubModelFilterPills.jsx';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -541,6 +542,12 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
             model,
             placeholder: 'e.g. 100',
           }),
+          React.createElement(FormulaStructureSection, {
+            model,
+            equationText: item.initialEquation,
+            overrides: item.exceptEquations ? Object.keys(item.exceptEquations).length : 0,
+            label: 'How this initial value is built',
+          }),
           Field({ label: '' },
             React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: t.space.sm, cursor: 'pointer', color: d.text, fontSize: t.fontSize.sm } },
               React.createElement('input', { type: 'checkbox', checked: !!item.nonNegative, onChange: e => handleUpdate(key, item.id, { nonNegative: e.target.checked }) }),
@@ -564,6 +571,11 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
             variableNames: getVariableNames(model, 'flow', item.id),
             model,
             placeholder: 'e.g. 0.1 * Population',
+          }),
+          React.createElement(FormulaStructureSection, {
+            model,
+            equationText: item.equation,
+            overrides: item.exceptEquations ? Object.keys(item.exceptEquations).length : 0,
           }),
           Field({ label: `Source ${NODE_LABELS.stock.singular}` },
             React.createElement('select', { value: item.sourceStockId || '', onChange: e => handleUpdate(key, item.id, { sourceStockId: e.target.value || null }), style: selectStyle },
@@ -595,6 +607,11 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
             variableNames: getVariableNames(model, 'auxiliary', item.id),
             model,
             placeholder: 'e.g. birth_rate * Population',
+          }),
+          React.createElement(FormulaStructureSection, {
+            model,
+            equationText: item.equation,
+            overrides: item.exceptEquations ? Object.keys(item.exceptEquations).length : 0,
           }),
           ...commonTrailingFields(key, item),
         );

@@ -91,3 +91,43 @@ describe('describeSeries — repeated waves', () => {
       .toBe('Infected: starts 10, peaks at 2,930 in week 20, bottoms at 150 in week 50, peaks again at 1,800 in week 70, ends 117 (settled by the end)');
   });
 });
+
+describe('output groups order the digest', () => {
+  // The digest feeds the narrative, so it must read in the same order as the
+  // Results table and the report: group after group, and a variable curated
+  // only into a group still counts as one of the modeller's outputs.
+  const grouped = {
+    stocks: [{ id: 's_cash', name: 'Cash', units: '£', initialEquation: '1' }],
+    flows: [],
+    auxiliaries: [{ id: 'a_margin', name: 'Margin', units: '£/year', equation: 'Cash * 2' }],
+    constants: [],
+    outputGroups: [
+      { id: 'g1', name: 'Cash & funding', variableIds: ['s_cash'] },
+      { id: 'g2', name: 'Margin', variableIds: ['a_margin'] },
+    ],
+    experimentDefaults: { timeUnit: 'years', outputVariables: [] },
+  };
+  // Recorded in the opposite order to the groups, so only section order can
+  // produce the expected output.
+  const run = { timeAxis: [0, 1, 2], timeSeries: { a_margin: [2, 4, 6], s_cash: [1, 1, 1] } };
+  const lines = () => digestResults(run, grouped).split('\n');
+
+  test('section order wins over recorded order', () => {
+    expect(lines()[1]).toBe('Outputs the modeller chose:');
+    expect(lines()[2]).toMatch(/^- Cash \(£\)/);
+    expect(lines()[3]).toMatch(/^- Margin \(£\/year\)/);
+  });
+
+  test('a variable curated only into a group is still an output', () => {
+    const plain = { ...grouped, experimentDefaults: { timeUnit: 'years' } };
+    expect(digestResults(run, plain).split('\n')[1]).toBe('Outputs the modeller chose:');
+  });
+
+  test('the equations use the same membership rule', () => {
+    const noFlat = { ...grouped, experimentDefaults: { timeUnit: 'years', outputVariables: [] } };
+    // Both are outputs through their groups, so the heading appears and the
+    // group-only aux is listed before the non-output variables would be.
+    expect(modelEquations(noFlat).split('\n')[0]).toBe('Outputs the modeller chose:');
+    expect(modelEquations(noFlat)).toContain('Margin = Cash * 2');
+  });
+});

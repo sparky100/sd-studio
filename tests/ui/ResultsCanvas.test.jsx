@@ -109,6 +109,38 @@ describe('ResultsCanvas — sub-model grouping', () => {
   });
 });
 
+// The modeller's own output sections take precedence over sub-model grouping
+// once they have arranged outputs — and only then, so an untouched model keeps
+// the headings it always had.
+describe('ResultsCanvas — output sections', () => {
+  function sectioned() {
+    return model({
+      subModels: [{ id: 'sm1', name: 'Reservoir System' }],
+      stocks: [{ id: 's1', name: 'reservoir', units: 'units', initialEquation: '100', subModelId: 'sm1' }],
+      experimentDefaults: { outputVariables: ['s1', 'f1'] },
+      outputGroups: [
+        { id: 'g1', name: 'Water', variableIds: ['s1'] },
+        { id: 'g2', name: 'Flows', variableIds: ['f1'] },
+      ],
+    });
+  }
+
+  test('authored sections replace the sub-model headings', () => {
+    render(<ResultsCanvas model={sectioned()} result={result()} view="Per variable" hiddenKeys={new Set()} />);
+    expect(screen.getAllByText('Water').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Flows').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Reservoir System')).toBeNull();
+  });
+
+  test('a model with no authored sections still groups by sub-model (unchanged)', () => {
+    render(<ResultsCanvas model={model({
+      subModels: [{ id: 'sm1', name: 'Reservoir System' }],
+      stocks: [{ id: 's1', name: 'reservoir', units: 'units', initialEquation: '100', subModelId: 'sm1' }],
+    })} result={result()} view="Per variable" hiddenKeys={new Set()} />);
+    expect(screen.getAllByText('Reservoir System').length).toBeGreaterThan(0);
+  });
+});
+
 // Comparisons (saved-run or scenario-run overlays) — shared shape every
 // caller (ExecutePanel/ResultsSummaryPanel/ScenarioPanel) already builds:
 // [{ id, label, series, chartData }].

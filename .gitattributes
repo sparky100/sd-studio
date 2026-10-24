@@ -2,3 +2,7 @@
 # asserts the committed file equals that output byte for byte. Pin it to LF so a
 # Windows checkout (core.autocrlf=true) doesn't materialise CRLF and fail the test.
 PROMPT_PACK.md text eol=lf
+
+# The MCP skill markdown is read from disk by tests/mcp/loopMcpTools.test.js and
+# must start with "---\n" (LF). Same Windows-checkout trap as PROMPT_PACK.md.
+mcp/skills/** text eol=lf

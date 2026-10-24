@@ -16,6 +16,7 @@ import { PatternChips, PatternSlotForm } from '../shared/EquationPatternPicker.j
 import { getSubscripts, hasSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
 import CollapsibleSection from './panels/CollapsibleSection.jsx';
 import { ExplainSection, ExplainSubModelSection } from './panels/ExplainPanel.jsx';
+import FormulaStructureSection from './panels/FormulaStructureSection.jsx';
 import SubModelInterfacePanel from './panels/SubModelInterfacePanel.jsx';
 import SubModelTestsPanel from './panels/SubModelTestsPanel.jsx';
 import { LoopShareLine } from './panels/LoopRankingNotice.jsx';
@@ -549,6 +550,23 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
             onPick={pattern => setSelectedPattern(pattern)}
           />
         </>
+      )}
+
+      {(selectedType === 'stock' || selectedType === 'flow' || selectedType === 'auxiliary') && (
+        <div style={{ marginTop: t.space.sm }}>
+          {/* Plan A: the formula read as a structure. A reading layer only —
+              nothing is written, and the equation above is untouched. It
+              sits directly under the field the reader is looking at, rather
+              than in a separate panel, so "what is this name?" is answered
+              where the name is. */}
+          <FormulaStructureSection
+            model={model}
+            equationText={selectedType === 'stock' ? item.initialEquation : item.equation}
+            overrides={item.exceptEquations ? Object.keys(item.exceptEquations).length : 0}
+            onSelect={onSelect}
+            label={selectedType === 'stock' ? 'How this initial value is built' : undefined}
+          />
+        </div>
       )}
 
       {selectedPattern && (

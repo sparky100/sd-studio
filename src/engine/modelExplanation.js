@@ -271,7 +271,7 @@ function subscriptInfo(model, v) {
   };
 }
 
-function sourceOf(ctx, entry) {
+function sourceOf(entry) {
   const { kind, variable } = entry;
   if (kind === 'constant') {
     return { label: SOURCE_LABEL.constant, text: variable.value === undefined || variable.value === null ? '' : String(variable.value) };
@@ -331,7 +331,7 @@ function expandNode(ctx, entry, path, depth) {
   const nextPath = new Set(path);
   nextPath.add(entry.id);
 
-  node.source = sourceOf(ctx, entry);
+  node.source = sourceOf(entry);
 
   // A constant and a table function are LEAVES: there is nothing under
   // them to expand. The depth cap is checked after this, not before, so a
@@ -443,7 +443,7 @@ export function explainVariable(model, variableId, options = {}) {
     name: v.name,
     units: v.units || '',
     description: v.description || '',
-    source: sourceOf(ctx, entry),
+    source: sourceOf(entry),
     derivation: expandNode(ctx, entry, new Set(), 0),
     // What depends on this variable.
     references,
@@ -469,6 +469,84 @@ export function explainVariable(model, variableId, options = {}) {
     // warns about it (W21), and an explanation that silently picked one
     // would be confidently wrong.
     ambiguous: ctx.duplicates.has(v.name) ? [v.name] : [],
+  };
+}
+
+// ── peekVariable ─────────────────────────────────────────────────────────────
+
+// The one-line answer behind a hover: what is this name in the formula?
+//
+// Read from the same index the explanation uses, cached per model object.
+// A hover must not rebuild a 300-variable index, and the codebase's contract
+// (a model is replaced, never mutated) makes identity a sound key — a canvas
+// drag replaces `model.graph` but keeps these arrays, so a drag does not
+// invalidate the cache.
+//
+// Deliberately NOT explainVariable: this runs on every hover, so it skips
+// loop detection, evidence assembly and the derivation tree — all of which
+// the "How this works" panel already has, once, for the selected node.
+const INDEX_CACHE = new WeakMap();
+
+function indexFor(model) {
+  let cached = INDEX_CACHE.get(model);
+  if (!cached) {
+    const { byName, duplicates } = buildVariableIndex(model);
+    const byId = new Map();
+    for (const entry of byName.values()) byId.set(entry.id, entry);
+    cached = { byName, byId, duplicates };
+    INDEX_CACHE.set(model, cached);
+  }
+  return cached;
+}
+
+/**
+ * What a name refers to, for a hover. `ref` is an id, a name, or
+ * `{ id?, name }`. Returns null for a built-in (TIME/DATE): there is nothing
+ * to describe, and the reading view shows it as plain text.
+ */
+export function peekVariable(model, ref, options = {}) {
+  if (!model || !ref) return null;
+  const name = typeof ref === 'string' ? ref : ref.name;
+  if (!name) return null;
+  if (name === 'TIME' || name === 'DATE') return null;
+
+  const { byName, byId, duplicates } = indexFor(model);
+  const byIdHit = (typeof ref === 'object' && ref.id) ? byId.get(ref.id) : null;
+  const entry = byIdHit || byName.get(name) || null;
+
+  if (!entry) {
+    // A name a formula uses that resolves to nothing is a validator error,
+    // not a gap in the peek — say so rather than showing an empty card.
+    return {
+      id: null,
+      name,
+      kind: 'unknown',
+      units: '',
+      description: '',
+      documented: false,
+      source: null,
+      subModel: null,
+      missing: true,
+      ambiguous: false,
+      element: options.element || null,
+    };
+  }
+
+  const v = entry.variable;
+  const smId = subModelIdOf(v);
+  const sm = (model.subModels || []).find(s => s && s.id === smId) || null;
+  return {
+    id: entry.id,
+    name: v.name,
+    kind: entry.kind,
+    units: v.units || '',
+    description: v.description || '',
+    documented: !!String(v.description || '').trim(),
+    source: sourceOf(entry),
+    subModel: sm ? { id: sm.id, name: sm.name, color: sm.color || null } : null,
+    missing: false,
+    ambiguous: duplicates.has(v.name),
+    element: options.element || null,
   };
 }
 

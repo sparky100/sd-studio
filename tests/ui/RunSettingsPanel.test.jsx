@@ -1,4 +1,5 @@
 import { describe, test, expect, vi, afterEach } from 'vitest';
+import { useState } from 'react';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import RunSettingsPanel from '../../src/ui/execute/RunSettingsPanel.jsx';
 
@@ -108,37 +109,106 @@ describe('RunSettingsPanel — slider parameters grouped by sub-model', () => {
   });
 });
 
-describe('RunSettingsPanel — output variables grouped by sub-model', () => {
+// The output editor: sections are named, ordered sets of outputs, saved on the
+// model. Every edit writes the groups AND the derived flat outputVariables
+// together (engine/outputGroups.js), which is the invariant that keeps the
+// report order and the engine's list from drifting apart.
+describe('RunSettingsPanel — output sections', () => {
   const model = {
-    ...baseModel({ outputVariables: ['a1'] }),
+    ...baseModel({ outputVariables: ['a1', 's1'] }),
     subModels: [{ id: 'sm_a', name: 'Bills' }, { id: 'sm_b', name: 'Emissions' }],
-    stocks: [{ id: 's1', name: 'cumulative_emissions', subModelId: 'sm_b' }],
+    stocks: [{ id: 's1', name: 'cumulative_emissions', units: 'tCO2', subModelId: 'sm_b' }],
     auxiliaries: [
-      { id: 'a1', name: 'unit_rate', subModelId: 'sm_a' },
-      { id: 'a2', name: 'dual_fuel_bill', subModelId: 'sm_a' },
-      { id: 'a3', name: 'annual_emissions', subModelId: 'sm_b' },
+      { id: 'a1', name: 'unit_rate', units: 'p/kWh', subModelId: 'sm_a' },
+      { id: 'a2', name: 'dual_fuel_bill', units: '£', subModelId: 'sm_a' },
     ],
   };
 
-  test('lists outputs under sub-model headings, A-Z within each', () => {
-    render(<RunSettingsPanel model={model} onChange={() => {}} />);
+  // Controlled wrapper, so a sequence of edits builds on each other the way
+  // they do in ModelDetail.
+  function Editor({ initial = model, onChange = () => {} }) {
+    const [current, setCurrent] = useState(initial);
+    return <RunSettingsPanel model={current} onChange={m => { setCurrent(m); onChange(m); }} />;
+  }
+
+  test('a model that has never been arranged reads as one "Outputs" section, in its old order', () => {
+    render(<Editor />);
+    expect(screen.getByLabelText('Rename section Outputs')).toBeTruthy();
     const text = document.body.textContent;
-    expect(text.indexOf('Bills')).toBeLessThan(text.indexOf('dual_fuel_bill'));
-    expect(text.indexOf('dual_fuel_bill')).toBeLessThan(text.indexOf('unit_rate'));
-    expect(text.indexOf('unit_rate')).toBeLessThan(text.indexOf('annual_emissions'));
+    expect(text.indexOf('unit_rate (p/kWh)')).toBeLessThan(text.indexOf('cumulative_emissions (tCO2)'));
   });
 
-  test('All selects every output in that group and keeps the others', () => {
+  test('renaming a section writes the name and leaves the selection alone', () => {
     const onChange = vi.fn();
-    render(<RunSettingsPanel model={model} onChange={onChange} />);
-    fireEvent.click(screen.getByLabelText('Select all outputs in Emissions'));
-    expect(onChange.mock.calls[0][0].experimentDefaults.outputVariables.sort()).toEqual(['a1', 'a3', 's1']);
+    render(<Editor onChange={onChange} />);
+    const input = screen.getByLabelText('Rename section Outputs');
+    fireEvent.change(input, { target: { value: 'P&L' } });
+    fireEvent.blur(input);
+    const written = onChange.mock.calls.at(-1)[0];
+    expect(written.outputGroups).toEqual([{ id: 'grp_outputs', name: 'P&L', variableIds: ['a1', 's1'] }]);
+    expect(written.experimentDefaults.outputVariables).toEqual(['a1', 's1']);
   });
 
-  test('None clears every output in that group', () => {
+  test('adding a section keeps every output where it was', () => {
     const onChange = vi.fn();
-    render(<RunSettingsPanel model={model} onChange={onChange} />);
-    fireEvent.click(screen.getByLabelText('Clear outputs in Bills'));
-    expect(onChange.mock.calls[0][0].experimentDefaults.outputVariables).toEqual([]);
+    render(<Editor onChange={onChange} />);
+    fireEvent.click(screen.getByText('+ Add section'));
+    const written = onChange.mock.calls.at(-1)[0];
+    expect(written.outputGroups.map(g => g.name)).toEqual(['Outputs', 'New section']);
+    expect(written.outputGroups[1].variableIds).toEqual([]);
+    expect(written.experimentDefaults.outputVariables).toEqual(['a1', 's1']);
+  });
+
+  test('a variable not yet shown can be added to a section, and is then an output', () => {
+    const onChange = vi.fn();
+    render(<Editor onChange={onChange} />);
+    // The picker offers only what no section holds.
+    expect(screen.queryByRole('option', { name: 'unit_rate' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Add a variable to Outputs'), { target: { value: 'a2' } });
+    const written = onChange.mock.calls.at(-1)[0];
+    expect(written.outputGroups[0].variableIds).toEqual(['a1', 's1', 'a2']);
+    expect(written.experimentDefaults.outputVariables).toEqual(['a1', 's1', 'a2']);
+  });
+
+  test('removing a variable takes it out of the outputs, and the picker offers it again', () => {
+    const onChange = vi.fn();
+    render(<Editor onChange={onChange} />);
+    fireEvent.click(screen.getByLabelText('Remove unit_rate from Outputs'));
+    const written = onChange.mock.calls.at(-1)[0];
+    expect(written.experimentDefaults.outputVariables).toEqual(['s1']);
+    expect(screen.getByRole('option', { name: 'unit_rate' })).toBeTruthy();
+  });
+
+  test('reordering inside a section changes the order the outputs are shown in', () => {
+    const onChange = vi.fn();
+    render(<Editor onChange={onChange} />);
+    fireEvent.click(screen.getByLabelText('Move cumulative_emissions up in Outputs'));
+    expect(onChange.mock.calls.at(-1)[0].experimentDefaults.outputVariables).toEqual(['s1', 'a1']);
+  });
+
+  test('reordering sections changes the section order, not the variables', () => {
+    const onChange = vi.fn();
+    render(<Editor onChange={onChange} />);
+    fireEvent.click(screen.getByText('+ Add section'));
+    fireEvent.click(screen.getByLabelText('Move section Outputs down'));
+    const written = onChange.mock.calls.at(-1)[0];
+    expect(written.outputGroups.map(g => g.name)).toEqual(['New section', 'Outputs']);
+    expect(new Set(written.experimentDefaults.outputVariables)).toEqual(new Set(['a1', 's1']));
+  });
+
+  test('deleting a section removes it and its outputs', () => {
+    const onChange = vi.fn();
+    render(<Editor onChange={onChange} />);
+    fireEvent.click(screen.getByLabelText('Delete section Outputs'));
+    const written = onChange.mock.calls.at(-1)[0];
+    expect(written.outputGroups).toEqual([]);
+    expect(written.experimentDefaults.outputVariables).toEqual([]);
+  });
+
+  test('the add picker groups by sub-model, so a large model stays navigable', () => {
+    render(<Editor />);
+    const picker = screen.getByLabelText('Add a variable to Outputs');
+    const labels = [...picker.querySelectorAll('optgroup')].map(g => g.getAttribute('label'));
+    expect(labels).toContain('Bills');
   });
 });

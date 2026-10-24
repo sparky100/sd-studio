@@ -50,6 +50,26 @@ describe('W3 orphan check is AST-based (CR-39)', () => {
     expect(orphanWarning(validateModel(m).warnings, 'rate')).toBe(false);
   });
 
+  test('an aux curated only into an output group is not an orphan', () => {
+    // Output groups are the Run settings' named sections (outputGroups.js);
+    // membership is curation, the same as the flat list used to be. Reading
+    // only experimentDefaults.outputVariables would report this as an orphan
+    // and send the modeller looking for a use it already has.
+    const m = base({
+      auxiliaries: [
+        { id: 'a1', name: 'spare', units: '', equation: '1' },
+        { id: 'a2', name: 'other', units: '', equation: '2' },
+      ],
+      outputGroups: [{ id: 'g1', name: 'Reported', variableIds: ['a1'] }],
+      experimentDefaults: { stopTime: 10, dt: 1, outputVariables: ['a2'] },
+    });
+    expect(orphanWarning(validateModel(m).warnings, 'spare')).toBe(false);
+    // Taking it out of the group makes it an orphan again — the warning is
+    // still doing its job.
+    const ungrouped = { ...m, outputGroups: [], experimentDefaults: { stopTime: 10, dt: 1 } };
+    expect(orphanWarning(validateModel(ungrouped).warnings, 'spare')).toBe(true);
+  });
+
   test('an aux referenced ONLY by a stock initial equation is not an orphan', () => {
     const m = base({
       stocks: [{ id: 's1', name: 'S', units: '', initialEquation: 'seed_level', nonNegative: false }],

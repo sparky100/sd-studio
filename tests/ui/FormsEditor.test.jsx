@@ -151,6 +151,20 @@ describe('FormsEditor filter box', () => {
 // always switch to the 'tableFunctions' tab regardless of what kind of
 // variable was actually being focused (e.g. Table tab's "Edit in Define" on
 // a flow row) — it now resolves to whichever tab actually holds the id.
+describe('FormsEditor — formula reading', () => {
+  test('an expanded card shows how its formula is built', () => {
+    const m = baseModel();
+    m.flows = [{ id: 'f1', name: 'outflow', units: '', equation: 'reservoir * rate + reservoir', sourceStockId: 's1', destStockId: null, biflow: false, description: '' }];
+    render(<FormsEditor model={m} onChange={() => {}} focusVariableId="f1" onClearFocusVariable={() => {}} />);
+    expect(screen.getByText('How this formula is built')).toBeTruthy();
+  });
+
+  test('a one-name formula gets no section — there is nothing to break down', () => {
+    render(<FormsEditor model={baseModel()} onChange={() => {}} focusVariableId="a1" onClearFocusVariable={() => {}} />);
+    expect(screen.queryByText('How this formula is built')).toBeNull();
+  });
+});
+
 describe('FormsEditor — focusVariableId (jump from Table/Draw)', () => {
   test('switches to the variable\'s own tab and expands its card, for a non-table-function variable', () => {
     render(<FormsEditor model={baseModel()} onChange={() => {}} focusVariableId="f1" onClearFocusVariable={() => {}} />);

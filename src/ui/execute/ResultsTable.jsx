@@ -2,6 +2,7 @@ import { useState, Fragment } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { buildResultsCsv, expandOutputColumns, columnHeaderLabel } from '../../reports/csvExport.js';
+import { orderColumnsBySection } from './resultsSeries.js';
 import { buildRunAnalysisJson, buildRunAnalysisMarkdown } from '../../reports/runAnalysisExport.js';
 import { IconDownload, IconClipboard } from '../shared/Icon.jsx';
 import { downloadText } from '../shared/downloadText.js';
@@ -47,6 +48,12 @@ export default function ResultsTable({ result, model, hiddenKeys, dateMode, comp
   const columns = hiddenKeys
     ? allColumns.filter(c => !hiddenKeys.has(c.element !== null ? `${c.id}::${c.element}` : c.id))
     : allColumns;
+
+  // The modeller's output sections, when they have arranged any: columns are
+  // reordered to match and the header gains a group row. Null (nothing to
+  // separate) leaves the flat table exactly as it was.
+  const grouped = orderColumnsBySection(columns, model);
+  const shownColumns = grouped ? grouped.items : columns;
 
   // Index each comparison's chartData rows by time so a lookup per table
   // row is O(1) — same time-value alignment as mergeComparisonData (not
@@ -143,13 +150,27 @@ export default function ResultsTable({ result, model, hiddenKeys, dateMode, comp
       <div style={{ overflow: 'auto', maxHeight: '360px', border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
         <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: t.fontSize.xs }}>
           <thead>
+            {grouped && (
+              <tr>
+                <th style={{ ...thStyle, rowSpan: 2 }}>{showDates ? 'Date' : 'Time'}</th>
+                {grouped.groups.map(g => (
+                  <th
+                    key={g.key ?? 'other'}
+                    colSpan={g.items.length * (1 + comparisonsByTime.length)}
+                    style={{ ...thStyle, textAlign: 'center', borderLeft: `1px solid ${d.border}` }}
+                  >
+                    {g.section?.name || 'Other'}
+                  </th>
+                ))}
+              </tr>
+            )}
             <tr>
-              <th style={thStyle}>{showDates ? 'Date' : 'Time'}</th>
-              {columns.map((c, i) => (
+              {!grouped && <th style={thStyle}>{showDates ? 'Date' : 'Time'}</th>}
+              {shownColumns.map((c, i) => (
                 <Fragment key={`${c.id}::${c.element ?? ''}::${i}`}>
-                  <th style={thStyle}>{columnHeaderLabel(c)}</th>
+                  <th style={grouped ? { ...thStyle, top: 28 } : thStyle}>{columnHeaderLabel(c)}</th>
                   {comparisonsByTime.map(cmp => (
-                    <th key={`cmp::${cmp.id}`} style={{ ...thStyle, color: d.textMuted, fontWeight: t.fontWeight.normal }}>
+                    <th key={`cmp::${cmp.id}`} style={{ ...thStyle, top: grouped ? 28 : 0, color: d.textMuted, fontWeight: t.fontWeight.normal }}>
                       {`${columnHeaderLabel(c)} (${cmp.label})`}
                     </th>
                   ))}
@@ -170,7 +191,7 @@ export default function ResultsTable({ result, model, hiddenKeys, dateMode, comp
                       ? formatDateAtStep(dateForTime(startDate, time, timeUnit).valueOf(), dateStepMs, timeUnit)
                       : joinTime}
                   </td>
-                  {columns.map((c, ci) => {
+                  {shownColumns.map((c, ci) => {
                     const raw = result.timeSeries[c.id][i];
                     const v = c.element !== null ? raw?.[c.element] : raw;
                     const key = c.element !== null ? `${c.id}::${c.element}` : c.id;

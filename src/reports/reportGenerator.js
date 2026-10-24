@@ -15,6 +15,7 @@ import { callLLM } from '../llm/apiClient.js';
 import { buildReportRecommendationsPrompt, parseReportRecommendations } from '../llm/prompts.js';
 import { getModelImageDataUrl } from '../ui/visual-designer/canvasExport.js';
 import { NODE_LABELS } from '../shared/nodeLabels.js';
+import { buildOutputSections, hasAuthoredSections } from '../engine/outputGroups.js';
 
 // Every string below comes from user-editable model/run data (names,
 // descriptions, narrative text, LLM-generated recommendations) — escape
@@ -66,7 +67,29 @@ export async function buildRunReport(model, result, experimentConfig, runMeta) {
     // arguments blows V8's call-stack limit past roughly 100k elements.
     const min = vals.reduce((a, b) => Math.min(a, b), Infinity), max = vals.reduce((a, b) => Math.max(a, b), -Infinity), final = vals.at(-1);
     const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
-    varStats.push({ name: v.name, units: v.units || '—', min, max, mean, final });
+    varStats.push({ id, name: v.name, units: v.units || '—', min, max, mean, final });
+  }
+
+  // The modeller's output sections, when they have arranged any: results are
+  // ordered and labelled by section, so the printed report reads in the order
+  // the modeller chose rather than the order the engine recorded.
+  const sections = hasAuthoredSections(model) ? buildOutputSections(model) : null;
+  let orderedStats = varStats;
+  if (sections) {
+    // Rank by section position, and within a section by the order the
+    // modeller put the rows in — not by the order the engine recorded them.
+    const rank = new Map();
+    for (const section of sections) {
+      for (const id of section.variableIds) if (!rank.has(id)) rank.set(id, rank.size);
+    }
+    const sectionNameOf = new Map();
+    for (const section of sections) {
+      for (const id of section.variableIds) if (!sectionNameOf.has(id)) sectionNameOf.set(id, section.name);
+    }
+    orderedStats = varStats
+      .map(stat => ({ ...stat, section: sectionNameOf.get(stat.id) ?? '', rank: rank.get(stat.id) ?? Number.MAX_SAFE_INTEGER }))
+      .sort((a, b) => a.rank - b.rank)
+      .map(({ rank: _rank, ...stat }) => stat);
   }
 
   // Goal status
@@ -88,14 +111,15 @@ export async function buildRunReport(model, result, experimentConfig, runMeta) {
     model, experimentConfig: experimentConfig || {},
     runId, runLabel, engineVersion, seed, prnAlgorithm,
     narrativeText, modelDescriptionText,
-    dateStr, imageDataUrl, allLoops, varStats, goalRows, recommendations,
+    dateStr, imageDataUrl, allLoops, varStats: orderedStats, hasSections: Boolean(sections),
+    goalRows, recommendations,
   };
 }
 
 export function runReportHtml(report) {
   const {
     model, experimentConfig, runId, runLabel, engineVersion, seed, prnAlgorithm,
-    narrativeText, modelDescriptionText, dateStr, imageDataUrl, allLoops, varStats, goalRows, recommendations,
+    narrativeText, modelDescriptionText, dateStr, imageDataUrl, allLoops, varStats, hasSections, goalRows, recommendations,
   } = report;
 
   return `<!DOCTYPE html>
@@ -159,7 +183,7 @@ ${allLoops.length > 0 ? `<h3>Feedback Loops</h3><ul>${allLoops.map(l => `<li cla
 </table>
 
 <h2>3. Results</h2>
-${varStats.length > 0 ? `<table><tr><th>Variable</th><th>Units</th><th>Min</th><th>Max</th><th>Mean</th><th>Final</th></tr>${varStats.map(v => `<tr><td>${esc(v.name)}</td><td>${esc(v.units)}</td><td>${v.min.toFixed(3)}</td><td>${v.max.toFixed(3)}</td><td>${v.mean.toFixed(3)}</td><td>${v.final.toFixed(3)}</td></tr>`).join('')}</table>` : '<p><em>No output variables recorded.</em></p>'}
+${varStats.length > 0 ? `<table><tr>${hasSections ? '<th>Section</th>' : ''}<th>Variable</th><th>Units</th><th>Min</th><th>Max</th><th>Mean</th><th>Final</th></tr>${varStats.map(v => `<tr>${hasSections ? `<td>${esc(v.section)}</td>` : ''}<td>${esc(v.name)}</td><td>${esc(v.units)}</td><td>${v.min.toFixed(3)}</td><td>${v.max.toFixed(3)}</td><td>${v.mean.toFixed(3)}</td><td>${v.final.toFixed(3)}</td></tr>`).join('')}</table>` : '<p><em>No output variables recorded.</em></p>'}
 ${goalRows.length > 0 ? `<h3>Goal Status</h3><table><tr><th>Goal</th><th>Target</th><th>Actual</th><th>Status</th></tr>${goalRows.map(g => `<tr><td>${esc(g.label)}</td><td>${esc(g.target)}</td><td>${esc(g.actual)}</td><td class="${g.met ? 'goal-met' : 'goal-miss'}">${g.met ? '✓ Met' : '✗ Missed'}</td></tr>`).join('')}</table>` : ''}
 
 <h2>4. Narrative</h2>
@@ -212,7 +236,7 @@ function mdTable(headers, rows) {
 export function runReportMarkdown(report) {
   const {
     model, experimentConfig: cfg, runId, runLabel, engineVersion, seed, prnAlgorithm,
-    narrativeText, modelDescriptionText, dateStr, allLoops, varStats, goalRows, recommendations,
+    narrativeText, modelDescriptionText, dateStr, allLoops, varStats, hasSections, goalRows, recommendations,
   } = report;
   const out = [];
   out.push(`# ${md(model.name)}`, '', '**Simulation Analysis Report**', '',
@@ -241,7 +265,10 @@ export function runReportMarkdown(report) {
 
   out.push('## 3. Results', '');
   out.push(varStats.length > 0
-    ? mdTable(['Variable', 'Units', 'Min', 'Max', 'Mean', 'Final'], varStats.map(v => [v.name, v.units, v.min.toFixed(3), v.max.toFixed(3), v.mean.toFixed(3), v.final.toFixed(3)]))
+    ? mdTable(
+      hasSections ? ['Section', 'Variable', 'Units', 'Min', 'Max', 'Mean', 'Final'] : ['Variable', 'Units', 'Min', 'Max', 'Mean', 'Final'],
+      varStats.map(v => [...(hasSections ? [v.section] : []), v.name, v.units, v.min.toFixed(3), v.max.toFixed(3), v.mean.toFixed(3), v.final.toFixed(3)]),
+    )
     : '_No output variables recorded._', '');
   if (goalRows.length > 0) {
     out.push('### Goal Status', '', mdTable(['Goal', 'Target', 'Actual', 'Status'], goalRows.map(g => [g.label, g.target, g.actual, g.met ? '✓ Met' : '✗ Missed'])), '');

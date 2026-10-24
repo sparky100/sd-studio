@@ -17,6 +17,7 @@ const VALIDATION_LOOP_CAP = 500;
 import { labelFor } from '../shared/nodeLabels.js';
 import { isCalendarModeEnabled } from './calendarTime.js';
 import { getSubscripts, hasSubscripts, subscriptsEqual, subscriptsEqualOrdered, elementsOfSubscripts } from './subscriptUtils.js';
+import { outputsOf } from './outputGroups.js';
 
 // `errorsOnly`: stop after the blocking errors and skip the warnings pass
 // (which includes loop detection). Deciding whether a model can RUN needs
@@ -641,7 +642,11 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
   }
 
   // ── W3: Orphaned variable (aux not referenced anywhere and not in outputs) ────
-  const outputIds = new Set(experimentDefaults.outputVariables || []);
+  // "In outputs" means "curated into an output group OR still on the flat
+  // list" — outputsOf is the one accessor for that question (outputGroups.js).
+  // Reading only experimentDefaults.outputVariables would report every
+  // variable curated solely into a group as an orphan.
+  const outputIds = new Set(outputsOf(modelJson));
   // A table function's lookup input is a real reference too — but it's stored
   // as inputVariableId (a variable id), not as equation text, so an equation
   // walk can never see it. Any aux feeding a table function's x-axis counts

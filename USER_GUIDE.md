@@ -120,6 +120,8 @@ Every Flow, Auxiliary, and Constant (except the plain-number kind) has an **equa
 
 Stocks have an **Initial Value** field instead of an equation — the starting value the simulation begins with, which can itself be a formula (as long as it doesn't reference another Stock).
 
+⚠️ **Long formulas get a reading view.** Under the equation box, **How this formula is built** reads the expression as its parts rather than as one line: a sum lists its signed terms, a product its factors (with `÷` marked), an `IF_THEN_ELSE` or a `flag × A + (1 − flag) × B` branch is named as one, and a subexpression that appears twice is badged with the same letter both times — so you can see that the same segment mix is both a multiplier and a divisor, instead of trusting that it is. The line above it says how big the formula is (variables, operators, depth) and marks it **long** past 8 variables or 3 levels; the section opens itself when it is long and stays folded when it is not. **Hover any name in it** to see what that variable is — its kind, units, your description, its value or equation, and its sub-model. Clicking a name selects that variable on the canvas. Nothing is added to your model and the equation is not changed: this is a way to read it, not a rewrite. If a subscripted variable has per-element formulas, the view says how many elements differ but shows the formula the rest share.
+
 ⚠️ **Units are optional but recommended.** Leaving units blank produces only a warning, never an error — but filling them in (e.g. `people`, `$/month`) lets Loop catch unit-mismatch mistakes in your equations that would otherwise fail silently.
 
 ## 7. Running your first simulation

@@ -7,6 +7,7 @@ const sourceModel = {
   evidence: [{ id: 'e1', description: 'Real evidence', dataPoints: [{ time: 0, value: 1 }] }],
   assumptions: [{ id: 'a1', text: 'Real assumption' }],
   backingLinks: [{ id: 'bl1', targetType: 'stock', targetId: 's1' }],
+  outputGroups: [{ id: 'g1', name: 'Cash & funding', variableIds: ['s1'] }],
 };
 
 describe('restorePreservedFields', () => {
@@ -48,6 +49,15 @@ describe('restorePreservedFields', () => {
     restorePreservedFields(candidate, sourceModel);
     expect(candidate).toEqual(candidateCopy);
     expect(sourceModel).toEqual(sourceCopy);
+  });
+
+  test('a Describe edit cannot empty or reorder the report sections', () => {
+    // The LLM is never asked to curate outputs, so a returned [] (or its own
+    // guess at an order) must not survive. Section order is the report.
+    const candidate = { stocks: [], outputGroups: [] };
+    expect(restorePreservedFields(candidate, sourceModel).outputGroups).toEqual(sourceModel.outputGroups);
+    const guessed = { stocks: [], outputGroups: [{ id: 'x', name: 'Invented', variableIds: ['s1'] }] };
+    expect(restorePreservedFields(guessed, sourceModel).outputGroups).toEqual(sourceModel.outputGroups);
   });
 
   // subModels (ADR-024) is deliberately NOT in PRESERVED_FIELDS — see

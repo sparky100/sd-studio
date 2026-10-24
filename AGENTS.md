@@ -73,6 +73,239 @@ Power is still 72 crossings).
 graphs, is never worse than the input order, is deterministic and stays
 under 500ms on 30 lanes. twelve-sector-city: 400 to 103 crossings.
 
+## A long formula, read as a structure: the formula outline and the hover peek
+**Date:** October 2026 | **Status:** Complete (Plan A; splitting and per-element explanation not started)
+
+### Problem
+The electric-supplier model's tariff is one expression with 27 references and
+four levels of nesting, with the same five-term segment mix written twice —
+once as the multiplier, once as the denominator of a load-shape ratio — and
+`seg_cap_factor` applied on both sides of a `/10`. It runs; it cannot be read.
+
+The Explain panel answers *across* variables (a derivation tree), and never
+*within* one formula. Two constraints blocked the obvious fix:
+
+- A hover on the equation field is impossible as built: the visible glyphs are
+  an `aria-hidden` overlay with `pointer-events: none` over a textarea whose
+  own text is transparent.
+- Subscripted names lose their element before any explanation sees them
+  (`getReferencedVariables` reduces `IndexedVar` to its base name, and
+  `astFor` ignores `exceptEquations`).
+
+And the bigger question: should a formula this long be *split* instead? It
+should not be split automatically. Formula length and element count are the
+same budget — a model with hundreds of elements stays navigable partly because
+one formula is long — so splitting is the author's decision, not the reader's.
+
+### Fix (ADR-043)
+- **`src/engine/formulaOutline.js`** (new, pure), all from the AST the engine
+  already parses:
+  - `buildFormulaOutline` — nested blocks: sums with **signed terms**,
+    products with `×`/`÷`, powers, `IF_THEN_ELSE`, function calls, and the
+    `flag × A + (1 − flag) × B` idiom named "either/or on <flag>". One-line
+    renderings **parenthesise where the parenthesis changes the meaning**.
+  - `formulaSize` / `overBudget` / `sizeWords` — 8 references and 3 levels
+    deep is the budget, and it is a **warning**: this model exceeds it.
+  - `findRepeatedParts` — structural keys; both copies of a subexpression get
+    the same badge. Substantial repeats only (≥5 nodes).
+  - `outlineToText` — the same tree as indented text, for print and Markdown.
+- **`src/ui/shared/FormulaReader.jsx`** — the outline, rendered: collapsing
+  blocks, badges, names as buttons that select on the canvas.
+- **`VariablePeek.jsx` + `peekVariable`** (`modelExplanation.js`, cached per
+  model object, no loop detection) — name, kind, units, the author's
+  description, value/equation, sub-model. No description says so and shows the
+  equation, so a peek is never empty.
+- **Where it appears:**
+  - **Inspector → "How this formula is built"**, directly under the equation
+    field; open by itself over budget, folded below it. A single name or
+    number gets no section. Per-element overrides are **counted, not shown**.
+  - **Define → each variable card** gets the same section, collapsed.
+  - **Table (Edit) → the formula cell** shows the formula as **coloured,
+    hoverable words** (`FormulaTokens`), so the one view that lists every
+    formula in the model answers "what is this name?" without leaving it. A
+    token is a span, not a button, so a click still opens the editor.
+  - **Model documentation** (HTML and Markdown) lists a long formula's parts
+    as indented text under it — the only form of the reading view that
+    survives print. Only over-budget formulas, so the document does not
+    triple.
+
+### Decisions
+1. A reading layer, not a splitter: nothing is written to `model_json`, and no
+   element is added to the canvas.
+2. Hover lives on the read view, never behind the transparent textarea — the
+   editor keeps its existing overlay and gains no hover logic.
+3. Touch taps select; hover is a pointer/keyboard affordance. No tap-to-pin.
+4. The outline explains the apply-to-all formula and says how many elements
+   differ, rather than explaining one element as though it were all of them.
+
+### Not changed
+- **Splitting into named variables** ("Name this part") — the permanent fix,
+  and its own decision: it needs selection in the field, a naming step, and a
+  placement rule so the canvas does not simply inherit the problem.
+- **Element-aware explanation** (`demand[East]` as its own node,
+  `exceptEquations` expanded, an element selector). `subscriptFlatten.js`
+  (ADR-041) is the machine; out of scope here.
+- **Per-term values from a run** — Design has no run series (only the loop
+  ranking), so a term's value needs the last run or a trace run.
+- The mobile card's one-line formula preview (hover has no meaning on touch)
+  and the published simulator (which carries no equations).
+
+### Verification
+`tests/engine/formulaOutline.test.js` (35: sums and signs, products with `÷`,
+`a / (b / c)` not distributed, indexed names keeping their element, quoted
+names, calls, `IF_THEN_ELSE`, the either/or branch named, size and budget
+words, repeats and their threshold, the parse-error path, parenthesisation,
+`outlineToText`), `tests/ui/FormulaReader.test.jsx` (14: outline, size, hover
+peeks with and without a description, click-to-select, repeat badge,
+collapse/expand, parse error, the section open over budget and folded below
+it, no section for a bare name, the override count),
+`tests/ui/InspectorPanel.test.jsx` (+5: the wiring in the Inspector),
+`tests/ui/TableTab.test.jsx` (+2: a token's hover peek, and a click still
+opening the editor), `tests/ui/FormsEditor.test.jsx` (+2: the section on an
+expanded card, and none for a one-name formula),
+`tests/reports/modelDocumentation.test.js` (+3: parts in Markdown and HTML,
+none for a short formula, none for a constant). Engine project passing; the
+touched UI files passing. The production build and the full UI suite are
+**not re-verified after the Table/Define/documentation surfaces** — both are
+queued, and the log is not claiming them until they run. MCP bundle
+regenerated at 0.8.10 (`modelExplanation.js` and the documentation builder are
+bundled), and `check` passes.
+
+---
+
+## Output groups: one curated, ordered list of outputs for every surface
+**Date:** October 2026 | **Status:** ✅ Complete (steps 1–3; the statement view is not started)
+
+### Problem
+Every surface that shows outputs answered "which ones, in what order?" for
+itself, from `experimentDefaults.outputVariables` — a flat, append-ordered
+list. The Results table drew 42 columns for a 27-output model with nothing
+saying which belonged together; charts grouped by sub-model only; the PDF,
+the published page and the AI digest each re-derived order. A modeller
+wanting Cash / Margin / Customers sections had nowhere to say so, so the
+financial summary was retyped into the Overview notes by hand.
+
+### Fix — step 1, the primitive
+- **`src/engine/outputGroups.js`** (new, pure): `normaliseOutputGroups`,
+  `outputsOf`, `buildOutputSections`, `sectionIdOf`. A group is
+  `{ id, name, variableIds }` at the top level of `model_json`; section
+  order is array order, row order is the order inside `variableIds`, and a
+  variable belongs to at most one group.
+- **Read-time migration, not a rewrite.** A file with no groups reads as one
+  group, "Outputs", in exactly the old order; nothing changes until the
+  model is saved, so exported old files and the XMILE/`.mdl` importers keep
+  working.
+- **Two readers that were not display, and would have lied:**
+  `validator.js`'s W3 orphan check now counts a variable curated only into a
+  group as used (otherwise every grouped output is reported as an orphan),
+  and `resultsDigest.js` takes membership and order from `outputsOf` so the
+  AI reads groups in the same order as the Results table.
+- `resolveNodesDelete` also strips a deleted variable from its groups, but
+  keeps the group: a named section is the modeller's, and emptying one is
+  not a request to delete it.
+- `outputGroups` is in `PRESERVED_FIELDS`, so a Describe edit cannot empty or
+  reorder the report sections. New models carry `outputGroups: []`.
+- **`supabase/migrations/015_published_output_groups.sql`** adds the key to
+  the published payload's whitelist (it restates 014's function with one key
+  added). Additive and inert until the app writes groups — apply it before
+  the deploy that does.
+
+### Step 2 — the editor and the results surfaces
+- **Run → Settings is now a section editor**: add, rename, reorder and delete
+  a section; reorder its rows; add a variable from a sub-model-grouped
+  picker; remove one. `withOutputGroups` is the one writer — every edit sets
+  the groups AND the derived flat `outputVariables` in the same operation,
+  which is the invariant that stops the two drifting.
+- **One grouping helper for every surface**: `groupItemsBySections` /
+  `orderItemsBySections` in the engine, so the canvas, the table and the CSV
+  cannot order differently. `resultsSeries.js` delegates to them. Rows follow
+  the section's own order (the editor's up/down controls reorder the output),
+  not the order the engine recorded them in.
+- **Results**: the table gains a two-tier header (a section spanning its
+  columns) and reorders columns into section order; the per-variable grid,
+  overlay charts and metric cards group by section; `ResultsSubGroup` takes a
+  generic label so section and sub-model headings share one look.
+- **Sections supersede sub-models only once authored.** The signal is the
+  presence of `outputGroups`: the migration never writes it, other settings
+  writes spread the model without adding it, and new models start at `[]`.
+  So a model nobody has arranged keeps the sub-model headings it always had;
+  deleting every section returns to them.
+
+### Step 3 — the deliverables
+- **CSV**: columns follow section order and each header reads
+  `Section — Name (unit)`. A separate group *column* would repeat a section
+  on every time row, so the grouping lives in the header where a pivot or a
+  reader looks. A model with no sections is byte-identical to before.
+- **Run report (PDF/Markdown)**: a Section column on the results table, rows
+  ordered by section and then by the modeller's own row order.
+- **Model documentation (HTML/Markdown)**: an **Outputs** section listing
+  each section and its variables, in order — the document's own contents
+  page.
+- **Published simulator**: the page and the case comparison group their
+  outputs by section; the publish panel seeds "Outputs to show" from
+  `outputsOf`, so the client sees the author's sections in the author's
+  order.
+- **Loop MCP 0.8.11**: a run's JSON carries `outputSections` (null when the
+  model has none, so the two states are distinguishable), and
+  `loop_edit_model` gains `set_output_sections`, which replaces the list by
+  variable name, refuses a variable in two sections, and derives the flat
+  list through `withOutputGroups`.
+
+### Not changed
+- **The statement view — periods, per-row aggregation, subtotals, derived
+  rows — is not started.** Sections are the ordering layer it will use; the
+  two decisions it needs (element layout per table, aggregation stored per
+  row) are still open.
+- `experimentDefaults.outputVariables` still exists and is still what the
+  engine and older callers pass. It is now derived; an entry no group covers
+  surfaces in a trailing "Not in a group" section rather than disappearing —
+  the safety net for the sensitivity panel, which still unions an output into
+  the flat list.
+- The published **chart** comparison still draws one chart per output;
+  sections head them rather than replacing them with a table.
+
+### Verification
+`tests/engine/outputGroups.test.js` (30: the step-1 rules above, plus the
+editing helpers, `withOutputGroups` writing both lists, materialising the
+stray bucket, and when sections count as authored). `modelHealth3J.test.js`
+(+1), `resultsDigest.test.js` (+3), `resolveNodesDelete.test.js` (+1),
+`preservedFields.test.js` (+1).
+
+Step 2: `resultsSeries.test.js` (+9: section grouping, sub-model fallback,
+subscripted elements, column ordering, the synthetic "Not in a group"
+section); `RunSettingsPanel.test.jsx` (8 editor cases, replacing the old
+flat-checklist ones); `ResultsTable.test.jsx` (+3: spanning header, the
+comparison-aware colSpan, one Time header); `ResultsCanvas.test.jsx` (+2:
+sections replace sub-model headings, and only once authored).
+
+Step 3: `csvExport.test.js` (+2: header order and values follow sections);
+`reportGenerator.test.js` (new, 4: the Section column in HTML and Markdown,
+row order, and no change for a model with no sections);
+`modelDocumentation.test.js` (+4); `PublishedSimulatorSection.test.jsx` (+1:
+sections seed the exposed outputs in order); `loopMcpEdit.test.js` (+4:
+setting sections, the derived flat list, the two refusals, `outputSections`
+in a run's JSON).
+
+Engine project 90 files / 1,721 passing. UI suite 2,328 tests: **2,322
+passing**, with two failures that are not this work — `formatValue.test.js`
+(Node's ICU renders `US$` where the test expects `$`) and a 5-second timeout
+in `DesignLoopRanking.test.jsx`, which passes when run alone and only times
+out under a full-suite run on a loaded machine. Production build succeeds.
+MCP bundle regenerated at 0.8.11 and `check` passes.
+
+**Verification note:** both of the failures seen during these runs are
+environmental and reproduce the repository's existing flakiness: heavy
+`VisualDesigner`/`DesignLoopRanking` tests time out under load, and
+`fullLoopAnalysis.test.js` is timing-sensitive. Each passes on its own and in
+a clean run; the numbers above are from the clean runs.
+
+Also fixed a Windows-checkout trap found while verifying step 1:
+`mcp/skills/**` is now pinned to LF in `.gitattributes` (the same reason
+`PROMPT_PACK.md` is), and `SKILL.md` was normalised on disk — the committed
+bytes are unchanged.
+
+---
+
 ## Opening a large model: validation 2.9 s → 0.6 s
 **Date:** October 2026 | **Status:** Complete
 

@@ -3,7 +3,7 @@ import { getPublishedSimulator, simulatorUrl } from '../../db/publishedSimulator
 import { useSimulation } from '../execute/useSimulation.js';
 import { runConfigFor } from '../execute/FitToDataPanel.jsx';
 import { applyOverrides, listOverridableVariables, parseOverrideKey } from '../../engine/applyOverrides.js';
-import { expandSeries, buildChartData, filterChartDataToSeries, mergeComparisonData, groupBySubModel } from '../execute/resultsSeries.js';
+import { expandSeries, buildChartData, filterChartDataToSeries, mergeComparisonData, groupBySubModel, groupBySection } from '../execute/resultsSeries.js';
 import { evaluateGoals } from '../../engine/goalsEvaluation.js';
 import { validateModel } from '../../engine/validator.js';
 import ResultsPerVariableGrid from '../execute/ResultsPerVariableGrid.jsx';
@@ -384,7 +384,7 @@ export default function SimulatorPage({ modelId }) {
   );
   // The outputs by sub-model, each group collapsible (null: render flat).
   const outputGroups = useMemo(
-    () => (modelJson ? groupBySubModel(visibleSeries, modelJson) : null),
+    () => (modelJson ? groupBySection(visibleSeries, modelJson) || groupBySubModel(visibleSeries, modelJson) : null),
     [visibleSeries, modelJson],
   );
 
@@ -751,7 +751,7 @@ export default function SimulatorPage({ modelId }) {
                   </p>
                   <div style={{ opacity: rerunning ? 0.5 : 1, transition: 'opacity 150ms' }} aria-busy={rerunning}>
                   {outputGroups ? outputGroups.map(g => (
-                    <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
+                    <ResultsSubGroup key={g.key ?? g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} label={g.section?.name} count={g.items.length}>
                       <ResultsPerVariableGrid
                         model={modelJson}
                         seriesList={g.items}

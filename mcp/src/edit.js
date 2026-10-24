@@ -19,6 +19,7 @@ import { renameVariableEverywhere, isNameTaken, planVariableDelete } from '../..
 import { resolveNodesDelete } from '../../src/ui/visual-designer/resolveNodesDelete.js';
 import { renameSubscriptElement, SubscriptElementError } from '../../src/engine/subscriptElements.js';
 import { declareSubModelInterface, removeSubModelInterface, isInterfaceDeclared, subModelPorts } from '../../src/engine/subModelInterface.js';
+import { withOutputGroups } from '../../src/engine/outputGroups.js';
 
 export class EditError extends Error {}
 
@@ -250,6 +251,38 @@ const OPS = {
         backingLinks: (m.backingLinks || []).filter(bl => !(bl.targetType === 'causal_link' && goneSet.has(bl.targetId))),
       },
       log: `Removed the causal link "${from.name}" → "${to.name}".`,
+    };
+  },
+
+  // The Run settings' named, ordered output sections (engine/outputGroups.js).
+  // Replaces the whole list rather than offering five small ops: an assistant
+  // says "these are the sections, in this order". Variables keep their ids and
+  // the engine-facing flat outputVariables list is derived, exactly as the
+  // app's own editor does it (withOutputGroups), so the two cannot drift.
+  set_output_sections(m, op) {
+    if (!Array.isArray(op.sections)) {
+      throw new EditError('"set_output_sections" needs `sections`: a list of { "name", "variables": [names] } in order.');
+    }
+    const seen = new Map();
+    const groups = op.sections.map((section, index) => {
+      const name = String(section?.name ?? '').trim();
+      if (!name) throw new EditError(`sections[${index}] needs a "name".`);
+      const variables = Array.isArray(section?.variables) ? section.variables : [];
+      const variableIds = variables.map(entry => {
+        const { v } = requireVariable(m, entry, { kinds: ['stock', 'flow', 'auxiliary'] });
+        if (seen.has(v.id)) {
+          throw new EditError(`"${v.name}" is in two sections ("${seen.get(v.id)}" and "${name}"). A variable belongs to one section: the order is the point.`);
+        }
+        seen.set(v.id, name);
+        return v.id;
+      });
+      return { id: `grp_${index + 1}`, name, variableIds };
+    });
+    const next = withOutputGroups(m, groups);
+    const count = groups.reduce((n, g) => n + g.variableIds.length, 0);
+    return {
+      model: next,
+      log: `Set ${groups.length} output section${groups.length === 1 ? '' : 's'} (${count} variable${count === 1 ? '' : 's'}): ${groups.map(g => g.name).join(' → ')}.`,
     };
   },
 

@@ -310,6 +310,58 @@ describe('sub-model feedback loops', () => {
   });
 });
 
+describe('model documentation, formula parts', () => {
+  // A printed page cannot hover a name, so a formula the app would outline
+  // gets the same outline here — but only when it is over budget. Listing the
+  // parts of every `price * 2` would triple the document to say nothing.
+  const longModel = {
+    name: 'Supplier',
+    stocks: [],
+    flows: [],
+    auxiliaries: [
+      {
+        id: 'a1', name: 'Unit rate', units: 'p/kWh',
+        equation: '(share_standard * kwh_standard + share_e7 * kwh_e7) * (blend * capped_flag * cap_unit + blend * (1 - capped_flag) * fwd * retail_losses)',
+      },
+      { id: 'a2', name: 'Simple', units: '1', equation: 'blend * 2' },
+    ],
+    constants: [
+      { id: 'c1', name: 'share_standard', value: 0.4 },
+      { id: 'c2', name: 'kwh_standard', value: 2900 },
+      { id: 'c3', name: 'share_e7', value: 0.2 },
+      { id: 'c4', name: 'kwh_e7', value: 4200 },
+      { id: 'c5', name: 'blend', value: 1 },
+      { id: 'c6', name: 'capped_flag', value: 1 },
+      { id: 'c7', name: 'cap_unit', value: 10 },
+      { id: 'c8', name: 'fwd', value: 9 },
+      { id: 'c9', name: 'retail_losses', value: 1.05 },
+    ],
+  };
+
+  test('a long formula is listed as its parts, in Markdown and HTML', () => {
+    const doc = buildModelDocumentation(longModel);
+    const md = modelDocumentationMarkdown(doc);
+    const html = modelDocumentationHtml(doc);
+    expect(doc.variables.find(v => v.id === 'a1').parts.length).toBeGreaterThan(2);
+    expect(md).toContain('**Parts:**');
+    expect(html).toContain('class="parts"');
+    // The named branch survives into print, which is the point.
+    expect(md).toMatch(/either\/or on capped_flag/);
+  });
+
+  test('a short formula gets no parts section', () => {
+    const doc = buildModelDocumentation(longModel);
+    const simple = doc.variables.find(v => v.id === 'a2');
+    expect(simple.parts).toBeNull();
+    expect(modelDocumentationMarkdown(doc)).not.toMatch(/Simple[\s\S]*Parts:/);
+  });
+
+  test('a constant is a value, not a formula, and gets no parts', () => {
+    const doc = buildModelDocumentation(longModel);
+    for (const v of doc.variables.filter(x => x.kind === 'constant')) expect(v.parts).toBeNull();
+  });
+});
+
 describe('model documentation without the evidence', () => {
   const m = {
     name: 'M',
@@ -332,5 +384,49 @@ describe('model documentation without the evidence', () => {
   test('an evidence record sent without its series keeps its point count', () => {
     const doc = buildModelDocumentation({ ...m, evidence: [{ id: 'e1', description: 'x', dataPointCount: 12 }] });
     expect(doc.evidence[0].pointCount).toBe(12);
+  });
+});
+
+// The modeller's output sections (engine/outputGroups.js) are the document's
+// own table of contents: what it reports on, in the order the report uses.
+describe('output sections in the documentation', () => {
+  const sectioned = () => ({
+    ...model,
+    outputGroups: [
+      { id: 'g1', name: 'Supply', variableIds: ['s1', 'f1'] },
+      { id: 'g2', name: 'Emissions', variableIds: ['s2'] },
+      { id: 'g3', name: 'Empty', variableIds: [] },
+    ],
+  });
+
+  test('lists the sections and their variables in order', () => {
+    const doc = buildModelDocumentation(sectioned());
+    expect(doc.outputSections.map(s => s.name)).toEqual(['Supply', 'Emissions', 'Empty']);
+    expect(doc.outputSections[0].variables).toEqual([
+      { name: 'Capacity', units: 'GW' },
+      { name: 'Build rate', units: 'GW/yr' },
+    ]);
+  });
+
+  test('Markdown carries them as a heading with a bullet per variable', () => {
+    const md = modelDocumentationMarkdown(buildModelDocumentation(sectioned()));
+    expect(md).toContain('## Outputs');
+    expect(md).toContain('### Supply');
+    expect(md).toContain('- Capacity (GW)');
+    expect(md.indexOf('### Supply')).toBeLessThan(md.indexOf('### Emissions'));
+  });
+
+  test('HTML carries them too, with an empty section saying so', () => {
+    const html = modelDocumentationHtml(buildModelDocumentation(sectioned()));
+    expect(html).toContain('<h2>Outputs</h2>');
+    expect(html).toContain('Capacity');
+    expect(html).toContain('No variables.');
+  });
+
+  test('a model that has never been arranged gets no Outputs section', () => {
+    const doc = buildModelDocumentation(model);
+    expect(doc.outputSections).toEqual([]);
+    expect(modelDocumentationMarkdown(doc)).not.toContain('## Outputs');
+    expect(modelDocumentationHtml(doc)).not.toContain('<h2>Outputs</h2>');
   });
 });

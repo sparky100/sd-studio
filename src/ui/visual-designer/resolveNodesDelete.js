@@ -14,6 +14,18 @@ function withoutVariable(experimentDefaults, id) {
   return ed;
 }
 
+// The same removal from the model's output groups. A group is left in place
+// even when that empties it: it is a section the modeller named, and deleting
+// one variable is not a request to delete the section (and it can be filled
+// again). Sections render nothing for an empty group, so nothing breaks.
+function withoutGroupMember(outputGroups, id) {
+  return (outputGroups || []).map(group => (
+    Array.isArray(group?.variableIds)
+      ? { ...group, variableIds: group.variableIds.filter(v => v !== id) }
+      : group
+  ));
+}
+
 export function resolveNodesDelete(model, ids) {
   let u = { ...model };
   for (const id of ids) {
@@ -65,6 +77,9 @@ export function resolveNodesDelete(model, ids) {
       // ignored by a run, but left behind they are stale entries in the
       // settings and in the published simulator's defaults.
       ...(u.experimentDefaults ? { experimentDefaults: withoutVariable(u.experimentDefaults, id) } : {}),
+      // ...and the curated output groups. The group itself stays (see
+      // withoutGroupMember above).
+      ...(Array.isArray(u.outputGroups) ? { outputGroups: withoutGroupMember(u.outputGroups, id) } : {}),
       // A sub-model whose headline it was keeps the sub-model, without a
       // headline, rather than pointing at nothing.
       ...(u.subModels ? { subModels: u.subModels.map(sm => (sm.headlineVariableId === id ? { ...sm, headlineVariableId: null } : sm)) } : {}),

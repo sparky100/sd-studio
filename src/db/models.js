@@ -7,6 +7,9 @@ import { supabase } from './supabase.js';
 const EMPTY_MODEL_JSON = {
   stocks: [], flows: [], auxiliaries: [], constants: [],
   tableFunctions: [], causalLinks: [], goals: [],
+  // Named, ordered sections of outputs (engine/outputGroups.js). Empty means
+  // "not curated yet"; the Run settings editor fills it in.
+  outputGroups: [],
   graph: { nodes: {}, edges: [] },
   experimentDefaults: {
     stopTime: 100, dt: 0.25, integrationMethod: 'rk4',

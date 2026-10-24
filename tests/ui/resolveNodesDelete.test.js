@@ -28,5 +28,25 @@ describe('resolveNodesDelete — what else goes with a variable', () => {
     expect('tests' in m).toBe(false);
     expect('subModels' in m).toBe(false);
     expect('experimentDefaults' in m).toBe(false);
+    expect('outputGroups' in m).toBe(false);
+  });
+
+  test("its membership of an output group, but not the group itself", () => {
+    // A named section is the modeller's, not the variable's: emptying one is
+    // not a request to delete it, and it can be filled again.
+    const withGroups = {
+      ...model(),
+      outputGroups: [
+        { id: 'g1', name: 'Cash', variableIds: ['a', 's'] },
+        { id: 'g2', name: 'Empty', variableIds: ['a'] },
+      ],
+    };
+    const m = resolveNodesDelete(withGroups, ['a']);
+    expect(m.outputGroups).toEqual([
+      { id: 'g1', name: 'Cash', variableIds: ['s'] },
+      { id: 'g2', name: 'Empty', variableIds: [] },
+    ]);
+    // ...and the flat list is cleaned at the same time, as before.
+    expect(m.experimentDefaults.outputVariables).toEqual(['s']);
   });
 });

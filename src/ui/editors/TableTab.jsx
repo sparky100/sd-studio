@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import EquationEditor from '../shared/EquationEditor.jsx';
+import FormulaTokens from '../shared/FormulaTokens.jsx';
 import { getVariableNames } from './variableNames.js';
 import { updateVariableField } from './variableFieldUpdate.js';
 import { planVariableDelete, isNameTaken } from '../../engine/variableUsage.js';
@@ -266,7 +267,13 @@ function FormulaCell({ row, model, onChange, isEditing, onStartEdit, onStopEdit,
         title="Click to edit"
         style={{ cursor: 'text', display: 'block', color: row.formulaText ? d.text : d.textMuted }}
       >
-        {row.formulaText || '—'}
+        {/* Read as coloured, hoverable words: the cell shows every formula in
+            the model, so it is where "what is this name?" is asked most
+            often. A token is a span, not a button, so the click still
+            bubbles and opens the editor. */}
+        {row.formulaText
+          ? <FormulaTokens model={model} text={row.formulaText} style={{ fontFamily: t.fontMono }} />
+          : '—'}
       </span>
     );
   }

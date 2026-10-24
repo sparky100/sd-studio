@@ -6,6 +6,7 @@
 
 import { dateForTime, isCalendarModeEnabled } from '../engine/calendarTime.js';
 import { getSubscripts, elementsOfSubscripts } from '../engine/subscriptUtils.js';
+import { orderItemsBySections } from '../engine/outputGroups.js';
 
 function getVariable(id, model) {
   const all = [
@@ -79,6 +80,25 @@ export function buildResultsCsv(result, model, timeUnit, comparisons = []) {
   const ed = model?.experimentDefaults || {};
   const calMode = isCalendarModeEnabled(ed);
   const columns = expandOutputColumns(result, model);
+  // The modeller's output sections, when they have arranged any: columns are
+  // reordered into section order and each header carries its section name,
+  // "Section — Name (unit)". A separate group column would repeat the same
+  // section on every time row, which is noise in a spreadsheet; the header
+  // keeps the grouping where a reader (or a pivot) looks for it, and a model
+  // with no sections produces byte-identical output to before.
+  const grouped = orderItemsBySections(columns, model);
+  const ordered = grouped ? grouped.items : columns;
+  const sectionOf = new Map();
+  if (grouped) {
+    for (const group of grouped.groups) {
+      for (const column of group.items) sectionOf.set(column, group.section?.name || '');
+    }
+  }
+  const labelOf = column => {
+    const base = columnHeaderLabel(column);
+    const section = sectionOf.get(column);
+    return section ? `${section} — ${base}` : base;
+  };
   // Same time-value join key mergeComparisonData/ResultsTable.jsx's own
   // comparisonsByTime standardize on — a comparison run can have a
   // different SAVEPER/time axis (3D), so index-based pairing would
@@ -91,7 +111,7 @@ export function buildResultsCsv(result, model, timeUnit, comparisons = []) {
   const timeLabel = timeUnit && timeUnit !== 'unitless' ? `time (${timeUnit})` : 'time';
   const header = [
     timeLabel, ...(calMode ? ['date'] : []),
-    ...columns.flatMap(c => [columnHeaderLabel(c), ...comparisonsByTime.map(cmp => `${columnHeaderLabel(c)} (${cmp.label})`)]),
+    ...ordered.flatMap(c => [labelOf(c), ...comparisonsByTime.map(cmp => `${labelOf(c)} (${cmp.label})`)]),
   ].map(csvField).join(',');
   const rows = result.timeAxis.map((time, i) => {
     // dateForTime can still return null in an edge case isCalendarModeEnabled
@@ -99,7 +119,7 @@ export function buildResultsCsv(result, model, timeUnit, comparisons = []) {
     // cell keeps the row shape intact instead of throwing on .format(null).
     const dateCell = calMode ? [dateForTime(ed.startDate, time, ed.timeUnit)?.format('YYYY-MM-DD') ?? ''] : [];
     const joinTime = Math.round(time * 1000) / 1000;
-    const cells = [time, ...dateCell, ...columns.flatMap(c => {
+    const cells = [time, ...dateCell, ...ordered.flatMap(c => {
       const raw = result.timeSeries[c.id][i];
       const key = c.element !== null ? `${c.id}::${c.element}` : c.id;
       // Full precision (not rounded like ResultsTable.jsx's on-screen

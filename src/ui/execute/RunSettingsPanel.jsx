@@ -1,25 +1,34 @@
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
-import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import { listOverridableVariables } from '../../engine/applyOverrides.js';
+import {
+  materialiseSections, withOutputGroups, addOutputGroup, renameOutputGroup,
+  removeOutputGroup, moveOutputGroup, addToOutputGroup, removeFromOutputGroups,
+  moveInOutputGroup,
+} from '../../engine/outputGroups.js';
 import { IconAlertTriangle } from '../shared/Icon.jsx';
 import { groupBySubModel, groupSliderParams } from './sliderUtils.js';
 
 // Inline stop-time/dt/integration-method/warmup/seed/stochastic-terms/output-
-// variables settings block, shown/hidden by ExecutePanel's "Settings"
-// toggle. Edits go straight back to the model via onChange (experimentDefaults).
+// sections settings block, shown/hidden by ExecutePanel's "Settings"
+// toggle. Edits go straight back to the model via onChange (experimentDefaults,
+// plus the model-level output groups).
 export default function RunSettingsPanel({ model, isMobile, onChange }) {
   const { C: d } = useTheme();
   const ed = model.experimentDefaults || {};
   function update(patch) { onChange({ ...model, experimentDefaults: { ...ed, ...patch } }); }
   const allOutputVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || [])];
-  const outputVars = ed.outputVariables || [];
-  const outputGroups = groupBySubModel(allOutputVars, model, v => v.subModelId);
-  function setOutputGroupShown(group, shown) {
-    const ids = new Set(group.items.map(v => v.id));
-    const rest = outputVars.filter(id => !ids.has(id));
-    update({ outputVariables: shown ? [...rest, ...ids] : rest });
-  }
+  const variableById = new Map(allOutputVars.map(v => [v.id, v]));
+  // The modeller's output sections (engine/outputGroups.js). A model that has
+  // never been arranged reads as one "Outputs" section, so this is also the
+  // migration's landing place — no separate "which shape is this model" branch.
+  const sections = materialiseSections(model);
+  const inSections = new Set(sections.flatMap(s => s.variableIds));
+  const unused = allOutputVars.filter(v => !inSections.has(v.id));
+  const unusedGroups = groupBySubModel(unused, model, v => v.subModelId);
+  // Every section edit writes the groups AND the derived flat outputVariables
+  // in one change (withOutputGroups), which is what stops the two drifting.
+  function apply(next) { onChange(withOutputGroups(model, next)); }
   // Same constant list LiveParameterSliders.jsx shows — kept in sync so this
   // checklist always matches what the sliders panel can possibly display.
   const sliderParams = listOverridableVariables(model).filter(p => p.kind === 'constant');
@@ -31,6 +40,8 @@ export default function RunSettingsPanel({ model, isMobile, onChange }) {
     update({ hiddenSliderParams: shown ? rest : [...rest, ...ids] });
   }
   const linkButton = { background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: '10px', color: d.accent };
+  const smallInput = { padding: '3px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs };
+  const miniButton = { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, cursor: 'pointer', fontSize: '10px', color: d.textMuted, padding: '1px 5px', lineHeight: 1.2 };
 
   return (
     <div style={{ maxWidth: '900px', margin: '0 auto 16px', padding: t.space.md, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
@@ -112,37 +123,96 @@ export default function RunSettingsPanel({ model, isMobile, onChange }) {
         </label>
       </div>
       <div style={{ marginTop: t.space.md, borderTop: `1px solid ${d.border}22`, paddingTop: t.space.md }}>
-        <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, display: 'block', marginBottom: t.space.xs }}>Output Variables</span>
-        <p style={{ fontSize: '10px', color: d.textMuted, marginBottom: t.space.sm }}>Only selected variables appear in charts and tables.</p>
-        {outputGroups.map(g => (
-          <div key={g.id ?? 'none'} style={{ marginBottom: t.space.sm }}>
-            {g.name && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, marginBottom: '4px' }}>
-                <span style={{ fontSize: '10px', fontWeight: t.fontWeight.semibold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{g.name}</span>
-                <button type="button" style={linkButton} aria-label={`Select all outputs in ${g.name}`} onClick={() => setOutputGroupShown(g, true)}>All</button>
-                <button type="button" style={linkButton} aria-label={`Clear outputs in ${g.name}`} onClick={() => setOutputGroupShown(g, false)}>None</button>
-              </div>
-            )}
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.xs }}>
-              {g.items.map(v => (
-                <label
-                  key={v.id}
-                  style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.text, cursor: 'pointer', padding: '2px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: outputVars.includes(v.id) ? d.accent + '14' : 'transparent' }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={outputVars.includes(v.id)}
-                    onChange={e => {
-                      const next = e.target.checked ? [...outputVars, v.id] : outputVars.filter(id => id !== v.id);
-                      update({ outputVariables: next });
-                    }}
-                  />
-                  {`${v.name} (${(model.stocks || []).includes(v) ? NODE_LABELS.stock.singular : (model.flows || []).includes(v) ? NODE_LABELS.flow.singular : NODE_LABELS.auxiliary.singular})`}
-                </label>
-              ))}
+        <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, display: 'block', marginBottom: t.space.xs }}>Output sections</span>
+        <p style={{ fontSize: '10px', color: d.textMuted, marginBottom: t.space.sm }}>
+          Only variables in a section appear in charts, tables and reports. Sections are the headings your Results, PDF and published page use, in this order.
+        </p>
+        {sections.length === 0 && (
+          <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginBottom: t.space.sm }}>
+            No sections yet. Add one, then put the outputs you want to report on in it.
+          </p>
+        )}
+        {sections.map((section, sectionIndex) => (
+          <div
+            key={section.id}
+            style={{ border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: t.space.sm, marginBottom: t.space.sm }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginBottom: section.variableIds.length ? '6px' : 0 }}>
+              <input
+                aria-label={`Rename section ${section.name || section.id}`}
+                defaultValue={section.name}
+                onBlur={e => { if (e.target.value !== section.name) apply(renameOutputGroup(sections, section.id, e.target.value)); }}
+                onKeyDown={e => { if (e.key === 'Enter') e.target.blur(); }}
+                style={{ ...smallInput, flex: 1, minWidth: 0, fontWeight: t.fontWeight.semibold }}
+              />
+              <button
+                type="button" style={{ ...miniButton, opacity: sectionIndex === 0 ? 0.4 : 1 }} disabled={sectionIndex === 0}
+                aria-label={`Move section ${section.name || section.id} up`}
+                onClick={() => apply(moveOutputGroup(sections, section.id, -1))}
+              >↑</button>
+              <button
+                type="button" style={{ ...miniButton, opacity: sectionIndex === sections.length - 1 ? 0.4 : 1 }} disabled={sectionIndex === sections.length - 1}
+                aria-label={`Move section ${section.name || section.id} down`}
+                onClick={() => apply(moveOutputGroup(sections, section.id, 1))}
+              >↓</button>
+              <button
+                type="button" style={miniButton}
+                aria-label={`Delete section ${section.name || section.id}`}
+                title="Delete the section; its variables leave the outputs"
+                onClick={() => apply(removeOutputGroup(sections, section.id))}
+              >×</button>
             </div>
+            {section.variableIds.map((variableId, index) => {
+              const v = variableById.get(variableId);
+              const name = v?.name || variableId;
+              return (
+                <div key={variableId} style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.text, padding: '2px 0' }}>
+                  <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {v?.units ? `${name} (${v.units})` : name}
+                  </span>
+                  <button
+                    type="button" style={{ ...miniButton, opacity: index === 0 ? 0.4 : 1 }} disabled={index === 0}
+                    aria-label={`Move ${name} up in ${section.name}`}
+                    onClick={() => apply(moveInOutputGroup(sections, section.id, variableId, -1))}
+                  >↑</button>
+                  <button
+                    type="button" style={{ ...miniButton, opacity: index === section.variableIds.length - 1 ? 0.4 : 1 }} disabled={index === section.variableIds.length - 1}
+                    aria-label={`Move ${name} down in ${section.name}`}
+                    onClick={() => apply(moveInOutputGroup(sections, section.id, variableId, 1))}
+                  >↓</button>
+                  <button
+                    type="button" style={miniButton}
+                    aria-label={`Remove ${name} from ${section.name}`}
+                    title="Remove from the outputs"
+                    onClick={() => apply(removeFromOutputGroups(sections, variableId))}
+                  >×</button>
+                </div>
+              );
+            })}
+            {unused.length > 0 ? (
+              <select
+                aria-label={`Add a variable to ${section.name || section.id}`}
+                value=""
+                onChange={e => { if (e.target.value) apply(addToOutputGroup(sections, section.id, e.target.value)); }}
+                style={{ ...smallInput, marginTop: section.variableIds.length ? '6px' : '6px', maxWidth: '100%' }}
+              >
+                <option value="">+ Add variable…</option>
+                {(unusedGroups || [{ id: null, name: '', items: unused }]).map(g => (
+                  g.name
+                    ? <optgroup key={g.id ?? 'none'} label={g.name}>{g.items.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</optgroup>
+                    : g.items.map(v => <option key={v.id} value={v.id}>{v.name}</option>)
+                ))}
+              </select>
+            ) : (
+              <p style={{ fontSize: '10px', color: d.textMuted, marginTop: '6px' }}>Every variable is already in a section.</p>
+            )}
           </div>
         ))}
+        <button
+          type="button"
+          onClick={() => apply(addOutputGroup(sections))}
+          style={{ padding: '4px 10px', border: `1px dashed ${d.border}`, borderRadius: t.radius.sm, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
+        >+ Add section</button>
       </div>
       {sliderParams.length > 0 && (
         <div style={{ marginTop: t.space.md, borderTop: `1px solid ${d.border}22`, paddingTop: t.space.md }}>

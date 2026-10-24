@@ -13,7 +13,13 @@
 // unit-tested without pulling in AIDesigner.jsx's import chain down to
 // llm/apiClient.js -> db/supabase.js, which calls createClient() at module
 // load time and throws in a test environment with no VITE_SUPABASE_URL set.
-export const PRESERVED_FIELDS = ['referenceModes', 'evidence', 'assumptions', 'backingLinks', 'loopNames', 'tests'];
+//
+// "outputGroups" (the Run settings' named, ordered output sections) belongs
+// here for the same reason as the rest: the LLM is never asked to curate
+// outputs, so an edit that returns an empty array must not wipe a report's
+// section order. It is not something the model builder legitimately proposes,
+// unlike subModels below.
+export const PRESERVED_FIELDS = ['referenceModes', 'evidence', 'assumptions', 'backingLinks', 'loopNames', 'tests', 'outputGroups'];
 
 export function restorePreservedFields(candidateModel, sourceModel) {
   let restored = { ...candidateModel };

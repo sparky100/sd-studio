@@ -87,7 +87,7 @@ function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, date
   if (visible.length === 0) {
     return (
       <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>
-        No variables selected — use Output Variables in Settings to choose which ones to display.
+        No variables selected — use Output sections in Settings to choose which ones to display.
       </p>
     );
   }

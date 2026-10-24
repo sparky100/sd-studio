@@ -6,7 +6,7 @@ import { mkdtemp, readFile, writeFile, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { applyEdits, EditError, whatWouldBeLost, EDIT_OPERATIONS } from '../../mcp/src/edit.js';
-import { editModel, save, ToolError } from '../../mcp/src/tools.js';
+import { editModel, save, ToolError, runData } from '../../mcp/src/tools.js';
 import { referenceModels } from '../../src/data/referenceModels.js';
 import { validateModel } from '../../src/engine/validator.js';
 
@@ -180,5 +180,55 @@ describe('rename_element', () => {
     expect(model.auxiliaries[0].equation).toBe('rate[North]');
     expect(log[0]).toMatch(/Renamed element West of Region to North/);
     expect(() => applyEdits(m, [{ op: 'rename_element', range: 'Region', from: 'West', to: 'East' }])).toThrow(/already an element/);
+  });
+
+  // The Run settings' named output sections (engine/outputGroups.js). The
+  // assistant sets the whole list at once, and the flat outputVariables list is
+  // derived, exactly as the app's own editor does — so the MCP can't leave the
+  // two disagreeing about what the report shows.
+  test('sets the output sections, and derives the flat output list from them', () => {
+    const m = {
+      stocks: [{ id: 's1', name: 'Cash' }, { id: 's2', name: 'Debt' }],
+      flows: [], auxiliaries: [{ id: 'a1', name: 'Margin' }], constants: [],
+      experimentDefaults: { outputVariables: [] },
+    };
+    const { model, log } = applyEdits(m, [{ op: 'set_output_sections', sections: [
+      { name: 'Cash & funding', variables: ['Debt', 'Cash'] },
+      { name: 'Margin', variables: ['Margin'] },
+    ] }]);
+    expect(model.outputGroups).toEqual([
+      { id: 'grp_1', name: 'Cash & funding', variableIds: ['s2', 's1'] },
+      { id: 'grp_2', name: 'Margin', variableIds: ['a1'] },
+    ]);
+    expect(model.experimentDefaults.outputVariables).toEqual(['s2', 's1', 'a1']);
+    expect(log[0]).toMatch(/2 output sections \(3 variables\)/);
+  });
+
+  test('refuses a variable in two sections — the order is the point', () => {
+    const m = { stocks: [{ id: 's1', name: 'Cash' }], flows: [], auxiliaries: [], constants: [] };
+    expect(() => applyEdits(m, [{ op: 'set_output_sections', sections: [
+      { name: 'One', variables: ['Cash'] }, { name: 'Two', variables: ['Cash'] },
+    ] }])).toThrow(/in two sections/);
+  });
+
+  test('refuses a constant as an output, and a section with no name', () => {
+    const m = { stocks: [], flows: [], auxiliaries: [], constants: [{ id: 'c1', name: 'Rate', value: 1 }] };
+    expect(() => applyEdits(m, [{ op: 'set_output_sections', sections: [{ name: 'One', variables: ['Rate'] }] }]))
+      .toThrow(/no stock or flow or auxiliary/);
+    expect(() => applyEdits(m, [{ op: 'set_output_sections', sections: [{ variables: [] }] }]))
+      .toThrow(/needs a "name"/);
+  });
+
+  test('a run\'s JSON carries the sections, and says null when the model has none', () => {
+    const m = {
+      name: 'M',
+      stocks: [{ id: 's1', name: 'Cash' }], flows: [], auxiliaries: [], constants: [],
+      experimentDefaults: { timeUnit: 'years', outputVariables: ['s1'] },
+      outputGroups: [{ id: 'g1', name: 'Cash & funding', variableIds: ['s1'] }],
+    };
+    const r = { timeAxis: [0, 1], timeSeries: { s1: [1, 2] }, warnings: [] };
+    expect(runData(m, r).outputSections).toEqual([{ name: 'Cash & funding', variables: ['Cash'] }]);
+    expect(runData({ ...m, outputGroups: [] }, r).outputSections).toBeNull();
+    expect(runData({ ...m, outputGroups: undefined }, r).outputSections).toBeNull();
   });
 });

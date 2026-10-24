@@ -97,6 +97,29 @@ function firePointer(el, type, init) {
   fireEvent(el, new window.MouseEvent(type, { bubbles: true, cancelable: true, composed: true, ...init }));
 }
 
+describe('TableTab — formula names', () => {
+  // Plan A's second surface: the table shows every formula in the model, so
+  // it is where "what is this name?" gets asked most. The cell stays a
+  // click-to-edit target — a token is a span, not a button.
+  test('a name in a formula answers a hover with its description', () => {
+    const m = baseModel();
+    m.constants = [{ id: 'c1', name: 'kappa', value: 5, description: 'Carrying capacity, in litres.' }];
+    render(<TableTab model={m} onChange={() => {}} />);
+    const cell = within(rowFor('inflow')).getAllByRole('cell')[CELL.formula];
+    fireEvent.mouseEnter(within(cell).getByText('kappa'));
+    const peek = screen.getByTestId('variable-peek');
+    expect(peek.textContent).toContain('Carrying capacity, in litres.');
+    expect(peek.textContent).toContain('= 5');
+  });
+
+  test('clicking a name still opens the formula editor', () => {
+    render(<TableTab model={baseModel()} onChange={() => {}} />);
+    const cell = within(rowFor('outflow')).getAllByRole('cell')[CELL.formula];
+    fireEvent.click(within(cell).getByText('reservoir'));
+    expect(screen.getByDisplayValue(/reservoir \* rate/)).toBeTruthy();
+  });
+});
+
 describe('TableTab', () => {
   // Regression: the Design tab's "Table" sub-tab was renamed "Edit" this
   // session (it named the UI widget instead of the activity, unlike its

@@ -5,6 +5,7 @@
 
 import { buildRow } from './chartRow.js';
 import { getSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
+import { groupItemsBySections, orderItemsBySections } from '../../engine/outputGroups.js';
 
 export function findVar(id, model) {
   const all = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || [])];
@@ -254,8 +255,8 @@ export function subModelIdFor(id, model) {
   return v?.subModelId ?? v?.sectorId ?? null;
 }
 
-// Groups an arbitrary array of items (series rows, parameter rows, …) by
-// sub-model, via `resolveId(item)` naming the underlying model variable id
+// Groups an arbitrary array of items (series rows, parameter rows, …)
+// by sub-model, via `resolveId(item)` naming the underlying model variable id
 // each item belongs to (defaults to `item.id`, series rows' own shape;
 // ResultsParametersSection.jsx passes `p => p.baseId` instead, since a
 // subscripted parameter row's `id` is a composite `id::element` key).
@@ -298,4 +299,21 @@ export function maskToGroup(hiddenKeys, allSeries, groupSeries) {
   const masked = new Set(hiddenKeys);
   for (const s of allSeries) if (!groupKeys.has(s.key)) masked.add(s.key);
   return masked;
+}
+
+// The modeller's own output sections (engine/outputGroups.js), in section
+// order, or null — render flat — when there are none. A section heading is the
+// modeller's own words, so it takes precedence over sub-model grouping:
+// sub-models stay the fallback for models that have never arranged outputs.
+// The grouping itself lives in the engine (groupItemsBySections) so the CSV
+// and the reports order identically.
+export function groupBySection(items, model, resolveId = item => item.id) {
+  return groupItemsBySections(items, model, resolveId);
+}
+
+// The table's columns, ordered by section, with the groups needed for a
+// two-tier header: `{ groups: [{ section, items }], items }`. Null when there
+// is nothing to separate — the caller keeps its flat table exactly as before.
+export function orderColumnsBySection(columns, model) {
+  return orderItemsBySections(columns, model);
 }

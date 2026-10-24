@@ -1,5 +1,5 @@
 {
-  "version": "0.8.13",
-  "notes": "The AI assistant and the prompt pack now ask for no hard-coded numbers in equations: every meaningful value is a named constant. loop_validate_model lists any hard-coded numbers it finds.",
-  "serverSha256": "ec3262c3630dcc37f19672fc88d5c9dca8ff94c0e98a7bee4f8051af100c1abd"
+  "version": "0.8.14",
+  "notes": "Output sections now travel with the model: a run's JSON lists them in order, and loop_edit_model can set them (set_output_sections). A long formula can also be read as a structure — its parts and repeated subexpressions — in the Inspector, Define, the Table and the model documentation.",
+  "serverSha256": ""
 }

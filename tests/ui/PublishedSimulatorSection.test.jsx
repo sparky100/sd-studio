@@ -184,6 +184,25 @@ describe('PublishedSimulatorSection', () => {
     expect(saveSimulatorSettings.mock.calls[0][1].exposedOutputs).toEqual(['f1']);
   });
 
+  // With output sections the author has arranged, the published picker starts
+  // from those (in their order) rather than the engine's flat list — the same
+  // accessor every results surface reads.
+  test('output sections seed the published outputs, in section order', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: null, error: null });
+    saveSimulatorSettings.mockResolvedValue({ data: published, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={{
+      ...model,
+      experimentDefaults: { outputVariables: ['f1', 's1'] },
+      outputGroups: [
+        { id: 'g1', name: 'Stock', variableIds: ['s1'] },
+        { id: 'g2', name: 'Flows', variableIds: ['f1'] },
+      ],
+    }} />);
+    fireEvent.click(await screen.findByText('Publish simulator'));
+    await waitFor(() => expect(saveSimulatorSettings).toHaveBeenCalled());
+    expect(saveSimulatorSettings.mock.calls[0][1].exposedOutputs).toEqual(['s1', 'f1']);
+  });
+
   test('an already-published simulator shows the link and the embed snippet', async () => {
     getSimulatorSettings.mockResolvedValue({ data: published, error: null });
     render(<PublishedSimulatorSection modelId="m1" model={model} />);

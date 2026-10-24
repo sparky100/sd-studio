@@ -8,7 +8,7 @@ import ResultsOverlayChart from './ResultsOverlayChart.jsx';
 import ResultsTable from './ResultsTable.jsx';
 import SeriesSelectList from '../shared/charts/SeriesSelectList.jsx';
 import {
-  expandSeries, buildChartData, groupBySubModel, maskToGroup,
+  expandSeries, buildChartData, groupBySubModel, groupBySection, maskToGroup,
   mergeComparisonData, mergeBaselineData,
 } from './resultsSeries.js';
 import t from '../shared/tokens.js';
@@ -72,7 +72,12 @@ export default function ResultsCanvas({
   ), [showBaseline, baselineChartData, chartData]);
   const overlayChartData = useMemo(() => mergeComparisonData(combinedChartData, comparisons), [combinedChartData, comparisons]);
 
-  const subModelGroups = useMemo(() => groupBySubModel(seriesList, model || {}), [seriesList, model]);
+  // The modeller's own output sections win; sub-models are the fallback for a
+  // model whose outputs have never been arranged into sections.
+  const resultGroups = useMemo(
+    () => groupBySection(seriesList, model || {}) || groupBySubModel(seriesList, model || {}),
+    [seriesList, model],
+  );
 
   function id(name) { return `${idPrefix}${name}`; }
 
@@ -81,11 +86,11 @@ export default function ResultsCanvas({
       {!zenMode && (
         <ResultsSection
           id={id('metrics')} label="Metrics" badge={seriesList.length}
-          badgeTitle={`${seriesList.length} variables recorded in this model — showing ${visibleMetricCount} curated output variable${visibleMetricCount === 1 ? '' : 's'} below (change these in ⚙ Settings → Output Variables)`}
+          badgeTitle={`${seriesList.length} variables recorded in this model — showing ${visibleMetricCount} curated output variable${visibleMetricCount === 1 ? '' : 's'} below (change these in ⚙ Settings → Output sections)`}
           defaultOpen={false}
         >
-          {subModelGroups ? subModelGroups.map(g => (
-            <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
+          {resultGroups ? resultGroups.map(g => (
+            <ResultsSubGroup key={g.key ?? g.section?.id ?? g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} label={g.section?.name} count={g.items.length}>
               <ResultsMetricCards result={result} model={model} hiddenKeys={maskToGroup(hiddenKeys ?? new Set(), seriesList, g.items)} />
             </ResultsSubGroup>
           )) : (
@@ -128,11 +133,12 @@ export default function ResultsCanvas({
             )}
 
             {view === 'Table' ? (
-              // Data view stays flat/ungrouped — no column-grouping machinery
-              // exists in ResultsTable/CSV/JSON/Markdown yet.
+              // The table groups its own columns by output section (see
+              // ResultsTable's two-tier header); the chart views group their
+              // panels above.
               <ResultsTable result={result} model={model} comparisons={gridComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} runMeta={runMeta} />
             ) : view === 'Overlay' ? (
-              subModelGroups ? subModelGroups.map(g => {
+              resultGroups ? resultGroups.map(g => {
                 // Unlike Per variable below, ResultsOverlayChart's
                 // baselineSeries/comparisonRuns draw independently of its
                 // `seriesList` prop (not per-tile) — both need filtering
@@ -140,7 +146,7 @@ export default function ResultsCanvas({
                 // baseline/comparison lines would leak onto every chart.
                 const groupKeys = new Set(g.items.map(s => s.key));
                 return (
-                  <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
+                  <ResultsSubGroup key={g.key ?? g.section?.id ?? g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} label={g.section?.name} count={g.items.length}>
                     <ResultsOverlayChart
                       model={model} seriesList={g.items} combinedChartData={overlayChartData}
                       showBaseline={showBaseline} baselineSeries={baselineSeries.filter(s => groupKeys.has(s.key))}
@@ -157,8 +163,8 @@ export default function ResultsCanvas({
                 />
               )
             ) : (
-              subModelGroups ? subModelGroups.map(g => (
-                <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
+              resultGroups ? resultGroups.map(g => (
+                <ResultsSubGroup key={g.key ?? g.section?.id ?? g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} label={g.section?.name} count={g.items.length}>
                   <ResultsPerVariableGrid model={model} seriesList={g.items} chartData={gridChartData} comparisonRuns={gridComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} onTraceVariable={onTraceVariable} />
                 </ResultsSubGroup>
               )) : (
