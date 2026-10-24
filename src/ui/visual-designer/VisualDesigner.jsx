@@ -36,6 +36,7 @@ import SelectionToolbar from './panels/SelectionToolbar.jsx';
 import AlignmentGuidesOverlay from './panels/AlignmentGuidesOverlay.jsx';
 import { computeAlignmentGuides } from './alignmentGuides.js';
 import { detectLoops } from '../../engine/loops.js';
+import { causalLinkIdsOnLoops, keepEdgeForLoopFilter } from './loopEdgeFilter.js';
 import { computeAutoLayout } from './autoLayout.js';
 import { buildDropConnectModel, dropConnectMenu } from './dropConnect.js';
 import { renameVariableEverywhere, planVariableDelete } from '../../engine/variableUsage.js';
@@ -1531,6 +1532,9 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     [model.stocks, model.flows, model.auxiliaries, model.constants, model.causalLinks, model.tableFunctions], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const allLoops = useMemo(() => [...loops.reinforcing, ...loops.balancing], [loops]);
+  // C2: "Loop links only" (View menu). Session-only; not saved with the view prefs.
+  const [loopEdgesOnly, setLoopEdgesOnly] = useState(false);
+  const loopLinkIds = useMemo(() => causalLinkIdsOnLoops(allLoops), [allLoops]);
 
   // Which loops matter, from the latest run (scored off the main thread).
   // Only the editable Design canvas ranks; read-only canvases pass no run.
@@ -3081,6 +3085,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
       // moment the constant gains a second consumer and un-docks).
       .filter(e => !isDockedSatelliteEdge(e.source, e.target, satelliteByConstantId))
       .filter(e => effectiveShowCausalLinks || e.type !== 'causalLink')
+      .filter(e => keepEdgeForLoopFilter(e, { loopOnly: loopEdgesOnly && !showingOneLoop, loopLinkIds }))
       .filter(e => !focusNodeId || focusNeighbors?.has(e.source) && focusNeighbors?.has(e.target))
       .filter(e => focusNodeId || (visibleNodeIds.has(e.source) && visibleNodeIds.has(e.target)))
       .map(e => {
@@ -3447,6 +3452,8 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
               onToggleCausalLinks={handleToggleCausalLinks}
               causalLinkCount={causalLinkCount}
               hasLoops={allLoops.length > 0}
+              loopEdgesOnly={loopEdgesOnly}
+              onToggleLoopEdgesOnly={setLoopEdgesOnly}
               showLoopLabels={effectiveShowLoopLabels}
               onToggleLoopLabels={handleToggleLoopLabels}
               sectors={sectors}
