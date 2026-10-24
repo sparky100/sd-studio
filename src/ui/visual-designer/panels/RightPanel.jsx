@@ -46,6 +46,10 @@ export default function RightPanel({
   // what VisualDesigner used to hand InspectorPanel directly.
   selectedId, selectedType, onClose, onDuplicate, onDelete, onSwitchToForms,
   onFocus, onRequestRename, onOpenMenu, focusField, onClearFocusField,
+  // The canvas's "take me to it" (select + unhide + centre). Distinct from
+  // onSelect, which only selects: the Inspector's name links use it so a name
+  // whose node is off screen actually moves the view.
+  onReveal,
   // "Ask about this" — the Explain panel's handoff to the Ask tab
   // (Phase 2, slice 3). Forwarded to both tabs: the variable one from
   // the Inspector, the sub-model one from the Model tab.
@@ -86,7 +90,7 @@ export default function RightPanel({
             onClose={onClose} onDuplicate={onDuplicate} onDelete={onDelete} onSwitchToForms={onSwitchToForms}
             onFocus={onFocus} onRequestRename={onRequestRename} onOpenMenu={onOpenMenu}
             focusField={focusField} onClearFocusField={onClearFocusField}
-            onAskAboutModel={onAskAboutModel} onSelectNode={onSelect}
+            onAskAboutModel={onAskAboutModel} onSelectNode={onSelect} onReveal={onReveal}
           />
         )}
       </div>

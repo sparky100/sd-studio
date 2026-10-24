@@ -110,6 +110,17 @@ describe('FormulaReader', () => {
     expect(screen.getByTestId('variable-peek').textContent).not.toContain('in Tariff');
   });
 
+  test('the peek promises a click only where a click does something', () => {
+    const m = model();
+    const { rerender } = render(<FormulaReader model={m} equationText={LONG_FORMULA} onSelect={vi.fn()} defaultDepth={6} />);
+    fireEvent.mouseEnter(screen.getAllByRole('button', { name: 'share_standard' })[0]);
+    expect(screen.getByTestId('variable-peek').textContent).toContain('Click to go to it on the canvas.');
+    // No handler (Define, a report): the card must not offer it.
+    rerender(<FormulaReader model={m} equationText={LONG_FORMULA} defaultDepth={6} />);
+    fireEvent.mouseEnter(screen.getAllByText('share_standard')[0]);
+    expect(screen.getByTestId('variable-peek').textContent).not.toContain('Click to go');
+  });
+
   test('clicking a name selects that element on the canvas', () => {
     const onSelect = vi.fn();
     render(<FormulaReader model={model()} equationText={LONG_FORMULA} onSelect={onSelect} defaultDepth={6} />);

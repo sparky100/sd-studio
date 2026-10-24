@@ -189,6 +189,35 @@ local run does not catch, all fixed here:
   25-graph brute-force comparison sat on the default 5 s limit (now 30 s, the
   same assertion).
 
+#### "It says click to select, and nothing happens" (same change)
+Reported in use. Two separate faults, one of them older than this feature:
+
+- **The desktop Inspector was never given `onSelect`.** `RightPanel` (the tab
+  shell) forwards the canvas selector as **`onSelectNode`**, and the variable
+  view's Explain section was gated on `onSelect` alone — so "How this works"
+  has not rendered in the desktop Inspector since the RightPanel
+  restructure, and every name in the outline was a plain span. The Inspector
+  now resolves one `selectNode = onReveal || onSelect || onSelectNode` and
+  uses it for the Explain section, the sub-model panels and the outline.
+- **A click selected but did not move the view.** `select()` only sets
+  selection, so a name whose node was off screen looked like a dead link.
+  The Inspector now takes **`onReveal`** — VisualDesigner's `focusOnCanvas`,
+  which selects, unhides the variable's kind, leaves Stocks & flows if
+  needed and centres the viewport — and passes it to the outline ahead of
+  `onSelect`. Wired on desktop through `RightPanel` and in the mobile sheet,
+  which also had no selector at all (so no Explain section on a phone
+  either).
+- **The peek card promised it where it could not be kept.** The card printed
+  "Click to select it on the canvas" on every surface; in Define and the
+  Table there is no canvas to go to (a Table click opens the editor). It is
+  now a `canSelect` prop, shown only by the clickable name, and reads "Click
+  to go to it on the canvas".
+
+Tests: `InspectorPanel.test.jsx` (+2: the desktop `onSelectNode` wiring
+enables both the explanation and the name links; a click goes through
+`onReveal` and not the plain select), `FormulaReader.test.jsx` (+1: the card
+promises a click only where a click does something).
+
 ---
 
 ## Output groups: one curated, ordered list of outputs for every surface

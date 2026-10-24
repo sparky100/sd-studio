@@ -180,7 +180,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
 // below (see FIELD_REFS) a cloud click wants focused, on the NEXT render
 // after selecting the flow — see the useEffect below and
 // VisualDesigner.jsx's onNodeClick/select for how it's set/cleared.
-export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, onSelect, onSelectNode, onRequestRename, onOpenMenu, focusField, onClearFocusField, onAskAboutModel, validation = null, isMobile = false }) {
+export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, onSelect, onSelectNode, onReveal, onRequestRename, onOpenMenu, focusField, onClearFocusField, onAskAboutModel, validation = null, isMobile = false }) {
   const { C: d } = useTheme();
   const [selectedPattern, setSelectedPattern] = useState(null);
   const sourceStockRef = useRef(null);
@@ -326,10 +326,19 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
     );
   }
 
+  // One way to "go to" an element, whichever prop the host supplied.
+  //
+  // `onReveal` (the canvas's focusOnCanvas) selects, unhides the variable's
+  // kind, leaves Stocks & flows if needed and centres the viewport — the only
+  // one that actually takes the reader to the element. `onSelect` selects
+  // only. `onSelectNode` is what RightPanel forwards on desktop (the tab
+  // shell renamed the prop), and reading ONLY `onSelect` here left the
+  // variable view without its Explain section on desktop and made a name in
+  // the formula outline a span that promised a click and did nothing.
+  const selectNode = onReveal || onSelect || onSelectNode || null;
+
   // A sub-model container (ADR-024) — its interface (ADR-042) and how it
-  // works. The canvas selects it as `subModel:<id>`. onSelectNode lets the
-  // port names select their members without also switching on the
-  // variable view's onSelect-gated ExplainSection.
+  // works. The canvas selects it as `subModel:<id>`.
   if (selectedType === 'subModel') {
     const subModelId = selectedId.startsWith('subModel:') ? selectedId.slice('subModel:'.length) : selectedId;
     const subModel = (model.subModels || []).find(sm => sm && sm.id === subModelId);
@@ -346,9 +355,9 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
             <button onClick={onClose} title="Close" aria-label="Close inspector" style={{ minWidth: '36px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.md, cursor: 'pointer', lineHeight: 1 }}>✕</button>
           )}
         </div>
-        <SubModelInterfacePanel model={model} subModelId={subModelId} onChange={onChange} onSelect={onSelect || onSelectNode} />
+        <SubModelInterfacePanel model={model} subModelId={subModelId} onChange={onChange} onSelect={selectNode} />
         <SubModelTestsPanel model={model} subModelId={subModelId} onChange={onChange} />
-        <ExplainSubModelSection model={model} subModelId={subModelId} onSelect={onSelect || onSelectNode} onAskAbout={onAskAboutModel} validation={validation} />
+        <ExplainSubModelSection model={model} subModelId={subModelId} onSelect={selectNode} onAskAbout={onAskAboutModel} validation={validation} />
       </div>
     );
   }
@@ -469,9 +478,9 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
           they select a node is usually to work out what it is before
           changing it. It is collapsible, so someone who came here to edit
           can fold it away in one click. */}
-      {onSelect && (
+      {selectNode && (
         <div style={{ marginBottom: t.space.md }}>
-          <ExplainSection model={model} variableId={selectedId} onSelect={onSelect} onAskAbout={onAskAboutModel} validation={validation} />
+          <ExplainSection model={model} variableId={selectedId} onSelect={selectNode} onAskAbout={onAskAboutModel} validation={validation} />
         </div>
       )}
       {/* Header: type badge + touch-accessible node actions (mirrors the
@@ -563,7 +572,13 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
             model={model}
             equationText={selectedType === 'stock' ? item.initialEquation : item.equation}
             overrides={item.exceptEquations ? Object.keys(item.exceptEquations).length : 0}
-            onSelect={onSelect}
+            /* `onReveal` is the canvas's "take me to it": select, unhide the
+               kind, leave Stocks & flows if needed, and centre the viewport.
+               Plain `onSelect` only sets selection, so a name whose node is
+               off screen looked like a dead link — which is exactly how it was
+               reported. Falls back to `onSelect` where there is no canvas to
+               move (the Inspector's own tests, an embedded reader). */
+            onSelect={selectNode}
             label={selectedType === 'stock' ? 'How this initial value is built' : undefined}
           />
         </div>

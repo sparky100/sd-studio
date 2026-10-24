@@ -76,6 +76,17 @@ describe('InspectorPanel — How this formula is built', () => {
     }],
   };
 
+  // A formula that is long by REFERENCE COUNT only, so its names are the
+  // root sum's direct children and therefore visible at the reader's default
+  // depth — the shape the click tests need to reach without expanding first.
+  const flatLongModel = {
+    ...model,
+    auxiliaries: [{
+      id: 'a1', name: 'birth_rate', units: '1/year',
+      equation: 'Population + total_population + Population + total_population + Population + total_population + Population + total_population + Population',
+    }],
+  };
+
   test('a long formula opens the section by itself', () => {
     render(<InspectorPanel selectedId="a1" selectedType="auxiliary" model={longModel} onChange={onChange} onSelect={vi.fn()} />);
     expect(screen.getByText('How this formula is built')).toBeTruthy();
@@ -103,6 +114,36 @@ describe('InspectorPanel — How this formula is built', () => {
   test('without an onSelect there is still a reader, but names do not select', () => {
     render(<InspectorPanel selectedId="a1" selectedType="auxiliary" model={model} onChange={onChange} />);
     expect(screen.getByText('How this formula is built')).toBeTruthy();
+  });
+
+  // Desktop hosts the Inspector through RightPanel, which forwards the canvas
+  // selector as `onSelectNode`. Reading only `onSelect` left the variable view
+  // without its Explain section on desktop and made every name in the outline
+  // a span: it promised a click and did nothing.
+  test('the desktop wiring (onSelectNode) enables both the explanation and the name links', () => {
+    const onSelectNode = vi.fn();
+    render(<InspectorPanel selectedId="a1" selectedType="auxiliary" model={flatLongModel} onChange={onChange} onSelectNode={onSelectNode} />);
+    expect(screen.getByText('How this works')).toBeTruthy();
+    fireEvent.click(within(screen.getByTestId('formula-reader')).getAllByRole('button', { name: 'total_population' })[0]);
+    expect(onSelectNode).toHaveBeenCalledWith('c1', 'constant');
+  });
+
+  // The canvas's "take me to it" is onReveal (focusOnCanvas): select, unhide
+  // the kind, leave Stocks & flows, centre the viewport. A plain select left
+  // the node where it was, which is how "it doesn't take me to the object" was
+  // reported.
+  test('a click goes through onReveal, not a plain select, when the canvas can move', () => {
+    const onSelect = vi.fn();
+    const onReveal = vi.fn();
+    render(
+      <InspectorPanel
+        selectedId="a1" selectedType="auxiliary" model={flatLongModel}
+        onChange={onChange} onSelect={onSelect} onReveal={onReveal}
+      />,
+    );
+    fireEvent.click(within(screen.getByTestId('formula-reader')).getAllByRole('button', { name: 'total_population' })[0]);
+    expect(onReveal).toHaveBeenCalledWith('c1', 'constant');
+    expect(onSelect).not.toHaveBeenCalled();
   });
 });
 

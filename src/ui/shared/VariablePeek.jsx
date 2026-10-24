@@ -51,7 +51,7 @@ function place(rect) {
     : { left, width, top: below };
 }
 
-export function PeekCard({ peek, position }) {
+export function PeekCard({ peek, position, canSelect = false }) {
   const { C: d } = useTheme();
   if (!peek) return null;
   const kindWord = KIND_WORD[peek.kind] || peek.kind;
@@ -108,9 +108,12 @@ export function PeekCard({ peek, position }) {
         </div>
       )}
 
-      {!peek.missing && (
+      {/* Only where clicking does it. Define and the Table's formula cell
+          have no canvas to go to (a Table click opens the editor), and a
+          promise the click does not keep is worse than no promise. */}
+      {!peek.missing && canSelect && (
         <div style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: 2 }}>
-          Click to select it on the canvas.
+          Click to go to it on the canvas.
         </div>
       )}
     </div>
@@ -155,7 +158,7 @@ function PeekButton({ peek, color, onSelect, children, title }) {
         onFocus={open}
         onBlur={() => setPosition(null)}
         onClick={() => onSelect?.(peek.id, peek.kind)}
-        title={title || (peek.documented ? peek.description : `Select ${peek.name} on the canvas`)}
+        title={title || (peek.documented ? peek.description : `Go to ${peek.name} on the canvas`)}
         style={{
           background: 'none', border: 'none', padding: 0, cursor: 'pointer',
           fontFamily: t.fontMono, fontSize: 'inherit', color: color || d.accent,
@@ -165,7 +168,7 @@ function PeekButton({ peek, color, onSelect, children, title }) {
       >
         {children}
       </button>
-      {position && createPortal(<PeekCard peek={peek} position={position} />, document.body)}
+      {position && createPortal(<PeekCard peek={peek} position={position} canSelect />, document.body)}
     </>
   );
 }

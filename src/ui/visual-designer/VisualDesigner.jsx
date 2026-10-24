@@ -3836,6 +3836,8 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
                 onDelete={(id) => { onNodesDelete([{ id }]); deselect(); }}
                 onSwitchToForms={onSwitchToForms}
                 onFocus={setFocusNodeId}
+                onSelect={(id, kind) => select(id, kind)}
+                onReveal={focusOnCanvas}
                 onRequestRename={() => setRenameTriggerId(selectedId)}
                 onOpenMenu={(x, y) => setNodeMenu({ x, y, nodeId: selectedId, nodeType: selectedType })}
                 focusField={focusInspectorField} onClearFocusField={() => setFocusInspectorField(null)}
@@ -3903,6 +3905,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
                   onDelete={(id) => { onNodesDelete([{ id }]); deselect(); }}
                   onSwitchToForms={onSwitchToForms}
                   onFocus={setFocusNodeId}
+                  onReveal={focusOnCanvas}
                   onSelect={selectAndNotify}
                   onAskAboutModel={onAskAboutModel}
                   validation={validation}
