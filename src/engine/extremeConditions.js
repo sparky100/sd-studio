@@ -16,6 +16,8 @@
 // stays out of this file so the engine layer never imports from ui/.
 
 import { applyOverrides } from './applyOverrides.js';
+import { buildSubModelHarness } from './subModelHarness.js';
+import { defaultDrivers } from './subModelTests.js';
 
 const DEFAULT_EXTREME_MULTIPLIER = 10;
 
@@ -55,6 +57,34 @@ export function buildExtremeConditionsRuns(modelJson, config, variables) {
   }
 
   return { runs, cases };
+}
+
+// ADR-042 Phase 2: the same battery on a sub-model run on its own. Its
+// input ports are the parameters: each is pushed to zero and to an extreme
+// (ten times the value it is driven at, or 1 when that is zero) while the
+// others stay at their base drivers. `drivers` are the base drivers by
+// input port id (default: defaultDrivers, constants at their source's
+// value). Returns the same { runs, cases } shape as above, so
+// analyzeExtremeConditionsResults applies unchanged (a case's variableId
+// and variableName are the port's), or { ok: false, reason, message } when
+// there is no harness to build.
+export function buildSubModelExtremeConditionsRuns(model, subModelId, config, drivers) {
+  const base = { ...defaultDrivers(model, subModelId), ...(drivers || {}) };
+  const first = buildSubModelHarness(model, subModelId, base);
+  if (!first.ok) return first;
+  const runs = [];
+  const cases = [];
+  for (const input of first.inputs.filter(i => !i.boundaryFlow)) {
+    const driver = base[input.id];
+    const baseValue = driver?.kind === 'constant' ? Number(driver.value) : 0;
+    for (const [edge, value] of [['zero', 0], ['extreme', extremeValueFor(baseValue, null)]]) {
+      const harness = buildSubModelHarness(model, subModelId, { ...base, [input.id]: { kind: 'constant', value } });
+      const label = `${input.name} = ${value} (${edge})`;
+      runs.push({ label, modelJson: harness.model, config });
+      cases.push({ variableId: input.id, variableName: input.name, edge, value, label });
+    }
+  }
+  return { ok: true, runs, cases, unbound: first.unbound };
 }
 
 function seriesHasNonFinite(series) {

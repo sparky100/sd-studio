@@ -38,7 +38,7 @@ const WORKFLOW = `How to build a Loop model with these tools:
    When you need to compute with the results, chain analyses, or compare values exactly, pass \`format: "json"\` to loop_run_model, loop_compare_scenarios, loop_sensitivity, loop_check_fit, loop_calibrate, loop_assert_model or loop_loop_dominance: the answer is then the same findings as structured JSON you can parse and work with.
 5. If there is data, loop_check_fit says how close the model is. Only if the person agrees, loop_calibrate the constants you are genuinely unsure of, and say a good fit shows the values are consistent with the data, not that they are right.
    To review a model: loop_extreme_conditions (does it behave at the edges?), loop_monte_carlo (how much do the results depend on the uncertain numbers?), loop_check_units, loop_evidence_coverage (what backs each element, and what nothing backs), and loop_document for the write-up. loop_diff_models shows what changed between two versions — use it to check your own edits.
-6. If the model carries its own tests, loop_assert_model checks the run against them: the expected values stored in the model's "tests" array, and the goals that must hold at every step. A red test means the change moved the model's behaviour — say so rather than reporting a clean run.
+6. If the model carries its own tests, loop_assert_model checks the run against them: the expected values stored in the model's "tests" array, and the goals that must hold at every step. A red test means the change moved the model's behaviour — say so rather than reporting a clean run. A sub-model with a declared interface can be tested on its own: pass subModelId to loop_assert_model (its own recorded tests) or loop_extreme_conditions (its input ports pushed to the extremes). Passing alone is not the whole model passing.
 7. loop_save_model with a clear name, and tell the person the file name.
 8. When the person wants it in Loop, loop_open_in_app opens it in their browser. For a file exported from Loop, Loop then offers to update the original model (keeping the current one in its version history); otherwise it is added as a new model. Ask before opening it.
 Say which numbers you assumed.`;
@@ -182,7 +182,10 @@ server.registerTool('loop_explain', {
 server.registerTool('loop_assert_model', {
   title: "Check the model's own tests",
   description: "Run the model and check it against its own test suite: the expected values stored in the model's \"tests\" array, each compared with what the run actually produced, plus the goal assertions (goals that must hold at every step). Green or red per test, with the deviation. A goal says what must be true; a test says what the model did, so a change that moves its behaviour is visible rather than discovered later.",
-  inputSchema: { model: modelArg, file: fileArg, set: setArg, format: formatArg, ...runArgs },
+  inputSchema: {
+    model: modelArg, file: fileArg, set: setArg, format: formatArg, ...runArgs,
+    subModelId: z.string().optional().describe('A sub-model, by name or id: run its own tests on its own, with its inputs driven (it must have a declared interface), instead of the whole model\'s tests'),
+  },
   annotations: { readOnlyHint: true },
 }, handler(args => assertModel(args, FOLDER)));
 
@@ -289,6 +292,7 @@ server.registerTool('loop_extreme_conditions', {
   inputSchema: {
     model: modelArg, file: fileArg,
     constants: z.array(z.string()).optional().describe('Constants to test, by name (default: all, if there are 15 or fewer)'),
+    subModelId: z.string().optional().describe('A sub-model, by name or id: push its input ports to the extremes with the sub-model run on its own (it must have a declared interface), instead of the model\'s constants'),
     format: formatArg, ...runArgs,
   },
   annotations: { readOnlyHint: true },
