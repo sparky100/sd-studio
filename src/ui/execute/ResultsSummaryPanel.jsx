@@ -17,12 +17,12 @@ import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
 import ReportActions from './ReportActions.jsx';
 
 // Per variable first — see ExecutePanel.jsx's identical VIEW_OPTIONS comment.
-const VIEW_OPTIONS = ['Per variable', 'Overlay', 'Table', 'Flow'];
+const VIEW_OPTIONS = ['Per variable', 'Overlay', 'Table', 'Statement', 'Flow'];
 // UX-11: "Table" and "Flow" collided with the Design tab's Table sub-tab
 // (since renamed "Edit") and the Flow variable kind respectively. Display labels only — `view`
 // state and every `view === 'Table'|'Flow'` comparison below keep the
 // original values as their stable id.
-const VIEW_LABELS = { Table: 'Data', Flow: 'Diagram' };
+const VIEW_LABELS = { Table: 'Data', Flow: 'Diagram', Statement: 'Financial table' };
 
 const formatNumber = formatMetricNumber;
 

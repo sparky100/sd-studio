@@ -1,0 +1,186 @@
+import { describe, test, expect } from 'vitest';
+import { buildStatement, ruleForUnits, periodChoices } from '../../src/engine/statementTable.js';
+
+// The financial table is the one place where the arithmetic is the feature:
+// a rate summed as stored values would overstate a year by the number of steps
+// in it, and a ratio averaged with a sum would be meaningless. These tests pin
+// the rules, the periods and the scope.
+function model(overrides = {}) {
+  return {
+    name: 'Statement',
+    stocks: [
+      { id: 's_cash', name: 'Cash', units: '£' },
+      { id: 's_customers', name: 'Customers', units: 'accounts' },
+    ],
+    flows: [],
+    auxiliaries: [
+      { id: 'a_revenue', name: 'Revenue', units: '£/year' },
+      { id: 'a_price', name: 'Price', units: '£/MWh' },
+      { id: 'a_ratio', name: 'Ratio', units: '1' },
+    ],
+    constants: [],
+    experimentDefaults: {
+      startDate: '2026-01-01', timeUnit: 'years', stopTime: 2, dt: 1 / 12,
+    },
+    outputGroups: [
+      { id: 'g_pnl', name: 'Profit & loss', variableIds: ['a_revenue', 'a_price'] },
+      { id: 'g_bs', name: 'Balance sheet', variableIds: ['s_cash', 's_customers'] },
+    ],
+    ...overrides,
+  };
+}
+
+// 24 monthly steps over two years, starting 1 Jan 2026.
+function monthlyRun(values = {}) {
+  const timeAxis = Array.from({ length: 24 }, (_, i) => i / 12);
+  const series = (f) => timeAxis.map(f);
+  return {
+    timeAxis,
+    timeSeries: {
+      a_revenue: series(() => 120), // £120/year, every month
+      a_price: series((t) => 100 + t), // £/MWh drifting up
+      s_cash: series((t) => 1000 + t * 100),
+      s_customers: series(() => 500),
+      ...values,
+    },
+  };
+}
+
+describe('ruleForUnits', () => {
+  test.each([
+    ['£/year', 'integral'],
+    ['£/years', 'integral'],
+    ['MWh/year', 'integral'],
+    ['£/accounts/years', 'integral'],
+    ['£', 'end'],
+    ['accounts', 'end'],
+    ['years', 'end'],
+    ['1', 'end'],
+    ['', 'end'],
+    ['£/MWh', 'mean'],
+    ['£/account', 'mean'],
+    ['contacts/FTE', 'mean'],
+  ])('%s → %s', (units, rule) => expect(ruleForUnits(units)).toBe(rule));
+});
+
+// A daily run is the only one that lands on real calendar months: a 1/12-year
+// step is 30.44 days, which can skip February — exactly why the table uses the
+// dates the model produces rather than assuming 12 steps make a year.
+function dailyRun(startDate = '2026-10-01', days = 800) {
+  const timeAxis = Array.from({ length: days + 1 }, (_, i) => i);
+  return {
+    timeAxis,
+    timeSeries: {
+      a_revenue: timeAxis.map(() => 365),
+      s_cash: timeAxis.map((t) => 1000 + t),
+    },
+    model: { experimentDefaults: { startDate, timeUnit: 'days', stopTime: days, dt: 1 } },
+  };
+}
+
+describe('statement periods', () => {
+  test('a dated model offers calendar periods, an undated one only slices', () => {
+    expect(periodChoices(model())).toEqual(['year', 'quarter', 'month']);
+    expect(periodChoices(model({ experimentDefaults: { timeUnit: 'unitless' } }))).toEqual(['slices']);
+  });
+
+  test('annual columns, with the partly covered first and last years marked short', () => {
+    const run = dailyRun();
+    const m = model({
+      experimentDefaults: run.model.experimentDefaults,
+      outputGroups: [{ id: 'g', name: 'All', variableIds: ['a_revenue'] }],
+    });
+    const statement = buildStatement(m, run, { period: 'year' });
+    expect(statement.columns.map(c => c.label)).toEqual(['2026', '2027', '2028']);
+    expect(statement.columns[0].short).toBe(true); // October–December
+    expect(statement.columns[1].short).toBe(false); // a full year
+    expect(statement.columns[2].short).toBe(true); // January–December 9th
+    expect(statement.warnings.join(' ')).toMatch(/2026 covers only/);
+  });
+
+  test('quarters and months come from the same dates', () => {
+    const run = dailyRun();
+    const m = model({ experimentDefaults: run.model.experimentDefaults });
+    const quarterly = buildStatement(m, run, { period: 'quarter' });
+    expect(quarterly.columns[0].label).toBe('Q4 2026');
+    expect(quarterly.columns).toHaveLength(9);
+    const monthly = buildStatement(m, run, { period: 'month' });
+    expect(monthly.columns).toHaveLength(27);
+    expect(monthly.columns[0].label).toBe('Oct 2026');
+    expect(monthly.columns.at(-1).label).toBe('Dec 2028');
+  });
+
+  test('an undated model slices the run evenly', () => {
+    const undated = model({ experimentDefaults: { timeUnit: 'unitless', startTime: 0, stopTime: 10, dt: 1 } });
+    const timeAxis = Array.from({ length: 11 }, (_, i) => i);
+    const statement = buildStatement(undated, { timeAxis, timeSeries: { a_revenue: timeAxis.map(() => 1), s_cash: timeAxis.map((t) => t) } }, { slices: 5 });
+    expect(statement.columns).toHaveLength(5);
+    expect(statement.calendar).toBe(false);
+  });
+});
+
+describe('statement aggregation', () => {
+  test('a rate is integrated, not summed: 24 monthly values of £120/year make £240, not £2,880', () => {
+    const statement = buildStatement(model(), monthlyRun(), { period: 'year' });
+    const revenue = statement.rows.find(r => r.variableId === 'a_revenue');
+    expect(revenue.rule).toBe('integral');
+    expect(revenue.cells[0]).toBeCloseTo(120, 6);
+    expect(revenue.cells[1]).toBeCloseTo(120, 6);
+  });
+
+  test('a stock takes the period-end value, and a price the period mean', () => {
+    const statement = buildStatement(model(), monthlyRun(), { period: 'year' });
+    const cash = statement.rows.find(r => r.variableId === 's_cash');
+    expect(cash.rule).toBe('end');
+    expect(cash.cells[0]).toBeCloseTo(1000 + (11 / 12) * 100, 6); // last step of 2026
+    const price = statement.rows.find(r => r.variableId === 'a_price');
+    expect(price.rule).toBe('mean');
+    const expected = Array.from({ length: 12 }, (_, i) => 100 + i / 12).reduce((a, b) => a + b, 0) / 12;
+    expect(price.cells[0]).toBeCloseTo(expected, 6);
+  });
+
+  test('a variable the run did not record is a warning, not a blank row of zeroes', () => {
+    const m = model({ outputGroups: [{ id: 'g', name: 'All', variableIds: ['a_revenue', 's_cash'] }] });
+    const run = monthlyRun();
+    delete run.timeSeries.s_cash;
+    const statement = buildStatement(m, run, { period: 'year' });
+    expect(statement.rows.some(r => r.variableId === 's_cash')).toBe(false);
+    expect(statement.warnings.join(' ')).toMatch(/Cash was not recorded/);
+  });
+});
+
+describe('statement sections and scope', () => {
+  test('rows follow section order, with a heading row per section', () => {
+    const statement = buildStatement(model(), monthlyRun(), { period: 'year' });
+    expect(statement.rows.map(r => (r.kind === 'section' ? `# ${r.name}` : r.label))).toEqual([
+      '# Profit & loss', 'Revenue', 'Price',
+      '# Balance sheet', 'Cash', 'Customers',
+    ]);
+    expect(statement.sections.map(s => s.name)).toEqual(['Profit & loss', 'Balance sheet']);
+  });
+
+  test('the scope picks which sections the table shows, without touching the model', () => {
+    const statement = buildStatement(model(), monthlyRun(), { period: 'year', sectionIds: ['g_pnl'] });
+    expect(statement.rows.every(r => r.kind === 'section' ? r.id === 'g_pnl' : true)).toBe(true);
+    expect(statement.rows.map(r => r.label)).not.toContain('Cash');
+    // Every section is still offered, so the ticks can be changed back.
+    expect(statement.sections).toHaveLength(2);
+  });
+
+  test('a subscripted variable becomes one row per element', () => {
+    const m = model({
+      stocks: [],
+      auxiliaries: [
+        { id: 'a_seg', name: 'Revenue', units: '£/year', subscripts: ['seg'] },
+      ],
+      subscriptRanges: [{ id: 'seg', name: 'Segment', elements: ['East', 'West'] }],
+      outputGroups: [{ id: 'g', name: 'Segments', variableIds: ['a_seg'] }],
+    });
+    const run = {
+      timeAxis: [0, 1, 2],
+      timeSeries: { a_seg: [{ East: 10, West: 20 }, { East: 10, West: 20 }, { East: 10, West: 20 }] },
+    };
+    const statement = buildStatement(m, run, { period: 'slices', slices: 1 });
+    expect(statement.rows.filter(r => r.kind === 'line').map(r => r.label)).toEqual(['Revenue[East]', 'Revenue[West]']);
+  });
+});

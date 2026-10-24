@@ -21,6 +21,71 @@
 
 ---
 
+## The financial table: sections as rows, periods as columns
+**Date:** October 2026 | **Status:** Complete (no subtotals or variance yet)
+
+### Problem
+Output sections grouped the financial lines, but the Data view still put **time
+down the page** — one row per stored step. A modeller reading a financial model
+wanted the opposite: Revenue, Energy cost, Margin, Cash, Borrowing down the
+page, and years (or quarters) across it. Numbers the eye can compare, which a
+time-step dump with dozens of rows cannot give.
+
+### Fix
+- **`src/engine/statementTable.js`** (new, pure): `buildStatement(model,
+  result, { period, slices, sectionIds })` → `{ columns, rows, warnings,
+  period, choices, sections }`, plus `ruleForUnits` and `periodChoices`.
+  - **The aggregation is the feature.** A rate (units with a time unit in the
+    denominator: `£/year`, `accounts/year`) is **integrated** over the period —
+    a weekly model's 52 values become one year's total, not 52× it. A level
+    (a stock, `£`, `accounts`) takes the **period-end** value. A per-unit
+    figure (`£/MWh`, `£/account`, a dimensionless ratio) is **averaged**.
+    Units that cannot be read fall back to period-end — the safe wrong answer.
+  - **Periods come from the model's own dates**, not from counting steps:
+    year/quarter/month when there is a Start Date and a time unit, otherwise
+    equal slices. The tests caught why this matters — a 1/12-year step is
+    30.44 days, so a "monthly" series can skip February entirely.
+  - A period the run only partly covers is marked `*` and explained
+    (“2026 covers only 1 Oct 2026 to 31 Dec 2026”), with coverage measured to
+    the end of the last step, so a monthly series does not make every full
+    year look 8 % short.
+  - A subscripted variable becomes one row per element (`Revenue[East]`).
+- **`src/ui/execute/StatementPanel.jsx`** (new): **Financial table** beside
+  Per variable / Overlay / Data / Diagram, in the Run tab and in a saved run's
+  summary. Period switcher, a section heading per section, the rule printed on
+  every row (`sum` / `end` / `mean`, with a tooltip saying what that means),
+  money formatting from the row's own units, and a sticky line column.
+- **Scope ticks** (“Sections in this table”): the table shows the sections you
+  tick, default all. They are local to the view, deliberately — hiding
+  Customers from the table must not remove them from the charts, the metric
+  cards or the CSV. That is the answer to “give me a finance table but still
+  show me customer numbers”.
+
+### Not changed
+- **No subtotals, no variance against a case, no uncertainty bands.** A total
+  across mixed units would be meaningless; lines first.
+- The CSV, the run report and the published page still list **time down**;
+  they order by section but do not transpose yet.
+- The scope ticks are not saved with the model, and the MCP has no statement
+  table yet.
+- Results charts and metric cards remain grouped by sub-model (see the output
+  sections entry).
+
+### Verification
+`tests/engine/statementTable.test.js` (22: each rule including the £/MWh trap
+where canonicalising any symbol made every price look like a rate; calendar
+years/quarters/months from real dates; the partly covered first and last
+period; equal slices for an undated model; integration of 24 monthly values
+into one year; stock end-value and price mean; a variable the run did not
+record; section order and scope; per-element rows).
+`tests/ui/StatementPanel.test.jsx` (7: headings, rule tags, period columns and
+the annual total, switching to quarters, unticking a section, slices for an
+undated model, the short-period marker and warning, the empty state).
+`tests/ui/ResultsCanvas.test.jsx` (+1: the view renders). Build succeeds; MCP
+bundle unchanged (the new module is not on the MCP's import paths).
+
+---
+
 ## Download diagram: the PNG is the diagram, not an approximation of it
 **Date:** October 2026 | **Status:** Complete
 

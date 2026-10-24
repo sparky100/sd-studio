@@ -6,6 +6,7 @@ import ResultsParametersSection from './ResultsParametersSection.jsx';
 import ResultsPerVariableGrid from './ResultsPerVariableGrid.jsx';
 import ResultsOverlayChart from './ResultsOverlayChart.jsx';
 import ResultsTable from './ResultsTable.jsx';
+import StatementPanel from './StatementPanel.jsx';
 import SeriesSelectList from '../shared/charts/SeriesSelectList.jsx';
 import {
   expandSeries, buildChartData, groupBySubModel, maskToGroup,
@@ -133,10 +134,9 @@ export default function ResultsCanvas({
             )}
 
             {view === 'Table' ? (
-              // The table groups its own columns by output section (see
-              // ResultsTable's two-tier header); the chart views group their
-              // panels above.
               <ResultsTable result={result} model={model} comparisons={gridComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} runMeta={runMeta} />
+            ) : view === 'Statement' ? (
+              <StatementPanel model={model} result={result} />
             ) : view === 'Overlay' ? (
               resultGroups ? resultGroups.map(g => {
                 // Unlike Per variable below, ResultsOverlayChart's

@@ -28,7 +28,7 @@ import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
 // small-multiple, one-scale-per-variable charts are the more generally
 // useful first read of a run than one shared-axis Overlay ("the per
 // variable outputs are the most useful" — user report).
-const VIEW_OPTIONS = ['Per variable', 'Overlay', 'Table', 'Flow'];
+const VIEW_OPTIONS = ['Per variable', 'Overlay', 'Table', 'Statement', 'Flow'];
 
 // Composes the run/results view out of RunControls (toolbar), RunSettingsPanel
 // and GoalsPanel (inline collapsible sections), the three results-view
@@ -453,7 +453,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
 
       {/* Results: chart / per-variable / table / diagram */}
       {showResults && (
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', width: '100%', maxWidth: view === 'Flow' || view === 'Per variable' ? '100%' : '900px', margin: '0 auto', gap: t.space.lg }}>
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', width: '100%', maxWidth: view === 'Flow' || view === 'Per variable' || view === 'Statement' ? '100%' : '900px', margin: '0 auto', gap: t.space.lg }}>
           {/* result is this session's fresh run (useSimulation()'s local
               state, reset on remount); simulationResult is the parent's
               longer-lived copy, which survives switching away to another

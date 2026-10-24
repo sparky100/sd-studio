@@ -34,7 +34,7 @@ function IconSliders({ size = 12 }) {
 // state, onViewChange, and every `view === 'Table'|'Flow'` comparison
 // elsewhere (ExecutePanel.jsx, ResultsSummaryPanel.jsx) keep the original
 // values as their stable id, unaffected by this rename.
-const VIEW_LABELS = { Table: 'Data', Flow: 'Diagram' };
+const VIEW_LABELS = { Table: 'Data', Flow: 'Diagram', Statement: 'Financial table' };
 export default function RunControls({
   status, onRun, onCancel, validationErrors,
   isMobile,

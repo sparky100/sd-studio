@@ -53,6 +53,11 @@ describe('ResultsCanvas', () => {
 
     rerender(<ResultsCanvas model={model()} result={result()} view="Table" hiddenKeys={new Set()} />);
     expect(screen.getByRole('table')).toBeTruthy();
+
+    // The financial table: sections as rows, periods as columns.
+    rerender(<ResultsCanvas model={model()} result={result()} view="Statement" hiddenKeys={new Set()} />);
+    expect(screen.getByText('Periods')).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Line' })).toBeTruthy();
   });
 
   test('zenMode hides Metrics and Parameters, but the Results section stays reachable', () => {
