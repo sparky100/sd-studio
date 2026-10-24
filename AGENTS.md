@@ -21,6 +21,31 @@
 
 ---
 
+## Lane ordering for models with more than 8 sub-models
+**Date:** October 2026 | **Status:** Complete
+
+### Problem
+Design view's tidy chose the sub-model lane order by brute force, but only
+up to 8 lanes. Bigger models kept whatever order their variables were
+listed in, so on AI-built models with 10 or more sub-models connected
+lanes could end up far apart.
+
+### Fix (ADR-027 amendment)
+`laneLayout.js`: beyond 8 lanes, `heuristicLaneOrder` runs a deterministic
+local search (swaps, segment reversals and single-lane moves, from the
+input order and a greedy seed) on the same cost. At 8 lanes or fewer the
+brute force is unchanged. New fixture `tests/fixtures/twelve-sector-city.json`
+and a Phase 5 section in `layout-baseline.md`.
+
+### Not changed
+Every model with 8 or fewer sub-models gets exactly the same layout (UK
+Power is still 72 crossings).
+
+### Verification
+`laneLayout.test.js`: the heuristic matches brute force on 25 seeded
+graphs, is never worse than the input order, is deterministic and stays
+under 500ms on 30 lanes. twelve-sector-city: 400 to 103 crossings.
+
 ## Opening a large model: validation 2.9 s → 0.6 s
 **Date:** October 2026 | **Status:** Complete
 

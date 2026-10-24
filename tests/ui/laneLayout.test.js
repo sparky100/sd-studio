@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { groupBySubModel, findStockFlowComponents, computeLaneOrder, computeSDAwareLayout, edgeCrossesLane, computeStructureLaneLayout } from '../../src/ui/visual-designer/laneLayout.js';
+import { groupBySubModel, findStockFlowComponents, computeLaneOrder, heuristicLaneOrder, laneOrderCost, computeSDAwareLayout, edgeCrossesLane, computeStructureLaneLayout } from '../../src/ui/visual-designer/laneLayout.js';
 import { SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT, autoPosition } from '../../src/ui/visual-designer/nodeShapes.js';
 import { chipRowExtent } from '../../src/ui/visual-designer/satellites.js';
 
@@ -105,9 +105,70 @@ describe('computeLaneOrder — minimum linear arrangement', () => {
     expect(computeLaneOrder(['x', 'y', 'z'], new Map())).toEqual(['x', 'y', 'z']);
   });
 
-  test('a lane count beyond the brute-force ceiling keeps the input order rather than searching', () => {
+  test('beyond the brute-force ceiling, a model with no cross-lane weight keeps the input order', () => {
     const lanes = Array.from({ length: 9 }, (_, i) => `lane${i}`);
     expect(computeLaneOrder(lanes, new Map())).toEqual(lanes);
+  });
+});
+
+describe('computeLaneOrder — heuristic beyond 8 lanes', () => {
+  // Deterministic pseudo-random weights (no Math.random), so every run
+  // tests the same graphs.
+  function seededWeights(lanes, seed, density = 0.35) {
+    let state = seed;
+    const next = () => { state = (state * 1103515245 + 12345) % 2147483648; return state / 2147483648; };
+    const weights = new Map();
+    for (let i = 0; i < lanes.length; i++) {
+      for (let j = i + 1; j < lanes.length; j++) {
+        if (next() < density) weights.set([lanes[i], lanes[j]].sort().join('|'), 1 + Math.floor(next() * 5));
+      }
+    }
+    return weights;
+  }
+  const lanesOf = n => Array.from({ length: n }, (_, i) => `lane${String(i).padStart(2, '0')}`);
+
+  test('recovers a chain declared in scrambled order', () => {
+    // The ideal order is the chain c0-c1-...-c11; input order is scrambled.
+    const chain = lanesOf(12);
+    const weights = new Map(chain.slice(1).map((lane, i) => [[chain[i], lane].sort().join('|'), 3]));
+    const scrambled = [0, 6, 2, 9, 4, 11, 1, 7, 3, 10, 5, 8].map(i => chain[i]);
+    const order = computeLaneOrder(scrambled, weights);
+    expect(laneOrderCost(order, weights)).toBe(laneOrderCost(chain, weights));
+    expect(laneOrderCost(order, weights)).toBeLessThan(laneOrderCost(scrambled, weights));
+  });
+
+  test('matches the brute-force optimum on graphs small enough to check exactly', () => {
+    for (let seed = 1; seed <= 25; seed++) {
+      const n = 4 + (seed % 5); // 4-8 lanes, inside the brute-force range
+      const lanes = lanesOf(n);
+      const weights = seededWeights(lanes, seed);
+      const exact = laneOrderCost(computeLaneOrder(lanes, weights), weights);
+      expect(laneOrderCost(heuristicLaneOrder(lanes, weights), weights)).toBe(exact);
+    }
+  });
+
+  test('is never worse than the input order and always returns every lane once', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const lanes = lanesOf(9 + seed % 12);
+      const weights = seededWeights(lanes, seed);
+      const order = computeLaneOrder(lanes, weights);
+      expect([...order].sort()).toEqual([...lanes].sort());
+      expect(laneOrderCost(order, weights)).toBeLessThanOrEqual(laneOrderCost(lanes, weights));
+    }
+  });
+
+  test('is deterministic: the same input always gives the same order', () => {
+    const lanes = lanesOf(15);
+    const weights = seededWeights(lanes, 7);
+    expect(computeLaneOrder(lanes, weights)).toEqual(computeLaneOrder(lanes, weights));
+  });
+
+  test('stays fast on 30 lanes', () => {
+    const lanes = lanesOf(30);
+    const weights = seededWeights(lanes, 3, 0.2);
+    const started = performance.now();
+    computeLaneOrder(lanes, weights);
+    expect(performance.now() - started).toBeLessThan(500);
   });
 });
 

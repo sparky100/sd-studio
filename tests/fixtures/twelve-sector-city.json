@@ -1,0 +1,680 @@
+{
+  "name": "Twelve-Sector City",
+  "description": "Original fixture with 12 subModels (one per city sector), built for heuristic lane ordering (ADR-027 amendment): every other fixture has 4 or fewer subModels, below the 8-lane brute-force ceiling, so none exercises lane ordering beyond it. Each sector is a stock with an inflow, an outflow, one pressure auxiliary and two constants. Each pressure reads the previous sector's stock in a chain, plus a few longer-range reads, and the sectors are listed in a scrambled order so the input lane order is a poor arrangement.",
+  "stocks": [
+    {
+      "id": "s_population",
+      "name": "residents",
+      "units": "units",
+      "initialEquation": "100",
+      "nonNegative": true,
+      "subModelId": "sm_population"
+    },
+    {
+      "id": "s_health",
+      "name": "chronic_illness",
+      "units": "units",
+      "initialEquation": "100",
+      "nonNegative": true,
+      "subModelId": "sm_health"
+    },
+    {
+      "id": "s_land",
+      "name": "developed_land",
+      "units": "units",
+      "initialEquation": "100",
+      "nonNegative": true,
+      "subModelId": "sm_land"
+    },
+    {
+      "id": "s_finance",
+      "name": "city_reserves",
+      "units": "units",
+      "initialEquation": "100",
+      "nonNegative": true,
+      "subModelId": "sm_finance"
+    },
+    {
+      "id": "s_energy",
+      "name": "generation_capacity",
+      "units": "units",
+      "initialEquation": "100",
+      "nonNegative": true,
+      "subModelId": "sm_energy"
+    },
+    {
+      "id": "s_waste",
+      "name": "landfill_volume",
+      "units": "units",
+      "initialEquation": "100",
+      "nonNegative": true,
+      "subModelId": "sm_waste"
+    },
+    {
+      "id": "s_housing",
+      "name": "dwellings",
+      "units": "units",
+      "initialEquation": "100",
+      "nonNegative": true,
+      "subModelId": "sm_housing"
+    },
+    {
+      "id": "s_workforce",
+      "name": "skilled_workers",
+      "units": "units",
+      "initialEquation": "100",
+      "nonNegative": true,
+      "subModelId": "sm_workforce"
+    },
+    {
+      "id": "s_water",
+      "name": "reservoir_storage",
+      "units": "units",
+      "initialEquation": "100",
+      "nonNegative": true,
+      "subModelId": "sm_water"
+    },
+    {
+      "id": "s_transport",
+      "name": "road_capacity",
+      "units": "units",
+      "initialEquation": "100",
+      "nonNegative": true,
+      "subModelId": "sm_transport"
+    },
+    {
+      "id": "s_emissions",
+      "name": "atmospheric_co2",
+      "units": "units",
+      "initialEquation": "100",
+      "nonNegative": true,
+      "subModelId": "sm_emissions"
+    },
+    {
+      "id": "s_jobs",
+      "name": "employment",
+      "units": "units",
+      "initialEquation": "100",
+      "nonNegative": true,
+      "subModelId": "sm_jobs"
+    }
+  ],
+  "flows": [
+    {
+      "id": "f_population_in",
+      "name": "births",
+      "units": "units/year",
+      "equation": "population_rate * residents * (2 - population_pressure)",
+      "sourceStockId": null,
+      "destStockId": "s_population",
+      "biflow": false,
+      "subModelId": "sm_population"
+    },
+    {
+      "id": "f_population_out",
+      "name": "deaths",
+      "units": "units/year",
+      "equation": "population_rate * residents",
+      "sourceStockId": "s_population",
+      "destStockId": null,
+      "biflow": false,
+      "subModelId": "sm_population"
+    },
+    {
+      "id": "f_health_in",
+      "name": "illness_onset",
+      "units": "units/year",
+      "equation": "health_rate * chronic_illness * (2 - health_pressure)",
+      "sourceStockId": null,
+      "destStockId": "s_health",
+      "biflow": false,
+      "subModelId": "sm_health"
+    },
+    {
+      "id": "f_health_out",
+      "name": "recovery",
+      "units": "units/year",
+      "equation": "health_rate * chronic_illness",
+      "sourceStockId": "s_health",
+      "destStockId": null,
+      "biflow": false,
+      "subModelId": "sm_health"
+    },
+    {
+      "id": "f_land_in",
+      "name": "development",
+      "units": "units/year",
+      "equation": "land_rate * developed_land * (2 - land_pressure)",
+      "sourceStockId": null,
+      "destStockId": "s_land",
+      "biflow": false,
+      "subModelId": "sm_land"
+    },
+    {
+      "id": "f_land_out",
+      "name": "rewilding",
+      "units": "units/year",
+      "equation": "land_rate * developed_land",
+      "sourceStockId": "s_land",
+      "destStockId": null,
+      "biflow": false,
+      "subModelId": "sm_land"
+    },
+    {
+      "id": "f_finance_in",
+      "name": "tax_revenue",
+      "units": "units/year",
+      "equation": "finance_rate * city_reserves * (2 - finance_pressure)",
+      "sourceStockId": null,
+      "destStockId": "s_finance",
+      "biflow": false,
+      "subModelId": "sm_finance"
+    },
+    {
+      "id": "f_finance_out",
+      "name": "spending",
+      "units": "units/year",
+      "equation": "finance_rate * city_reserves",
+      "sourceStockId": "s_finance",
+      "destStockId": null,
+      "biflow": false,
+      "subModelId": "sm_finance"
+    },
+    {
+      "id": "f_energy_in",
+      "name": "capacity_build",
+      "units": "units/year",
+      "equation": "energy_rate * generation_capacity * (2 - energy_pressure)",
+      "sourceStockId": null,
+      "destStockId": "s_energy",
+      "biflow": false,
+      "subModelId": "sm_energy"
+    },
+    {
+      "id": "f_energy_out",
+      "name": "capacity_retirement",
+      "units": "units/year",
+      "equation": "energy_rate * generation_capacity",
+      "sourceStockId": "s_energy",
+      "destStockId": null,
+      "biflow": false,
+      "subModelId": "sm_energy"
+    },
+    {
+      "id": "f_waste_in",
+      "name": "waste_disposal",
+      "units": "units/year",
+      "equation": "waste_rate * landfill_volume * (2 - waste_pressure)",
+      "sourceStockId": null,
+      "destStockId": "s_waste",
+      "biflow": false,
+      "subModelId": "sm_waste"
+    },
+    {
+      "id": "f_waste_out",
+      "name": "waste_recovery",
+      "units": "units/year",
+      "equation": "waste_rate * landfill_volume",
+      "sourceStockId": "s_waste",
+      "destStockId": null,
+      "biflow": false,
+      "subModelId": "sm_waste"
+    },
+    {
+      "id": "f_housing_in",
+      "name": "construction",
+      "units": "units/year",
+      "equation": "housing_rate * dwellings * (2 - housing_pressure)",
+      "sourceStockId": null,
+      "destStockId": "s_housing",
+      "biflow": false,
+      "subModelId": "sm_housing"
+    },
+    {
+      "id": "f_housing_out",
+      "name": "demolition",
+      "units": "units/year",
+      "equation": "housing_rate * dwellings",
+      "sourceStockId": "s_housing",
+      "destStockId": null,
+      "biflow": false,
+      "subModelId": "sm_housing"
+    },
+    {
+      "id": "f_workforce_in",
+      "name": "training_completion",
+      "units": "units/year",
+      "equation": "workforce_rate * skilled_workers * (2 - workforce_pressure)",
+      "sourceStockId": null,
+      "destStockId": "s_workforce",
+      "biflow": false,
+      "subModelId": "sm_workforce"
+    },
+    {
+      "id": "f_workforce_out",
+      "name": "retirement",
+      "units": "units/year",
+      "equation": "workforce_rate * skilled_workers",
+      "sourceStockId": "s_workforce",
+      "destStockId": null,
+      "biflow": false,
+      "subModelId": "sm_workforce"
+    },
+    {
+      "id": "f_water_in",
+      "name": "inflow_capture",
+      "units": "units/year",
+      "equation": "water_rate * reservoir_storage * (2 - water_pressure)",
+      "sourceStockId": null,
+      "destStockId": "s_water",
+      "biflow": false,
+      "subModelId": "sm_water"
+    },
+    {
+      "id": "f_water_out",
+      "name": "abstraction",
+      "units": "units/year",
+      "equation": "water_rate * reservoir_storage",
+      "sourceStockId": "s_water",
+      "destStockId": null,
+      "biflow": false,
+      "subModelId": "sm_water"
+    },
+    {
+      "id": "f_transport_in",
+      "name": "road_building",
+      "units": "units/year",
+      "equation": "transport_rate * road_capacity * (2 - transport_pressure)",
+      "sourceStockId": null,
+      "destStockId": "s_transport",
+      "biflow": false,
+      "subModelId": "sm_transport"
+    },
+    {
+      "id": "f_transport_out",
+      "name": "road_decay",
+      "units": "units/year",
+      "equation": "transport_rate * road_capacity",
+      "sourceStockId": "s_transport",
+      "destStockId": null,
+      "biflow": false,
+      "subModelId": "sm_transport"
+    },
+    {
+      "id": "f_emissions_in",
+      "name": "emitting",
+      "units": "units/year",
+      "equation": "emissions_rate * atmospheric_co2 * (2 - emissions_pressure)",
+      "sourceStockId": null,
+      "destStockId": "s_emissions",
+      "biflow": false,
+      "subModelId": "sm_emissions"
+    },
+    {
+      "id": "f_emissions_out",
+      "name": "absorption",
+      "units": "units/year",
+      "equation": "emissions_rate * atmospheric_co2",
+      "sourceStockId": "s_emissions",
+      "destStockId": null,
+      "biflow": false,
+      "subModelId": "sm_emissions"
+    },
+    {
+      "id": "f_jobs_in",
+      "name": "hiring",
+      "units": "units/year",
+      "equation": "jobs_rate * employment * (2 - jobs_pressure)",
+      "sourceStockId": null,
+      "destStockId": "s_jobs",
+      "biflow": false,
+      "subModelId": "sm_jobs"
+    },
+    {
+      "id": "f_jobs_out",
+      "name": "job_losses",
+      "units": "units/year",
+      "equation": "jobs_rate * employment",
+      "sourceStockId": "s_jobs",
+      "destStockId": null,
+      "biflow": false,
+      "subModelId": "sm_jobs"
+    }
+  ],
+  "auxiliaries": [
+    {
+      "id": "a_population",
+      "name": "population_pressure",
+      "units": "dmnl",
+      "equation": "residents / population_target",
+      "subModelId": "sm_population"
+    },
+    {
+      "id": "a_health",
+      "name": "health_pressure",
+      "units": "dmnl",
+      "equation": "chronic_illness / health_target + 0.01 * atmospheric_co2 + 0.01 * reservoir_storage",
+      "subModelId": "sm_health"
+    },
+    {
+      "id": "a_land",
+      "name": "land_pressure",
+      "units": "dmnl",
+      "equation": "developed_land / land_target + 0.01 * dwellings",
+      "subModelId": "sm_land"
+    },
+    {
+      "id": "a_finance",
+      "name": "finance_pressure",
+      "units": "dmnl",
+      "equation": "city_reserves / finance_target + 0.01 * employment + 0.01 * dwellings",
+      "subModelId": "sm_finance"
+    },
+    {
+      "id": "a_energy",
+      "name": "energy_pressure",
+      "units": "dmnl",
+      "equation": "generation_capacity / energy_target + 0.01 * reservoir_storage",
+      "subModelId": "sm_energy"
+    },
+    {
+      "id": "a_waste",
+      "name": "waste_pressure",
+      "units": "dmnl",
+      "equation": "landfill_volume / waste_target + 0.01 * road_capacity + 0.01 * residents",
+      "subModelId": "sm_waste"
+    },
+    {
+      "id": "a_housing",
+      "name": "housing_pressure",
+      "units": "dmnl",
+      "equation": "dwellings / housing_target + 0.01 * residents",
+      "subModelId": "sm_housing"
+    },
+    {
+      "id": "a_workforce",
+      "name": "workforce_pressure",
+      "units": "dmnl",
+      "equation": "skilled_workers / workforce_target + 0.01 * chronic_illness",
+      "subModelId": "sm_workforce"
+    },
+    {
+      "id": "a_water",
+      "name": "water_pressure",
+      "units": "dmnl",
+      "equation": "reservoir_storage / water_target + 0.01 * developed_land",
+      "subModelId": "sm_water"
+    },
+    {
+      "id": "a_transport",
+      "name": "transport_pressure",
+      "units": "dmnl",
+      "equation": "road_capacity / transport_target + 0.01 * city_reserves + 0.01 * employment",
+      "subModelId": "sm_transport"
+    },
+    {
+      "id": "a_emissions",
+      "name": "emissions_pressure",
+      "units": "dmnl",
+      "equation": "atmospheric_co2 / emissions_target + 0.01 * generation_capacity",
+      "subModelId": "sm_emissions"
+    },
+    {
+      "id": "a_jobs",
+      "name": "jobs_pressure",
+      "units": "dmnl",
+      "equation": "employment / jobs_target + 0.01 * skilled_workers + 0.01 * residents",
+      "subModelId": "sm_jobs"
+    }
+  ],
+  "constants": [
+    {
+      "id": "c_population_target",
+      "name": "population_target",
+      "units": "units",
+      "value": 100,
+      "subModelId": "sm_population"
+    },
+    {
+      "id": "c_population_rate",
+      "name": "population_rate",
+      "units": "1/year",
+      "value": 0.05,
+      "subModelId": "sm_population"
+    },
+    {
+      "id": "c_health_target",
+      "name": "health_target",
+      "units": "units",
+      "value": 100,
+      "subModelId": "sm_health"
+    },
+    {
+      "id": "c_health_rate",
+      "name": "health_rate",
+      "units": "1/year",
+      "value": 0.05,
+      "subModelId": "sm_health"
+    },
+    {
+      "id": "c_land_target",
+      "name": "land_target",
+      "units": "units",
+      "value": 100,
+      "subModelId": "sm_land"
+    },
+    {
+      "id": "c_land_rate",
+      "name": "land_rate",
+      "units": "1/year",
+      "value": 0.05,
+      "subModelId": "sm_land"
+    },
+    {
+      "id": "c_finance_target",
+      "name": "finance_target",
+      "units": "units",
+      "value": 100,
+      "subModelId": "sm_finance"
+    },
+    {
+      "id": "c_finance_rate",
+      "name": "finance_rate",
+      "units": "1/year",
+      "value": 0.05,
+      "subModelId": "sm_finance"
+    },
+    {
+      "id": "c_energy_target",
+      "name": "energy_target",
+      "units": "units",
+      "value": 100,
+      "subModelId": "sm_energy"
+    },
+    {
+      "id": "c_energy_rate",
+      "name": "energy_rate",
+      "units": "1/year",
+      "value": 0.05,
+      "subModelId": "sm_energy"
+    },
+    {
+      "id": "c_waste_target",
+      "name": "waste_target",
+      "units": "units",
+      "value": 100,
+      "subModelId": "sm_waste"
+    },
+    {
+      "id": "c_waste_rate",
+      "name": "waste_rate",
+      "units": "1/year",
+      "value": 0.05,
+      "subModelId": "sm_waste"
+    },
+    {
+      "id": "c_housing_target",
+      "name": "housing_target",
+      "units": "units",
+      "value": 100,
+      "subModelId": "sm_housing"
+    },
+    {
+      "id": "c_housing_rate",
+      "name": "housing_rate",
+      "units": "1/year",
+      "value": 0.05,
+      "subModelId": "sm_housing"
+    },
+    {
+      "id": "c_workforce_target",
+      "name": "workforce_target",
+      "units": "units",
+      "value": 100,
+      "subModelId": "sm_workforce"
+    },
+    {
+      "id": "c_workforce_rate",
+      "name": "workforce_rate",
+      "units": "1/year",
+      "value": 0.05,
+      "subModelId": "sm_workforce"
+    },
+    {
+      "id": "c_water_target",
+      "name": "water_target",
+      "units": "units",
+      "value": 100,
+      "subModelId": "sm_water"
+    },
+    {
+      "id": "c_water_rate",
+      "name": "water_rate",
+      "units": "1/year",
+      "value": 0.05,
+      "subModelId": "sm_water"
+    },
+    {
+      "id": "c_transport_target",
+      "name": "transport_target",
+      "units": "units",
+      "value": 100,
+      "subModelId": "sm_transport"
+    },
+    {
+      "id": "c_transport_rate",
+      "name": "transport_rate",
+      "units": "1/year",
+      "value": 0.05,
+      "subModelId": "sm_transport"
+    },
+    {
+      "id": "c_emissions_target",
+      "name": "emissions_target",
+      "units": "units",
+      "value": 100,
+      "subModelId": "sm_emissions"
+    },
+    {
+      "id": "c_emissions_rate",
+      "name": "emissions_rate",
+      "units": "1/year",
+      "value": 0.05,
+      "subModelId": "sm_emissions"
+    },
+    {
+      "id": "c_jobs_target",
+      "name": "jobs_target",
+      "units": "units",
+      "value": 100,
+      "subModelId": "sm_jobs"
+    },
+    {
+      "id": "c_jobs_rate",
+      "name": "jobs_rate",
+      "units": "1/year",
+      "value": 0.05,
+      "subModelId": "sm_jobs"
+    }
+  ],
+  "tableFunctions": [],
+  "causalLinks": [],
+  "subModels": [
+    {
+      "id": "sm_population",
+      "name": "Population",
+      "color": "#3B82F6",
+      "headlineVariableId": "s_population"
+    },
+    {
+      "id": "sm_health",
+      "name": "Health",
+      "color": "#14B8A6",
+      "headlineVariableId": "s_health"
+    },
+    {
+      "id": "sm_land",
+      "name": "Land use",
+      "color": "#F59E0B",
+      "headlineVariableId": "s_land"
+    },
+    {
+      "id": "sm_finance",
+      "name": "Finance",
+      "color": "#84CC16",
+      "headlineVariableId": "s_finance"
+    },
+    {
+      "id": "sm_energy",
+      "name": "Energy",
+      "color": "#8B5CF6",
+      "headlineVariableId": "s_energy"
+    },
+    {
+      "id": "sm_waste",
+      "name": "Waste",
+      "color": "#A855F7",
+      "headlineVariableId": "s_waste"
+    },
+    {
+      "id": "sm_housing",
+      "name": "Housing",
+      "color": "#10B981",
+      "headlineVariableId": "s_housing"
+    },
+    {
+      "id": "sm_workforce",
+      "name": "Workforce",
+      "color": "#F97316",
+      "headlineVariableId": "s_workforce"
+    },
+    {
+      "id": "sm_water",
+      "name": "Water",
+      "color": "#EF4444",
+      "headlineVariableId": "s_water"
+    },
+    {
+      "id": "sm_transport",
+      "name": "Transport",
+      "color": "#06B6D4",
+      "headlineVariableId": "s_transport"
+    },
+    {
+      "id": "sm_emissions",
+      "name": "Emissions",
+      "color": "#EC4899",
+      "headlineVariableId": "s_emissions"
+    },
+    {
+      "id": "sm_jobs",
+      "name": "Jobs",
+      "color": "#6366F1",
+      "headlineVariableId": "s_jobs"
+    }
+  ],
+  "goals": [],
+  "graph": {
+    "nodes": {}
+  }
+}
