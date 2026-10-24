@@ -1,4 +1,4 @@
-# ADR-043: A Formula Reading View (Plan A)
+# ADR-044: A Formula Reading View (Plan A)
 
 **Status:** Accepted
 **Date:** October 2026
@@ -165,6 +165,7 @@ section; a one-name formula gets none.
 its parts in both Markdown and HTML (including the named branch), a short one
 is not, and a constant never is.
 
-The production build and the full UI suite were verified after the first cut
-(Inspector only) and are **pending re-verification** after the Table, Define
-and documentation surfaces — this ADR is not claiming otherwise.
+Verified on the merged tree: engine 94 files / 1,769 passing; UI suite 196
+files / 2,383 tests with 2,382 passing (the exception is the environment's
+`formatValue` currency symbol, unrelated); production build succeeds; MCP
+bundle 0.8.14 rebuilt and `check` passes.

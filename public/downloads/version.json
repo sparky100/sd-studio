@@ -1,5 +1,5 @@
 {
   "version": "0.8.14",
   "notes": "Output sections now travel with the model: a run's JSON lists them in order, and loop_edit_model can set them (set_output_sections). A long formula can also be read as a structure — its parts and repeated subexpressions — in the Inspector, Define, the Table and the model documentation.",
-  "serverSha256": "2726bbe4d5c97634cbd201e102183f828763febf15503ee051d843bcc1c92145"
+  "serverSha256": "f71f3a176537f11461c2e43105071f02e61d4ab21c460f5784d33f80cb90710e"
 }

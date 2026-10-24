@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import ModelLibrary from '../../src/ui/library/ModelLibrary.jsx';
 
 vi.mock('../../src/db/models.js', () => ({
@@ -52,13 +52,19 @@ describe('ModelLibrary card validation', () => {
   test('a model card is validated once, not again when the search box changes', async () => {
     setup();
     await screen.findByText('Inventory');
-    const before = validateModel.mock.calls.filter(([mj]) => mj && mj === getModelJson()).length;
+    // Counts and health now arrive from the card's summary, which is fetched
+    // and validated in the background (d3d334c) — so the card can be on screen
+    // before its one validation has happened. Wait for that first one rather
+    // than racing it: the assertion below is about the SECOND validation, and
+    // it still fails if filtering triggers one.
+    const count = () => validateModel.mock.calls.filter(([mj]) => mj && mj === getModelJson()).length;
+    await waitFor(() => expect(count()).toBeGreaterThan(0));
+    const before = count();
     const search = screen.getByPlaceholderText(/search/i);
     fireEvent.change(search, { target: { value: 'inv' } });
     fireEvent.change(search, { target: { value: 'inven' } });
     await screen.findByText('Inventory');
-    const after = validateModel.mock.calls.filter(([mj]) => mj && mj === getModelJson()).length;
-    expect(after).toBe(before);
+    expect(count()).toBe(before);
   });
 });
 

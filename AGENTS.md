@@ -164,12 +164,30 @@ it, no section for a bare name, the override count),
 opening the editor), `tests/ui/FormsEditor.test.jsx` (+2: the section on an
 expanded card, and none for a one-name formula),
 `tests/reports/modelDocumentation.test.js` (+3: parts in Markdown and HTML,
-none for a short formula, none for a constant). Engine project passing; the
-touched UI files passing. The production build and the full UI suite are
-**not re-verified after the Table/Define/documentation surfaces** — both are
-queued, and the log is not claiming them until they run. MCP bundle
-regenerated at 0.8.10 (`modelExplanation.js` and the documentation builder are
-bundled), and `check` passes.
+none for a short formula, none for a constant).
+
+Engine project 94 files / 1,769 passing. UI suite 196 files / 2,383 tests:
+2,382 passing, the one failure being `formatValue.test.js` (this machine's
+ICU renders USD as `US$`, already recorded above). Production build succeeds.
+MCP bundle 0.8.14 rebuilt from the merged tree; `check` passes.
+
+#### Merge clean-up (same change)
+Rebasing onto the output-sections work left three artifacts that a green
+local run does not catch, all fixed here:
+- **Unresolved conflict markers committed** into `mcp/package-lock.json`
+  (`<<<<<<< HEAD` / `=======` / `>>>>>>>`) — invalid JSON, so `npm ci` in
+  `mcp/` and the documented repack workflow failed.
+- **The published MCP bundle was stale.** The difference was line endings
+  only: the committed bundle had embedded `mcp/skills/**` with CRLF, while a
+  clean checkout (and CI) embeds LF — `.gitattributes` pins that folder to
+  LF, which is why `check` disagreed. Repacked, so the served bundle is what
+  a clean checkout builds.
+- **ADR-044's heading still said ADR-043** after the renumbering commit.
+- Two tests made honest rather than lenient: `ModelLibrary.tabs` snapshotted
+  the validation count before the card's background summary had landed (now
+  waits for the first, then asserts on the second), and `laneLayout`'s
+  25-graph brute-force comparison sat on the default 5 s limit (now 30 s, the
+  same assertion).
 
 ---
 

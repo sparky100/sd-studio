@@ -137,6 +137,9 @@ describe('computeLaneOrder — heuristic beyond 8 lanes', () => {
     expect(laneOrderCost(order, weights)).toBeLessThan(laneOrderCost(scrambled, weights));
   });
 
+  // 25 graphs × the brute-force optimum each. ~2–3 s on an idle machine, so
+  // the default 5 s limit made this the test that failed first whenever the
+  // suite ran under load; the bound is raised rather than the check weakened.
   test('matches the brute-force optimum on graphs small enough to check exactly', () => {
     for (let seed = 1; seed <= 25; seed++) {
       const n = 4 + (seed % 5); // 4-8 lanes, inside the brute-force range
@@ -145,7 +148,7 @@ describe('computeLaneOrder — heuristic beyond 8 lanes', () => {
       const exact = laneOrderCost(computeLaneOrder(lanes, weights), weights);
       expect(laneOrderCost(heuristicLaneOrder(lanes, weights), weights)).toBe(exact);
     }
-  });
+  }, 30000);
 
   test('is never worse than the input order and always returns every lane once', () => {
     for (let seed = 1; seed <= 20; seed++) {
