@@ -31,7 +31,7 @@ const FOLDER = modelsFolder();
 const WORKFLOW = `How to build a Loop model with these tools:
 0. Before building or changing a model, read loop_get_guide: Loop's modelling method — the two ways to build (Describe, or one of the three Interview strategies), how to structure stocks, flows and feedback, which tool answers which question, and evidence mode (gather, record and link evidence and assumptions for every element, then check coverage with loop_evidence_coverage) for when the person asks for it. Follow it.
 1. Read the format first: loop_get_format() gives the schema, the equation rules and a complete example model. Use example "with-data" if the person has data to fit.
-2. Draft the model JSON, then loop_validate_model. Fix every error and re-validate until there are none. To change an EXISTING model, use loop_edit_model rather than rewriting and re-saving the whole JSON: it changes only what you name and keeps the layout, evidence and tests.
+2. Draft the model JSON, then loop_validate_model. Fix every error and re-validate until there are none. Keep numbers out of equations: every meaningful value is a named constant (only trivial numbers such as 0 and 1 belong in an equation), and loop_validate_model lists any hard-coded ones to move into constants. To change an EXISTING model, use loop_edit_model rather than rewriting and re-saving the whole JSON: it changes only what you name and keeps the layout, evidence and tests.
 3. loop_explain tells you how any part of a model works — for a variable, how it is calculated and what it depends on; for a sub-model, what it holds and what crosses its boundary. Use it to understand a model you have been given before you say anything about it.
 4. loop_run_model. Read the results, goals and "Things to check" critically: does the behaviour match what the person described (growth, decline, overshoot, oscillation)? Fix structure or numbers that don't. loop_loop_dominance says which feedback loop drives the behaviour, and when. loop_check_approach says whether the model's behaviour really comes from feedback or whether a spreadsheet would do; if it says a spreadsheet would do and the person wanted system dynamics, look at its suggestions.
    For "what if" questions, don't edit the model: use \`set\` on loop_run_model for a quick try, loop_compare_scenarios to compare options side by side (including the model's saved scenarios), and loop_sensitivity to see how results respond across a range of a parameter, and where the behaviour changes.
@@ -142,7 +142,7 @@ server.registerTool('loop_read_model', {
 
 server.registerTool('loop_validate_model', {
   title: 'Validate a Loop model',
-  description: 'Check a model with Loop\'s own validator. Returns blocking errors (Loop won\'t run the model) and warnings.',
+  description: 'Check a model with Loop\'s own validator. Returns blocking errors (Loop won\'t run the model), warnings, and any numbers hard-coded in equations that should be named constants.',
   inputSchema: { model: modelArg, file: fileArg },
   annotations: { readOnlyHint: true },
 }, handler(args => validate(args, FOLDER)));

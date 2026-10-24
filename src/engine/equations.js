@@ -907,6 +907,33 @@ export function getComputeDependencies(ast) {
   return refs;
 }
 
+// ── Helper: hard-coded numbers ─────────────────────────────────────────────────
+// Loop's build rule: every meaningful value in an equation is a named
+// constant that can be seen, documented and changed. 0 and 1 are the
+// trivial exceptions (1 - fraction, MAX(0, x)). A literal under a unary
+// minus is reported as its signed value, so -1 is exempt too.
+const TRIVIAL_NUMBERS = new Set([0, 1]);
+export function getHardCodedNumbers(ast) {
+  const found = [];
+  function walk(node) {
+    if (!node) return;
+    if (node.type === 'Num') {
+      if (!TRIVIAL_NUMBERS.has(node.value)) found.push(node.value);
+      return;
+    }
+    if (node.type === 'Unary' && node.op === '-' && node.operand?.type === 'Num') {
+      if (!TRIVIAL_NUMBERS.has(node.operand.value)) found.push(-node.operand.value);
+      return;
+    }
+    if (node.left) walk(node.left);
+    if (node.right) walk(node.right);
+    if (node.operand) walk(node.operand);
+    if (node.args) node.args.forEach(walk);
+  }
+  walk(ast);
+  return found;
+}
+
 // ── Helper: delay time constants (numeric literals as second arg) ──────────────
 export function getDelayTimeConstants(ast) {
   const constants = [];

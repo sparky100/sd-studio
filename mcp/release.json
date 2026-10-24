@@ -1,3 +1,3 @@
 {
-  "notes": "Sub-model explanations no longer search the whole model for feedback loops unless asked, so a large model's Explorer opens faster. The answers from loop_explain are unchanged."
+  "notes": "The AI assistant and the prompt pack now ask for no hard-coded numbers in equations: every meaningful value is a named constant. loop_validate_model lists any hard-coded numbers it finds."
 }
