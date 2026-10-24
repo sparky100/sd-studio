@@ -94,6 +94,12 @@ export function testValue(result, variableId, metric = 'final', time) {
   return m.status === 'ok' ? m.value : null;
 }
 
+// A test that belongs to a sub-model run on its own (ADR-042) rather than
+// to the whole model.
+export function isScopedTest(test) {
+  return !!test?.subModelId;
+}
+
 // Why a test has no verdict, or failed without a number, in words.
 export const TEST_REASON_LABEL = {
   'non-finite': 'the model produced NaN or Infinity',
@@ -102,6 +108,7 @@ export const TEST_REASON_LABEL = {
   missing: 'the run did not record this variable',
   'no-variable': 'no variable chosen',
   'no-expected': 'no expected value',
+  'run-failed': 'the sub-model would not run on its own',
 };
 
 // The tolerance as an absolute number.
@@ -134,7 +141,11 @@ export function toleranceOf(test) {
  * TEST_REASON_LABEL's terms.
  */
 export function checkModelTests(model, result) {
-  const tests = model?.tests || [];
+  // A test scoped to a sub-model (ADR-042) is about that sub-model run on
+  // its own with its inputs driven, so checking it against the whole
+  // model's run would report a verdict about a different thing.
+  // src/engine/subModelTests.js runs those.
+  const tests = (model?.tests || []).filter(t => !isScopedTest(t));
   if (!result) return [];
 
   return tests.map(test => {

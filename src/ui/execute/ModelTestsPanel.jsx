@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import {
-  checkModelTests, testSummary, captureTest, testValue, testVariableName,
+  isScopedTest, checkModelTests, testSummary, captureTest, testValue, testVariableName,
   simulationSignature, TEST_METRICS, TEST_METRIC_LABEL, TEST_REASON_LABEL, TOLERANCE_MODES,
 } from '../../engine/modelTests.js';
 import { evaluateGoals } from '../../engine/goalsEvaluation.js';
+import { subModelTestStatus } from '../../engine/subModelTests.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { IconCheck, IconCircleX } from '../shared/Icon.jsx';
@@ -44,7 +45,19 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
   const [pickMetric, setPickMetric] = useState('final');
   const [pickTime, setPickTime] = useState('');
 
-  const tests = model?.tests || [];
+  // Whole-model tests only. A test scoped to a sub-model (ADR-042) is run
+  // on that sub-model by itself, from its Inspector; it stays in
+  // model.tests, so every edit below rebuilds the list around it.
+  const allTests = model?.tests || [];
+  const tests = useMemo(() => (model?.tests || []).filter(x => !isScopedTest(x)), [model?.tests]);
+
+  // The sub-models that have tests of their own, with the badge each earns.
+  const subModelBadges = useMemo(
+    () => (model?.subModels || [])
+      .map(sm => ({ sm, status: subModelTestStatus(model, sm.id) }))
+      .filter(x => x.status.label),
+    [model],
+  );
 
   // The verdicts for this run.
   const outcomes = useMemo(
@@ -78,11 +91,11 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
   }, [model, result, pickMetric, pickTime]);
 
   function updateTest(id, patch) {
-    onChange({ ...model, tests: tests.map(t => (t.id === id ? { ...t, ...patch } : t)) });
+    onChange({ ...model, tests: allTests.map(t => (t.id === id ? { ...t, ...patch } : t)) });
   }
 
   function deleteTest(id) {
-    onChange({ ...model, tests: tests.filter(t => t.id !== id) });
+    onChange({ ...model, tests: allTests.filter(t => t.id !== id) });
   }
 
   function handleRecord() {
@@ -97,7 +110,7 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
       capturedAt: new Date().toISOString(),
     });
     if (!test) return;
-    onChange({ ...model, tests: [...tests, test] });
+    onChange({ ...model, tests: [...allTests, test] });
     setPickVariable('');
   }
 
@@ -267,6 +280,24 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
             >Record this run&rsquo;s value</button>
           </div>
         </>
+      )}
+
+      {/* Sub-models with tests of their own (ADR-042): the badge each has
+          earned, run from the sub-model's Inspector. The whole-model
+          tests above and loop dominance still decide whether the model
+          as a whole is fit for purpose. */}
+      {subModelBadges.length > 0 && (
+        <div data-testid="submodel-test-badges" style={{ marginTop: t.space.md, paddingTop: t.space.sm, borderTop: `1px solid ${d.border}` }}>
+          <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, marginBottom: 4 }}>
+            Sub-models tested on their own
+          </div>
+          {subModelBadges.map(({ sm, status }) => (
+            <div key={sm.id} style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, fontSize: t.fontSize.xs, marginBottom: 3 }}>
+              <span style={{ color: d.text }}>{sm.name}</span>
+              <span style={{ color: status.state === 'passing' ? d.success : status.state === 'changed' ? d.warning : d.textMuted }}>{status.label}</span>
+            </div>
+          ))}
+        </div>
       )}
 
       {/* The goal assertions — the same kind of verdict, from the

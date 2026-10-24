@@ -1,5 +1,5 @@
 {
-  "version": "0.8.9",
-  "notes": "Sub-models can declare named ports: loop_edit_model has declare_interface and remove_interface, loop_explain and the documentation list a declared sub-model's input, output and flow ports with any boundary warnings, and the format guide explains the port fields.",
-  "serverSha256": "09b0212360d14fe5b5eb90e79b0a4a34492e522fa82b5551075f6cd8507286d5"
+  "version": "0.8.10",
+  "notes": "Tests that belong to a sub-model run on its own are no longer checked against the whole model's run by loop_assert_model, so they can't report a verdict about the wrong thing.",
+  "serverSha256": "b7988a45cb69ea8535542d483d6baacd0fc938dd6ed214deaf4485e89f101ab5"
 }
