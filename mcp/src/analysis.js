@@ -14,7 +14,7 @@
 
 import { buildModelDocumentation, modelDocumentationMarkdown } from '../../src/reports/modelDocumentation.js';
 import { diffModels as structuralDiff } from '../../src/ui/ai-designer/describeHelpers.js';
-import { buildExtremeConditionsRuns, analyzeExtremeConditionsResults } from '../../src/engine/extremeConditions.js';
+import { buildExtremeConditionsRuns, buildSubModelExtremeConditionsRuns, analyzeExtremeConditionsResults } from '../../src/engine/extremeConditions.js';
 import { buildMonteCarloRuns } from '../../src/engine/monteCarlo.js';
 import { rankParameterSensitivity } from '../../src/engine/sensitivityRanking.js';
 import { runBatch } from '../../src/engine/batchRun.js';
@@ -25,7 +25,7 @@ import { parseUnitString, UNKNOWN } from '../../src/engine/units.js';
 import { detectLoops } from '../../src/engine/loops.js';
 import { formatNumber as fmt, timeLabel } from '../../src/llm/resultsDigest.js';
 import {
-  ToolError, modelFrom, normaliseModelInput, noteNewerFormat, validationReport, notRun, asJson, runConfig,
+  ToolError, resolveSubModel, modelFrom, normaliseModelInput, noteNewerFormat, validationReport, notRun, asJson, runConfig,
   guardTotalSteps, pickOutputs, seriesOf, goalLabel, table, findSettable, resolveInFolder,
 } from './tools.js';
 import { whatWouldBeLost } from './edit.js';
@@ -107,10 +107,54 @@ function constantsToTest(model, names) {
   return all;
 }
 
+// The same battery on one sub-model run on its own (ADR-042): each input
+// port pushed to zero and to an extreme while the others stay at their base
+// drivers (a constant source at its value, else 0).
+function subModelExtremeConditions(args, model) {
+  const sm = resolveSubModel(model, args.subModelId);
+  const built = buildSubModelExtremeConditionsRuns(model, sm.id, {}, null);
+  if (!built.ok) throw new ToolError(built.message);
+  if (built.runs.length === 0) return `${sm.name} has no input ports to push: it reads nothing from outside.`;
+  if (built.cases.length / 2 > MAX_EXTREME_CONSTANTS) {
+    throw new ToolError(`${sm.name} has ${built.cases.length / 2} input ports — test up to ${MAX_EXTREME_CONSTANTS} at a time.`);
+  }
+  guardTotalSteps(model, {}, built.runs.length);
+  const rows = analyzeExtremeConditionsResults(built.cases, runBatch(built.runs)).map(c => {
+    const verdict = c.error ? 'did not run' : c.nonFinite ? 'blew up (NaN or infinite values)' : c.nonNegativeViolation ? 'a protected stock hit zero' : 'ran cleanly';
+    return { ...c, verdict, problem: !!(c.error || c.nonFinite || c.nonNegativeViolation) };
+  });
+  const problems = rows.filter(r => r.problem);
+  if (args.format === 'json') {
+    return asJson({
+      ok: true,
+      model: { name: model.name || 'model' },
+      subModel: sm.name,
+      cases: rows.map(r => ({ input: r.variableName, edge: r.edge, value: r.value, error: r.error, nonFinite: r.nonFinite, nonNegativeViolation: r.nonNegativeViolation })),
+      problems: problems.length,
+      unbound: built.unbound,
+    });
+  }
+  const lines = [
+    `Extreme conditions for ${sm.name} on its own: each input port pushed to zero and to an extreme (10× the value it is held at, else 1) while the others stay at their base values. A sound sub-model behaves sensibly at the edges even where the value is implausible.`,
+    '',
+    table(['Input', 'Pushed to', 'Result'], rows.map(r => [r.variableName, `${r.edge} (${fmt(r.value)})`, r.verdict])),
+    '',
+    ...rows.filter(r => r.error).map(r => `- ${r.variableName} = ${fmt(r.value)} did not run: ${r.error}`),
+    ...(rows.some(r => r.error) ? [''] : []),
+    ...(built.unbound.length ? [`It still reads ${built.unbound.join(', ')} from outside without an input port, so the runs above cannot be trusted until those are ports.`, ''] : []),
+    problems.length
+      ? `${problems.length} of ${rows.length} cases need a look. A blow-up usually means a division that can reach zero, or a stock with no limit on its outflow.`
+      : `All ${rows.length} cases ran cleanly.`,
+    'This does not test the whole model: feedback across the boundary is not exercised, so run loop_extreme_conditions without subModelId as well.',
+  ];
+  return lines.join('\n');
+}
+
 export async function extremeConditions(args, folder) {
   const model = await modelFrom(args, folder);
   const validation = validationReport(model);
   if (validation.errors.length) return notRun(args, model, validation);
+  if (args.subModelId) return subModelExtremeConditions(args, model);
   const vars = constantsToTest(model, args.constants);
   if (vars.length === 0) return 'This model has no constants to push to extremes.';
   if (vars.length > MAX_EXTREME_CONSTANTS) {

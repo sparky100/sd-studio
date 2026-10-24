@@ -28461,6 +28461,496 @@ function listOverridableVariables(modelJson) {
   return out;
 }
 
+// ../src/engine/subModelHarness.js
+var KIND_KEYS = ["stocks", "flows", "auxiliaries", "constants"];
+var EQUATION_FIELD4 = { stocks: "initialEquation", flows: "equation", auxiliaries: "equation" };
+var DRIVER_KINDS = ["constant", "step", "ramp", "pulse", "expression", "recorded"];
+var subModelIdOf3 = (v) => v?.subModelId ?? v?.sectorId ?? null;
+var num = (v, what) => {
+  const n = Number(v);
+  if (v === null || v === "" || v === void 0 || !Number.isFinite(n)) throw new Error(`${what} must be a number (got ${JSON.stringify(v)}).`);
+  return n;
+};
+var quoteName2 = (name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : `"${name}"`;
+function driverEquation(driver, tableName) {
+  switch (driver?.kind) {
+    case "constant":
+      return String(num(driver.value, "A constant driver value"));
+    case "step":
+      return `STEP(${num(driver.height, "A step driver height")}, ${num(driver.time, "A step driver time")})`;
+    case "ramp":
+      return `RAMP(${num(driver.slope, "A ramp driver slope")}, ${num(driver.start, "A ramp driver start")}, ${num(driver.end, "A ramp driver end")})`;
+    case "pulse":
+      return `PULSE(${num(driver.height, "A pulse driver height")}, ${num(driver.start, "A pulse driver start")}, ${num(driver.width, "A pulse driver width")})`;
+    case "expression": {
+      const text2 = String(driver.equation ?? "").trim();
+      if (!text2) throw new Error("An expression driver needs an equation.");
+      return text2;
+    }
+    case "recorded":
+      return `LOOKUP(${quoteName2(tableName)}, TIME)`;
+    default:
+      throw new Error(`Unknown driver kind ${JSON.stringify(driver?.kind)}. Use one of: ${DRIVER_KINDS.join(", ")}.`);
+  }
+}
+function recordedTable(port, driver, taken) {
+  const points = (driver.series || []).map((p) => ({ x: num(p.time, "A recorded time"), y: num(p.value, "A recorded value") }));
+  if (points.length === 0) throw new Error(`The recorded driver for '${port.name}' has no points.`);
+  points.sort((a, b) => a.x - b.x);
+  let name = `Recorded ${port.name}`;
+  for (let n = 2; taken.has(name); n += 1) name = `Recorded ${port.name} ${n}`;
+  taken.add(name);
+  return {
+    id: `tf_recorded_${port.id}`,
+    name,
+    inputVariableId: null,
+    outputUnits: port.units || "",
+    interpolation: "linear",
+    extrapolation: "clamp",
+    description: `What '${port.name}' saw in a recorded run.`,
+    xyData: points
+  };
+}
+function buildSubModelHarness(model, subModelId2, drivers = {}) {
+  const subModel = (model?.subModels || []).find((sm) => sm && sm.id === subModelId2);
+  if (!subModel) return { ok: false, reason: "unknown-sub-model", message: `There is no sub-model with id '${subModelId2}'.` };
+  if (!isInterfaceDeclared(subModel)) {
+    return { ok: false, reason: "not-declared", message: `${subModel.name} has not declared its interface, so there are no input ports to drive. Declare it first.` };
+  }
+  const members = {};
+  const memberIds = /* @__PURE__ */ new Set();
+  const memberNames = /* @__PURE__ */ new Set();
+  const outsideNames = /* @__PURE__ */ new Set();
+  for (const key of KIND_KEYS) {
+    members[key] = [];
+    for (const v of model[key] || []) {
+      if (!v) continue;
+      if (subModelIdOf3(v) === subModelId2) {
+        members[key].push(v);
+        memberIds.add(v.id);
+        memberNames.add(v.name);
+      } else {
+        outsideNames.add(v.name);
+      }
+    }
+  }
+  const memberStockIds = new Set(members.stocks.map((s) => s.id));
+  const ports = subModelPorts(model, subModelId2);
+  const inputPorts = ports.filter((p) => p.port === "in");
+  const tableNames = new Set((model.tableFunctions || []).map((t) => t.name));
+  const newTables = [];
+  const inputs = [];
+  const defaulted = [];
+  const portEquation = /* @__PURE__ */ new Map();
+  for (const port of inputPorts) {
+    const driver = drivers[port.id] ?? drivers[port.name];
+    if (!driver) {
+      defaulted.push(port.name);
+      inputs.push({ id: port.id, name: port.name, driver: { kind: "constant", value: 0 }, defaulted: true });
+      portEquation.set(port.id, "0");
+      continue;
+    }
+    if (driver.kind === "recorded") {
+      if (getSubscripts(model.auxiliaries.find((a) => a.id === port.id)).length) {
+        throw new Error(`'${port.name}' is arrayed, which a recorded driver cannot replay. Use an expression driver.`);
+      }
+      const table2 = recordedTable(port, driver, tableNames);
+      newTables.push(table2);
+      portEquation.set(port.id, driverEquation(driver, table2.name));
+    } else {
+      portEquation.set(port.id, driverEquation(driver));
+    }
+    inputs.push({ id: port.id, name: port.name, driver, defaulted: false });
+  }
+  members.flows = members.flows.map((f) => ({
+    ...f,
+    sourceStockId: memberStockIds.has(f.sourceStockId) ? f.sourceStockId : null,
+    destStockId: memberStockIds.has(f.destStockId) ? f.destStockId : null
+  }));
+  members.auxiliaries = members.auxiliaries.map((a) => portEquation.has(a.id) ? { ...a, equation: portEquation.get(a.id) } : a);
+  const openFlowPorts = [];
+  const boundaryFlows = [];
+  for (const f of model.flows || []) {
+    if (!f || memberIds.has(f.id)) continue;
+    const touchesSource = memberStockIds.has(f.sourceStockId);
+    const touchesDest = memberStockIds.has(f.destStockId);
+    if (!touchesSource && !touchesDest) continue;
+    const driver = drivers[f.id] ?? drivers[f.name];
+    if (!driver) {
+      for (const end of [touchesSource && f.sourceStockId, touchesDest && f.destStockId]) {
+        if (!end) continue;
+        const name = members.stocks.find((s) => s.id === end).name;
+        if (!openFlowPorts.includes(name)) openFlowPorts.push(name);
+      }
+      continue;
+    }
+    let equation;
+    if (driver.kind === "recorded") {
+      const table2 = recordedTable({ id: f.id, name: f.name, units: f.units }, driver, tableNames);
+      newTables.push(table2);
+      equation = driverEquation(driver, table2.name);
+    } else {
+      equation = driverEquation(driver);
+    }
+    boundaryFlows.push({
+      ...f,
+      equation,
+      exceptEquations: void 0,
+      sourceStockId: touchesSource ? f.sourceStockId : null,
+      destStockId: touchesDest ? f.destStockId : null,
+      subModelId: subModelId2
+    });
+    inputs.push({ id: f.id, name: f.name, driver, defaulted: false, boundaryFlow: true });
+  }
+  members.flows = [...members.flows, ...boundaryFlows];
+  for (const f of boundaryFlows) memberNames.add(f.name);
+  const unbound = /* @__PURE__ */ new Set();
+  const names = /* @__PURE__ */ new Set([...memberNames, ...outsideNames]);
+  for (const key of Object.keys(EQUATION_FIELD4)) {
+    for (const v of members[key]) {
+      const texts = [v[EQUATION_FIELD4[key]], ...Object.values(v.exceptEquations || {})].filter((t) => typeof t === "string" && t.trim());
+      for (const text2 of texts) {
+        const parsed = parseEquation(text2, names);
+        if (!parsed.ok) continue;
+        for (const name of getReferencedVariables(parsed.ast)) {
+          if (outsideNames.has(name) && !memberNames.has(name)) unbound.add(name);
+        }
+      }
+    }
+  }
+  const equationText = [];
+  for (const key of Object.keys(EQUATION_FIELD4)) {
+    for (const v of members[key]) {
+      equationText.push(v[EQUATION_FIELD4[key]], ...Object.values(v.exceptEquations || {}));
+    }
+  }
+  const joined = equationText.filter((t) => typeof t === "string").join("\n");
+  const memberTableNames = new Set(
+    (model.tableFunctions || []).filter((t) => memberIds.has(t.inputVariableId) || joined.includes(t.name)).map((t) => t.name)
+  );
+  const inside = (id) => memberIds.has(id) || boundaryFlows.some((f) => f.id === id);
+  const harness = {
+    name: `${model.name || "Model"} \u2014 ${subModel.name} on its own`,
+    description: `${subModel.name} lifted out of ${model.name || "its model"} with its input ports driven. Built for testing; changes here do not change the original.`,
+    stocks: members.stocks,
+    flows: members.flows,
+    auxiliaries: members.auxiliaries,
+    constants: members.constants,
+    subscriptRanges: model.subscriptRanges || [],
+    tableFunctions: [
+      ...(model.tableFunctions || []).filter((t) => memberTableNames.has(t.name)),
+      ...newTables
+    ],
+    causalLinks: (model.causalLinks || []).filter((l) => inside(l.fromId) && inside(l.toId)),
+    goals: [],
+    subModels: [],
+    graph: { nodes: {} },
+    experimentDefaults: { ...model.experimentDefaults || {} }
+  };
+  if (model.units) harness.units = model.units;
+  return { ok: true, model: harness, inputs, defaulted, openFlowPorts, unbound: [...unbound] };
+}
+function recordedDrivers(model, subModelId2, runResult) {
+  const drivers = {};
+  const skipped = [];
+  const wanted = subModelPorts(model, subModelId2).filter((p) => p.port === "in").map((p) => ({ id: p.id, name: p.name }));
+  const memberStockIds = new Set((model.stocks || []).filter((s) => s && subModelIdOf3(s) === subModelId2).map((s) => s.id));
+  for (const f of model.flows || []) {
+    if (f && subModelIdOf3(f) !== subModelId2 && (memberStockIds.has(f.sourceStockId) || memberStockIds.has(f.destStockId))) {
+      wanted.push({ id: f.id, name: f.name });
+    }
+  }
+  for (const w of wanted) {
+    const values = runResult.timeSeries?.[w.id];
+    if (!Array.isArray(values) || values.some((v) => typeof v !== "number")) {
+      skipped.push(w.name);
+      continue;
+    }
+    drivers[w.id] = { kind: "recorded", series: runResult.timeAxis.map((time3, i) => ({ time: time3, value: values[i] })) };
+  }
+  return { drivers, skipped };
+}
+function checkHarnessAgainstRun(model, subModelId2, runModel2, { tolerance } = {}) {
+  const full = runModel2(model);
+  const { drivers, skipped } = recordedDrivers(model, subModelId2, full);
+  const built = buildSubModelHarness(model, subModelId2, drivers);
+  if (!built.ok) return { ok: false, reason: built.reason, message: built.message, mismatches: [], skipped };
+  const alone = runModel2(built.model);
+  const exact = (model.experimentDefaults?.integrationMethod || "euler") === "euler";
+  const tol = tolerance ?? (exact ? 1e-9 : 1e-3);
+  const portIds = new Set(subModelPorts(model, subModelId2).filter((p) => p.port === "in").map((p) => p.id));
+  const mismatches = [];
+  for (const key of KIND_KEYS) {
+    for (const v of built.model[key]) {
+      if (portIds.has(v.id)) continue;
+      const a = full.timeSeries?.[v.id];
+      const b = alone.timeSeries?.[v.id];
+      if (!Array.isArray(a) || !Array.isArray(b) || a.some((x) => typeof x !== "number")) continue;
+      const scale = Math.max(1, ...a.map(Math.abs));
+      let worst = 0;
+      let at = null;
+      for (let i = 0; i < a.length; i += 1) {
+        const err = Math.abs(a[i] - b[i]) / scale;
+        if (!(err <= worst)) {
+          worst = err;
+          at = full.timeAxis[i];
+        }
+      }
+      if (!(worst <= tol)) mismatches.push({ id: v.id, name: v.name, maxError: worst, atTime: at });
+    }
+  }
+  return {
+    ok: mismatches.length === 0 && built.unbound.length === 0,
+    mismatches,
+    skipped,
+    openFlowPorts: built.openFlowPorts,
+    unbound: built.unbound,
+    tolerance: tol
+  };
+}
+
+// ../src/engine/modelTests.js
+function testMeasure(result, variableId, metric = "final", time3) {
+  const series = result?.timeSeries?.[variableId];
+  if (!series || series.length === 0) return { value: null, status: "missing" };
+  if (series.some((v) => v !== null && typeof v === "object")) return { value: null, status: "subscripted" };
+  const finite3 = (v) => typeof v === "number" && Number.isFinite(v);
+  if (metric === "mean" || metric === "peak") {
+    if (!series.every(finite3)) return { value: null, status: "non-finite" };
+    const value = metric === "mean" ? series.reduce((a, b) => a + b, 0) / series.length : series.reduce((a, b) => Math.max(a, b), -Infinity);
+    return { value, status: "ok" };
+  }
+  if (metric === "at") {
+    const axis = result.timeAxis || [];
+    if (axis.length === 0 || typeof time3 !== "number" || !Number.isFinite(time3)) return { value: null, status: "missing" };
+    const half = axis.length > 1 ? Math.abs(axis[1] - axis[0]) / 2 : 0;
+    const lo = Math.min(axis[0], axis[axis.length - 1]);
+    const hi = Math.max(axis[0], axis[axis.length - 1]);
+    if (time3 < lo - half - 1e-9 || time3 > hi + half + 1e-9) return { value: null, status: "outside" };
+    let best = 0;
+    let bestDelta = Infinity;
+    for (let i = 0; i < axis.length; i++) {
+      const delta = Math.abs(axis[i] - time3);
+      if (delta < bestDelta) {
+        bestDelta = delta;
+        best = i;
+      }
+    }
+    const v = series[best];
+    return finite3(v) ? { value: v, status: "ok" } : { value: null, status: "non-finite" };
+  }
+  const last = series[series.length - 1];
+  return finite3(last) ? { value: last, status: "ok" } : { value: null, status: "non-finite" };
+}
+function isScopedTest(test) {
+  return !!test?.subModelId;
+}
+var TEST_REASON_LABEL = {
+  "non-finite": "the model produced NaN or Infinity",
+  outside: "that time is outside the run",
+  subscripted: "a subscripted variable has no single value",
+  missing: "the run did not record this variable",
+  "no-variable": "no variable chosen",
+  "no-expected": "no expected value",
+  "run-failed": "the sub-model would not run on its own"
+};
+function toleranceOf(test) {
+  const mode = test?.toleranceMode === "absolute" ? "absolute" : "percent";
+  const raw = Number(test?.tolerance);
+  if (!Number.isFinite(raw)) return 0;
+  if (mode === "absolute") return Math.abs(raw);
+  const expected = Number(test?.expected);
+  if (!Number.isFinite(expected)) return 0;
+  return Math.abs(expected) * Math.abs(raw) / 100;
+}
+function checkModelTests(model, result) {
+  const tests = (model?.tests || []).filter((t) => !isScopedTest(t));
+  if (!result) return [];
+  return tests.map((test) => {
+    const base = {
+      id: test.id,
+      label: test.label || "",
+      variableId: test.variableId,
+      metric: test.metric || "final",
+      time: test.time,
+      expected: test.expected,
+      tolerance: test.tolerance,
+      toleranceMode: test.toleranceMode === "absolute" ? "absolute" : "percent",
+      actual: null,
+      passed: false,
+      evaluated: false,
+      deviation: null,
+      deviationPct: null,
+      reason: null
+    };
+    if (!test.variableId) return { ...base, reason: "no-variable" };
+    const expected = Number(test.expected);
+    if (!Number.isFinite(expected)) return { ...base, reason: "no-expected" };
+    const measure = testMeasure(result, test.variableId, base.metric, test.time);
+    if (measure.status === "non-finite") return { ...base, evaluated: true, passed: false, reason: "non-finite" };
+    if (measure.status !== "ok") return { ...base, reason: measure.status };
+    const actual = measure.value;
+    const deviation = actual - expected;
+    const tolerance = toleranceOf(test);
+    return {
+      ...base,
+      actual,
+      evaluated: true,
+      passed: Math.abs(deviation) <= tolerance + 1e-9,
+      deviation,
+      deviationPct: expected !== 0 ? deviation / Math.abs(expected) * 100 : null
+    };
+  });
+}
+function testSummary(outcomes) {
+  const list = outcomes || [];
+  let passed = 0;
+  let failed = 0;
+  let unevaluated2 = 0;
+  for (const o of list) {
+    if (!o.evaluated) unevaluated2++;
+    else if (o.passed) passed++;
+    else failed++;
+  }
+  return { passed, failed, unevaluated: unevaluated2, total: list.length };
+}
+function testVariableName(model, variableId) {
+  for (const kind of ["stocks", "flows", "auxiliaries", "constants"]) {
+    const found = (model?.[kind] || []).find((v) => v.id === variableId);
+    if (found) return found.name;
+  }
+  return variableId || "";
+}
+
+// ../src/engine/subModelTests.js
+function scopedTests(model, subModelId2) {
+  return (model?.tests || []).filter((t) => isScopedTest(t) && t.subModelId === subModelId2);
+}
+function fingerprint(text2) {
+  let h = 2166136261;
+  for (let i = 0; i < text2.length; i += 1) {
+    h ^= text2.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h.toString(16).padStart(8, "0");
+}
+function withoutProse(v) {
+  const { description, ...rest } = v;
+  return rest;
+}
+function subModelStructureHash(model, subModelId2) {
+  const built = buildSubModelHarness(model, subModelId2, {});
+  if (!built.ok) return null;
+  const h = built.model;
+  const tests = scopedTests(model, subModelId2).map((t) => [
+    t.variableId,
+    t.metric || "final",
+    t.time ?? null,
+    t.expected ?? null,
+    t.tolerance ?? null,
+    t.toleranceMode || "percent",
+    t.drivers || {}
+  ]);
+  return fingerprint(JSON.stringify([
+    h.stocks.map(withoutProse),
+    h.flows.map(withoutProse),
+    h.auxiliaries.map(withoutProse),
+    h.constants.map(withoutProse),
+    h.tableFunctions.map(withoutProse),
+    h.subscriptRanges,
+    h.experimentDefaults,
+    tests
+  ]));
+}
+function defaultDrivers(model, subModelId2) {
+  const drivers = {};
+  const byName = new Map((model.constants || []).map((c) => [c.name, c]));
+  for (const port of subModelPorts(model, subModelId2).filter((p) => p.port === "in")) {
+    const aux = (model.auxiliaries || []).find((a) => a.id === port.id);
+    const source = String(aux?.equation ?? "").trim().replace(/^"(.*)"$/, "$1");
+    const c = byName.get(source);
+    const value = c && Number.isFinite(Number(c.value)) ? Number(c.value) : 0;
+    drivers[port.id] = { kind: "constant", value };
+  }
+  return drivers;
+}
+function subModelTestStatus(model, subModelId2) {
+  const subModel = (model?.subModels || []).find((sm) => sm && sm.id === subModelId2);
+  const total = scopedTests(model, subModelId2).length;
+  if (!isInterfaceDeclared(subModel) || total === 0) return { state: "none", passed: 0, total, label: null };
+  if (!subModel.testedHash) {
+    return { state: "untested", passed: 0, total, label: "Not yet tested in isolation" };
+  }
+  if (subModel.testedHash === subModelStructureHash(model, subModelId2)) {
+    return { state: "passing", passed: total, total, label: `Tested in isolation: ${total}/${total} passing` };
+  }
+  return { state: "changed", passed: 0, total, label: "Changed since last passing" };
+}
+function unevaluated(test, reason) {
+  return {
+    id: test.id,
+    label: test.label || "",
+    variableId: test.variableId,
+    metric: test.metric || "final",
+    time: test.time,
+    expected: test.expected,
+    tolerance: test.tolerance,
+    toleranceMode: test.toleranceMode === "absolute" ? "absolute" : "percent",
+    actual: null,
+    passed: false,
+    evaluated: false,
+    deviation: null,
+    deviationPct: null,
+    reason
+  };
+}
+function runSubModelTests(model, subModelId2, runModel2) {
+  const tests = scopedTests(model, subModelId2);
+  const errors = [];
+  const byTest = /* @__PURE__ */ new Map();
+  const groups = /* @__PURE__ */ new Map();
+  for (const test of tests) {
+    const key = JSON.stringify(test.drivers || {});
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(test);
+  }
+  for (const [, group] of groups) {
+    let built;
+    try {
+      built = buildSubModelHarness(model, subModelId2, group[0].drivers || {});
+    } catch (e) {
+      built = { ok: false, message: e.message };
+    }
+    if (!built.ok) {
+      errors.push(built.message);
+      for (const t of group) byTest.set(t.id, unevaluated(t, "run-failed"));
+      continue;
+    }
+    let result;
+    try {
+      result = runModel2(built.model);
+    } catch (e) {
+      errors.push(`${e.message}`);
+      for (const t of group) byTest.set(t.id, unevaluated(t, "run-failed"));
+      continue;
+    }
+    const plain = group.map(({ subModelId: _s, ...rest }) => rest);
+    for (const o of checkModelTests({ tests: plain }, result)) byTest.set(o.id, o);
+  }
+  const outcomes = tests.map((t) => byTest.get(t.id));
+  const summary = testSummary(outcomes);
+  let consistency = null;
+  if (tests.length > 0) {
+    try {
+      consistency = checkHarnessAgainstRun(model, subModelId2, runModel2);
+    } catch (e) {
+      errors.push(`The full model would not run, so the inputs could not be checked: ${e.message}`);
+    }
+  }
+  const passing = tests.length > 0 && summary.failed === 0 && summary.unevaluated === 0 && !!consistency?.ok;
+  return { outcomes, summary, consistency, passing, errors };
+}
+
 // ../src/engine/extremeConditions.js
 var DEFAULT_EXTREME_MULTIPLIER = 10;
 function extremeValueFor(value, max) {
@@ -28483,6 +28973,24 @@ function buildExtremeConditionsRuns(modelJson, config2, variables) {
     }
   }
   return { runs, cases };
+}
+function buildSubModelExtremeConditionsRuns(model, subModelId2, config2, drivers) {
+  const base = { ...defaultDrivers(model, subModelId2), ...drivers || {} };
+  const first = buildSubModelHarness(model, subModelId2, base);
+  if (!first.ok) return first;
+  const runs = [];
+  const cases = [];
+  for (const input of first.inputs.filter((i) => !i.boundaryFlow)) {
+    const driver = base[input.id];
+    const baseValue = driver?.kind === "constant" ? Number(driver.value) : 0;
+    for (const [edge, value] of [["zero", 0], ["extreme", extremeValueFor(baseValue, null)]]) {
+      const harness = buildSubModelHarness(model, subModelId2, { ...base, [input.id]: { kind: "constant", value } });
+      const label = `${input.name} = ${value} (${edge})`;
+      runs.push({ label, modelJson: harness.model, config: config2 });
+      cases.push({ variableId: input.id, variableName: input.name, edge, value, label });
+    }
+  }
+  return { ok: true, runs, cases, unbound: first.unbound };
 }
 function seriesHasNonFinite(series) {
   for (const v of series) {
@@ -29803,115 +30311,6 @@ function calibrateModel(model, paramSpecs, config2, options = {}) {
   };
 }
 
-// ../src/engine/modelTests.js
-function testMeasure(result, variableId, metric = "final", time3) {
-  const series = result?.timeSeries?.[variableId];
-  if (!series || series.length === 0) return { value: null, status: "missing" };
-  if (series.some((v) => v !== null && typeof v === "object")) return { value: null, status: "subscripted" };
-  const finite3 = (v) => typeof v === "number" && Number.isFinite(v);
-  if (metric === "mean" || metric === "peak") {
-    if (!series.every(finite3)) return { value: null, status: "non-finite" };
-    const value = metric === "mean" ? series.reduce((a, b) => a + b, 0) / series.length : series.reduce((a, b) => Math.max(a, b), -Infinity);
-    return { value, status: "ok" };
-  }
-  if (metric === "at") {
-    const axis = result.timeAxis || [];
-    if (axis.length === 0 || typeof time3 !== "number" || !Number.isFinite(time3)) return { value: null, status: "missing" };
-    const half = axis.length > 1 ? Math.abs(axis[1] - axis[0]) / 2 : 0;
-    const lo = Math.min(axis[0], axis[axis.length - 1]);
-    const hi = Math.max(axis[0], axis[axis.length - 1]);
-    if (time3 < lo - half - 1e-9 || time3 > hi + half + 1e-9) return { value: null, status: "outside" };
-    let best = 0;
-    let bestDelta = Infinity;
-    for (let i = 0; i < axis.length; i++) {
-      const delta = Math.abs(axis[i] - time3);
-      if (delta < bestDelta) {
-        bestDelta = delta;
-        best = i;
-      }
-    }
-    const v = series[best];
-    return finite3(v) ? { value: v, status: "ok" } : { value: null, status: "non-finite" };
-  }
-  const last = series[series.length - 1];
-  return finite3(last) ? { value: last, status: "ok" } : { value: null, status: "non-finite" };
-}
-var TEST_REASON_LABEL = {
-  "non-finite": "the model produced NaN or Infinity",
-  outside: "that time is outside the run",
-  subscripted: "a subscripted variable has no single value",
-  missing: "the run did not record this variable",
-  "no-variable": "no variable chosen",
-  "no-expected": "no expected value"
-};
-function toleranceOf(test) {
-  const mode = test?.toleranceMode === "absolute" ? "absolute" : "percent";
-  const raw = Number(test?.tolerance);
-  if (!Number.isFinite(raw)) return 0;
-  if (mode === "absolute") return Math.abs(raw);
-  const expected = Number(test?.expected);
-  if (!Number.isFinite(expected)) return 0;
-  return Math.abs(expected) * Math.abs(raw) / 100;
-}
-function checkModelTests(model, result) {
-  const tests = model?.tests || [];
-  if (!result) return [];
-  return tests.map((test) => {
-    const base = {
-      id: test.id,
-      label: test.label || "",
-      variableId: test.variableId,
-      metric: test.metric || "final",
-      time: test.time,
-      expected: test.expected,
-      tolerance: test.tolerance,
-      toleranceMode: test.toleranceMode === "absolute" ? "absolute" : "percent",
-      actual: null,
-      passed: false,
-      evaluated: false,
-      deviation: null,
-      deviationPct: null,
-      reason: null
-    };
-    if (!test.variableId) return { ...base, reason: "no-variable" };
-    const expected = Number(test.expected);
-    if (!Number.isFinite(expected)) return { ...base, reason: "no-expected" };
-    const measure = testMeasure(result, test.variableId, base.metric, test.time);
-    if (measure.status === "non-finite") return { ...base, evaluated: true, passed: false, reason: "non-finite" };
-    if (measure.status !== "ok") return { ...base, reason: measure.status };
-    const actual = measure.value;
-    const deviation = actual - expected;
-    const tolerance = toleranceOf(test);
-    return {
-      ...base,
-      actual,
-      evaluated: true,
-      passed: Math.abs(deviation) <= tolerance + 1e-9,
-      deviation,
-      deviationPct: expected !== 0 ? deviation / Math.abs(expected) * 100 : null
-    };
-  });
-}
-function testSummary(outcomes) {
-  const list = outcomes || [];
-  let passed = 0;
-  let failed = 0;
-  let unevaluated = 0;
-  for (const o of list) {
-    if (!o.evaluated) unevaluated++;
-    else if (o.passed) passed++;
-    else failed++;
-  }
-  return { passed, failed, unevaluated, total: list.length };
-}
-function testVariableName(model, variableId) {
-  for (const kind of ["stocks", "flows", "auxiliaries", "constants"]) {
-    const found = (model?.[kind] || []).find((v) => v.id === variableId);
-    if (found) return found.name;
-  }
-  return variableId || "";
-}
-
 // ../src/data/referenceModels.js
 var referenceModels = [
   {
@@ -30947,7 +31346,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.9";
+var VERSION = "0.8.11";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -31102,18 +31501,18 @@ function validationReport(model) {
 async function validate(args, folder) {
   return validationReport(await modelFrom(args, folder)).text;
 }
-function num(v, fallback) {
+function num2(v, fallback) {
   const n = Number(v);
   return v != null && v !== "" && Number.isFinite(n) ? n : fallback;
 }
 function runConfig(model, args = {}) {
   const ed = model.experimentDefaults || {};
   const config2 = {};
-  if (args.stopTime != null) config2.stopTime = num(args.stopTime, void 0);
-  if (args.dt != null) config2.dt = num(args.dt, void 0);
-  const start = num(config2.startTime ?? ed.startTime, 0);
-  const stop = num(config2.stopTime ?? ed.stopTime, 100);
-  const dt = num(config2.dt ?? ed.dt, 0.25);
+  if (args.stopTime != null) config2.stopTime = num2(args.stopTime, void 0);
+  if (args.dt != null) config2.dt = num2(args.dt, void 0);
+  const start = num2(config2.startTime ?? ed.startTime, 0);
+  const stop = num2(config2.stopTime ?? ed.stopTime, 100);
+  const dt = num2(config2.dt ?? ed.dt, 0.25);
   if (!(dt > 0)) throw new ToolError("The time step (dt) must be greater than 0.");
   const steps = (stop - start) / dt;
   if (steps > MAX_STEPS) throw new ToolError(`That run is ${Math.round(steps).toLocaleString("en-US")} steps (from ${start} to ${stop} with dt ${dt}) \u2014 over the ${MAX_STEPS.toLocaleString("en-US")}-step limit here. Use a larger dt or a shorter run.`);
@@ -31157,9 +31556,9 @@ function changedLine(changes) {
 }
 function guardTotalSteps(model, config2, runs) {
   const ed = model.experimentDefaults || {};
-  const start = num(config2.startTime ?? ed.startTime, 0);
-  const stop = num(config2.stopTime ?? ed.stopTime, 100);
-  const dt = num(config2.dt ?? ed.dt, 0.25);
+  const start = num2(config2.startTime ?? ed.startTime, 0);
+  const stop = num2(config2.stopTime ?? ed.stopTime, 100);
+  const dt = num2(config2.dt ?? ed.dt, 0.25);
   const total = (stop - start) / dt * runs;
   if (total > MAX_TOTAL_STEPS) throw new ToolError(`That is ${runs} runs of ${Math.round((stop - start) / dt).toLocaleString("en-US")} steps \u2014 more than this tool runs at once. Use fewer runs, a larger dt or a shorter run.`);
 }
@@ -31739,10 +32138,83 @@ function assertionLines(model, result) {
   }
   return lines;
 }
+function resolveSubModel(model, ref) {
+  const subs = model.subModels || [];
+  const wanted = String(ref).trim().toLowerCase();
+  const hit = subs.find((sm) => sm.id === ref) || subs.find((sm) => String(sm.name || "").toLowerCase() === wanted);
+  if (!hit) {
+    const names = subs.map((sm) => sm.name);
+    throw new ToolError(`There is no sub-model called "${ref}".${names.length ? ` Sub-models: ${names.join(", ")}.` : " This model has no sub-models."}`);
+  }
+  if (!isInterfaceDeclared(hit)) {
+    throw new ToolError(`${hit.name} has not declared its interface, so it can't be run on its own. Use loop_edit_model with { "op": "declare_interface", "subModel": "${hit.name}" } first.`);
+  }
+  return hit;
+}
+function runHarness(m) {
+  const engine = buildModel(m, {});
+  const errors = engine.errors();
+  if (errors.length) throw new Error(errors.join("; "));
+  return engine.run();
+}
+async function assertSubModel(args, original) {
+  const sm = resolveSubModel(original, args.subModelId);
+  const tests = scopedTests(original, sm.id);
+  const report = runSubModelTests(original, sm.id, runHarness);
+  const status = subModelTestStatus(original, sm.id);
+  if (args.format === "json") {
+    return asJson({
+      ok: true,
+      model: { name: original.name || "model" },
+      subModel: sm.name,
+      status: { state: status.state, label: status.label },
+      passing: report.passing,
+      passed: report.summary.passed,
+      failed: report.summary.failed,
+      unevaluated: report.summary.unevaluated,
+      total: report.summary.total,
+      tests: report.outcomes.map((o) => ({
+        id: o.id,
+        label: o.label,
+        variableId: o.variableId,
+        metric: o.metric,
+        passed: o.passed,
+        evaluated: o.evaluated,
+        reason: o.reason ?? null,
+        expected: o.expected,
+        actual: o.actual,
+        deviation: o.deviation
+      })),
+      inputsReproduceFullRun: report.consistency ? report.consistency.ok : null,
+      unbound: report.consistency?.unbound ?? [],
+      mismatches: (report.consistency?.mismatches ?? []).map((m) => m.name),
+      errors: report.errors
+    });
+  }
+  if (tests.length === 0) {
+    return `${sm.name} has no tests of its own yet. Record some in Loop (the sub-model's Inspector \u2192 Test on its own), or add entries to "tests" with a "subModelId" and "drivers".`;
+  }
+  const lines = [`Ran ${sm.name} on its own with its inputs driven. ${report.summary.failed === 0 && report.summary.unevaluated === 0 ? `All ${report.summary.total} tests passed.` : `${report.summary.failed} failed, ${report.summary.unevaluated} could not be checked, of ${report.summary.total}.`}`, ""];
+  for (const o of report.outcomes) {
+    const name = o.label || testVariableName(original, o.variableId);
+    if (!o.evaluated) lines.push(`- ? ${name}: could not be checked${o.reason && TEST_REASON_LABEL[o.reason] ? ` (${TEST_REASON_LABEL[o.reason]})` : ""}`);
+    else lines.push(`- ${o.passed ? "\u2713" : "\u2717"} ${name}: expected ${formatNumber2(o.expected)}${o.reason === "non-finite" ? ", the model produced NaN or Infinity" : `, got ${formatNumber2(o.actual)}`}`);
+  }
+  const c = report.consistency;
+  lines.push("");
+  if (!c) lines.push("Inputs: not checked, because the full model would not run.");
+  else if (c.unbound.length) lines.push(`Interface incomplete: it still reads ${c.unbound.join(", ")} from outside without an input port.`);
+  else if (!c.ok) lines.push(`Interface incomplete: driven by what its inputs saw in the full model, ${c.mismatches.map((m) => m.name).join(", ")} does not reproduce the full run.`);
+  else lines.push("Inputs: driven by what they saw in the full model, it reproduces the full run.");
+  for (const e of report.errors) lines.push(`Note: ${e}`);
+  lines.push("", "Passing on its own does not make the whole model right: connections back into the sub-model are not exercised, so run loop_assert_model without subModelId as well.");
+  return lines.join("\n");
+}
 async function assertModel(args, folder) {
   const original = await modelFrom(args, folder);
   const validation = validationReport(original);
   if (validation.errors.length) return notRun(args, original, validation);
+  if (args.subModelId) return assertSubModel(args, original);
   const { model, changes } = withSet(original, args.set);
   const result = runOnce(model, runConfig(model, args));
   const outcomes = checkModelTests(model, result);
@@ -32472,10 +32944,48 @@ function constantsToTest(model, names) {
   }
   return all;
 }
+function subModelExtremeConditions(args, model) {
+  const sm = resolveSubModel(model, args.subModelId);
+  const built = buildSubModelExtremeConditionsRuns(model, sm.id, {}, null);
+  if (!built.ok) throw new ToolError(built.message);
+  if (built.runs.length === 0) return `${sm.name} has no input ports to push: it reads nothing from outside.`;
+  if (built.cases.length / 2 > MAX_EXTREME_CONSTANTS) {
+    throw new ToolError(`${sm.name} has ${built.cases.length / 2} input ports \u2014 test up to ${MAX_EXTREME_CONSTANTS} at a time.`);
+  }
+  guardTotalSteps(model, {}, built.runs.length);
+  const rows = analyzeExtremeConditionsResults(built.cases, runBatch(built.runs)).map((c) => {
+    const verdict = c.error ? "did not run" : c.nonFinite ? "blew up (NaN or infinite values)" : c.nonNegativeViolation ? "a protected stock hit zero" : "ran cleanly";
+    return { ...c, verdict, problem: !!(c.error || c.nonFinite || c.nonNegativeViolation) };
+  });
+  const problems = rows.filter((r) => r.problem);
+  if (args.format === "json") {
+    return asJson({
+      ok: true,
+      model: { name: model.name || "model" },
+      subModel: sm.name,
+      cases: rows.map((r) => ({ input: r.variableName, edge: r.edge, value: r.value, error: r.error, nonFinite: r.nonFinite, nonNegativeViolation: r.nonNegativeViolation })),
+      problems: problems.length,
+      unbound: built.unbound
+    });
+  }
+  const lines = [
+    `Extreme conditions for ${sm.name} on its own: each input port pushed to zero and to an extreme (10\xD7 the value it is held at, else 1) while the others stay at their base values. A sound sub-model behaves sensibly at the edges even where the value is implausible.`,
+    "",
+    table(["Input", "Pushed to", "Result"], rows.map((r) => [r.variableName, `${r.edge} (${formatNumber2(r.value)})`, r.verdict])),
+    "",
+    ...rows.filter((r) => r.error).map((r) => `- ${r.variableName} = ${formatNumber2(r.value)} did not run: ${r.error}`),
+    ...rows.some((r) => r.error) ? [""] : [],
+    ...built.unbound.length ? [`It still reads ${built.unbound.join(", ")} from outside without an input port, so the runs above cannot be trusted until those are ports.`, ""] : [],
+    problems.length ? `${problems.length} of ${rows.length} cases need a look. A blow-up usually means a division that can reach zero, or a stock with no limit on its outflow.` : `All ${rows.length} cases ran cleanly.`,
+    "This does not test the whole model: feedback across the boundary is not exercised, so run loop_extreme_conditions without subModelId as well."
+  ];
+  return lines.join("\n");
+}
 async function extremeConditions(args, folder) {
   const model = await modelFrom(args, folder);
   const validation = validationReport(model);
   if (validation.errors.length) return notRun(args, model, validation);
+  if (args.subModelId) return subModelExtremeConditions(args, model);
   const vars = constantsToTest(model, args.constants);
   if (vars.length === 0) return "This model has no constants to push to extremes.";
   if (vars.length > MAX_EXTREME_CONSTANTS) {
@@ -32751,7 +33261,7 @@ var WORKFLOW = `How to build a Loop model with these tools:
    When you need to compute with the results, chain analyses, or compare values exactly, pass \`format: "json"\` to loop_run_model, loop_compare_scenarios, loop_sensitivity, loop_check_fit, loop_calibrate, loop_assert_model or loop_loop_dominance: the answer is then the same findings as structured JSON you can parse and work with.
 5. If there is data, loop_check_fit says how close the model is. Only if the person agrees, loop_calibrate the constants you are genuinely unsure of, and say a good fit shows the values are consistent with the data, not that they are right.
    To review a model: loop_extreme_conditions (does it behave at the edges?), loop_monte_carlo (how much do the results depend on the uncertain numbers?), loop_check_units, loop_evidence_coverage (what backs each element, and what nothing backs), and loop_document for the write-up. loop_diff_models shows what changed between two versions \u2014 use it to check your own edits.
-6. If the model carries its own tests, loop_assert_model checks the run against them: the expected values stored in the model's "tests" array, and the goals that must hold at every step. A red test means the change moved the model's behaviour \u2014 say so rather than reporting a clean run.
+6. If the model carries its own tests, loop_assert_model checks the run against them: the expected values stored in the model's "tests" array, and the goals that must hold at every step. A red test means the change moved the model's behaviour \u2014 say so rather than reporting a clean run. A sub-model with a declared interface can be tested on its own: pass subModelId to loop_assert_model (its own recorded tests) or loop_extreme_conditions (its input ports pushed to the extremes). Passing alone is not the whole model passing.
 7. loop_save_model with a clear name, and tell the person the file name.
 8. When the person wants it in Loop, loop_open_in_app opens it in their browser. For a file exported from Loop, Loop then offers to update the original model (keeping the current one in its version history); otherwise it is added as a new model. Ask before opening it.
 Say which numbers you assumed.`;
@@ -32873,7 +33383,14 @@ server.registerTool("loop_explain", {
 server.registerTool("loop_assert_model", {
   title: "Check the model's own tests",
   description: `Run the model and check it against its own test suite: the expected values stored in the model's "tests" array, each compared with what the run actually produced, plus the goal assertions (goals that must hold at every step). Green or red per test, with the deviation. A goal says what must be true; a test says what the model did, so a change that moves its behaviour is visible rather than discovered later.`,
-  inputSchema: { model: modelArg, file: fileArg, set: setArg, format: formatArg, ...runArgs },
+  inputSchema: {
+    model: modelArg,
+    file: fileArg,
+    set: setArg,
+    format: formatArg,
+    ...runArgs,
+    subModelId: external_exports.string().optional().describe("A sub-model, by name or id: run its own tests on its own, with its inputs driven (it must have a declared interface), instead of the whole model's tests")
+  },
   annotations: { readOnlyHint: true }
 }, handler((args) => assertModel(args, FOLDER)));
 server.registerTool("loop_check_fit", {
@@ -32972,6 +33489,7 @@ server.registerTool("loop_extreme_conditions", {
     model: modelArg,
     file: fileArg,
     constants: external_exports.array(external_exports.string()).optional().describe("Constants to test, by name (default: all, if there are 15 or fewer)"),
+    subModelId: external_exports.string().optional().describe("A sub-model, by name or id: push its input ports to the extremes with the sub-model run on its own (it must have a declared interface), instead of the model's constants"),
     format: formatArg,
     ...runArgs
   },
