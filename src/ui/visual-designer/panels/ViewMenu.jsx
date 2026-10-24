@@ -36,6 +36,7 @@ export default function ViewMenu({
   visibleTypes, onToggleType,
   showOverlays, showCausalLinks, onToggleCausalLinks, causalLinkCount,
   hasLoops, showLoopLabels, onToggleLoopLabels,
+  loopEdgesOnly, onToggleLoopEdgesOnly,
   sectors = [], hiddenSubModelIds, onToggleSubModelHidden, flattenSubModels, onToggleFlattenSubModels, onManageSubModels,
   collapsedSubModelIds = null, onToggleSubModelCollapsed, onCollapseAllSubModels, onExpandAllSubModels,
   hiddenElementCount = 0, onShowHiddenElements,
@@ -134,6 +135,12 @@ export default function ViewMenu({
                 <label style={rowStyle(false)} title="R/B loop markers on the canvas">
                   <input type="checkbox" checked={showLoopLabels} onChange={e => onToggleLoopLabels(e.target.checked)} />
                   <span style={labelText}>Loop labels (R/B)</span>
+                </label>
+              )}
+              {hasLoops && showCausalLinks && (
+                <label style={rowStyle(false)} title="Hide causal links that lie on no feedback loop">
+                  <input type="checkbox" checked={!!loopEdgesOnly} onChange={e => onToggleLoopEdgesOnly?.(e.target.checked)} />
+                  <span style={labelText}>Loop links only</span>
                 </label>
               )}
             </>
