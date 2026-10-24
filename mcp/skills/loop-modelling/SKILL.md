@@ -57,7 +57,7 @@ Rules for every interview strategy:
 - Formulate rates as stock ÷ time constant or stock × fraction, so the structure, not hard-coded numbers, drives behaviour. Use `XIDZ`/`ZIDZ` where a denominator can reach zero.
 - Units: spell each unit identically everywhere and use full words ("years", "people", "fraction").
 - Equations use only Loop's grammar (`IF_THEN_ELSE`, `=` and `<>`, `AND`/`OR`/`NOT`, the listed functions); there is no `IF()`, `==` or `&&`. Equations refer to variables by **name**; links refer to **ids**.
-- For more than ~15–20 variables, group them into `subModels`.
+- For more than ~15–20 variables, group them into `subModels`. Once a sub-model's boundary is settled, `declare_interface` (in `loop_edit_model`) gives it named input and output ports, and the validator then warns about any connection that skips one.
 
 ## 3. The tool workflow
 

@@ -41,6 +41,8 @@ function rightPanel(container) {
 // scoping to the Links CollapsibleSection specifically, not the whole
 // right panel, is what makes "does the Links section show X" unambiguous.
 function linksSection(container) {
+  // Model sections start collapsed (#228), so open Links first.
+  fireEvent.click(rightPanel(container).getByRole('button', { name: 'Expand Links' }));
   const title = rightPanel(container).getByText('Links');
   return within(title.closest('button').parentElement);
 }
@@ -56,8 +58,9 @@ describe('Individual causal links list (Design mode, Model tab\'s Links section)
 
   test('clicking a specific link\'s delete button removes only that link', () => {
     const onChange = vi.fn();
-    const { getByTitle } = render(<VisualDesigner model={model} onChange={onChange} />);
+    const { container, getByTitle } = render(<VisualDesigner model={model} onChange={onChange} />);
     toggleViewOption(/Causal links/);
+    linksSection(container);
     fireEvent.click(getByTitle('Delete link: deaths → Population'));
     expect(onChange).toHaveBeenCalledTimes(1);
     const updated = onChange.mock.calls[0][0];

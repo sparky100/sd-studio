@@ -24,7 +24,7 @@ describe('buildAIDesignerPrompt (in-app Describe tab, no options)', () => {
 describe('Boolean & percent-display constants', () => {
   test('constants schema documents isBoolean and displayAsPercent', () => {
     const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
-    expect(p).toContain('constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent, subModelId, subscripts}]');
+    expect(p).toContain('constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent, subModelId, port, subscripts}]');
   });
 
   test('grammar rules explain how a boolean switch behaves in equations', () => {
@@ -85,10 +85,10 @@ describe('buildPromptPackText (external LLM round-trip)', () => {
 describe('Sub-models (ADR-024)', () => {
   test('schema block documents subModels and each variable kind\'s subModelId', () => {
     const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
-    expect(p).toContain('subModels: [{id, name, color, headlineVariableId}]');
-    expect(p).toContain('stocks: [{id, name, units, initialEquation, nonNegative, description, subModelId, subscripts, exceptEquations}]');
-    expect(p).toContain('flows: [{id, name, units, equation, sourceStockId, destStockId, biflow, subModelId, subscripts, exceptEquations}]');
-    expect(p).toContain('auxiliaries: [{id, name, units, equation, description, subModelId, subscripts, exceptEquations}]');
+    expect(p).toContain('subModels: [{id, name, color, headlineVariableId, interface}]');
+    expect(p).toContain('stocks: [{id, name, units, initialEquation, nonNegative, description, subModelId, port, subscripts, exceptEquations}]');
+    expect(p).toContain('flows: [{id, name, units, equation, sourceStockId, destStockId, biflow, subModelId, port, subscripts, exceptEquations}]');
+    expect(p).toContain('auxiliaries: [{id, name, units, equation, description, subModelId, port, subscripts, exceptEquations}]');
   });
 
   test('instructs the LLM to propose sub-model groupings for a complex model, and stay flat for a simple one', () => {
@@ -99,7 +99,7 @@ describe('Sub-models (ADR-024)', () => {
 
   test('the exported prompt pack carries the same sub-models schema and instruction', () => {
     const p = buildPromptPackText();
-    expect(p).toContain('subModels: [{id, name, color, headlineVariableId}]');
+    expect(p).toContain('subModels: [{id, name, color, headlineVariableId, interface}]');
     expect(p).toContain('more than 15-20 combined stocks/flows/auxiliaries/constants');
   });
 
@@ -153,12 +153,12 @@ describe('Subscripts', () => {
   test('schema documents subscriptRanges and each variable kind\'s subscripts/exceptEquations', () => {
     const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
     expect(p).toContain('subscriptRanges: [{id, name, elements}]');
-    expect(p).toContain('stocks: [{id, name, units, initialEquation, nonNegative, description, subModelId, subscripts, exceptEquations}]');
-    expect(p).toContain('flows: [{id, name, units, equation, sourceStockId, destStockId, biflow, subModelId, subscripts, exceptEquations}]');
-    expect(p).toContain('auxiliaries: [{id, name, units, equation, description, subModelId, subscripts, exceptEquations}]');
+    expect(p).toContain('stocks: [{id, name, units, initialEquation, nonNegative, description, subModelId, port, subscripts, exceptEquations}]');
+    expect(p).toContain('flows: [{id, name, units, equation, sourceStockId, destStockId, biflow, subModelId, port, subscripts, exceptEquations}]');
+    expect(p).toContain('auxiliaries: [{id, name, units, equation, description, subModelId, port, subscripts, exceptEquations}]');
     // Constants get "subscripts" but not "exceptEquations" -- their
     // per-element data lives in "value" itself (see CRITICAL RULES).
-    expect(p).toContain('constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent, subModelId, subscripts}]');
+    expect(p).toContain('constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent, subModelId, port, subscripts}]');
   });
 
   test('grammar documents Var[Element] indexing and the bare-reference/aggregation rules', () => {

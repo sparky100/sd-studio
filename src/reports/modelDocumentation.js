@@ -21,6 +21,13 @@ import { markdownToHtml } from '../shared/markdown.js';
 // derived, then what is assumed.
 const KIND_ORDER = ['stock', 'flow', 'auxiliary', 'constant'];
 
+// Port groups of a declared sub-model (ADR-042), in reading order.
+const PORT_GROUPS = [
+  { port: 'in', title: 'Inputs' },
+  { port: 'out', title: 'Outputs' },
+  { port: 'flow', title: 'Flow ports' },
+];
+
 const KIND_LABEL = {
   stock: 'Stock',
   flow: 'Flow',
@@ -226,6 +233,14 @@ export function buildModelDocumentation(model, { includeEvidence = true } = {}) 
         label: g.label || '', metric: g.metric || '', operator: g.operator || '', target: g.target,
       })),
       evidenceCoverage: explanation.evidenceCoverage,
+      // ADR-042: a declared sub-model documents its named ports instead of
+      // the boundary derived from the equations.
+      interface: explanation.interface,
+      ports: (explanation.ports || []).map(p => ({
+        id: p.id, name: p.name, kind: p.kind, port: p.port,
+        units: p.units || '', description: p.description || '',
+      })),
+      interfaceIssues: (explanation.interfaceIssues || []).map(i => i.message),
     };
   });
 
@@ -330,7 +345,27 @@ export function modelDocumentationMarkdown(doc) {
       }
       out.push(`${sm.memberCount} element${sm.memberCount === 1 ? '' : 's'}.`);
       out.push('');
-      if (sm.inputs.length) {
+      if (sm.interface === 'declared') {
+        out.push('**Interface:** declared. Everything that crosses its boundary goes through these ports.');
+        out.push('');
+        for (const group of PORT_GROUPS) {
+          const list = sm.ports.filter(p => p.port === group.port);
+          if (!list.length) continue;
+          out.push(`**${group.title}** (${list.length}):`);
+          out.push('');
+          for (const p of list) {
+            out.push(`- ${p.name}${p.units ? ` (${p.units})` : ''}${p.description ? ` — ${p.description}` : ''}`);
+          }
+          out.push('');
+        }
+        if (sm.interfaceIssues.length) {
+          out.push(`**Boundary warnings** (${sm.interfaceIssues.length}):`);
+          out.push('');
+          for (const msg of sm.interfaceIssues) out.push(`- ${msg}`);
+          out.push('');
+        }
+      }
+      if (sm.interface !== 'declared' && sm.inputs.length) {
         out.push(`**Takes in from outside** (${sm.inputs.length}):`);
         out.push('');
         for (const i of sm.inputs) {
@@ -338,7 +373,7 @@ export function modelDocumentationMarkdown(doc) {
         }
         out.push('');
       }
-      if (sm.outputs.length) {
+      if (sm.interface !== 'declared' && sm.outputs.length) {
         out.push(`**Feeds out** (${sm.outputs.length}):`);
         out.push('');
         for (const o of sm.outputs) {
@@ -570,8 +605,12 @@ ${doc.subModels.length > 0 ? `<h2>2. Sub-models</h2>${doc.subModels.map(sm => {
     <h3>${esc(sm.name)}</h3>
     ${sm.description ? `<p class="desc">${esc(sm.description)}</p>` : ''}
     <p class="sub">${sm.memberCount} element${sm.memberCount === 1 ? '' : 's'}</p>
-    ${sm.inputs.length ? `<p><strong>Takes in from outside</strong> (${sm.inputs.length}): ${sm.inputs.map(i => `${esc(i.name)} <span class="sub">(${esc(boundaryVia(i))})</span>`).join('; ')}</p>` : ''}
-    ${sm.outputs.length ? `<p><strong>Feeds out</strong> (${sm.outputs.length}): ${sm.outputs.map(o => `${esc(o.name)} <span class="sub">(${esc(boundaryVia(o))})</span>`).join('; ')}</p>` : ''}
+    ${sm.interface === 'declared' ? `<p><strong>Interface:</strong> declared. Everything that crosses its boundary goes through these ports.</p>${PORT_GROUPS.map(group => {
+      const list = sm.ports.filter(p => p.port === group.port);
+      return list.length ? `<p><strong>${group.title}</strong> (${list.length}): ${list.map(p => `${esc(p.name)}${p.units ? ` <span class="sub">(${esc(p.units)})</span>` : ''}`).join('; ')}</p>` : '';
+    }).join('')}${sm.interfaceIssues.length ? `<p><strong>Boundary warnings</strong> (${sm.interfaceIssues.length}): ${sm.interfaceIssues.map(esc).join('; ')}</p>` : ''}` : ''}
+    ${sm.interface !== 'declared' && sm.inputs.length ? `<p><strong>Takes in from outside</strong> (${sm.inputs.length}): ${sm.inputs.map(i => `${esc(i.name)} <span class="sub">(${esc(boundaryVia(i))})</span>`).join('; ')}</p>` : ''}
+    ${sm.interface !== 'declared' && sm.outputs.length ? `<p><strong>Feeds out</strong> (${sm.outputs.length}): ${sm.outputs.map(o => `${esc(o.name)} <span class="sub">(${esc(boundaryVia(o))})</span>`).join('; ')}</p>` : ''}
     ${sm.internalFlows.length ? `<p><strong>How it is put together internally</strong></p><table class="meta"><tr><th>Flow</th><th>From</th><th>To</th></tr>${sm.internalFlows.map(f => `<tr><td>${esc(f.name)}</td><td>${esc(f.from || '—')}${f.fromInside ? '' : ' <span class="sub">(outside)</span>'}</td><td>${esc(f.to || '—')}${f.toInside ? '' : ' <span class="sub">(outside)</span>'}</td></tr>`).join('')}</table>` : ''}
     ${sm.goals.length ? `<p><strong>Goals it is measured against:</strong> ${sm.goals.map(g => esc(`${g.label || '(unnamed)'} ${g.metric} ${g.operator} ${g.target}`)).join('; ')}</p>` : ''}
     ${ev ? `<p class="sub">Backing evidence: ${sm.evidenceCoverage.backed} of ${sm.evidenceCoverage.total} members.</p>` : ''}

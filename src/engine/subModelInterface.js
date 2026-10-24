@@ -401,3 +401,24 @@ export function declareSubModelInterface(model, subModelId) {
     flowPorts: [...flowPortIds].filter(id => !byId.get(id).variable.port),
   };
 }
+
+// Clears the interface and every member's port flag. Input-port
+// auxiliaries stay, as ordinary auxiliaries: deleting them would break the
+// inside equations that read them, and the run is the same either way.
+export function removeSubModelInterface(model, subModelId) {
+  const strip = v => {
+    if (!v || (v.subModelId ?? v.sectorId) !== subModelId || v.port === undefined) return v;
+    const { port, ...rest } = v; // eslint-disable-line no-unused-vars
+    return rest;
+  };
+  const updated = { ...model };
+  for (const key of ['stocks', 'flows', 'auxiliaries', 'constants']) {
+    if (model[key]) updated[key] = model[key].map(strip);
+  }
+  updated.subModels = (model.subModels || []).map(sm => {
+    if (!sm || sm.id !== subModelId) return sm;
+    const { interface: _iface, ...rest } = sm; // eslint-disable-line no-unused-vars
+    return rest;
+  });
+  return updated;
+}

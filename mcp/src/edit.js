@@ -18,6 +18,7 @@
 import { renameVariableEverywhere, isNameTaken, planVariableDelete } from '../../src/engine/variableUsage.js';
 import { resolveNodesDelete } from '../../src/ui/visual-designer/resolveNodesDelete.js';
 import { renameSubscriptElement, SubscriptElementError } from '../../src/engine/subscriptElements.js';
+import { declareSubModelInterface, removeSubModelInterface, isInterfaceDeclared, subModelPorts } from '../../src/engine/subModelInterface.js';
 
 export class EditError extends Error {}
 
@@ -310,6 +311,30 @@ const OPS = {
       if (e instanceof SubscriptElementError) throw new EditError(e.message);
       throw e;
     }
+  },
+
+  // ADR-042: name a sub-model's ports. Adds an input-port auxiliary for
+  // each outside variable it reads and flags its outputs and boundary
+  // flows; rerunning it adds only what is missing. Runs are unchanged.
+  declare_interface(m, op) {
+    const id = subModelId(m, op.subModel ?? op.name);
+    if (!id) throw new EditError('Name the sub-model: { "op": "declare_interface", "subModel": "Finance" }.');
+    const name = m.subModels.find(sm => sm.id === id).name;
+    const r = declareSubModelInterface(m, id);
+    const ports = subModelPorts(r.model, id);
+    const count = kind => ports.filter(p => p.port === kind).length;
+    return {
+      model: r.model,
+      log: `${name}: interface declared — ${count('in')} input port(s)${r.created.length ? ` (${r.created.length} added: ${r.created.map(c => c.name).join(', ')})` : ''}, ${count('out')} output(s), ${count('flow')} flow port(s). Outside variables are now read inside it through the input ports; runs are unchanged.`,
+    };
+  },
+
+  remove_interface(m, op) {
+    const id = subModelId(m, op.subModel ?? op.name);
+    if (!id) throw new EditError('Name the sub-model: { "op": "remove_interface", "subModel": "Finance" }.');
+    const sm = m.subModels.find(s => s.id === id);
+    if (!isInterfaceDeclared(sm)) throw new EditError(`${sm.name} has no declared interface.`);
+    return { model: removeSubModelInterface(m, id), log: `${sm.name}: interface removed. Its input-port auxiliaries stay as ordinary auxiliaries, so equations and runs are unchanged.` };
   },
 
   set_run(m, op) {

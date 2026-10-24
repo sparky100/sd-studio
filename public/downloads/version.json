@@ -1,5 +1,5 @@
 {
-  "version": "0.8.8",
-  "notes": "AI analysis now lists the run's output variables first, under their own heading, and sees up to 150 series and 150 equations. It also groups its digest by sub-model, reports full loop analysis when one was run, and reads sensitivity sweeps and scenario changes.",
-  "serverSha256": "f8eddc5be0f805dd851101e2904235374c5a6446384e61b6b9b7786ebd1ce3b8"
+  "version": "0.8.9",
+  "notes": "Sub-models can declare named ports: loop_edit_model has declare_interface and remove_interface, loop_explain and the documentation list a declared sub-model's input, output and flow ports with any boundary warnings, and the format guide explains the port fields.",
+  "serverSha256": "09b0212360d14fe5b5eb90e79b0a4a34492e522fa82b5551075f6cd8507286d5"
 }
