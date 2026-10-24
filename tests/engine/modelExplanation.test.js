@@ -551,3 +551,28 @@ describe('buildQuestionContext', () => {
     expect(ctx.focusKind).toBeNull();
   });
 });
+
+// Sub-model cards in the Explorer skip the whole-model loop search
+// ({ loops: false }); the MCP and the default keep the loops.
+describe('explainSubModel loops option', () => {
+  test('loops: false gives no loops and does not run the loop search', async () => {
+    const { explainSubModel: explain } = await import('../../src/engine/modelExplanation.js');
+    const m = {
+      stocks: [
+        { id: 's1', name: 'Pop', units: 'p', initialEquation: '10', subModelId: 'sm1' },
+        { id: 's2', name: 'Food', units: 'f', initialEquation: '5' },
+      ],
+      flows: [{ id: 'f1', name: 'Growth', units: 'p/yr', equation: '0.1 * Pop * Food', sourceStockId: null, destStockId: 's1', subModelId: 'sm1' }],
+      auxiliaries: [], constants: [], tableFunctions: [],
+      causalLinks: [
+        { id: 'c1', fromId: 's1', toId: 'f1', polarity: '+' },
+        { id: 'c2', fromId: 'f1', toId: 's1', polarity: '+' },
+      ],
+      goals: [],
+      subModels: [{ id: 'sm1', name: 'Pop sector' }],
+      experimentDefaults: { stopTime: 5, dt: 1, integrationMethod: 'euler' },
+    };
+    expect(explain(m, 'sm1', { loops: false }).loops).toEqual([]);
+    expect(explain(m, 'sm1').loops.length).toBeGreaterThan(0);
+  });
+});

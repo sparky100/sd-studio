@@ -611,14 +611,20 @@ export function explainSubModel(model, subModelId, options = {}) {
     interface: isInterfaceDeclared(subModel) ? 'declared' : 'open',
     ports: subModelPorts(model, subModelId),
     interfaceIssues: subModelInterfaceIssues(model, subModelId),
-    loops: allLoops(ctx)
-      .filter(l => (l.nodeIds || []).some(id => memberIds.has(id)))
-      .map(l => ({
-        stableId: l.stableId,
-        type: l.type,
-        label: l.label,
-        members: (l.nodeIds || []).map(id => nameOfId(ctx, id)),
-      })),
+    // `loops: false` skips the feedback-loop search. That search runs over
+    // the WHOLE model, so each sub-model costs a full pass; the Explorer
+    // leaves loops out of a sub-model's card for that reason. The MCP keeps
+    // them, since its answer is about the structure.
+    loops: options.loops === false
+      ? []
+      : allLoops(ctx)
+        .filter(l => (l.nodeIds || []).some(id => memberIds.has(id)))
+        .map(l => ({
+          stableId: l.stableId,
+          type: l.type,
+          label: l.label,
+          members: (l.nodeIds || []).map(id => nameOfId(ctx, id)),
+        })),
     goals: (model.goals || [])
       .filter(g => g && members.some(m => m.id === g.variableId))
       .map(g => ({ id: g.id, label: g.label || '', metric: g.metric || '', operator: g.operator || '', target: g.target })),
