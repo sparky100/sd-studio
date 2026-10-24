@@ -52,7 +52,7 @@ import { NODE_SHAPES, DEFAULT_SHAPE, SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT, a
 import { collapsedPinsFor, buildCollapsedPinMap } from './subModelPins.js';
 import { computeLayoutMetrics, buildLayoutMetricsInput } from './layoutMetrics.js';
 import { classifySatelliteConstants, applySatelliteDocking, isDockedSatelliteEdge } from './satellites.js';
-import { isPinned, pinIds, unpinIds, pinsKeyFor, PINS_KEY, STRUCTURE_PINS_KEY } from './pinning.js';
+import { isPinned, pinIds, unpinIds, pinsKeyFor, subModelVariableIds, PINS_KEY, STRUCTURE_PINS_KEY } from './pinning.js';
 import { edgeCrossesLane, computeStructureLaneLayout } from './laneLayout.js';
 import { runSDAwareLayoutPipeline } from './layoutPipeline.js';
 import { computeBundlePoints } from './edgeBundling.js';
@@ -3674,6 +3674,18 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
               // its own layout map, so this view's tidy writes (and reads)
               // it — see handleStructureTidy's onlySubModelId passthrough.
               items.push({ label: 'Tidy this sub-model', onClick: () => (structureView ? handleStructureTidy({ onlySubModelId: nodeMenu.nodeId.slice('subModel:'.length) }) : handleSDAwareLayout({ onlySubModelId: nodeMenu.nodeId.slice('subModel:'.length) })) });
+              // D1: pin (or unpin) every member at once. Members pin under
+              // the same key they would individually, so a later tidy treats
+              // them exactly like hand-pinned nodes.
+              const memberIds = subModelVariableIds(model, nodeMenu.nodeId.slice('subModel:'.length), { structureView });
+              if (memberIds.length > 0) {
+                const memberKey = structureView ? STRUCTURE_PINS_KEY : PINS_KEY;
+                const allPinned = memberIds.every(id => isPinned(model, id, memberKey));
+                items.push({
+                  label: allPinned ? 'Unpin all in this sub-model' : 'Pin all in this sub-model',
+                  onClick: () => onChange({ ...model, graph: { ...(model.graph || {}), [memberKey]: allPinned ? unpinIds(model, memberIds, memberKey) : pinIds(model, memberIds, memberKey) } }),
+                });
+              }
             }
             // Stocks/auxiliaries/constants/table functions are ghostable —
             // see ghosts.js's ghostableKind, ADR-015 and ADR-043 (a stock's
@@ -3690,6 +3702,23 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
             // pinnable again like any other node. A sub-model container is
             // excluded the same way — it's never draggable/independently
             // positioned either (ADR-024).
+            // D1: with several variables selected, the menu pins or unpins
+            // the whole selection in one change (each under its own key).
+            if (selectedNodeIds.size > 1 && selectedNodeIds.has(nodeMenu.nodeId)) {
+              const picked = [...selectedNodeIds].filter(id => VARIABLE_LIST_KEY[nodeTypeById.get(id)] !== undefined);
+              const pinSelection = unpin => {
+                let graph = model.graph || {};
+                for (const key of [PINS_KEY, STRUCTURE_PINS_KEY]) {
+                  const ids = [...new Set(picked.filter(id => pinsKeyFor(nodeTypeById.get(id), structureView) === key).map(id => resolveVariableId(id, model)))];
+                  if (ids.length > 0) graph = { ...graph, [key]: unpin ? unpinIds({ graph }, ids, key) : pinIds({ graph }, ids, key) };
+                }
+                onChange({ ...model, graph });
+              };
+              if (picked.length > 0) {
+                items.push({ label: `Pin ${picked.length} selected`, onClick: () => pinSelection(false) });
+                items.push({ label: `Unpin ${picked.length} selected`, onClick: () => pinSelection(true) });
+              }
+            }
             const isDocked = !!fittedNodes.find(n => n.id === nodeMenu.nodeId)?.data?.docked;
             if (!isDocked && nodeMenu.nodeType !== 'subModel') {
               const pinsKey = pinsKeyFor(nodeMenu.nodeType, structureView);

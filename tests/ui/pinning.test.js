@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { isPinned, pinIds, unpinIds } from '../../src/ui/visual-designer/pinning.js';
+import { isPinned, pinIds, unpinIds, subModelVariableIds } from '../../src/ui/visual-designer/pinning.js';
 
 describe('pinning.js', () => {
   test('isPinned is false for a model with no graph.pinnedIds at all', () => {
@@ -44,5 +44,32 @@ describe('pinning.js', () => {
 
   test('unpinIds on an empty/absent pinnedIds returns an empty array, not throws', () => {
     expect(unpinIds({}, ['s1'])).toEqual([]);
+  });
+});
+
+describe('subModelVariableIds (D1 pin all in a sub-model)', () => {
+  const model = {
+    stocks: [{ id: 's1', subModelId: 'smA' }, { id: 's2', subModelId: 'smB' }],
+    flows: [{ id: 'f1', subModelId: 'smA' }],
+    auxiliaries: [{ id: 'a1', subModelId: 'smA' }, { id: 'a2' }],
+    constants: [{ id: 'c1', subModelId: 'smA' }],
+    tableFunctions: [],
+  };
+
+  test('returns every variable kind in the sub-model in the Design view', () => {
+    expect(subModelVariableIds(model, 'smA').sort()).toEqual(['a1', 'c1', 'f1', 's1']);
+  });
+
+  test('the Stocks & flows view only includes stocks and flows', () => {
+    expect(subModelVariableIds(model, 'smA', { structureView: true }).sort()).toEqual(['f1', 's1']);
+  });
+
+  test('the ungrouped bucket matches variables with no subModelId', () => {
+    expect(subModelVariableIds(model, null)).toEqual(['a2']);
+  });
+
+  test('an empty or unknown sub-model returns nothing', () => {
+    expect(subModelVariableIds(model, 'missing')).toEqual([]);
+    expect(subModelVariableIds({}, 'smA')).toEqual([]);
   });
 });
