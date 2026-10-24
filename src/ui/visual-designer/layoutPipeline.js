@@ -124,14 +124,34 @@ export function hasMeaningfulLayout(model) {
 // backfillGraphPositions -- a drop-in replacement, not a new shape to
 // thread through.
 export function ensureImportedModelLayout(model) {
-  if (hasMeaningfulLayout(model)) return backfillGraphPositions(model);
+  if (hasMeaningfulLayout(model)) return applyDefaultCollapse(backfillGraphPositions(model));
   const { mergedNodes, autoGhostResult } = runSDAwareLayoutPipeline(model);
-  return {
+  return applyDefaultCollapse({
     ...model,
     graph: {
       ...(model.graph || {}),
       nodes: mergedNodes,
       ...(autoGhostResult ? { ghosts: autoGhostResult.ghosts, autoGhostSeen: autoGhostResult.autoGhostSeen } : {}),
     },
-  };
+  });
+}
+
+// C1 (streams D/C, "default collapse for large models"): a model at or
+// over this many variables, with at least two sub-models, opens with every
+// sub-model collapsed to its container, so the first view is an overview
+// rather than every variable at once. Drilling in is the existing expand
+// action on a container.
+export const DEFAULT_COLLAPSE_MIN_VARIABLES = 60;
+
+// Applied once, to a model with no sub-model layout state at all. Any entry
+// in graph.subModelLayout (even {collapsed:false}) means the user has already
+// arranged the containers, so it is kept as it is.
+export function applyDefaultCollapse(model) {
+  const subModels = model.subModels || [];
+  const hasLayoutState = Object.keys(model.graph?.subModelLayout || {}).length > 0;
+  if (subModels.length < 2 || hasLayoutState) return model;
+  const variableCount = VARIABLE_LIST_KEYS.reduce((sum, key) => sum + (model[key] || []).length, 0);
+  if (variableCount < DEFAULT_COLLAPSE_MIN_VARIABLES) return model;
+  const subModelLayout = Object.fromEntries(subModels.map(sm => [sm.id, { collapsed: true }]));
+  return { ...model, graph: { ...(model.graph || {}), subModelLayout } };
 }
