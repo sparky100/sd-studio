@@ -26,13 +26,15 @@ import { calibrateModel } from '../../src/engine/calibrate.js';
 import { applyOverrides, listOverridableVariables } from '../../src/engine/applyOverrides.js';
 import { evaluateGoals } from '../../src/engine/goalsEvaluation.js';
 import { checkModelTests, testSummary, toleranceOf, testVariableName, TEST_REASON_LABEL } from '../../src/engine/modelTests.js';
+import { isInterfaceDeclared } from '../../src/engine/subModelInterface.js';
+import { runSubModelTests, subModelTestStatus, scopedTests } from '../../src/engine/subModelTests.js';
 import { referenceModels } from '../../src/data/referenceModels.js';
 import { applyEdits, EditError, whatWouldBeLost } from './edit.js';
 import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } from '../../src/engine/modelFormat.js';
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.8.10';
+export const VERSION = '0.8.11';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -901,10 +903,84 @@ function assertionLines(model, result) {
   return lines;
 }
 
+// A sub-model by name or id, for the tools that take `subModelId`. It must
+// have declared its interface: the harness drives its input ports.
+export function resolveSubModel(model, ref) {
+  const subs = model.subModels || [];
+  const wanted = String(ref).trim().toLowerCase();
+  const hit = subs.find(sm => sm.id === ref) || subs.find(sm => String(sm.name || '').toLowerCase() === wanted);
+  if (!hit) {
+    const names = subs.map(sm => sm.name);
+    throw new ToolError(`There is no sub-model called "${ref}".${names.length ? ` Sub-models: ${names.join(', ')}.` : ' This model has no sub-models.'}`);
+  }
+  if (!isInterfaceDeclared(hit)) {
+    throw new ToolError(`${hit.name} has not declared its interface, so it can't be run on its own. Use loop_edit_model with { "op": "declare_interface", "subModel": "${hit.name}" } first.`);
+  }
+  return hit;
+}
+
+// A run for the sub-model harness: blocking errors are a readable message.
+export function runHarness(m) {
+  const engine = buildModel(m, {});
+  const errors = engine.errors();
+  if (errors.length) throw new Error(errors.join('; '));
+  return engine.run();
+}
+
+// loop_assert_model with `subModelId`: the sub-model's own tests, run on its
+// own (ADR-042), plus the check that its inputs reproduce the full run.
+async function assertSubModel(args, original) {
+  const sm = resolveSubModel(original, args.subModelId);
+  const tests = scopedTests(original, sm.id);
+  const report = runSubModelTests(original, sm.id, runHarness);
+  const status = subModelTestStatus(original, sm.id);
+  if (args.format === 'json') {
+    return asJson({
+      ok: true,
+      model: { name: original.name || 'model' },
+      subModel: sm.name,
+      status: { state: status.state, label: status.label },
+      passing: report.passing,
+      passed: report.summary.passed,
+      failed: report.summary.failed,
+      unevaluated: report.summary.unevaluated,
+      total: report.summary.total,
+      tests: report.outcomes.map(o => ({
+        id: o.id, label: o.label, variableId: o.variableId, metric: o.metric,
+        passed: o.passed, evaluated: o.evaluated, reason: o.reason ?? null,
+        expected: o.expected, actual: o.actual, deviation: o.deviation,
+      })),
+      inputsReproduceFullRun: report.consistency ? report.consistency.ok : null,
+      unbound: report.consistency?.unbound ?? [],
+      mismatches: (report.consistency?.mismatches ?? []).map(m => m.name),
+      errors: report.errors,
+    });
+  }
+  if (tests.length === 0) {
+    return `${sm.name} has no tests of its own yet. Record some in Loop (the sub-model's Inspector → Test on its own), or add entries to "tests" with a "subModelId" and "drivers".`;
+  }
+  const lines = [`Ran ${sm.name} on its own with its inputs driven. ${report.summary.failed === 0 && report.summary.unevaluated === 0 ? `All ${report.summary.total} tests passed.` : `${report.summary.failed} failed, ${report.summary.unevaluated} could not be checked, of ${report.summary.total}.`}`, ''];
+  for (const o of report.outcomes) {
+    const name = o.label || testVariableName(original, o.variableId);
+    if (!o.evaluated) lines.push(`- ? ${name}: could not be checked${o.reason && TEST_REASON_LABEL[o.reason] ? ` (${TEST_REASON_LABEL[o.reason]})` : ''}`);
+    else lines.push(`- ${o.passed ? '✓' : '✗'} ${name}: expected ${formatNumber(o.expected)}${o.reason === 'non-finite' ? ', the model produced NaN or Infinity' : `, got ${formatNumber(o.actual)}`}`);
+  }
+  const c = report.consistency;
+  lines.push('');
+  if (!c) lines.push('Inputs: not checked, because the full model would not run.');
+  else if (c.unbound.length) lines.push(`Interface incomplete: it still reads ${c.unbound.join(', ')} from outside without an input port.`);
+  else if (!c.ok) lines.push(`Interface incomplete: driven by what its inputs saw in the full model, ${c.mismatches.map(m => m.name).join(', ')} does not reproduce the full run.`);
+  else lines.push('Inputs: driven by what they saw in the full model, it reproduces the full run.');
+  for (const e of report.errors) lines.push(`Note: ${e}`);
+  lines.push('', 'Passing on its own does not make the whole model right: connections back into the sub-model are not exercised, so run loop_assert_model without subModelId as well.');
+  return lines.join('\n');
+}
+
 export async function assertModel(args, folder) {
   const original = await modelFrom(args, folder);
   const validation = validationReport(original);
   if (validation.errors.length) return notRun(args, original, validation);
+  if (args.subModelId) return assertSubModel(args, original);
   const { model, changes } = withSet(original, args.set);
   const result = runOnce(model, runConfig(model, args));
 
