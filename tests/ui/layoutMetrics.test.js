@@ -325,3 +325,29 @@ describe('buildLayoutMetricsInput — ghost rerouting (Ticket 4, ADR-028)', () =
     expect(() => buildLayoutMetricsInput(dangling, positions)).not.toThrow();
   });
 });
+
+describe('buildLayoutMetricsInput — value-only stock alias (ADR-043)', () => {
+  // s1 lives in sm1 with its inflow f1; a1 in sm2 reads s1. The alias sits
+  // right next to a1 and right next to f1, far from s1's primary.
+  const model = {
+    stocks: [{ id: 's1', name: 'reservoir', subModelId: 'sm1' }],
+    flows: [{ id: 'f1', name: 'inflow', sourceStockId: null, destStockId: 's1', subModelId: 'sm1' }],
+    auxiliaries: [{ id: 'a1', name: 'reader', subModelId: 'sm2' }],
+    constants: [], tableFunctions: [],
+    causalLinks: [{ id: 'cl1', fromId: 's1', toId: 'a1' }],
+    graph: { ghosts: [{ id: 'g1', variableId: 's1', x: 210, y: 0 }] },
+  };
+  const positions = { s1: { x: 0, y: 900 }, f1: { x: 200, y: 100 }, a1: { x: 220, y: 0 } };
+
+  test('the causal link reroutes to the alias', () => {
+    const { edges } = buildLayoutMetricsInput(model, positions);
+    const link = edges.find(e => e.target === 'a1');
+    expect(link.source).toBe('ghost:g1');
+  });
+
+  test('the pipe stays on the real stock even though the alias is nearer', () => {
+    const { edges } = buildLayoutMetricsInput(model, positions);
+    expect(edges.find(e => e.source === 'f1')).toMatchObject({ source: 'f1', target: 's1' });
+  });
+});
+

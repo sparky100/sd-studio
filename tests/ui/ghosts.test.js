@@ -14,6 +14,7 @@ import {
   buildInstancesByVariableId,
   buildCollapsedContainerMap,
   resolveNearestInstancePair,
+  primaryInstancesOnly,
 } from '../../src/ui/visual-designer/ghosts.js';
 
 const baseModel = {
@@ -85,8 +86,8 @@ describe('ghostableKind', () => {
     expect(ghostableKind(baseModel, 'tf1')).toBe('tableFunction');
   });
 
-  test('returns null for a stock id — stocks are not ghostable in v1', () => {
-    expect(ghostableKind(baseModel, 's1')).toBeNull();
+  test('returns "stock" for a stock id — a stock ghost is a value-only alias (ADR-043)', () => {
+    expect(ghostableKind(baseModel, 's1')).toBe('stock');
   });
 
   test('returns null for a flow id — flows are not ghostable in v1', () => {
@@ -126,9 +127,23 @@ describe('buildGhostNodes', () => {
     expect(buildGhostNodes(model)).toEqual([]);
   });
 
-  test('skips a ghost entry pointing at a non-ghostable (stock) id — v1 scope enforcement', () => {
-    const model = { ...baseModel, graph: { nodes: {}, ghosts: [{ id: 'g1', variableId: 's1', x: 0, y: 0 }] } };
+  test('skips a ghost entry pointing at a non-ghostable (flow) id — scope enforcement', () => {
+    const model = { ...baseModel, graph: { nodes: {}, ghosts: [{ id: 'g1', variableId: 'f1', x: 0, y: 0 }] } };
     expect(buildGhostNodes(model)).toEqual([]);
+  });
+
+  test('a stock ghost builds a stock-typed, value-only alias node (ADR-043)', () => {
+    const model = { ...baseModel, graph: { nodes: {}, ghosts: [{ id: 'g1', variableId: 's1', x: 10, y: 20 }] } };
+    const [node] = buildGhostNodes(model);
+    expect(node.id).toBe('ghost:g1');
+    expect(node.type).toBe('stock');
+    expect(node.position).toEqual({ x: 10, y: 20 });
+    expect(node.data).toMatchObject({ name: 'Population', isGhost: true, valueOnly: true, variableId: 's1' });
+  });
+
+  test('a non-stock ghost is not marked value-only', () => {
+    const model = { ...baseModel, graph: { nodes: {}, ghosts: [{ id: 'g1', variableId: 'a1', x: 0, y: 0 }] } };
+    expect(buildGhostNodes(model)[0].data.valueOnly).toBe(false);
   });
 
   test('a ghost whose variable belongs to a COLLAPSED sub-model is hidden (same treatment as its primary)', () => {
@@ -382,5 +397,32 @@ describe('resolveNearestInstancePair', () => {
       ['c1', instances.get('c1')],
     ]);
     expect(resolveNearestInstancePair('a1', 'c1', instances2)).toEqual({ sourceNodeId: 'ghost:gsrc', targetNodeId: 'ghost:g1' });
+  });
+});
+
+describe('primaryInstancesOnly (ADR-043 pipe rule)', () => {
+  const nodes = [
+    { id: 's1', type: 'stock', position: { x: 0, y: 0 } },
+    { id: 'f1', type: 'flow', position: { x: 400, y: 0 } },
+    { id: 'ghost:g1', type: 'stock', position: { x: 380, y: 0 } },
+  ];
+  const model = { ...baseModel, graph: { nodes: {}, ghosts: [{ id: 'g1', variableId: 's1', x: 380, y: 0 }] } };
+  const instances = buildInstancesByVariableId(nodes, model);
+
+  test('a pipe resolved through primaries only stays on the real stock even with a nearer alias', () => {
+    // Through the full map, the nearer alias would win.
+    expect(resolveNearestInstancePair('f1', 's1', instances).targetNodeId).toBe('ghost:g1');
+    expect(resolveNearestInstancePair('f1', 's1', primaryInstancesOnly(instances))).toEqual({ sourceNodeId: 'f1', targetNodeId: 's1' });
+  });
+
+  test('keeps every primary and drops only ghost placements', () => {
+    const primaries = primaryInstancesOnly(instances);
+    expect(primaries.get('s1').map(i => i.nodeId)).toEqual(['s1']);
+    expect(primaries.get('f1').map(i => i.nodeId)).toEqual(['f1']);
+  });
+
+  test('keeps a collapsed container instance (not a ghost)', () => {
+    const map = new Map([['s1', [{ nodeId: 'subModel:sm1', cx: 0, cy: 0 }, { nodeId: 'ghost:g1', cx: 5, cy: 5 }]]]);
+    expect(primaryInstancesOnly(map).get('s1')).toEqual([{ nodeId: 'subModel:sm1', cx: 0, cy: 0 }]);
   });
 });

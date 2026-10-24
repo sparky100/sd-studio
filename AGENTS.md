@@ -21,6 +21,33 @@
 
 ---
 
+## Value-only stock aliases
+**Date:** October 2026 | **Status:** Complete
+
+### Problem
+Stocks could not be ghosted (ADR-015), so links from a stock to readers in
+another sub-model stayed as long lines across the canvas. On UK Power,
+`network_investment` reading three generation stocks was the largest
+remaining crossing family.
+
+### Fix (ADR-043)
+- A stock's ghost is now a value-only alias. It shows the stock's value
+  and takes causal links, but pipes always stay on the real stock
+  (`primaryInstancesOnly` in `ghosts.js`).
+- Its handles take no new connections, it is hidden in the Stocks & flows
+  view, and the stock menu offers "Add value alias here".
+- Stocks join the one-time auto-ghost policy for readers in other
+  sub-models only.
+
+### Not changed
+Flows are still never ghosted, nothing runs continuously, and there is no
+schema change. Phases 3 and 4 of the layout baseline keep their numbers.
+
+### Verification
+New tests cover the pipe rule, alias nodes, policy candidates, metrics and
+alias rendering (`StockValueAlias.test.jsx`). Layout baseline Phase 6: UK
+Power 72 → 56 crossings, 0 overlaps.
+
 ## Lane ordering for models with more than 8 sub-models
 **Date:** October 2026 | **Status:** Complete
 

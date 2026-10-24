@@ -14,7 +14,7 @@
 //    map in the same {[id]: {x,y}} shape — e.g. a live canvas snapshot).
 
 import { NODE_SHAPES, DEFAULT_SHAPE } from './nodeShapes.js';
-import { buildGhostNodes, buildInstancesByVariableId, resolveNearestInstancePair } from './ghosts.js';
+import { buildGhostNodes, buildInstancesByVariableId, resolveNearestInstancePair, primaryInstancesOnly } from './ghosts.js';
 import { chipRowExtent } from './satellites.js';
 
 // kind -> model list key, restricted to the kinds that get a position/edge
@@ -130,10 +130,14 @@ export function buildLayoutMetricsInput(model, positions, { satelliteByConstantI
   // numbers are provably unaffected by this addition.
   const ghostEntries = model.graph?.ghosts || [];
   let instancesByVariableId = null;
+  let pipeInstancesByVariableId = null;
   if (ghostEntries.length > 0) {
     const rfPrimaries = nodes.map(n => ({ id: n.id, type: kindByVariableId.get(n.id), position: { x: n.x, y: n.y } }));
     const ghostNodes = buildGhostNodes(model);
     instancesByVariableId = buildInstancesByVariableId([...rfPrimaries, ...ghostNodes], model);
+    // Pipes never resolve to a stock's value-only alias (ADR-043), the
+    // same rule VisualDesigner.jsx's ghostAwareEdges applies.
+    pipeInstancesByVariableId = primaryInstancesOnly(instancesByVariableId);
     for (const g of ghostNodes) {
       const kind = kindByVariableId.get(g.data.variableId);
       if (!kind) continue; // dangling ghost entry — buildGhostNodes already guards the common case, defensive only
@@ -144,11 +148,11 @@ export function buildLayoutMetricsInput(model, positions, { satelliteByConstantI
 
   const positioned = new Set(nodes.map(n => n.id));
   const edges = [];
-  function pushEdge(rawSource, rawTarget) {
+  function pushEdge(rawSource, rawTarget, isPipe = false) {
     let source = rawSource;
     let target = rawTarget;
     if (instancesByVariableId) {
-      const resolved = resolveNearestInstancePair(rawSource, rawTarget, instancesByVariableId);
+      const resolved = resolveNearestInstancePair(rawSource, rawTarget, isPipe ? pipeInstancesByVariableId : instancesByVariableId);
       source = resolved.sourceNodeId;
       target = resolved.targetNodeId;
     }
@@ -164,8 +168,8 @@ export function buildLayoutMetricsInput(model, positions, { satelliteByConstantI
     edges.push({ source, target, crossesSubModel: !!sSub && !!tSub && sSub !== tSub });
   }
   for (const f of (model.flows || [])) {
-    pushEdge(f.sourceStockId, f.id);
-    pushEdge(f.id, f.destStockId);
+    pushEdge(f.sourceStockId, f.id, true);
+    pushEdge(f.id, f.destStockId, true);
   }
   for (const l of (model.causalLinks || [])) pushEdge(l.fromId, l.toId);
 

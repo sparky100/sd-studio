@@ -45,6 +45,7 @@ export function runSDAwareLayoutPipeline(model, {
   measuredSizeByNodeId = null,
   existingPositions,
   onlySubModelId,
+  stockAliases = true,
 } = {}) {
   const satelliteByConstantId = classifySatelliteConstants(model);
   const positions = computeSDAwareLayout(model, {
@@ -67,7 +68,10 @@ export function runSDAwareLayoutPipeline(model, {
   // land within a consumer's real (wider) rendered footprint, caught by
   // layout-baseline.md's own Phase 4 capture regressing UK Power to a
   // genuine overlap before this fix.
-  const autoGhostResult = applyAutoGhostPolicy(model, mergedNodes, undefined, satelliteByConstantId);
+  // stockAliases (ADR-043, default on) lets stocks join the policy as
+  // value-only aliases; capture-layout-baseline.mjs turns it off for its
+  // historical Phase 4.
+  const autoGhostResult = applyAutoGhostPolicy(model, mergedNodes, undefined, satelliteByConstantId, { stockAliases });
   return { positions, mergedNodes, autoGhostResult };
 }
 

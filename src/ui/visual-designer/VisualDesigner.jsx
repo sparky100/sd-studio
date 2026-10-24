@@ -46,7 +46,7 @@ import { buildCloudOverlay, parseCloudNodeId } from './cloudOverlay.js';
 import { useStableItems, useStableCallbacks } from './stableRenderItems.js';
 import { buildLoopLabelOverlay, parseLoopLabelNodeId } from './loopLabelOverlay.js';
 import { resolveNodesDelete } from './resolveNodesDelete.js';
-import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable, buildInstancesByVariableId, buildCollapsedContainerMap, resolveNearestInstancePair } from './ghosts.js';
+import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable, buildInstancesByVariableId, buildCollapsedContainerMap, resolveNearestInstancePair, primaryInstancesOnly } from './ghosts.js';
 import { VARIABLE_LIST_KEY, createVariable } from '../shared/variableFactory.js';
 import { NODE_SHAPES, DEFAULT_SHAPE, SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT, autoPosition } from './nodeShapes.js';
 import { collapsedPinsFor, buildCollapsedPinMap } from './subModelPins.js';
@@ -469,7 +469,8 @@ export function buildGraphFromModel(model, { useStructureNodes = false, measured
   });
 
   // Ghost/shadow variables — extra placements of an already-built
-  // auxiliary/constant/table-function node, additive over the loops above.
+  // stock (value-only, ADR-043)/auxiliary/constant/table-function node,
+  // additive over the loops above.
   // See ghosts.js / docs/decisions/ADR-015-ghost-shadow-variables.md.
   // Ghosts of a member of a COLLAPSED sub-model are hidden (same
   // hiddenIfCollapsed treatment as primaries above) so a collapsed container
@@ -684,8 +685,8 @@ export function resolveReconnect(model, oldEdge, newConnection) {
   // a causal link's stored fromId/toId (and a pipe's stockId) are always
   // real variable ids, never a ghost id: "which instance is nearest" is a
   // render-time-only choice (see the causal-link edge remap below), never
-  // stored state. Stocks/flows are never ghostable, so this is a no-op
-  // pass-through for pipe reconnects.
+  // stored state. A stock's value-only alias (ADR-043) resolves to the
+  // real stock here too, so a pipe reconnect always writes the real id.
   const newSource = resolveVariableId(newConnection.source, model);
   const newTarget = resolveVariableId(newConnection.target, model);
   if (newSource === newTarget) return null; // same self-loop guard as onConnect
@@ -1710,9 +1711,13 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     () => buildInstancesByVariableId(fittedNodes, model, collapsedContainerMap),
     [fittedNodes, model.graph?.ghosts, collapsedContainerMap], // eslint-disable-line react-hooks/exhaustive-deps
   );
+  // Pipes resolve against primaries only: a stock's value-only alias
+  // (ADR-043) never takes a pipe edge.
+  const pipeInstancesByVariableId = useMemo(() => primaryInstancesOnly(ghostInstancesByVariableId), [ghostInstancesByVariableId]);
   // Causal-link edges are remapped for both ghosts (ADR-015) and collapsed
   // sub-models (ADR-024). Pipe edges join the remap here too for the
-  // collapsed-sub-model case only — a stock/flow is never ghostable (ADR-015
+  // collapsed-sub-model case only — they resolve through
+  // pipeInstancesByVariableId, which drops every ghost (ADR-015
   // excluded pipes specifically because of ghost-instance AMBIGUITY, which
   // doesn't apply here: a stock/flow has at most one instance in this map
   // either way, itself or — while its sub-model is collapsed — its
@@ -1735,7 +1740,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     return edges
       .map(e => {
         if (e.type !== 'causalLink' && e.type !== 'pipeFlow') return e;
-        const { sourceNodeId, targetNodeId } = resolveNearestInstancePair(e.source, e.target, ghostInstancesByVariableId);
+        const { sourceNodeId, targetNodeId } = resolveNearestInstancePair(e.source, e.target, e.type === 'pipeFlow' ? pipeInstancesByVariableId : ghostInstancesByVariableId);
         if (sourceNodeId === e.source && targetNodeId === e.target) return e;
         const sourcePin = sourceNodeId !== e.source ? collapsedPinMap.get(e.source) : undefined;
         const targetPin = targetNodeId !== e.target ? collapsedPinMap.get(e.target) : undefined;
@@ -1754,7 +1759,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
       // invisible while collapsed (draw.io's folded-container behavior),
       // same treatment as a literal self-loop never rendering.
       .filter(e => e.source !== e.target);
-  }, [edges, ghostInstancesByVariableId, model.graph?.ghosts, anySubModelCollapsed, collapsedPinMap]);
+  }, [edges, ghostInstancesByVariableId, pipeInstancesByVariableId, model.graph?.ghosts, anySubModelCollapsed, collapsedPinMap]);
 
   // Focus mode: the set of node ids directly connected to the focused
   // node (via flow pipes or causal links), including the node itself.
@@ -2155,8 +2160,9 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     // A ghost's handle represents its underlying variable — resolve BEFORE
     // any of the branching below, including the self-loop guard (dragging
     // from a ghost of X back onto X's own primary is a self-loop and must
-    // be rejected exactly like primary-to-primary). Stocks/flows are never
-    // ghostable, so this is a no-op pass-through for pipe connections.
+    // be rejected exactly like primary-to-primary). A stock's value-only
+    // alias (ADR-043) has non-connectable handles, so no pipe drag starts
+    // or ends on one.
     const resolvedSource = resolveVariableId(source, model);
     const resolvedTarget = resolveVariableId(target, model);
     // A self-loop causal link (dragged from a node's own handle back onto
@@ -2367,7 +2373,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // Inspector-select-on-add behavior as every other ghost-creation path.
   // Only offered when the link's source is actually ghostable — see the
   // edgeMenu render block below, which hides this action entirely for a
-  // stock/flow source (ADR-015's v1 scope; ADR-028's own honest limitation).
+  // flow source (ADR-015). A stock source gets a value-only alias (ADR-043).
   function replaceEdgeWithGhost(link, targetNodeId) {
     const targetNode = fittedNodes.find(n => n.id === targetNodeId) || nodes.find(n => n.id === targetNodeId);
     const origPos = targetNode ? targetNode.position : (model.graph?.nodes?.[link.toId] || { x: 0, y: 0 });
@@ -3005,6 +3011,9 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     // organizational chrome, not a variable kind (ADR-024).
     ...fittedNodes
       .filter(n => effectiveVisibleTypes.has(n.type) || n.type === 'annotation' || n.type === 'subModel')
+      // A stock's value-only alias (ADR-043) only carries causal links, so
+      // the Stocks & flows view, which is about pipes, leaves it out.
+      .filter(n => !(structureView && n.data?.valueOnly))
       .filter(n => !isElementHidden(n.id))
       .map(n => n.id),
   ]);
@@ -3666,11 +3675,12 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
               // it — see handleStructureTidy's onlySubModelId passthrough.
               items.push({ label: 'Tidy this sub-model', onClick: () => (structureView ? handleStructureTidy({ onlySubModelId: nodeMenu.nodeId.slice('subModel:'.length) }) : handleSDAwareLayout({ onlySubModelId: nodeMenu.nodeId.slice('subModel:'.length) })) });
             }
-            // Only auxiliaries/constants/table functions are ghostable in
-            // v1 — see ghosts.js's ghostableKind and
-            // docs/decisions/ADR-015-ghost-shadow-variables.md.
-            if (ghostableKind(model, variableId)) {
-              items.push({ label: 'Add ghost here', onClick: () => addGhostHere(variableId, nodeMenu.nodeType) });
+            // Stocks/auxiliaries/constants/table functions are ghostable —
+            // see ghosts.js's ghostableKind, ADR-015 and ADR-043 (a stock's
+            // ghost is a value-only alias, hence its own label).
+            const kindToGhost = ghostableKind(model, variableId);
+            if (kindToGhost) {
+              items.push({ label: kindToGhost === 'stock' ? 'Add value alias here' : 'Add ghost here', onClick: () => addGhostHere(variableId, nodeMenu.nodeType) });
             }
             // A docked satellite constant (ADR-026) has no independent
             // position to freeze — applySatelliteDocking overrides it every

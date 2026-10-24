@@ -14,7 +14,11 @@
 //
 // Ghost entries never store name/equation/value — a ghost's `kind` and row
 // data are always derived by looking up `variableId` in
-// model.auxiliaries/constants/tableFunctions at render time.
+// model.stocks/auxiliaries/constants/tableFunctions at render time.
+//
+// A ghost of a STOCK is a value-only alias (ADR-043): it shows the stock's
+// name and value and takes causal links, but pipe edges always stay on the
+// primary stock (see primaryInstancesOnly below).
 
 import { NODE_SHAPES, DEFAULT_SHAPE } from './nodeShapes.js';
 
@@ -51,15 +55,18 @@ export function resolveVariableId(nodeId, model) {
   return entry ? entry.variableId : nodeId;
 }
 
-const GHOSTABLE_LIST_KEY = { auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions' };
+const GHOSTABLE_LIST_KEY = { stock: 'stocks', auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions' };
 
-// The v1-scope enforcement point: only auxiliaries, constants, and table
-// functions are ghostable. Returns null for stocks, flows, annotations, and
-// any id not found in the model at all — causal-link edges are the only
+// The scope enforcement point: auxiliaries, constants, table functions and
+// (since ADR-043) stocks are ghostable. Returns null for flows, annotations,
+// and any id not found in the model at all — causal-link edges are the only
 // thing "floating" (see edgeGeometry.js's getFloatingEdgeParams), so
 // redirecting one end to the nearest physical instance is safe; stock-flow
-// pipes are physical, cardinality-1, fixed-handle, and deliberately excluded.
+// pipes are physical, cardinality-1 and fixed-handle, so a stock's ghost is
+// a value-only alias that pipes never resolve to (primaryInstancesOnly),
+// and a flow is never ghostable at all.
 export function ghostableKind(model, variableId) {
+  if ((model.stocks || []).some(s => s.id === variableId)) return 'stock';
   if ((model.auxiliaries || []).some(a => a.id === variableId)) return 'auxiliary';
   if ((model.constants || []).some(c => c.id === variableId)) return 'constant';
   if ((model.tableFunctions || []).some(tf => tf.id === variableId)) return 'tableFunction';
@@ -92,7 +99,7 @@ export function buildGhostNodes(model, { collapsedSubModelIds = null } = {}) {
       id: toGhostNodeId(entry.id),
       type: kind,
       position: { x: entry.x, y: entry.y },
-      data: { ...row, isGhost: true, variableId: entry.variableId, ghostEntryId: entry.id },
+      data: { ...row, isGhost: true, valueOnly: kind === 'stock', variableId: entry.variableId, ghostEntryId: entry.id },
       ...(hidden ? { hidden: true } : {}),
     });
   }
@@ -191,6 +198,19 @@ export function buildInstancesByVariableId(nodes, model, containerIdByVariableId
     const list = map.get(variableId) || [];
     list.push({ nodeId, cx, cy });
     map.set(variableId, list);
+  }
+  return map;
+}
+
+// The same map with every ghost placement removed, so each variable keeps
+// only its primary instance (or its collapsed container). Pipe edges
+// resolve through this one: a value-only stock alias (ADR-043) never takes
+// a pipe, so inflows and outflows always attach to the real stock.
+export function primaryInstancesOnly(instancesByVariableId) {
+  const map = new Map();
+  for (const [variableId, list] of instancesByVariableId) {
+    const primaries = list.filter(inst => !isGhostNodeId(inst.nodeId));
+    if (primaries.length > 0) map.set(variableId, primaries);
   }
   return map;
 }
