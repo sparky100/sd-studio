@@ -45,3 +45,11 @@ export function unpinIds(model, ids, key = PINS_KEY) {
   const toRemove = new Set(ids);
   return (model.graph?.[key] || []).filter(id => !toRemove.has(id));
 }
+
+// Ids of every variable in one sub-model, for the sub-model menu's "Pin all".
+// The Stocks & flows view only has stocks and flows, so only those count
+// there, and they pin under the structure key the same way pinsKeyFor does.
+export function subModelVariableIds(model, subModelId, { structureView = false } = {}) {
+  const keys = structureView ? ['stocks', 'flows'] : ['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions'];
+  return keys.flatMap(key => (model[key] || []).filter(v => (v.subModelId || null) === subModelId).map(v => v.id));
+}
