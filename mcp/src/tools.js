@@ -13,6 +13,7 @@ import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { buildModel } from '../../src/engine/index.js';
 import { validateModel } from '../../src/engine/validator.js';
+import { parseEquation, getHardCodedNumbers } from '../../src/engine/equations.js';
 import { buildPromptPackText } from '../../src/llm/prompts.js';
 import { digestResults, formatNumber, timeLabel } from '../../src/llm/resultsDigest.js';
 import { buildAnalysisGrounding } from '../../src/llm/analysisGrounding.js';
@@ -34,7 +35,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.8.12';
+export const VERSION = '0.8.13';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -211,8 +212,44 @@ export function validationReport(model) {
   return { errors, warnings, text: parts.join('\n') };
 }
 
+// Loop's build rule: no meaningful number hard-coded in an equation (see
+// the prompt pack's CRITICAL RULES). An equation that is only a number is
+// the variable's own value, so it is left alone; so are 0 and 1.
+const EQUATION_FIELDS = [['stocks', 'Stock', 'initialEquation'], ['flows', 'Flow', 'equation'], ['auxiliaries', 'Auxiliary', 'equation']];
+export function hardCodedNumbers(model) {
+  const found = [];
+  const names = new Set(['TIME']);
+  for (const key of ['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions']) {
+    for (const v of model?.[key] || []) if (v?.name) names.add(v.name);
+  }
+  for (const [key, label, field] of EQUATION_FIELDS) {
+    for (const v of model?.[key] || []) {
+      const equations = [[null, v[field]], ...Object.entries(v.exceptEquations || {})];
+      for (const [element, text] of equations) {
+        if (text == null || String(text).trim() === '') continue;
+        const parsed = parseEquation(String(text), names);
+        if (!parsed.ok) continue;
+        const { ast } = parsed;
+        if (ast.type === 'Num' || (ast.type === 'Unary' && ast.operand?.type === 'Num')) continue;
+        const numbers = getHardCodedNumbers(ast);
+        if (numbers.length) found.push({ label, name: v.name, element, equation: String(text), numbers });
+      }
+    }
+  }
+  return found;
+}
+
 export async function validate(args, folder) {
-  return validationReport(await modelFrom(args, folder)).text;
+  const model = await modelFrom(args, folder);
+  const { text } = validationReport(model);
+  const found = hardCodedNumbers(model);
+  if (!found.length) return text;
+  const lines = [
+    `Hard-coded numbers (${found.length}) — make each meaningful value a named constant (with units) and reference it, so it can be seen, documented and changed; only trivial numbers such as 0 and 1 belong in an equation:`,
+    ...found.slice(0, 30).map(f => `- ${f.label} '${f.name}'${f.element ? ` [${f.element}]` : ''}: ${[...new Set(f.numbers)].join(', ')} in "${f.equation}"`),
+  ];
+  if (found.length > 30) lines.push(`…and ${found.length - 30} more`);
+  return [text, ...lines].join('\n');
 }
 
 // ── Running ────────────────────────────────────────────────────────────────

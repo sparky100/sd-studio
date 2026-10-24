@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   normaliseModelInput, resolveInFolder, safeFileName, nonFinitePaths, runConfig, formatGuide,
-  validationReport, save, run, calibrate, ToolError, MAX_STEPS,
+  validationReport, validate, hardCodedNumbers, save, run, calibrate, ToolError, MAX_STEPS,
   resolveSet, scenariosForFile, compareScenarios, checkApproach, explain, sensitivity, shapeOf, seriesStats, fmtIn, changeText,
   checkFit, loopDominance, assertModel, chartData, MAX_CHART_POINTS,
 } from '../../mcp/src/tools.js';
@@ -558,3 +558,48 @@ describe('values over time for charts', () => {
   });
 });
 
+
+describe('hard-coded numbers', () => {
+  const model = {
+    stocks: [
+      { id: 's1', name: 'population', initialEquation: '1000', units: 'people' },
+      { id: 's2', name: 'stock_b', initialEquation: 'population * 0.5', units: 'people' },
+    ],
+    flows: [
+      { id: 'f1', name: 'births', equation: 'population * 0.03', destStockId: 's1', units: 'people/year' },
+      { id: 'f2', name: 'deaths', equation: 'population * (1 - survival) * -1 + MAX(0, population - 5)', sourceStockId: 's1', units: 'people/year' },
+      { id: 'f3', name: 'drain', equation: 'stock_b / drain_time', sourceStockId: 's2', units: 'people/year' },
+    ],
+    auxiliaries: [{ id: 'a1', name: 'shock', equation: 'STEP(10, 20)', units: 'people' }],
+    constants: [
+      { id: 'c1', name: 'survival', value: 0.9, units: 'fraction' },
+      { id: 'c2', name: 'drain_time', value: 4, units: 'years' },
+    ],
+  };
+
+  test('lists meaningful literals and leaves 0, 1 and bare-number equations alone', () => {
+    const found = hardCodedNumbers(model);
+    expect(found.map(f => [f.name, f.numbers])).toEqual([
+      ['stock_b', [0.5]],
+      ['births', [0.03]],
+      ['deaths', [5]],
+      ['shock', [10, 20]],
+    ]);
+  });
+
+  test('checks per-element equation overrides', () => {
+    const subscripted = { ...model, flows: [], stocks: [], auxiliaries: [{ id: 'a1', name: 'x', equation: 'survival', exceptEquations: { East: 'survival * 2' } }] };
+    expect(hardCodedNumbers(subscripted)).toEqual([{ label: 'Auxiliary', name: 'x', element: 'East', equation: 'survival * 2', numbers: [2] }]);
+  });
+
+  test('loop_validate_model reports them after the validator', async () => {
+    const text = await validate({ model });
+    expect(text).toMatch(/Hard-coded numbers \(4\)/);
+    expect(text).toContain(`- Flow 'births': 0.03 in "population * 0.03"`);
+    expect(text).toContain(`- Auxiliary 'shock': 10, 20 in "STEP(10, 20)"`);
+  });
+
+  test('the reference models have none', () => {
+    for (const m of referenceModels) expect(hardCodedNumbers(m)).toEqual([]);
+  });
+});
