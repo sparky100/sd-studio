@@ -37,6 +37,7 @@ import AlignmentGuidesOverlay from './panels/AlignmentGuidesOverlay.jsx';
 import { computeAlignmentGuides } from './alignmentGuides.js';
 import { detectLoops } from '../../engine/loops.js';
 import { causalLinkIdsOnLoops, keepEdgeForLoopFilter } from './loopEdgeFilter.js';
+import { dependencyChain } from './focusChain.js';
 import { computeAutoLayout } from './autoLayout.js';
 import { buildDropConnectModel, dropConnectMenu } from './dropConnect.js';
 import { renameVariableEverywhere, planVariableDelete } from '../../engine/variableUsage.js';
@@ -1196,6 +1197,9 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // documented off-by-default.
   const [showCausalLinks, setShowCausalLinks] = useState(() => loadLinkedOverlayPrefs(model.id, readOnly).links);
   const [focusNodeId, setFocusNodeId] = useState(null);
+  // C4: 'direct' (the node and its neighbours) or 'chain' (everything that
+  // feeds it or that it feeds, transitively). See focusChain.js.
+  const [focusScope, setFocusScope] = useState('direct');
   // Both Design and Flow/Replay default to just the stock-flow backbone --
   // on a model with dozens of auxiliaries/constants/table functions,
   // rendering all of them at once makes the canvas unreadable. Auxiliaries/
@@ -1785,13 +1789,14 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     // Two passes conceptually: seeds are fixed up front, neighbors go into
     // a separate set — adding while scanning would make the result depend
     // on edge order (transitively pulling in neighbors-of-neighbors).
+    if (focusScope === 'chain') return dependencyChain([...seeds], ghostAwareEdges);
     const ids = new Set(seeds);
     for (const e of ghostAwareEdges) {
       if (seeds.has(e.source)) ids.add(e.target);
       if (seeds.has(e.target)) ids.add(e.source);
     }
     return ids;
-  }, [focusNodeId, ghostAwareEdges, ghostInstancesByVariableId, model]);
+  }, [focusNodeId, focusScope, ghostAwareEdges, ghostInstancesByVariableId, model]);
 
   // Cross-lane edge bundling (Ticket 5, ADR-029) — Map<nodeId, {x,y}> of
   // every currently-rendered node's live center, built off fittedNodes so a
@@ -3643,7 +3648,10 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
           const isGhost = isGhostNodeId(nodeMenu.nodeId);
           const variableId = resolveVariableId(nodeMenu.nodeId, model);
           const items = [
-            { label: 'Focus', onClick: () => setFocusNodeId(nodeMenu.nodeId) },
+            { label: 'Focus', onClick: () => { setFocusScope('direct'); setFocusNodeId(nodeMenu.nodeId); } },
+            // C4: also keep everything that feeds this node, and everything
+            // it feeds, however far down the chain.
+            { label: 'Focus full chain', onClick: () => { setFocusScope('chain'); setFocusNodeId(nodeMenu.nodeId); } },
             // Arms linkingFromId — the next node clicked completes the link
             // (onNodeClick above). The only other way to add a causal link
             // is an undiscoverable drag-from-node-edge gesture; this is the
