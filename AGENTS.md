@@ -97,7 +97,7 @@ should not be split automatically. Formula length and element count are the
 same budget — a model with hundreds of elements stays navigable partly because
 one formula is long — so splitting is the author's decision, not the reader's.
 
-### Fix (ADR-043)
+### Fix (ADR-044)
 - **`src/engine/formulaOutline.js`** (new, pure), all from the AST the engine
   already parses:
   - `buildFormulaOutline` — nested blocks: sums with **signed terms**,
