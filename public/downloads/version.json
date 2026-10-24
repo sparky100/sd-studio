@@ -1,5 +1,5 @@
 {
-  "version": "0.8.11",
-  "notes": "loop_assert_model and loop_extreme_conditions take subModelId: a sub-model with a declared interface can have its own tests run on its own, and its input ports pushed to zero and to an extreme, with the answer saying that passing alone is not the whole model passing.",
-  "serverSha256": "d300c89e250aff5091f9102f31c69306d32aad49ff21e78fae450bab2896fbab"
+  "version": "0.8.12",
+  "notes": "Sub-model explanations no longer search the whole model for feedback loops unless asked, so a large model's Explorer opens faster. The answers from loop_explain are unchanged.",
+  "serverSha256": "1e12fe999ba7ff725dd4e2c834720c019be27faffdfd87951679077cc74e5a43"
 }
