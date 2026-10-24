@@ -62,7 +62,7 @@ function MarkBadge({ mark }) {
       style={{
         marginLeft: 6, padding: '0 5px', borderRadius: t.radius.full,
         background: d.accent + '22', color: d.accent,
-        fontSize: '10px', fontWeight: t.fontWeight.bold, verticalAlign: 'middle',
+        fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, verticalAlign: 'middle',
       }}
     >{mark.letter}</span>
   );
@@ -104,7 +104,7 @@ function Block({ node, depth, defaultDepth, model, types, onSelect }) {
             aria-label={`${open ? 'Collapse' : 'Expand'} ${label}`}
             style={{
               flexShrink: 0, width: 14, background: 'none', border: 'none', padding: 0,
-              cursor: 'pointer', color: d.textMuted, fontSize: '10px', lineHeight: 1.4,
+              cursor: 'pointer', color: d.textMuted, fontSize: t.fontSize.sm, lineHeight: 1.5,
             }}
           >{open ? '▾' : '▸'}</button>
         ) : (
@@ -114,7 +114,7 @@ function Block({ node, depth, defaultDepth, model, types, onSelect }) {
         <div style={{ minWidth: 0, flex: 1 }}>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 4, flexWrap: 'wrap' }}>
             {prefix && (
-              <span style={{ fontSize: '10px', color: d.textMuted, fontFamily: t.fontMono, flexShrink: 0 }}>{prefix}</span>
+              <span style={{ fontSize: t.fontSize.sm, color: d.textMuted, fontFamily: t.fontMono, flexShrink: 0 }}>{prefix}</span>
             )}
 
             {node.kind === 'variable' ? (
@@ -125,7 +125,12 @@ function Block({ node, depth, defaultDepth, model, types, onSelect }) {
               >{label}</PeekName>
             ) : (
               <span style={{
-                fontSize: t.fontSize.xs,
+                // One body size everywhere. Hierarchy is carried by FAMILY
+                // (sans for a block's name, mono for an expression or a
+                // name), WEIGHT (semibold for the name of a block) and
+                // COLOUR — never by shrinking a row, which made a leaf's name
+                // look more important than the block it sits in.
+                fontSize: t.fontSize.sm,
                 color: node.kind === 'constant' ? d.textMuted : d.text,
                 fontFamily: node.kind === 'constant' ? t.fontMono : t.fontFamily,
                 fontWeight: isLeaf ? t.fontWeight.normal : t.fontWeight.semibold,
@@ -137,19 +142,20 @@ function Block({ node, depth, defaultDepth, model, types, onSelect }) {
 
           {/* The block's own one-line rendering. A leaf needs none — its name
               IS the text — and a repeated block's short text is what the
-              badge refers to. */}
+              badge refers to. Same size as the name above it: it is the same
+              rank of information, only a different kind. */}
           {node.kind !== 'variable' && node.kind !== 'constant' && (
             <div
               title={node.fullText && node.fullText !== node.text ? node.fullText : undefined}
               style={{
-                fontFamily: t.fontMono, fontSize: '10px', color: d.textMuted,
-                marginTop: 1, wordBreak: 'break-word', lineHeight: 1.45,
+                fontFamily: t.fontMono, fontSize: t.fontSize.sm, color: d.textMuted,
+                marginTop: 1, wordBreak: 'break-word', lineHeight: 1.5,
               }}
             >{node.text}</div>
           )}
 
           {node.truncated && (
-            <div style={{ fontSize: '10px', color: d.textMuted, fontStyle: 'italic' }}>… deeper than this view goes</div>
+            <div style={{ fontSize: t.fontSize.xs, color: d.textMuted, fontStyle: 'italic' }}>… deeper than this view goes</div>
           )}
         </div>
       </div>
@@ -198,13 +204,13 @@ export default function FormulaReader({ model, equationText, content, onSelect, 
   return (
     <div data-testid="formula-reader" style={{ display: 'flex', flexDirection: 'column', gap: t.space.xs }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: t.space.xs, flexWrap: 'wrap' }}>
-        <span data-testid="formula-size" style={{ fontSize: '10px', color: d.textMuted }}>{sizeWords(outline.size)}</span>
+        <span data-testid="formula-size" style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>{sizeWords(outline.size)}</span>
         {outline.budget.over && (
           <span
             data-testid="formula-over-budget"
             title={`Consider naming a part of this formula — ${outline.budget.reasons.join(' and ')}.`}
             style={{
-              padding: '0 6px', borderRadius: t.radius.full, fontSize: '10px',
+              padding: '0 6px', borderRadius: t.radius.full, fontSize: t.fontSize.xs,
               fontWeight: t.fontWeight.bold, background: d.warning + '22', color: d.warning,
             }}
           >long</span>
@@ -212,7 +218,7 @@ export default function FormulaReader({ model, equationText, content, onSelect, 
       </div>
 
       {outline.repeats.length > 0 && (
-        <div data-testid="formula-repeats" style={{ fontSize: '10px', color: d.text }}>
+        <div data-testid="formula-repeats" style={{ fontSize: t.fontSize.xs, color: d.text, lineHeight: 1.5 }}>
           <span style={{ color: d.textMuted }}>Repeated: </span>
           {outline.repeats.map((r, i) => (
             <span key={r.letter}>

@@ -1,7 +1,8 @@
 import { describe, test, expect, vi, beforeAll, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
 import FormulaReader from '../../src/ui/shared/FormulaReader.jsx';
 import FormulaStructureSection from '../../src/ui/visual-designer/panels/FormulaStructureSection.jsx';
+import t from '../../src/ui/shared/tokens.js';
 
 beforeAll(() => {
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
@@ -43,6 +44,40 @@ function withSubModel(m) {
   m.auxiliaries[0].subModelId = 'sm_tariff';
   return m;
 }
+
+describe('FormulaReader typography', () => {
+  // A block's NAME and its EXPRESSION are the same rank of information, so
+  // they are the same size; the hierarchy is family (sans vs mono), weight and
+  // colour. This used to be four sizes (10/11/12/inherited), which read as
+  // ranks that were not there — and left a leaf's name larger than the block
+  // it sat in.
+  test('one body size at every depth, for names and expressions alike', () => {
+    render(<FormulaReader model={model()} equationText={LONG_FORMULA} onSelect={vi.fn()} defaultDepth={4} />);
+    const rootLabel = screen.getByText('sum of 2 terms');
+    const deeperLabel = screen.getByText('product of 3 factors');
+    const expression = screen.getByText(/standing \* retail_losses/);
+    expect(rootLabel.style.fontSize).toBe(t.fontSize.sm);
+    expect(deeperLabel.style.fontSize).toBe(t.fontSize.sm);
+    expect(expression.style.fontSize).toBe(t.fontSize.sm);
+  });
+
+  test('supporting lines step down once, never to a size outside the scale', () => {
+    render(<FormulaReader model={model()} equationText={LONG_FORMULA} onSelect={vi.fn()} />);
+    expect(screen.getByTestId('formula-size').style.fontSize).toBe(t.fontSize.xs);
+    expect(screen.getByTestId('formula-repeats').style.fontSize).toBe(t.fontSize.xs);
+  });
+
+  test('the peek card is legible: a title above body text, both above its metadata', () => {
+    render(<FormulaReader model={model()} equationText={LONG_FORMULA} onSelect={vi.fn()} defaultDepth={6} />);
+    fireEvent.mouseEnter(screen.getAllByRole('button', { name: 'share_standard' })[0]);
+    const card = screen.getByTestId('variable-peek');
+    const title = within(card).getByText('share_standard');
+    const body = within(card).getByText('Share of customers on the standard tariff.');
+    expect(title.style.fontSize).toBe(t.fontSize.base);
+    expect(body.style.fontSize).toBe(t.fontSize.sm);
+    expect(Number.parseInt(body.style.fontSize, 10)).toBeGreaterThan(11);
+  });
+});
 
 describe('FormulaReader', () => {
   test('reads the formula as blocks rather than one line', () => {

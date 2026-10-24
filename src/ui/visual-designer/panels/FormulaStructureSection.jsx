@@ -38,7 +38,7 @@ export default function FormulaStructureSection({ model, equationText, overrides
     >
       <FormulaReader model={model} equationText={equationText} content={content} onSelect={onSelect} />
       {overrides > 0 && (
-        <div style={{ marginTop: t.space.xs, fontSize: '10px', color: d.textMuted, fontStyle: 'italic' }}>
+        <div style={{ marginTop: t.space.xs, fontSize: t.fontSize.xs, color: d.textMuted, fontStyle: 'italic' }}>
           {`${overrides} element${overrides === 1 ? '' : 's'} of this variable use a different formula. The outline above shows the one that applies to the rest.`}
         </div>
       )}

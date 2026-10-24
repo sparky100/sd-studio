@@ -23,8 +23,8 @@ import { useTheme } from './ThemeContext.jsx';
 // card would be clipped exactly when the formula is long enough to have
 // scrolled.
 
-const CARD_WIDTH = 280;
-const CARD_ESTIMATED_HEIGHT = 150;
+const CARD_WIDTH = 300;
+const CARD_ESTIMATED_HEIGHT = 190;
 
 function clip(text, limit = 140) {
   const flat = String(text || '').replace(/\s+/g, ' ').trim();
@@ -68,48 +68,48 @@ export function PeekCard({ peek, position }) {
         border: `1px solid ${d.border}`,
         borderRadius: t.radius.md,
         boxShadow: t.shadow.lg,
-        padding: t.space.sm,
+        padding: t.space.md,
         pointerEvents: 'none',
       }}
     >
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, color: d.text }}>{peek.name}</span>
-        <span style={{ fontSize: '10px', color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{kindWord}</span>
-        {peek.units && <span style={{ fontSize: '10px', color: d.textMuted }}>({peek.units})</span>}
+        <span style={{ fontSize: t.fontSize.base, fontWeight: t.fontWeight.bold, color: d.text }}>{peek.name}</span>
+        <span style={{ fontSize: t.fontSize.xs, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{kindWord}</span>
+        {peek.units && <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>({peek.units})</span>}
       </div>
 
       {peek.element && (
-        <div style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: 2 }}>
+        <div style={{ fontSize: t.fontSize.sm, color: d.textMuted, marginTop: 2 }}>
           {`this element: ${peek.element}`}
         </div>
       )}
 
-      <div style={{ fontSize: t.fontSize.xs, lineHeight: 1.45, marginTop: t.space.xs, color: peek.documented ? d.text : d.textMuted, fontStyle: peek.documented ? 'normal' : 'italic' }}>
+      <div style={{ fontSize: t.fontSize.sm, lineHeight: 1.55, marginTop: t.space.xs, color: peek.documented ? d.text : d.textMuted, fontStyle: peek.documented ? 'normal' : 'italic' }}>
         {peek.missing
           ? 'Not found in the model — the validator will flag this.'
           : peek.documented ? peek.description : 'No description yet.'}
       </div>
 
       {!peek.missing && peek.source && peek.source.text && (
-        <div style={{ fontFamily: t.fontMono, fontSize: '10px', color: d.textMuted, marginTop: t.space.xs, wordBreak: 'break-word' }}>
+        <div style={{ fontFamily: t.fontMono, fontSize: t.fontSize.xs, lineHeight: 1.5, color: d.textMuted, marginTop: t.space.xs, wordBreak: 'break-word' }}>
           {`${peek.source.label === 'Value' ? '=' : `${peek.source.label}:`} ${clip(peek.source.text)}`}
         </div>
       )}
 
       {!peek.missing && peek.subModel && (
-        <div style={{ fontSize: '10px', color: d.textMuted, marginTop: 2 }}>
+        <div style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: 2 }}>
           {`in ${peek.subModel.name}`}
         </div>
       )}
 
       {!peek.missing && peek.ambiguous && (
-        <div style={{ fontSize: '10px', color: d.warning, marginTop: 2 }}>
+        <div style={{ fontSize: t.fontSize.xs, color: d.warning, marginTop: 2 }}>
           More than one variable has this name.
         </div>
       )}
 
       {!peek.missing && (
-        <div style={{ fontSize: '10px', color: d.textMuted, marginTop: 2 }}>
+        <div style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: 2 }}>
           Click to select it on the canvas.
         </div>
       )}
