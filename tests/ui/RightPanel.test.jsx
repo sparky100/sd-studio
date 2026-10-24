@@ -67,6 +67,8 @@ describe('RightPanel — Model tab', () => {
   test('clicking a Coverage row selects that variable and switches the panel to the Variable tab', () => {
     const { container } = render(<VisualDesigner model={modelWithContent()} onChange={() => {}} />);
     const panel = rightPanel(container);
+    // Model sections start collapsed (#228), so open Coverage first.
+    fireEvent.click(panel.getByRole('button', { name: 'Expand Coverage' }));
     fireEvent.click(panel.getByText('reservoir'));
     expect(panel.getByRole('tab', { name: 'Variable' }).getAttribute('aria-selected')).toBe('true');
     // InspectorPanel's own Variable Inspector header, proving it's really showing.
