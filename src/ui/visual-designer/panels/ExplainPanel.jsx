@@ -290,27 +290,37 @@ export function ExplainVariableBody({ explanation, onSelect, onAskAbout }) {
 // The Model tab's sub-model section. A sub-model has no single node on
 // the canvas to select, so its explanation is reached from the list of
 // sub-models rather than from the Inspector.
+// The explanation is worked out inside SubModelDetail, which is only mounted
+// while its section is open (CollapsibleSection renders nothing when closed).
+// So a model with many sub-models does no work for the ones nobody has opened.
+// Feedback loops are left out here: they are a whole-model search, and the
+// card does not need them.
 export function ExplainSubModelSection({ model, subModelId, onSelect, onAskAbout, validation }) {
+  if (!subModelId) return null;
+  const sm = (model.subModels || []).find(x => x && x.id === subModelId);
+  if (!sm) return null;
+  // The title carries the sub-model's name, but NOT on its own: the View
+  // menu already has a fold button per sub-model whose accessible name is
+  // "Collapse <name>", and a section titled just "<name>" produces the SAME
+  // accessible name. The suffix keeps them apart.
+  return (
+    <CollapsibleSection title={`${sm.name} — how it works`} defaultOpen={false}>
+      <SubModelDetail model={model} subModelId={subModelId} onSelect={onSelect} onAskAbout={onAskAbout} validation={validation} />
+    </CollapsibleSection>
+  );
+}
+
+function SubModelDetail({ model, subModelId, onSelect, onAskAbout, validation }) {
   const contentToken = useModelContentToken(model);
   const explanation = useMemo(
-    () => (subModelId ? explainSubModel(model, subModelId, { validation }) : null),
+    () => explainSubModel(model, subModelId, { validation, loops: false }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the token stands
     // in for the model's structure; see useModelContentToken.
     [contentToken, subModelId, validation],
   );
   if (!explanation) return null;
 
-  return (
-    // The title carries the sub-model's name, but NOT on its own: the
-    // View menu already has a fold button per sub-model whose accessible
-    // name is "Collapse <name>", and a section titled just "<name>"
-    // produces the SAME accessible name — two different controls
-    // answering to one name, which breaks both voice control and every
-    // test that asks for that button. The suffix keeps them apart.
-    <CollapsibleSection title={`${explanation.name} — how it works`}>
-      <ExplainSubModelBody explanation={explanation} onSelect={onSelect} onAskAbout={onAskAbout} />
-    </CollapsibleSection>
-  );
+  return <ExplainSubModelBody explanation={explanation} onSelect={onSelect} onAskAbout={onAskAbout} />;
 }
 
 export function ExplainSubModelBody({ explanation, onSelect, onAskAbout }) {

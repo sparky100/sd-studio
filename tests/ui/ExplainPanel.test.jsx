@@ -184,6 +184,17 @@ describe('ExplainSection', () => {
   test('no control answers to the bare "Collapse <sub-model name>"', () => {
     render(<ExplainSubModelSection model={model()} subModelId="sm_supply" onSelect={vi.fn()} />);
     expect(screen.queryByRole('button', { name: 'Collapse Supply' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Expand Supply' })).toBeNull();
+    expect(screen.getByRole('button', { name: /Expand Supply — how it works/ })).toBeTruthy();
+  });
+
+  // Sub-model cards start closed: nothing about the sub-model is worked
+  // out until someone opens it, so a model with many sub-models opens fast.
+  test('a sub-model card is closed by default and only explains itself when opened', () => {
+    render(<ExplainSubModelSection model={model()} subModelId="sm_supply" onSelect={vi.fn()} />);
+    expect(screen.getByRole('button', { name: /Expand Supply — how it works/ }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText(/Feedback loops/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Expand Supply — how it works/ }));
     expect(screen.getByRole('button', { name: /Collapse Supply — how it works/ })).toBeTruthy();
   });
 

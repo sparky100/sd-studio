@@ -27617,7 +27617,11 @@ function explainSubModel(model, subModelId2, options = {}) {
     interface: isInterfaceDeclared(subModel) ? "declared" : "open",
     ports: subModelPorts(model, subModelId2),
     interfaceIssues: subModelInterfaceIssues(model, subModelId2),
-    loops: allLoops(ctx).filter((l) => (l.nodeIds || []).some((id) => memberIds.has(id))).map((l) => ({
+    // `loops: false` skips the feedback-loop search. That search runs over
+    // the WHOLE model, so each sub-model costs a full pass; the Explorer
+    // leaves loops out of a sub-model's card for that reason. The MCP keeps
+    // them, since its answer is about the structure.
+    loops: options.loops === false ? [] : allLoops(ctx).filter((l) => (l.nodeIds || []).some((id) => memberIds.has(id))).map((l) => ({
       stableId: l.stableId,
       type: l.type,
       label: l.label,
@@ -31346,7 +31350,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.11";
+var VERSION = "0.8.12";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
