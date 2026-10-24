@@ -4,6 +4,7 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 import { usePopover } from '../../shared/usePopover.js';
 import { IconChevronDown } from '../../shared/Icon.jsx';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
+import { viewPresetLabel } from '../viewPresets.js';
 
 // The canvas "View" menu — the ONE place every display-only setting lives,
 // for both the Design canvas and the readOnly Run diagram. It replaced five
@@ -40,6 +41,7 @@ export default function ViewMenu({
   sectors = [], hiddenSubModelIds, onToggleSubModelHidden, flattenSubModels, onToggleFlattenSubModels, onManageSubModels,
   collapsedSubModelIds = null, onToggleSubModelCollapsed, onCollapseAllSubModels, onExpandAllSubModels,
   hiddenElementCount = 0, onShowHiddenElements,
+  onApplyViewPreset = null,
 }) {
   const { C: d } = useTheme();
   const { open, setOpen, triggerRef, popoverRef, pos } = usePopover();
@@ -89,6 +91,27 @@ export default function ViewMenu({
           // (e.g. the canvas's onPaneClick) and be mistaken for one.
           onClick={e => e.stopPropagation()}
         >
+          {onApplyViewPreset && (
+            <>
+              {sectionTitle('Views')}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', padding: '0 2px' }}>
+                {[
+                  { preset: 'everything' },
+                  { preset: 'stocksFlows' },
+                  ...sectors.map(sm => ({ preset: 'oneSubModel', subModelId: sm.id, name: sm.name })),
+                ].map(item => (
+                  <button
+                    key={item.preset + (item.subModelId || '')}
+                    onClick={() => { onApplyViewPreset(item.preset, item.subModelId); setOpen(false); }}
+                    style={{ textAlign: 'left', padding: '6px', minHeight: '28px', background: 'transparent', border: 'none', borderRadius: t.radius.sm, cursor: 'pointer', color: d.text, fontSize: t.fontSize.sm }}
+                  >
+                    {viewPresetLabel(item.preset, item.name)}
+                  </button>
+                ))}
+              </div>
+              {divider}
+            </>
+          )}
           {sectionTitle('Diagram')}
           <div role="group" aria-label="Diagram" style={{ display: 'flex', border: `1px solid ${d.border}`, borderRadius: t.radius.md, overflow: 'hidden', margin: '0 6px' }}>
             <button onClick={onSelectFull} aria-pressed={!structureView} title="Full diagram — your layout, with the kinds ticked below" style={segStyle(!structureView)}>{DIAGRAM_LABELS.full}</button>

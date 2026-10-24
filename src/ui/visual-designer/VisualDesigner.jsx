@@ -37,6 +37,7 @@ import AlignmentGuidesOverlay from './panels/AlignmentGuidesOverlay.jsx';
 import { computeAlignmentGuides } from './alignmentGuides.js';
 import { detectLoops } from '../../engine/loops.js';
 import { causalLinkIdsOnLoops, keepEdgeForLoopFilter } from './loopEdgeFilter.js';
+import { viewPresetState } from './viewPresets.js';
 import { computeAutoLayout } from './autoLayout.js';
 import { buildDropConnectModel, dropConnectMenu } from './dropConnect.js';
 import { renameVariableEverywhere, planVariableDelete } from '../../engine/variableUsage.js';
@@ -1358,6 +1359,19 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // is, open or collapsed, on whatever scope it was already showing.
   // readOnly has no right panel to expand into at all, so this only ever
   // touches inspectorOpen/rightPanelScope when !readOnly.
+  // C6: a named view preset (see viewPresets.js). Only sets the existing view
+  // preferences, so the saved per-model view prefs pick it up automatically.
+  function applyViewPreset(preset, subModelId) {
+    const state = viewPresetState(preset, { subModelIds: sectors.map(sm => sm.id), subModelId: subModelId ?? null });
+    if (state.structureView) handleSwitchToAmountsFlowsView(); else setStructureView(false);
+    setVisibleTypes(new Set(state.visibleTypes));
+    setShowCausalLinks(state.showCausalLinks);
+    if (!state.showCausalLinks) setShowLoopLabels(false);
+    setFlattenSubModels(state.flattenSubModels);
+    setHiddenSubModelIds(new Set(state.hiddenSubModelIds));
+    setHiddenElementIds(new Set(state.hiddenElementIds));
+  }
+
   function handleToggleCausalLinks(next) {
     setShowCausalLinks(next);
     // Loop labels are meaningless without the links they annotate —
@@ -3468,6 +3482,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
               onManageSubModels={!readOnly && onNavigateToTab ? () => onNavigateToTab('model', 'forms', 'sectors') : null}
               hiddenElementCount={hiddenElementCount}
               onShowHiddenElements={() => setHiddenElementIds(new Set())}
+              onApplyViewPreset={applyViewPreset}
             />
             {!readOnly && nodes.length > 1 && (
               <LayoutMenu
