@@ -803,6 +803,7 @@ function loadViewPrefs(modelId, readOnly = false) {
       hiddenSubModelIds: Array.isArray(parsed.hiddenSubModelIds) ? new Set(parsed.hiddenSubModelIds) : null,
       showLoopLabels: typeof parsed.showLoopLabels === 'boolean' ? parsed.showLoopLabels : null,
       hiddenElementIds: Array.isArray(parsed.hiddenElementIds) ? new Set(parsed.hiddenElementIds) : null,
+      loopEdgesOnly: !!parsed.loopEdgesOnly,
     };
   } catch { return null; }
 }
@@ -1265,6 +1266,8 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // with it. A view setting, saved per surface like the sub-model toggles.
   // Ids of since-deleted variables are harmless and ignored.
   const [hiddenElementIds, setHiddenElementIds] = useState(() => loadViewPrefs(model.id, readOnly)?.hiddenElementIds || new Set());
+  // C2: "Loop links only" (View menu). Saved with the per-model view prefs.
+  const [loopEdgesOnly, setLoopEdgesOnly] = useState(() => loadViewPrefs(model.id, readOnly)?.loopEdgesOnly ?? false);
   const setElementsHidden = useCallback((ids, hide) => {
     setHiddenElementIds(prev => {
       const next = new Set(prev);
@@ -1319,9 +1322,9 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     const key = viewPrefsKey(model.id, readOnly);
     if (!key) return;
     try {
-      localStorage.setItem(key, JSON.stringify({ showCausalLinks, visibleTypes: Array.from(visibleTypes), structureView, flattenSubModels, hiddenSubModelIds: Array.from(hiddenSubModelIds), showLoopLabels, hiddenElementIds: Array.from(hiddenElementIds) }));
+      localStorage.setItem(key, JSON.stringify({ showCausalLinks, visibleTypes: Array.from(visibleTypes), structureView, flattenSubModels, hiddenSubModelIds: Array.from(hiddenSubModelIds), showLoopLabels, hiddenElementIds: Array.from(hiddenElementIds), loopEdgesOnly }));
     } catch { /* ignore */ }
-  }, [readOnly, model.id, showCausalLinks, visibleTypes, structureView, flattenSubModels, hiddenSubModelIds, showLoopLabels, hiddenElementIds]);
+  }, [readOnly, model.id, showCausalLinks, visibleTypes, structureView, flattenSubModels, hiddenSubModelIds, showLoopLabels, hiddenElementIds, loopEdgesOnly]);
 
   // Belt-and-suspenders re-sync if this same component instance ever ends
   // up rendering a DIFFERENT model.id without unmounting first (today's
@@ -1342,6 +1345,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     setHiddenSubModelIds(prefs?.hiddenSubModelIds || new Set());
     setHiddenElementIds(prefs?.hiddenElementIds || new Set());
     setShowLoopLabels(overlay.labels);
+    setLoopEdgesOnly(prefs?.loopEdgesOnly ?? false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model.id]);
 
@@ -1550,8 +1554,6 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     [model.stocks, model.flows, model.auxiliaries, model.constants, model.causalLinks, model.tableFunctions], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const allLoops = useMemo(() => [...loops.reinforcing, ...loops.balancing], [loops]);
-  // C2: "Loop links only" (View menu). Session-only; not saved with the view prefs.
-  const [loopEdgesOnly, setLoopEdgesOnly] = useState(false);
   const loopLinkIds = useMemo(() => causalLinkIdsOnLoops(allLoops), [allLoops]);
 
   // Which loops matter, from the latest run (scored off the main thread).
