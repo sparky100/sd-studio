@@ -19,14 +19,14 @@ import { IconDownload } from '../../shared/Icon.jsx';
 // the current zoom, hidden elements still hidden. That is deliberate: it
 // is a picture of the diagram as the modeller arranged it.
 
-export default function DownloadDiagramButton({ modelName }) {
+export default function DownloadDiagramButton({ modelName, canvasRoot = null }) {
   const { C: d } = useTheme();
   const [status, setStatus] = useState(null); // null | 'working' | 'error'
 
   async function handleClick() {
     setStatus('working');
     try {
-      const dataUrl = await getModelImageDataUrl();
+      const dataUrl = await getModelImageDataUrl({ root: canvasRoot });
       if (!dataUrl) {
         setStatus('error');
         return;

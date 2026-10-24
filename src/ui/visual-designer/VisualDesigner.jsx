@@ -3511,8 +3511,12 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
                 HTML report's Figure 1 but there was no way to get the
                 diagram out on its own — which is the thing a consultant
                 actually wants. Design-only: the Run diagram is the replay
-                canvas and shows something different. */}
-            {!readOnly && <DownloadDiagramButton modelName={model?.name} />}
+                canvas and shows something different.
+                wrapperRef scopes the capture to THIS canvas: the page can
+                hold more than one React Flow canvas, and the old
+                document-wide query grabbed whichever came first in the
+                DOM rather than the one on screen. */}
+            {!readOnly && <DownloadDiagramButton modelName={model?.name} canvasRoot={wrapperRef} />}
             {/* The document about the MODEL — every variable, with the
                 evidence and assumptions behind it. It lives here, beside
                 the diagram export, because that is the model's own

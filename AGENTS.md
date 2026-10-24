@@ -21,6 +21,88 @@
 
 ---
 
+## Download diagram: the PNG is the diagram, not an approximation of it
+**Date:** October 2026 | **Status:** Complete
+
+### Problem
+"Diagram" on the Design canvas saved a picture that was close but not the
+diagram: **no pipes between stocks and flows** (just a short stub with an
+arrowhead), and parts of the model appeared that were not on screen.
+
+### Causes
+Three, all in how html2canvas re-renders a *clone* of the live DOM:
+
+1. **Pipes were clipped away.** @xyflow/react 12 gives every edge its own
+   `<svg>` with **no width/height/viewBox**, positioned at the flow origin,
+   whose paths use absolute flow coordinates and escape the element's
+   300×150 CSS box via `overflow: visible`. html2canvas serialises an inline
+   `<svg>` into an `<img>` (see `SVGElementContainer`), and an image has no
+   `overflow: visible` — so every path outside that 300×150 box was cut.
+   It also drew the serialised image into the element's **CSS box**, so
+   anything that did survive was scaled down to fit 300×150.
+2. **The arrowheads had nothing to point at.** `marker-end` is
+   `url(#…)` into `<defs>` that live in a *different* `<svg>`
+   (`.react-flow__marker`); they do not exist in a standalone edge image.
+3. **The crop was not the visible window.** The capture target was
+   `.react-flow__renderer`, which is `overflow: visible` — the clip lives
+   on its parent `.react-flow`. html2canvas only applies clipping inside the
+   element it is given, so the export painted things that were panned or
+   zoomed out of view and cut others in the wrong place.
+
+Two smaller ones: `document.querySelector('.react-flow__renderer')` captured
+whichever canvas came first in the DOM (the page can hold the AI preview,
+the Dominance diagram and the Run replay at once), and `backgroundColor:
+'#ffffff'` forced a white page under a dark-theme diagram. The dot grid went
+missing for the same reason as the pipes (an `<svg>` at width/height 100%
+with no size attributes).
+
+### Fix
+`src/ui/visual-designer/canvasExport.js`, rewritten around three pure
+helpers:
+- **`resolveCanvasRoot(host)`** — the canvas inside the element the button
+  belongs to (a ref, an element or a document), preferring the largest one
+  actually laid out. Design passes its own `wrapperRef`, so the export can
+  never be of a different canvas.
+- **`measureEdgeBoxes(root)`** — each edge's `<g data-id>` bounding box,
+  measured on the live DOM (where the browser still knows it).
+- **`prepareClonedCanvas(clonedDoc, { boxes, canvasSize })`** — in the
+  clone: size every edge `<svg>` to its own content (`width`/`height`
+  attributes **and** inline CSS, `viewBox`, matching `left`/`top`, so the
+  paths stay exactly where they were, 1:1), inline the marker `<defs>` into
+  each one, size the dot grid to the canvas, and drop the chrome (minimap,
+  zoom controls, attribution, panels, selection rect).
+- The capture target is `.react-flow` (its own `overflow: hidden` is the
+  visible window) and `backgroundColor: null`, so the theme's canvas colour
+  and dot grid are what gets saved.
+
+### Not changed
+- Still a capture of **what is on screen** — the visible kinds, the current
+  zoom, individually hidden elements still hidden. That is the documented
+  intent: it is the diagram as the modeller arranged it, not a re-layout.
+- Still Design-only (the Run diagram is the replay canvas).
+- No new dependency. The report's Figure 1 uses the same function, so it
+  gets the fix too.
+
+### Verification
+`tests/ui/canvasExport.test.js` (15: the canvas inside the given host and
+not another one in the page; a ref and a document; a laid-out canvas
+preferred; no canvas; edge boxes and the marker svg skipped; an edge sized
+from its content with padding, CSS box included; marker defs inlined once;
+an unmeasured edge left alone; chrome removed; the dot grid sized; the clone
+prepared through `onclone`; `backgroundColor: null`; no canvas and a failed
+capture both returning null) and `tests/ui/DownloadDiagramButton.test.jsx`
+(4: the canvas it was given reaches the capture; the file name is sanitised
+with a `model` fallback; a null and a thrown capture both say "Diagram
+unavailable" and download nothing).
+
+Checked against a hand-built canvas shaped like React Flow 12's: before the
+fix the pipe was a 300×150 stub with the rest clipped; after it the pipe
+runs between the two stocks with its arrowhead, the dot grid and canvas
+colour are there, the minimap is gone, and the off-screen node stays out of
+the picture.
+
+---
+
 ## Value-only stock aliases
 **Date:** October 2026 | **Status:** Complete
 
