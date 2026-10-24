@@ -27,8 +27,9 @@
 //     already reads left-to-right via its spine, so stacking vertically
 //     gives every lane full horizontal width instead of one ever-widening
 //     strip — the standard "swim lane" convention). Order chosen by
-//     brute-force permutation (this module's own bound: NOT the same 8
-//     the ticket's "4-6" quotes, kept as headroom) minimizing a minimum-
+//     brute-force permutation up to 8 lanes (this module's own bound: NOT
+//     the same as the ticket's "4-6", kept as headroom), and by a
+//     deterministic local search beyond that, minimizing a minimum-
 //     linear-arrangement proxy for total cross-lane edge length (real
 //     pixel lengths aren't known until AFTER lanes are placed, which is
 //     what this ordering choice determines — the standard graph-drawing
@@ -65,7 +66,7 @@ const LANE_BORDER_GAP = 48;
 // layout for no principled reason.
 const AUX_VERTICAL_GAP = 60;  // vertical gap between rank bands, above the spine
 const AUX_MIN_GAP = 60;       // padding ADDED to each pair's own half-widths (see the overlap-resolution sweep below) — not a flat gap regardless of node size
-const MAX_PERMUTE_LANES = 8; // brute-force ceiling — 8! = 40320, still near-instant; beyond this, input order is kept (documented limitation, not a crash)
+const MAX_PERMUTE_LANES = 8; // brute-force ceiling — 8! = 40320, still near-instant; beyond this, heuristicLaneOrder's local search is used instead
 
 function nodeSize(kind, measuredSizeByNodeId, id) {
   const measured = measuredSizeByNodeId?.get(id);
@@ -514,7 +515,7 @@ function layoutAuxiliariesAndConstants(auxiliaries, tableFunctions, constants, s
 // link (and any structurally-cross-lane pipe, a rare edge case — a flow
 // and its stock are almost always in the same sub-model, but the schema
 // doesn't forbid otherwise) whose two ends sit in different lanes.
-function buildCrossLaneWeights(model, laneOf) {
+export function buildCrossLaneWeights(model, laneOf) {
   const weights = new Map();
   function add(a, b) {
     if (a === b || a == null || b == null) return;
@@ -529,32 +530,35 @@ function buildCrossLaneWeights(model, laneOf) {
   return weights;
 }
 
-// Minimum-linear-arrangement proxy: brute-force the lane order minimizing
+// Minimum-linear-arrangement proxy: the lane order minimizing
 // sum(weight * |index_i - index_j|) over every cross-lane-connected pair —
 // the standard substitute for "minimize total cross-lane edge length" when
 // actual pixel lengths aren't knowable until an order (and therefore each
 // lane's X/Y offset) is already chosen. lanes.length <= 1 has only one
-// possible order; beyond MAX_PERMUTE_LANES the input order is kept
-// unchanged rather than searched (documented, not a crash — the ticket's
-// own stated range is 4-6 lanes, comfortably under this module's ceiling).
-export function computeLaneOrder(lanes, crossLaneWeights) {
-  if (lanes.length <= 1 || lanes.length > MAX_PERMUTE_LANES) return lanes;
-  function cost(order) {
-    let total = 0;
-    for (let i = 0; i < order.length; i++) {
-      for (let j = i + 1; j < order.length; j++) {
-        const key = [order[i], order[j]].sort().join('|');
-        total += (crossLaneWeights.get(key) || 0) * (j - i);
-      }
+// possible order. Up to MAX_PERMUTE_LANES every order is tried (exact);
+// beyond it a deterministic local search runs instead (heuristicLaneOrder
+// below) — 9! is already 363k orders and 12! is 479M, so the brute force
+// is never widened.
+export function laneOrderCost(order, crossLaneWeights) {
+  let total = 0;
+  for (let i = 0; i < order.length; i++) {
+    for (let j = i + 1; j < order.length; j++) {
+      const key = [order[i], order[j]].sort().join('|');
+      total += (crossLaneWeights.get(key) || 0) * (j - i);
     }
-    return total;
   }
+  return total;
+}
+
+export function computeLaneOrder(lanes, crossLaneWeights) {
+  if (lanes.length <= 1) return lanes;
+  if (lanes.length > MAX_PERMUTE_LANES) return heuristicLaneOrder(lanes, crossLaneWeights);
   let best = lanes.slice();
-  let bestCost = cost(best);
+  let bestCost = laneOrderCost(best, crossLaneWeights);
   const working = lanes.slice();
   function permute(k) {
     if (k === working.length) {
-      const c = cost(working);
+      const c = laneOrderCost(working, crossLaneWeights);
       if (c < bestCost) { bestCost = c; best = working.slice(); }
       return;
     }
@@ -566,6 +570,99 @@ export function computeLaneOrder(lanes, crossLaneWeights) {
   }
   permute(0);
   return best;
+}
+
+// The heuristic below works on lane indices and a dense weight matrix
+// rather than the "a|b" key Map, so a cost evaluation is plain array
+// arithmetic (the Map lookups dominated the run time on 30 lanes).
+function weightMatrix(lanes, crossLaneWeights) {
+  return lanes.map(a => lanes.map(b => (a === b ? 0 : crossLaneWeights.get([a, b].sort().join('|')) || 0)));
+}
+
+function indexOrderCost(order, w) {
+  let total = 0;
+  for (let i = 0; i < order.length; i++) {
+    const row = w[order[i]];
+    for (let j = i + 1; j < order.length; j++) total += row[order[j]] * (j - i);
+  }
+  return total;
+}
+
+// Greedy seed for the local search: start from the lane with the most
+// cross-lane weight, then repeatedly take the unplaced lane most strongly
+// connected to the lanes already placed, adding it at whichever end of the
+// row costs less. Every tie goes to the earlier lane in input order (and
+// to the right-hand end), so the seed is deterministic.
+function greedyLaneSeed(w) {
+  const n = w.length;
+  const total = w.map(row => row.reduce((sum, x) => sum + x, 0));
+  let first = 0;
+  for (let i = 1; i < n; i++) if (total[i] > total[first]) first = i;
+  let row = [first];
+  const unplaced = [];
+  for (let i = 0; i < n; i++) if (i !== first) unplaced.push(i);
+  while (unplaced.length > 0) {
+    let pick = 0;
+    let pickWeight = -1;
+    unplaced.forEach((lane, k) => {
+      const weight = row.reduce((sum, placed) => sum + w[lane][placed], 0);
+      if (weight > pickWeight) { pick = k; pickWeight = weight; }
+    });
+    const [lane] = unplaced.splice(pick, 1);
+    const right = [...row, lane];
+    const left = [lane, ...row];
+    row = indexOrderCost(left, w) < indexOrderCost(right, w) ? left : right;
+  }
+  return row;
+}
+
+const MAX_LANE_SEARCH_PASSES = 50; // safety cap only; each pass must strictly lower the cost, so the search converges long before this
+
+// Local search from a starting order: try every pairwise swap, every
+// single-lane move to another position and every segment reversal, keep
+// any change that strictly lowers the cost, and repeat until a full pass
+// finds nothing. Strict improvement means a zero-weight model never moves.
+function improveLaneOrder(start, w) {
+  let order = start.slice();
+  let cost = indexOrderCost(order, w);
+  const tryOrder = candidate => {
+    const c = indexOrderCost(candidate, w);
+    if (c >= cost) return false;
+    order = candidate;
+    cost = c;
+    return true;
+  };
+  for (let pass = 0; pass < MAX_LANE_SEARCH_PASSES; pass++) {
+    let improved = false;
+    for (let i = 0; i < order.length; i++) {
+      for (let j = i + 1; j < order.length; j++) {
+        const swapped = order.slice();
+        [swapped[i], swapped[j]] = [swapped[j], swapped[i]];
+        if (tryOrder(swapped)) { improved = true; continue; }
+        const reversed = [...order.slice(0, i), ...order.slice(i, j + 1).reverse(), ...order.slice(j + 1)];
+        if (tryOrder(reversed)) { improved = true; continue; }
+        for (const [from, to] of [[i, j], [j, i]]) {
+          const moved = order.slice();
+          const [lane] = moved.splice(from, 1);
+          moved.splice(to, 0, lane);
+          if (tryOrder(moved)) { improved = true; break; }
+        }
+      }
+    }
+    if (!improved) break;
+  }
+  return { order, cost };
+}
+
+// Beyond MAX_PERMUTE_LANES: local search from two starts, the input order
+// and the greedy seed, keeping whichever ends cheaper (the input-order run
+// wins a tie). Never worse than the input order, and deterministic.
+export function heuristicLaneOrder(lanes, crossLaneWeights) {
+  const w = weightMatrix(lanes, crossLaneWeights);
+  const fromInput = improveLaneOrder(lanes.map((_, i) => i), w);
+  const fromGreedy = improveLaneOrder(greedyLaneSeed(w), w);
+  const best = fromGreedy.cost < fromInput.cost ? fromGreedy : fromInput;
+  return best.order.map(i => lanes[i]);
 }
 
 // Normalizes a lane's local positions to start at y=0 (its own top edge)
@@ -717,7 +814,7 @@ export function computeSDAwareLayout(model, {
   }
 
   // The `null` (ungrouped) bucket, if present, is never part of the
-  // permutation search (there's no real sub-model to visually reorder) —
+  // lane-order search (there's no real sub-model to visually reorder) —
   // always placed last, after every real lane's chosen order.
   const realLaneIds = nonEmptyLaneIds.filter(id => id !== null);
   const laneOf = new Map();

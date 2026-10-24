@@ -238,3 +238,36 @@ confidence.
   (a pre-existing jsdom/React-Flow limitation, not introduced by this
   ticket) — every rendering decision this ticket makes is verified at the
   pure-predicate level, one step removed from what a user actually sees.
+
+## Amendment (October 2026): lane ordering beyond 8 lanes
+
+**Problem.** `computeLaneOrder` kept the input lane order for any model with
+more than `MAX_PERMUTE_LANES` (8) sub-models. AI-built models now reach 10
+or more sub-models, which is exactly where a good order matters most, so
+the search switched itself off where it would help most.
+
+**Decision.** The brute force stays at 8 lanes or fewer, so every result in
+that range is unchanged (9! is already 363k orders and 12! is 479M, so the
+ceiling is not raised). Beyond it, `heuristicLaneOrder` runs a
+deterministic local search on the same cost: it tries every pairwise swap,
+segment reversal and single-lane move, keeps any change that strictly
+lowers the cost, and repeats until a pass finds nothing. It starts from
+both the input order and a greedy seed (the most-connected lane first,
+then each next lane added at the cheaper end) and keeps the cheaper
+result, with the input order winning a tie. A model with no cross-lane
+weight therefore keeps its input order, as before.
+
+**Evidence.**
+- On 300 seeded random graphs of 4-8 lanes, the heuristic found the
+  brute-force optimum every time. A test covers 25 of them.
+- It is never worse than the input order, deterministic, and takes about
+  15ms on 30 lanes.
+- New fixture `twelve-sector-city` (12 sub-models in scrambled order):
+  lane-order cost 91 to 29, edge crossings 400 to 103, total edge length
+  68,712px to 38,949px. See `layout-baseline.md` Phase 5.
+- Every fixture at 8 lanes or fewer (UK Power included, still 72
+  crossings) is unchanged.
+
+**Trade-off.** Beyond 8 lanes the result is a local optimum, not a proven
+global one. The cost is still the minimum-linear-arrangement proxy, not
+the real pixel crossings.
