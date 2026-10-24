@@ -29836,13 +29836,17 @@ function testMeasure(result, variableId, metric = "final", time3) {
   const last = series[series.length - 1];
   return finite3(last) ? { value: last, status: "ok" } : { value: null, status: "non-finite" };
 }
+function isScopedTest(test) {
+  return !!test?.subModelId;
+}
 var TEST_REASON_LABEL = {
   "non-finite": "the model produced NaN or Infinity",
   outside: "that time is outside the run",
   subscripted: "a subscripted variable has no single value",
   missing: "the run did not record this variable",
   "no-variable": "no variable chosen",
-  "no-expected": "no expected value"
+  "no-expected": "no expected value",
+  "run-failed": "the sub-model would not run on its own"
 };
 function toleranceOf(test) {
   const mode = test?.toleranceMode === "absolute" ? "absolute" : "percent";
@@ -29854,7 +29858,7 @@ function toleranceOf(test) {
   return Math.abs(expected) * Math.abs(raw) / 100;
 }
 function checkModelTests(model, result) {
-  const tests = model?.tests || [];
+  const tests = (model?.tests || []).filter((t) => !isScopedTest(t));
   if (!result) return [];
   return tests.map((test) => {
     const base = {
@@ -30947,7 +30951,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.9";
+var VERSION = "0.8.10";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

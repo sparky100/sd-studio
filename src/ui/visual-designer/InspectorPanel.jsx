@@ -17,6 +17,7 @@ import { getSubscripts, hasSubscripts, elementsOfSubscripts } from '../../engine
 import CollapsibleSection from './panels/CollapsibleSection.jsx';
 import { ExplainSection, ExplainSubModelSection } from './panels/ExplainPanel.jsx';
 import SubModelInterfacePanel from './panels/SubModelInterfacePanel.jsx';
+import SubModelTestsPanel from './panels/SubModelTestsPanel.jsx';
 import { LoopShareLine } from './panels/LoopRankingNotice.jsx';
 
 // Generic evidence/assumption editing UI, reused for every backable target
@@ -345,6 +346,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
           )}
         </div>
         <SubModelInterfacePanel model={model} subModelId={subModelId} onChange={onChange} onSelect={onSelect || onSelectNode} />
+        <SubModelTestsPanel model={model} subModelId={subModelId} onChange={onChange} />
         <ExplainSubModelSection model={model} subModelId={subModelId} onSelect={onSelect || onSelectNode} onAskAbout={onAskAboutModel} validation={validation} />
       </div>
     );
