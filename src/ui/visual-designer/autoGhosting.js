@@ -1,9 +1,8 @@
 // Auto-ghost policy — Ticket 4 of the "Loop Canvas Layout" series (see
 // docs/decisions/ADR-028-auto-ghosting.md). Decides which already-ghostable
-// variables (ghosts.js's ghostableKind: auxiliary/constant/tableFunction —
-// this module never invents ghosting for a kind ADR-015 already excluded,
-// most importantly stocks — see the ADR's "What this does NOT fix" section)
-// should get an EXTRA placement near a cluster of consumers currently only
+// variables (ghosts.js's ghostableKind: stock/auxiliary/constant/
+// tableFunction — a stock's ghost is a value-only alias, ADR-043, and gets
+// the cross-sub-model rule only; flows are never ghosted) should get an EXTRA placement near a cluster of consumers currently only
 // reached via a long causal-link line, and computes where that placement
 // should sit. Pure module, no React/DOM — same pattern as laneLayout.js/
 // satellites.js. Reuses ghosts.js's existing `model.graph.ghosts` shape
@@ -24,7 +23,7 @@ export const DENSE_REFERENCE_THRESHOLD = 3;
 // "Add ghost here" action.
 const AUTO_GHOST_OFFSET = 30;
 
-const GHOSTABLE_LIST_KEYS = ['auxiliaries', 'constants', 'tableFunctions'];
+const GHOSTABLE_LIST_KEYS = ['stocks', 'auxiliaries', 'constants', 'tableFunctions'];
 const ALL_VARIABLE_LIST_KEYS = ['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions'];
 const LIST_KEY_TO_KIND = { stocks: 'stock', flows: 'flow', auxiliaries: 'auxiliary', constants: 'constant', tableFunctions: 'tableFunction' };
 
@@ -163,10 +162,17 @@ function equationConsumers(model, variableId, subModelIdOf) {
 //     describes, just without a sub-model boundary to cross. A non-dense
 //     home group (1-2 local consumers) is left alone — the primary
 //     instance already serves those fine.
-export function computeAutoGhostCandidates(model) {
+//   - Stocks (ADR-043 value-only aliases) get the cross-sub-model rule
+//     only: a stock's home lane already holds its own flows and readers
+//     close by, and its alias exists to cut the long cross-lane lines
+//     ADR-028 could not touch. `stockAliases: false` leaves stocks out
+//     entirely, which is how layout-baseline.md's Phase 3-4 stay fixed
+//     historical comparison points.
+export function computeAutoGhostCandidates(model, { stockAliases = true } = {}) {
   const subModelIdOf = buildSubModelIndex(model);
   const candidates = [];
   for (const listKey of GHOSTABLE_LIST_KEYS) {
+    if (listKey === 'stocks' && !stockAliases) continue;
     for (const v of model[listKey] || []) {
       if (!ghostableKind(model, v.id)) continue; // defensive; always true for this loop's own lists
       const homeSubModelId = subModelIdOf.get(v.id) ?? null;
@@ -183,7 +189,7 @@ export function computeAutoGhostCandidates(model) {
 
       for (const [groupSubModelId, consumerIds] of groups) {
         const isHome = groupSubModelId === homeSubModelId;
-        if (isHome && !dense) continue; // ordinary case — primary instance already serves 1-2 local consumers
+        if (isHome && (!dense || listKey === 'stocks')) continue; // ordinary case — primary instance already serves 1-2 local consumers (and a stock's whole home lane)
         candidates.push({ variableId: v.id, groupKey: groupSubModelId, consumerIds });
       }
     }
@@ -228,8 +234,10 @@ function uid() { return `autoghost_${Date.now()}_${_autoGhostIdCounter++}`; }
 // chip-bearing consumer's collision box is its bare NODE_SHAPES size),
 // which is what capture-layout-baseline.mjs's own Phase 3 still does on
 // purpose, to stay a fixed historical comparison point.
-export function applyAutoGhostPolicy(model, positions, idGen, satelliteByConstantId) {
-  const candidates = computeAutoGhostCandidates(model);
+//
+// options.stockAliases (default true) — see computeAutoGhostCandidates.
+export function applyAutoGhostPolicy(model, positions, idGen, satelliteByConstantId, { stockAliases = true } = {}) {
+  const candidates = computeAutoGhostCandidates(model, { stockAliases });
   const seen = new Set(model.graph?.autoGhostSeen || []);
   const kindIndex = buildKindIndex(model);
   let ghosts = model.graph?.ghosts || [];

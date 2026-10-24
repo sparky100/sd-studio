@@ -193,4 +193,4 @@ table-function hub cannot touch a stock-sourced crossing family. See
   above. A future ADR would need to revisit ADR-015's stock-exclusion
   itself (likely via "ghost the stock's value display without ghosting its
   pipe connections", the extension ADR-015 already named as its own
-  deferred trade-off) to close this specific gap.
+  deferred trade-off) to close this specific gap. **Done in ADR-043**: stocks now get value-only aliases, and join this policy for readers in other sub-models (UK Power 72 → 56 crossings).

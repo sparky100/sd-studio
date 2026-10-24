@@ -195,7 +195,7 @@ The canonical model_json has these top-level fields:
   backingLinks, // BackingLink[] — {id, recordType ('evidence'|'assumption'), recordId, targetType ('stock'|'flow'|'variable'|'causal_link'|'reference_mode'|'feedback_loop'), targetId} — generic polymorphic connector between an evidence/assumption record and any target element; see ADR-017. NOT named "annotations" — that field already means the unrelated sticky-note canvas nodes (ADR-008)
   backingLinkSettings, // object — {staleEvidenceMonths} — per-model evidence-staleness threshold, defaults to 12 if absent
   goals,        // Goal[] — {id, label, metric, target, operator}
-  graph,        // object — Visual Designer layout only, no model logic. {nodes:{[id]:{x,y}}, ghosts:[{id,variableId,x,y}] (ADR-015), subModelLayout:{[subModelId]:{collapsed}} (ADR-024)}
+  graph,        // object — Visual Designer layout only, no model logic. {nodes:{[id]:{x,y}}, ghosts:[{id,variableId,x,y}] (ADR-015; a stock ghost is a value-only alias, ADR-043), subModelLayout:{[subModelId]:{collapsed}} (ADR-024)}
   experimentDefaults // {stopTime, dt, integrationMethod, timeUnit, startDate, warmupPeriod, seed, stochasticTerms, outputVariables}
 }
 ```

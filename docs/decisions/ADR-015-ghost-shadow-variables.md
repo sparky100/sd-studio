@@ -124,7 +124,7 @@ round-tripping of canvas layout becomes a priority.
   long-arrow problem. Deferred rather than solved with an ambiguous
   pipe-matching heuristic; a future ADR can revisit this if it turns out
   to matter in practice, likely by ghosting the stock's *value display*
-  without ghosting its pipe connections.
+  without ghosting its pipe connections. **Done in ADR-043** (value-only stock aliases).
 - Ghost placements don't survive an XMILE export/reimport round-trip
   (though the model's simulation behavior and every variable's primary
   placement do). Import/export of every other canvas concept (annotations,

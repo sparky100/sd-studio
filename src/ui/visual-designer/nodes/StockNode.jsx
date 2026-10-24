@@ -8,10 +8,16 @@ import HiddenLinksBadge from './HiddenLinksBadge.jsx';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
+import { IconGhost } from '../../shared/Icon.jsx';
 
 export default function StockNode({ data, selected }) {
   const { C: d } = useTheme();
   const hs = { background: d.sdStock.border };
+  // A ghost of a stock is a value-only alias (ADR-043): it shows the name
+  // and value and carries causal links, but no pipe ever attaches to it,
+  // so its handles take no new connections (they stay so existing causal
+  // links can still render against it).
+  const isAlias = !!data.isGhost;
 
   // Compute tank fill level from global min/max (entire run, not rolling window)
   const rangeMin = data.scrubMin !== undefined ? data.scrubMin : (data.scrubHistory ? Math.min(...data.scrubHistory) : null);
@@ -38,11 +44,12 @@ export default function StockNode({ data, selected }) {
         position: 'relative',
         width: '140px', minHeight: '60px',
         borderRadius: '6px',
-        border: `2px solid ${heatBorder ? heatBorder : (selected ? d.sdStock.border : d.sdStock.border + '60')}`,
+        border: `2px ${isAlias ? 'dashed' : 'solid'} ${heatBorder ? heatBorder : (selected ? d.sdStock.border : d.sdStock.border + '60')}`,
         background: tankFill !== null ? `linear-gradient(to top, ${d.sdStock.border}44 0%, ${d.sdStock.border}44 ${tankFill}%, ${d.sdStock.fill} ${tankFill}%, ${d.sdStock.fill} 100%)` : d.sdStock.fill,
         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
         padding: '6px 8px', boxSizing: 'border-box',
         boxShadow: selected ? `0 0 0 2px ${d.sdStock.border}, 0 0 12px ${d.sdStock.border}44` : 'none',
+        opacity: isAlias ? 0.85 : 1,
         transition: 'border-color 0.15s, box-shadow 0.15s',
       }}
       title={data.description || (data.initialEquation && data.initialEquation !== '0' ? `= ${data.initialEquation}` : undefined)}
@@ -52,8 +59,19 @@ export default function StockNode({ data, selected }) {
       <PinnedBadge isPinned={data.isPinned} />
       <PortBadge port={data.isGhost ? null : data.port} />
       <HiddenLinksBadge hidden={data.hiddenNeighbours} onShow={data.onShowHiddenNeighbours} />
-      <Handle type="target" position={Position.Left} id="left" style={hs} />
-      <Handle type="target" position={Position.Top} id="top" style={hs} />
+      {isAlias && (
+        <div
+          data-testid="stock-value-alias-badge"
+          title="Value alias — shows this stock's value; its flows stay connected to the original stock"
+          style={{
+            position: 'absolute', top: '-6px', right: '-6px', width: '16px', height: '16px',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1,
+            background: d.surfaceAlt, border: `1px solid ${d.sdStock.border}`, borderRadius: '50%', color: d.sdStock.text,
+          }}
+        ><IconGhost size={10} /></div>
+      )}
+      <Handle type="target" position={Position.Left} id="left" style={hs} isConnectable={!isAlias} />
+      <Handle type="target" position={Position.Top} id="top" style={hs} isConnectable={!isAlias} />
       <div style={{ fontSize: '9px', fontWeight: 'bold', letterSpacing: '0.08em', color: d.sdStock.text, textTransform: 'uppercase', marginBottom: '2px', opacity: 0.7 }}>{NODE_LABELS.stock.badge}</div>
       <EditableLabel
         value={data.name || NODE_LABELS.stock.singular} placeholder={NODE_LABELS.stock.singular} onCommit={data.onRename} startEditing={data.startEditing} onEditingStarted={data.onEditingStarted}
@@ -77,8 +95,8 @@ export default function StockNode({ data, selected }) {
           })()}
         </svg>
       )}
-      <Handle type="source" position={Position.Right} id="right" style={hs} />
-      <Handle type="source" position={Position.Bottom} id="bottom" style={hs} />
+      <Handle type="source" position={Position.Right} id="right" style={hs} isConnectable={!isAlias} />
+      <Handle type="source" position={Position.Bottom} id="bottom" style={hs} isConnectable={!isAlias} />
     </div>
   );
 }

@@ -59,14 +59,27 @@ describe('computeAutoGhostCandidates — cross-sub-model rule', () => {
     expect(computeAutoGhostCandidates(model)).toEqual([]);
   });
 
-  test('a stock or flow variable itself is never a candidate — only aux/const/tableFunction are ghostable', () => {
+  test('a stock read from another sub-model is a candidate (value-only alias, ADR-043)', () => {
     const model = baseModel({
       stocks: [{ id: 's1', name: 'reservoir', initialEquation: '1', subModelId: 'smA' }],
-      flows: [{ id: 'f1', name: 'flow', equation: 'reservoir', sourceStockId: null, destStockId: 's1', subModelId: 'smB' }],
+      flows: [{ id: 'f1', name: 'flow', equation: 'reservoir', sourceStockId: null, destStockId: null, subModelId: 'smB' }],
     });
-    // s1 is referenced cross-sub-model by f1's equation, but stocks are
-    // never ghostable (ADR-015 v1 scope) — this is the ticket's own
-    // documented, honest limitation, not a bug.
+    expect(computeAutoGhostCandidates(model)).toEqual([{ variableId: 's1', groupKey: 'smB', consumerIds: ['f1'] }]);
+  });
+
+  test('stockAliases: false leaves stocks out entirely (the pre-ADR-043 policy)', () => {
+    const model = baseModel({
+      stocks: [{ id: 's1', name: 'reservoir', initialEquation: '1', subModelId: 'smA' }],
+      flows: [{ id: 'f1', name: 'flow', equation: 'reservoir', sourceStockId: null, destStockId: null, subModelId: 'smB' }],
+    });
+    expect(computeAutoGhostCandidates(model, { stockAliases: false })).toEqual([]);
+  });
+
+  test('a flow is never a candidate, even when read from another sub-model', () => {
+    const model = baseModel({
+      flows: [{ id: 'f1', name: 'inflow', equation: '1', sourceStockId: null, destStockId: null, subModelId: 'smA' }],
+      auxiliaries: [{ id: 'a1', name: 'x', equation: 'inflow', subModelId: 'smB' }],
+    });
     expect(computeAutoGhostCandidates(model)).toEqual([]);
   });
 });
@@ -94,6 +107,18 @@ describe('computeAutoGhostCandidates — dense (3+ equations) rule', () => {
     });
     const candidates = computeAutoGhostCandidates(model);
     expect(candidates).toEqual([{ variableId: 'c1', groupKey: 'smA', consumerIds: ['a1', 'a2', 'a3'] }]);
+  });
+
+  test('a stock with many readers in its own sub-model never gets a home-lane alias', () => {
+    const model = baseModel({
+      stocks: [{ id: 's1', name: 'reservoir', initialEquation: '1', subModelId: 'smA' }],
+      auxiliaries: [
+        { id: 'a1', name: 'x', equation: 'reservoir', subModelId: 'smA' },
+        { id: 'a2', name: 'y', equation: 'reservoir', subModelId: 'smA' },
+        { id: 'a3', name: 'z', equation: 'reservoir', subModelId: 'smA' },
+      ],
+    });
+    expect(computeAutoGhostCandidates(model)).toEqual([]);
   });
 
   test('dense rule also applies with no sub-model structure at all (every group is null)', () => {
