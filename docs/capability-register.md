@@ -54,7 +54,7 @@ Status codes: **✓ Supported** · **◐ Partial** (present but materially limit
 | Subscripted variables | ✓ Supported | Multi-dimensional (ADR-004, ADR-033); `Var[Element]` indexing; same-dimension bare references; per-element equation overrides (`exceptEquations`); `SUM`/`MEAN`/`VMAX`/`VMIN` aggregation |
 | Arrayed scenario and sweep overrides | ✓ Supported | `id::element` override keys |
 | Marked-dimension aggregation (`SUM(x[dim!])`), dimension mapping, subranges | ✗ Not supported | ADR-033 deferrals |
-| Multi-dimensional XMILE export | ✗ Not supported | 1-D arrayed export is supported; 2-D and per-element overrides are rejected on export (accepted on import) |
+| Multi-dimensional XMILE (2-D) | ✗ Not supported | 1-D arrayed import and export are supported. 2-D is rejected on **both** import and export, and per-element equation overrides are accepted on import but rejected on export. Deferred as **M6a**; JSON export/import is the supported path for a 2-D segment model today |
 
 ## 4. Analysis and validation
 
@@ -92,8 +92,8 @@ Status codes: **✓ Supported** · **◐ Partial** (present but materially limit
 
 | Capability | Status | Notes |
 |---|---|---|
-| XMILE import / export | ✓ Supported — scalar + 1-D arrays | ADR-003, ADR-037, with a real dialect translator (`xmileDialect.js`). Macros, conveyors, multi-module files and 2-D dimensions are rejected with a specific error, never partially imported |
-| **Vensim `.mdl` import** | ✓ Supported — scalar | ADR-037. The native Vensim text format: `INTEG` net decomposition, `WITH LOOKUP` synthesis, control-variable capture. Diagram (sketch) coordinates, subscripted Vensim variables, macros, conveyors and multi-module files are rejected |
+| XMILE import / export | ✓ Supported — scalar + 1-D arrays | ADR-003, ADR-037, with a real dialect translator (`xmileDialect.js`). Macros, conveyors, multi-module files and 2-D dimensions are rejected with a specific error, never partially imported. 2-D is deferred as **M6a** |
+| **Vensim `.mdl` import** | ✓ Supported — scalar | ADR-037. The native Vensim text format: `INTEG` net decomposition, `WITH LOOKUP` synthesis, control-variable capture. Diagram (sketch) coordinates, subscripted Vensim variables, macros, conveyors and multi-module files are rejected. Subscripted `.mdl` is deferred as **M6b** |
 | Model export — JSON | ✓ Supported | Access & Sharing → Export JSON; round-trips through the library's Import JSON, including saved scenarios |
 | Results export | ✓ Supported | CSV (with a Date column in calendar mode, and comparison runs joined by time value), run-analysis JSON and Markdown, chart PNG |
 | Model test suite | ✓ Supported | A model's own regression tests. Record what a run produced (a stock's final value, its mean, its peak, its value at a time), and every later run is checked against it — green or red, with the deviation. Run → **Tests**. Also on the MCP as `loop_assert_model`, alongside the goal assertions (a goal that must hold at every step). **No other system dynamics tool has this** — Vensim's Reality Check is a structural gate on the model, not a record of what it produced |
@@ -101,6 +101,15 @@ Status codes: **✓ Supported** · **◐ Partial** (present but materially limit
 | Standalone diagram export | ✓ Supported | The model canvas as a PNG, from the Design toolbar |
 | Export to code (Python) | ✗ Not supported | PySD and BPTK-Py read Vensim and XMILE models into Python; Loop cannot export one |
 | Other vendor formats | ✗ Not supported | No `.vdf` (Vensim binary), `.xlsx`, System Dynamics Modeler `.sm`, Powersim, or Insight Maker project files |
+
+### Interchange deferral: M6
+
+**2-D XMILE and subscripted `.mdl` import are deliberately deferred as M6**, in two slices:
+
+- **M6a — 2-D XMILE.** Extend the existing 1-D array mapping to multiple dimensions, composite element keys in each variable's own subscript order, and per-element equations/constants on both import and export. This is mechanical but detailed: the model already stores plural `subscripts` and composite keys, so no schema change is expected.
+- **M6b — `.mdl` arrays.** Parse Vensim `:SUBSCRIPT:` declarations and subscripted variables, map dimension names to Loop ranges, and translate `Var[Dim]`, per-element constants and `SUM(Var[Dim!])`. This is the riskier half because Vensim's text format has vendor variation.
+
+Until then, both paths **fail loudly with a specific error** rather than dropping a dimension. A segment model can still be exchanged through **Export JSON / Import JSON**, which round-trips arrays, per-element values and scenarios. Subranges and dimension mapping (**M3.3**) should land before M6 because they decide the dimension semantics 2-D interchange must follow.
 
 ## 7. Results, runs and reproducibility
 
@@ -183,6 +192,9 @@ Deliberate scope decisions and known gaps, collected so nobody has to read the w
   are no per-viewer dashboards, no per-viewer run history, no password or
   expiry on the link, and no live data behind it (ADR-039).
 - **External data sources** — no Excel, database, REST or live connection.
+- **2-D XMILE and subscripted `.mdl` import (M6)** — 1-D XMILE and scalar
+  `.mdl` work; 2-D and Vensim arrays are rejected, not partly imported. JSON is
+  the supported exchange path for segment models until M6a/M6b land.
 - **Code-first export** — no Python, no HTTP run API.
 - **User macros and functions.**
 - **Policy / scenario optimisation** — calibration exists, search does not.
