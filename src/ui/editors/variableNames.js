@@ -7,6 +7,8 @@
 // on collision (there shouldn't be duplicate names across categories, but
 // stocks are listed first so they'd lose to a same-named flow/aux rather
 // than silently winning by insertion order).
+import { initialEvaluableAuxNames } from '../../engine/initialEvaluation.js';
+
 export function getVariableTypes(model) {
   const { stocks = [], flows = [], auxiliaries = [], constants = [], tableFunctions = [] } = model;
   const types = new Map();
@@ -23,6 +25,20 @@ export function getVariableTypes(model) {
 
 // getVariableNames(model, context, excludeId?) → Set<string>
 // Returns the valid variable names for a given equation context.
+
+// initialEvaluableAuxNames parses every auxiliary and its dependency chain —
+// too much to redo on each keystroke in the equation editor. Cached per model
+// object: a model is replaced, never mutated, on edit, so identity is a
+// sound key and a rename misses the cache exactly once.
+const INITIAL_AUX_CACHE = new WeakMap();
+function initialEvaluableAuxNamesCached(model) {
+  let cached = INITIAL_AUX_CACHE.get(model);
+  if (!cached) {
+    cached = initialEvaluableAuxNames(model);
+    INITIAL_AUX_CACHE.set(model, cached);
+  }
+  return cached;
+}
 
 export function getVariableNames(model, context, excludeId = null) {
   const { stocks = [], flows = [], auxiliaries = [], constants = [], tableFunctions = [] } = model;
@@ -42,8 +58,15 @@ export function getVariableNames(model, context, excludeId = null) {
 
   switch (context) {
     case 'stock-initial':
-      // Only constants are valid — no stocks, no TIME (and so no DATE either)
+      // Constants, and — since the "named initial steps" work — an auxiliary
+      // that is initial-evaluable (built only from constants, TIME/DATE and
+      // LOOKUP). The validator and integrator already allow these
+      // (initialEvaluation.js is their single source of truth); the editor
+      // must agree, or it flags a valid initial like `uncapped_unit_rate`
+      // with a false "isn't a variable in this model". Still no stocks,
+      // flows, or bare TIME/DATE.
       addNames(constants, null);
+      for (const name of initialEvaluableAuxNamesCached(model)) names.add(name);
       break;
 
     case 'flow':
