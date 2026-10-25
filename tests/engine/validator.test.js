@@ -754,3 +754,24 @@ describe('units: counted nouns are not interchangeable', () => {
     expect(validateModel(model).warnings.some(w => w.includes("'Births'") && w.includes('per time unit'))).toBe(true);
   });
 });
+
+// Per-element slider bounds are presentation only, but a typo in the element
+// key would silently do nothing — the validator says so where the modeller
+// can see it.
+describe('elementBounds', () => {
+  test('names an element that does not exist, and a reversed range', () => {
+    const m = {
+      stocks: [{ id: 's', name: 'S', units: 'u', initialEquation: '1' }],
+      flows: [], auxiliaries: [],
+      constants: [{
+        id: 'c', name: 'rate', units: '1/year', value: { East: 1, West: 2 }, subscripts: ['r'],
+        elementBounds: { North: { min: 0, max: 1 }, East: { min: 5, max: 2 } },
+      }],
+      tableFunctions: [], subscriptRanges: [{ id: 'r', name: 'Region', elements: ['East', 'West'] }],
+      experimentDefaults: {},
+    };
+    const warnings = validateModel(m).warnings;
+    expect(warnings.some(w => w.includes("bounds for 'North'"))).toBe(true);
+    expect(warnings.some(w => w.includes("'rate' [East]: min is greater than max"))).toBe(true);
+  });
+});

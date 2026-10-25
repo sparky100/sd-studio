@@ -164,7 +164,9 @@ describe('arrayed overrides (applyOverrides + listOverridableVariables)', () => 
     const wide = list.filter(v => v.baseId === 'c9');
     expect(wide).toHaveLength(1);
     expect(wide[0].id).toBe('c9');
-    expect(wide[0].name).toBe('wide (all elements)');
+    expect(wide[0].name).toBe('wide (all 20 elements)');
+    expect(wide[0].uniform).toBe(true);
+    expect(wide[0].elementCount).toBe(20);
   });
 
   test('an overridden run actually simulates with the per-element value (end to end)', () => {

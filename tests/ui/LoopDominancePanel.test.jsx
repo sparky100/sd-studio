@@ -62,6 +62,20 @@ describe('LoopDominancePanel', () => {
     expect(screen.getByText(/Run the model first/)).toBeTruthy();
   });
 
+  test('a segment model shows its element scale before a run', () => {
+    const m = {
+      stocks: [{ id: 's1', name: 'Customers', initialEquation: '10', subscripts: ['region'] }],
+      flows: [], auxiliaries: [{ id: 'a1', name: 'growth', equation: '0.1', subscripts: ['region'] }],
+      constants: [], causalLinks: [], tableFunctions: [],
+      subscriptRanges: [{ id: 'region', name: 'Region', elements: ['East', 'West'] }],
+      experimentDefaults: {},
+    };
+    render(<LoopDominancePanel model={m} result={null} />);
+    const scale = screen.getByTestId('segment-scale');
+    expect(scale.textContent).toContain('2 subscripted variables');
+    expect(scale.textContent).toContain('4 elements');
+  });
+
   test('a model with no detected loops says so, not an empty chart', () => {
     const noLoopModel = {
       stocks: [{ id: 's1', name: 's1', initialEquation: '10' }],

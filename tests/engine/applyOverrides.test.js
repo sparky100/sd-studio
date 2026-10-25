@@ -173,3 +173,37 @@ describe('listOverridableVariables', () => {
     expect(rows.every(v => v.min === 0 && v.max === 100)).toBe(true);
   });
 });
+
+  // A range too large to list element by element is offered as ONE explicit
+  // uniform row — never silently dropped, and labelled with the element count
+  // so the person knows what the single slider applies to.
+  test('a large range is one uniform row that says how many elements it covers', () => {
+    const m = baseModel();
+    const elements = Array.from({ length: 20 }, (_, i) => `E${i + 1}`);
+    m.subscriptRanges = [{ id: 'region', name: 'Region', elements }];
+    m.constants.push({ id: 'c2', name: 'arr', value: Object.fromEntries(elements.map(e => [e, 1])), subscript: 'region' });
+    const rows = listOverridableVariables(m).filter(v => v.baseId === 'c2');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].uniform).toBe(true);
+    expect(rows[0].elementCount).toBe(20);
+    expect(rows[0].name).toBe('arr (all 20 elements)');
+    expect(rows[0].id).toBe('c2');
+  });
+
+  // Per-element bounds are the one place a segment may legitimately need a
+  // different slider range; an element without its own uses the parent's.
+  test('an element can set its own bounds and falls back to the parent bounds', () => {
+    const m = baseModel();
+    m.subscriptRanges = [{ id: 'region', name: 'Region', elements: ['East', 'West'] }];
+    m.constants.push({
+      id: 'c2', name: 'arr', value: { East: 1, West: 2 }, subscript: 'region',
+      min: 0, max: 10,
+      elementBounds: { East: { min: 5, max: 6, displayAsPercent: true } },
+    });
+    const rows = listOverridableVariables(m).filter(v => v.baseId === 'c2');
+    const east = rows.find(r => r.name === 'arr[East]');
+    const west = rows.find(r => r.name === 'arr[West]');
+    expect(east).toMatchObject({ min: 5, max: 6, displayAsPercent: true });
+    expect(west).toMatchObject({ min: 0, max: 10 });
+    expect(west.displayAsPercent).toBeUndefined();
+  });

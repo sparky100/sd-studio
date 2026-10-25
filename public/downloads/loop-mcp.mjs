@@ -26310,8 +26310,31 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
   }
   for (const c of constants) {
     if (!hasSubscripts(c)) continue;
-    const missing = elementsOfSubscripts(getSubscripts(c), rangeById).filter((e) => c.value?.[e] === void 0);
+    const elements = elementsOfSubscripts(getSubscripts(c), rangeById);
+    const missing = elements.filter((e) => c.value?.[e] === void 0);
     if (missing.length > 0) warnings.push(`Constant '${c.name}': no value set for element(s) ${missing.join(", ")} \u2014 defaults to 0.`);
+    if (c.elementBounds !== void 0) {
+      if (!c.elementBounds || typeof c.elementBounds !== "object" || Array.isArray(c.elementBounds)) {
+        warnings.push(`Constant '${c.name}': "elementBounds" must be an object keyed by element.`);
+      } else {
+        const valid = new Set(elements);
+        for (const [element, bounds] of Object.entries(c.elementBounds)) {
+          if (!valid.has(element)) {
+            warnings.push(`Constant '${c.name}': bounds for '${element}' do not match a real element of its subscript range(s).`);
+            continue;
+          }
+          if (!bounds || typeof bounds !== "object") {
+            warnings.push(`Constant '${c.name}' [${element}]: bounds must be an object with optional min/max.`);
+            continue;
+          }
+          if (bounds.min != null && !Number.isFinite(bounds.min) || bounds.max != null && !Number.isFinite(bounds.max)) {
+            warnings.push(`Constant '${c.name}' [${element}]: min/max must be numbers.`);
+          } else if (bounds.min != null && bounds.max != null && bounds.min > bounds.max) {
+            warnings.push(`Constant '${c.name}' [${element}]: min is greater than max.`);
+          }
+        }
+      }
+    }
   }
   {
     const nameCounts = /* @__PURE__ */ new Map();
@@ -28092,7 +28115,7 @@ function buildAIDesignerPrompt(userMessage, currentModel, conversationHistory = 
   stocks: [{id, name, units, initialEquation, nonNegative, description, subModelId, port, subscripts, exceptEquations}],
   flows: [{id, name, units, equation, sourceStockId, destStockId, biflow, subModelId, port, subscripts, exceptEquations}],
   auxiliaries: [{id, name, units, equation, description, subModelId, port, subscripts, exceptEquations}],
-  constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent, subModelId, port, subscripts}],
+  constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent, elementBounds, subModelId, port, subscripts}],
   subscriptRanges: [{id, name, elements}],
   tableFunctions: [{id, name, inputVariableId, outputUnits, interpolation, extrapolation, description, xyData: [{x, y}], subscripts?, exceptTables?}],
   causalLinks: [{id, fromId, toId, polarity}],
@@ -28220,8 +28243,9 @@ CRITICAL RULES:
   string, e.g. exceptEquations: {"East": "150 * growth_rate"}; every key must be a real element (combination)
   of the variable's own subscript ranges. A subscripted CONSTANT has no equation \u2014 instead its "value" becomes
   an object mapping each element (or "ElementA|ElementB" composite key) to a number, covering every element,
-  e.g. value: {"East": 100, "West": 80} instead of a bare number. Table functions cannot take a subscripted
-  variable as their "inputVariableId".
+  e.g. value: {"East": 100, "West": 80} instead of a bare number. A constant may give one element its own
+  slider range with "elementBounds": {"East": {"min": 0, "max": 200}}; an element without its own uses the
+  parent's min/max. Table functions cannot take a subscripted variable as their "inputVariableId".
 - Segmented models: keep ONE equation per variable, applied to every element; put per-segment differences in
   subscripted constants, not in separate variables or "exceptEquations". Compute a total ONCE in a scalar
   auxiliary with SUM(...), and reference it \u2014 do not recompute the total inside each segment. Use
@@ -29360,10 +29384,14 @@ function withDescription(row, description) {
   if (description) row.description = description;
   return row;
 }
-function withBounds(row, c) {
-  if (c.min != null) row.min = c.min;
-  if (c.max != null) row.max = c.max;
-  if (c.displayAsPercent) row.displayAsPercent = c.displayAsPercent;
+function withBounds(row, c, element = null) {
+  const per = element != null ? c.elementBounds?.[element] : null;
+  const min = per?.min ?? c.min;
+  const max = per?.max ?? c.max;
+  const percent = per?.displayAsPercent ?? c.displayAsPercent;
+  if (min != null) row.min = min;
+  if (max != null) row.max = max;
+  if (percent) row.displayAsPercent = percent;
   return row;
 }
 function listOverridableVariables(modelJson) {
@@ -29378,10 +29406,10 @@ function listOverridableVariables(modelJson) {
     if (elements.length === 0) continue;
     if (elements.length <= EXPAND_ELEMENT_LIMIT) {
       for (const e of elements) {
-        out.push(withBounds(withDescription({ id: `${c.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: c.id, name: `${c.name}[${e}]`, kind: "constant", value: Number(c.value?.[e] ?? 0) }, c.description), c));
+        out.push(withBounds(withDescription({ id: `${c.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: c.id, name: `${c.name}[${e}]`, kind: "constant", value: Number(c.value?.[e] ?? 0) }, c.description), c, e));
       }
     } else {
-      out.push(withBounds(withDescription({ id: c.id, baseId: c.id, name: `${c.name} (all elements)`, kind: "constant", value: Number(Object.values(c.value || {})[0] ?? 0) }, c.description), c));
+      out.push(withBounds(withDescription({ id: c.id, baseId: c.id, name: `${c.name} (all ${elements.length} elements)`, kind: "constant", value: Number(Object.values(c.value || {})[0] ?? 0), uniform: true, elementCount: elements.length }, c.description), c));
     }
   }
   for (const s of modelJson.stocks || []) {
@@ -29396,7 +29424,7 @@ function listOverridableVariables(modelJson) {
         out.push(withDescription({ id: `${s.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: s.id, name: `${s.name}[${e}]`, kind: "stock-initial", value: Number(s.exceptEquations?.[e] ?? s.initialEquation) || 0 }, s.description));
       }
     } else {
-      out.push(withDescription({ id: s.id, baseId: s.id, name: `${s.name} (all elements)`, kind: "stock-initial", value: Number(s.initialEquation) || 0 }, s.description));
+      out.push(withDescription({ id: s.id, baseId: s.id, name: `${s.name} (all ${elements.length} elements)`, kind: "stock-initial", value: Number(s.initialEquation) || 0, uniform: true, elementCount: elements.length }, s.description));
     }
   }
   return out;
@@ -33095,7 +33123,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.22";
+var VERSION = "0.8.23";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

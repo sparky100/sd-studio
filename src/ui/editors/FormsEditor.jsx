@@ -740,18 +740,52 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
             ),
           ),
           itemHasSubs
-            ? Field({ label: 'Value per element' },
-                React.createElement('div', null,
-                  ...compositeElements.map(key2 => React.createElement('div', {
-                    key: key2, style: { display: 'flex', alignItems: 'center', gap: t.space.sm, marginBottom: t.space.xs },
-                  },
-                    React.createElement('span', { style: { width: '140px', fontSize: t.fontSize.sm, color: d.textMuted, flexShrink: 0 } }, key2.split('|').join(', ')),
-                    React.createElement('input', {
-                      type: 'number', step: 'any', value: item.value?.[key2] ?? '',
-                      onChange: ev => handleUpdate(key, item.id, { value: { ...(item.value || {}), [key2]: Number(ev.target.value) } }),
-                      style: inStyle,
-                    }),
-                  )),
+            ? React.createElement('div', null,
+                Field({ label: 'Value per element' },
+                  React.createElement('div', null,
+                    ...compositeElements.map(key2 => React.createElement('div', {
+                      key: key2, style: { display: 'flex', alignItems: 'center', gap: t.space.sm, marginBottom: t.space.xs },
+                    },
+                      React.createElement('span', { style: { width: '140px', fontSize: t.fontSize.sm, color: d.textMuted, flexShrink: 0 } }, key2.split('|').join(', ')),
+                      React.createElement('input', {
+                        type: 'number', step: 'any', value: item.value?.[key2] ?? '',
+                        onChange: ev => handleUpdate(key, item.id, { value: { ...(item.value || {}), [key2]: Number(ev.target.value) } }),
+                        style: inStyle,
+                      }),
+                    )),
+                  ),
+                ),
+                Field({ label: 'Slider bounds per element (optional)' },
+                  React.createElement('details', null,
+                    React.createElement('summary', { style: { cursor: 'pointer', fontSize: t.fontSize.xs, color: d.accent, marginBottom: t.space.sm } },
+                      item.elementBounds && Object.keys(item.elementBounds).length
+                        ? `${Object.keys(item.elementBounds).length} element${Object.keys(item.elementBounds).length === 1 ? '' : 's'} with their own bounds`
+                        : 'Use the same min/max for every element',
+                    ),
+                    React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.textMuted, margin: `0 0 ${t.space.sm}` } },
+                      'An element with no bounds here uses the constant’s own min/max.',
+                    ),
+                    ...compositeElements.map(key2 => React.createElement('div', {
+                      key: key2, style: { display: 'flex', alignItems: 'center', gap: t.space.sm, marginBottom: t.space.xs },
+                    },
+                      React.createElement('span', { style: { width: '140px', fontSize: t.fontSize.sm, color: d.textMuted, flexShrink: 0 } }, key2.split('|').join(', ')),
+                      ['min', 'max'].map(field => React.createElement('input', {
+                        key: field, type: 'number', step: 'any', 'aria-label': `${field} for ${key2}`,
+                        placeholder: field === 'min' ? (item.min ?? 'Min') : (item.max ?? 'Max'),
+                        value: item.elementBounds?.[key2]?.[field] ?? '',
+                        onChange: ev => {
+                          const next = { ...(item.elementBounds || {}) };
+                          const bound = { ...(next[key2] || {}) };
+                          if (ev.target.value === '') delete bound[field];
+                          else bound[field] = Number(ev.target.value);
+                          if (Object.keys(bound).length) next[key2] = bound;
+                          else delete next[key2];
+                          handleUpdate(key, item.id, { elementBounds: next });
+                        },
+                        style: { ...inStyle, width: '90px' },
+                      })),
+                    )),
+                  ),
                 ),
               )
             : item.isBoolean

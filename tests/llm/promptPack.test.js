@@ -24,7 +24,7 @@ describe('buildAIDesignerPrompt (in-app Describe tab, no options)', () => {
 describe('Boolean & percent-display constants', () => {
   test('constants schema documents isBoolean and displayAsPercent', () => {
     const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
-    expect(p).toContain('constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent, subModelId, port, subscripts}]');
+    expect(p).toContain('constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent, elementBounds, subModelId, port, subscripts}]');
   });
 
   test('grammar rules explain how a boolean switch behaves in equations', () => {
@@ -158,7 +158,7 @@ describe('Subscripts', () => {
     expect(p).toContain('auxiliaries: [{id, name, units, equation, description, subModelId, port, subscripts, exceptEquations}]');
     // Constants get "subscripts" but not "exceptEquations" -- their
     // per-element data lives in "value" itself (see CRITICAL RULES).
-    expect(p).toContain('constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent, subModelId, port, subscripts}]');
+    expect(p).toContain('constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent, elementBounds, subModelId, port, subscripts}]');
   });
 
   test('grammar documents Var[Element] indexing and the bare-reference/aggregation rules', () => {

@@ -511,8 +511,33 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
   // elementsOfSubscripts returns exactly the range's elements, unchanged.
   for (const c of constants) {
     if (!hasSubscripts(c)) continue;
-    const missing = elementsOfSubscripts(getSubscripts(c), rangeById).filter(e => c.value?.[e] === undefined);
+    const elements = elementsOfSubscripts(getSubscripts(c), rangeById);
+    const missing = elements.filter(e => c.value?.[e] === undefined);
     if (missing.length > 0) warnings.push(`Constant '${c.name}': no value set for element(s) ${missing.join(', ')} — defaults to 0.`);
+    // Per-element slider bounds are a presentation setting, but a key for a
+    // non-existent element would silently do nothing — say so.
+    if (c.elementBounds !== undefined) {
+      if (!c.elementBounds || typeof c.elementBounds !== 'object' || Array.isArray(c.elementBounds)) {
+        warnings.push(`Constant '${c.name}': "elementBounds" must be an object keyed by element.`);
+      } else {
+        const valid = new Set(elements);
+        for (const [element, bounds] of Object.entries(c.elementBounds)) {
+          if (!valid.has(element)) {
+            warnings.push(`Constant '${c.name}': bounds for '${element}' do not match a real element of its subscript range(s).`);
+            continue;
+          }
+          if (!bounds || typeof bounds !== 'object') {
+            warnings.push(`Constant '${c.name}' [${element}]: bounds must be an object with optional min/max.`);
+            continue;
+          }
+          if ((bounds.min != null && !Number.isFinite(bounds.min)) || (bounds.max != null && !Number.isFinite(bounds.max))) {
+            warnings.push(`Constant '${c.name}' [${element}]: min/max must be numbers.`);
+          } else if (bounds.min != null && bounds.max != null && bounds.min > bounds.max) {
+            warnings.push(`Constant '${c.name}' [${element}]: min is greater than max.`);
+          }
+        }
+      }
+    }
   }
 
   // W21: duplicate variable name — nothing in the model enforces name

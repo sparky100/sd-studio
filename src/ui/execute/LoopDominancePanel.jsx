@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { computeLoopDominance, loopAnalysisLimitWords } from '../../engine/loopDominance.js';
+import { analyseSegmentScale, segmentScaleLine } from '../../engine/segmentScale.js';
 import { useFullLoopAnalysis } from '../shared/useFullLoopAnalysis.js';
 import { getSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
 import { ELEMENT_ID_SEP, elementVariableName } from '../../engine/subscriptFlatten.js';
@@ -204,9 +205,17 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
   const otherColor = d.textMuted;
 
   // Scoring reads only the variables and links, so naming a loop (which
-  // changes model.loopNames) doesn't re-score the run.
+  // changes model.loopNames) doesn't re-score the run. The time it took is
+  // recorded because that is the cost a segment model is being asked about.
+  const quickMsRef = useRef(null);
   const quickDom = useMemo(
-    () => (result ? computeLoopDominance(model, result) : null),
+    () => {
+      if (!result) { quickMsRef.current = null; return null; }
+      const started = typeof performance !== 'undefined' ? performance.now() : 0;
+      const scored = computeLoopDominance(model, result);
+      quickMsRef.current = started ? Math.round(performance.now() - started) : null;
+      return scored;
+    },
     [result, model?.stocks, model?.flows, model?.auxiliaries, model?.constants, model?.causalLinks, model?.tableFunctions, model?.subscriptRanges], // eslint-disable-line react-hooks/exhaustive-deps
   );
   // The full analysis, once run for this result, is what the page shows
@@ -228,6 +237,13 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
     const last = rawDom?.intervals?.at(-1);
     return new Map((last?.shares || []).map(s => [s.loopId, s.share]));
   }, [rawDom]);
+  // The per-element cost of the model, in the same numbers everywhere. It
+  // reads an existing dominance result when there is one (so the loop count
+  // is this run's, not a second search) and otherwise only counts elements.
+  const scale = useMemo(() => analyseSegmentScale(model, {
+    dominance: rawDom,
+    timings: quickMsRef.current == null ? null : { quickDominanceMs: quickMsRef.current },
+  }), [model, rawDom]);
   const quickBlocked = !!quickDom && !quickDom.unsupported && !!quickDom.tooComplex;
   const loopNames = model?.loopNames;
   const nameOf = loop => loopDisplayName(loop, loopNames);
@@ -376,6 +392,27 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
         <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: 0, marginBottom: t.space.md }}>
           Which feedback loop is in charge of the behaviour, and when — worked out from the last run’s results.
         </p>
+
+        {scale.subscripted && (
+          <div
+            data-testid="segment-scale"
+            style={{
+              fontSize: t.fontSize.xs,
+              color: d.text,
+              background: scale.warnings.length ? d.surfaceAlt : 'transparent',
+              border: scale.warnings.length ? `1px solid ${d.border}` : '1px solid transparent',
+              borderRadius: t.radius.md,
+              padding: scale.warnings.length ? t.space.sm : '0 0 8px',
+              marginBottom: t.space.md,
+            }}
+          >
+            <span style={{ color: d.textMuted }}>Model scale: </span>
+            {segmentScaleLine(scale)}
+            {scale.warnings.map((w, i) => (
+              <p key={i} style={{ margin: '4px 0 0', color: d.warning, lineHeight: 1.45 }}>{w}</p>
+            ))}
+          </div>
+        )}
 
         {!result && (
           <p style={{ fontSize: t.fontSize.sm, color: d.textMuted }}>Run the model first to see which loops are dominant.</p>

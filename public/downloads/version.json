@@ -1,5 +1,5 @@
 {
-  "version": "0.8.22",
-  "notes": "Arrayed table functions: a table can declare subscripts and per-element exceptTables, so each segment has its own lookup curve. Call it with LOOKUP(tableName, x) inside an equation with the same dimensions; the base xyData is the default. The Define editor has a base/element curve picker, and the element model expands each curve for loop dominance.",
-  "serverSha256": "d7e1f36806676e4a3fd68a9f6305bf761fa6efb2c511dcf572c9e73859870c15"
+  "version": "0.8.23",
+  "notes": "Segment scale: a subscripted model's element/loop cost is shown before and after a run, with the quick-analysis time and the warnings that matter. Parameters with more than 12 elements are one explicit uniform control that says how many elements it covers, and per-element slider bounds are read and editable.",
+  "serverSha256": "06d141f15a1bf24d4b03c5508aaf9227414f80cfdf3dcbacc75eef04167d33f3"
 }

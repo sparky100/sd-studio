@@ -115,14 +115,19 @@ function withDescription(row, description) {
 // Attaches `min`/`max`/`displayAsPercent` only when the constant actually
 // defines them — mirrors withDescription's "never an always-present key"
 // contract so existing exact-shape tests (`toEqual` against object
-// literals) are unaffected. Subscripted elements share the parent
-// constant's bounds (there is no per-element min/max in the data model).
+// literals) are unaffected. A subscripted constant may give one element its
+// own bounds (`elementBounds: { East: { min, max } }`); every other element
+// uses the parent's, and an element with no bounds keeps the parent's.
 // Needed so computeSliderRange (sliderUtils.js) can use the authored range
 // instead of silently falling back to a synthetic ±50%-of-value range.
-function withBounds(row, c) {
-  if (c.min != null) row.min = c.min;
-  if (c.max != null) row.max = c.max;
-  if (c.displayAsPercent) row.displayAsPercent = c.displayAsPercent;
+function withBounds(row, c, element = null) {
+  const per = element != null ? c.elementBounds?.[element] : null;
+  const min = per?.min ?? c.min;
+  const max = per?.max ?? c.max;
+  const percent = per?.displayAsPercent ?? c.displayAsPercent;
+  if (min != null) row.min = min;
+  if (max != null) row.max = max;
+  if (percent) row.displayAsPercent = percent;
   return row;
 }
 
@@ -142,10 +147,10 @@ export function listOverridableVariables(modelJson) {
       // expanded element row shares the same parent `c.description`,
       // matching how `baseId` already ties them back to one variable.
       for (const e of elements) {
-        out.push(withBounds(withDescription({ id: `${c.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: c.id, name: `${c.name}[${e}]`, kind: 'constant', value: Number(c.value?.[e] ?? 0) }, c.description), c));
+        out.push(withBounds(withDescription({ id: `${c.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: c.id, name: `${c.name}[${e}]`, kind: 'constant', value: Number(c.value?.[e] ?? 0) }, c.description), c, e));
       }
     } else {
-      out.push(withBounds(withDescription({ id: c.id, baseId: c.id, name: `${c.name} (all elements)`, kind: 'constant', value: Number(Object.values(c.value || {})[0] ?? 0) }, c.description), c));
+      out.push(withBounds(withDescription({ id: c.id, baseId: c.id, name: `${c.name} (all ${elements.length} elements)`, kind: 'constant', value: Number(Object.values(c.value || {})[0] ?? 0), uniform: true, elementCount: elements.length }, c.description), c));
     }
   }
 
@@ -161,7 +166,7 @@ export function listOverridableVariables(modelJson) {
         out.push(withDescription({ id: `${s.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: s.id, name: `${s.name}[${e}]`, kind: 'stock-initial', value: Number(s.exceptEquations?.[e] ?? s.initialEquation) || 0 }, s.description));
       }
     } else {
-      out.push(withDescription({ id: s.id, baseId: s.id, name: `${s.name} (all elements)`, kind: 'stock-initial', value: Number(s.initialEquation) || 0 }, s.description));
+      out.push(withDescription({ id: s.id, baseId: s.id, name: `${s.name} (all ${elements.length} elements)`, kind: 'stock-initial', value: Number(s.initialEquation) || 0, uniform: true, elementCount: elements.length }, s.description));
     }
   }
 

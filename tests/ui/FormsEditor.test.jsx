@@ -625,3 +625,22 @@ describe('FormsEditor — arrayed table functions', () => {
     expect(latest.tableFunctions[0].xyData.at(-1).y).toBe(10);
   });
 });
+
+describe('FormsEditor — per-element slider bounds', () => {
+  const model = () => ({
+    ...baseModel(),
+    constants: [{ id: 'c1', name: 'rate', units: '1/year', value: { East: 1, West: 2 }, subscripts: ['r'], min: 0, max: 10, description: '' }],
+    subscriptRanges: [{ id: 'r', name: 'Region', elements: ['East', 'West'] }],
+  });
+
+  test('sets a min for one element without changing the parent bound', () => {
+    const calls = [];
+    render(<FormsEditor model={model()} onChange={m => calls.push(m)} focusVariableId="c1" onClearFocusVariable={() => {}} />);
+    fireEvent.click(screen.getByText('Use the same min/max for every element'));
+    fireEvent.change(screen.getByLabelText('min for East'), { target: { value: '2' } });
+    const latest = calls[calls.length - 1];
+    expect(latest.constants[0].elementBounds).toEqual({ East: { min: 2 } });
+    expect(latest.constants[0].min).toBe(0);
+    expect(latest.constants[0].max).toBe(10);
+  });
+});

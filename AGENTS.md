@@ -251,6 +251,41 @@ passing; MCP unit 74 passing and e2e 23/23; production build succeeds.
   editing an element's curve). Engine suite 102 files / 1,885 passing (2
   skipped by design); targeted UI 133; MCP e2e 23/23; build succeeds.
 
+### Segment scale, large segment lists and per-element bounds
+- **`src/engine/segmentScale.js`** (new, pure) turns a subscripted model's
+  hidden cost into one line: subscripted variables, total element variables,
+  the largest array, the loop count counted element by element, and the quick
+  analysis's own result. Warnings appear at 200 element variables, 500 loops,
+  50 elements in one array, and whenever loop dominance has already refused
+  the model (`too-many-loops`, `mostly-unscored`) — the reason and the way out
+  are the same words the Dominance page uses. It never runs the model: loop
+  figures come from an existing dominance result, or from the structural check
+  on request (`preflight`).
+- **Run → Dominance** has a **Model scale** line under the heading, before any
+  run, showing the same numbers, plus the measured quick-analysis time once a
+  run exists (the scoring call is timed in the panel, not in the engine).
+- **Parameters with more than 12 elements** are still one control, but it is
+  now explicit: `wide (all 20 elements)`, carrying `uniform: true` and
+  `elementCount`. Nothing silently claims to be a single element. The same
+  naming is used by the Run sliders, scenarios, sensitivity and the published
+  simulator because they all read `listOverridableVariables`.
+- **Per-element slider bounds**: a subscripted constant may set
+  `elementBounds: { East: { min, max } }`; `withBounds` reads that element's
+  bounds first and falls back to the constant's own. The Define → Constants
+  card has a **Slider bounds per element** section (collapsed, one min/max per
+  element) and the validator names an unknown element key or a reversed range.
+- **Prompt pack** documents `elementBounds` and the per-segment parameter rule.
+- **Loop MCP 0.8.23** carries the engine/prompt change; bundle repacked.
+- `tests/engine/segmentScale.test.js` (6: no segments; 2 elements; largest
+  array warning; >200 element variables; an existing dominance's ceiling and
+  loop count; mostly-unscored wording), `tests/engine/applyOverrides.test.js`
+  (+2: uniform row count; per-element bounds and fallback),
+  `tests/engine/validator.test.js` (+1: unknown key and reversed range),
+  `tests/ui/LoopDominancePanel.test.jsx` (+1: the scale line before a run),
+  `tests/ui/FormsEditor.test.jsx` (+1: setting one element's min).
+  Engine suite 103 files / 1,894 passing (2 skipped by design); targeted UI
+  119 across the changed surfaces; MCP e2e 23/23; build succeeds.
+
 ---
 
 ## The financial table: sections as rows, periods as columns
