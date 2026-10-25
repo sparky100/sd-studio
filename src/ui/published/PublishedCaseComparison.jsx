@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useBatchSimulation } from '../execute/useBatchSimulation.js';
 import { buildComparisonRuns } from '../execute/comparisonRuns.js';
 import { expandSeries, buildChartData, mergeComparisonData, filterChartDataToSeries, groupBySubModel } from '../execute/resultsSeries.js';
@@ -80,7 +80,7 @@ export function describeCaseChanges(model, overrides) {
   }).join(', ');
 }
 
-export default function PublishedCaseComparison({ model, cases, exposedOutputIds, config, download = null, onBaselineResult = null }) {
+export default function PublishedCaseComparison({ model, cases, exposedOutputIds, config, download = null, onBaselineResult = null, onResults = null }) {
   const { C: d } = useTheme();
   const [downloadNote, setDownloadNote] = useState(null);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -135,6 +135,22 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the callback
     // is a state setter; the result is the only dependency.
   }, [baseResult]);
+
+  // The whole batch is handed up too, so the financial table can offer the
+  // cases without running the model a second time when the visitor switches
+  // to it (the comparison view unmounts, so its state alone would not do).
+  // Guarded by a signature: the batch hook returns a fresh array on every
+  // render, and reporting each one would set state on the page and re-render
+  // it in a loop.
+  const reportedSignature = useRef('');
+  useEffect(() => {
+    if (!complete || !results?.length || !onResults) return;
+    const signature = results.map(entry => entry.label).join('|');
+    if (signature === reportedSignature.current) return;
+    reportedSignature.current = signature;
+    onResults(results);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- state setter
+  }, [complete, results]);
 
   const seriesList = useMemo(
     () => (baseResult ? expandSeries(baseResult, model) : []),

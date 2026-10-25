@@ -189,6 +189,10 @@ export default function SimulatorPage({ modelId }) {
   // on a big model that was several seconds of "Running the model…" for
   // a result the page already had.
   const [comparisonBaseline, setComparisonBaseline] = useState(null);
+  // The whole case batch, kept at page level: the comparison view unmounts
+  // when the visitor switches to the table, so its own state would be lost,
+  // and re-running six cases to draw a table would be wasteful.
+  const [caseResults, setCaseResults] = useState(null);
   const liveResult = sim.status === 'idle' ? comparisonBaseline : sim.result;
   // While a re-run is in flight (a slider moved, a case picked) the last
   // result stays on screen, dimmed, rather than the charts vanishing and
@@ -247,6 +251,18 @@ export default function SimulatorPage({ modelId }) {
     () => cases.find(c => c.id === selectedCaseId) || null,
     [cases, selectedCaseId],
   );
+
+  // The cases as table comparisons: the batch's baseline is results[0], and
+  // each case follows in the same order as `cases`.
+  const caseComparisons = useMemo(() => {
+    if (!Array.isArray(caseResults) || caseResults.length < 2 || !modelJson) return [];
+    return caseResults.slice(1).map((entry, index) => ({
+      id: cases[index]?.id || `case-${index}`,
+      label: entry.label,
+      model: modelJson,
+      result: entry.result,
+    }));
+  }, [caseResults, cases, modelJson]);
 
   // One config for every run on this page — one seed, one horizon — so
   // the cases differ only by their overrides.
@@ -693,6 +709,7 @@ export default function SimulatorPage({ modelId }) {
                   showScope={false}
                   exposedIds={payload?.exposedOutputs || []}
                   allowDownload={!!offerDownloads}
+                  comparisons={caseComparisons}
                 />
               </>
             )
@@ -718,6 +735,7 @@ export default function SimulatorPage({ modelId }) {
                   exposedOutputIds={exposedOutputIds}
                   config={config}
                   onBaselineResult={setComparisonBaseline}
+                  onResults={setCaseResults}
                   download={offerDownloads ? { title, description, sourceUrl: simulatorUrl(modelId) } : null}
                 />
               )}

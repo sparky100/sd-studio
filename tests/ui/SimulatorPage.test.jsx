@@ -769,4 +769,19 @@ describe('SimulatorPage — financial table', () => {
     await screen.findByText('The numbers, by period');
     expect(screen.queryByRole('button', { name: /Download CSV/ })).toBeNull();
   });
+
+  test('the table offers the published cases, and their difference from the baseline', async () => {
+    const caseFixture = [{ id: 'sc1', name: 'High demand', description: 'Demand grows.', overrides: { c1: 4 } }];
+    getPublishedSimulator.mockResolvedValue({ data: withSections({ exposedScenarios: caseFixture }), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Financial table' }));
+    await screen.findByText('The numbers, by period');
+    const picker = await screen.findByLabelText('Run to show');
+    // The comparison view reported its batch before the tab was opened.
+    await waitFor(() => expect(picker.querySelectorAll('option').length).toBeGreaterThan(1));
+    expect([...picker.querySelectorAll('option')].map(o => o.textContent)).toEqual(['This run', 'High demand']);
+    fireEvent.change(picker, { target: { value: 'sc1' } });
+    fireEvent.click(screen.getByLabelText('Difference vs this run'));
+    expect(screen.getByText('Plant')).toBeTruthy();
+  });
 });

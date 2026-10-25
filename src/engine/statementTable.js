@@ -298,3 +298,42 @@ export function buildStatement(model, result, options = {}) {
 }
 
 export const ALL_SECTIONS = '__all';
+
+// Difference of two statements of the same model: `other` (the run selected)
+// minus `base` (the baseline), cell by cell. Columns and rows follow `other`;
+// a cell whose baseline counterpart is missing (a different periodisation, or
+// a line the baseline did not record) is null rather than a misleading zero.
+//
+// A difference is a difference, not a change over time: for a stock it is the
+// gap between two period-end values, which is not the same as the stock's
+// movement. The caller labels it accordingly.
+export function differenceStatement(base, other) {
+  if (!other) return base;
+  if (!base) return other;
+  const baseByLine = new Map();
+  for (const row of base.rows) {
+    if (row.kind !== 'line') continue;
+    baseByLine.set(`${row.variableId}::${row.element ?? ''}`, row);
+  }
+  const baseColumnIndex = new Map(base.columns.map((c, i) => [c.key, i]));
+  const missingColumn = other.columns.some(c => !baseColumnIndex.has(c.key));
+  const rows = other.rows.map(row => {
+    if (row.kind !== 'line') return row;
+    const counterpart = baseByLine.get(`${row.variableId}::${row.element ?? ''}`);
+    return {
+      ...row,
+      cells: other.columns.map((column, index) => {
+        const baseIndex = baseColumnIndex.get(column.key);
+        if (baseIndex === undefined || !counterpart) return null;
+        const a = counterpart.cells[baseIndex];
+        const b = row.cells[index];
+        return (typeof a === 'number' && typeof b === 'number') ? b - a : null;
+      }),
+    };
+  });
+  const warnings = [...other.warnings];
+  if (missingColumn) {
+    warnings.push('The two runs cover different periods; cells with no counterpart are blank.');
+  }
+  return { ...other, rows, warnings, comparedWith: base };
+}

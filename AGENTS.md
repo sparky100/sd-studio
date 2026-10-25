@@ -76,12 +76,20 @@ time-step dump with dozens of rows cannot give.
   private does not appear, so a visitor never sees a heading with nothing under
   it. The CSV download follows the owner's `offer_downloads` switch, beside the
   documentation and case-comparison PDFs. No new payload key, no migration.
+- **Comparison**: a run picker over the runs the surface already holds — the
+  saved-run comparisons on the Run tab, the published cases on the page — and
+  a **Difference vs this run** toggle. The difference is per cell, matched by
+  variable, element and period; a period the baseline lacks is blank, with a
+  note. It is a *difference*, not a change over time: for a stock it is the gap
+  between two period-end values. No extra runs are computed for the table; the
+  published page reuses the comparison batch (lifted through `onResults`,
+  guarded by a signature so the batch hook's fresh array cannot loop), rather
+  than running six cases a second time.
 
 ### Not changed
-- **No subtotals, no variance against a case, no uncertainty bands.** A total
-  across mixed units would be meaningless; lines first.
-- The CSV, the run report and the published page still list **time down**;
-  they order by section but do not transpose yet.
+- **No subtotals, and no uncertainty bands.** A total across mixed units would
+  be meaningless; lines first. Comparison covers the chosen run's values and
+  the difference from this run — not a side-by-side value column per case.
 - The scope ticks are not saved with the model, and the MCP has no statement
   table yet.
 - Results charts and metric cards remain grouped by sub-model (see the output
@@ -104,9 +112,15 @@ missing value as an empty cell, empty input, quoting).
 `tests/ui/ResultsCanvas.test.jsx` (+1: the view renders).
 `tests/ui/SimulatorPage.test.jsx` (+3: the published table with its section and
 period picker; an unexposed line absent while its section survives; the CSV
-offered with downloads and withheld when the owner turns them off). Build
-succeeds; MCP bundle unchanged (the new module is not on the MCP's import
-paths).
+offered with downloads and withheld when the owner turns them off; the cases
+offered as comparisons with their difference).
+`tests/ui/StatementPanel.test.jsx` (+3 comparison cases: choosing a run shows
+its values, the difference toggle shows its gap, and no picker appears when
+there is nothing to compare). Engine `statementTable.test.js` +3 for
+`differenceStatement` (per-cell subtraction matched by variable and period, a
+period the baseline lacks left blank with a warning, a line the baseline did
+not record left blank rather than zero). Build succeeds; MCP bundle unchanged
+(the new module is not on the MCP's import paths).
 
 ---
 

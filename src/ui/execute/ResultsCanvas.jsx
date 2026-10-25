@@ -136,7 +136,7 @@ export default function ResultsCanvas({
             {view === 'Table' ? (
               <ResultsTable result={result} model={model} comparisons={gridComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} runMeta={runMeta} />
             ) : view === 'Statement' ? (
-              <StatementPanel model={model} result={result} />
+              <StatementPanel model={model} result={result} comparisons={comparisons} />
             ) : view === 'Overlay' ? (
               resultGroups ? resultGroups.map(g => {
                 // Unlike Per variable below, ResultsOverlayChart's

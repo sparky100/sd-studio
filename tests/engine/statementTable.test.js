@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { buildStatement, ruleForUnits, periodChoices } from '../../src/engine/statementTable.js';
+import { buildStatement, differenceStatement, ruleForUnits, periodChoices } from '../../src/engine/statementTable.js';
 
 // The financial table is the one place where the arithmetic is the feature:
 // a rate summed as stored values would overstate a year by the number of steps
@@ -200,5 +200,39 @@ describe('statement sections and scope', () => {
     };
     const statement = buildStatement(m, run, { period: 'slices', slices: 1 });
     expect(statement.rows.filter(r => r.kind === 'line').map(r => r.label)).toEqual(['Revenue[East]', 'Revenue[West]']);
+  });
+});
+
+// Comparison: the chosen run minus this run, cell by cell. The tests pin the
+// arithmetic, the row identity (variable + element) and the honest blank where
+// the two runs have no counterpart.
+describe('statement difference', () => {
+  const doubled = () => monthlyRun({ a_revenue: Array(24).fill(240) });
+
+  test('subtracts per cell, matched by variable and period', () => {
+    const base = buildStatement(model(), monthlyRun(), { period: 'year' });
+    const other = buildStatement(model(), doubled(), { period: 'year' });
+    const diff = differenceStatement(base, other);
+    const revenue = diff.rows.find(r => r.variableId === 'a_revenue');
+    expect(revenue.cells[0]).toBeCloseTo(120, 6);
+    expect(revenue.cells[1]).toBeCloseTo(120, 6);
+    // Unchanged lines are a real zero, not a blank.
+    expect(diff.rows.find(r => r.variableId === 's_cash').cells[0]).toBe(0);
+  });
+
+  test('a period the baseline does not have is blank, and said so', () => {
+    const base = buildStatement(model(), monthlyRun(), { period: 'year' });
+    const other = buildStatement(model(), monthlyRun(), { period: 'quarter' });
+    const diff = differenceStatement(base, other);
+    expect(diff.columns.map(c => c.label)).toEqual(['Q1 2026', 'Q2 2026', 'Q3 2026', 'Q4 2026', 'Q1 2027', 'Q2 2027', 'Q3 2027', 'Q4 2027']);
+    expect(diff.rows.find(r => r.variableId === 'a_revenue').cells.every(c => c === null)).toBe(true);
+    expect(diff.warnings.join(' ')).toMatch(/different periods/);
+  });
+
+  test('a line the baseline did not record is blank rather than zero', () => {
+    const base = buildStatement(model({ outputGroups: [{ id: 'g', name: 'All', variableIds: ['a_revenue'] }] }), monthlyRun(), { period: 'year' });
+    const other = buildStatement(model(), monthlyRun(), { period: 'year' });
+    const diff = differenceStatement(base, other);
+    expect(diff.rows.find(r => r.variableId === 's_cash').cells.every(c => c === null)).toBe(true);
   });
 });

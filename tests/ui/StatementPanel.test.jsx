@@ -133,3 +133,34 @@ describe('StatementPanel', () => {
     expect(text).toContain('Revenue');
   });
 });
+
+// Comparison: pick a run the surface already holds, and switch between its
+// values and the difference from this run. No extra engine run happens here —
+// a picker that silently re-ran the model would be slow and surprising.
+describe('StatementPanel — comparing runs', () => {
+  const doubled = () => {
+    const base = result();
+    return { ...base, timeSeries: { ...base.timeSeries, a_revenue: base.timeAxis.map(() => 730) } };
+  };
+  const comparisons = () => [{ id: 'c1', label: 'High case', result: doubled() }];
+
+  test('choosing a comparison shows its values, and the difference on request', () => {
+    render(<StatementPanel model={model()} result={result()} comparisons={comparisons()} />);
+    fireEvent.change(screen.getByLabelText('Run to show'), { target: { value: 'c1' } });
+    expect(screen.getAllByText('£730').length).toBeGreaterThan(0); // the case's year
+    fireEvent.click(screen.getByLabelText('Difference vs this run'));
+    // 730 − 365: the change the case makes, per cell.
+    expect(screen.getAllByText('£365').length).toBeGreaterThan(0);
+  });
+
+  test('a surface with no comparisons shows no picker at all', () => {
+    render(<StatementPanel model={model()} result={result()} />);
+    expect(screen.queryByLabelText('Run to show')).toBeNull();
+    expect(screen.queryByLabelText('Difference vs this run')).toBeNull();
+  });
+
+  test('the difference control is disabled while this run is selected', () => {
+    render(<StatementPanel model={model()} result={result()} comparisons={comparisons()} />);
+    expect(screen.getByLabelText('Difference vs this run').disabled).toBe(true);
+  });
+});

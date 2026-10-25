@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
-import { buildStatement } from '../../engine/statementTable.js';
+import { buildStatement, differenceStatement } from '../../engine/statementTable.js';
 import { buildStatementCsv } from '../../reports/csvExport.js';
 import { downloadText } from '../shared/downloadText.js';
 import { IconDownload } from '../shared/Icon.jsx';
@@ -41,10 +41,12 @@ function formatCell(value, units) {
   return Number(value.toPrecision(2)).toString();
 }
 
-export default function StatementPanel({ model, result, showScope = true, exposedIds = null, allowDownload = true }) {
+export default function StatementPanel({ model, result, showScope = true, exposedIds = null, allowDownload = true, comparisons = [] }) {
   const { C: d } = useTheme();
   const [period, setPeriod] = useState(null);
   const [hidden, setHidden] = useState(() => new Set());
+  const [runId, setRunId] = useState('this');
+  const [mode, setMode] = useState('values');
 
   const statement = useMemo(
     () => buildStatement(model, result, { ...(period ? { period } : {}), ...(exposedIds ? { onlyVariableIds: exposedIds } : {}) }),
@@ -55,10 +57,34 @@ export default function StatementPanel({ model, result, showScope = true, expose
     () => statement.sections.map(s => s.id).filter(id => !hidden.has(id)),
     [statement.sections, hidden],
   );
-  const scoped = useMemo(
-    () => buildStatement(model, result, { period: statement.period, sectionIds, ...(exposedIds ? { onlyVariableIds: exposedIds } : {}) }),
-    [model, result, statement.period, sectionIds, exposedIds],
-  );
+
+  // The runs this table can show: this one, plus any comparison the surface
+  // already holds (saved runs on the Run tab, the cases on a published page).
+  // No extra runs are computed here — a picker that silently re-ran the engine
+  // would be slow on a large model and surprising on a published page.
+  const runs = useMemo(() => ([
+    { id: 'this', label: 'This run', model, result },
+    ...comparisons
+      .filter(c => c && c.result)
+      .map(c => ({ id: c.id, label: c.label, model: c.model || model, result: c.result })),
+  ]), [comparisons, model, result]);
+  const selected = runs.find(r => r.id === runId) || runs[0];
+
+  const scoped = useMemo(() => {
+    const options = {
+      period: statement.period,
+      sectionIds,
+      ...(exposedIds ? { onlyVariableIds: exposedIds } : {}),
+    };
+    const base = buildStatement(model, result, options);
+    const chosen = selected.id === 'this' ? base : buildStatement(selected.model, selected.result, options);
+    // A difference is the chosen run minus this run, per cell. It is a
+    // difference, not a change over time: for a stock it is the gap between
+    // two period-end values.
+    return (mode === 'difference' && selected.id !== 'this')
+      ? differenceStatement(base, chosen)
+      : chosen;
+  }, [model, result, selected, statement.period, sectionIds, exposedIds, mode]);
 
   const toggle = (id) => setHidden(prev => {
     const next = new Set(prev);
@@ -109,6 +135,32 @@ export default function StatementPanel({ model, result, showScope = true, expose
           ><IconDownload size={13} />Download CSV</button>
         )}
       </div>
+
+      {runs.length > 1 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.md, marginBottom: t.space.sm }}>
+          <label style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
+            Show
+            <select
+              aria-label="Run to show"
+              value={selected.id}
+              onChange={e => setRunId(e.target.value)}
+              style={{ marginLeft: '6px', padding: '3px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }}
+            >
+              {runs.map(run => <option key={run.id} value={run.id}>{run.label}</option>)}
+            </select>
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.text, opacity: selected.id === 'this' ? 0.5 : 1 }}>
+            <input
+              type="checkbox"
+              aria-label="Difference vs this run"
+              disabled={selected.id === 'this'}
+              checked={mode === 'difference' && selected.id !== 'this'}
+              onChange={e => setMode(e.target.checked ? 'difference' : 'values')}
+            />
+            Difference vs this run
+          </label>
+        </div>
+      )}
 
       {showScope && scoped.sections.length > 1 && (
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, marginBottom: t.space.sm }}>
