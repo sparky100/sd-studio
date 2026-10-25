@@ -25,7 +25,7 @@ export function matchesSubModelFilter(item, selected) {
   return selected.includes(item.subModelId);
 }
 
-export default function SubModelFilterPills({ subModels, selected, onChange }) {
+export default function SubModelFilterPills({ subModels, selected, onChange, singleRow = false }) {
   const { C: d } = useTheme();
   // On a phone the wrap-onto-several-lines strip eats the fixed chrome above
   // the list, leaving room for only a couple of items. Below the mobile
@@ -33,6 +33,9 @@ export default function SubModelFilterPills({ subModels, selected, onChange }) {
   // edge fade so it's clear more pills are off-screen. Desktop/tablet keep
   // the wrapping strip unchanged.
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
+  // singleRow (the Edit tab) forces the same one-line scroll on desktop too,
+  // so the strip never grows a second line of pills above the table.
+  const scrolls = isMobile || singleRow;
   const stripRef = useRef(null);
   // Which edges hide content: 'start' fades the left, 'end' the right, so a
   // pill scrolled fully into view is never dimmed by a static mask.
@@ -41,7 +44,7 @@ export default function SubModelFilterPills({ subModels, selected, onChange }) {
   // Refresh the fade whenever the strip mounts/resizes or is scrolled. A
   // no-op in jsdom (no layout): scrollWidth === clientWidth === 0, so no fade.
   useEffect(() => {
-    if (!isMobile) { setEdges({ start: false, end: false }); return; }
+    if (!scrolls) { setEdges({ start: false, end: false }); return; }
     const el = stripRef.current;
     if (!el) return;
     const update = () => {
@@ -65,15 +68,15 @@ export default function SubModelFilterPills({ subModels, selected, onChange }) {
       el.removeEventListener('scroll', update);
       if (ro) ro.disconnect(); else window.removeEventListener('resize', update);
     };
-  }, [isMobile, subModels?.length]);
+  }, [scrolls, subModels?.length]);
 
   // Keep a selected pill on screen: switching to mobile can otherwise hide
   // an active filter off the left/right edge. Best-effort (jsdom no-op).
   useEffect(() => {
-    if (!isMobile || !selected?.length) return;
+    if (!scrolls || !selected?.length) return;
     const el = stripRef.current?.querySelector('[aria-pressed="true"]');
     el?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
-  }, [isMobile, selected]);
+  }, [scrolls, selected]);
 
   if (!subModels?.length) return null;
   const pills = [
@@ -100,8 +103,8 @@ export default function SubModelFilterPills({ subModels, selected, onChange }) {
         aria-label="Filter by sub-model"
         style={{
           display: 'flex', gap: 5,
-          flexWrap: isMobile ? 'nowrap' : 'wrap',
-          overflowX: isMobile ? 'auto' : 'visible',
+          flexWrap: scrolls ? 'nowrap' : 'wrap',
+          overflowX: scrolls ? 'auto' : 'visible',
           WebkitOverflowScrolling: 'touch',
         }}
       >

@@ -212,8 +212,8 @@ describe('TableTab', () => {
     firePointer(handle, 'pointermove', { clientX: 150 });
     firePointer(handle, 'pointerup', { clientX: 150 });
     const nameCol = screen.getByRole('table').querySelector('colgroup col');
-    expect(parseInt(nameCol.style.width, 10)).toBe(370); // default 320 + 50px drag
-    expect(parseInt(nameHeader.style.width, 10)).toBe(370);
+    expect(parseInt(nameCol.style.width, 10)).toBe(310); // default 260 + 50px drag
+    expect(parseInt(nameHeader.style.width, 10)).toBe(310);
   });
 
   test('resize drag is clamped to the min/max column width', () => {
@@ -932,7 +932,8 @@ describe('TableTab CSV export', () => {
   test('exports only the currently type-filtered rows', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
     fireEvent.change(screen.getByDisplayValue('All types'), { target: { value: 'flows' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Download CSV' }));
     expect(downloadText).toHaveBeenCalledTimes(1);
     const [csv, filename, mimeType] = downloadText.mock.calls[0];
     expect(csv).toMatch(/^Name,Type,/);
@@ -944,7 +945,8 @@ describe('TableTab CSV export', () => {
   test('exports every row when no filter is applied, and never mutates the model', () => {
     const onChange = vi.fn();
     render(<TableTab model={baseModel()} onChange={onChange} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Download CSV' }));
     const [csv] = downloadText.mock.calls[0];
     expect(rowNames(csv).sort()).toEqual(['inflow', 'kappa', 'outflow', 'rate', 'reservoir']);
     expect(onChange).not.toHaveBeenCalled();
@@ -960,16 +962,18 @@ describe('TableTab CSV copy', () => {
 
   test('copies the same CSV the download button would produce, and shows a brief confirmation', async () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { name: /Copy CSV/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Copy CSV/ }));
     expect(writeText).toHaveBeenCalledTimes(1);
     expect(writeText.mock.calls[0][0]).toMatch(/^Name,Type,/);
-    expect(await screen.findByRole('button', { name: /Copied!/ })).toBeTruthy();
+    expect(await screen.findByRole('menuitem', { name: /Copied!/ })).toBeTruthy();
   });
 
   test('shows a failure message when the clipboard API is unavailable', () => {
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
     render(<TableTab model={baseModel()} onChange={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { name: /Copy CSV/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Copy CSV/ }));
     expect(screen.getByText(/Clipboard is unavailable/)).toBeTruthy();
   });
 });
@@ -1233,11 +1237,11 @@ describe('sub-model filter (Edit tab) — mobile', () => {
     expect(group.style.overflowX).toBe('auto');
   });
 
-  test('desktop keeps the wrapping strip', () => {
+  test('desktop also keeps the strip on one scrolling row', () => {
     render(<TableTab model={subModelModel()} onChange={() => {}} />);
     const group = pills();
-    expect(group.style.flexWrap).toBe('wrap');
-    expect(group.style.overflowX).toBe('visible');
+    expect(group.style.flexWrap).toBe('nowrap');
+    expect(group.style.overflowX).toBe('auto');
   });
 
   test('the long help paragraph is hidden on mobile and shown on desktop', () => {
