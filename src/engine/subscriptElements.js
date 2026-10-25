@@ -103,11 +103,11 @@ export function renameSubscriptElement(model, rangeId, oldEl, newEl) {
   const range = (model.subscriptRanges || []).find(r => r.id === rangeId);
   if (!range) throw new SubscriptElementError(`There is no subscript range with id "${rangeId}".`);
   if (!(range.elements || []).includes(oldEl)) throw new SubscriptElementError(`"${oldEl}" is not an element of ${range.name}.`);
-  if (newEl === oldEl) return { model, changes: { values: 0, overrides: 0, references: 0, overrideKeys: 0 } };
+  if (newEl === oldEl) return { model, changes: { values: 0, overrides: 0, references: 0, overrideKeys: 0, backingLinks: 0 } };
   const problem = elementNameProblem(range, newEl, { except: oldEl });
   if (problem) throw new SubscriptElementError(problem);
 
-  const changes = { values: 0, overrides: 0, references: 0, overrideKeys: 0 };
+  const changes = { values: 0, overrides: 0, references: 0, overrideKeys: 0, backingLinks: 0 };
   const byName = subscriptsByName(model);
   let next = {
     ...model,
@@ -149,6 +149,24 @@ export function renameSubscriptElement(model, rangeId, oldEl, newEl) {
           return [k, renameIndicesInEquation(text, byName, rangeId, oldEl, newEl)];
         }));
         return { ...v, [field]: main, exceptEquations: ex };
+      }),
+    };
+  }
+
+  // Evidence/assumption links that name this element (ADR-017).
+  if (Array.isArray(next.backingLinks) && next.backingLinks.length > 0) {
+    const subsById = new Map();
+    for (const list of VARIABLE_LISTS) for (const v of next[list] || []) subsById.set(v.id, getSubscripts(v));
+    next = {
+      ...next,
+      backingLinks: next.backingLinks.map(bl => {
+        if (!bl.element) return bl;
+        const subs = subsById.get(bl.targetId);
+        if (!subs?.includes(rangeId)) return bl;
+        const element = renameInKey(bl.element, subs, rangeId, oldEl, newEl);
+        if (element === bl.element) return bl;
+        changes.backingLinks++;
+        return { ...bl, element };
       }),
     };
   }
@@ -204,6 +222,7 @@ export function planSubscriptElementRemoval(model, rangeId, el) {
   }
   let values = 0;
   let overrides = 0;
+  let backingLinks = 0;
   for (const list of VARIABLE_LISTS) {
     for (const v of model[list] || []) {
       const subs = getSubscripts(v);
@@ -212,7 +231,12 @@ export function planSubscriptElementRemoval(model, rangeId, el) {
       overrides += Object.keys(v.exceptEquations || {}).filter(k => keyHasElement(k, subs, rangeId, el)).length;
     }
   }
-  return { references, values, overrides };
+  for (const bl of model.backingLinks || []) {
+    const v = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])].find(x => x.id === bl.targetId);
+    const subs = v ? getSubscripts(v) : [];
+    if (subs.includes(rangeId) && bl.element && keyHasElement(bl.element, subs, rangeId, el)) backingLinks++;
+  }
+  return { references, values, overrides, backingLinks };
 }
 
 /**
@@ -235,6 +259,20 @@ export function removeSubscriptElement(model, rangeId, el) {
         if (list === 'constants' && v.value && typeof v.value === 'object') out = { ...out, value: dropKeys(v.value, subs, rangeId, el) };
         if (v.exceptEquations) out = { ...out, exceptEquations: dropKeys(v.exceptEquations, subs, rangeId, el) };
         return out;
+      }),
+    };
+  }
+  // Evidence/assumption links that named this element go with it; the
+  // record itself stays (W14 re-attachable), exactly like a detached link.
+  if (Array.isArray(next.backingLinks) && next.backingLinks.length > 0) {
+    const subsById = new Map();
+    for (const list of VARIABLE_LISTS) for (const v of next[list] || []) subsById.set(v.id, getSubscripts(v));
+    next = {
+      ...next,
+      backingLinks: next.backingLinks.filter(bl => {
+        if (!bl.element) return true;
+        const subs = subsById.get(bl.targetId);
+        return !(subs?.includes(rangeId) && keyHasElement(bl.element, subs, rangeId, el));
       }),
     };
   }

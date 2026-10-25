@@ -398,6 +398,8 @@ A segmented model should not become one copy of the model per segment. This temp
 - **The total is computed once.** \`total_customers = SUM(customers)\` is a scalar auxiliary. Reports and goals reference it; no segment equation recomputes the total.
 - **The model proves the total.** The Tests tab carries a conservation check, **Total = sum of segments**, and a per-element goal for East. Add a second segment with Define → Subscripts and the editor asks how to seed its values instead of leaving them at 0.
 
+- **Evidence lives with the segment.** The East and West CRM series are attached to \`customers[East]\` and \`customers[West]\`, so Run → Fit to data scores each region separately. A whole-variable record on a subscripted variable is reported as ambiguous, not merged.
+
 Try: open Run → Tests to see the conservation check and the per-element goal; change West's \`growth_rate\` in Define; run again. The total and the segment chart move together.`,
     subscriptRanges: [{ id: 'region', name: 'Region', elements: ['East', 'West'] }],
     stocks: [
@@ -457,6 +459,38 @@ Try: open Run → Tests to see the conservation check and the per-element goal; 
     tableFunctions: [],
     causalLinks: [],
     subModels: [],
+    referenceModes: [],
+    evidence: [
+      {
+        id: 'ev-east-customers',
+        type: 'data',
+        description: 'East customer counts from the regional CRM, at the start and every two years.',
+        source: 'Regional CRM',
+        strength: 0.8,
+        dateCaptured: '2026-10-01',
+        dataPoints: [
+          { time: 0, value: 1200 }, { time: 2, value: 1408 }, { time: 4, value: 1653 },
+          { time: 6, value: 1939 }, { time: 8, value: 2275 }, { time: 10, value: 2671 },
+        ],
+      },
+      {
+        id: 'ev-west-customers',
+        type: 'data',
+        description: 'West customer counts from the regional CRM, at the start and every two years.',
+        source: 'Regional CRM',
+        strength: 0.7,
+        dateCaptured: '2026-10-01',
+        dataPoints: [
+          { time: 0, value: 800 }, { time: 2, value: 884 }, { time: 4, value: 977 },
+          { time: 6, value: 1080 }, { time: 8, value: 1193 }, { time: 10, value: 1319 },
+        ],
+      },
+    ],
+    assumptions: [],
+    backingLinks: [
+      { id: 'bl-east-customers', recordType: 'evidence', recordId: 'ev-east-customers', targetType: 'stock', targetId: 'customers', element: 'East' },
+      { id: 'bl-west-customers', recordType: 'evidence', recordId: 'ev-west-customers', targetType: 'stock', targetId: 'customers', element: 'West' },
+    ],
     goals: [
       {
         id: 'goal-east-customers',

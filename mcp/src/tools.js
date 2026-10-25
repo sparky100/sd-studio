@@ -37,7 +37,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.8.18';
+export const VERSION = '0.8.19';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -1495,7 +1495,7 @@ const NO_DATA = 'No data is attached to any variable. To compare the model with 
 
 function skippedLine(model) {
   const skipped = subscriptedTargets(model);
-  return skipped.length ? [`Not compared: ${skipped.map(s => s.name).join(', ')} (subscripted — fitting handles single values only).`] : [];
+  return skipped.length ? [`Not compared: ${skipped.map(s => s.label || s.name).join(', ')} (the data is on the whole variable; record it against an element or say it is a sum/mean).`] : [];
 }
 
 export function fitReport(model, result) {
@@ -1522,12 +1522,13 @@ export function fitData(model, result, changes = []) {
     comparisons: fit.comparisons.map(c => {
       const gap = typicalGap(c);
       return {
-        name: c.name, variableId: c.variableId,
+        name: c.name, label: c.label || c.name, variableId: c.variableId,
+        element: c.element ?? null, aggregate: c.aggregate ?? null,
         rmse: c.rmse, mae: c.mae, mape: c.mape, r2: c.r2, count: c.count,
         gap, verdict: gapVerdict(gap),
       };
     }),
-    skipped: subscriptedTargets(model).map(s => s.name),
+    skipped: subscriptedTargets(model).map(s => s.label || s.name),
   };
 }
 
@@ -1620,7 +1621,7 @@ export async function calibrate(args, folder) {
   const lines = ['Best values found:', ...constants.map(s => `- ${s.name}: ${fmt(s.was)} → ${fmt(s.now)} (searched ${fmt(s.min)} to ${fmt(s.max)})`)];
   if (!outcome.converged) lines.push('The search ran out of runs before settling, so these are the best found, not necessarily the best possible.');
   lines.push('', 'Typical gap from the data:', ...gaps.map(g => `- ${g.name}: ${g.beforeText} → ${g.afterText}`));
-  if (outcome.subscriptedTargetsSkipped?.length) lines.push(`Not matched (subscripted): ${outcome.subscriptedTargetsSkipped.join(', ')}.`);
+  if (outcome.subscriptedTargetsSkipped?.length) lines.push(`Not matched (no element chosen): ${outcome.subscriptedTargetsSkipped.join(', ')}.`);
   lines.push('', 'A close fit shows these values are consistent with the data, not that they are right — check they are believable before relying on them.');
   if (savedText) {
     lines.push('', savedText);

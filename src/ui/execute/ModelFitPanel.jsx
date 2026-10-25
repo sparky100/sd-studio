@@ -92,7 +92,7 @@ export default function ModelFitPanel({ model, result, onImprove = null }) {
         <p style={{ margin: 0, lineHeight: 1.5 }}>{overall.sentence}</p>
         <ul style={{ margin: `${t.space.sm} 0 0`, paddingLeft: '18px', color: d.textMuted, display: 'flex', flexDirection: 'column', gap: '2px' }}>
           {fit.comparisons.map(c => (
-            <li key={c.variableId}><span style={{ color: d.text, fontWeight: t.fontWeight.medium }}>{c.name}</span>: {variableFitWords(c)}</li>
+            <li key={`${c.variableId}::${c.element || ''}::${c.aggregate || ''}`}><span style={{ color: d.text, fontWeight: t.fontWeight.medium }}>{c.label || c.name}</span>: {variableFitWords(c)}</li>
           ))}
         </ul>
         {onImprove && (
@@ -135,8 +135,8 @@ export default function ModelFitPanel({ model, result, onImprove = null }) {
               </thead>
               <tbody>
                 {fit.comparisons.map(c => (
-                  <tr key={c.variableId} style={{ borderBottom: `1px solid ${d.border}` }}>
-                    <td style={{ padding: '8px', color: d.text, fontWeight: t.fontWeight.medium }}>{c.name}</td>
+                  <tr key={`${c.variableId}::${c.element || ''}::${c.aggregate || ''}`} style={{ borderBottom: `1px solid ${d.border}` }}>
+                    <td style={{ padding: '8px', color: d.text, fontWeight: t.fontWeight.medium }}>{c.label || c.name}</td>
                     <td style={{ textAlign: 'right', padding: '8px', color: d.text }}>{c.rmse.toExponential(3)}</td>
                     <td style={{ textAlign: 'right', padding: '8px', color: d.text }}>{c.mae.toExponential(3)}</td>
                     <td style={{ textAlign: 'right', padding: '8px', color: d.text }}>{(c.mape * 100).toFixed(1)}%</td>
@@ -153,12 +153,13 @@ export default function ModelFitPanel({ model, result, onImprove = null }) {
       <h4 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, margin: `0 0 ${t.space.md}` }}>Data vs model</h4>
       {fit.comparisons.map(c => {
         const v = allVars.find(x => x.id === c.variableId);
+        const label = c.label || c.name;
         return (
-          <div key={c.variableId} style={{ marginBottom: t.space.lg }}>
+          <div key={`${c.variableId}::${c.element || ''}::${c.aggregate || ''}`} style={{ marginBottom: t.space.lg }}>
             <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: t.space.xs }}>
-              {c.name} {v?.units ? `(${v.units})` : ''}
+              {label} {v?.units ? `(${v.units})` : ''}
             </div>
-            <MiniFitChart name={c.name} points={c.points} color={colorForId(c.variableId, chartPalette)} unit={v?.units} />
+            <MiniFitChart name={label} points={c.points} color={colorForId(c.variableId, chartPalette)} unit={v?.units} />
           </div>
         );
       })}
@@ -166,12 +167,15 @@ export default function ModelFitPanel({ model, result, onImprove = null }) {
   );
 }
 
-// Data attached to a subscripted variable is listed, not silently dropped.
+// Data attached to a subscripted variable without an element is listed,
+// not silently dropped. The modeller can choose an element (or say the
+// record is a sum/mean) and it becomes fittable.
 export function SkippedNote({ skipped, d }) {
   if (!skipped?.length) return null;
+  const names = skipped.map(s => s.label || s.name).join(', ');
   return (
     <p data-testid="fit-skipped" style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: `0 0 ${t.space.md}` }}>
-      {`Not compared: ${skipped.map(s => s.name).join(', ')}. ${skipped.length === 1 ? 'It has' : 'They have'} a value for each subscript element (like each region), and fitting to data only handles single values so far.`}
+      {`Not compared: ${names}. The data is recorded against the whole variable, but a subscripted variable has one value per element. Record it against an element (or say it is a sum or mean) to fit it.`}
     </p>
   );
 }

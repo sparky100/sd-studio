@@ -18,6 +18,7 @@
 import { renameVariableEverywhere, isNameTaken, planVariableDelete } from '../../src/engine/variableUsage.js';
 import { resolveNodesDelete } from '../../src/ui/visual-designer/resolveNodesDelete.js';
 import { renameSubscriptElement, planElementAddition, applyElementAddition, planSubscriptElementRemoval, removeSubscriptElement, SubscriptElementError } from '../../src/engine/subscriptElements.js';
+import { getSubscripts, elementsOfSubscripts } from '../../src/engine/subscriptUtils.js';
 import { declareSubModelInterface, removeSubModelInterface, isInterfaceDeclared, subModelPorts } from '../../src/engine/subModelInterface.js';
 import { withOutputGroups } from '../../src/engine/outputGroups.js';
 
@@ -147,14 +148,26 @@ function addVariable(model, op, list, kind, required) {
   return { model: { ...model, [list]: [...(model[list] || []), record] }, log: `Added ${kind} "${name}".` };
 }
 
-// What an evidence or assumption record backs: variables by name, or a
-// causal link as "From -> To".
+// What an evidence or assumption record backs: variables by name, one
+// element as "Customers[East]", or a causal link as "From -> To".
 function targetsFor(model, names) {
   if (names === undefined) return [];
   const list = Array.isArray(names) ? names : [names];
   return list.map(n => {
     const link = String(n ?? '').match(/^(.+?)\s*->\s*(.+)$/);
     if (link) return causalLinkTarget(model, link[1].trim(), link[2].trim());
+    const indexed = String(n ?? '').match(/^(.+?)\s*\[\s*(.+?)\s*\]$/);
+    if (indexed) {
+      const hit = requireVariable(model, indexed[1], { kinds: ['stock', 'flow', 'auxiliary', 'constant'] });
+      const subs = getSubscripts(hit.v);
+      if (subs.length === 0) throw new EditError(`"${hit.v.name}" is not subscripted; attach to it without an element.`);
+      const element = indexed[2].split(',').map(s => s.trim()).join('|');
+      const rangeById = Object.fromEntries((model.subscriptRanges || []).map(r => [r.id, r]));
+      if (!elementsOfSubscripts(subs, rangeById).includes(element)) {
+        throw new EditError(`"${indexed[2]}" is not an element of ${hit.v.name}. Elements: ${elementsOfSubscripts(subs, rangeById).join(', ')}.`);
+      }
+      return { targetType: TARGET_TYPE[hit.kind], targetId: hit.v.id, element, name: `${hit.v.name}[${indexed[2]}]` };
+    }
     const hit = requireVariable(model, n, { kinds: ['stock', 'flow', 'auxiliary', 'constant'] });
     return { targetType: TARGET_TYPE[hit.kind], targetId: hit.v.id, name: hit.v.name };
   });
@@ -169,13 +182,13 @@ function causalLinkTarget(model, fromName, toName) {
 }
 
 function backingLinksFor(model, recordType, recordId, targets) {
-  const existing = new Set((model.backingLinks || []).map(bl => `${bl.recordType}|${bl.recordId}|${bl.targetType}|${bl.targetId}`));
+  const existing = new Set((model.backingLinks || []).map(bl => `${bl.recordType}|${bl.recordId}|${bl.targetType}|${bl.targetId}|${bl.element || ''}`));
   const out = [];
   let m = model;
   for (const t of targets) {
-    if (existing.has(`${recordType}|${recordId}|${t.targetType}|${t.targetId}`)) continue;
-    const id = newId(m, `${recordId}_${t.targetId}`, 'bl_');
-    const link = { id, recordType, recordId, targetType: t.targetType, targetId: t.targetId };
+    if (existing.has(`${recordType}|${recordId}|${t.targetType}|${t.targetId}|${t.element || ''}`)) continue;
+    const id = newId(m, `${recordId}_${t.targetId}${t.element ? `_${t.element}` : ''}`, 'bl_');
+    const link = { id, recordType, recordId, targetType: t.targetType, targetId: t.targetId, ...(t.element ? { element: t.element } : {}) };
     out.push(link);
     m = { ...m, backingLinks: [...(m.backingLinks || []), link] };
   }

@@ -126,6 +126,43 @@ passing; MCP unit 74 passing and e2e 23/23; production build succeeds.
   suite 97 files / 1,847 passing; targeted UI 85; MCP unit 87 and e2e 23/23;
   build succeeds.
 
+### Per-segment evidence and fitting (same workstream)
+- **The data model** — a `backingLink` may name one `element` (the
+  `East|Widget` composite key), or an `aggregate: "sum" | "mean"` for a
+  whole-variable series on a subscripted variable. A whole-variable record
+  with neither is **ambiguous**, listed as "not compared", never merged with
+  another segment's figures.
+- **`compareData.js`** — targets are keyed by variable + element +
+  aggregate; `compareEmpiricalData` reads `series[i][element]` (or the sum /
+  mean) and returns per-element comparisons. `subscriptedTargets` now means
+  "ambiguous", so calibration no longer skips every segmented model.
+- **Fit and calibration** — `ModelFitPanel`, `CalibrationPanel` and the MCP's
+  `loop_check_fit` / `loop_calibrate` show and score each element separately;
+  the "not compared" note explains how to fix an ambiguous target.
+- **Evidence UI** — the Inspector's `BackingSection` has a **Backing for**
+  selector (`Whole variable` or an element) for new evidence/assumptions, and
+  each existing chip says which element it is for. Define → Evidence/
+  Assumptions offers `Customers[East]` in its attach picker. Renaming an
+  element carries its backing links; removing one drops them (the record
+  stays re-attachable) and the removal prompt counts them.
+- **Documentation** — model documentation lists whole-variable backing and
+  **Backing — East** separately; the published documentation uses the same
+  builder.
+- **The two-segment template** now carries East and West CRM series on
+  `customers[East]` / `customers[West]`, so Fit to data is a worked
+  per-segment example.
+- **Prompt pack** documents `element`/`aggregate` on `backingLinks` and tells
+  the model builder never to attach several segments' figures to one
+  whole-variable link.
+- **Loop MCP 0.8.19** — `loop_edit_model` accepts `Customers[East]` in
+  `attachTo` / `to`; fit and calibration JSON carry `element` / `aggregate`;
+  bundle repacked.
+- `tests/engine/compareDataElements.test.js` (7),
+  `tests/engine/subscriptElements.test.js` (+2), `tests/reports/modelDocumentation.test.js`
+  (+1), `tests/ui/InspectorPanel.test.jsx` (+2), `tests/mcp/loopMcpEdit.test.js`
+  (+2), `tests/mcp/loopMcpTools.test.js` (+1). Engine suite 98 files / 1,860
+  passing; targeted UI 128; MCP unit 90 and e2e 23/23; build succeeds.
+
 ---
 
 ## The financial table: sections as rows, periods as columns

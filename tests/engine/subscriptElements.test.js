@@ -156,3 +156,25 @@ describe('adding an element', () => {
     expect(result.timeSeries.pop[0]).toMatchObject({ East: 10, West: 20, North: 10 });
   });
 });
+
+describe('evidence attached to an element', () => {
+  const withEvidence = () => ({
+    ...model(),
+    evidence: [{ id: 'e', type: 'data', description: 'West sales', dataPoints: [] }],
+    backingLinks: [{ id: 'bl', recordType: 'evidence', recordId: 'e', targetType: 'stock', targetId: 'pop', element: 'West' }],
+  });
+
+  test('renaming the element carries the link with it', () => {
+    const { model: m, changes } = renameSubscriptElement(withEvidence(), 'r', 'West', 'North');
+    expect(m.backingLinks[0].element).toBe('North');
+    expect(changes.backingLinks).toBe(1);
+  });
+
+  test('removing the element drops its link, and the plan counts it', () => {
+    const plan = planSubscriptElementRemoval(withEvidence(), 'r', 'West');
+    expect(plan.backingLinks).toBe(1);
+    const m = removeSubscriptElement(withEvidence(), 'r', 'West');
+    expect(m.backingLinks).toEqual([]);
+    expect(m.evidence).toHaveLength(1);
+  });
+});

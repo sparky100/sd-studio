@@ -277,3 +277,28 @@ describe('rename_element', () => {
     expect(runData({ ...m, outputGroups: undefined }, r).outputSections).toBeNull();
   });
 });
+
+describe('evidence attached to one element', () => {
+  const m = () => ({
+    subscriptRanges: [{ id: 'r', name: 'Region', elements: ['East', 'West'] }],
+    stocks: [{ id: 'c', name: 'Customers', subscripts: ['r'] }],
+    flows: [], auxiliaries: [], constants: [], tableFunctions: [],
+    evidence: [], assumptions: [], backingLinks: [],
+  });
+
+  test('add_evidence can back one element by name', () => {
+    const { model, log } = applyEdits(m(), [{
+      op: 'add_evidence', description: 'East sales', type: 'data',
+      dataPoints: [{ time: 0, value: 10 }, { time: 1, value: 20 }],
+      attachTo: ['Customers[East]'],
+    }]);
+    expect(model.backingLinks).toHaveLength(1);
+    expect(model.backingLinks[0]).toMatchObject({ targetId: 'c', targetType: 'stock', element: 'East' });
+    expect(log[0]).toMatch(/Customers\[East\]/);
+  });
+
+  test('an unknown element is refused with the real elements', () => {
+    expect(() => applyEdits(m(), [{ op: 'add_evidence', description: 'x', attachTo: ['Customers[North]'] }]))
+      .toThrow(/not an element|East, West/);
+  });
+});

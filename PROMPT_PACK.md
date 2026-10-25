@@ -42,7 +42,7 @@ Required schema: {
   referenceModes: [],
   evidence: [{id, type: 'data'|'literature'|'expert_judgment'|'anecdote', description, source, strength, dateCaptured}],
   assumptions: [{id, text, contested, confidence}],
-  backingLinks: [{id, recordType: 'evidence'|'assumption', recordId, targetType: 'stock'|'flow'|'variable'|'causal_link', targetId}],
+  backingLinks: [{id, recordType: 'evidence'|'assumption', recordId, targetType: 'stock'|'flow'|'variable'|'causal_link', targetId, element?, aggregate?}],
   goals: [],
   graph: {nodes: {}, edges: []},
   experimentDefaults: {startTime, stopTime, dt, savePer, integrationMethod, timeUnit, startDate, warmupPeriod, seed: null, stochasticTerms: false, outputVariables: [], hiddenSliderParams: []}
@@ -136,12 +136,15 @@ CRITICAL RULES:
   subscripted constants, not in separate variables or "exceptEquations". Compute a total ONCE in a scalar
   auxiliary with SUM(...), and reference it — do not recompute the total inside each segment. Use
   "exceptEquations" only for a genuine mathematical exception, never as a way to parameterise a segment. When
-  you add an element to a range, give every subscripted constant a value for it.
+  you add an element to a range, give every subscripted constant a value for it. When evidence backs one
+  segment, set the backing link's "element" to that element's name; for a whole-variable series on a
+  subscripted variable, set "aggregate": "sum" or "mean" instead. Never attach several segments' figures to one
+  whole-variable link — they are separate targets.
 - Always return "referenceModes" as an empty array — these are behavior-over-time trend sketches, populated by human curation inside the app, not by this prompt.
 - You MAY populate "evidence" and "assumptions" to back your model's structure, subject to a hard distinction between the two:
   - "evidence" entries are for claims you can ground in a genuine, identifiable source — a real dataset, publication, or named expert judgment. Put that source in the "source" field (e.g. "WHO obesity prevalence report 2023", "domain expert judgment"). NEVER fabricate a citation or invent a source that doesn't exist. If you cannot name a real source for a claim, do not create an evidence record for it — model it as an assumption instead.
   - "assumptions" entries are for any unverified premise, structural choice, or parameter guess you're relying on — these need no source, just clear "text" describing what's being assumed. Set "contested": true if it's a genuinely debatable/uncertain call. Include as many assumptions as are useful.
-  - Every evidence/assumption record must have at least one corresponding entry in "backingLinks" ({id, recordType: 'evidence'|'assumption', recordId, targetType, targetId}) connecting it to a real element you defined in this same response (targetType one of stock/flow/variable/causal_link; recordId/targetId matching ids you assigned above).
+  - Every evidence/assumption record must have at least one corresponding entry in "backingLinks" ({id, recordType: 'evidence'|'assumption', recordId, targetType, targetId, element?}) connecting it to a real element you defined in this same response (targetType one of stock/flow/variable/causal_link; recordId/targetId matching ids you assigned above).
 
 RESPONSE FORMAT:
 - If the request gives you enough to work with — even loosely specified — respond with the model JSON as usual, plus an optional "parameterGuesses" array of short strings (each <=15 words) listing any parameter values, units, or structural choices you had to invent because they weren't specified. Omit or leave "parameterGuesses" empty if nothing had to be guessed. (Note: this is separate from the model's own "assumptions" field, which is structured evidence/assumption-tracking data, not this chat-facing guess list.)

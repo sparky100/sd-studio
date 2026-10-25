@@ -1,5 +1,10 @@
 // Compare empirical data (evidence.dataPoints and reference-mode sketchData)
-// against a simulation result. Produces fit metrics per target variable.
+// against a simulation result. Produces fit metrics per target variable or
+// per subscript element. A target names one element, or an explicit
+// aggregate of a subscripted variable; a whole-variable record on a
+// subscripted variable is ambiguous and is reported, never merged.
+
+import { getSubscripts, elementsOfSubscripts, elementLabel, elementVariableName } from './subscriptUtils.js';
 
 function linearInterpolate(timeAxis, series, t) {
   if (!timeAxis || !series || timeAxis.length === 0 || series.length === 0) return null;
@@ -42,45 +47,78 @@ function computeMetrics(observed, simulated) {
 // run's results, to detect subscripted targets before spending an
 // evaluation budget on them (compareEmpiricalData itself only ever
 // answers "how well did THIS result fit", which needs a real result).
-export function gatherTargets(model) {
-  const targets = new Map(); // variableId -> { name, kind, points, source }
-  const evidenceById = Object.fromEntries((model.evidence || []).map(e => [e.id, e]));
+function allVariables(model) {
+  return [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
+}
 
-  // Evidence records backing a variable/stock/flow/reference_mode
+function rangeMap(model) {
+  return Object.fromEntries((model.subscriptRanges || []).map(r => [r.id, r]));
+}
+
+// One fit target: a scalar variable, one element, or an explicit aggregate
+// of a subscripted variable. A whole-variable record on a subscripted
+// variable has no single series; it is marked ambiguous and reported.
+function targetIdentity(model, variableId, element = null, aggregate = null, kind = null) {
+  const v = allVariables(model).find(x => x.id === variableId);
+  if (!v) return null;
+  const subs = getSubscripts(v);
+  const elements = elementsOfSubscripts(subs, rangeMap(model));
+  const requestedElement = element ? String(element) : null;
+  const elementMissing = !!requestedElement && !elements.includes(requestedElement);
+  const el = requestedElement;
+  const agg = aggregate === 'sum' || aggregate === 'mean' ? aggregate : null;
+  const ambiguous = (subs.length > 0 && !el && !agg) || elementMissing;
+  const name = el
+    ? elementVariableName(v.name, el)
+    : agg === 'sum' ? `SUM(${v.name})`
+      : agg === 'mean' ? `MEAN(${v.name})`
+        : v.name;
+  return {
+    key: `${variableId}::${el || ''}::${agg || ''}`,
+    variableId,
+    element: el,
+    elementLabel: el ? elementLabel(el) : null,
+    aggregate: agg,
+    elements,
+    name,
+    label: name,
+    kind,
+    ambiguous,
+    elementMissing,
+  };
+}
+
+export function gatherTargets(model) {
+  const targets = new Map(); // key -> { identity, points, sources }
+  const evidenceById = Object.fromEntries((model.evidence || []).map(e => [e.id, e]));
+  const addPoints = (identity, points, source) => {
+    if (!identity) return;
+    if (!targets.has(identity.key)) targets.set(identity.key, { ...identity, points: [], sources: [] });
+    const target = targets.get(identity.key);
+    target.points.push(...points.map(p => ({ time: p.time, value: p.value, source })));
+    if (source) target.sources.push(source);
+  };
+
+  // Evidence records backing a variable/stock/flow/reference_mode. A
+  // subscripted variable needs an `element` (or an explicit `aggregate`);
+  // otherwise the target is ambiguous and is listed rather than merged.
   for (const bl of model.backingLinks || []) {
     if (bl.recordType !== 'evidence') continue;
     const ev = evidenceById[bl.recordId];
     if (!ev || !ev.dataPoints || ev.dataPoints.length === 0) continue;
 
-    let variableId = null;
-    let name = null;
-    let kind = null;
-
     if (bl.targetType === 'stock' || bl.targetType === 'flow' || bl.targetType === 'variable') {
-      variableId = bl.targetId;
-      const allVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
-      const v = allVars.find(x => x.id === variableId);
-      if (v) { name = v.name; kind = bl.targetType; }
+      const identity = targetIdentity(model, bl.targetId, bl.element, bl.aggregate, bl.targetType);
+      addPoints(identity, ev.dataPoints, ev.id);
     } else if (bl.targetType === 'reference_mode') {
       const rm = (model.referenceModes || []).find(r => r.id === bl.targetId);
-      if (rm?.variableId) {
-        variableId = rm.variableId;
-        const allVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
-        const v = allVars.find(x => x.id === variableId);
-        if (v) { name = v.name; kind = 'reference_mode'; }
-      }
+      if (!rm?.variableId) continue;
+      const identity = targetIdentity(model, rm.variableId, bl.element ?? rm.element, bl.aggregate ?? rm.aggregate, 'reference_mode');
+      addPoints(identity, ev.dataPoints, ev.id);
     }
-
-    if (!variableId || !name) continue;
-    if (!targets.has(variableId)) {
-      targets.set(variableId, { variableId, name, kind, points: [], sources: [] });
-    }
-    const target = targets.get(variableId);
-    target.points.push(...ev.dataPoints.map(p => ({ time: p.time, value: p.value, source: ev.id })));
-    target.sources.push(ev.id);
   }
 
-  // Reference modes with their own sketchData or linked empirical evidence
+  // Reference modes with their own sketchData or linked empirical evidence.
   for (const rm of model.referenceModes || []) {
     if (!rm.variableId) continue;
     let points = [];
@@ -90,20 +128,11 @@ export function gatherTargets(model) {
       points = evidenceById[rm.evidenceId].dataPoints.map(p => ({ time: p.time, value: p.value, source: rm.evidenceId }));
     }
     if (points.length === 0) continue;
-
-    const allVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
-    const v = allVars.find(x => x.id === rm.variableId);
-    if (!v) continue;
-
-    if (!targets.has(rm.variableId)) {
-      targets.set(rm.variableId, { variableId: rm.variableId, name: v.name, kind: 'reference_mode', points: [], sources: [] });
-    }
-    const target = targets.get(rm.variableId);
-    target.points.push(...points);
-    if (rm.evidenceId) target.sources.push(rm.evidenceId);
+    const identity = targetIdentity(model, rm.variableId, rm.element, rm.aggregate, 'reference_mode');
+    addPoints(identity, points, rm.evidenceId || rm.id);
   }
 
-  // Deduplicate by (time, source)
+  // Deduplicate by (time, value, source)
   for (const target of targets.values()) {
     const seen = new Set();
     target.points = target.points.filter(p => {
@@ -118,15 +147,39 @@ export function gatherTargets(model) {
   return [...targets.values()];
 }
 
-// Targets whose variable has a value per subscript element. Fitting
-// compares one number per time point, so these can't be scored yet —
-// callers list them up front instead of letting them vanish.
+// Targets that cannot be scored without a choice: a whole-variable record
+// on a subscripted variable, or an element no longer in the model. Kept
+// under the old name for callers; the UI lists them as "not compared".
 export function subscriptedTargets(model) {
-  const allVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
-  return gatherTargets(model).filter(target => {
-    const v = allVars.find(x => x.id === target.variableId);
-    return v && (Array.isArray(v.subscripts) ? v.subscripts.length > 0 : !!v.subscript);
-  });
+  return gatherTargets(model).filter(target => target.ambiguous);
+}
+
+export const ambiguousTargets = subscriptedTargets;
+
+// The numeric series a target is scored against. A scalar variable is
+// itself; an element is that element's column; an aggregate is the sum or
+// mean of the target's known elements. An ambiguous target has no series.
+function targetSeries(result, target) {
+  const series = result.timeSeries[target.variableId];
+  if (!series || series.length === 0) return null;
+  const objectValued = series.some(v => v !== null && typeof v === 'object');
+
+  if (target.element) {
+    if (!objectValued) return null;
+    return series.map(row => (row && typeof row === 'object' ? row[target.element] : undefined));
+  }
+  if (target.aggregate) {
+    if (!objectValued || !target.elements?.length) return null;
+    return series.map(row => {
+      if (!row || typeof row !== 'object') return undefined;
+      const values = target.elements.map(e => row[e]);
+      if (values.some(v => typeof v !== 'number' || !Number.isFinite(v))) return undefined;
+      const total = values.reduce((a, b) => a + b, 0);
+      return target.aggregate === 'mean' ? total / values.length : total;
+    });
+  }
+  if (objectValued) return null; // ambiguous; listed by subscriptedTargets
+  return series;
 }
 
 export function compareEmpiricalData(model, result) {
@@ -136,16 +189,14 @@ export function compareEmpiricalData(model, result) {
   const comparisons = [];
 
   for (const target of targets) {
-    const series = result.timeSeries[target.variableId];
+    if (target.ambiguous) continue;
+    const series = targetSeries(result, target);
     if (!series) continue;
-    // A subscripted series holds one object per step ({ North: 3, … }),
-    // which has no single value to compare — skipped, not scored as NaN.
-    if (series.some(v => v !== null && typeof v === 'object')) continue;
 
     const points = target.points.map(p => {
       const simulated = linearInterpolate(result.timeAxis, series, p.time);
       return { time: p.time, observed: p.value, simulated };
-    }).filter(p => Number.isFinite(p.observed) && p.simulated !== null);
+    }).filter(p => Number.isFinite(p.observed) && Number.isFinite(p.simulated));
 
     if (points.length === 0) continue;
 
@@ -156,7 +207,10 @@ export function compareEmpiricalData(model, result) {
 
     comparisons.push({
       variableId: target.variableId,
-      name: target.name,
+      element: target.element,
+      aggregate: target.aggregate,
+      name: target.label,
+      label: target.label,
       kind: target.kind,
       points,
       ...metrics,

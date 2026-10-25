@@ -366,7 +366,7 @@ server.registerTool('loop_edit_model', {
 - add_evidence { description, type?, source?, strength?, dataPoints? [{time, value}], attachTo? [names] }
 - add_assumption { text, contested?, confidence?, attachTo? [names] }
 - attach { record (evidence or assumption id), to [names] }
-  (attachTo / to take variable names, or a causal link as "From -> To", e.g. "price -> demand")
+  (attachTo / to take variable names, one element as "Customers[East]", or a causal link as "From -> To", e.g. "price -> demand")
 - rename_element { range, from, to } — a subscript element, renamed everywhere: values, per-element equations, Var[Element] references
 - add_element { range, element | elements, copyFrom? | fill: "zero" } — add one or more elements, filling every subscripted constant's value for them from an existing element or explicitly at 0
 - remove_element { range, element } — remove it with its values and per-element equations; equations that index it are left for you to fix

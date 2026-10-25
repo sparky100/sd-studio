@@ -321,9 +321,9 @@ describe('InspectorPanel — constant Value field respects subscripted/boolean s
 
   test('a subscripted constant renders its per-element values read-only, with no corrupting number input', () => {
     render(<InspectorPanel selectedId="c1" selectedType="constant" model={subscriptedModel()} onChange={onChange} />);
-    expect(screen.getByText('Boston')).toBeTruthy();
+    expect(screen.getAllByText('Boston').length).toBeGreaterThan(0);
     expect(screen.getByText('10')).toBeTruthy();
-    expect(screen.getByText('NYC')).toBeTruthy();
+    expect(screen.getAllByText('NYC').length).toBeGreaterThan(0);
     expect(screen.getByText('20')).toBeTruthy();
     // The regression itself: no numeric input anywhere that could clobber
     // item.value wholesale. Units stays a text input, so scope the query to
@@ -482,5 +482,37 @@ describe('InspectorPanel — BackingSection "Open in Define" jump icon', () => {
     render(<InspectorPanel selectedId="c1" selectedType="constant" model={model} onChange={onChange} onSwitchToForms={onSwitchToForms} />);
     fireEvent.click(screen.getByLabelText('Open assumption in Define'));
     expect(onSwitchToForms).toHaveBeenCalledWith('as1');
+  });
+});
+
+describe('InspectorPanel — per-element backing', () => {
+  test('new evidence is attached to the chosen element', () => {
+    const onChange = vi.fn();
+    const m = {
+      ...baseModel,
+      subscriptRanges: [{ id: 'r', name: 'Region', elements: ['East', 'West'] }],
+      stocks: [{ ...baseModel.stocks[0], subscripts: ['r'] }],
+      evidence: [], assumptions: [], backingLinks: [],
+    };
+    render(<InspectorPanel selectedId="s1" selectedType="stock" model={m} onChange={onChange} />);
+    fireEvent.change(screen.getByLabelText('Backing element'), { target: { value: 'East' } });
+    fireEvent.click(screen.getByText('+ Add evidence'));
+    const next = onChange.mock.calls[0][0];
+    expect(next.backingLinks).toHaveLength(1);
+    expect(next.backingLinks[0]).toMatchObject({ targetId: 's1', targetType: 'stock', element: 'East' });
+  });
+
+  test('an existing link on an element says which element it is for', () => {
+    const m = {
+      ...baseModel,
+      subscriptRanges: [{ id: 'r', name: 'Region', elements: ['East', 'West'] }],
+      stocks: [{ ...baseModel.stocks[0], subscripts: ['r'] }],
+      evidence: [{ id: 'e1', type: 'data', description: 'East sales' }],
+      assumptions: [],
+      backingLinks: [{ id: 'b1', recordType: 'evidence', recordId: 'e1', targetType: 'stock', targetId: 's1', element: 'East' }],
+    };
+    render(<InspectorPanel selectedId="s1" selectedType="stock" model={m} onChange={() => {}} />);
+    expect(screen.getByText('For East')).toBeTruthy();
+    expect(screen.getByDisplayValue('East sales')).toBeTruthy();
   });
 });

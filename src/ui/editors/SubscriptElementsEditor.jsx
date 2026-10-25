@@ -88,7 +88,7 @@ export default function SubscriptElementsEditor({ range, model, onChange, onElem
     setNotice(null);
     if (elements.length <= 1) { setError('A subscript range needs at least one element.'); return; }
     const plan = planSubscriptElementRemoval(model, range.id, el);
-    if (!plan.references.length && !plan.values && !plan.overrides) {
+    if (!plan.references.length && !plan.values && !plan.overrides && !plan.backingLinks) {
       onChange(removeSubscriptElement(model, range.id, el));
       return;
     }
@@ -183,6 +183,7 @@ export default function SubscriptElementsEditor({ range, model, onChange, onElem
             {[
               pendingRemoval.plan.values && `${pendingRemoval.plan.values} value${pendingRemoval.plan.values === 1 ? '' : 's'} for it will be removed`,
               pendingRemoval.plan.overrides && `${pendingRemoval.plan.overrides} per-element equation${pendingRemoval.plan.overrides === 1 ? '' : 's'} for it will be removed`,
+              pendingRemoval.plan.backingLinks && `${pendingRemoval.plan.backingLinks} evidence/assumption link${pendingRemoval.plan.backingLinks === 1 ? '' : 's'} for it will be removed`,
             ].filter(Boolean).join('; ')}
             {pendingRemoval.plan.references.length > 0 && (
               <>{(pendingRemoval.plan.values || pendingRemoval.plan.overrides) ? '. ' : ''}{`It is used in the equations of ${pendingRemoval.plan.references.map(r => r.name).join(', ')} — those will stop validating until you change them.`}</>

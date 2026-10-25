@@ -23289,146 +23289,6 @@ function classifyModelLevers(model) {
   };
 }
 
-// ../src/engine/compareData.js
-function linearInterpolate(timeAxis, series, t) {
-  if (!timeAxis || !series || timeAxis.length === 0 || series.length === 0) return null;
-  if (t <= timeAxis[0]) return series[0];
-  const last = timeAxis.length - 1;
-  if (t >= timeAxis[last]) return series[last];
-  let i = 0;
-  while (i < last && timeAxis[i + 1] <= t) i++;
-  const t0 = timeAxis[i], t1 = timeAxis[i + 1];
-  const v0 = series[i], v1 = series[i + 1];
-  if (t1 === t0) return v0;
-  const frac = (t - t0) / (t1 - t0);
-  return v0 + (v1 - v0) * frac;
-}
-function computeMetrics(observed, simulated) {
-  const pairs = observed.map((obs, i) => ({ obs, sim: simulated[i] })).filter((p) => Number.isFinite(p.obs) && Number.isFinite(p.sim));
-  if (pairs.length === 0) return null;
-  const n = pairs.length;
-  const errors = pairs.map((p) => p.sim - p.obs);
-  const squared = errors.map((e) => e * e);
-  const absErrors = errors.map((e) => Math.abs(e));
-  const rmse = Math.sqrt(squared.reduce((a, b) => a + b, 0) / n);
-  const mae = absErrors.reduce((a, b) => a + b, 0) / n;
-  const mape = pairs.reduce((sum, p) => sum + (p.obs !== 0 ? Math.abs((p.sim - p.obs) / p.obs) : 0), 0) / n;
-  const meanObs = pairs.reduce((sum, p) => sum + p.obs, 0) / n;
-  const ssTot = pairs.reduce((sum, p) => sum + (p.obs - meanObs) ** 2, 0);
-  const ssRes = squared.reduce((a, b) => a + b, 0);
-  const r2 = ssTot > 0 ? 1 - ssRes / ssTot : null;
-  return { rmse, mae, mape, r2, count: n };
-}
-function gatherTargets(model) {
-  const targets = /* @__PURE__ */ new Map();
-  const evidenceById = Object.fromEntries((model.evidence || []).map((e) => [e.id, e]));
-  for (const bl of model.backingLinks || []) {
-    if (bl.recordType !== "evidence") continue;
-    const ev = evidenceById[bl.recordId];
-    if (!ev || !ev.dataPoints || ev.dataPoints.length === 0) continue;
-    let variableId = null;
-    let name = null;
-    let kind = null;
-    if (bl.targetType === "stock" || bl.targetType === "flow" || bl.targetType === "variable") {
-      variableId = bl.targetId;
-      const allVars = [...model.stocks || [], ...model.flows || [], ...model.auxiliaries || [], ...model.constants || []];
-      const v = allVars.find((x) => x.id === variableId);
-      if (v) {
-        name = v.name;
-        kind = bl.targetType;
-      }
-    } else if (bl.targetType === "reference_mode") {
-      const rm = (model.referenceModes || []).find((r) => r.id === bl.targetId);
-      if (rm?.variableId) {
-        variableId = rm.variableId;
-        const allVars = [...model.stocks || [], ...model.flows || [], ...model.auxiliaries || [], ...model.constants || []];
-        const v = allVars.find((x) => x.id === variableId);
-        if (v) {
-          name = v.name;
-          kind = "reference_mode";
-        }
-      }
-    }
-    if (!variableId || !name) continue;
-    if (!targets.has(variableId)) {
-      targets.set(variableId, { variableId, name, kind, points: [], sources: [] });
-    }
-    const target = targets.get(variableId);
-    target.points.push(...ev.dataPoints.map((p) => ({ time: p.time, value: p.value, source: ev.id })));
-    target.sources.push(ev.id);
-  }
-  for (const rm of model.referenceModes || []) {
-    if (!rm.variableId) continue;
-    let points = [];
-    if (rm.sketchData && rm.sketchData.length > 0) {
-      points = rm.sketchData.map((p) => ({ time: p.time, value: p.value, source: rm.id }));
-    } else if (rm.evidenceId && evidenceById[rm.evidenceId]?.dataPoints) {
-      points = evidenceById[rm.evidenceId].dataPoints.map((p) => ({ time: p.time, value: p.value, source: rm.evidenceId }));
-    }
-    if (points.length === 0) continue;
-    const allVars = [...model.stocks || [], ...model.flows || [], ...model.auxiliaries || [], ...model.constants || []];
-    const v = allVars.find((x) => x.id === rm.variableId);
-    if (!v) continue;
-    if (!targets.has(rm.variableId)) {
-      targets.set(rm.variableId, { variableId: rm.variableId, name: v.name, kind: "reference_mode", points: [], sources: [] });
-    }
-    const target = targets.get(rm.variableId);
-    target.points.push(...points);
-    if (rm.evidenceId) target.sources.push(rm.evidenceId);
-  }
-  for (const target of targets.values()) {
-    const seen = /* @__PURE__ */ new Set();
-    target.points = target.points.filter((p) => {
-      const key = `${p.time}:${p.value}:${p.source}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-    target.points.sort((a, b) => a.time - b.time);
-  }
-  return [...targets.values()];
-}
-function subscriptedTargets(model) {
-  const allVars = [...model.stocks || [], ...model.flows || [], ...model.auxiliaries || [], ...model.constants || []];
-  return gatherTargets(model).filter((target) => {
-    const v = allVars.find((x) => x.id === target.variableId);
-    return v && (Array.isArray(v.subscripts) ? v.subscripts.length > 0 : !!v.subscript);
-  });
-}
-function compareEmpiricalData(model, result) {
-  if (!result?.timeSeries || !result?.timeAxis) return { comparisons: [], summary: null };
-  const targets = gatherTargets(model);
-  const comparisons = [];
-  for (const target of targets) {
-    const series = result.timeSeries[target.variableId];
-    if (!series) continue;
-    if (series.some((v) => v !== null && typeof v === "object")) continue;
-    const points = target.points.map((p) => {
-      const simulated2 = linearInterpolate(result.timeAxis, series, p.time);
-      return { time: p.time, observed: p.value, simulated: simulated2 };
-    }).filter((p) => Number.isFinite(p.observed) && p.simulated !== null);
-    if (points.length === 0) continue;
-    const observed = points.map((p) => p.observed);
-    const simulated = points.map((p) => p.simulated);
-    const metrics = computeMetrics(observed, simulated);
-    if (!metrics) continue;
-    comparisons.push({
-      variableId: target.variableId,
-      name: target.name,
-      kind: target.kind,
-      points,
-      ...metrics
-    });
-  }
-  const summary = comparisons.length > 0 ? {
-    rmse: comparisons.reduce((sum, c) => sum + c.rmse, 0) / comparisons.length,
-    mae: comparisons.reduce((sum, c) => sum + c.mae, 0) / comparisons.length,
-    mape: comparisons.reduce((sum, c) => sum + c.mape, 0) / comparisons.length,
-    count: comparisons.reduce((sum, c) => sum + c.count, 0)
-  } : null;
-  return { comparisons, summary };
-}
-
 // ../src/engine/subscriptUtils.js
 function getSubscripts(v) {
   if (v?.subscripts?.length) return v.subscripts;
@@ -23470,6 +23330,176 @@ function elementsOfSubscripts(subscriptIds, rangeById) {
     combos = next;
   }
   return combos.map(composeElementKey);
+}
+
+// ../src/engine/compareData.js
+function linearInterpolate(timeAxis, series, t) {
+  if (!timeAxis || !series || timeAxis.length === 0 || series.length === 0) return null;
+  if (t <= timeAxis[0]) return series[0];
+  const last = timeAxis.length - 1;
+  if (t >= timeAxis[last]) return series[last];
+  let i = 0;
+  while (i < last && timeAxis[i + 1] <= t) i++;
+  const t0 = timeAxis[i], t1 = timeAxis[i + 1];
+  const v0 = series[i], v1 = series[i + 1];
+  if (t1 === t0) return v0;
+  const frac = (t - t0) / (t1 - t0);
+  return v0 + (v1 - v0) * frac;
+}
+function computeMetrics(observed, simulated) {
+  const pairs = observed.map((obs, i) => ({ obs, sim: simulated[i] })).filter((p) => Number.isFinite(p.obs) && Number.isFinite(p.sim));
+  if (pairs.length === 0) return null;
+  const n = pairs.length;
+  const errors = pairs.map((p) => p.sim - p.obs);
+  const squared = errors.map((e) => e * e);
+  const absErrors = errors.map((e) => Math.abs(e));
+  const rmse = Math.sqrt(squared.reduce((a, b) => a + b, 0) / n);
+  const mae = absErrors.reduce((a, b) => a + b, 0) / n;
+  const mape = pairs.reduce((sum, p) => sum + (p.obs !== 0 ? Math.abs((p.sim - p.obs) / p.obs) : 0), 0) / n;
+  const meanObs = pairs.reduce((sum, p) => sum + p.obs, 0) / n;
+  const ssTot = pairs.reduce((sum, p) => sum + (p.obs - meanObs) ** 2, 0);
+  const ssRes = squared.reduce((a, b) => a + b, 0);
+  const r2 = ssTot > 0 ? 1 - ssRes / ssTot : null;
+  return { rmse, mae, mape, r2, count: n };
+}
+function allVariables(model) {
+  return [...model.stocks || [], ...model.flows || [], ...model.auxiliaries || [], ...model.constants || []];
+}
+function rangeMap(model) {
+  return Object.fromEntries((model.subscriptRanges || []).map((r) => [r.id, r]));
+}
+function targetIdentity(model, variableId, element = null, aggregate2 = null, kind = null) {
+  const v = allVariables(model).find((x) => x.id === variableId);
+  if (!v) return null;
+  const subs = getSubscripts(v);
+  const elements = elementsOfSubscripts(subs, rangeMap(model));
+  const requestedElement = element ? String(element) : null;
+  const elementMissing = !!requestedElement && !elements.includes(requestedElement);
+  const el = requestedElement;
+  const agg = aggregate2 === "sum" || aggregate2 === "mean" ? aggregate2 : null;
+  const ambiguous = subs.length > 0 && !el && !agg || elementMissing;
+  const name = el ? elementVariableName(v.name, el) : agg === "sum" ? `SUM(${v.name})` : agg === "mean" ? `MEAN(${v.name})` : v.name;
+  return {
+    key: `${variableId}::${el || ""}::${agg || ""}`,
+    variableId,
+    element: el,
+    elementLabel: el ? elementLabel(el) : null,
+    aggregate: agg,
+    elements,
+    name,
+    label: name,
+    kind,
+    ambiguous,
+    elementMissing
+  };
+}
+function gatherTargets(model) {
+  const targets = /* @__PURE__ */ new Map();
+  const evidenceById = Object.fromEntries((model.evidence || []).map((e) => [e.id, e]));
+  const addPoints = (identity, points, source) => {
+    if (!identity) return;
+    if (!targets.has(identity.key)) targets.set(identity.key, { ...identity, points: [], sources: [] });
+    const target = targets.get(identity.key);
+    target.points.push(...points.map((p) => ({ time: p.time, value: p.value, source })));
+    if (source) target.sources.push(source);
+  };
+  for (const bl of model.backingLinks || []) {
+    if (bl.recordType !== "evidence") continue;
+    const ev = evidenceById[bl.recordId];
+    if (!ev || !ev.dataPoints || ev.dataPoints.length === 0) continue;
+    if (bl.targetType === "stock" || bl.targetType === "flow" || bl.targetType === "variable") {
+      const identity = targetIdentity(model, bl.targetId, bl.element, bl.aggregate, bl.targetType);
+      addPoints(identity, ev.dataPoints, ev.id);
+    } else if (bl.targetType === "reference_mode") {
+      const rm = (model.referenceModes || []).find((r) => r.id === bl.targetId);
+      if (!rm?.variableId) continue;
+      const identity = targetIdentity(model, rm.variableId, bl.element ?? rm.element, bl.aggregate ?? rm.aggregate, "reference_mode");
+      addPoints(identity, ev.dataPoints, ev.id);
+    }
+  }
+  for (const rm of model.referenceModes || []) {
+    if (!rm.variableId) continue;
+    let points = [];
+    if (rm.sketchData && rm.sketchData.length > 0) {
+      points = rm.sketchData.map((p) => ({ time: p.time, value: p.value, source: rm.id }));
+    } else if (rm.evidenceId && evidenceById[rm.evidenceId]?.dataPoints) {
+      points = evidenceById[rm.evidenceId].dataPoints.map((p) => ({ time: p.time, value: p.value, source: rm.evidenceId }));
+    }
+    if (points.length === 0) continue;
+    const identity = targetIdentity(model, rm.variableId, rm.element, rm.aggregate, "reference_mode");
+    addPoints(identity, points, rm.evidenceId || rm.id);
+  }
+  for (const target of targets.values()) {
+    const seen = /* @__PURE__ */ new Set();
+    target.points = target.points.filter((p) => {
+      const key = `${p.time}:${p.value}:${p.source}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    target.points.sort((a, b) => a.time - b.time);
+  }
+  return [...targets.values()];
+}
+function subscriptedTargets(model) {
+  return gatherTargets(model).filter((target) => target.ambiguous);
+}
+function targetSeries(result, target) {
+  const series = result.timeSeries[target.variableId];
+  if (!series || series.length === 0) return null;
+  const objectValued = series.some((v) => v !== null && typeof v === "object");
+  if (target.element) {
+    if (!objectValued) return null;
+    return series.map((row) => row && typeof row === "object" ? row[target.element] : void 0);
+  }
+  if (target.aggregate) {
+    if (!objectValued || !target.elements?.length) return null;
+    return series.map((row) => {
+      if (!row || typeof row !== "object") return void 0;
+      const values = target.elements.map((e) => row[e]);
+      if (values.some((v) => typeof v !== "number" || !Number.isFinite(v))) return void 0;
+      const total = values.reduce((a, b) => a + b, 0);
+      return target.aggregate === "mean" ? total / values.length : total;
+    });
+  }
+  if (objectValued) return null;
+  return series;
+}
+function compareEmpiricalData(model, result) {
+  if (!result?.timeSeries || !result?.timeAxis) return { comparisons: [], summary: null };
+  const targets = gatherTargets(model);
+  const comparisons = [];
+  for (const target of targets) {
+    if (target.ambiguous) continue;
+    const series = targetSeries(result, target);
+    if (!series) continue;
+    const points = target.points.map((p) => {
+      const simulated2 = linearInterpolate(result.timeAxis, series, p.time);
+      return { time: p.time, observed: p.value, simulated: simulated2 };
+    }).filter((p) => Number.isFinite(p.observed) && Number.isFinite(p.simulated));
+    if (points.length === 0) continue;
+    const observed = points.map((p) => p.observed);
+    const simulated = points.map((p) => p.simulated);
+    const metrics = computeMetrics(observed, simulated);
+    if (!metrics) continue;
+    comparisons.push({
+      variableId: target.variableId,
+      element: target.element,
+      aggregate: target.aggregate,
+      name: target.label,
+      label: target.label,
+      kind: target.kind,
+      points,
+      ...metrics
+    });
+  }
+  const summary = comparisons.length > 0 ? {
+    rmse: comparisons.reduce((sum, c) => sum + c.rmse, 0) / comparisons.length,
+    mae: comparisons.reduce((sum, c) => sum + c.mae, 0) / comparisons.length,
+    mape: comparisons.reduce((sum, c) => sum + c.mape, 0) / comparisons.length,
+    count: comparisons.reduce((sum, c) => sum + c.count, 0)
+  } : null;
+  return { comparisons, summary };
 }
 
 // ../src/engine/initialEvaluation.js
@@ -25026,7 +25056,7 @@ function isInterfaceDeclared(subModel) {
 function subModelIdOf(v) {
   return v?.subModelId ?? v?.sectorId ?? null;
 }
-function allVariables(model) {
+function allVariables2(model) {
   const out = [];
   for (const [kind, key] of KIND_LIST) {
     for (const v of model[key] || []) if (v) out.push({ kind, key, variable: v });
@@ -25056,14 +25086,14 @@ function referencedIds(kind, v, byName) {
 function indexByName(model) {
   const byName = /* @__PURE__ */ new Map();
   const byId = /* @__PURE__ */ new Map();
-  for (const entry of allVariables(model)) {
+  for (const entry of allVariables2(model)) {
     if (!byName.has(entry.variable.name)) byName.set(entry.variable.name, entry);
     byId.set(entry.variable.id, entry);
   }
   return { byName, byId };
 }
 function subModelPorts(model, subModelId2) {
-  return allVariables(model).filter(({ variable }) => subModelIdOf(variable) === subModelId2 && PORT_KINDS.includes(variable.port)).map(({ kind, variable }) => ({
+  return allVariables2(model).filter(({ variable }) => subModelIdOf(variable) === subModelId2 && PORT_KINDS.includes(variable.port)).map(({ kind, variable }) => ({
     id: variable.id,
     name: variable.name,
     kind,
@@ -25079,7 +25109,7 @@ function subModelInterfaceIssues(model, subModelId2) {
   const issues = [];
   const label = subModel.name || "Sub-model";
   const isMember = (id) => subModelIdOf(byId.get(id)?.variable) === subModelId2;
-  for (const { kind, variable } of allVariables(model)) {
+  for (const { kind, variable } of allVariables2(model)) {
     const inside = subModelIdOf(variable) === subModelId2;
     if (inside && variable.port) {
       const wrongKind = !PORT_KINDS.includes(variable.port) || variable.port === "in" && kind !== "auxiliary" || variable.port === "flow" && kind !== "flow" && kind !== "stock";
@@ -25183,9 +25213,9 @@ function declareSubModelInterface(model, subModelId2) {
   if (!subModel) return { model, created: [], outputs: [], flowPorts: [] };
   const { byName, byId } = indexByName(model);
   const isMember = (id) => subModelIdOf(byId.get(id)?.variable) === subModelId2;
-  const takenNames = new Set(allVariables(model).map((e) => e.variable.name));
+  const takenNames = new Set(allVariables2(model).map((e) => e.variable.name));
   const takenIds = /* @__PURE__ */ new Set([
-    ...allVariables(model).map((e) => e.variable.id),
+    ...allVariables2(model).map((e) => e.variable.id),
     ...(model.tableFunctions || []).map((t) => t?.id),
     ...(model.causalLinks || []).map((l) => l?.id)
   ]);
@@ -25200,7 +25230,7 @@ function declareSubModelInterface(model, subModelId2) {
   const sources = [];
   const seenSource = /* @__PURE__ */ new Set();
   const outputIds = /* @__PURE__ */ new Set();
-  for (const { kind, variable } of allVariables(model)) {
+  for (const { kind, variable } of allVariables2(model)) {
     const inside = subModelIdOf(variable) === subModelId2;
     for (const refId of referencedIds(kind, variable, byName)) {
       if (inside && variable.port !== "in" && !isMember(refId) && !seenSource.has(refId)) {
@@ -25284,7 +25314,7 @@ function declareSubModelInterface(model, subModelId2) {
   }
   const nodes = model.graph?.nodes;
   if (nodes && newPorts.length > 0) {
-    const memberPositions = allVariables(model).filter(({ variable }) => subModelIdOf(variable) === subModelId2 && nodes[variable.id]).map(({ variable }) => nodes[variable.id]);
+    const memberPositions = allVariables2(model).filter(({ variable }) => subModelIdOf(variable) === subModelId2 && nodes[variable.id]).map(({ variable }) => nodes[variable.id]);
     if (memberPositions.length > 0) {
       const x = Math.min(...memberPositions.map((p) => p.x)) - 160;
       const y0 = Math.min(...memberPositions.map((p) => p.y));
@@ -27805,7 +27835,7 @@ function buildAIDesignerPrompt(userMessage, currentModel, conversationHistory = 
   const backingDataSchema = allowBackingData ? `referenceModes: [],
   evidence: [{id, type: 'data'|'literature'|'expert_judgment'|'anecdote', description, source, strength, dateCaptured}],
   assumptions: [{id, text, contested, confidence}],
-  backingLinks: [{id, recordType: 'evidence'|'assumption', recordId, targetType: 'stock'|'flow'|'variable'|'causal_link', targetId}],` : `referenceModes: [], evidence: [], assumptions: [], backingLinks: [],`;
+  backingLinks: [{id, recordType: 'evidence'|'assumption', recordId, targetType: 'stock'|'flow'|'variable'|'causal_link', targetId, element?, aggregate?}],` : `referenceModes: [], evidence: [], assumptions: [], backingLinks: [],`;
   const schema = `{
   name: string,
   description: string,
@@ -27942,12 +27972,15 @@ CRITICAL RULES:
   subscripted constants, not in separate variables or "exceptEquations". Compute a total ONCE in a scalar
   auxiliary with SUM(...), and reference it \u2014 do not recompute the total inside each segment. Use
   "exceptEquations" only for a genuine mathematical exception, never as a way to parameterise a segment. When
-  you add an element to a range, give every subscripted constant a value for it.
+  you add an element to a range, give every subscripted constant a value for it. When evidence backs one
+  segment, set the backing link's "element" to that element's name; for a whole-variable series on a
+  subscripted variable, set "aggregate": "sum" or "mean" instead. Never attach several segments' figures to one
+  whole-variable link \u2014 they are separate targets.
 ${allowBackingData ? `- Always return "referenceModes" as an empty array \u2014 these are behavior-over-time trend sketches, populated by human curation inside the app, not by this prompt.
 - You MAY populate "evidence" and "assumptions" to back your model's structure, subject to a hard distinction between the two:
   - "evidence" entries are for claims you can ground in a genuine, identifiable source \u2014 a real dataset, publication, or named expert judgment. Put that source in the "source" field (e.g. "WHO obesity prevalence report 2023", "domain expert judgment"). NEVER fabricate a citation or invent a source that doesn't exist. If you cannot name a real source for a claim, do not create an evidence record for it \u2014 model it as an assumption instead.
   - "assumptions" entries are for any unverified premise, structural choice, or parameter guess you're relying on \u2014 these need no source, just clear "text" describing what's being assumed. Set "contested": true if it's a genuinely debatable/uncertain call. Include as many assumptions as are useful.
-  - Every evidence/assumption record must have at least one corresponding entry in "backingLinks" ({id, recordType: 'evidence'|'assumption', recordId, targetType, targetId}) connecting it to a real element you defined in this same response (targetType one of stock/flow/variable/causal_link; recordId/targetId matching ids you assigned above).` : `- Always return "referenceModes", "evidence", "assumptions", and "backingLinks" as empty arrays, whether generating a new model or editing an existing one. These are behavior-over-time trends and evidence/assumption tracking, populated by human curation elsewhere in the app (canvas Inspector, Interview tab, Evidence Coverage) \u2014 never invent content for them, and any existing content is preserved automatically outside of what you return.`}
+  - Every evidence/assumption record must have at least one corresponding entry in "backingLinks" ({id, recordType: 'evidence'|'assumption', recordId, targetType, targetId, element?}) connecting it to a real element you defined in this same response (targetType one of stock/flow/variable/causal_link; recordId/targetId matching ids you assigned above).` : `- Always return "referenceModes", "evidence", "assumptions", and "backingLinks" as empty arrays, whether generating a new model or editing an existing one. These are behavior-over-time trends and evidence/assumption tracking, populated by human curation elsewhere in the app (canvas Inspector, Interview tab, Evidence Coverage) \u2014 never invent content for them, and any existing content is preserved automatically outside of what you return.`}
 
 RESPONSE FORMAT:
 - If the request gives you enough to work with \u2014 even loosely specified \u2014 respond with the model JSON as usual, plus an optional "parameterGuesses" array of short strings (each <=15 words) listing any parameter values, units, or structural choices you had to invent because they weren't specified. Omit or leave "parameterGuesses" empty if nothing had to be guessed. (Note: this is separate from the model's own "assumptions" field, which is structured evidence/assumption-tracking data, not this chat-facing guess list.)
@@ -28485,13 +28518,14 @@ function buildModelDocumentation(model, { includeEvidence = true } = {}) {
     return id;
   };
   const subModelName = (id) => (m.subModels || []).find((sm) => sm.id === id)?.name || null;
-  const backingFor2 = (targetType, targetId) => backingLinks.filter((bl) => bl.targetType === targetType && bl.targetId === targetId).map((bl) => {
+  const backingFor2 = (targetType, targetId, element = void 0) => backingLinks.filter((bl) => bl.targetType === targetType && bl.targetId === targetId && (element === void 0 || (bl.element || null) === element)).map((bl) => {
     const isEvidence = bl.recordType === "evidence";
     const record2 = isEvidence ? evidenceById.get(bl.recordId) : assumptionById.get(bl.recordId);
     if (!record2) return null;
     return {
       recordType: bl.recordType,
       id: record2.id,
+      element: bl.element || null,
       detail: backingDetail(record2, bl.recordType),
       contested: !!record2.contested,
       strength: record2.strength || null,
@@ -28501,6 +28535,15 @@ function buildModelDocumentation(model, { includeEvidence = true } = {}) {
   }).filter(Boolean).sort((a, b) => a.recordType === b.recordType ? String(a.id).localeCompare(String(b.id)) : a.recordType === "evidence" ? -1 : 1);
   const variables = [];
   const formulaNames = allVariableNames(m);
+  const elementBackingFor = (v, targetType) => {
+    const links = backingFor2(targetType, v.id);
+    const elements = [...new Set(links.map((l) => l.element).filter(Boolean))];
+    return elements.map((el) => ({
+      element: el,
+      label: elementLabel(el),
+      backing: backingFor2(targetType, v.id, el)
+    }));
+  };
   for (const [kind, group] of [["stock", stocks], ["flow", flows], ["auxiliary", auxiliaries], ["constant", constants]]) {
     for (const v of group) {
       const targetType = kind === "stock" ? "stock" : kind === "flow" ? "flow" : "variable";
@@ -28519,7 +28562,8 @@ function buildModelDocumentation(model, { includeEvidence = true } = {}) {
         subModel: subModelName(v.subModelId),
         inflows: kind === "stock" ? flows.filter((f) => f.destStockId === v.id).map((f) => f.name) : [],
         outflows: kind === "stock" ? flows.filter((f) => f.sourceStockId === v.id).map((f) => f.name) : [],
-        backing: backingFor2(targetType, v.id)
+        backing: backingFor2(targetType, v.id, null),
+        elementBacking: elementBackingFor(v, targetType)
       });
     }
   }
@@ -28809,12 +28853,21 @@ function modelDocumentationMarkdown(doc) {
       out.push("", "**Parts:**", "", "```", ...v.parts, "```");
     }
     if (!ev) {
-    } else if (v.backing.length === 0) {
-      out.push("- **Backing:** _none recorded_");
     } else {
-      for (const b of v.backing) {
-        const label = b.recordType === "evidence" ? "Evidence" : "Assumption";
-        out.push(`- **${label}:** ${b.detail}`);
+      const elementBacking = (v.elementBacking || []).filter((eb) => eb.backing.length > 0);
+      if (v.backing.length === 0 && elementBacking.length === 0) {
+        out.push("- **Backing:** _none recorded_");
+      } else {
+        for (const b of v.backing) {
+          const label = b.recordType === "evidence" ? "Evidence" : "Assumption";
+          out.push(`- **${label}:** ${b.detail}`);
+        }
+        for (const eb of elementBacking) {
+          for (const b of eb.backing) {
+            const label = b.recordType === "evidence" ? "Evidence" : "Assumption";
+            out.push(`- **${label} \u2014 ${eb.label}:** ${b.detail}`);
+          }
+        }
       }
     }
     out.push("");
@@ -29319,7 +29372,7 @@ function findVariable3(model, id) {
   }
   return null;
 }
-function rangeMap(model) {
+function rangeMap2(model) {
   return Object.fromEntries((model?.subscriptRanges || []).map((r) => [r.id, r]));
 }
 function specSeries(model, result, spec) {
@@ -29333,7 +29386,7 @@ function specSeries(model, result, spec) {
     if (!v) return { status: "missing-variable" };
     const subs = getSubscripts(v);
     if (subs.length === 0) return { status: "not-subscripted" };
-    const elements = elementsOfSubscripts(subs, rangeMap(model));
+    const elements = elementsOfSubscripts(subs, rangeMap2(model));
     if (elements.length === 0) return { status: "no-elements" };
     const series = result?.timeSeries?.[v.id];
     if (!series || series.length === 0) return { status: "missing" };
@@ -29357,7 +29410,7 @@ function specSeries(model, result, spec) {
     const subs = getSubscripts(v);
     if (subs.length > 0) {
       if (!spec.element) return { status: "needs-element" };
-      const elements = elementsOfSubscripts(subs, rangeMap(model));
+      const elements = elementsOfSubscripts(subs, rangeMap2(model));
       if (!elements.includes(spec.element)) return { status: "missing-element" };
       return {
         values: series.map((row) => row && typeof row === "object" ? row[spec.element] : NaN),
@@ -29446,7 +29499,7 @@ function checkStockBalanceTest(model, result, test) {
   const subs = getSubscripts(v);
   const label = elementVariableName(v.name, test.element || null);
   if (subs.length > 0 && test.element) {
-    const elements = elementsOfSubscripts(subs, rangeMap(model));
+    const elements = elementsOfSubscripts(subs, rangeMap2(model));
     if (!elements.includes(test.element)) return { ...base, label, reason: "missing-element" };
   }
   const needle = subs.length > 0 && !test.element ? `Stock '${v.name}[` : `Stock '${label}'`;
@@ -31245,7 +31298,7 @@ function calibrateModel(model, paramSpecs, config2, options = {}) {
   if (paramSpecs.length === 0) {
     return { bestParams: {}, payoff: Infinity, comparisons: [], evaluations: 0, converged: false, subscriptedTargetsSkipped: [] };
   }
-  const subscriptedTargetsSkipped = subscriptedTargets(model).map((target) => target.name);
+  const subscriptedTargetsSkipped = subscriptedTargets(model).map((target) => target.label || target.name);
   const rng = createPrng(seed);
   let evaluationsUsed = 0;
   let best = null;
@@ -31747,6 +31800,8 @@ A segmented model should not become one copy of the model per segment. This temp
 - **The total is computed once.** \`total_customers = SUM(customers)\` is a scalar auxiliary. Reports and goals reference it; no segment equation recomputes the total.
 - **The model proves the total.** The Tests tab carries a conservation check, **Total = sum of segments**, and a per-element goal for East. Add a second segment with Define \u2192 Subscripts and the editor asks how to seed its values instead of leaving them at 0.
 
+- **Evidence lives with the segment.** The East and West CRM series are attached to \`customers[East]\` and \`customers[West]\`, so Run \u2192 Fit to data scores each region separately. A whole-variable record on a subscripted variable is reported as ambiguous, not merged.
+
 Try: open Run \u2192 Tests to see the conservation check and the per-element goal; change West's \`growth_rate\` in Define; run again. The total and the segment chart move together.`,
     subscriptRanges: [{ id: "region", name: "Region", elements: ["East", "West"] }],
     stocks: [
@@ -31806,6 +31861,46 @@ Try: open Run \u2192 Tests to see the conservation check and the per-element goa
     tableFunctions: [],
     causalLinks: [],
     subModels: [],
+    referenceModes: [],
+    evidence: [
+      {
+        id: "ev-east-customers",
+        type: "data",
+        description: "East customer counts from the regional CRM, at the start and every two years.",
+        source: "Regional CRM",
+        strength: 0.8,
+        dateCaptured: "2026-10-01",
+        dataPoints: [
+          { time: 0, value: 1200 },
+          { time: 2, value: 1408 },
+          { time: 4, value: 1653 },
+          { time: 6, value: 1939 },
+          { time: 8, value: 2275 },
+          { time: 10, value: 2671 }
+        ]
+      },
+      {
+        id: "ev-west-customers",
+        type: "data",
+        description: "West customer counts from the regional CRM, at the start and every two years.",
+        source: "Regional CRM",
+        strength: 0.7,
+        dateCaptured: "2026-10-01",
+        dataPoints: [
+          { time: 0, value: 800 },
+          { time: 2, value: 884 },
+          { time: 4, value: 977 },
+          { time: 6, value: 1080 },
+          { time: 8, value: 1193 },
+          { time: 10, value: 1319 }
+        ]
+      }
+    ],
+    assumptions: [],
+    backingLinks: [
+      { id: "bl-east-customers", recordType: "evidence", recordId: "ev-east-customers", targetType: "stock", targetId: "customers", element: "East" },
+      { id: "bl-west-customers", recordType: "evidence", recordId: "ev-west-customers", targetType: "stock", targetId: "customers", element: "West" }
+    ],
     goals: [
       {
         id: "goal-east-customers",
@@ -32010,10 +32105,10 @@ function renameSubscriptElement(model, rangeId, oldEl, newEl) {
   const range = (model.subscriptRanges || []).find((r) => r.id === rangeId);
   if (!range) throw new SubscriptElementError(`There is no subscript range with id "${rangeId}".`);
   if (!(range.elements || []).includes(oldEl)) throw new SubscriptElementError(`"${oldEl}" is not an element of ${range.name}.`);
-  if (newEl === oldEl) return { model, changes: { values: 0, overrides: 0, references: 0, overrideKeys: 0 } };
+  if (newEl === oldEl) return { model, changes: { values: 0, overrides: 0, references: 0, overrideKeys: 0, backingLinks: 0 } };
   const problem = elementNameProblem(range, newEl, { except: oldEl });
   if (problem) throw new SubscriptElementError(problem);
-  const changes = { values: 0, overrides: 0, references: 0, overrideKeys: 0 };
+  const changes = { values: 0, overrides: 0, references: 0, overrideKeys: 0, backingLinks: 0 };
   const byName = subscriptsByName(model);
   let next = {
     ...model,
@@ -32054,6 +32149,22 @@ function renameSubscriptElement(model, rangeId, oldEl, newEl) {
       })
     };
   }
+  if (Array.isArray(next.backingLinks) && next.backingLinks.length > 0) {
+    const subsById = /* @__PURE__ */ new Map();
+    for (const list of VARIABLE_LISTS) for (const v of next[list] || []) subsById.set(v.id, getSubscripts(v));
+    next = {
+      ...next,
+      backingLinks: next.backingLinks.map((bl) => {
+        if (!bl.element) return bl;
+        const subs = subsById.get(bl.targetId);
+        if (!subs?.includes(rangeId)) return bl;
+        const element = renameInKey(bl.element, subs, rangeId, oldEl, newEl);
+        if (element === bl.element) return bl;
+        changes.backingLinks++;
+        return { ...bl, element };
+      })
+    };
+  }
   const hidden = next.experimentDefaults?.hiddenSliderParams;
   if (Array.isArray(hidden)) {
     const renamed = renameOverrideKeys(Object.fromEntries(hidden.map((k) => [k, true])), next, rangeId, oldEl, newEl);
@@ -32084,6 +32195,7 @@ function planSubscriptElementRemoval(model, rangeId, el) {
   }
   let values = 0;
   let overrides = 0;
+  let backingLinks = 0;
   for (const list of VARIABLE_LISTS) {
     for (const v of model[list] || []) {
       const subs = getSubscripts(v);
@@ -32092,7 +32204,12 @@ function planSubscriptElementRemoval(model, rangeId, el) {
       overrides += Object.keys(v.exceptEquations || {}).filter((k) => keyHasElement(k, subs, rangeId, el)).length;
     }
   }
-  return { references, values, overrides };
+  for (const bl of model.backingLinks || []) {
+    const v = [...model.stocks || [], ...model.flows || [], ...model.auxiliaries || [], ...model.constants || []].find((x) => x.id === bl.targetId);
+    const subs = v ? getSubscripts(v) : [];
+    if (subs.includes(rangeId) && bl.element && keyHasElement(bl.element, subs, rangeId, el)) backingLinks++;
+  }
+  return { references, values, overrides, backingLinks };
 }
 function removeSubscriptElement(model, rangeId, el) {
   const range = (model.subscriptRanges || []).find((r) => r.id === rangeId);
@@ -32108,6 +32225,18 @@ function removeSubscriptElement(model, rangeId, el) {
         if (list === "constants" && v.value && typeof v.value === "object") out = { ...out, value: dropKeys(v.value, subs, rangeId, el) };
         if (v.exceptEquations) out = { ...out, exceptEquations: dropKeys(v.exceptEquations, subs, rangeId, el) };
         return out;
+      })
+    };
+  }
+  if (Array.isArray(next.backingLinks) && next.backingLinks.length > 0) {
+    const subsById = /* @__PURE__ */ new Map();
+    for (const list of VARIABLE_LISTS) for (const v of next[list] || []) subsById.set(v.id, getSubscripts(v));
+    next = {
+      ...next,
+      backingLinks: next.backingLinks.filter((bl) => {
+        if (!bl.element) return true;
+        const subs = subsById.get(bl.targetId);
+        return !(subs?.includes(rangeId) && keyHasElement(bl.element, subs, rangeId, el));
       })
     };
   }
@@ -32308,6 +32437,18 @@ function targetsFor(model, names) {
   return list.map((n) => {
     const link = String(n ?? "").match(/^(.+?)\s*->\s*(.+)$/);
     if (link) return causalLinkTarget(model, link[1].trim(), link[2].trim());
+    const indexed = String(n ?? "").match(/^(.+?)\s*\[\s*(.+?)\s*\]$/);
+    if (indexed) {
+      const hit2 = requireVariable(model, indexed[1], { kinds: ["stock", "flow", "auxiliary", "constant"] });
+      const subs = getSubscripts(hit2.v);
+      if (subs.length === 0) throw new EditError(`"${hit2.v.name}" is not subscripted; attach to it without an element.`);
+      const element = indexed[2].split(",").map((s) => s.trim()).join("|");
+      const rangeById = Object.fromEntries((model.subscriptRanges || []).map((r) => [r.id, r]));
+      if (!elementsOfSubscripts(subs, rangeById).includes(element)) {
+        throw new EditError(`"${indexed[2]}" is not an element of ${hit2.v.name}. Elements: ${elementsOfSubscripts(subs, rangeById).join(", ")}.`);
+      }
+      return { targetType: TARGET_TYPE[hit2.kind], targetId: hit2.v.id, element, name: `${hit2.v.name}[${indexed[2]}]` };
+    }
     const hit = requireVariable(model, n, { kinds: ["stock", "flow", "auxiliary", "constant"] });
     return { targetType: TARGET_TYPE[hit.kind], targetId: hit.v.id, name: hit.v.name };
   });
@@ -32320,13 +32461,13 @@ function causalLinkTarget(model, fromName, toName) {
   return { targetType: "causal_link", targetId: l.id, name: `${from.v.name} -> ${to.v.name}` };
 }
 function backingLinksFor(model, recordType2, recordId, targets) {
-  const existing = new Set((model.backingLinks || []).map((bl) => `${bl.recordType}|${bl.recordId}|${bl.targetType}|${bl.targetId}`));
+  const existing = new Set((model.backingLinks || []).map((bl) => `${bl.recordType}|${bl.recordId}|${bl.targetType}|${bl.targetId}|${bl.element || ""}`));
   const out = [];
   let m = model;
   for (const t of targets) {
-    if (existing.has(`${recordType2}|${recordId}|${t.targetType}|${t.targetId}`)) continue;
-    const id = newId(m, `${recordId}_${t.targetId}`, "bl_");
-    const link = { id, recordType: recordType2, recordId, targetType: t.targetType, targetId: t.targetId };
+    if (existing.has(`${recordType2}|${recordId}|${t.targetType}|${t.targetId}|${t.element || ""}`)) continue;
+    const id = newId(m, `${recordId}_${t.targetId}${t.element ? `_${t.element}` : ""}`, "bl_");
+    const link = { id, recordType: recordType2, recordId, targetType: t.targetType, targetId: t.targetId, ...t.element ? { element: t.element } : {} };
     out.push(link);
     m = { ...m, backingLinks: [...m.backingLinks || [], link] };
   }
@@ -32647,7 +32788,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.18";
+var VERSION = "0.8.19";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -33977,7 +34118,7 @@ async function explain(args, folder) {
 var NO_DATA = 'No data is attached to any variable. To compare the model with real data, add an "evidence" record with type "data" and "dataPoints": [{ "time", "value" }, \u2026], plus a "backingLinks" entry { "recordType": "evidence", "recordId": <evidence id>, "targetType": "stock" | "flow" | "variable", "targetId": <variable id> }.';
 function skippedLine(model) {
   const skipped = subscriptedTargets(model);
-  return skipped.length ? [`Not compared: ${skipped.map((s) => s.name).join(", ")} (subscripted \u2014 fitting handles single values only).`] : [];
+  return skipped.length ? [`Not compared: ${skipped.map((s) => s.label || s.name).join(", ")} (the data is on the whole variable; record it against an element or say it is a sum/mean).`] : [];
 }
 function fitReport(model, result) {
   const fit = compareEmpiricalData(model, result);
@@ -34002,7 +34143,10 @@ function fitData(model, result, changes = []) {
       const gap = typicalGap(c);
       return {
         name: c.name,
+        label: c.label || c.name,
         variableId: c.variableId,
+        element: c.element ?? null,
+        aggregate: c.aggregate ?? null,
         rmse: c.rmse,
         mae: c.mae,
         mape: c.mape,
@@ -34012,7 +34156,7 @@ function fitData(model, result, changes = []) {
         verdict: gapVerdict(gap)
       };
     }),
-    skipped: subscriptedTargets(model).map((s) => s.name)
+    skipped: subscriptedTargets(model).map((s) => s.label || s.name)
   };
 }
 async function checkFit(args, folder) {
@@ -34103,7 +34247,7 @@ async function calibrate(args, folder) {
   const lines = ["Best values found:", ...constants.map((s) => `- ${s.name}: ${fmt(s.was)} \u2192 ${fmt(s.now)} (searched ${fmt(s.min)} to ${fmt(s.max)})`)];
   if (!outcome.converged) lines.push("The search ran out of runs before settling, so these are the best found, not necessarily the best possible.");
   lines.push("", "Typical gap from the data:", ...gaps.map((g) => `- ${g.name}: ${g.beforeText} \u2192 ${g.afterText}`));
-  if (outcome.subscriptedTargetsSkipped?.length) lines.push(`Not matched (subscripted): ${outcome.subscriptedTargetsSkipped.join(", ")}.`);
+  if (outcome.subscriptedTargetsSkipped?.length) lines.push(`Not matched (no element chosen): ${outcome.subscriptedTargetsSkipped.join(", ")}.`);
   lines.push("", "A close fit shows these values are consistent with the data, not that they are right \u2014 check they are believable before relying on them.");
   if (savedText) {
     lines.push("", savedText);
@@ -35006,7 +35150,7 @@ server.registerTool("loop_edit_model", {
 - add_evidence { description, type?, source?, strength?, dataPoints? [{time, value}], attachTo? [names] }
 - add_assumption { text, contested?, confidence?, attachTo? [names] }
 - attach { record (evidence or assumption id), to [names] }
-  (attachTo / to take variable names, or a causal link as "From -> To", e.g. "price -> demand")
+  (attachTo / to take variable names, one element as "Customers[East]", or a causal link as "From -> To", e.g. "price -> demand")
 - rename_element { range, from, to } \u2014 a subscript element, renamed everywhere: values, per-element equations, Var[Element] references
 - add_element { range, element | elements, copyFrom? | fill: "zero" } \u2014 add one or more elements, filling every subscripted constant's value for them from an existing element or explicitly at 0
 - remove_element { range, element } \u2014 remove it with its values and per-element equations; equations that index it are left for you to fix

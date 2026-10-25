@@ -1,5 +1,5 @@
 {
-  "version": "0.8.18",
-  "notes": "Segmented models: the guide asks for one equation per variable, per-segment parameters, a total computed once with SUM, and expert exceptions only. Add or remove a subscript element with loop_edit_model, choosing which element to copy its values from or making the zero explicit. The guide includes a Two-Segment Customers template.",
-  "serverSha256": "339d7b5b387ec505b29512bb823d9ff596513bb224f994bcf968ff8e22f6875a"
+  "version": "0.8.19",
+  "notes": "Evidence and fit are per segment: attach a data series to Customers[East] (or say a whole-variable record is a sum/mean), and check fit and calibrate score each element separately instead of skipping the variable. The Two-Segment Customers template now carries East and West CRM data. Add or remove a subscript element with loop_edit_model, choosing the values to copy or making the zero explicit.",
+  "serverSha256": "1597d5a3848fc7287872b1d50d106c197e51162fa7805381f6983185481d213a"
 }

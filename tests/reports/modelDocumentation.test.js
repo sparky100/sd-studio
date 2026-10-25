@@ -483,3 +483,31 @@ describe('subscripted values and per-element equations', () => {
     expect(md).toContain('Customers[East]');
   });
 });
+
+describe('per-element evidence in the documentation', () => {
+  test('a link on an element is listed separately, not as the whole variable', () => {
+    const m = {
+      name: 'Segments',
+      description: '',
+      subscriptRanges: [{ id: 'r1', name: 'Region', elements: ['East', 'West'] }],
+      stocks: [{ id: 's1', name: 'Customers', units: 'people', initialEquation: '0', subscripts: ['r1'] }],
+      flows: [], auxiliaries: [], constants: [], tableFunctions: [], subModels: [], causalLinks: [], referenceModes: [],
+      evidence: [{ id: 'ev-east', type: 'data', description: 'East sales records', source: 'CRM', dataPoints: [{ time: 0, value: 100 }] }],
+      assumptions: [],
+      backingLinks: [{ id: 'bl-east', recordType: 'evidence', recordId: 'ev-east', targetType: 'stock', targetId: 's1', element: 'East' }],
+      goals: [],
+      graph: { nodes: {}, edges: [] },
+      experimentDefaults: {},
+    };
+    const doc = buildModelDocumentation(m);
+    const s = doc.variables.find(v => v.name === 'Customers');
+    expect(s.backing).toEqual([]);
+    expect(s.elementBacking).toHaveLength(1);
+    expect(s.elementBacking[0].label).toBe('East');
+    expect(s.elementBacking[0].backing[0].detail).toMatch(/East sales records/);
+    const md = modelDocumentationMarkdown(doc);
+    expect(md).toMatch(/Evidence . East/);
+    const html = modelDocumentationHtml(doc);
+    expect(html).toMatch(/Backing . East/);
+  });
+});

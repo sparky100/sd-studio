@@ -176,7 +176,7 @@ export function calibrateModel(model, paramSpecs, config, options = {}) {
   // and quietly drop out with zero contribution to the payoff, which would
   // otherwise look like "this target fits perfectly" when it was never
   // scored at all. Detect and report those separately instead.
-  const subscriptedTargetsSkipped = subscriptedTargets(model).map(target => target.name);
+  const subscriptedTargetsSkipped = subscriptedTargets(model).map(target => target.label || target.name);
 
   const rng = createPrng(seed);
   let evaluationsUsed = 0;

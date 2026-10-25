@@ -157,11 +157,14 @@ export function buildModelDocumentation(model, { includeEvidence = true } = {}) 
   const subModelName = id => (m.subModels || []).find(sm => sm.id === id)?.name || null;
 
   // The backing links that point at one target, resolved to a readable
-  // description. Sorted evidence-first, then by id, so the listing order
-  // is stable across regenerations (a document that reshuffles itself
-  // between runs is a document nobody trusts).
-  const backingFor = (targetType, targetId) => backingLinks
-    .filter(bl => bl.targetType === targetType && bl.targetId === targetId)
+  // description. `element` undefined means every link (whole variable and
+  // elements); null means the whole-variable links only. Sorted
+  // evidence-first, then by id, so the listing order is stable across
+  // regenerations (a document that reshuffles itself between runs is a
+  // document nobody trusts).
+  const backingFor = (targetType, targetId, element = undefined) => backingLinks
+    .filter(bl => bl.targetType === targetType && bl.targetId === targetId
+      && (element === undefined || (bl.element || null) === element))
     .map(bl => {
       const isEvidence = bl.recordType === 'evidence';
       const record = isEvidence ? evidenceById.get(bl.recordId) : assumptionById.get(bl.recordId);
@@ -169,6 +172,7 @@ export function buildModelDocumentation(model, { includeEvidence = true } = {}) 
       return {
         recordType: bl.recordType,
         id: record.id,
+        element: bl.element || null,
         detail: backingDetail(record, bl.recordType),
         contested: !!record.contested,
         strength: record.strength || null,
@@ -181,6 +185,15 @@ export function buildModelDocumentation(model, { includeEvidence = true } = {}) 
 
   const variables = [];
   const formulaNames = allVariableNames(m);
+  const elementBackingFor = (v, targetType) => {
+    const links = backingFor(targetType, v.id);
+    const elements = [...new Set(links.map(l => l.element).filter(Boolean))];
+    return elements.map(el => ({
+      element: el,
+      label: elementLabel(el),
+      backing: backingFor(targetType, v.id, el),
+    }));
+  };
   for (const [kind, group] of [['stock', stocks], ['flow', flows], ['auxiliary', auxiliaries], ['constant', constants]]) {
     for (const v of group) {
       const targetType = kind === 'stock' ? 'stock' : kind === 'flow' ? 'flow' : 'variable';
@@ -199,7 +212,8 @@ export function buildModelDocumentation(model, { includeEvidence = true } = {}) 
         subModel: subModelName(v.subModelId),
         inflows: kind === 'stock' ? flows.filter(f => f.destStockId === v.id).map(f => f.name) : [],
         outflows: kind === 'stock' ? flows.filter(f => f.sourceStockId === v.id).map(f => f.name) : [],
-        backing: backingFor(targetType, v.id),
+        backing: backingFor(targetType, v.id, null),
+        elementBacking: elementBackingFor(v, targetType),
       });
     }
   }
@@ -508,12 +522,21 @@ export function modelDocumentationMarkdown(doc) {
     }
     if (!ev) {
       // Not shown to this reader — say nothing rather than "none".
-    } else if (v.backing.length === 0) {
-      out.push('- **Backing:** _none recorded_');
     } else {
-      for (const b of v.backing) {
-        const label = b.recordType === 'evidence' ? 'Evidence' : 'Assumption';
-        out.push(`- **${label}:** ${b.detail}`);
+      const elementBacking = (v.elementBacking || []).filter(eb => eb.backing.length > 0);
+      if (v.backing.length === 0 && elementBacking.length === 0) {
+        out.push('- **Backing:** _none recorded_');
+      } else {
+        for (const b of v.backing) {
+          const label = b.recordType === 'evidence' ? 'Evidence' : 'Assumption';
+          out.push(`- **${label}:** ${b.detail}`);
+        }
+        for (const eb of elementBacking) {
+          for (const b of eb.backing) {
+            const label = b.recordType === 'evidence' ? 'Evidence' : 'Assumption';
+            out.push(`- **${label} — ${eb.label}:** ${b.detail}`);
+          }
+        }
       }
     }
     out.push('');
@@ -619,13 +642,18 @@ export function modelDocumentationHtml(doc) {
     if (v.outflows.length) rows.push(['Outflows', esc(v.outflows.join(', '))]);
     if (v.subModel) rows.push(['Sub-model', esc(v.subModel)]);
 
+    const elementBacking = (v.elementBacking || []).filter(eb => eb.backing.length > 0);
+    const wholeBackingHtml = (v.backing.length || elementBacking.length === 0)
+      ? `<div class="backing"><strong>Backing:</strong> ${backingCell(v.backing)}</div>`
+      : '';
+
     variableSections.push(`
       <div class="var">
         <h4>${esc(v.name)}</h4>
         ${v.description ? `<p class="desc">${esc(v.description)}</p>` : ''}
         ${rows.length ? `<table class="meta">${rows.map(([k, val]) => `<tr><th>${esc(k)}</th><td>${val}</td></tr>`).join('')}</table>` : ''}
         ${v.parts ? `<div class="parts"><strong>Parts:</strong><pre>${esc(v.parts.join('\n'))}</pre></div>` : ''}
-        ${ev ? `<div class="backing"><strong>Backing:</strong> ${backingCell(v.backing)}</div>` : ''}
+        ${ev ? `${wholeBackingHtml}${elementBacking.map(eb => `<div class="backing"><strong>Backing — ${esc(eb.label)}:</strong> ${backingCell(eb.backing)}</div>`).join('')}` : ''}
       </div>`);
   }
 

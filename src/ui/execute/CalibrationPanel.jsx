@@ -38,8 +38,8 @@ export default function CalibrationPanel({ model, result, onChange, onRerun = nu
   const overridable = useMemo(() => listOverridableVariables(model).filter(v => v.kind === 'constant'), [model]);
   const skipped = useMemo(() => subscriptedTargets(model), [model]);
   const targets = useMemo(() => {
-    const skippedIds = new Set(skipped.map(s => s.variableId));
-    return gatherTargets(model).filter(tg => !skippedIds.has(tg.variableId));
+    const skippedKeys = new Set(skipped.map(s => s.key));
+    return gatherTargets(model).filter(tg => !skippedKeys.has(tg.key));
   }, [model, skipped]);
   const [startValues, setStartValues] = useState({});
   const currentFit = useMemo(() => (result ? compareEmpiricalData(model, result) : { comparisons: [] }), [model, result]);
@@ -111,7 +111,7 @@ export default function CalibrationPanel({ model, result, onChange, onRerun = nu
         </div>
       ) : (
         <div style={{ marginBottom: t.space.md, fontSize: t.fontSize.sm, color: d.textMuted }}>
-          {`It will try to match the data for: ${targets.map(tg => tg.name).join(', ')}.`}
+          {`It will try to match the data for: ${targets.map(tg => tg.label || tg.name).join(', ')}.`}
         </div>
       )}
       <SkippedNote skipped={skipped} d={d} />
@@ -194,7 +194,7 @@ export default function CalibrationPanel({ model, result, onChange, onRerun = nu
             </p>
           )}
           {outcome.subscriptedTargetsSkipped.length > 0 && skipped.length === 0 && (
-            <p style={{ fontSize: t.fontSize.xs, color: d.warning, margin: `0 0 ${t.space.xs}` }}>{`Not matched (subscripted): ${outcome.subscriptedTargetsSkipped.join(', ')}.`}</p>
+            <p style={{ fontSize: t.fontSize.xs, color: d.warning, margin: `0 0 ${t.space.xs}` }}>{`Not matched (no element chosen): ${outcome.subscriptedTargetsSkipped.join(', ')}.`}</p>
           )}
 
           <table style={{ width: '100%', borderCollapse: 'collapse', margin: `${t.space.sm} 0 ${t.space.md}`, fontSize: t.fontSize.sm }}>

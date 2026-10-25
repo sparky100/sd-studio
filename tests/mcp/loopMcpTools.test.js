@@ -442,6 +442,14 @@ describe('structured JSON output', () => {
     expect(none).toMatchObject({ ok: true, hasData: false, overall: null, comparisons: [] });
   });
 
+  test('check fit scores each element of the segmented template', async () => {
+    const segmented = referenceModels.find(m => m.id === 'ref-two-segment-customers');
+    const out = parsed(await checkFit({ model: segmented, format: 'json' }));
+    expect(out.ok).toBe(true);
+    expect(out.comparisons.map(c => c.label).sort()).toEqual(['customers[East]', 'customers[West]']);
+    expect(out.comparisons.every(c => c.element)).toBe(true);
+  });
+
   test('calibrate returns values and before/after gaps, and only saves when asked', async () => {
     const out = parsed(await calibrate({ model: walkthrough, constants: ['advertising_effect', 'word_of_mouth'], format: 'json' }));
     expect(out.ok).toBe(true);

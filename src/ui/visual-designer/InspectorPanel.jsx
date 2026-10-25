@@ -45,11 +45,14 @@ import { LoopShareLine } from './panels/LoopRankingNotice.jsx';
 // being assumed?" on every keystroke, kicking focus out after each
 // character typed (regression report: "won't let me enter evidence").
 // Hoisting it here gives it a stable identity so React updates it in place.
-export function BackingSection({ model, onChange, d, inStyle, Field, targetType, targetId, onSwitchToForms }) {
+export function BackingSection({ model, onChange, d, inStyle, Field, targetType, targetId, elements = [], onSwitchToForms }) {
+  const [attachElement, setAttachElement] = useState('');
   const targetLinks = (model.backingLinks || []).filter(a => a.targetType === targetType && a.targetId === targetId);
   const evidenceById = Object.fromEntries((model.evidence || []).map(e => [e.id, e]));
   const assumptionById = Object.fromEntries((model.assumptions || []).map(a => [a.id, a]));
   const countBacking = recordId => (model.backingLinks || []).filter(a => a.recordId === recordId).length;
+  const elementForNewLink = attachElement || null;
+  const elementPatch = elementForNewLink ? { element: elementForNewLink } : {};
 
   function addEvidence() {
     const evId = `ev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -58,7 +61,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
     onChange({
       ...model,
       evidence: [...(model.evidence || []), record],
-      backingLinks: [...(model.backingLinks || []), { id: blId, recordType: 'evidence', recordId: evId, targetType, targetId }],
+      backingLinks: [...(model.backingLinks || []), { id: blId, recordType: 'evidence', recordId: evId, targetType, targetId, ...elementPatch }],
     });
   }
   function addAssumption() {
@@ -68,7 +71,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
     onChange({
       ...model,
       assumptions: [...(model.assumptions || []), record],
-      backingLinks: [...(model.backingLinks || []), { id: blId, recordType: 'assumption', recordId: asId, targetType, targetId }],
+      backingLinks: [...(model.backingLinks || []), { id: blId, recordType: 'assumption', recordId: asId, targetType, targetId, ...elementPatch }],
     });
   }
   function updateEvidence(id, patch) {
@@ -86,12 +89,17 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
   // elements), rather than only being able to create a new one here.
   function attachExisting(recordType, recordId) {
     const blId = `bl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-    onChange({ ...model, backingLinks: [...(model.backingLinks || []), { id: blId, recordType, recordId, targetType, targetId }] });
+    onChange({ ...model, backingLinks: [...(model.backingLinks || []), { id: blId, recordType, recordId, targetType, targetId, ...elementPatch }] });
   }
 
   const evidenceLinks = targetLinks.filter(a => a.recordType === 'evidence');
   const assumptionLinks = targetLinks.filter(a => a.recordType === 'assumption');
-  const linkedIds = new Set(targetLinks.map(a => a.recordId));
+  // A record attached to one element is still offerable for another; only a
+  // link for the SAME element (or the whole variable) counts as already
+  // attached here.
+  const linkedIds = new Set(
+    targetLinks.filter(a => (a.element || null) === elementForNewLink).map(a => a.recordId),
+  );
   const unlinkedEvidence = (model.evidence || []).filter(e => !linkedIds.has(e.id));
   const unlinkedAssumptions = (model.assumptions || []).filter(a => !linkedIds.has(a.id));
   const snippet = text => { const s = (text || '').trim() || '(empty)'; return s.length > 90 ? `${s.slice(0, 89)}…` : s; };
@@ -105,6 +113,21 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
 
   return (
     <div>
+      {elements.length > 0 && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, marginBottom: t.space.xs }}>
+          <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>Backing for</span>
+          <select
+            value={attachElement}
+            onChange={e => setAttachElement(e.target.value)}
+            aria-label="Backing element"
+            title="Which element this evidence or assumption is about"
+            style={{ ...inStyle, fontSize: t.fontSize.xs, padding: '4px 6px' }}
+          >
+            <option value="">Whole variable</option>
+            {elements.map(e => <option key={e} value={e}>{String(e).split('|').join(', ')}</option>)}
+          </select>
+        </div>
+      )}
       {Field({ label: `Evidence (${evidenceLinks.length})` },
         <div>
           {evidenceLinks.map(bl => {
@@ -113,6 +136,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
             const backCount = countBacking(ev.id);
             return (
               <div key={bl.id} style={{ border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: t.space.sm, marginBottom: t.space.xs }}>
+                {bl.element && <div style={{ fontSize: '10px', color: d.accent, marginBottom: '2px' }}>{`For ${String(bl.element).split('|').join(', ')}`}</div>}
                 <textarea value={ev.description || ''} rows={4} placeholder="What's the evidence?" aria-label="Evidence" onChange={e => updateEvidence(ev.id, { description: e.target.value })} style={{ ...inStyle, resize: 'vertical', marginBottom: t.space.xs }} />
                 <div style={{ display: 'flex', gap: t.space.xs, alignItems: 'center', marginBottom: t.space.xs }}>
                   <select value={ev.type || 'data'} onChange={e => updateEvidence(ev.id, { type: e.target.value })} style={{ ...inStyle, flex: 1 }}>
@@ -154,6 +178,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
             const backCount = countBacking(as.id);
             return (
               <div key={bl.id} style={{ border: `1px solid ${as.contested ? d.warning : d.border}`, borderRadius: t.radius.sm, padding: t.space.sm, marginBottom: t.space.xs }}>
+                {bl.element && <div style={{ fontSize: '10px', color: d.accent, marginBottom: '2px' }}>{`For ${String(bl.element).split('|').join(', ')}`}</div>}
                 <textarea value={as.text || ''} rows={4} placeholder="What's being assumed?" aria-label="Assumption" onChange={e => updateAssumption(as.id, { text: e.target.value })} style={{ ...inStyle, resize: 'vertical', marginBottom: t.space.xs }} />
                 <label style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, cursor: 'pointer', color: as.contested ? d.warning : d.text, fontSize: t.fontSize.xs }}>
                   <input type="checkbox" checked={!!as.contested} onChange={e => updateAssumption(as.id, { contested: e.target.checked })} />
@@ -455,6 +480,13 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
 
   const listKey = { stock: 'stocks', flow: 'flows', auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions' }[selectedType];
   const item = (model[listKey] || []).find(v => v.id === selectedId);
+  const backingElements = (() => {
+    if (!item) return [];
+    const subs = getSubscripts(item);
+    if (subs.length === 0) return [];
+    const rangeById = Object.fromEntries((model.subscriptRanges || []).map(r => [r.id, r]));
+    return elementsOfSubscripts(subs, rangeById);
+  })();
   if (!item) return null;
 
   // Routes through the same updateVariableField every other editor uses
@@ -710,6 +742,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
           model={model} onChange={onChange} d={d} inStyle={inStyle} Field={Field}
           targetType={selectedType === 'stock' ? 'stock' : selectedType === 'flow' ? 'flow' : 'variable'}
           targetId={selectedId}
+          elements={backingElements}
           onSwitchToForms={onSwitchToForms}
         />
       }

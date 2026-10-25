@@ -135,7 +135,7 @@ describe('CalibrationPanel — results and apply', () => {
       error: null,
     };
     render(<CalibrationPanel model={model()} onChange={vi.fn()} />);
-    expect(screen.getByText(/Not matched \(subscripted\): pop_by_region/)).toBeTruthy();
+    expect(screen.getByText(/Not matched \(no element chosen\): pop_by_region/)).toBeTruthy();
   });
 
   test('subscripted targets are named before running, not only after', () => {

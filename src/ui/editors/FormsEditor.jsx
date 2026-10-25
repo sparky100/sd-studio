@@ -831,8 +831,14 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
   function attachBackingLink(recordType, recordId, targetKey) {
     const sep = targetKey.indexOf(':'); // targetType never contains ':'; targetId might
     const targetType = targetKey.slice(0, sep);
-    const targetId = targetKey.slice(sep + 1);
-    onChange({ ...model, backingLinks: [...(model.backingLinks || []), { id: uid('bl'), recordType, recordId, targetType, targetId }] });
+    let targetId = targetKey.slice(sep + 1);
+    let element = null;
+    const elementSep = targetId.lastIndexOf('::');
+    if (elementSep >= 0) {
+      element = targetId.slice(elementSep + 2);
+      targetId = targetId.slice(0, elementSep);
+    }
+    onChange({ ...model, backingLinks: [...(model.backingLinks || []), { id: uid('bl'), recordType, recordId, targetType, targetId, ...(element ? { element } : {}) }] });
   }
   // Deliberately not routed through handleUpdate/updateVariableField — that
   // path's rename/causal-link-sync machinery is for stock/flow/auxiliary/
@@ -855,6 +861,27 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
     const recordType = isEvidence ? 'evidence' : 'assumption';
     const coverageItems = buildCoverageItems(model); // every backable element, for chip labels + the attach picker
     const itemByKey = Object.fromEntries(coverageItems.map(it => [`${it.targetType}:${it.id}`, it]));
+    // The same targets, plus one option per subscript element. A segment's
+    // evidence belongs to that segment, not to the variable as a whole.
+    const rangeById = Object.fromEntries((model.subscriptRanges || []).map(r => [r.id, r]));
+    const allVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
+    const attachOptions = [];
+    for (const it of coverageItems) {
+      attachOptions.push({ key: `${it.targetType}:${it.id}`, targetType: it.targetType, targetId: it.id, element: null, label: it.label });
+      if (it.targetType !== 'stock' && it.targetType !== 'flow' && it.targetType !== 'variable') continue;
+      const v = allVars.find(x => x.id === it.id);
+      const subs = v ? getSubscripts(v) : [];
+      if (subs.length === 0) continue;
+      for (const element of elementsOfSubscripts(subs, rangeById)) {
+        attachOptions.push({
+          key: `${it.targetType}:${it.id}::${element}`,
+          targetType: it.targetType,
+          targetId: it.id,
+          element,
+          label: `${it.label}[${element.split('|').join(', ')}]`,
+        });
+      }
+    }
     // Only these targetTypes have a Define card to jump to — causal_link/
     // reference_mode/feedback_loop don't (they live only on the Draw
     // canvas), so the IconLink "Edit in Define" chip icon is omitted for
@@ -961,7 +988,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
                 style: { display: 'flex', alignItems: 'center', gap: t.space.xs, padding: '4px 8px', background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.sm, marginBottom: '4px' },
               },
                 React.createElement('span', { style: { flex: 1, fontSize: t.fontSize.xs, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-                  item ? item.label : `${TARGET_TYPE_LABELS[bl.targetType] || bl.targetType} (deleted)`),
+                  item ? `${item.label}${bl.element ? `[${String(bl.element).split('|').join(', ')}]` : ''}` : `${TARGET_TYPE_LABELS[bl.targetType] || bl.targetType} (deleted)`),
                 item && onFocusVariable && React.createElement('button', {
                   onClick: () => onFocusVariable(item.id), title: 'Show on canvas', 'aria-label': `Show ${item.label} on canvas`,
                   style: { flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, padding: '2px 4px', display: 'flex' },
@@ -983,11 +1010,11 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
             },
               React.createElement('option', { value: '' }, '+ Attach to element…'),
               ...Object.entries(TARGET_TYPE_LABELS).map(([tt, label]) => {
-                const alreadyLinked = new Set(links.filter(bl => bl.targetType === tt).map(bl => bl.targetId));
-                const opts = coverageItems.filter(it => it.targetType === tt && !alreadyLinked.has(it.id));
+                const alreadyLinked = new Set(links.filter(bl => bl.targetType === tt).map(bl => `${bl.targetId}::${bl.element || ''}`));
+                const opts = attachOptions.filter(it => it.targetType === tt && !alreadyLinked.has(`${it.targetId}::${it.element || ''}`));
                 if (opts.length === 0) return null;
                 return React.createElement('optgroup', { key: tt, label },
-                  ...opts.map(it => React.createElement('option', { key: it.id, value: `${it.targetType}:${it.id}` }, it.label)),
+                  ...opts.map(it => React.createElement('option', { key: it.key, value: it.key }, it.label)),
                 );
               }),
             ),
