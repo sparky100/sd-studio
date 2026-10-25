@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { listOverridableVariables } from '../../engine/applyOverrides.js';
@@ -8,6 +9,43 @@ import {
 } from '../../engine/outputGroups.js';
 import { IconAlertTriangle } from '../shared/Icon.jsx';
 import { groupBySubModel, groupSliderParams } from './sliderUtils.js';
+import { runSettingsSummary, sectionsSummary, slidersSummary } from './runSettingsSummary.js';
+
+// Which panels are open is a per-browser convenience, not part of the model:
+// the run settings start open (they are what most visits are for), the long
+// section editor and slider list start closed.
+const OPEN_PANELS_KEY = 'sd.runSettings.open';
+const DEFAULT_OPEN_PANELS = { run: true, sections: false, sliders: false };
+
+function readOpenPanels() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(OPEN_PANELS_KEY) || 'null');
+    return { ...DEFAULT_OPEN_PANELS, ...(stored && typeof stored === 'object' ? stored : {}) };
+  } catch { return DEFAULT_OPEN_PANELS; }
+}
+
+// A collapsible panel whose header carries a one-line summary, so a closed
+// panel still says what is in it.
+function SettingsGroup({ id, title, summary, open, onToggle, first, children }) {
+  const { C: d } = useTheme();
+  return (
+    <div style={first ? undefined : { marginTop: t.space.sm, borderTop: `1px solid ${d.border}22`, paddingTop: t.space.sm }}>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        aria-controls={`run-settings-${id}`}
+        aria-label={`${open ? 'Collapse' : 'Expand'} ${title}`}
+        style={{ width: '100%', display: 'flex', alignItems: 'baseline', gap: t.space.xs, background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', font: 'inherit' }}
+      >
+        <span style={{ fontSize: '10px', color: d.textMuted, width: 10, flexShrink: 0 }}>{open ? '▾' : '▸'}</span>
+        <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.text, flexShrink: 0 }}>{title}</span>
+        <span style={{ flex: 1, minWidth: 0, fontSize: t.fontSize.xs, color: d.textMuted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{summary}</span>
+      </button>
+      {open && <div id={`run-settings-${id}`} style={{ marginTop: t.space.sm }}>{children}</div>}
+    </div>
+  );
+}
 
 // Inline stop-time/dt/integration-method/warmup/seed/stochastic-terms/output-
 // sections settings block, shown/hidden by ExecutePanel's "Settings"
@@ -15,6 +53,14 @@ import { groupBySubModel, groupSliderParams } from './sliderUtils.js';
 // plus the model-level output groups).
 export default function RunSettingsPanel({ model, isMobile, onChange }) {
   const { C: d } = useTheme();
+  const [openPanels, setOpenPanels] = useState(readOpenPanels);
+  function togglePanel(key) {
+    setOpenPanels(prev => {
+      const next = { ...prev, [key]: !prev[key] };
+      try { localStorage.setItem(OPEN_PANELS_KEY, JSON.stringify(next)); } catch { /* ignore — private browsing etc. */ }
+      return next;
+    });
+  }
   const ed = model.experimentDefaults || {};
   function update(patch) { onChange({ ...model, experimentDefaults: { ...ed, ...patch } }); }
   const allOutputVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || [])];
@@ -43,8 +89,14 @@ export default function RunSettingsPanel({ model, isMobile, onChange }) {
   const smallInput = { padding: '3px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs };
   const miniButton = { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, cursor: 'pointer', fontSize: '10px', color: d.textMuted, padding: '1px 5px', lineHeight: 1.2 };
 
+  const hiddenSliderCount = sliderParams.filter(p => hiddenSliderParams.includes(p.id)).length;
+
   return (
     <div style={{ maxWidth: '900px', margin: '0 auto 16px', padding: t.space.md, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
+      <SettingsGroup
+        id="run" first title="Run settings" summary={runSettingsSummary(ed)}
+        open={openPanels.run} onToggle={() => togglePanel('run')}
+      >
       <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: t.space.md }}>
         <label style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
           Start time
@@ -122,7 +174,12 @@ export default function RunSettingsPanel({ model, isMobile, onChange }) {
           Stochastic terms
         </label>
       </div>
-      <div style={{ marginTop: t.space.md, borderTop: `1px solid ${d.border}22`, paddingTop: t.space.md }}>
+      </SettingsGroup>
+      <SettingsGroup
+        id="sections" title="Output sections" summary={sectionsSummary(sections)}
+        open={openPanels.sections} onToggle={() => togglePanel('sections')}
+      >
+      <div>
         <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, display: 'block', marginBottom: t.space.xs }}>Output sections</span>
         <p style={{ fontSize: '10px', color: d.textMuted, marginBottom: t.space.sm }}>
           Only variables in a section appear in charts, tables and reports. Sections are the headings your Results, PDF and published page use, in this order.
@@ -214,8 +271,14 @@ export default function RunSettingsPanel({ model, isMobile, onChange }) {
           style={{ padding: '4px 10px', border: `1px dashed ${d.border}`, borderRadius: t.radius.sm, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
         >+ Add section</button>
       </div>
+      </SettingsGroup>
       {sliderParams.length > 0 && (
-        <div style={{ marginTop: t.space.md, borderTop: `1px solid ${d.border}22`, paddingTop: t.space.md }}>
+      <SettingsGroup
+        id="sliders" title="Slider parameters"
+        summary={slidersSummary(sliderParams.length, hiddenSliderCount)}
+        open={openPanels.sliders} onToggle={() => togglePanel('sliders')}
+      >
+        <div>
           <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, display: 'block', marginBottom: t.space.xs }}>Slider Parameters</span>
           <p style={{ fontSize: '10px', color: d.textMuted, marginBottom: t.space.sm }}>Only checked parameters appear in Live Parameter Sliders. All are shown by default.</p>
           {sliderGroups.map(g => (
@@ -248,6 +311,7 @@ export default function RunSettingsPanel({ model, isMobile, onChange }) {
             </div>
           ))}
         </div>
+      </SettingsGroup>
       )}
     </div>
   );
