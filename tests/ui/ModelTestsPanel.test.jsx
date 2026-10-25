@@ -167,3 +167,80 @@ describe('ModelTestsPanel — per element', () => {
     expect(screen.getByText(/could not be checked/)).toBeTruthy();
   });
 });
+
+describe('ModelTestsPanel — conservation checks', () => {
+  const conservationModel = {
+    ...model,
+    tests: [],
+    subscriptRanges: [{ id: 'r1', name: 'Region', elements: ['East', 'West'] }],
+    stocks: [
+      { id: 'total', name: 'Total customers', units: 'people' },
+      { id: 'customers', name: 'Customers', units: 'people', subscripts: ['r1'] },
+      { id: 'cash', name: 'Cash', units: '£', nonNegative: true },
+    ],
+  };
+  const conservationResult = {
+    timeAxis: [0, 1],
+    timeSeries: {
+      total: [150, 160],
+      customers: [{ East: 100, West: 50 }, { East: 105, West: 55 }],
+      cash: [10, 20],
+    },
+    warnings: [],
+  };
+
+  test('builds a total-equals-segments check', () => {
+    const onChange = vi.fn();
+    render(<ModelTestsPanel model={conservationModel} onChange={onChange} result={conservationResult} />);
+    fireEvent.change(screen.getByLabelText('Total variable'), { target: { value: 'total' } });
+    fireEvent.change(screen.getByLabelText('Segments variable'), { target: { value: 'customers' } });
+    fireEvent.click(screen.getByText('Add check'));
+    const [updated] = onChange.mock.calls[0];
+    expect(updated.tests).toHaveLength(1);
+    expect(updated.tests[0]).toMatchObject({
+      kind: 'balance',
+      label: 'Total customers = SUM(Customers)',
+      left: { variableId: 'total' },
+      right: { sumOf: 'customers' },
+      toleranceMode: 'percent',
+    });
+  });
+
+  test('builds a stock-balance check', () => {
+    const onChange = vi.fn();
+    render(<ModelTestsPanel model={conservationModel} onChange={onChange} result={conservationResult} />);
+    fireEvent.change(screen.getByLabelText('Stock to balance'), { target: { value: 'cash' } });
+    fireEvent.click(screen.getByText('Add stock balance'));
+    const [updated] = onChange.mock.calls[0];
+    expect(updated.tests[0]).toMatchObject({ kind: 'stock_balance', variableId: 'cash' });
+  });
+
+  test('shows a passing balance check', () => {
+    const withCheck = {
+      ...conservationModel,
+      tests: [{ id: 'c1', kind: 'balance', label: 'Total equals segments', left: { variableId: 'total' }, right: { sumOf: 'customers' }, tolerance: 0.1, toleranceMode: 'percent' }],
+    };
+    render(<ModelTestsPanel model={withCheck} onChange={() => {}} result={conservationResult} />);
+    expect(screen.getByText('balanced')).toBeTruthy();
+  });
+
+  test('shows the gap when a balance check fails', () => {
+    const withCheck = {
+      ...conservationModel,
+      tests: [{ id: 'c1', kind: 'balance', label: 'Total equals segments', left: { variableId: 'total' }, right: { sumOf: 'customers' }, tolerance: 0.5, toleranceMode: 'absolute' }],
+    };
+    const off = { ...conservationResult, timeSeries: { ...conservationResult.timeSeries, total: [150, 161] } };
+    render(<ModelTestsPanel model={withCheck} onChange={() => {}} result={off} />);
+    expect(screen.getByText(/gap 1\.00 at t=1/)).toBeTruthy();
+  });
+
+  test('shows a clamped stock as a failed balance check', () => {
+    const withCheck = {
+      ...conservationModel,
+      tests: [{ id: 's1', kind: 'stock_balance', label: 'Cash flows balance', variableId: 'cash' }],
+    };
+    const clamped = { ...conservationResult, warnings: ["Stock 'Cash': outflows were limited to what the stock could supply (non-negative, conservation-safe)."] };
+    render(<ModelTestsPanel model={withCheck} onChange={() => {}} result={clamped} />);
+    expect(screen.getByText('a stock outflow was clamped')).toBeTruthy();
+  });
+});

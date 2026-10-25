@@ -1,3 +1,3 @@
 {
-  "notes": "Models built through the guide now come with output sections: 2–5 named groups (a finance table, a customers view) instead of one giant Outputs list, and the example model shows them. The run report also prints its Results by year page for a model that has only the flat output list."
+  "notes": "Conservation checks: a model can now assert that a total equals the sum of its segments, and that a stock's flows were not clamped. Each check reports the worst gap and when it happened, or the clamp warning. Per-element model tests and goals are also supported."
 }

@@ -29306,6 +29306,158 @@ function checkHarnessAgainstRun(model, subModelId2, runModel2, { tolerance } = {
   };
 }
 
+// ../src/engine/balanceChecks.js
+function findVariable3(model, id) {
+  for (const kind of ["stocks", "flows", "auxiliaries", "constants"]) {
+    const found = (model?.[kind] || []).find((v) => v.id === id);
+    if (found) return found;
+  }
+  return null;
+}
+function rangeMap(model) {
+  return Object.fromEntries((model?.subscriptRanges || []).map((r) => [r.id, r]));
+}
+function specSeries(model, result, spec) {
+  if (!spec) return { status: "no-spec" };
+  if (typeof spec.value === "number" && Number.isFinite(spec.value)) {
+    const length = result?.timeAxis?.length || 0;
+    return { values: Array.from({ length }, () => spec.value), label: String(spec.value) };
+  }
+  if (spec.sumOf) {
+    const v = findVariable3(model, spec.sumOf);
+    if (!v) return { status: "missing-variable" };
+    const subs = getSubscripts(v);
+    if (subs.length === 0) return { status: "not-subscripted" };
+    const elements = elementsOfSubscripts(subs, rangeMap(model));
+    if (elements.length === 0) return { status: "no-elements" };
+    const series = result?.timeSeries?.[v.id];
+    if (!series || series.length === 0) return { status: "missing" };
+    const values = series.map((row) => {
+      if (!row || typeof row !== "object") return NaN;
+      let sum = 0;
+      for (const element of elements) {
+        const value = row[element];
+        if (typeof value !== "number" || !Number.isFinite(value)) return NaN;
+        sum += value;
+      }
+      return sum;
+    });
+    return { values, label: `SUM(${v.name})` };
+  }
+  if (spec.variableId) {
+    const v = findVariable3(model, spec.variableId);
+    if (!v) return { status: "missing-variable" };
+    const series = result?.timeSeries?.[v.id];
+    if (!series || series.length === 0) return { status: "missing" };
+    const subs = getSubscripts(v);
+    if (subs.length > 0) {
+      if (!spec.element) return { status: "needs-element" };
+      const elements = elementsOfSubscripts(subs, rangeMap(model));
+      if (!elements.includes(spec.element)) return { status: "missing-element" };
+      return {
+        values: series.map((row) => row && typeof row === "object" ? row[spec.element] : NaN),
+        label: elementVariableName(v.name, spec.element)
+      };
+    }
+    if (series.some((row) => row !== null && typeof row === "object")) return { status: "subscripted" };
+    return { values: series, label: v.name };
+  }
+  return { status: "no-spec" };
+}
+function toleranceFor(test, left, right) {
+  const raw = Number(test?.tolerance);
+  if (!Number.isFinite(raw)) return 0;
+  if (test?.toleranceMode === "absolute") return Math.abs(raw);
+  const reference = Math.max(Math.abs(left), Math.abs(right), 1e-12);
+  return Math.abs(raw) / 100 * reference;
+}
+function baseOutcome(test) {
+  return {
+    id: test.id,
+    label: test.label || "",
+    kind: test.kind,
+    metric: test.kind === "stock_balance" ? "stock balance" : test.at === "end" ? "balance at end" : "balance every step",
+    expected: 0,
+    tolerance: test.tolerance,
+    toleranceMode: test.toleranceMode === "absolute" ? "absolute" : "percent",
+    actual: null,
+    passed: false,
+    evaluated: false,
+    deviation: null,
+    deviationPct: null,
+    time: null,
+    reason: null
+  };
+}
+function checkBalanceTest(model, result, test) {
+  const left = specSeries(model, result, test.left);
+  const right = specSeries(model, result, test.right);
+  const base = {
+    ...baseOutcome(test),
+    leftLabel: left.label || null,
+    rightLabel: right.label || null,
+    label: test.label || `${left.label || "left"} = ${right.label || "right"}`
+  };
+  const problem = left.status || right.status;
+  if (problem) return { ...base, reason: problem };
+  const n = Math.min(left.values.length, right.values.length);
+  if (n === 0) return { ...base, reason: "missing" };
+  const indexes = test.at === "end" ? [n - 1] : Array.from({ length: n }, (_, i) => i);
+  let worst = { gap: 0, left: 0, right: 0, time: result?.timeAxis?.[0] ?? 0 };
+  let worstAbs = -1;
+  for (const i of indexes) {
+    const l = left.values[i];
+    const r = right.values[i];
+    if (!Number.isFinite(l) || !Number.isFinite(r)) {
+      return { ...base, evaluated: true, passed: false, reason: "non-finite", time: result?.timeAxis?.[i] ?? i };
+    }
+    const gap = l - r;
+    if (Math.abs(gap) > worstAbs) {
+      worstAbs = Math.abs(gap);
+      worst = { gap, left: l, right: r, time: result?.timeAxis?.[i] ?? i };
+    }
+  }
+  const tolerance = toleranceFor(test, worst.left, worst.right);
+  const reference = Math.max(Math.abs(worst.left), Math.abs(worst.right));
+  const passed = worstAbs <= tolerance + 1e-9;
+  return {
+    ...base,
+    evaluated: true,
+    passed,
+    actual: worst.gap,
+    deviation: worst.gap,
+    deviationPct: reference > 0 ? worst.gap / reference * 100 : null,
+    toleranceValue: tolerance,
+    time: worst.time,
+    leftValue: worst.left,
+    rightValue: worst.right,
+    reason: passed ? null : "balance"
+  };
+}
+function checkStockBalanceTest(model, result, test) {
+  const v = findVariable3(model, test.variableId);
+  const base = baseOutcome(test);
+  if (!v) return { ...base, reason: "missing-variable" };
+  const subs = getSubscripts(v);
+  const label = elementVariableName(v.name, test.element || null);
+  if (subs.length > 0 && test.element) {
+    const elements = elementsOfSubscripts(subs, rangeMap(model));
+    if (!elements.includes(test.element)) return { ...base, label, reason: "missing-element" };
+  }
+  const needle = subs.length > 0 && !test.element ? `Stock '${v.name}[` : `Stock '${label}'`;
+  const warning = (result?.warnings || []).find((w) => w.startsWith(needle) && /clamped at zero|outflows were limited/.test(w));
+  return {
+    ...base,
+    label: test.label || `${label} flows balance`,
+    evaluated: true,
+    passed: !warning,
+    actual: warning ? null : 0,
+    deviation: warning ? null : 0,
+    warning: warning || null,
+    reason: warning ? "clamp" : null
+  };
+}
+
 // ../src/engine/modelTests.js
 function numericSeries(series, element) {
   const objectValued = series.some((v) => v !== null && typeof v === "object");
@@ -29364,7 +29516,14 @@ var TEST_REASON_LABEL = {
   missing: "the run did not record this variable",
   "no-variable": "no variable chosen",
   "no-expected": "no expected value",
-  "run-failed": "the sub-model would not run on its own"
+  "run-failed": "the sub-model would not run on its own",
+  balance: "the two sides differ by more than the tolerance",
+  clamp: "a stock was clamped to stay non-negative",
+  "missing-variable": "the variable is not in this model",
+  "needs-element": "a subscripted side needs an element",
+  "not-subscripted": "SUM expects a subscripted variable",
+  "no-elements": "the subscript range has no elements",
+  "no-spec": "the check is not configured"
 };
 function toleranceOf(test) {
   const mode = test?.toleranceMode === "absolute" ? "absolute" : "percent";
@@ -29376,9 +29535,14 @@ function toleranceOf(test) {
   return Math.abs(expected) * Math.abs(raw) / 100;
 }
 function checkModelTests(model, result) {
-  const tests = (model?.tests || []).filter((t) => !isScopedTest(t) && (t.kind || "recorded") === "recorded");
+  const tests = (model?.tests || []).filter((t) => !isScopedTest(t));
   if (!result) return [];
   return tests.map((test) => {
+    if (test.kind === "balance") return checkBalanceTest(model, result, test);
+    if (test.kind === "stock_balance") return checkStockBalanceTest(model, result, test);
+    if (test.kind && test.kind !== "recorded") {
+      return { id: test.id, label: test.label || "", kind: test.kind, evaluated: false, passed: false, reason: "no-spec" };
+    }
     const base = {
       id: test.id,
       label: test.label || "",
@@ -31794,7 +31958,7 @@ var KINDS = [
 ];
 var TARGET_TYPE = { stock: "stock", flow: "flow", auxiliary: "variable", constant: "variable" };
 var RUN_SETTINGS = ["startTime", "stopTime", "dt", "savePer", "timeUnit", "startDate", "integrationMethod", "seed"];
-function findVariable3(model, name, { kinds } = {}) {
+function findVariable4(model, name, { kinds } = {}) {
   const k = String(name ?? "").trim();
   const pools = KINDS.filter(([, kind]) => !kinds || kinds.includes(kind));
   for (const exact of [true, false]) {
@@ -31806,7 +31970,7 @@ function findVariable3(model, name, { kinds } = {}) {
   return null;
 }
 function requireVariable(model, name, opts) {
-  const hit = findVariable3(model, name, opts);
+  const hit = findVariable4(model, name, opts);
   if (hit) return hit;
   const what = opts?.kinds ? opts.kinds.join(" or ") : "variable";
   const names = KINDS.flatMap(([list]) => (model[list] || []).map((v) => v.name));
@@ -32195,7 +32359,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.16";
+var VERSION = "0.8.17";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -33021,6 +33185,19 @@ function assertionLines(model, result) {
   const lines = [];
   for (const o of outcomes) {
     const label = o.label || testVariableName(model, o.variableId);
+    if (o.kind === "balance" || o.kind === "stock_balance") {
+      if (!o.evaluated) {
+        lines.push(`- ? ${label}: not evaluated (${TEST_REASON_LABEL[o.reason] || "the run did not record it"})`);
+        continue;
+      }
+      if (o.kind === "stock_balance") {
+        lines.push(`- ${o.passed ? "\u2713" : "\u2717"} ${label}: ${o.passed ? "flows balance (no clamp)" : "a stock outflow was clamped"}`);
+        continue;
+      }
+      const when = o.time !== null && o.time !== void 0 ? ` at ${timeLabel(o.time, model.experimentDefaults?.timeUnit)}` : "";
+      lines.push(`- ${o.passed ? "\u2713" : "\u2717"} ${label}: ${o.passed ? "balanced" : `largest gap ${fmt(o.deviation)}${when}`}`);
+      continue;
+    }
     if (!o.evaluated) {
       lines.push(`- ? ${label}: not evaluated (${TEST_REASON_LABEL[o.reason] || "the run did not record a single value for it"})`);
       continue;
@@ -33215,6 +33392,7 @@ async function assertModel(args, folder) {
         id: o.id,
         label: o.label,
         variableId: o.variableId,
+        kind: o.kind,
         metric: o.metric,
         passed: o.passed,
         evaluated: o.evaluated,

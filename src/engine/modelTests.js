@@ -23,6 +23,7 @@
 // depends on when it was run.
 
 import { elementVariableName } from './subscriptUtils.js';
+import { checkBalanceTest, checkStockBalanceTest } from './balanceChecks.js';
 
 export const TEST_METRICS = ['final', 'mean', 'peak', 'at'];
 
@@ -139,6 +140,13 @@ export const TEST_REASON_LABEL = {
   'no-variable': 'no variable chosen',
   'no-expected': 'no expected value',
   'run-failed': 'the sub-model would not run on its own',
+  balance: 'the two sides differ by more than the tolerance',
+  clamp: 'a stock was clamped to stay non-negative',
+  'missing-variable': 'the variable is not in this model',
+  'needs-element': 'a subscripted side needs an element',
+  'not-subscripted': 'SUM expects a subscripted variable',
+  'no-elements': 'the subscript range has no elements',
+  'no-spec': 'the check is not configured',
 };
 
 // The tolerance as an absolute number.
@@ -175,10 +183,16 @@ export function checkModelTests(model, result) {
   // its own with its inputs driven, so checking it against the whole
   // model's run would report a verdict about a different thing.
   // src/engine/subModelTests.js runs those.
-  const tests = (model?.tests || []).filter(t => !isScopedTest(t) && (t.kind || 'recorded') === 'recorded');
+  const tests = (model?.tests || []).filter(t => !isScopedTest(t));
   if (!result) return [];
 
   return tests.map(test => {
+    if (test.kind === 'balance') return checkBalanceTest(model, result, test);
+    if (test.kind === 'stock_balance') return checkStockBalanceTest(model, result, test);
+    if (test.kind && test.kind !== 'recorded') {
+      return { id: test.id, label: test.label || '', kind: test.kind, evaluated: false, passed: false, reason: 'no-spec' };
+    }
+
     const base = {
       id: test.id,
       label: test.label || '',

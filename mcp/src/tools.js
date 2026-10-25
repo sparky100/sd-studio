@@ -37,7 +37,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.8.16';
+export const VERSION = '0.8.17';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -951,6 +951,19 @@ function assertionLines(model, result) {
   const lines = [];
   for (const o of outcomes) {
     const label = o.label || testVariableName(model, o.variableId);
+    if (o.kind === 'balance' || o.kind === 'stock_balance') {
+      if (!o.evaluated) {
+        lines.push(`- ? ${label}: not evaluated (${TEST_REASON_LABEL[o.reason] || 'the run did not record it'})`);
+        continue;
+      }
+      if (o.kind === 'stock_balance') {
+        lines.push(`- ${o.passed ? '✓' : '✗'} ${label}: ${o.passed ? 'flows balance (no clamp)' : 'a stock outflow was clamped'}`);
+        continue;
+      }
+      const when = o.time !== null && o.time !== undefined ? ` at ${timeLabel(o.time, model.experimentDefaults?.timeUnit)}` : '';
+      lines.push(`- ${o.passed ? '✓' : '✗'} ${label}: ${o.passed ? 'balanced' : `largest gap ${fmt(o.deviation)}${when}`}`);
+      continue;
+    }
     if (!o.evaluated) {
       lines.push(`- ? ${label}: not evaluated (${TEST_REASON_LABEL[o.reason] || 'the run did not record a single value for it'})`);
       continue;
@@ -1156,7 +1169,7 @@ export async function assertModel(args, folder) {
       unevaluated: summary.unevaluated,
       total,
       tests: outcomes.map(o => ({
-        id: o.id, label: o.label, variableId: o.variableId, metric: o.metric,
+        id: o.id, label: o.label, variableId: o.variableId, kind: o.kind, metric: o.metric,
         passed: o.passed, evaluated: o.evaluated, reason: o.reason ?? null,
         expected: o.expected, actual: o.actual,
         deviation: o.deviation, deviationPct: o.deviationPct,

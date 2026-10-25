@@ -36,6 +36,70 @@ function formatNumber(value) {
   return value.toFixed(2);
 }
 
+// A conservation check has a different verdict from a recorded value:
+// the worst gap between two sides (and when), or a stock clamp. Keep its
+// row separate so the recorded-test row is not forced to pretend it has
+// an expected value.
+function BalanceRow({ o, d, onUpdate, onDelete }) {
+  const stockCheck = o.kind === 'stock_balance';
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, background: d.bg, padding: '6px 10px', borderRadius: t.radius.sm, border: `1px solid ${d.border}`, flexWrap: 'wrap' }}>
+      {o.evaluated && (
+        <span style={{ display: 'flex', color: o.passed ? d.success : d.danger, flexShrink: 0 }}>
+          {o.passed ? <IconCheck size={12} /> : <IconCircleX size={12} />}
+        </span>
+      )}
+      <span style={{ fontSize: t.fontSize.xs, color: o.evaluated ? d.text : d.textMuted, minWidth: '140px', flex: '1 1 140px' }}>
+        {o.label || (stockCheck ? 'Stock flows balance' : 'Balance')}
+      </span>
+      <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
+        {o.metric}
+      </span>
+      {o.evaluated && o.passed && (
+        <span style={{ fontSize: t.fontSize.xs, color: d.success }}>
+          {stockCheck ? 'no clamp' : 'balanced'}
+        </span>
+      )}
+      {o.evaluated && !o.passed && (
+        <span style={{ fontSize: t.fontSize.xs, color: d.danger }}>
+          {o.reason === 'clamp'
+            ? 'a stock outflow was clamped'
+            : `gap ${formatNumber(o.deviation)}${o.time !== null && o.time !== undefined ? ` at t=${o.time}` : ''}`}
+        </span>
+      )}
+      {!o.evaluated && (
+        <span style={{ fontSize: t.fontSize.xs, color: d.warning }}>
+          {`could not be checked${o.reason && TEST_REASON_LABEL[o.reason] ? ` — ${TEST_REASON_LABEL[o.reason]}` : ''}`}
+        </span>
+      )}
+      <span style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}>
+        {!stockCheck && (
+          <>
+            <input
+              type="number"
+              step="any"
+              value={o.tolerance ?? 0}
+              onChange={e => onUpdate({ tolerance: Number(e.target.value) })}
+              title="How far the two sides may differ and still pass"
+              style={{ width: '56px', padding: '3px 5px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }}
+            />
+            <select
+              value={o.toleranceMode || 'percent'}
+              onChange={e => onUpdate({ toleranceMode: e.target.value })}
+              title="Whether the tolerance is a percentage of the larger side or an absolute amount"
+              style={{ padding: '3px 4px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }}
+            >
+              <option value="percent">%</option>
+              <option value="absolute">abs</option>
+            </select>
+          </>
+        )}
+        <button onClick={onDelete} title="Remove this check" style={{ background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '12px', padding: 0, lineHeight: 1 }}>×</button>
+      </span>
+    </div>
+  );
+}
+
 // `resultContext` (optional) says where `result` came from:
 // { sliderRun, signature } — whether it was a slider preview, and the
 // simulationSignature of the model when it finished. Without it the
@@ -45,6 +109,9 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
   const [pickVariable, setPickVariable] = useState('');
   const [pickMetric, setPickMetric] = useState('final');
   const [pickTime, setPickTime] = useState('');
+  const [balanceTotalId, setBalanceTotalId] = useState('');
+  const [balanceSegmentsId, setBalanceSegmentsId] = useState('');
+  const [stockBalanceId, setStockBalanceId] = useState('');
 
   // Whole-model tests only. A test scoped to a sub-model (ADR-042) is run
   // on that sub-model by itself, from its Inspector; it stays in
@@ -76,9 +143,6 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
     return evaluateGoals(goals, result, model);
   }, [model, result]);
 
-  // The variables a test can be recorded against: the ones the run
-  // actually recorded a plain number for. A subscripted variable is one
-  // row per element — the element's own series is what a test pins.
   const recordable = useMemo(() => {
     if (!result) return [];
     const rangeById = Object.fromEntries((model?.subscriptRanges || []).map(r => [r.id, r]));
@@ -108,6 +172,53 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
     }
     return out;
   }, [model, result, pickMetric, pickTime]);
+
+  // Conservation builders. A total is a scalar output; its segments are a
+  // subscripted one. A stock balance needs only the stock.
+  const scalarOutputs = useMemo(
+    () => [...(model?.stocks || []), ...(model?.flows || []), ...(model?.auxiliaries || [])]
+      .filter(v => getSubscripts(v).length === 0),
+    [model],
+  );
+  const segmentedOutputs = useMemo(
+    () => [...(model?.stocks || []), ...(model?.flows || []), ...(model?.auxiliaries || [])]
+      .filter(v => getSubscripts(v).length > 0),
+    [model],
+  );
+  const stockVars = model?.stocks || [];
+
+  function addTotalBalance() {
+    const total = scalarOutputs.find(v => v.id === balanceTotalId);
+    const segments = segmentedOutputs.find(v => v.id === balanceSegmentsId);
+    if (!total || !segments) return;
+    const test = {
+      id: `c${Date.now().toString(36)}`,
+      kind: 'balance',
+      label: `${total.name} = SUM(${segments.name})`,
+      left: { variableId: total.id },
+      right: { sumOf: segments.id },
+      tolerance: 0.1,
+      toleranceMode: 'percent',
+      at: 'every',
+    };
+    onChange({ ...model, tests: [...allTests, test] });
+    setBalanceTotalId('');
+    setBalanceSegmentsId('');
+  }
+
+  function addStockBalance() {
+    const stock = stockVars.find(v => v.id === stockBalanceId);
+    if (!stock) return;
+    const test = {
+      id: `c${Date.now().toString(36)}`,
+      kind: 'stock_balance',
+      label: `${stock.name} flows balance`,
+      variableId: stock.id,
+      at: 'every',
+    };
+    onChange({ ...model, tests: [...allTests, test] });
+    setStockBalanceId('');
+  }
 
   function updateTest(id, patch) {
     onChange({ ...model, tests: allTests.map(t => (t.id === id ? { ...t, ...patch } : t)) });
@@ -193,6 +304,15 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
           {tests.length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: t.space.sm, marginBottom: t.space.md }}>
               {outcomes.map(o => (
+                o.kind === 'balance' || o.kind === 'stock_balance' ? (
+                  <BalanceRow
+                    key={o.id}
+                    o={o}
+                    d={d}
+                    onUpdate={patch => updateTest(o.id, patch)}
+                    onDelete={() => deleteTest(o.id)}
+                  />
+                ) : (
                 <div key={o.id} style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, background: d.bg, padding: '6px 10px', borderRadius: t.radius.sm, border: `1px solid ${d.border}`, flexWrap: 'wrap' }}>
                   {o.evaluated && (
                     <span style={{ display: 'flex', color: o.passed ? d.success : d.danger, flexShrink: 0 }}>
@@ -256,6 +376,7 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
                     <button onClick={() => deleteTest(o.id)} title="Remove this test" style={{ background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '12px', padding: 0, lineHeight: 1 }}>×</button>
                   </span>
                 </div>
+                )
               ))}
             </div>
           )}
@@ -302,6 +423,66 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
           </div>
         </>
       )}
+
+      {/* Conservation checks: a total that must equal the sum of its
+          segments, and a stock whose flows must not be clamped. They are
+          authored here, not recorded from a run, because they are
+          invariants rather than observations. */}
+      <div data-testid="conservation-checks" style={{ marginTop: t.space.md, paddingTop: t.space.sm, borderTop: `1px solid ${d.border}` }}>
+        <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, marginBottom: 6 }}>
+          Conservation checks
+        </div>
+        {scalarOutputs.length === 0 || segmentedOutputs.length === 0 ? (
+          <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: '0 0 6px' }}>
+            A total-and-segments check needs a scalar output and a subscripted output.
+          </p>
+        ) : (
+          <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, flexWrap: 'wrap', marginBottom: 6 }}>
+            <select
+              value={balanceTotalId}
+              onChange={e => setBalanceTotalId(e.target.value)}
+              aria-label="Total variable"
+              style={{ padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }}
+            >
+              <option value="">Total…</option>
+              {scalarOutputs.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+            </select>
+            <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>= sum of</span>
+            <select
+              value={balanceSegmentsId}
+              onChange={e => setBalanceSegmentsId(e.target.value)}
+              aria-label="Segments variable"
+              style={{ padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }}
+            >
+              <option value="">Segments…</option>
+              {segmentedOutputs.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+            </select>
+            <button
+              onClick={addTotalBalance}
+              disabled={!balanceTotalId || !balanceSegmentsId}
+              style={{ padding: '4px 10px', fontSize: t.fontSize.xs, color: d.accent, background: 'none', border: `1px solid ${d.accent}44`, borderRadius: t.radius.sm, cursor: balanceTotalId && balanceSegmentsId ? 'pointer' : 'default', opacity: balanceTotalId && balanceSegmentsId ? 1 : 0.6 }}
+            >Add check</button>
+          </div>
+        )}
+        {stockVars.length > 0 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, flexWrap: 'wrap' }}>
+            <select
+              value={stockBalanceId}
+              onChange={e => setStockBalanceId(e.target.value)}
+              aria-label="Stock to balance"
+              style={{ padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }}
+            >
+              <option value="">Stock…</option>
+              {stockVars.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+            </select>
+            <button
+              onClick={addStockBalance}
+              disabled={!stockBalanceId}
+              style={{ padding: '4px 10px', fontSize: t.fontSize.xs, color: d.accent, background: 'none', border: `1px solid ${d.accent}44`, borderRadius: t.radius.sm, cursor: stockBalanceId ? 'pointer' : 'default', opacity: stockBalanceId ? 1 : 0.6 }}
+            >Add stock balance</button>
+          </div>
+        )}
+      </div>
 
       {/* Sub-models with tests of their own (ADR-042): the badge each has
           earned, run from the sub-model's Inspector. The whole-model

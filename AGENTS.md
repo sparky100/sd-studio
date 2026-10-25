@@ -21,6 +21,82 @@
 
 ---
 
+## Per-element verification: element tests, goals and conservation checks
+**Date:** October 2026 | **Status:** Complete (first slice of the segments workstream)
+
+### Problem
+A subscripted model could be built and run per element, but its own test suite
+and goals could not see an element. A `final`/`mean`/`peak` test or goal on a
+subscripted variable came back "not evaluated", so a change that broke one
+segment was invisible. A conservation identity (a total equal to the sum of its
+segments) had no way to be asserted at all, and the run report and model
+documentation still treated a subscripted series as an object: a goal could
+throw in the report, and a segment parameter printed as `[object Object]`.
+
+### Fix
+- **Element keys** — `src/engine/subscriptUtils.js` gains `elementLabel`,
+  `elementVariableName` and `elementsOfVariable`; `subscriptFlatten.js` reuses
+  and re-exports the name helper. One label convention for tests, goals,
+  reports and documentation.
+- **Per-element tests** — `src/engine/modelTests.js`: `testMeasure`,
+  `testValue`, `checkModelTests`, `captureTest` and `testVariableName` take an
+  optional `element`. A named element reads that element's series; a missing
+  element is `missing-element`, not a failed test. `kind` is carried through
+  (`recorded` by default) so other check kinds can join the same suite.
+- **Per-element goals** — `src/engine/goalsEvaluation.js`: `final`/`mean`/
+  `peak` read the named element; `always`/`never` may check one element or all
+  (and still report `violatedElement`). A summary goal on a subscripted
+  variable with no element remains "not evaluated"; an absent element is
+  `elementMissing`.
+- **Conservation checks** — `src/engine/balanceChecks.js` (new, pure):
+  - `kind: "balance"` compares two sides over the run, typically
+    `{ variableId }` against `{ sumOf: variableId }`, with a percentage or
+    absolute tolerance, every step or at the end; the worst gap and its time
+    are reported.
+  - `kind: "stock_balance"` turns the engine's non-negative clamp warning into
+    a verdict for one stock (or one element). The engine already integrates a
+    stock from its flows; the clamp is the one place that balance is broken.
+- **Tests panel** — `src/ui/execute/ModelTestsPanel.jsx`: each element is a
+  recordable row; conservation builders add "Total = sum of segments" and
+  "Stock flows balance"; balance rows show the gap at its time, or the clamp.
+- **Goals panel** — `src/ui/execute/GoalsPanel.jsx`: an element picker for
+  subscripted variables. A summary goal starts on the first element; an
+  assertion may stay on all elements.
+- **Reports and documentation** — `reportGenerator.js` evaluates goals through
+  `evaluateGoals` (no more `.toFixed` on an object) and expands result stats
+  per element. `modelDocumentation.js` prints a subscripted constant's value
+  per element, lists per-element equation overrides, and names an element in a
+  goal.
+- **Validator** — a stock initial naming a subscripted auxiliary now says so,
+  instead of blaming a stock/flow/delay dependency.
+- **Loop MCP 0.8.17** — `loop_assert_model` carries the check `kind` and
+  reports a balance check as "balanced" or its largest gap; a stock check as
+  "flows balance (no clamp)" or the clamp. Bundle repacked.
+
+### Not changed
+- Evidence and data fitting still compare whole variables, not elements; this
+  is the next slice.
+- A cross-element algebraic feed can still be reported as a circular
+  dependency (the integrator orders whole variables), and 2-D partial
+  aggregation is still absent.
+- Per-element table functions and calculated initials are still out.
+
+### Verification
+`tests/engine/balanceChecks.test.js` (11: a total equal to its segments;
+percent and absolute tolerance; `at: end`; missing variable, element and
+non-finite rows; a stock clamp pass/fail and per-element matching; the summary).
+`tests/engine/modelTests.test.js` (+5: element final/mean/peak/at; missing
+element; an element test passing and failing; recording and labelling;
+whole-variable still not evaluated). `tests/engine/goalsEvaluationElements.test.js`
+(6). `tests/ui/ModelTestsPanel.test.jsx` (+7: element recording, element row,
+both conservation builders, a passing/failing balance row, a clamped stock).
+`tests/ui/GoalsPanel.elements.test.jsx` (4). `tests/reports/modelDocumentation.test.js`
+(+3) and `tests/reports/reportGenerator.test.js` (+2). `tests/mcp/loopMcpTools.test.js`
+(+1 conservation check). Engine suite 97 files / 1,832 passing; targeted UI 111
+passing; MCP unit 74 passing and e2e 23/23; production build succeeds.
+
+---
+
 ## The financial table: sections as rows, periods as columns
 **Date:** October 2026 | **Status:** Complete (no subtotals or variance yet)
 

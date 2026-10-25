@@ -216,6 +216,30 @@ describe("the model's own tests", () => {
     expect(parsed.tests[0].actual).toBe(10);
     expect(parsed.tests[0].expected).toBe(20);
   });
+
+  test('a conservation check is reported as balanced', async () => {
+    const segmented = {
+      name: 'Segments',
+      subscriptRanges: [{ id: 'r1', name: 'Region', elements: ['East', 'West'] }],
+      stocks: [{ id: 'customers', name: 'Customers', units: 'people', initialEquation: 'initial_customers', subscripts: ['r1'], nonNegative: true }],
+      flows: [],
+      auxiliaries: [{ id: 'total', name: 'Total customers', units: 'people', equation: 'SUM(Customers)' }],
+      constants: [{ id: 'start', name: 'initial_customers', units: 'people', value: { East: 10, West: 20 }, subscripts: ['r1'] }],
+      tableFunctions: [], causalLinks: [], subModels: [], goals: [], evidence: [], assumptions: [], backingLinks: [],
+      graph: { nodes: {}, edges: [] },
+      experimentDefaults: { startTime: 0, stopTime: 1, dt: 0.5, savePer: 0.5, integrationMethod: 'euler', outputVariables: ['customers', 'total'] },
+      tests: [{
+        id: 'c1', kind: 'balance', label: 'Total equals segments',
+        left: { variableId: 'total' }, right: { sumOf: 'customers' },
+        tolerance: 0.01, toleranceMode: 'absolute', at: 'every',
+      }],
+    };
+    const text = await assertModel({ model: segmented });
+    expect(text).toContain('All 1 assertions passed');
+    expect(text).toContain('✓ Total equals segments: balanced');
+    const parsed = JSON.parse(await assertModel({ model: segmented, format: 'json' }));
+    expect(parsed.tests[0]).toMatchObject({ kind: 'balance', passed: true, evaluated: true });
+  });
 });
 
 describe('saving and calibrating', () => {
