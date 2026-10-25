@@ -100,19 +100,17 @@ describe('ExplainVariableBody', () => {
     expect(usedBy.textContent).not.toContain('Capacity above 40');
   });
 
-  test('shows the feedback loops it sits in', () => {
+  test('does not list the feedback loops it sits in; the Design canvas shows those', () => {
     const m = model();
-    // A flow back from Demand to Capacity closes the loop.
     m.flows.push({ id: 'f_retire', name: 'Retirement', units: 'GW/year', equation: '"Base rate" / 2', sourceStockId: 's_dem', destStockId: 's_cap' });
     render(<ExplainVariableBody explanation={explainVariable(m, 's_cap')} onSelect={vi.fn()} />);
-    const loops = screen.getByTestId('explain-loops');
-    expect(loops.textContent).toMatch(/Reinforcing|Balancing/);
+    expect(screen.queryByTestId('explain-loops')).toBeNull();
   });
 
-  test('shows the evidence behind it', () => {
+  test('does not repeat evidence; Backing owns it', () => {
     const m = model();
     render(<ExplainVariableBody explanation={explainVariable(m, 's_cap')} onSelect={vi.fn()} />);
-    expect(screen.getByTestId('explain-evidence').textContent).toContain('Historical capacity data');
+    expect(screen.queryByTestId('explain-evidence')).toBeNull();
   });
 
   test('with no explanation it says so', () => {

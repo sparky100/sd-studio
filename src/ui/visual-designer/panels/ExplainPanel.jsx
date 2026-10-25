@@ -1,5 +1,4 @@
 import { useMemo } from 'react';
-import { useLoopRankingInfo, shareWords } from '../loopRankingContext.js';
 import { explainVariable, explainSubModel } from '../../../engine/modelExplanation.js';
 import CollapsibleSection from './CollapsibleSection.jsx';
 import t from '../../shared/tokens.js';
@@ -170,12 +169,6 @@ export function ExplainSection({ model, variableId, onSelect, onAskAbout, valida
 
 export function ExplainVariableBody({ explanation, onSelect, onAskAbout }) {
   const { C: d } = useTheme();
-  // On the Design canvas, with a ranked run: the loops through this variable
-  // in order of how much they matter, each with its share.
-  const loopInfo = useLoopRankingInfo();
-  const ranked = loopInfo?.status === 'ready' ? loopInfo.byStableId : null;
-  const variableLoops = !explanation ? [] : !ranked ? explanation.loops
-    : [...explanation.loops].sort((a, b) => (ranked.get(a.stableId)?.order ?? 1e9) - (ranked.get(b.stableId)?.order ?? 1e9));
 
   if (!explanation) {
     return <div style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>Select something to see how it works.</div>;
@@ -198,23 +191,6 @@ export function ExplainVariableBody({ explanation, onSelect, onAskAbout }) {
             How it is calculated
           </div>
           <DerivationNode node={derivation} onSelect={onSelect} />
-        </div>
-      )}
-
-      {explanation.loops.length > 0 && (
-        <div data-testid="explain-loops">
-          <div style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 2 }}>
-            Feedback loops
-          </div>
-          {variableLoops.map(l => (
-            <div key={l.stableId} style={{ fontSize: t.fontSize.xs, color: d.text, marginBottom: 2 }}>
-              <span style={{ fontWeight: t.fontWeight.bold, color: l.type === 'R' ? d.success || d.accent : d.warning }}>{l.type === 'R' ? 'Reinforcing' : 'Balancing'}</span>
-              {` — ${l.members.join(' → ')}`}
-              {ranked?.get(l.stableId) && (
-                <span data-testid="explain-loop-share" style={{ color: d.textMuted }}>{` · ${shareWords(ranked.get(l.stableId))}`}</span>
-              )}
-            </div>
-          ))}
         </div>
       )}
 
@@ -242,18 +218,6 @@ export function ExplainVariableBody({ explanation, onSelect, onAskAbout }) {
             Goals
           </div>
           <Bullets items={explanation.goals.map(g => `${g.label || g.variable} — ${g.metric} ${g.operator} ${g.target}`)} />
-        </div>
-      )}
-
-      {explanation.backing.length > 0 && (
-        <div data-testid="explain-evidence">
-          <div style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 2 }}>
-            Evidence
-          </div>
-          <Bullets
-            items={explanation.backing.map(b => `${b.recordType === 'evidence' ? 'Evidence' : 'Assumption'}: ${b.detail}${b.contested ? ' (contested)' : ''}${b.source ? ` — ${b.source}` : ''}`)}
-            tone={explanation.backing.some(b => b.contested) ? 'warning' : 'muted'}
-          />
         </div>
       )}
 

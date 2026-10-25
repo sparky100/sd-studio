@@ -16,7 +16,6 @@ import { PatternChips, PatternSlotForm } from '../shared/EquationPatternPicker.j
 import { getSubscripts, hasSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
 import CollapsibleSection from './panels/CollapsibleSection.jsx';
 import { ExplainSection, ExplainSubModelSection } from './panels/ExplainPanel.jsx';
-import FormulaStructureSection from './panels/FormulaStructureSection.jsx';
 import SubModelInterfacePanel from './panels/SubModelInterfacePanel.jsx';
 import SubModelTestsPanel from './panels/SubModelTestsPanel.jsx';
 import { LoopShareLine } from './panels/LoopRankingNotice.jsx';
@@ -512,16 +511,6 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
   return (
     <div style={{ padding: t.space.md }}>
       <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, color: d.text, marginBottom: t.space.sm }}>Variable Inspector</div>
-      {/* How it works — Phase 2's deterministic explanation. Placed FIRST,
-          above the editing fields, because the thing a person does when
-          they select a node is usually to work out what it is before
-          changing it. It is collapsible, so someone who came here to edit
-          can fold it away in one click. */}
-      {selectNode && (
-        <div style={{ marginBottom: t.space.md }}>
-          <ExplainSection model={model} variableId={selectedId} onSelect={selectNode} onAskAbout={onAskAboutModel} validation={validation} />
-        </div>
-      )}
       {/* Header: type badge + touch-accessible node actions (mirrors the
           desktop right-click context menu, since long-press/right-click isn't
           reliable across all touch browsers) + optional mobile close button. */}
@@ -563,6 +552,18 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
       {Field({ label: 'Name' },
         <input type="text" value={item.name || ''} onChange={e => updateItem({ name: e.target.value })} style={inStyle} />,
       )}
+
+      {(selectedType === 'stock' || selectedType === 'flow' || selectedType === 'auxiliary' || selectedType === 'constant') &&
+        Field({ label: 'Description' },
+          // Taller by default everywhere so notes don't need a manual resize
+          // on every visit; mobile still keeps a little headroom for the
+          // bottom-sheet inspector, but four lines fit comfortably.
+          <textarea
+            value={item.description || ''} rows={isMobile ? 4 : 6} placeholder="Optional notes about this variable"
+            onChange={e => updateItem({ description: e.target.value })}
+            style={{ ...inStyle, resize: 'vertical' }}
+          />,
+        )}
 
       {(selectedType === 'stock' || selectedType === 'flow' || selectedType === 'auxiliary') &&
         Field({ label: 'Units' },
@@ -607,19 +608,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
               sits directly under the field the reader is looking at, rather
               than in a separate panel, so "what is this name?" is answered
               where the name is. */}
-          <FormulaStructureSection
-            model={model}
-            equationText={selectedType === 'stock' ? item.initialEquation : item.equation}
-            overrides={item.exceptEquations ? Object.keys(item.exceptEquations).length : 0}
-            /* `onReveal` is the canvas's "take me to it": select, unhide the
-               kind, leave Stocks & flows if needed, and centre the viewport.
-               Plain `onSelect` only sets selection, so a name whose node is
-               off screen looked like a dead link — which is exactly how it was
-               reported. Falls back to `onSelect` where there is no canvas to
-               move (the Inspector's own tests, an embedded reader). */
-            onSelect={selectNode}
-            label={selectedType === 'stock' ? 'How this initial value is built' : undefined}
-          />
+          <ExplainSection model={model} variableId={selectedId} onSelect={selectNode} onAskAbout={onAskAboutModel} validation={validation} />
         </div>
       )}
 
@@ -728,18 +717,6 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
           assignment is Define-only — a subscripted constant's value editor
           (one input per element) doesn't have a compact form that fits this
           panel. */}
-      {(selectedType === 'stock' || selectedType === 'flow' || selectedType === 'auxiliary' || selectedType === 'constant') &&
-        Field({ label: 'Description' },
-          // Taller by default everywhere so notes don't need a manual resize
-          // on every visit; mobile still keeps a little headroom for the
-          // bottom-sheet inspector, but four lines fit comfortably.
-          <textarea
-            value={item.description || ''} rows={isMobile ? 4 : 6} placeholder="Optional notes about this variable"
-            onChange={e => updateItem({ description: e.target.value })}
-            style={{ ...inStyle, resize: 'vertical' }}
-          />,
-        )}
-
       {(selectedType === 'stock' || selectedType === 'flow' || selectedType === 'auxiliary' || selectedType === 'constant' || selectedType === 'tableFunction') &&
         <SectorSelector model={model} value={item.subModelId} onChange={v => updateItem({ subModelId: v })} />
       }
