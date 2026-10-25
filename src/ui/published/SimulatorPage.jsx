@@ -7,6 +7,7 @@ import { expandSeries, buildChartData, filterChartDataToSeries, mergeComparisonD
 import { evaluateGoals } from '../../engine/goalsEvaluation.js';
 import { validateModel } from '../../engine/validator.js';
 import ResultsPerVariableGrid from '../execute/ResultsPerVariableGrid.jsx';
+import StatementPanel from '../execute/StatementPanel.jsx';
 import ResultsSubGroup from '../execute/ResultsSubGroup.jsx';
 import LiveParameterSliders from '../execute/LiveParameterSliders.jsx';
 import PublishedCaseComparison from './PublishedCaseComparison.jsx';
@@ -258,7 +259,7 @@ export default function SimulatorPage({ modelId }) {
   // With no cases there is nothing to compare, so the interactive view is
   // the only one on offer.
   const hasCases = cases.length > 0;
-  const activeView = hasCases ? view : 'try';
+  const activeView = hasCases ? view : (view === 'table' ? 'table' : 'try');
 
   // What the selected case changes, by name. A visitor should be able to
   // see WHY the results differ from the baseline — including a parameter
@@ -329,7 +330,7 @@ export default function SimulatorPage({ modelId }) {
   // explanation.
   const ranInitial = useRef(false);
   useEffect(() => {
-    if (!modelJson || cannotRun || activeView !== 'try' || ranInitial.current) return;
+    if (!modelJson || cannotRun || (activeView !== 'try' && activeView !== 'table') || ranInitial.current) return;
     ranInitial.current = true;
     if (comparisonBaseline) return;
     setRunRequest({ model: cloneModel(modelJson), config, isBaseline: true });
@@ -643,36 +644,59 @@ export default function SimulatorPage({ modelId }) {
 
         {/* Results */}
         <main style={{ minWidth: 0, gridColumn: twoColumn ? 2 : '1 / -1', gridRow: twoColumn ? 2 : (showParams ? 3 : 2) }}>
-          {/* The two views. The cases are the deliverable — a client wants
+          {/* The three views. The cases are the deliverable — a client wants
               the cases the consultant ran for them — so the comparison is
-              what a visitor sees first. "Try it" is the interactive
-              model: the sliders, one run at a time. */}
-          {hasCases && (
-            <div role="group" aria-label="View" style={{ display: 'inline-flex', marginBottom: t.space.md }}>
-              <button
-                type="button"
-                onClick={() => setView('compare')}
-                aria-pressed={activeView === 'compare'}
-                style={{
-                  ...viewButtonStyle,
-                  borderRadius: `${t.radius.md} 0 0 ${t.radius.md}`,
-                  ...(activeView === 'compare' ? viewButtonActive : {}),
-                }}
-              >Compare the cases</button>
-              <button
-                type="button"
-                onClick={() => setView('try')}
-                aria-pressed={activeView === 'try'}
-                style={{
-                  ...viewButtonStyle,
-                  borderRadius: `0 ${t.radius.md} ${t.radius.md} 0`,
-                  ...(activeView === 'try' ? viewButtonActive : {}),
-                }}
-              >Try it</button>
+              what a visitor sees first. "Try it" is the interactive model;
+              "Financial table" is the same run read as a statement. */}
+          {(!cannotRun || hasCases) && (
+            <div role="group" aria-label="View" style={{ display: 'inline-flex', gap: '2px', marginBottom: t.space.md }}>
+              {hasCases && (
+                <button
+                  type="button"
+                  onClick={() => setView('compare')}
+                  aria-pressed={activeView === 'compare'}
+                  style={{ ...viewButtonStyle, borderRadius: t.radius.md, ...(activeView === 'compare' ? viewButtonActive : {}) }}
+                >Compare the cases</button>
+              )}
+              {!cannotRun && (
+                <button
+                  type="button"
+                  onClick={() => setView('try')}
+                  aria-pressed={activeView === 'try'}
+                  style={{ ...viewButtonStyle, borderRadius: t.radius.md, ...(activeView === 'try' ? viewButtonActive : {}) }}
+                >Try it</button>
+              )}
+              {!cannotRun && (
+                <button
+                  type="button"
+                  onClick={() => setView('table')}
+                  aria-pressed={activeView === 'table'}
+                  style={{ ...viewButtonStyle, borderRadius: t.radius.md, ...(activeView === 'table' ? viewButtonActive : {}) }}
+                >Financial table</button>
+              )}
             </div>
           )}
 
-          {activeView === 'compare' ? (
+          {activeView === 'table' ? (
+            cannotRun ? (
+              <CannotRunNotice modelName={payload?.model?.name} />
+            ) : (
+              <>
+                <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 2px' }}>The numbers, by period</h2>
+                <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: '0 0 8px' }}>
+                  The published lines, as a statement: each line says whether it is summed over the period,
+                  read at period end, or averaged.
+                </p>
+                <StatementPanel
+                  model={modelJson}
+                  result={result}
+                  showScope={false}
+                  exposedIds={payload?.exposedOutputs || []}
+                  allowDownload={!!offerDownloads}
+                />
+              </>
+            )
+          ) : activeView === 'compare' ? (
             <>
               <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 2px' }}>How the cases compare</h2>
               <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: '0 0 8px' }}>

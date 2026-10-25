@@ -233,7 +233,15 @@ export function buildStatement(model, result, options = {}) {
 
   const allSections = buildOutputSections(model);
   const allowed = Array.isArray(options.sectionIds) ? new Set(options.sectionIds) : null;
-  const sections = allSections.filter(section => !allowed || allowed.has(section.id));
+  const onlyIds = Array.isArray(options.onlyVariableIds) ? new Set(options.onlyVariableIds) : null;
+  const sections = allSections
+    .filter(section => !allowed || allowed.has(section.id))
+    .map(section => (onlyIds
+      ? { ...section, variableIds: section.variableIds.filter(id => onlyIds.has(id)) }
+      : section))
+    // A section whose every line is excluded (a published model exposes only
+    // some outputs) would otherwise render as a heading with nothing under it.
+    .filter(section => !onlyIds || section.variableIds.length > 0);
   const byId = new Map(
     [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || [])].map(v => [v.id, v]),
   );

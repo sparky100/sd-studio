@@ -70,6 +70,12 @@ time-step dump with dozens of rows cannot give.
   Customers from the table must not remove them from the charts, the metric
   cards or the CSV. That is the answer to “give me a finance table but still
   show me customer numbers”.
+- **Published simulator**: a **Financial table** view beside *Compare the cases*
+  and *Try it*, built from the payload's `outputGroups` and the run already on
+  screen, filtered to the **exposed outputs** — a section whose every line is
+  private does not appear, so a visitor never sees a heading with nothing under
+  it. The CSV download follows the owner's `offer_downloads` switch, beside the
+  documentation and case-comparison PDFs. No new payload key, no migration.
 
 ### Not changed
 - **No subtotals, no variance against a case, no uncertainty bands.** A total
@@ -95,8 +101,12 @@ undated model, the short-period marker and warning, the empty state, the CSV
 download with its BOM, and the CSV following the ticks).
 `tests/ui/csvExport.test.js` (+5: header and section rows, raw numbers, a
 missing value as an empty cell, empty input, quoting).
-`tests/ui/ResultsCanvas.test.jsx` (+1: the view renders). Build succeeds; MCP
-bundle unchanged (the new module is not on the MCP's import paths).
+`tests/ui/ResultsCanvas.test.jsx` (+1: the view renders).
+`tests/ui/SimulatorPage.test.jsx` (+3: the published table with its section and
+period picker; an unexposed line absent while its section survives; the CSV
+offered with downloads and withheld when the owner turns them off). Build
+succeeds; MCP bundle unchanged (the new module is not on the MCP's import
+paths).
 
 ---
 

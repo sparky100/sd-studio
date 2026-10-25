@@ -717,3 +717,56 @@ describe('SimulatorPage — outputs grouped by sub-model', () => {
     expect(gridProps.current.seriesList.map(s => s.id)).toEqual(['s1']);
   });
 });
+
+// The financial table on the public page: the owner's sections as rows, the
+// periods across, and only the outputs the owner exposed. The CSV follows the
+// page's download switch, like the documentation and case-comparison PDFs.
+describe('SimulatorPage — financial table', () => {
+  const sectionedModel = () => ({
+    ...modelJson,
+    stocks: [
+      { id: 's1', name: 'Capacity', units: 'GW', initialEquation: '10' },
+      { id: 's2', name: 'Internal', units: 'GW', initialEquation: '0' },
+    ],
+    outputGroups: [{ id: 'g1', name: 'Plant', variableIds: ['s1', 's2'] }],
+  });
+  const withSections = (extra = {}) => payload({
+    exposedOutputs: ['s1'],
+    model: { id: 'm1', name: 'Energy pathways', description: 'A model', is_public: true, model_json: sectionedModel() },
+    ...extra,
+  });
+
+  test('shows the section, the exposed line and a period picker', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: withSections(), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Financial table' }));
+    expect(await screen.findByText('The numbers, by period')).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Line' })).toBeTruthy();
+    expect(screen.getAllByText(/Capacity/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Equal slices' })).toBeTruthy();
+  });
+
+  test('a line the owner did not expose is not shown', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: withSections(), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Financial table' }));
+    await screen.findByText('The numbers, by period');
+    expect(screen.queryByText(/Internal/)).toBeNull();
+    // The section still shows, because Capacity in it is exposed.
+    expect(screen.getByText('Plant')).toBeTruthy();
+  });
+
+  test('the CSV is offered with downloads, and withheld when the owner turns them off', async () => {
+    getPublishedSimulator.mockResolvedValue({ data: withSections({ offerDownloads: true }), error: null });
+    const first = render(<SimulatorPage modelId="m1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Financial table' }));
+    expect(await screen.findByRole('button', { name: /Download CSV/ })).toBeTruthy();
+    first.unmount();
+
+    getPublishedSimulator.mockResolvedValue({ data: withSections({ offerDownloads: false }), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Financial table' }));
+    await screen.findByText('The numbers, by period');
+    expect(screen.queryByRole('button', { name: /Download CSV/ })).toBeNull();
+  });
+});

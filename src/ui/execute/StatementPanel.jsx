@@ -41,14 +41,14 @@ function formatCell(value, units) {
   return Number(value.toPrecision(2)).toString();
 }
 
-export default function StatementPanel({ model, result }) {
+export default function StatementPanel({ model, result, showScope = true, exposedIds = null, allowDownload = true }) {
   const { C: d } = useTheme();
   const [period, setPeriod] = useState(null);
   const [hidden, setHidden] = useState(() => new Set());
 
   const statement = useMemo(
-    () => buildStatement(model, result, period ? { period } : {}),
-    [model, result, period],
+    () => buildStatement(model, result, { ...(period ? { period } : {}), ...(exposedIds ? { onlyVariableIds: exposedIds } : {}) }),
+    [model, result, period, exposedIds],
   );
 
   const sectionIds = useMemo(
@@ -56,8 +56,8 @@ export default function StatementPanel({ model, result }) {
     [statement.sections, hidden],
   );
   const scoped = useMemo(
-    () => buildStatement(model, result, { period: statement.period, sectionIds }),
-    [model, result, statement.period, sectionIds],
+    () => buildStatement(model, result, { period: statement.period, sectionIds, ...(exposedIds ? { onlyVariableIds: exposedIds } : {}) }),
+    [model, result, statement.period, sectionIds, exposedIds],
   );
 
   const toggle = (id) => setHidden(prev => {
@@ -101,14 +101,16 @@ export default function StatementPanel({ model, result }) {
         {scoped.period === 'slices' && (
           <span style={{ fontSize: '10px', color: d.textMuted }}>10 equal slices of the run</span>
         )}
-        <button
-          type="button"
-          onClick={handleDownload}
-          style={{ marginLeft: 'auto', padding: '4px 10px', display: 'flex', alignItems: 'center', gap: '5px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
-        ><IconDownload size={13} />Download CSV</button>
+        {allowDownload && (
+          <button
+            type="button"
+            onClick={handleDownload}
+            style={{ marginLeft: 'auto', padding: '4px 10px', display: 'flex', alignItems: 'center', gap: '5px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
+          ><IconDownload size={13} />Download CSV</button>
+        )}
       </div>
 
-      {scoped.sections.length > 1 && (
+      {showScope && scoped.sections.length > 1 && (
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, marginBottom: t.space.sm }}>
           <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>Sections in this table</span>
           {scoped.sections.map(section => (
