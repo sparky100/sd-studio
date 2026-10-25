@@ -147,7 +147,7 @@ export function listOverridableVariables(modelJson) {
       // expanded element row shares the same parent `c.description`,
       // matching how `baseId` already ties them back to one variable.
       for (const e of elements) {
-        out.push(withBounds(withDescription({ id: `${c.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: c.id, name: `${c.name}[${e}]`, kind: 'constant', value: Number(c.value?.[e] ?? 0) }, c.description), c, e));
+        out.push(withBounds(withDescription({ id: `${c.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: c.id, name: `${c.name}[${e}]`, kind: 'constant', value: Number(c.value?.[e] ?? 0) }, c.elementDescriptions?.[e] ?? c.description), c, e));
       }
     } else {
       out.push(withBounds(withDescription({ id: c.id, baseId: c.id, name: `${c.name} (all ${elements.length} elements)`, kind: 'constant', value: Number(Object.values(c.value || {})[0] ?? 0), uniform: true, elementCount: elements.length }, c.description), c));
@@ -163,7 +163,7 @@ export function listOverridableVariables(modelJson) {
     if (elements.length === 0) continue;
     if (elements.length <= EXPAND_ELEMENT_LIMIT) {
       for (const e of elements) {
-        out.push(withDescription({ id: `${s.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: s.id, name: `${s.name}[${e}]`, kind: 'stock-initial', value: Number(s.exceptEquations?.[e] ?? s.initialEquation) || 0 }, s.description));
+        out.push(withDescription({ id: `${s.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: s.id, name: `${s.name}[${e}]`, kind: 'stock-initial', value: Number(s.exceptEquations?.[e] ?? s.initialEquation) || 0 }, s.elementDescriptions?.[e] ?? s.description));
       }
     } else {
       out.push(withDescription({ id: s.id, baseId: s.id, name: `${s.name} (all ${elements.length} elements)`, kind: 'stock-initial', value: Number(s.initialEquation) || 0, uniform: true, elementCount: elements.length }, s.description));

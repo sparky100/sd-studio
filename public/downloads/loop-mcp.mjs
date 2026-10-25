@@ -26335,6 +26335,20 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
         }
       }
     }
+    if (c.elementDescriptions !== void 0) {
+      if (!c.elementDescriptions || typeof c.elementDescriptions !== "object" || Array.isArray(c.elementDescriptions)) {
+        warnings.push(`Constant '${c.name}': "elementDescriptions" must be an object keyed by element.`);
+      } else {
+        const valid = new Set(elements);
+        for (const [element, description] of Object.entries(c.elementDescriptions)) {
+          if (!valid.has(element)) {
+            warnings.push(`Constant '${c.name}': description for '${element}' does not match a real element of its subscript range(s).`);
+          } else if (typeof description !== "string") {
+            warnings.push(`Constant '${c.name}' [${element}]: description must be text.`);
+          }
+        }
+      }
+    }
   }
   {
     const nameCounts = /* @__PURE__ */ new Map();
@@ -28115,7 +28129,7 @@ function buildAIDesignerPrompt(userMessage, currentModel, conversationHistory = 
   stocks: [{id, name, units, initialEquation, nonNegative, description, subModelId, port, subscripts, exceptEquations}],
   flows: [{id, name, units, equation, sourceStockId, destStockId, biflow, subModelId, port, subscripts, exceptEquations}],
   auxiliaries: [{id, name, units, equation, description, subModelId, port, subscripts, exceptEquations}],
-  constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent, elementBounds, subModelId, port, subscripts}],
+  constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent, elementBounds, elementDescriptions, subModelId, port, subscripts}],
   subscriptRanges: [{id, name, elements}],
   tableFunctions: [{id, name, inputVariableId, outputUnits, interpolation, extrapolation, description, xyData: [{x, y}], subscripts?, exceptTables?}],
   causalLinks: [{id, fromId, toId, polarity}],
@@ -28244,8 +28258,9 @@ CRITICAL RULES:
   of the variable's own subscript ranges. A subscripted CONSTANT has no equation \u2014 instead its "value" becomes
   an object mapping each element (or "ElementA|ElementB" composite key) to a number, covering every element,
   e.g. value: {"East": 100, "West": 80} instead of a bare number. A constant may give one element its own
-  slider range with "elementBounds": {"East": {"min": 0, "max": 200}}; an element without its own uses the
-  parent's min/max. Table functions cannot take a subscripted variable as their "inputVariableId".
+  slider range with "elementBounds": {"East": {"min": 0, "max": 200}} and its own description with
+  "elementDescriptions": {"East": "..."}; an element without its own uses the parent's. Table functions cannot
+  take a subscripted variable as their "inputVariableId".
 - Segmented models: keep ONE equation per variable, applied to every element; put per-segment differences in
   subscripted constants, not in separate variables or "exceptEquations". Compute a total ONCE in a scalar
   auxiliary with SUM(...), and reference it \u2014 do not recompute the total inside each segment. Use
@@ -29406,7 +29421,7 @@ function listOverridableVariables(modelJson) {
     if (elements.length === 0) continue;
     if (elements.length <= EXPAND_ELEMENT_LIMIT) {
       for (const e of elements) {
-        out.push(withBounds(withDescription({ id: `${c.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: c.id, name: `${c.name}[${e}]`, kind: "constant", value: Number(c.value?.[e] ?? 0) }, c.description), c, e));
+        out.push(withBounds(withDescription({ id: `${c.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: c.id, name: `${c.name}[${e}]`, kind: "constant", value: Number(c.value?.[e] ?? 0) }, c.elementDescriptions?.[e] ?? c.description), c, e));
       }
     } else {
       out.push(withBounds(withDescription({ id: c.id, baseId: c.id, name: `${c.name} (all ${elements.length} elements)`, kind: "constant", value: Number(Object.values(c.value || {})[0] ?? 0), uniform: true, elementCount: elements.length }, c.description), c));
@@ -29421,7 +29436,7 @@ function listOverridableVariables(modelJson) {
     if (elements.length === 0) continue;
     if (elements.length <= EXPAND_ELEMENT_LIMIT) {
       for (const e of elements) {
-        out.push(withDescription({ id: `${s.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: s.id, name: `${s.name}[${e}]`, kind: "stock-initial", value: Number(s.exceptEquations?.[e] ?? s.initialEquation) || 0 }, s.description));
+        out.push(withDescription({ id: `${s.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: s.id, name: `${s.name}[${e}]`, kind: "stock-initial", value: Number(s.exceptEquations?.[e] ?? s.initialEquation) || 0 }, s.elementDescriptions?.[e] ?? s.description));
       }
     } else {
       out.push(withDescription({ id: s.id, baseId: s.id, name: `${s.name} (all ${elements.length} elements)`, kind: "stock-initial", value: Number(s.initialEquation) || 0, uniform: true, elementCount: elements.length }, s.description));
@@ -33123,7 +33138,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.23";
+var VERSION = "0.8.24";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

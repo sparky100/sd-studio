@@ -538,6 +538,20 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
         }
       }
     }
+    if (c.elementDescriptions !== undefined) {
+      if (!c.elementDescriptions || typeof c.elementDescriptions !== 'object' || Array.isArray(c.elementDescriptions)) {
+        warnings.push(`Constant '${c.name}': "elementDescriptions" must be an object keyed by element.`);
+      } else {
+        const valid = new Set(elements);
+        for (const [element, description] of Object.entries(c.elementDescriptions)) {
+          if (!valid.has(element)) {
+            warnings.push(`Constant '${c.name}': description for '${element}' does not match a real element of its subscript range(s).`);
+          } else if (typeof description !== 'string') {
+            warnings.push(`Constant '${c.name}' [${element}]: description must be text.`);
+          }
+        }
+      }
+    }
   }
 
   // W21: duplicate variable name — nothing in the model enforces name

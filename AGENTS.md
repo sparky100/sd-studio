@@ -269,22 +269,29 @@ passing; MCP unit 74 passing and e2e 23/23; production build succeeds.
   `elementCount`. Nothing silently claims to be a single element. The same
   naming is used by the Run sliders, scenarios, sensitivity and the published
   simulator because they all read `listOverridableVariables`.
-- **Per-element slider bounds**: a subscripted constant may set
-  `elementBounds: { East: { min, max } }`; `withBounds` reads that element's
-  bounds first and falls back to the constant's own. The Define → Constants
-  card has a **Slider bounds per element** section (collapsed, one min/max per
-  element) and the validator names an unknown element key or a reversed range.
-- **Prompt pack** documents `elementBounds` and the per-segment parameter rule.
-- **Loop MCP 0.8.23** carries the engine/prompt change; bundle repacked.
+- **Per-element slider bounds and descriptions**: a subscripted constant
+  may set `elementBounds: { East: { min, max } }` and
+  `elementDescriptions: { East: "…" }`; `withBounds` and `withDescription`
+  read that element's value first and fall back to the constant's own. The
+  Define → Constants card has **Slider bounds per element** and
+  **Description per element** sections (collapsed, one row per element), and
+  the validator names an unknown element key, a non-numeric bound or a
+  non-text description. Evidence still attaches per element separately.
+- **Prompt pack** documents `elementBounds`/`elementDescriptions` and the
+  per-segment parameter rule.
+- **Loop MCP 0.8.24** carries the engine/prompt change; bundle repacked.
 - `tests/engine/segmentScale.test.js` (6: no segments; 2 elements; largest
   array warning; >200 element variables; an existing dominance's ceiling and
   loop count; mostly-unscored wording), `tests/engine/applyOverrides.test.js`
-  (+2: uniform row count; per-element bounds and fallback),
-  `tests/engine/validator.test.js` (+1: unknown key and reversed range),
+  (+4: uniform row count; per-element bounds and fallback; per-element
+  descriptions and fallback; an element description with no parent),
+  `tests/engine/validator.test.js` (+1: unknown bounds/description keys,
+  reversed range and non-text description),
   `tests/ui/LoopDominancePanel.test.jsx` (+1: the scale line before a run),
-  `tests/ui/FormsEditor.test.jsx` (+1: setting one element's min).
-  Engine suite 103 files / 1,894 passing (2 skipped by design); targeted UI
-  119 across the changed surfaces; MCP e2e 23/23; build succeeds.
+  `tests/ui/FormsEditor.test.jsx` (+2: setting one element's min;
+  setting one element's description). Engine suite 103 files / 1,896
+  passing (2 skipped by design); targeted UI 120 across the changed
+  surfaces; MCP e2e 23/23; build succeeds.
 
 ---
 

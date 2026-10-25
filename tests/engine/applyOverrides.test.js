@@ -207,3 +207,27 @@ describe('listOverridableVariables', () => {
     expect(west).toMatchObject({ min: 0, max: 10 });
     expect(west.displayAsPercent).toBeUndefined();
   });
+
+  test('an element can set its own description, and the others keep the parent\'s', () => {
+    const m = baseModel();
+    m.subscriptRanges = [{ id: 'region', name: 'Region', elements: ['East', 'West'] }];
+    m.constants.push({
+      id: 'c2', name: 'arr', value: { East: 1, West: 2 }, subscript: 'region',
+      description: 'Regional split.', elementDescriptions: { East: 'East only.' },
+    });
+    const rows = listOverridableVariables(m).filter(v => v.baseId === 'c2');
+    expect(rows.find(r => r.name === 'arr[East]').description).toBe('East only.');
+    expect(rows.find(r => r.name === 'arr[West]').description).toBe('Regional split.');
+  });
+
+  test('an element description with no parent description stays absent on the other elements', () => {
+    const m = baseModel();
+    m.subscriptRanges = [{ id: 'region', name: 'Region', elements: ['East', 'West'] }];
+    m.constants.push({
+      id: 'c2', name: 'arr', value: { East: 1, West: 2 }, subscript: 'region',
+      elementDescriptions: { East: 'East only.' },
+    });
+    const rows = listOverridableVariables(m).filter(v => v.baseId === 'c2');
+    expect(rows.find(r => r.name === 'arr[East]').description).toBe('East only.');
+    expect('description' in rows.find(r => r.name === 'arr[West]')).toBe(false);
+  });

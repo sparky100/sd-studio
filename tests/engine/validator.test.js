@@ -766,6 +766,7 @@ describe('elementBounds', () => {
       constants: [{
         id: 'c', name: 'rate', units: '1/year', value: { East: 1, West: 2 }, subscripts: ['r'],
         elementBounds: { North: { min: 0, max: 1 }, East: { min: 5, max: 2 } },
+        elementDescriptions: { South: 'Nowhere', East: 7 },
       }],
       tableFunctions: [], subscriptRanges: [{ id: 'r', name: 'Region', elements: ['East', 'West'] }],
       experimentDefaults: {},
@@ -773,5 +774,7 @@ describe('elementBounds', () => {
     const warnings = validateModel(m).warnings;
     expect(warnings.some(w => w.includes("bounds for 'North'"))).toBe(true);
     expect(warnings.some(w => w.includes("'rate' [East]: min is greater than max"))).toBe(true);
+    expect(warnings.some(w => w.includes("description for 'South'"))).toBe(true);
+    expect(warnings.some(w => w.includes("'rate' [East]: description must be text"))).toBe(true);
   });
 });

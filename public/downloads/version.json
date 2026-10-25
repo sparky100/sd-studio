@@ -1,5 +1,5 @@
 {
-  "version": "0.8.23",
-  "notes": "Segment scale: a subscripted model's element/loop cost is shown before and after a run, with the quick-analysis time and the warnings that matter. Parameters with more than 12 elements are one explicit uniform control that says how many elements it covers, and per-element slider bounds are read and editable.",
-  "serverSha256": "06d141f15a1bf24d4b03c5508aaf9227414f80cfdf3dcbacc75eef04167d33f3"
+  "version": "0.8.24",
+  "notes": "M5 complete: segment scale and quick-analysis cost are visible, large element sets are one explicit uniform control, and a subscripted constant can give each element its own slider bounds and description (with validator checks and a Define editor).",
+  "serverSha256": "f19492e4fd1c2fcc250fbef8605bf3215cffe51f920aa824aa609f2489c09dce"
 }

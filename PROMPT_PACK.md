@@ -33,7 +33,7 @@ Required schema: {
   stocks: [{id, name, units, initialEquation, nonNegative, description, subModelId, port, subscripts, exceptEquations}],
   flows: [{id, name, units, equation, sourceStockId, destStockId, biflow, subModelId, port, subscripts, exceptEquations}],
   auxiliaries: [{id, name, units, equation, description, subModelId, port, subscripts, exceptEquations}],
-  constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent, elementBounds, subModelId, port, subscripts}],
+  constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent, elementBounds, elementDescriptions, subModelId, port, subscripts}],
   subscriptRanges: [{id, name, elements}],
   tableFunctions: [{id, name, inputVariableId, outputUnits, interpolation, extrapolation, description, xyData: [{x, y}], subscripts?, exceptTables?}],
   causalLinks: [{id, fromId, toId, polarity}],
@@ -135,8 +135,9 @@ CRITICAL RULES:
   of the variable's own subscript ranges. A subscripted CONSTANT has no equation — instead its "value" becomes
   an object mapping each element (or "ElementA|ElementB" composite key) to a number, covering every element,
   e.g. value: {"East": 100, "West": 80} instead of a bare number. A constant may give one element its own
-  slider range with "elementBounds": {"East": {"min": 0, "max": 200}}; an element without its own uses the
-  parent's min/max. Table functions cannot take a subscripted variable as their "inputVariableId".
+  slider range with "elementBounds": {"East": {"min": 0, "max": 200}} and its own description with
+  "elementDescriptions": {"East": "..."}; an element without its own uses the parent's. Table functions cannot
+  take a subscripted variable as their "inputVariableId".
 - Segmented models: keep ONE equation per variable, applied to every element; put per-segment differences in
   subscripted constants, not in separate variables or "exceptEquations". Compute a total ONCE in a scalar
   auxiliary with SUM(...), and reference it — do not recompute the total inside each segment. Use

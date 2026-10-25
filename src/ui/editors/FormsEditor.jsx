@@ -787,6 +787,35 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
                     )),
                   ),
                 ),
+                Field({ label: 'Description per element (optional)' },
+                  React.createElement('details', null,
+                    React.createElement('summary', { style: { cursor: 'pointer', fontSize: t.fontSize.xs, color: d.accent, marginBottom: t.space.sm } },
+                      item.elementDescriptions && Object.keys(item.elementDescriptions).length
+                        ? `${Object.keys(item.elementDescriptions).length} element${Object.keys(item.elementDescriptions).length === 1 ? '' : 's'} with their own description`
+                        : 'Use the constant’s description for every element',
+                    ),
+                    React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.textMuted, margin: `0 0 ${t.space.sm}` } },
+                      'An element with no description here uses the constant’s own. Evidence still attaches per element separately.',
+                    ),
+                    ...compositeElements.map(key2 => React.createElement('div', {
+                      key: key2, style: { display: 'flex', alignItems: 'center', gap: t.space.sm, marginBottom: t.space.xs },
+                    },
+                      React.createElement('span', { style: { width: '140px', fontSize: t.fontSize.sm, color: d.textMuted, flexShrink: 0 } }, key2.split('|').join(', ')),
+                      React.createElement('input', {
+                        type: 'text', 'aria-label': `description for ${key2}`,
+                        placeholder: item.description || 'No description',
+                        value: item.elementDescriptions?.[key2] ?? '',
+                        onChange: ev => {
+                          const next = { ...(item.elementDescriptions || {}) };
+                          if (ev.target.value.trim()) next[key2] = ev.target.value;
+                          else delete next[key2];
+                          handleUpdate(key, item.id, { elementDescriptions: next });
+                        },
+                        style: inStyle,
+                      }),
+                    )),
+                  ),
+                ),
               )
             : item.isBoolean
               ? Field({ label: 'Value' },

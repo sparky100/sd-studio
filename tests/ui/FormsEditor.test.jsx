@@ -644,3 +644,22 @@ describe('FormsEditor — per-element slider bounds', () => {
     expect(latest.constants[0].max).toBe(10);
   });
 });
+
+describe('FormsEditor — per-element descriptions', () => {
+  const model = () => ({
+    ...baseModel(),
+    constants: [{ id: 'c1', name: 'rate', units: '1/year', value: { East: 1, West: 2 }, subscripts: ['r'], description: '', elementDescriptions: { East: 'East only.' } }],
+    subscriptRanges: [{ id: 'r', name: 'Region', elements: ['East', 'West'] }],
+  });
+
+  test('sets one element\'s description without changing the parent', () => {
+    const calls = [];
+    render(<FormsEditor model={model()} onChange={m => calls.push(m)} focusVariableId="c1" onClearFocusVariable={() => {}} />);
+    fireEvent.click(screen.getByText(/1 element with their own description/));
+    const input = screen.getByLabelText('description for East');
+    expect(input.value).toBe('East only.');
+    fireEvent.change(input, { target: { value: 'East, described.' } });
+    const latest = calls[calls.length - 1];
+    expect(latest.constants[0].elementDescriptions).toEqual({ East: 'East, described.' });
+  });
+});
