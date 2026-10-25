@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import {
   renameSubscriptElement, removeSubscriptElement, planSubscriptElementRemoval,
-  elementNameProblem, SubscriptElementError,
+  planElementAddition, applyElementAddition,
+  SubscriptElementError,
 } from '../../engine/subscriptElements.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -56,6 +57,7 @@ export default function SubscriptElementsEditor({ range, model, onChange, onElem
   const [notice, setNotice] = useState(null);
   const [adding, setAdding] = useState('');
   const [pendingRemoval, setPendingRemoval] = useState(null); // { el, plan } | null
+  const [pendingAddition, setPendingAddition] = useState(null); // plan | null
   const elements = range.elements || [];
 
   function rename(oldEl, newEl) {
@@ -99,20 +101,37 @@ export default function SubscriptElementsEditor({ range, model, onChange, onElem
   }
 
   // New elements, one or several (comma-separated). Adding never renames.
+  // A new element needs a value for every subscripted constant before the
+  // model can run cleanly, so the editor asks how to seed them instead of
+  // leaving each one at a silent 0.
   function add() {
     setError(null);
     setNotice(null);
     const names = adding.split(',').map(s => s.trim()).filter(Boolean);
     if (!names.length) return;
-    let r = range;
-    for (const n of names) {
-      const problem = elementNameProblem(r, n);
-      if (problem) { setError(problem); return; }
-      r = { ...r, elements: [...r.elements, n] };
+    try {
+      const plan = planElementAddition(model, range.id, names);
+      if (plan.constants.length === 0) {
+        onChange(plan.model);
+        setAdding('');
+        setNotice(`Added ${names.join(', ')}.`);
+        return;
+      }
+      setPendingAddition(plan);
+      setAdding('');
+    } catch (e) {
+      if (e instanceof SubscriptElementError) setError(e.message); else throw e;
     }
-    onChange({ ...model, subscriptRanges: model.subscriptRanges.map(x => (x.id === range.id ? r : x)) });
-    setAdding('');
   }
+
+  function commitAddition(plan, copyFrom) {
+    const { model: next, filled } = applyElementAddition(plan, { copyFrom });
+    onChange(next);
+    setPendingAddition(null);
+    setNotice(`Added ${plan.added.join(', ')}; ${filled} value${filled === 1 ? '' : 's'} ${copyFrom !== null ? `copied from ${copyFrom}` : 'started at 0'}.`);
+  }
+
+  const additionCopyFrom = pendingAddition?.constants.find(c => c.copyFrom)?.copyFrom || null;
 
   return (
     <div>
@@ -139,6 +158,24 @@ export default function SubscriptElementsEditor({ range, model, onChange, onElem
       </p>
       {error && <p role="alert" style={{ margin: '6px 0 0', fontSize: t.fontSize.xs, color: d.danger }}>{error}</p>}
       {notice && <p role="status" style={{ margin: '6px 0 0', fontSize: t.fontSize.xs, color: d.textMuted }}>{notice}</p>}
+      {pendingAddition && (
+        <div role="alertdialog" aria-label={`Add ${pendingAddition.added.join(', ')}?`} style={{ marginTop: t.space.sm, padding: t.space.sm, border: `1px solid ${d.accent}`, borderRadius: t.radius.sm, background: t.alpha(d.accent, 0.08), fontSize: t.fontSize.xs, color: d.text }}>
+          <p style={{ margin: '0 0 6px' }}>
+            <strong>{`Add ${pendingAddition.added.join(', ')}?`}</strong>{' '}
+            {`${pendingAddition.missingCount} value${pendingAddition.missingCount === 1 ? '' : 's'} for ${pendingAddition.constants.map(c => c.name).join(', ')} ${pendingAddition.missingCount === 1 ? 'needs' : 'need'} a value for the new element${pendingAddition.added.length === 1 ? '' : 's'}. `}
+            {additionCopyFrom !== null
+              ? `Copy ${additionCopyFrom}'s values, or start them at 0.`
+              : 'Start them at 0, then edit them.'}
+          </p>
+          <div style={{ display: 'flex', gap: t.space.xs, flexWrap: 'wrap' }}>
+            {additionCopyFrom !== null && (
+              <button type="button" onClick={() => commitAddition(pendingAddition, additionCopyFrom)} style={{ background: d.accent, color: '#fff', border: 'none', borderRadius: t.radius.sm, padding: '4px 10px', cursor: 'pointer', fontSize: t.fontSize.xs }}>{`Copy from ${additionCopyFrom}`}</button>
+            )}
+            <button type="button" onClick={() => commitAddition(pendingAddition, null)} style={{ background: 'none', border: `1px solid ${d.border}`, color: d.text, borderRadius: t.radius.sm, padding: '4px 10px', cursor: 'pointer', fontSize: t.fontSize.xs }}>Start at 0</button>
+            <button type="button" onClick={() => setPendingAddition(null)} style={{ background: 'none', border: 'none', color: d.textMuted, borderRadius: t.radius.sm, padding: '4px 10px', cursor: 'pointer', fontSize: t.fontSize.xs }}>Cancel</button>
+          </div>
+        </div>
+      )}
       {pendingRemoval && (
         <div role="alertdialog" aria-label={`Remove ${pendingRemoval.el}?`} style={{ marginTop: t.space.sm, padding: t.space.sm, border: `1px solid ${d.warning}`, borderRadius: t.radius.sm, background: t.alpha(d.warning, 0.08), fontSize: t.fontSize.xs, color: d.text }}>
           <p style={{ margin: '0 0 6px' }}>

@@ -20,7 +20,7 @@
 // Pure: no React, no Supabase.
 
 import { findSubscriptIndexSpans, BARE_IDENT_RE } from './equations.js';
-import { getSubscripts } from './subscriptUtils.js';
+import { getSubscripts, elementsOfSubscripts } from './subscriptUtils.js';
 import { OVERRIDE_ELEMENT_SEP, parseOverrideKey } from './applyOverrides.js';
 
 const VARIABLE_LISTS = ['stocks', 'flows', 'auxiliaries', 'constants'];
@@ -255,4 +255,91 @@ export function removeSubscriptElement(model, rangeId, el) {
     };
   }
   return next;
+}
+
+/**
+ * What adding one or more elements would need before the model can run
+ * cleanly: every subscripted constant gets a value for each new composite
+ * element. Adding an element used to change only the range, so every
+ * constant silently defaulted the new segment to 0 (W6).
+ *
+ * Returns { model, range, added, constants: [{ id, name, missing,
+ * copyFrom }], missingCount }. `model` already has the extended range;
+ * applyElementAddition fills the values. Throws SubscriptElementError for
+ * an unknown range or an unusable/duplicate name.
+ */
+export function planElementAddition(model, rangeId, elements) {
+  const range = (model.subscriptRanges || []).find(r => r.id === rangeId);
+  if (!range) throw new SubscriptElementError(`There is no subscript range with id "${rangeId}".`);
+  const names = (Array.isArray(elements) ? elements : [elements]).map(n => String(n)).filter(Boolean);
+  if (names.length === 0) throw new SubscriptElementError('An element needs a name.');
+
+  let nextRange = range;
+  for (const name of names) {
+    const problem = elementNameProblem(nextRange, name);
+    if (problem) throw new SubscriptElementError(problem);
+    nextRange = { ...nextRange, elements: [...nextRange.elements, name] };
+  }
+
+  const next = {
+    ...model,
+    subscriptRanges: model.subscriptRanges.map(r => (r.id === rangeId ? nextRange : r)),
+  };
+  const rangeById = Object.fromEntries(next.subscriptRanges.map(r => [r.id, r]));
+  const constants = [];
+  for (const c of next.constants || []) {
+    const subs = getSubscripts(c);
+    if (!subs.includes(rangeId)) continue;
+    const allElements = elementsOfSubscripts(subs, rangeById);
+    const missing = allElements.filter(e => c.value?.[e] === undefined);
+    if (missing.length > 0) {
+      constants.push({
+        id: c.id,
+        name: c.name,
+        missing,
+        // The first existing element is a sensible default to copy from;
+        // the caller shows the choice, including "start at 0".
+        copyFrom: range.elements[0] || null,
+      });
+    }
+  }
+
+  return {
+    model: next,
+    range: nextRange,
+    added: names,
+    constants,
+    missingCount: constants.reduce((n, c) => n + c.missing.length, 0),
+  };
+}
+
+/**
+ * Fills the values planElementAddition found missing.
+ *
+ * `copyFrom` names an existing element to copy, position by position in a
+ * multi-dimensional key; without one the new values start at 0. Returns
+ * { model, filled }.
+ */
+export function applyElementAddition(plan, { copyFrom = null } = {}) {
+  const missingById = new Map(plan.constants.map(c => [c.id, c.missing]));
+  let filled = 0;
+  const model = {
+    ...plan.model,
+    constants: (plan.model.constants || []).map(c => {
+      const missing = missingById.get(c.id);
+      if (!missing) return c;
+      const subs = getSubscripts(c);
+      const position = subs.indexOf(plan.range.id);
+      const value = { ...(c.value && typeof c.value === 'object' ? c.value : {}) };
+      for (const key of missing) {
+        const parts = String(key).split(COMPOSITE_SEP);
+        if (copyFrom !== null && position >= 0 && parts.length === subs.length) parts[position] = copyFrom;
+        const source = value[parts.join(COMPOSITE_SEP)];
+        value[key] = typeof source === 'number' && Number.isFinite(source) ? source : 0;
+        filled++;
+      }
+      return { ...c, value };
+    }),
+  };
+  return { model, filled };
 }

@@ -27938,6 +27938,11 @@ CRITICAL RULES:
   an object mapping each element (or "ElementA|ElementB" composite key) to a number, covering every element,
   e.g. value: {"East": 100, "West": 80} instead of a bare number. Table functions cannot take a subscripted
   variable as their "inputVariableId".
+- Segmented models: keep ONE equation per variable, applied to every element; put per-segment differences in
+  subscripted constants, not in separate variables or "exceptEquations". Compute a total ONCE in a scalar
+  auxiliary with SUM(...), and reference it \u2014 do not recompute the total inside each segment. Use
+  "exceptEquations" only for a genuine mathematical exception, never as a way to parameterise a segment. When
+  you add an element to a range, give every subscripted constant a value for it.
 ${allowBackingData ? `- Always return "referenceModes" as an empty array \u2014 these are behavior-over-time trend sketches, populated by human curation inside the app, not by this prompt.
 - You MAY populate "evidence" and "assumptions" to back your model's structure, subject to a hard distinction between the two:
   - "evidence" entries are for claims you can ground in a genuine, identifiable source \u2014 a real dataset, publication, or named expert judgment. Put that source in the "source" field (e.g. "WHO obesity prevalence report 2023", "domain expert judgment"). NEVER fabricate a citation or invent a source that doesn't exist. If you cannot name a real source for a claim, do not create an evidence record for it \u2014 model it as an assumption instead.
@@ -31728,6 +31733,125 @@ Two coupled sub-models, one fast stock (**Population**) and one slow stock (**Ac
       edges: []
     },
     experimentDefaults: { stopTime: 150, dt: 0.25, integrationMethod: "rk4", warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ["population", "resource_base", "net_growth", "carrying_capacity"] }
+  },
+  {
+    id: "ref-two-segment-customers",
+    name: "Two-Segment Customers",
+    description: "A customer base split into East and West. One apply-to-all equation grows both segments; the differences live in subscripted constants, and a single scalar total is computed once with SUM. The template shows the segment pattern the book recommends: one equation, per-segment parameters, a total referenced rather than recomputed, and a conservation check.",
+    notes: `## What this example is for
+
+A segmented model should not become one copy of the model per segment. This template shows the pattern:
+
+- **One equation, applied to every element.** \`new_customers = customers * growth_rate\` is written once. East and West use the same equation.
+- **Differences are parameters.** \`initial_customers\` and \`growth_rate\` are subscripted constants with one value per region. To change West's growth, change its value \u2014 not the equation.
+- **The total is computed once.** \`total_customers = SUM(customers)\` is a scalar auxiliary. Reports and goals reference it; no segment equation recomputes the total.
+- **The model proves the total.** The Tests tab carries a conservation check, **Total = sum of segments**, and a per-element goal for East. Add a second segment with Define \u2192 Subscripts and the editor asks how to seed its values instead of leaving them at 0.
+
+Try: open Run \u2192 Tests to see the conservation check and the per-element goal; change West's \`growth_rate\` in Define; run again. The total and the segment chart move together.`,
+    subscriptRanges: [{ id: "region", name: "Region", elements: ["East", "West"] }],
+    stocks: [
+      {
+        id: "customers",
+        name: "customers",
+        units: "people",
+        initialEquation: "initial_customers",
+        subscripts: ["region"],
+        nonNegative: true,
+        description: "Customers in each region. The same equation and the same stock definition apply to both."
+      }
+    ],
+    flows: [
+      {
+        id: "new_customers",
+        name: "new_customers",
+        units: "people/year",
+        equation: "customers * growth_rate",
+        sourceStockId: null,
+        destStockId: "customers",
+        subscripts: ["region"],
+        description: "New customers in each region: the same equation for every element."
+      }
+    ],
+    auxiliaries: [
+      {
+        id: "total_customers",
+        name: "total_customers",
+        units: "people",
+        equation: "SUM(customers)",
+        description: "The total, computed once and referenced by the goals and reports. It is not recomputed inside each segment."
+      }
+    ],
+    constants: [
+      {
+        id: "initial_customers",
+        name: "initial_customers",
+        units: "people",
+        value: { East: 1200, West: 800 },
+        subscripts: ["region"],
+        min: 0,
+        description: "Customers at the start, one value per region. This is where a segment difference belongs."
+      },
+      {
+        id: "growth_rate",
+        name: "growth_rate",
+        units: "1/year",
+        value: { East: 0.08, West: 0.05 },
+        subscripts: ["region"],
+        min: 0,
+        max: 0.5,
+        displayAsPercent: true,
+        description: "Annual growth rate, one value per region. West grows more slowly than East."
+      }
+    ],
+    tableFunctions: [],
+    causalLinks: [],
+    subModels: [],
+    goals: [
+      {
+        id: "goal-east-customers",
+        label: "East reaches 2,500 customers",
+        variableId: "customers",
+        element: "East",
+        metric: "stock final value",
+        operator: ">=",
+        target: 2500
+      },
+      {
+        id: "goal-total-customers",
+        label: "Total reaches 3,500 customers",
+        variableId: "total_customers",
+        metric: "auxiliary final",
+        operator: ">=",
+        target: 3500
+      }
+    ],
+    tests: [
+      {
+        id: "check-total-customers",
+        kind: "balance",
+        label: "Total = sum of segments",
+        left: { variableId: "total_customers" },
+        right: { sumOf: "customers" },
+        tolerance: 0.5,
+        toleranceMode: "absolute",
+        at: "every"
+      }
+    ],
+    graph: { nodes: {}, edges: [] },
+    outputGroups: [
+      { id: "grp-customers", name: "Customers", variableIds: ["customers", "total_customers"] },
+      { id: "grp-growth", name: "Growth", variableIds: ["new_customers"] }
+    ],
+    experimentDefaults: {
+      stopTime: 10,
+      dt: 0.25,
+      integrationMethod: "rk4",
+      timeUnit: "years",
+      warmupPeriod: 0,
+      seed: null,
+      stochasticTerms: false,
+      outputVariables: ["customers", "total_customers", "new_customers"]
+    }
   }
 ];
 
@@ -31860,6 +31984,10 @@ function renameKeys(obj, subscripts, rangeId, oldEl, newEl) {
   if (!obj || typeof obj !== "object") return obj;
   return Object.fromEntries(Object.entries(obj).map(([k, v]) => [renameInKey(k, subscripts, rangeId, oldEl, newEl), v]));
 }
+function dropKeys(obj, subscripts, rangeId, el) {
+  if (!obj || typeof obj !== "object") return obj;
+  return Object.fromEntries(Object.entries(obj).filter(([k]) => !keyHasElement(k, subscripts, rangeId, el)));
+}
 function subscriptsByName(model) {
   const map = /* @__PURE__ */ new Map();
   for (const list of [...VARIABLE_LISTS, "tableFunctions"]) {
@@ -31944,6 +32072,126 @@ function renameOverrideKeys(overrides, model, rangeId, oldEl, newEl) {
     if (!subs?.includes(rangeId)) return [key, value];
     return [`${id}${OVERRIDE_ELEMENT_SEP}${renameInKey(element, subs, rangeId, oldEl, newEl)}`, value];
   }));
+}
+function planSubscriptElementRemoval(model, rangeId, el) {
+  const byName = subscriptsByName(model);
+  const references = [];
+  for (const [list, field] of EQUATION_LISTS) {
+    for (const v of model[list] || []) {
+      const count = [v[field], ...Object.values(v.exceptEquations || {})].reduce((n, text2) => n + countIndices(text2, byName, rangeId, el), 0);
+      if (count) references.push({ id: v.id, name: v.name, count });
+    }
+  }
+  let values = 0;
+  let overrides = 0;
+  for (const list of VARIABLE_LISTS) {
+    for (const v of model[list] || []) {
+      const subs = getSubscripts(v);
+      if (!subs.includes(rangeId)) continue;
+      if (list === "constants" && v.value && typeof v.value === "object") values += Object.keys(v.value).filter((k) => keyHasElement(k, subs, rangeId, el)).length;
+      overrides += Object.keys(v.exceptEquations || {}).filter((k) => keyHasElement(k, subs, rangeId, el)).length;
+    }
+  }
+  return { references, values, overrides };
+}
+function removeSubscriptElement(model, rangeId, el) {
+  const range = (model.subscriptRanges || []).find((r) => r.id === rangeId);
+  if (!range || !(range.elements || []).includes(el)) return model;
+  let next = { ...model, subscriptRanges: model.subscriptRanges.map((r) => r.id === rangeId ? { ...r, elements: r.elements.filter((e) => e !== el) } : r) };
+  for (const list of VARIABLE_LISTS) {
+    next = {
+      ...next,
+      [list]: (next[list] || []).map((v) => {
+        const subs = getSubscripts(v);
+        if (!subs.includes(rangeId)) return v;
+        let out = v;
+        if (list === "constants" && v.value && typeof v.value === "object") out = { ...out, value: dropKeys(v.value, subs, rangeId, el) };
+        if (v.exceptEquations) out = { ...out, exceptEquations: dropKeys(v.exceptEquations, subs, rangeId, el) };
+        return out;
+      })
+    };
+  }
+  const hidden = next.experimentDefaults?.hiddenSliderParams;
+  if (Array.isArray(hidden)) {
+    const subsById = /* @__PURE__ */ new Map();
+    for (const list of VARIABLE_LISTS) for (const v of next[list] || []) subsById.set(v.id, getSubscripts(v));
+    next = {
+      ...next,
+      experimentDefaults: {
+        ...next.experimentDefaults,
+        hiddenSliderParams: hidden.filter((k) => {
+          const { id, element } = parseOverrideKey(k);
+          const subs = subsById.get(id);
+          return !(element && subs && keyHasElement(element, subs, rangeId, el));
+        })
+      }
+    };
+  }
+  return next;
+}
+function planElementAddition(model, rangeId, elements) {
+  const range = (model.subscriptRanges || []).find((r) => r.id === rangeId);
+  if (!range) throw new SubscriptElementError(`There is no subscript range with id "${rangeId}".`);
+  const names = (Array.isArray(elements) ? elements : [elements]).map((n) => String(n)).filter(Boolean);
+  if (names.length === 0) throw new SubscriptElementError("An element needs a name.");
+  let nextRange = range;
+  for (const name of names) {
+    const problem = elementNameProblem(nextRange, name);
+    if (problem) throw new SubscriptElementError(problem);
+    nextRange = { ...nextRange, elements: [...nextRange.elements, name] };
+  }
+  const next = {
+    ...model,
+    subscriptRanges: model.subscriptRanges.map((r) => r.id === rangeId ? nextRange : r)
+  };
+  const rangeById = Object.fromEntries(next.subscriptRanges.map((r) => [r.id, r]));
+  const constants = [];
+  for (const c of next.constants || []) {
+    const subs = getSubscripts(c);
+    if (!subs.includes(rangeId)) continue;
+    const allElements = elementsOfSubscripts(subs, rangeById);
+    const missing = allElements.filter((e) => c.value?.[e] === void 0);
+    if (missing.length > 0) {
+      constants.push({
+        id: c.id,
+        name: c.name,
+        missing,
+        // The first existing element is a sensible default to copy from;
+        // the caller shows the choice, including "start at 0".
+        copyFrom: range.elements[0] || null
+      });
+    }
+  }
+  return {
+    model: next,
+    range: nextRange,
+    added: names,
+    constants,
+    missingCount: constants.reduce((n, c) => n + c.missing.length, 0)
+  };
+}
+function applyElementAddition(plan, { copyFrom = null } = {}) {
+  const missingById = new Map(plan.constants.map((c) => [c.id, c.missing]));
+  let filled2 = 0;
+  const model = {
+    ...plan.model,
+    constants: (plan.model.constants || []).map((c) => {
+      const missing = missingById.get(c.id);
+      if (!missing) return c;
+      const subs = getSubscripts(c);
+      const position = subs.indexOf(plan.range.id);
+      const value = { ...c.value && typeof c.value === "object" ? c.value : {} };
+      for (const key of missing) {
+        const parts = String(key).split(COMPOSITE_SEP);
+        if (copyFrom !== null && position >= 0 && parts.length === subs.length) parts[position] = copyFrom;
+        const source = value[parts.join(COMPOSITE_SEP)];
+        value[key] = typeof source === "number" && Number.isFinite(source) ? source : 0;
+        filled2++;
+      }
+      return { ...c, value };
+    })
+  };
+  return { model, filled: filled2 };
 }
 
 // src/edit.js
@@ -32236,6 +32484,46 @@ var OPS = {
       throw e;
     }
   },
+  add_element(m, op) {
+    const range = (m.subscriptRanges || []).find((r) => r.id === op.range || r.name === op.range);
+    if (!range) throw new EditError(`There is no subscript range called "${op.range}". Ranges: ${(m.subscriptRanges || []).map((r) => r.name).join(", ") || "none"}.`);
+    const elements = Array.isArray(op.elements) ? op.elements : op.element ? [op.element] : [];
+    if (!elements.length) throw new EditError('"add_element" needs `element` or `elements` \u2014 the names to add.');
+    let plan;
+    try {
+      plan = planElementAddition(m, range.id, elements);
+    } catch (e) {
+      if (e instanceof SubscriptElementError) throw new EditError(e.message);
+      throw e;
+    }
+    if (plan.constants.length === 0) {
+      return { model: plan.model, log: `Added ${elements.join(", ")} to ${range.name}.` };
+    }
+    const copyFrom = op.copyFrom ? String(op.copyFrom) : null;
+    if (copyFrom && !(range.elements || []).includes(copyFrom)) {
+      throw new EditError(`"${copyFrom}" is not an element of ${range.name}; copy from one of: ${(range.elements || []).join(", ")}.`);
+    }
+    if (!copyFrom && op.fill !== "zero") {
+      const names = plan.constants.map((c) => c.name).join(", ");
+      throw new EditError(`Adding ${elements.join(", ")} needs a value for ${names}. Pass copyFrom: "<existing element>" to copy one, or fill: "zero" to make the gap explicit.`);
+    }
+    const { model, filled: filled2 } = applyElementAddition(plan, { copyFrom });
+    return {
+      model,
+      log: `Added ${elements.join(", ")} to ${range.name}; filled ${filled2} value(s) ${copyFrom ? `from ${copyFrom}` : "at 0"}.`
+    };
+  },
+  remove_element(m, op) {
+    const range = (m.subscriptRanges || []).find((r) => r.id === op.range || r.name === op.range);
+    if (!range) throw new EditError(`There is no subscript range called "${op.range}". Ranges: ${(m.subscriptRanges || []).map((r) => r.name).join(", ") || "none"}.`);
+    if (!(range.elements || []).includes(op.element)) {
+      throw new EditError(`"${op.element}" is not an element of ${range.name}. Elements: ${(range.elements || []).join(", ")}.`);
+    }
+    const plan = planSubscriptElementRemoval(m, range.id, op.element);
+    const model = removeSubscriptElement(m, range.id, op.element);
+    const refs = plan.references.length ? ` Equations that index it (${plan.references.map((r) => r.name).join(", ")}) will need changing.` : "";
+    return { model, log: `Removed ${op.element} from ${range.name}, with ${plan.values} value(s) and ${plan.overrides} per-element equation(s).${refs}` };
+  },
   // ADR-042: name a sub-model's ports. Adds an input-port auxiliary for
   // each outside variable it reads and flags its outputs and boundary
   // flows; rerunning it adds only what is missing. Runs are unchanged.
@@ -32359,7 +32647,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.17";
+var VERSION = "0.8.18";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -34702,7 +34990,7 @@ server.registerTool("loop_check_units", {
   annotations: { readOnlyHint: true }
 }, handler((args) => checkUnits(args, FOLDER)));
 var editOp = external_exports.object({
-  op: external_exports.enum(["add_stock", "add_flow", "add_auxiliary", "add_constant", "update", "rename", "delete", "add_link", "remove_link", "add_evidence", "add_assumption", "attach", "rename_element", "declare_interface", "remove_interface", "set_run"])
+  op: external_exports.enum(["add_stock", "add_flow", "add_auxiliary", "add_constant", "update", "rename", "delete", "add_link", "remove_link", "add_evidence", "add_assumption", "attach", "rename_element", "add_element", "remove_element", "declare_interface", "remove_interface", "set_run"])
 }).passthrough();
 server.registerTool("loop_edit_model", {
   title: "Edit a Loop model",
@@ -34720,6 +35008,8 @@ server.registerTool("loop_edit_model", {
 - attach { record (evidence or assumption id), to [names] }
   (attachTo / to take variable names, or a causal link as "From -> To", e.g. "price -> demand")
 - rename_element { range, from, to } \u2014 a subscript element, renamed everywhere: values, per-element equations, Var[Element] references
+- add_element { range, element | elements, copyFrom? | fill: "zero" } \u2014 add one or more elements, filling every subscripted constant's value for them from an existing element or explicitly at 0
+- remove_element { range, element } \u2014 remove it with its values and per-element equations; equations that index it are left for you to fix
 - declare_interface { subModel } \u2014 give a sub-model named ports: an input-port auxiliary ("<sub-model> <variable>") for each outside variable it reads, and its outputs and boundary flows flagged; the validator then warns about any crossing that skips a port. Runs are unchanged
 - remove_interface { subModel } \u2014 back to plain grouping; input-port auxiliaries stay as ordinary auxiliaries
 - set_run { startTime?, stopTime?, dt?, savePer?, timeUnit?, startDate?, integrationMethod?, seed? }

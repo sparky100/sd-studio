@@ -349,7 +349,7 @@ server.registerTool('loop_check_units', {
 }, handler(args => checkUnits(args, FOLDER)));
 
 const editOp = z.object({
-  op: z.enum(['add_stock', 'add_flow', 'add_auxiliary', 'add_constant', 'update', 'rename', 'delete', 'add_link', 'remove_link', 'add_evidence', 'add_assumption', 'attach', 'rename_element', 'declare_interface', 'remove_interface', 'set_run']),
+  op: z.enum(['add_stock', 'add_flow', 'add_auxiliary', 'add_constant', 'update', 'rename', 'delete', 'add_link', 'remove_link', 'add_evidence', 'add_assumption', 'attach', 'rename_element', 'add_element', 'remove_element', 'declare_interface', 'remove_interface', 'set_run']),
 }).passthrough();
 
 server.registerTool('loop_edit_model', {
@@ -368,6 +368,8 @@ server.registerTool('loop_edit_model', {
 - attach { record (evidence or assumption id), to [names] }
   (attachTo / to take variable names, or a causal link as "From -> To", e.g. "price -> demand")
 - rename_element { range, from, to } — a subscript element, renamed everywhere: values, per-element equations, Var[Element] references
+- add_element { range, element | elements, copyFrom? | fill: "zero" } — add one or more elements, filling every subscripted constant's value for them from an existing element or explicitly at 0
+- remove_element { range, element } — remove it with its values and per-element equations; equations that index it are left for you to fix
 - declare_interface { subModel } — give a sub-model named ports: an input-port auxiliary ("<sub-model> <variable>") for each outside variable it reads, and its outputs and boundary flows flagged; the validator then warns about any crossing that skips a port. Runs are unchanged
 - remove_interface { subModel } — back to plain grouping; input-port auxiliaries stay as ordinary auxiliaries
 - set_run { startTime?, stopTime?, dt?, savePer?, timeUnit?, startDate?, integrationMethod?, seed? }

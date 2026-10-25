@@ -132,6 +132,11 @@ CRITICAL RULES:
   an object mapping each element (or "ElementA|ElementB" composite key) to a number, covering every element,
   e.g. value: {"East": 100, "West": 80} instead of a bare number. Table functions cannot take a subscripted
   variable as their "inputVariableId".
+- Segmented models: keep ONE equation per variable, applied to every element; put per-segment differences in
+  subscripted constants, not in separate variables or "exceptEquations". Compute a total ONCE in a scalar
+  auxiliary with SUM(...), and reference it — do not recompute the total inside each segment. Use
+  "exceptEquations" only for a genuine mathematical exception, never as a way to parameterise a segment. When
+  you add an element to a range, give every subscripted constant a value for it.
 - Always return "referenceModes" as an empty array — these are behavior-over-time trend sketches, populated by human curation inside the app, not by this prompt.
 - You MAY populate "evidence" and "assumptions" to back your model's structure, subject to a hard distinction between the two:
   - "evidence" entries are for claims you can ground in a genuine, identifiable source — a real dataset, publication, or named expert judgment. Put that source in the "source" field (e.g. "WHO obesity prevalence report 2023", "domain expert judgment"). NEVER fabricate a citation or invent a source that doesn't exist. If you cannot name a real source for a claim, do not create an evidence record for it — model it as an assumption instead.

@@ -17,7 +17,7 @@
 
 import { renameVariableEverywhere, isNameTaken, planVariableDelete } from '../../src/engine/variableUsage.js';
 import { resolveNodesDelete } from '../../src/ui/visual-designer/resolveNodesDelete.js';
-import { renameSubscriptElement, SubscriptElementError } from '../../src/engine/subscriptElements.js';
+import { renameSubscriptElement, planElementAddition, applyElementAddition, planSubscriptElementRemoval, removeSubscriptElement, SubscriptElementError } from '../../src/engine/subscriptElements.js';
 import { declareSubModelInterface, removeSubModelInterface, isInterfaceDeclared, subModelPorts } from '../../src/engine/subModelInterface.js';
 import { withOutputGroups } from '../../src/engine/outputGroups.js';
 
@@ -344,6 +344,50 @@ const OPS = {
       if (e instanceof SubscriptElementError) throw new EditError(e.message);
       throw e;
     }
+  },
+
+  add_element(m, op) {
+    const range = (m.subscriptRanges || []).find(r => r.id === op.range || r.name === op.range);
+    if (!range) throw new EditError(`There is no subscript range called "${op.range}". Ranges: ${(m.subscriptRanges || []).map(r => r.name).join(', ') || 'none'}.`);
+    const elements = Array.isArray(op.elements) ? op.elements : (op.element ? [op.element] : []);
+    if (!elements.length) throw new EditError('"add_element" needs `element` or `elements` — the names to add.');
+    let plan;
+    try {
+      plan = planElementAddition(m, range.id, elements);
+    } catch (e) {
+      if (e instanceof SubscriptElementError) throw new EditError(e.message);
+      throw e;
+    }
+    if (plan.constants.length === 0) {
+      return { model: plan.model, log: `Added ${elements.join(', ')} to ${range.name}.` };
+    }
+    const copyFrom = op.copyFrom ? String(op.copyFrom) : null;
+    if (copyFrom && !(range.elements || []).includes(copyFrom)) {
+      throw new EditError(`"${copyFrom}" is not an element of ${range.name}; copy from one of: ${(range.elements || []).join(', ')}.`);
+    }
+    if (!copyFrom && op.fill !== 'zero') {
+      const names = plan.constants.map(c => c.name).join(', ');
+      throw new EditError(`Adding ${elements.join(', ')} needs a value for ${names}. Pass copyFrom: "<existing element>" to copy one, or fill: "zero" to make the gap explicit.`);
+    }
+    const { model, filled } = applyElementAddition(plan, { copyFrom });
+    return {
+      model,
+      log: `Added ${elements.join(', ')} to ${range.name}; filled ${filled} value(s) ${copyFrom ? `from ${copyFrom}` : 'at 0'}.`,
+    };
+  },
+
+  remove_element(m, op) {
+    const range = (m.subscriptRanges || []).find(r => r.id === op.range || r.name === op.range);
+    if (!range) throw new EditError(`There is no subscript range called "${op.range}". Ranges: ${(m.subscriptRanges || []).map(r => r.name).join(', ') || 'none'}.`);
+    if (!(range.elements || []).includes(op.element)) {
+      throw new EditError(`"${op.element}" is not an element of ${range.name}. Elements: ${(range.elements || []).join(', ')}.`);
+    }
+    const plan = planSubscriptElementRemoval(m, range.id, op.element);
+    const model = removeSubscriptElement(m, range.id, op.element);
+    const refs = plan.references.length
+      ? ` Equations that index it (${plan.references.map(r => r.name).join(', ')}) will need changing.`
+      : '';
+    return { model, log: `Removed ${op.element} from ${range.name}, with ${plan.values} value(s) and ${plan.overrides} per-element equation(s).${refs}` };
   },
 
   // ADR-042: name a sub-model's ports. Adds an input-port auxiliary for

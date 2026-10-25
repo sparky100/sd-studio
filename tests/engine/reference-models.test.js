@@ -27,7 +27,13 @@ describe('Reference models run without throwing', () => {
         // is also 'number' in JS, so a bare typeof check can't catch a
         // silently NaN-poisoned run (see the nested-DELAY1 regression in
         // integrator.test.js for a case this used to miss).
-        for (const v of vals) expect(Number.isFinite(v)).toBe(true);
+        // A subscripted variable records one { element: value } object per
+        // step; every element must still be finite.
+        for (const row of vals) {
+          const numbers = row && typeof row === 'object' ? Object.values(row) : [row];
+          expect(numbers.length).toBeGreaterThan(0);
+          for (const v of numbers) expect(Number.isFinite(v)).toBe(true);
+        }
       }
     });
   }

@@ -95,6 +95,37 @@ both conservation builders, a passing/failing balance row, a clamped stock).
 (+1 conservation check). Engine suite 97 files / 1,832 passing; targeted UI 111
 passing; MCP unit 74 passing and e2e 23/23; production build succeeds.
 
+### Adding a segment safely (same slice)
+- **`src/engine/subscriptElements.js`** gains `planElementAddition` and
+  `applyElementAddition`. Adding an element now reports every subscripted
+  constant that needs a value for it (including the composite keys of a 2-D
+  constant) and can fill them from an existing element — position by position
+  in the variable's own subscript order — or deliberately at 0. The option is
+  the modeller's; nothing silently defaults to 0.
+- **`SubscriptElementsEditor`** asks before committing: “Add North? 2 values
+  for rate, mix need a value. Copy East's values, or start them at 0.” The
+  notice says what was copied. With no subscripted constants the element is
+  added straight away.
+- **New reference model “Two-Segment Customers”** — one apply-to-all equation,
+  per-segment `initial_customers` and `growth_rate`, a single
+  `total_customers = SUM(customers)` auxiliary, a per-element goal, a total
+  goal, and the **Total = sum of segments** conservation check. It is in the
+  template library and the results baseline.
+- **Prompt pack** now states the discipline: one equation per variable,
+  per-segment differences in subscripted constants, compute the total once,
+  `exceptEquations` only for genuine exceptions, and give every constant a
+  value for a new element.
+- **Loop MCP 0.8.18** — `loop_edit_model` gains `add_element` (with
+  `copyFrom` or an explicit `fill: "zero"`) and `remove_element`. Adding an
+  element through the MCP cannot silently leave a constant at 0 either.
+- `tests/engine/subscriptElements.test.js` (+6),
+  `tests/ui/SubscriptElementsEditor.test.jsx` (+2) and
+  `tests/mcp/loopMcpEdit.test.js` (+4) cover the plan, copying, zero-filling,
+  2-D positions, the no-constant path and the MCP operations;
+  `reference-models` and the loop-count pin include the new template. Engine
+  suite 97 files / 1,847 passing; targeted UI 85; MCP unit 87 and e2e 23/23;
+  build succeeds.
+
 ---
 
 ## The financial table: sections as rows, periods as columns

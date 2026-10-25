@@ -384,4 +384,124 @@ Two coupled sub-models, one fast stock (**Population**) and one slow stock (**Ac
     },
     experimentDefaults: { stopTime: 150, dt: 0.25, integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['population', 'resource_base', 'net_growth', 'carrying_capacity'] },
   },
+
+  {
+    id: 'ref-two-segment-customers',
+    name: 'Two-Segment Customers',
+    description: 'A customer base split into East and West. One apply-to-all equation grows both segments; the differences live in subscripted constants, and a single scalar total is computed once with SUM. The template shows the segment pattern the book recommends: one equation, per-segment parameters, a total referenced rather than recomputed, and a conservation check.',
+    notes: `## What this example is for
+
+A segmented model should not become one copy of the model per segment. This template shows the pattern:
+
+- **One equation, applied to every element.** \`new_customers = customers * growth_rate\` is written once. East and West use the same equation.
+- **Differences are parameters.** \`initial_customers\` and \`growth_rate\` are subscripted constants with one value per region. To change West's growth, change its value — not the equation.
+- **The total is computed once.** \`total_customers = SUM(customers)\` is a scalar auxiliary. Reports and goals reference it; no segment equation recomputes the total.
+- **The model proves the total.** The Tests tab carries a conservation check, **Total = sum of segments**, and a per-element goal for East. Add a second segment with Define → Subscripts and the editor asks how to seed its values instead of leaving them at 0.
+
+Try: open Run → Tests to see the conservation check and the per-element goal; change West's \`growth_rate\` in Define; run again. The total and the segment chart move together.`,
+    subscriptRanges: [{ id: 'region', name: 'Region', elements: ['East', 'West'] }],
+    stocks: [
+      {
+        id: 'customers',
+        name: 'customers',
+        units: 'people',
+        initialEquation: 'initial_customers',
+        subscripts: ['region'],
+        nonNegative: true,
+        description: 'Customers in each region. The same equation and the same stock definition apply to both.',
+      },
+    ],
+    flows: [
+      {
+        id: 'new_customers',
+        name: 'new_customers',
+        units: 'people/year',
+        equation: 'customers * growth_rate',
+        sourceStockId: null,
+        destStockId: 'customers',
+        subscripts: ['region'],
+        description: 'New customers in each region: the same equation for every element.',
+      },
+    ],
+    auxiliaries: [
+      {
+        id: 'total_customers',
+        name: 'total_customers',
+        units: 'people',
+        equation: 'SUM(customers)',
+        description: 'The total, computed once and referenced by the goals and reports. It is not recomputed inside each segment.',
+      },
+    ],
+    constants: [
+      {
+        id: 'initial_customers',
+        name: 'initial_customers',
+        units: 'people',
+        value: { East: 1200, West: 800 },
+        subscripts: ['region'],
+        min: 0,
+        description: 'Customers at the start, one value per region. This is where a segment difference belongs.',
+      },
+      {
+        id: 'growth_rate',
+        name: 'growth_rate',
+        units: '1/year',
+        value: { East: 0.08, West: 0.05 },
+        subscripts: ['region'],
+        min: 0,
+        max: 0.5,
+        displayAsPercent: true,
+        description: 'Annual growth rate, one value per region. West grows more slowly than East.',
+      },
+    ],
+    tableFunctions: [],
+    causalLinks: [],
+    subModels: [],
+    goals: [
+      {
+        id: 'goal-east-customers',
+        label: 'East reaches 2,500 customers',
+        variableId: 'customers',
+        element: 'East',
+        metric: 'stock final value',
+        operator: '>=',
+        target: 2500,
+      },
+      {
+        id: 'goal-total-customers',
+        label: 'Total reaches 3,500 customers',
+        variableId: 'total_customers',
+        metric: 'auxiliary final',
+        operator: '>=',
+        target: 3500,
+      },
+    ],
+    tests: [
+      {
+        id: 'check-total-customers',
+        kind: 'balance',
+        label: 'Total = sum of segments',
+        left: { variableId: 'total_customers' },
+        right: { sumOf: 'customers' },
+        tolerance: 0.5,
+        toleranceMode: 'absolute',
+        at: 'every',
+      },
+    ],
+    graph: { nodes: {}, edges: [] },
+    outputGroups: [
+      { id: 'grp-customers', name: 'Customers', variableIds: ['customers', 'total_customers'] },
+      { id: 'grp-growth', name: 'Growth', variableIds: ['new_customers'] },
+    ],
+    experimentDefaults: {
+      stopTime: 10,
+      dt: 0.25,
+      integrationMethod: 'rk4',
+      timeUnit: 'years',
+      warmupPeriod: 0,
+      seed: null,
+      stochasticTerms: false,
+      outputVariables: ['customers', 'total_customers', 'new_customers'],
+    },
+  },
 ];

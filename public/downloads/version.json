@@ -1,5 +1,5 @@
 {
-  "version": "0.8.17",
-  "notes": "Conservation checks: a model can now assert that a total equals the sum of its segments, and that a stock's flows were not clamped. Each check reports the worst gap and when it happened, or the clamp warning. Per-element model tests and goals are also supported.",
-  "serverSha256": "57ce3ff4e0253ca29006d20fe9b4fb757ac26b488d4c35248b7bbd7c85fcd50d"
+  "version": "0.8.18",
+  "notes": "Segmented models: the guide asks for one equation per variable, per-segment parameters, a total computed once with SUM, and expert exceptions only. Add or remove a subscript element with loop_edit_model, choosing which element to copy its values from or making the zero explicit. The guide includes a Two-Segment Customers template.",
+  "serverSha256": "339d7b5b387ec505b29512bb823d9ff596513bb224f994bcf968ff8e22f6875a"
 }

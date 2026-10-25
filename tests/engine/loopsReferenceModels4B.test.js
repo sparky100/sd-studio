@@ -52,6 +52,7 @@ describe('detectLoops on reference models (pinned counts)', () => {
     'Thermostat': { reinforcing: 1, balancing: 1 },
     'Order Fulfillment Delays': { reinforcing: 1, balancing: 0 },
     'Population Collapse': { reinforcing: 2, balancing: 1 },
+    'Two-Segment Customers': { reinforcing: 1, balancing: 0 },
   };
 
   for (const [name, expected] of Object.entries(EXPECTED)) {

@@ -182,6 +182,51 @@ describe('rename_element', () => {
     expect(() => applyEdits(m, [{ op: 'rename_element', range: 'Region', from: 'West', to: 'East' }])).toThrow(/already an element/);
   });
 
+  test('adds an element with values copied from an existing one', () => {
+    const m = {
+      subscriptRanges: [{ id: 'r', name: 'Region', elements: ['East', 'West'] }],
+      stocks: [], flows: [], tableFunctions: [], auxiliaries: [],
+      constants: [{ id: 'rate', name: 'rate', subscripts: ['r'], value: { East: 1, West: 2 } }],
+    };
+    const { model, log } = applyEdits(m, [{ op: 'add_element', range: 'Region', element: 'North', copyFrom: 'East' }]);
+    expect(model.subscriptRanges[0].elements).toEqual(['East', 'West', 'North']);
+    expect(model.constants[0].value).toEqual({ East: 1, West: 2, North: 1 });
+    expect(log[0]).toMatch(/filled 1 value\(s\) from East/);
+  });
+
+  test('refuses to add an element without deciding what its constants are', () => {
+    const m = {
+      subscriptRanges: [{ id: 'r', name: 'Region', elements: ['East', 'West'] }],
+      stocks: [], flows: [], tableFunctions: [], auxiliaries: [],
+      constants: [{ id: 'rate', name: 'rate', subscripts: ['r'], value: { East: 1, West: 2 } }],
+    };
+    expect(() => applyEdits(m, [{ op: 'add_element', range: 'Region', element: 'North' }]))
+      .toThrow(/needs a value for rate.*copyFrom.*fill: "zero"/);
+  });
+
+  test('starts the new element at zero only when asked to', () => {
+    const m = {
+      subscriptRanges: [{ id: 'r', name: 'Region', elements: ['East', 'West'] }],
+      stocks: [], flows: [], tableFunctions: [], auxiliaries: [],
+      constants: [{ id: 'rate', name: 'rate', subscripts: ['r'], value: { East: 1, West: 2 } }],
+    };
+    const { model } = applyEdits(m, [{ op: 'add_element', range: 'Region', element: 'North', fill: 'zero' }]);
+    expect(model.constants[0].value.North).toBe(0);
+  });
+
+  test('removes an element with its values and says which equations still use it', () => {
+    const m = {
+      subscriptRanges: [{ id: 'r', name: 'Region', elements: ['East', 'West'] }],
+      stocks: [], flows: [], tableFunctions: [],
+      auxiliaries: [{ id: 'a', name: 'West rate', equation: 'rate[West]' }],
+      constants: [{ id: 'rate', name: 'rate', subscripts: ['r'], value: { East: 1, West: 2 } }],
+    };
+    const { model, log } = applyEdits(m, [{ op: 'remove_element', range: 'Region', element: 'West' }]);
+    expect(model.subscriptRanges[0].elements).toEqual(['East']);
+    expect(model.constants[0].value).toEqual({ East: 1 });
+    expect(log[0]).toMatch(/Removed West from Region.*West rate/);
+  });
+
   // The Run settings' named output sections (engine/outputGroups.js). The
   // assistant sets the whole list at once, and the flat outputVariables list is
   // derived, exactly as the app's own editor does — so the MCP can't leave the

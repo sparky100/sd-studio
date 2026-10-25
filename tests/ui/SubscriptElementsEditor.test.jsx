@@ -69,12 +69,38 @@ describe('SubscriptElementsEditor', () => {
     expect(onChange.mock.calls[0][0].subscriptRanges[0].elements).toEqual(['East']);
   });
 
-  test('adds one or several elements, never renaming', () => {
+  test('adding elements asks how to seed their values before committing', () => {
     const onChange = renderEditor();
     fireEvent.change(screen.getByLabelText('Add elements'), { target: { value: 'North, South' } });
     fireEvent.click(screen.getByText('Add'));
-    expect(onChange.mock.calls[0][0].subscriptRanges[0].elements).toEqual(['East', 'West', 'North', 'South']);
-    expect(onChange.mock.calls[0][0].constants[0].value).toEqual({ East: 0.1, West: 0.2 });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('alertdialog').textContent).toMatch(/Add North, South\?/);
+    expect(screen.getByRole('alertdialog').textContent).toMatch(/2 values for rate/);
+    fireEvent.click(screen.getByText('Copy from East'));
+    const next = onChange.mock.calls[0][0];
+    expect(next.subscriptRanges[0].elements).toEqual(['East', 'West', 'North', 'South']);
+    expect(next.constants[0].value).toEqual({ East: 0.1, West: 0.2, North: 0.1, South: 0.1 });
+    expect(screen.getByRole('status').textContent).toMatch(/copied from East/);
+  });
+
+  test('starting the new values at 0 is a deliberate choice', () => {
+    const onChange = renderEditor();
+    fireEvent.change(screen.getByLabelText('Add elements'), { target: { value: 'North' } });
+    fireEvent.click(screen.getByText('Add'));
+    fireEvent.click(screen.getByText('Start at 0'));
+    const next = onChange.mock.calls[0][0];
+    expect(next.constants[0].value.North).toBe(0);
+    expect(screen.getByRole('status').textContent).toMatch(/started at 0/);
+  });
+
+  test('with no subscripted constants there is nothing to ask', () => {
+    const m = model();
+    m.constants = [];
+    m.auxiliaries = [];
+    const onChange = renderEditor(m);
+    fireEvent.change(screen.getByLabelText('Add elements'), { target: { value: 'North' } });
+    fireEvent.click(screen.getByText('Add'));
+    expect(onChange.mock.calls[0][0].subscriptRanges[0].elements).toEqual(['East', 'West', 'North']);
   });
 });
 
