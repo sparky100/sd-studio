@@ -1001,6 +1001,11 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
               })),
             ),
           ),
+          // The description is what the run report and the published docs say
+          // about the sub-model, so it is editable here.
+          Field({ label: 'Description (optional)' },
+            React.createElement('textarea', { value: item.description || '', rows: 3, onChange: e => handleUpdate(key, item.id, { description: e.target.value }), style: { ...inStyle, resize: 'vertical' } }),
+          ),
           // Headline variable (ADR-024) — which member's value+sparkline
           // represents this sub-model when its container is collapsed in
           // Run view. Scoped to current members only, so it can never point
