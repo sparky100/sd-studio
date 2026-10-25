@@ -137,10 +137,12 @@ describe('run report — the statement page', () => {
     expect((md.match(/\| Line \|/g) || []).length).toBeGreaterThan(1);
   });
 
-  test('a dated model with no sections gets no statement page', async () => {
+  // With no sections authored, the page is arranged by sub-model, so a dated
+  // model still gets its annual page (see outputGroups.js).
+  test('a dated model with no sections gets a statement page arranged by sub-model', async () => {
     const report = await buildRunReport(datedModel(), datedRun(), config, runMeta());
-    expect(report.statement).toBeNull();
-    expect(runReportHtml(report)).not.toContain('Results by year');
+    expect(report.statement).not.toBeNull();
+    expect(runReportHtml(report)).toContain('Results by year');
   });
 
   test('an undated model gets no statement page either — slices are not a report axis', async () => {

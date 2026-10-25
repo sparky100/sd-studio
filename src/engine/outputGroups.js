@@ -1,30 +1,29 @@
-// Output groups — the model's curated, ordered sections of outputs.
+// Output sections, and which outputs a model shows.
+//
+// Two separate questions, kept in two fields:
+//  - WHICH variables are outputs: experimentDefaults.outputVariables, the flat
+//    list ticked in Run → Settings → Outputs. Nothing else decides this.
+//  - HOW they are arranged: model.outputGroups, named ordered sections that a
+//    modeller may author for the financial table, the CSV, the report and the
+//    published page. A section only arranges; a variable in a section that is
+//    not ticked is not shown.
+//
+// With no authored sections the arrangement is the model's sub-models: one
+// section per sub-model that has ticked outputs, in sub-model order, then any
+// output with no sub-model. So a model that has never been arranged reads the
+// same everywhere, and nothing needs a second grouping to be kept in step.
 //
 // A group is { id, name, variableIds } stored at the top level of model_json.
-// Section order is the array order; row and legend order is the order inside
-// variableIds. A variable belongs to at most one group: order is the whole
-// point, and a variable in two sections has two positions and two legends.
-//
-// Older files have no outputGroups. `experimentDefaults.outputVariables` is
-// the flat list that came before them, so reading such a file migrates in
-// memory — one group, "Outputs", in exactly the old order — and nothing is
-// rewritten until the model is saved. Exported old files stay readable and
-// re-importable, and the XMILE/.mdl importers keep writing the flat list.
-//
-// `experimentDefaults.outputVariables` remains the engine-facing flat list,
-// but it is derived from the groups. `outputsOf` is the single place that
-// answers "what does this model show, in what order"; every surface (the
-// Results table, the PDF, the published page, the AI digest, the MCP) reads
-// it, so two surfaces cannot disagree. A caller that still writes the flat
-// list directly (an importer, the sensitivity panel) is tolerated: an entry
-// no group covers surfaces in the trailing "Not in a group" section rather
-// than silently disappearing from a report.
+// Section order is the array order; row order is the order inside variableIds.
+// A variable belongs to at most one group. Older files have no outputGroups and
+// read as sub-model sections; their flat output list is untouched.
 //
 // Pure — no React, no DB — so the engine, the UI and the MCP share it.
 
 export const DEFAULT_OUTPUT_GROUP_ID = 'grp_outputs';
 export const DEFAULT_OUTPUT_GROUP_NAME = 'Outputs';
-export const UNGROUPED_SECTION_NAME = 'Not in a group';
+export const UNGROUPED_SECTION_NAME = 'Other';
+export const NO_SUB_MODEL_NAME = 'Not in a sub-model';
 
 // The kinds the Run settings have always offered as outputs. Constants are
 // excluded deliberately: they do not change over time, and a table of them
@@ -41,44 +40,19 @@ function outputVariableIds(model) {
   return ids;
 }
 
-// The authored groups, sanitised: a stable id, a name, and ids that appear
-// once across the whole set (first group wins). Unknown ids are KEPT here —
-// this is what the model holds, and rewriting it on read would quietly
-// change a file the user never edited; buildOutputSections is where they
-// stop being rendered.
-export function normaliseOutputGroups(model) {
-  const raw = Array.isArray(model?.outputGroups) ? model.outputGroups : [];
-  if (raw.length > 0) return sanitiseGroups(raw);
-
-  // No authored groups: the flat list becomes one group, in its own order.
-  const flat = model?.experimentDefaults?.outputVariables;
-  if (!Array.isArray(flat) || flat.length === 0) return [];
-  const seen = new Set();
-  const variableIds = [];
-  for (const id of flat) {
-    if (typeof id !== 'string' || id === '' || seen.has(id)) continue;
-    seen.add(id);
-    variableIds.push(id);
-  }
-  if (variableIds.length === 0) return [];
-  return [{ id: DEFAULT_OUTPUT_GROUP_ID, name: DEFAULT_OUTPUT_GROUP_NAME, variableIds }];
-}
-
-// Every output the model shows, in section order, then any flat-list stragglers
-// no group covers. Unknown ids (a deleted variable a group still names) are
-// left out: they have nothing to draw.
-export function outputsOf(model) {
+// The ticked outputs, in the order the flat list holds them. Ids the model no
+// longer has, and duplicates, are dropped.
+export function tickedOutputIds(model) {
   const known = outputVariableIds(model);
-  const out = [];
   const seen = new Set();
-  for (const group of normaliseOutputGroups(model)) {
-    for (const id of group.variableIds) {
-      if (!known.has(id) || seen.has(id)) continue;
-      seen.add(id);
-      out.push(id);
-    }
-  }
-  for (const id of model?.experimentDefaults?.outputVariables || []) {
+  const out = [];
+  // No list at all means nothing has been ticked yet, and everything shows, as
+  // it always has (resultsSeries falls back the same way). An empty list shows
+  // nothing.
+  const flat = Array.isArray(model?.experimentDefaults?.outputVariables)
+    ? model.experimentDefaults.outputVariables
+    : [...known];
+  for (const id of flat) {
     if (typeof id !== 'string' || !known.has(id) || seen.has(id)) continue;
     seen.add(id);
     out.push(id);
@@ -86,27 +60,57 @@ export function outputsOf(model) {
   return out;
 }
 
-// What a surface renders: the groups in order (an empty group kept, so it can
-// be filled, and rendering nothing), then one trailing section for outputs no
-// group covers. Ids the model no longer has are not rendered.
+// The authored groups, sanitised: a stable id, a name, and ids that appear
+// once across the whole set (first group wins). Unknown ids are KEPT here —
+// this is what the model holds, and rewriting it on read would quietly change
+// a file the user never edited.
+export function normaliseOutputGroups(model) {
+  return sanitiseGroups(Array.isArray(model?.outputGroups) ? model.outputGroups : []);
+}
+
+// The default arrangement: one section per sub-model that has ticked outputs,
+// in sub-model order, then the outputs with no sub-model.
+function subModelSections(model, ids) {
+  const subs = model?.subModels || model?.sectors || [];
+  const subOf = new Map();
+  for (const key of [...OUTPUT_LISTS]) {
+    for (const v of model?.[key] || []) subOf.set(v.id, v.subModelId ?? v.sectorId ?? null);
+  }
+  const groups = subs.map(s => ({ id: s.id, name: s.name || 'Untitled sub-model', variableIds: [] }));
+  const index = new Map(groups.map(g => [g.id, g]));
+  const rest = { id: null, name: NO_SUB_MODEL_NAME, variableIds: [] };
+  for (const id of ids) (index.get(subOf.get(id)) || rest).variableIds.push(id);
+  const out = groups.filter(g => g.variableIds.length > 0);
+  if (rest.variableIds.length > 0) out.push(rest);
+  if (out.length === 1 && subs.length === 0) out[0].name = DEFAULT_OUTPUT_GROUP_NAME;
+  return out;
+}
+
+// What a surface renders, in order. With authored sections: those sections,
+// keeping only ticked outputs (an empty section is kept, so it can be filled),
+// then one trailing section for ticked outputs no section names. Otherwise the
+// sub-model arrangement. Ids the model no longer has are never rendered.
 export function buildOutputSections(model) {
-  const known = outputVariableIds(model);
+  const ids = tickedOutputIds(model);
+  if (!hasAuthoredSections(model)) return subModelSections(model, ids);
+  const known = new Set(ids);
   const groups = normaliseOutputGroups(model).map(group => ({
     id: group.id,
     name: group.name,
     variableIds: group.variableIds.filter(id => known.has(id)),
   }));
-
   const covered = new Set(groups.flatMap(g => g.variableIds));
-  const leftovers = outputsOf(model).filter(id => !covered.has(id));
-  if (leftovers.length > 0) {
-    groups.push({ id: null, name: UNGROUPED_SECTION_NAME, variableIds: leftovers });
-  }
+  const leftovers = ids.filter(id => !covered.has(id));
+  if (leftovers.length > 0) groups.push({ id: null, name: UNGROUPED_SECTION_NAME, variableIds: leftovers });
   return groups;
 }
 
-// Which section a variable is in, for the UI's "move to group" control and
-// for tests. null when it is in none (including when it does not exist).
+// Every output the model shows, in section order.
+export function outputsOf(model) {
+  return buildOutputSections(model).flatMap(section => section.variableIds);
+}
+
+// Which section a variable is in, for tests. null when it is in none.
 export function sectionIdOf(model, variableId) {
   const section = buildOutputSections(model).find(s => s.variableIds.includes(variableId));
   return section ? section.id : null;
@@ -204,12 +208,13 @@ export function moveInOutputGroup(groups, groupId, variableId, delta) {
   return list;
 }
 
-// The editor's starting point: the sections a surface would render, with a
-// real id for the trailing "Not in a group" bucket (a stray flat-list entry
-// the editor shouldn't be unable to hold).
+// The editor's starting point. For an arranged model: its authored sections as
+// they are, including variables not ticked (they stay arranged while unticked).
+// Otherwise the sub-model arrangement, copied into editable sections.
 export function materialiseSections(model) {
+  if (hasAuthoredSections(model)) return normaliseOutputGroups(model);
   const groups = [];
-  for (const section of buildOutputSections(model)) {
+  for (const section of subModelSections(model, tickedOutputIds(model))) {
     groups.push({
       id: section.id ?? nextGroupId(groups),
       name: section.name,
@@ -233,19 +238,37 @@ export function flatOutputsFrom(groups, model) {
   return out;
 }
 
-// The one writer. Every edit sets both the groups and the flat list the engine
-// and older callers read, in the same operation — the invariant that stops the
-// two drifting apart (see the header).
+// The one writer for the arrangement. It writes the sections and ticks any
+// variable a section now names, so an output can be placed in a section but
+// never silently unticked. Ticks are never removed here: only the Outputs list
+// unticks an output.
 export function withOutputGroups(model, groups) {
   const sanitised = sanitiseGroups(groups);
+  const known = outputVariableIds(model);
+  const ticked = tickedOutputIds(model);
+  const placed = sanitised.flatMap(g => g.variableIds).filter(id => known.has(id) && !ticked.includes(id));
   return {
     ...model,
     outputGroups: sanitised,
     experimentDefaults: {
       ...(model?.experimentDefaults || {}),
-      outputVariables: flatOutputsFrom(sanitised, model),
+      outputVariables: [...ticked, ...placed.filter((id, i) => placed.indexOf(id) === i)],
     },
   };
+}
+
+// Set which outputs are ticked, keeping the arrangement. The one writer for
+// the Outputs list.
+export function withTickedOutputs(model, ids) {
+  const known = outputVariableIds(model);
+  const seen = new Set();
+  const out = [];
+  for (const id of ids) {
+    if (typeof id !== 'string' || !known.has(id) || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return { ...model, experimentDefaults: { ...(model?.experimentDefaults || {}), outputVariables: out } };
 }
 
 // Whether the model has sections the modeller actually authored, as opposed

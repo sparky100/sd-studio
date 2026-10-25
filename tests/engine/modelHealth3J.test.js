@@ -61,12 +61,12 @@ describe('W3 orphan check is AST-based (CR-39)', () => {
         { id: 'a2', name: 'other', units: '', equation: '2' },
       ],
       outputGroups: [{ id: 'g1', name: 'Reported', variableIds: ['a1'] }],
-      experimentDefaults: { stopTime: 10, dt: 1, outputVariables: ['a2'] },
+      experimentDefaults: { stopTime: 10, dt: 1, outputVariables: ['a2', 'a1'] },
     });
     expect(orphanWarning(validateModel(m).warnings, 'spare')).toBe(false);
     // Taking it out of the group makes it an orphan again — the warning is
     // still doing its job.
-    const ungrouped = { ...m, outputGroups: [], experimentDefaults: { stopTime: 10, dt: 1 } };
+    const ungrouped = { ...m, outputGroups: [], experimentDefaults: { stopTime: 10, dt: 1, outputVariables: ['a2'] } };
     expect(orphanWarning(validateModel(ungrouped).warnings, 'spare')).toBe(true);
   });
 

@@ -1,5 +1,5 @@
 {
-  "version": "0.8.24",
-  "notes": "M5 complete: segment scale and quick-analysis cost are visible, large element sets are one explicit uniform control, and a subscripted constant can give each element its own slider bounds and description (with validator checks and a Define editor).",
-  "serverSha256": "f19492e4fd1c2fcc250fbef8605bf3215cffe51f920aa824aa609f2489c09dce"
+  "version": "0.8.25",
+  "notes": "Outputs are ticked in one list, and output sections only arrange them: sub-models are the default layout, and set_output_sections ticks any variable it names. Sections no longer decide which variables are outputs.",
+  "serverSha256": "a7ae48c135ea2b0184bb8377654bdf4bc30382a8f8ff7a0af544adce9e3a4d2d"
 }

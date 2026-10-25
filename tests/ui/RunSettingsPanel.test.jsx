@@ -5,11 +5,11 @@ import RunSettingsPanel from '../../src/ui/execute/RunSettingsPanel.jsx';
 
 afterEach(cleanup);
 
-// The sections and slider panels start collapsed. Most of these tests are about
-// what is inside them, so open every panel first; the collapse tests at the end
-// start from the default instead.
+// The outputs, layout and slider panels start collapsed. Most of these tests
+// are about what is inside them, so open every panel first; the collapse tests
+// at the end start from the default instead.
 beforeEach(() => {
-  localStorage.setItem('sd.runSettings.open', JSON.stringify({ run: true, sections: true, sliders: true }));
+  localStorage.setItem('sd.runSettings.open', JSON.stringify({ run: true, outputs: true, sections: true, sliders: true }));
 });
 
 function baseModel(experimentDefaults = {}) {
@@ -116,11 +116,9 @@ describe('RunSettingsPanel — slider parameters grouped by sub-model', () => {
   });
 });
 
-// The output editor: sections are named, ordered sets of outputs, saved on the
-// model. Every edit writes the groups AND the derived flat outputVariables
-// together (engine/outputGroups.js), which is the invariant that keeps the
-// report order and the engine's list from drifting apart.
-describe('RunSettingsPanel — output sections', () => {
+// Outputs are ticked in one list; sections only arrange them. A variable is
+// shown only when it is ticked, and a section never makes it an output.
+describe('RunSettingsPanel — outputs and report layout', () => {
   const model = {
     ...baseModel({ outputVariables: ['a1', 's1'] }),
     subModels: [{ id: 'sm_a', name: 'Bills' }, { id: 'sm_b', name: 'Emissions' }],
@@ -138,85 +136,113 @@ describe('RunSettingsPanel — output sections', () => {
     return <RunSettingsPanel model={current} onChange={m => { setCurrent(m); onChange(m); }} />;
   }
 
-  test('a model that has never been arranged reads as one "Outputs" section, in its old order', () => {
-    render(<Editor />);
-    expect(screen.getByLabelText('Rename section Outputs')).toBeTruthy();
-    const text = document.body.textContent;
-    expect(text.indexOf('unit_rate (p/kWh)')).toBeLessThan(text.indexOf('cumulative_emissions (tCO2)'));
+  function openPanel(label) {
+    fireEvent.click(screen.getByLabelText(`Expand ${label}`));
+  }
+
+  test('ticking an output in the Outputs list shows it, and leaves the arrangement alone', () => {
+    const onChange = vi.fn();
+    localStorage.setItem('sd.runSettings.open', JSON.stringify({ run: true, outputs: true, sections: false, sliders: false }));
+    render(<Editor onChange={onChange} />);
+    fireEvent.click(screen.getByLabelText(/dual_fuel_bill/));
+    const written = onChange.mock.calls.at(-1)[0];
+    expect(written.experimentDefaults.outputVariables).toEqual(['a1', 's1', 'a2']);
+    expect(written.outputGroups).toBeUndefined();
   });
 
-  test('renaming a section writes the name and leaves the selection alone', () => {
+  test('unticking an output keeps it in its section, and out of the outputs', () => {
     const onChange = vi.fn();
+    const arranged = { ...model, outputGroups: [{ id: 'g1', name: 'Cash', variableIds: ['a1', 's1'] }] };
+    localStorage.setItem('sd.runSettings.open', JSON.stringify({ run: true, outputs: true, sections: true, sliders: false }));
+    render(<Editor initial={arranged} onChange={onChange} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: /unit_rate/ }));
+    const written = onChange.mock.calls.at(-1)[0];
+    expect(written.experimentDefaults.outputVariables).toEqual(['s1']);
+    expect(written.outputGroups).toEqual(arranged.outputGroups);
+  });
+
+  test('a model not yet arranged says headings follow the sub-models, and "Arrange by hand" copies them into sections', () => {
+    const onChange = vi.fn();
+    localStorage.setItem('sd.runSettings.open', JSON.stringify({ run: true, outputs: false, sections: true, sliders: false }));
     render(<Editor onChange={onChange} />);
-    const input = screen.getByLabelText('Rename section Outputs');
+    expect(screen.getByText(/financial table, CSV and report group outputs by sub-model/)).toBeTruthy();
+    fireEvent.click(screen.getByText('Arrange by hand'));
+    const written = onChange.mock.calls.at(-1)[0];
+    expect(written.outputGroups.map(g => g.name)).toEqual(['Bills', 'Emissions']);
+    expect(written.experimentDefaults.outputVariables).toEqual(['a1', 's1']);
+  });
+
+  test('an arranged model: renaming a section writes the name and leaves the ticks alone', () => {
+    const onChange = vi.fn();
+    const arranged = { ...model, outputGroups: [{ id: 'g1', name: 'Cash', variableIds: ['a1', 's1'] }] };
+    localStorage.setItem('sd.runSettings.open', JSON.stringify({ run: true, outputs: false, sections: true, sliders: false }));
+    render(<Editor initial={arranged} onChange={onChange} />);
+    const input = screen.getByLabelText('Rename section Cash');
     fireEvent.change(input, { target: { value: 'P&L' } });
     fireEvent.blur(input);
     const written = onChange.mock.calls.at(-1)[0];
-    expect(written.outputGroups).toEqual([{ id: 'grp_outputs', name: 'P&L', variableIds: ['a1', 's1'] }]);
+    expect(written.outputGroups).toEqual([{ id: 'g1', name: 'P&L', variableIds: ['a1', 's1'] }]);
     expect(written.experimentDefaults.outputVariables).toEqual(['a1', 's1']);
   });
 
   test('adding a section keeps every output where it was', () => {
     const onChange = vi.fn();
-    render(<Editor onChange={onChange} />);
+    const arranged = { ...model, outputGroups: [{ id: 'g1', name: 'Cash', variableIds: ['a1', 's1'] }] };
+    localStorage.setItem('sd.runSettings.open', JSON.stringify({ run: true, outputs: false, sections: true, sliders: false }));
+    render(<Editor initial={arranged} onChange={onChange} />);
     fireEvent.click(screen.getByText('+ Add section'));
     const written = onChange.mock.calls.at(-1)[0];
-    expect(written.outputGroups.map(g => g.name)).toEqual(['Outputs', 'New section']);
-    expect(written.outputGroups[1].variableIds).toEqual([]);
+    expect(written.outputGroups.map(g => g.name)).toEqual(['Cash', 'New section']);
     expect(written.experimentDefaults.outputVariables).toEqual(['a1', 's1']);
   });
 
-  test('a variable not yet shown can be added to a section, and is then an output', () => {
+  test('putting an unticked variable into a section ticks it', () => {
     const onChange = vi.fn();
-    render(<Editor onChange={onChange} />);
-    // The picker offers only what no section holds.
-    expect(screen.queryByRole('option', { name: 'unit_rate' })).toBeNull();
-    fireEvent.change(screen.getByLabelText('Add a variable to Outputs'), { target: { value: 'a2' } });
+    const arranged = { ...model, outputGroups: [{ id: 'g1', name: 'Cash', variableIds: ['a1', 's1'] }] };
+    localStorage.setItem('sd.runSettings.open', JSON.stringify({ run: true, outputs: false, sections: true, sliders: false }));
+    render(<Editor initial={arranged} onChange={onChange} />);
+    fireEvent.change(screen.getByLabelText('Add a variable to Cash'), { target: { value: 'a2' } });
     const written = onChange.mock.calls.at(-1)[0];
     expect(written.outputGroups[0].variableIds).toEqual(['a1', 's1', 'a2']);
     expect(written.experimentDefaults.outputVariables).toEqual(['a1', 's1', 'a2']);
   });
 
-  test('removing a variable takes it out of the outputs, and the picker offers it again', () => {
+  test('removing a variable from a section leaves it ticked, and marks it as not in a section', () => {
     const onChange = vi.fn();
-    render(<Editor onChange={onChange} />);
-    fireEvent.click(screen.getByLabelText('Remove unit_rate from Outputs'));
+    const arranged = { ...model, outputGroups: [{ id: 'g1', name: 'Cash', variableIds: ['a1', 's1'] }] };
+    localStorage.setItem('sd.runSettings.open', JSON.stringify({ run: true, outputs: false, sections: true, sliders: false }));
+    render(<Editor initial={arranged} onChange={onChange} />);
+    fireEvent.click(screen.getByLabelText('Remove unit_rate from Cash'));
     const written = onChange.mock.calls.at(-1)[0];
-    expect(written.experimentDefaults.outputVariables).toEqual(['s1']);
-    expect(screen.getByRole('option', { name: 'unit_rate' })).toBeTruthy();
+    expect(written.outputGroups[0].variableIds).toEqual(['s1']);
+    expect(written.experimentDefaults.outputVariables).toEqual(['a1', 's1']);
   });
 
-  test('reordering inside a section changes the order the outputs are shown in', () => {
+  test('"Reset to sub-models" clears the arrangement and keeps the ticks', () => {
     const onChange = vi.fn();
-    render(<Editor onChange={onChange} />);
-    fireEvent.click(screen.getByLabelText('Move cumulative_emissions up in Outputs'));
-    expect(onChange.mock.calls.at(-1)[0].experimentDefaults.outputVariables).toEqual(['s1', 'a1']);
-  });
-
-  test('reordering sections changes the section order, not the variables', () => {
-    const onChange = vi.fn();
-    render(<Editor onChange={onChange} />);
-    fireEvent.click(screen.getByText('+ Add section'));
-    fireEvent.click(screen.getByLabelText('Move section Outputs down'));
-    const written = onChange.mock.calls.at(-1)[0];
-    expect(written.outputGroups.map(g => g.name)).toEqual(['New section', 'Outputs']);
-    expect(new Set(written.experimentDefaults.outputVariables)).toEqual(new Set(['a1', 's1']));
-  });
-
-  test('deleting a section removes it and its outputs', () => {
-    const onChange = vi.fn();
-    render(<Editor onChange={onChange} />);
-    fireEvent.click(screen.getByLabelText('Delete section Outputs'));
+    const arranged = { ...model, outputGroups: [{ id: 'g1', name: 'Cash', variableIds: ['a1', 's1'] }] };
+    localStorage.setItem('sd.runSettings.open', JSON.stringify({ run: true, outputs: false, sections: true, sliders: false }));
+    render(<Editor initial={arranged} onChange={onChange} />);
+    fireEvent.click(screen.getByText('Reset to sub-models'));
     const written = onChange.mock.calls.at(-1)[0];
     expect(written.outputGroups).toEqual([]);
-    expect(written.experimentDefaults.outputVariables).toEqual([]);
+    expect(written.experimentDefaults.outputVariables).toEqual(['a1', 's1']);
   });
 
   test('the add picker groups by sub-model, so a large model stays navigable', () => {
-    render(<Editor />);
-    const picker = screen.getByLabelText('Add a variable to Outputs');
+    const arranged = { ...model, outputGroups: [{ id: 'g1', name: 'Cash', variableIds: ['a1'] }] };
+    localStorage.setItem('sd.runSettings.open', JSON.stringify({ run: true, outputs: false, sections: true, sliders: false }));
+    render(<Editor initial={arranged} />);
+    const picker = screen.getByLabelText('Add a variable to Cash');
     const labels = [...picker.querySelectorAll('optgroup')].map(g => g.getAttribute('label'));
     expect(labels).toContain('Bills');
+  });
+
+  test('the Outputs and Report layout summaries say what is shown and how it is arranged', () => {
+    localStorage.clear();
+    render(<Editor />);
+    expect(screen.getByText('2 of 3 shown')).toBeTruthy();
+    expect(screen.getByText('Headings follow the sub-models')).toBeTruthy();
   });
 });
 
@@ -230,26 +256,27 @@ describe('RunSettingsPanel — collapsible panels', () => {
 
   beforeEach(() => { localStorage.clear(); });
 
-  test('the sections and slider panels start collapsed, with a summary, and the run settings start open', () => {
+  test('the outputs, layout and slider panels start collapsed, with a summary, and the run settings start open', () => {
     localStorage.clear();
     render(<RunSettingsPanel model={model} onChange={() => {}} />);
     expect(screen.getByLabelText('Collapse Run settings')).toBeTruthy();
-    expect(screen.getByLabelText('Expand Output sections')).toBeTruthy();
+    expect(screen.getByLabelText('Expand Outputs')).toBeTruthy();
+    expect(screen.getByLabelText('Expand Report layout')).toBeTruthy();
     expect(screen.getByLabelText('Expand Slider parameters')).toBeTruthy();
-    expect(screen.queryByLabelText('Rename section Outputs')).toBeNull();
     expect(screen.queryByText('vat_rate')).toBeNull();
-    expect(screen.getByText('1 output in 1 section: Outputs')).toBeTruthy();
-    expect(screen.getByText('All 1 shown')).toBeTruthy();
+    // Outputs and Slider parameters both read "All 1 shown" in this fixture.
+    expect(screen.getAllByText('All 1 shown')).toHaveLength(2);
+    expect(screen.getByText('Headings follow the sub-models')).toBeTruthy();
   });
 
   test('expanding a panel shows its contents and remembers the choice', () => {
     localStorage.clear();
     const { unmount } = render(<RunSettingsPanel model={model} onChange={() => {}} />);
-    fireEvent.click(screen.getByLabelText('Expand Output sections'));
-    expect(screen.getByLabelText('Rename section Outputs')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Expand Outputs'));
+    expect(screen.getByText(/unit_rate/)).toBeTruthy();
     unmount();
     render(<RunSettingsPanel model={model} onChange={() => {}} />);
-    expect(screen.getByLabelText('Rename section Outputs')).toBeTruthy();
+    expect(screen.getByText(/unit_rate/)).toBeTruthy();
   });
 
   test('collapsing the run settings hides the fields but keeps the summary', () => {

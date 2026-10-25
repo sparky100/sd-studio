@@ -94,8 +94,8 @@ describe('describeSeries — repeated waves', () => {
 
 describe('output groups order the digest', () => {
   // The digest feeds the narrative, so it must read in the same order as the
-  // Results table and the report: group after group, and a variable curated
-  // only into a group still counts as one of the modeller's outputs.
+  // Results table and the report: section after section. Outputs are the ticked
+  // list; a section only arranges them.
   const grouped = {
     stocks: [{ id: 's_cash', name: 'Cash', units: '£', initialEquation: '1' }],
     flows: [],
@@ -105,7 +105,7 @@ describe('output groups order the digest', () => {
       { id: 'g1', name: 'Cash & funding', variableIds: ['s_cash'] },
       { id: 'g2', name: 'Margin', variableIds: ['a_margin'] },
     ],
-    experimentDefaults: { timeUnit: 'years', outputVariables: [] },
+    experimentDefaults: { timeUnit: 'years', outputVariables: ['a_margin', 's_cash'] },
   };
   // Recorded in the opposite order to the groups, so only section order can
   // produce the expected output.
@@ -118,16 +118,16 @@ describe('output groups order the digest', () => {
     expect(lines()[3]).toMatch(/^- Margin \(£\/year\)/);
   });
 
-  test('a variable curated only into a group is still an output', () => {
-    const plain = { ...grouped, experimentDefaults: { timeUnit: 'years' } };
-    expect(digestResults(run, plain).split('\n')[1]).toBe('Outputs the modeller chose:');
+  test('a variable in a section but not ticked is not one of the outputs', () => {
+    const unticked = { ...grouped, experimentDefaults: { timeUnit: 'years', outputVariables: ['s_cash'] } };
+    const out = digestResults(run, unticked).split('\n');
+    expect(out[2]).toMatch(/^- Cash \(£\)/);
+    expect(out.slice(2, 4).join('\n')).not.toMatch(/^- Margin/);
   });
 
   test('the equations use the same membership rule', () => {
-    const noFlat = { ...grouped, experimentDefaults: { timeUnit: 'years', outputVariables: [] } };
-    // Both are outputs through their groups, so the heading appears and the
-    // group-only aux is listed before the non-output variables would be.
-    expect(modelEquations(noFlat).split('\n')[0]).toBe('Outputs the modeller chose:');
-    expect(modelEquations(noFlat)).toContain('Margin = Cash * 2');
+    // Both are ticked, so the heading appears and they are listed first.
+    expect(modelEquations(grouped).split('\n')[0]).toBe('Outputs the modeller chose:');
+    expect(modelEquations(grouped)).toContain('Margin = Cash * 2');
   });
 });

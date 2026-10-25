@@ -343,7 +343,8 @@ describe('Table functions as sub-model members', () => {
     setMobile(false);
     seedAllKindsVisible();
     const { container } = render(<VisualDesigner model={modelWithTableFunctionMember(false)} onChange={() => {}} />);
-    expect(screen.getByText('3')).toBeTruthy(); // member count now includes the lookup curve
+    // The member count sits in the sub-model's own header; the Health badge may also read 3.
+    expect(within(container.querySelector('.submodel-drag-handle')).getByText('3')).toBeTruthy(); // member count now includes the lookup curve
     expect((container.textContent.match(/TABLE/g) || []).length).toBe(1);
   });
 

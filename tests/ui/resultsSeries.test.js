@@ -369,7 +369,7 @@ describe('groupBySection', () => {
     expect(groups.map(g => g.items.map(i => i.key))).toEqual([['s1'], ['a1', 's2']]);
   });
 
-  test('an output no section covers lands in the synthetic "Not in a group" section', () => {
+  test('an output no section covers lands in the synthetic "Other" section', () => {
     // buildOutputSections (engine/outputGroups.js) appends that section for a
     // curated output no group names — a transition state, e.g. the
     // sensitivity panel unioning an output into the flat list.
@@ -381,7 +381,7 @@ describe('groupBySection', () => {
       ],
     };
     const groups = groupBySection(items, m);
-    expect(groups.at(-1).section.name).toBe('Not in a group');
+    expect(groups.at(-1).section.name).toBe('Other');
     expect(groups.at(-1).items.map(i => i.key)).toEqual(['s2']);
   });
 

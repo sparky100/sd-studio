@@ -37,7 +37,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.8.24';
+export const VERSION = '0.8.25';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -190,7 +190,7 @@ export function formatGuide(example = 'basic') {
     '',
     'SAVED SCENARIOS (optional): "scenarios": [{ "name": "High growth", "description": "why it matters", "overrides": { "<constant or stock name>": <value> } }]. Each is a named set of values for constants or stocks\' starting values. Loop imports them as saved scenarios, and loop_compare_scenarios can run them (saved: "all"). To try values without saving them, use `set` on loop_run_model instead.',
     '',
-    'OUTPUT SECTIONS (recommended once a model has more than a handful of outputs): "outputGroups": [{ "id", "name", "variableIds": [ids] }] — the named, ordered groups a reader scans together in the Results table, the financial table and the run report. Use 2 to 5 sections in reading order (for a financial model: "Profit & loss", "Cash & funding", "Customers"); each variableId is a stock, flow or auxiliary id, and a variable belongs to one section. loop_edit_model can set them afterwards with set_output_sections. One giant "Outputs" section is harder to read than the same lines grouped.',
+    'OUTPUT SECTIONS (optional): "outputGroups": [{ "id", "name", "variableIds": [ids] }]. Which variables are outputs is the experimentDefaults.outputVariables list; sections only arrange those outputs, as a named, ordered layout for the financial table, the CSV and the run report. Without sections the layout follows the sub-models, which is usually enough. Add sections only when the reading order should differ from the sub-models, e.g. for a financial model "Profit & loss", "Cash & funding", "Customers". Each variableId is a stock, flow or auxiliary id, and a variable belongs to one section. loop_edit_model can set them afterwards with set_output_sections, which also ticks any variable it names as an output.',
   ];
   const exampleModel = example === 'with-data'
     ? referenceModels.find(m => m.id === 'ref-fit-to-data-walkthrough')
@@ -1096,7 +1096,7 @@ export async function statement(args, folder) {
   });
   const lines = table.rows.filter(row => row.kind === 'line');
   if (lines.length === 0) {
-    throw new ToolError('This model has no output lines to report. Put the variables you want in an output section first (the app: Run settings → Output sections).');
+    throw new ToolError('This model has no output lines to report. Tick the variables you want to report (the app: Run settings → Outputs).');
   }
 
   const columns = table.columns.slice(0, STATEMENT_MAX_COLUMNS);

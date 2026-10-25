@@ -401,7 +401,7 @@ describe('output sections in the documentation', () => {
 
   test('lists the sections and their variables in order', () => {
     const doc = buildModelDocumentation(sectioned());
-    expect(doc.outputSections.map(s => s.name)).toEqual(['Supply', 'Emissions', 'Empty']);
+    expect(doc.outputSections.map(s => s.name)).toEqual(['Supply', 'Emissions', 'Empty', 'Other']);
     expect(doc.outputSections[0].variables).toEqual([
       { name: 'Capacity', units: 'GW' },
       { name: 'Build rate', units: 'GW/yr' },

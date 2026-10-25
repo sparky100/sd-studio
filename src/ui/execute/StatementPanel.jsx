@@ -177,7 +177,7 @@ export default function StatementPanel({ model, result, showScope = true, expose
 
       {scoped.columns.length === 0 || scoped.rows.length === 0 ? (
         <div style={{ padding: t.space.lg, border: `1px dashed ${d.border}`, borderRadius: t.radius.md, color: d.textMuted, fontSize: t.fontSize.sm }}>
-          Nothing to show in this table. Put the lines you want in an output section (⚙ Settings → Output sections), or tick a section above.
+          Nothing to show in this table. Tick the outputs you want (⚙ Settings → Outputs), or tick a section above.
         </div>
       ) : (
         <div style={{ overflowX: 'auto', border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>

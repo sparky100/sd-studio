@@ -282,6 +282,8 @@ export function buildStatement(model, result, options = {}) {
         });
       }
     }
+    // A section with no line the run recorded has nothing to head.
+    if (lines.length === 0) continue;
     rows.push({ kind: 'section', id: section.id, name: section.name || 'Untitled section', lineCount: lines.length });
     rows.push(...lines);
   }
